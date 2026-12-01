@@ -101,7 +101,8 @@ async function call(conn, path, { method = 'GET', body, signal } = {}) {
   }
   if (res.ok) return res;
   const parsed = await res.json().catch(() => null);
-  const code = typeof parsed?.error === 'string' ? parsed.error : typeof parsed?.code === 'string' ? parsed.code : undefined;
+  // `code` is the stable name; `error` is the English sentence on the routes that answer with apiError, and the name itself on older ones.
+  const code = typeof parsed?.code === 'string' ? parsed.code : typeof parsed?.error === 'string' ? parsed.error : undefined;
   const detail = readableDetail(parsed);
   // A 403 with a code is a refusal of the action (spawn_not_allowed…), not of the token.
   if (res.status === 401 || (res.status === 403 && !code)) throw new ApiError('unauthorized', res.status, code, detail);

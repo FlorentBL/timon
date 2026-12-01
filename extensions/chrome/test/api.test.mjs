@@ -231,3 +231,13 @@ test('getTask: the status of a task, null once it is gone', async () => {
 test('listProjects keeps the projects that have a slug', async () => {
   assert.deepEqual(await withFetch(json(200, { projects: [{ slug: 'a', name: 'A' }, { name: 'no slug' }, null] }), () => listProjects(conn)), [{ slug: 'a', name: 'A' }]);
 });
+
+test('pair keeps the daemon\'s refusal apart: the stable code wins over the English sentence', async () => {
+  // The shape the daemon's apiError sends: `error` is the sentence, `code` the stable name.
+  await withFetch(json(401, { error: 'invalid_code', code: 'invalid_code' }), async () => {
+    await assert.rejects(pair(conn.baseUrl, 'AAAAA-BBBBB'), (e) => e.status === 401 && e.code === 'invalid_code');
+  });
+  await withFetch(json(403, { error: 'pairing comes from the extension itself', code: 'extension_origin_required' }), async () => {
+    await assert.rejects(pair(conn.baseUrl, 'AAAAA-BBBBB'), (e) => e.kind === 'http' && e.status === 403 && e.code === 'extension_origin_required');
+  });
+});
