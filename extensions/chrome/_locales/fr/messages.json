@@ -639,7 +639,7 @@
   "welcomeSearching": { "message": "Recherche de Timon sur cet ordinateur…" },
   "welcomeFound": { "message": "Timon trouvé à $HOST$", "placeholders": { "host": { "content": "$1" } } },
   "welcomeConnect": { "message": "Se connecter à Timon" },
-  "welcomeNotFound": { "message": "Timon ne semble pas lancé sur cet ordinateur. Démarrez Timon, puis réessayez." },
+  "welcomeNotFound": { "message": "Timon introuvable sur cet ordinateur. Démarrez Timon et cherchez à nouveau, ou saisissez son adresse et un code à usage unique ci-dessous." },
   "welcomeRetry": { "message": "Chercher à nouveau" },
   "welcomeAdvanced": { "message": "Avancé : adresse et code à usage unique" },
   "pairAuto": { "message": "Appairer avec le Timon de cet ordinateur" },
