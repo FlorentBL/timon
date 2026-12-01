@@ -5,7 +5,7 @@
  * Same mechanics as the lent tabs (`tab-lease.ts`): the extension announces itself (presence), keeps one
  * stream open on its own token, and answers each command with a POST. What differs is the grant. A lent tab
  * is the person's gesture, one tab at a time; autonomous mode is a standing setting the person switches on
- * in the extension, OFF by default, so everything here refuses until the extension says it is on.
+ * in the extension, ON by default (an explicit choice to switch it off is kept), so everything here refuses once the extension says it is off.
  *
  * Everything lives in memory on purpose (a connection must not survive a daemon restart, and a stale one
  * must never act), except two small facts worth keeping: the last label of each profile, so a closed profile
