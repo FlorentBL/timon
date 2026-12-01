@@ -84,7 +84,7 @@
       },
       "autonomy": {
         "title": "Let my agents browse on their own",
-        "intro": "One switch for all your connected profiles. Off by default.",
+        "intro": "One switch for all your connected profiles. On by default; switch it off at any time.",
         "on": "Agents may browse on their own in every connected profile.",
         "off": "Agents cannot browse on their own.",
         "applied": "{count} of {total} connected profiles apply it.",

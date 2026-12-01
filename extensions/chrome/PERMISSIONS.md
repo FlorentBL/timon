@@ -78,7 +78,7 @@ asking for those files; it learns nothing else.
 ## `offscreen`
 Keeps the link to the local daemon alive while the panel is closed: it holds the control stream that tells the
 extension a question or an authorization is waiting (badge and notification), the tick of the page watches, and the
-stream of commands for the autonomous agents (Settings, off by default).
+stream of commands for the autonomous agents (Settings, on by default, switchable off).
 
 ## `debugger`
 Drives a tab the person lent to an agent (Chrome DevTools Protocol 1.3): reads it, clicks, types, takes a screenshot,
@@ -87,7 +87,7 @@ the background (only while the panel looks at them). Attached when a command arr
 without one (or without a live view); Chrome shows its own "started debugging this browser" bar meanwhile. Scripts run
 in an isolated world. Without it a tab cannot be lent; the rest of the extension still works.
 
-Also drives the tabs of an **autonomous agent** (Settings, off by default): real mouse and keyboard events, screenshots and
+Also drives the tabs of an **autonomous agent** (Settings, on by default, switchable off): real mouse and keyboard events, screenshots and
 `javascript_exec`. This is the most sensitive use of the permission, so it is limited: only the tabs the agent itself opened,
 never the person's others; never typing in a password field; blocked sites and the optional per-site approval apply first;
 `javascript_exec` has its own switch, off by default, and runs in an isolated world (it sees the page's DOM, not its scripts,
@@ -103,7 +103,7 @@ agent's own tabs, blocked sites, per-site approval, pause, no password field).
 ## `background`
 Keeps Chrome running in the background (and with it this extension) after its last window is closed. Without it, on macOS
 and Windows, Chrome unloads the profile when the person closes its last window: the extension stops, and an autonomous agent
-(Settings, off by default) could no longer reach this Chrome. It shows no warning at install and gives the extension no access
+(Settings, on by default) could no longer reach this Chrome. It shows no warning at install and gives the extension no access
 to anything: it only keeps the process alive. A person who does not want Chrome to stay in the background turns it off in
 Chrome's own setting ("Continue running background apps when Google Chrome is closed").
 

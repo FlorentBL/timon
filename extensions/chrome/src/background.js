@@ -52,7 +52,7 @@ chrome.tabs.onRemoved.addListener((tabId) => { agents.sessions.forgetTab(tabId).
 // A setting that changed is told to the daemon at once, and switching the mode off closes the agents' windows.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !Object.keys(changes).some((k) => k.startsWith('timon.agents.'))) return;
-  const off = changes[AGENT_KEYS.enabled] && changes[AGENT_KEYS.enabled].newValue !== true;
+  const off = changes[AGENT_KEYS.enabled] && changes[AGENT_KEYS.enabled].newValue === false;
   (off ? agents.stopAll() : agents.announce()).catch(() => {});
   if (SHARED_KEYS.some((k) => k in changes)) shared.push();
 });

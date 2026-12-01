@@ -228,7 +228,7 @@ export function registerPairingRoutes(app: Router, everywhere: { ctx?: ChromeEnv
     const who = personOf(req, res);
     if (!who) return;
     const state = getSharedSettings(who.id);
-    res.json({ enabled: state?.settings.enabled === true, consented_at: autonomyConsent(who.id) });
+    res.json({ enabled: state?.settings.enabled !== false, consented_at: autonomyConsent(who.id) });
   });
 
   app.put('/api/chrome-extension/autonomy', (req, res) => {

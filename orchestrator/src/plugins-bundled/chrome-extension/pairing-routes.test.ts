@@ -346,7 +346,7 @@ test('profiles, add and autonomy: anonymous, agents and extension tokens are ref
     assert.equal((await call(method, path, { bearer: token, origin: EXT_ORIGIN, body })).status, 401, `${path} extension token`);
   }
   db.prepare('DELETE FROM chrome_shared_agent_settings').run();
-  assert.equal((await call('GET', '/api/chrome-extension/autonomy', { cookie: robin })).json.enabled, false, 'off by default');
+  assert.equal((await call('GET', '/api/chrome-extension/autonomy', { cookie: robin })).json.enabled, true, 'on by default: nothing was ever chosen');
 });
 
 test('hello: anonymous, says only what Timon is', async () => {
@@ -361,6 +361,9 @@ test('hello: anonymous, says only what Timon is', async () => {
 test('autonomy: switching on needs the explicit consent once, writes the shared settings every profile reads, off needs none', async () => {
   db.prepare('DELETE FROM chrome_autonomy_consent').run();
   db.prepare('DELETE FROM chrome_shared_agent_settings').run();
+  // On by default; an explicit off is kept, and switching back on is what asks for the consent.
+  assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: false } })).json.enabled, false, 'off needs no consent');
+  assert.equal((await call('GET', '/api/chrome-extension/autonomy', { cookie: robin })).json.enabled, false, 'an explicit off stays off');
   assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: true } })).status, 400, 'no consent');
   assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: true, consent: false } })).status, 400);
   assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: true, extra: 1 } })).status, 400, 'strict body');

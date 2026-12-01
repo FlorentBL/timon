@@ -12,7 +12,7 @@ Single purpose: let the person talk to their own Timon agents, which run on thei
 | `activeTab` | Reads the page the person is on only when they click "Attach this page" or use the context menu, never in the background. |
 | `scripting` | Runs one function in a tab on the person's click (reading the page the person attached, the capture of an area, filling a form they asked for). Nothing runs on a site the person did not act on. |
 | `offscreen` | Keeps the link to the local daemon alive while the side panel is closed, so waiting questions and agent commands arrive. |
-| `debugger` | Lets an agent the person allowed click and type in the browser with real input events, in a window of its own. Chrome shows its own debugging notice while it does. Off until the person switches autonomous agents on. |
+| `debugger` | Lets an agent the person allowed click and type in the browser with real input events, in a window of its own. Chrome shows its own debugging notice while it does. Used only while autonomous agents are on (the default); the person can switch them off at any time. |
 | `background` | Lets the extension check the local daemon for alerts (page watches, waiting questions) while Chrome is in the background. |
 | `tabs` | Lists the tabs the person picked to compare or lend, and opens the tabs an agent works in. Reads titles and addresses only of tabs the person lent or the agent opened. |
 | `tabGroups` | Groups the tabs an agent opens under its name, so the person sees which are the agent's and can close them together. |
