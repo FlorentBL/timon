@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeBaseUrl, parseExternalPairing, checkExternalPairing, acceptExternalPairing } from '../src/pairing.js';
+import { pairFailureKey, normalizeBaseUrl, parseExternalPairing, checkExternalPairing, acceptExternalPairing } from '../src/pairing.js';
 
 const token = 'a'.repeat(32);
 
@@ -133,4 +133,14 @@ test('a remote Timon cannot take over an existing pairing either: the origin mus
   assert.equal(canReplaceConnection({ token: 'x', baseUrl: 'http://127.0.0.1:3000' }, remote), false);
   assert.equal(canReplaceConnection({ token: 'x', baseUrl: 'https://timon.example.org' }, remote), true);
   assert.equal(canReplaceConnection({ token: 'x', baseUrl: 'https://other.example.org' }, remote), false);
+});
+
+test('pairFailureKey tells the pairing failures apart', () => {
+  assert.equal(pairFailureKey({ kind: 'unreachable' }), 'pairUnreachable');
+  assert.equal(pairFailureKey({ kind: 'unauthorized', status: 401, code: 'invalid_code' }), 'pairCodeRefused');
+  assert.equal(pairFailureKey({ kind: 'http', status: 429 }), 'pairTooMany');
+  assert.equal(pairFailureKey({ kind: 'http', status: 403, code: 'extension_origin_required' }), 'pairRefused');
+  assert.equal(pairFailureKey({ kind: 'http', status: 421, code: 'misdirected_request' }), 'pairRefused');
+  assert.equal(pairFailureKey({ kind: 'http', status: 500 }), 'pairingFailed');
+  assert.equal(pairFailureKey(undefined), 'pairingFailed');
 });

@@ -1,6 +1,6 @@
 // Not paired yet: the daemon address and the one-time code.
 import { saveConnection } from '../config.js';
-import { DEFAULT_BASE_URL, normalizeBaseUrl, checkRemoteUrl, originPermission } from '../pairing.js';
+import { DEFAULT_BASE_URL, normalizeBaseUrl, checkRemoteUrl, originPermission, pairFailureKey } from '../pairing.js';
 import { candidateOrigins, findTimon } from '../discovery.js';
 import * as api from '../api.js';
 import { t } from '../i18n.js';
@@ -31,7 +31,7 @@ async function pairWithoutCode(baseUrl) {
     await chrome.runtime.sendMessage({ type: 'ensure-offscreen' }).catch(() => {});
     go('home');
   } catch (err) {
-    if (!abort.signal.aborted) renderSetup(err.kind === 'unreachable' ? t('daemonUnreachable') : t('pairingFailed'));
+    if (!abort.signal.aborted) renderSetup(t(err.kind === 'unreachable' ? 'daemonUnreachable' : pairFailureKey(err)));
   }
 }
 
@@ -93,8 +93,17 @@ async function connectRemote(baseUrl, code, keep) {
   } catch (err) {
     // Nothing was paired: the permission goes back too, the person granted it for a connection that did not happen.
     await chrome.permissions.remove(originPermission(baseUrl)).catch(() => {});
-    renderRemoteSetup(err.kind === 'unreachable' ? t('remoteUnreachable') : t('pairingFailed'), keep);
+    renderRemoteSetup(t(err.kind === 'unreachable' ? 'remoteUnreachable' : pairFailureKey(err)), keep);
   }
+}
+
+// Nothing answered at the typed address: say whether Timon is somewhere else on this computer (a wrong port), else that the browser
+// itself may be blocking local access, which is what Brave does by default until it is allowed.
+async function describePairFailure(err, baseUrl) {
+  if (err?.kind !== 'unreachable') return t(pairFailureKey(err));
+  const found = await findTimon(candidateOrigins(null, normalizeBaseUrl)).catch(() => null);
+  if (found && found !== baseUrl) return t('pairWrongAddress', new URL(found).host);
+  return t('pairUnreachable');
 }
 
 export function renderSetup(error) {
@@ -130,8 +139,11 @@ export function renderSetup(error) {
     'form',
     { class: 'setup', onsubmit: async (e) => {
       e.preventDefault();
+      // Each missing piece is named: the field starts empty when Timon was not found, and "failed" would blame the wrong thing.
+      if (!address.value.trim()) return renderSetup(t('pairNeedsAddress'));
       const baseUrl = normalizeBaseUrl(address.value);
-      if (!baseUrl || !code.value.trim()) return renderSetup(t('pairingFailed'));
+      if (!baseUrl) return renderSetup(t('pairBadAddress'));
+      if (!code.value.trim()) return renderSetup(t('pairNeedsCode'));
       try {
         const token = await api.pair(baseUrl, code.value.trim());
         state.conn = { baseUrl, token };
@@ -139,7 +151,7 @@ export function renderSetup(error) {
         await chrome.runtime.sendMessage({ type: 'ensure-offscreen' }).catch(() => {});
         go('home');
       } catch (err) {
-        renderSetup(err.kind === 'unreachable' ? t('daemonUnreachable') : t('pairingFailed'));
+        renderSetup(await describePairFailure(err, baseUrl));
       }
     } },
     el('div', { class: 'hero' }, el('img', { src: '../icons/icon128.png', alt: '' }), el('h1', {}, t('welcomeTitle')), el('p', {}, t('welcomeIntro')), el('p', { class: 'welcome-sites' }, t('welcomeAllSites'))),

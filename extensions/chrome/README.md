@@ -21,6 +21,24 @@ Location is provisional, pending the maintainers' answer on issue #202.
 - `src/agents/`: the autonomous agents (absorbed from the separate "Timon in Chrome" extension, MIT, same author). `settings.js` (what the person decided, all off by default), `access.js` (pure: blocked sites with subdomains, ask before each new site, "only this time"), `sessions.js` (one window and one tab group per agent, only its own tabs), `cdp.js` (the only `chrome.debugger` user of this part; `javascript_exec` runs in an isolated world), `tools.js` (the ten tools), `halo.js` (the lent tab's halo and mascot drawn on the page the agent acts in, off after 20 s idle, hidden for its screenshots; the offscreen document draws the mascot), `index.js` (runs a command, presence, stop), `approve.*` (the approval window); `views/agents-settings.js` is the Settings section and the control room lists the running agents. Tests: `test/agents-*.test.mjs`; `e2e/agents.mjs` runs it all in Chrome for Testing against a fake daemon; `e2e/mcp-agents.mjs` goes through the real chain (the `chrome` MCP server, a witness daemon, the extension) and includes opening a closed profile (`profile_key` in presence, `orchestrator/src/host/chrome-profiles.ts`). Lending a tab (`src/lend/`) is separate and unchanged.
 - `src/sidepanel.*`: the entry point only; it registers the views and opens the right one. Home content: `home.js` holds the pure helpers (grouping, search, dates).
 
+## Pairing by code on Brave
+
+Symptom reported on Brave: a code generated in Timon › Settings › Chrome extension, typed in the extension with the address Timon shows, ends on "Pairing failed" and no extension appears as paired.
+
+What was checked (daemon side, `routes.test.ts`): the route answers a wrong, used or expired code with 401 `invalid_code` and the CORS header for the extension's origin, refuses a caller that is not an extension with 403 `extension_origin_required`, and answers the preflight of an extension that is not yet paired. The code is normalised by the daemon (case, dashes, look-alike characters). So a refused code reaches the extension as a readable refusal.
+
+What was NOT reproduced: Brave 156 ignores `--load-extension` (like branded Chrome 137+), so the extension could not be loaded in an isolated Brave profile and the failure was not observed there. The cause on the reporter's machine is therefore an unconfirmed hypothesis. The most likely one: Brave (or its Shields / local-network permission) blocks the extension's request to `127.0.0.1`, which the extension sees only as a network error, the same as a stopped daemon. Until the extension reported every failure as "Pairing failed", the two could not be told apart.
+
+What the extension now says instead:
+
+- nothing answers at the address: how to check Timon, and, for a browser that blocks local access, the Brave steps (Shields of a Timon tab, `brave://settings/content`, local network access); if Timon runs on another port of this computer, that address is offered;
+- the code is wrong, used or older than five minutes: generate a new one;
+- too many attempts (429): wait a minute;
+- the daemon answered but refused the caller (403 / 421): check the address;
+- empty address, address that is not `http://127.0.0.1:<port>` or `localhost`, empty code: each is named.
+
+If a Brave user still reports "nothing answers" while Timon is running, ask them to open `<address>/api/chrome-extension/hello` in a Brave tab (it must show `{"product":"timon",…}`), then to try the same from the extension with Shields down.
+
 ## What the mascot shows
 
 The thread header carries the agent's mascot and a status line. The phase comes from the conversation stream (`sse.js: phaseOfFrame`, plus the lend commands, which mean "acting in the tab"): thinking, writing, working (a tool runs), acting, waiting (a question tool, or an approval card open), done and error, which settle back to rest after 2.6 s. `states.js` maps each phase to a mascot state. On the lent tab, the halo draws the agent's small mascot (`lend/page-scripts.js: haloFn`, rebuilt node by node from data through a tag allowlist) and moves it next to the element the agent clicks or types in.
