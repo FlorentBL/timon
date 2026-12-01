@@ -16,7 +16,7 @@ What you can do
 - Ask without opening the panel: a right-click menu and an optional bubble on the sites you choose.
 - Keep pages, watch a page for a change, fill a form with an agent's help, show an agent a journey once and let it repeat it.
 - Lend a tab to an agent for one conversation, and see what it does in it.
-- Let your agents browse on their own, in a window of their own, when you switch it on. It is off until you do, one switch for all your Chrome profiles, with sites you can block and an optional question before each new site.
+- Let your agents browse on their own: a request typed in the side panel opens the agent's tabs in your window, under its name, and an agent working alone uses a window of its own. It is on once you connect, one switch for all your Chrome profiles to turn it off, with sites you can block and an optional question before each new site.
 
 Connecting takes a minute and nothing to type: Timon lists your Chrome profiles, adds the extension to the ones you pick, and connects each by itself.
 
