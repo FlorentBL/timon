@@ -98,22 +98,27 @@ async function connectRemote(baseUrl, code, keep) {
 }
 
 export function renderSetup(error) {
-  const address = el('input', { id: 'addr', value: DEFAULT_BASE_URL, autocomplete: 'off' });
+  const address = el('input', { id: 'addr', value: '', placeholder: DEFAULT_BASE_URL, autocomplete: 'off' });
   const code = el('input', { id: 'code', autocomplete: 'off', inputmode: 'text' });
   const message = notice(error ?? '', 'error');
   message.hidden = !error;
   // What the welcome shows: searching, then either Timon's address with one button, or how to start Timon and a retry.
+  const advanced = el('details', { class: 'setup-advanced', id: 'setup-advanced' });
   const finding = el('div', { class: 'setup-find', id: 'setup-find', role: 'status' }, el('p', {}, t('welcomeSearching')));
   const look = async () => {
     finding.replaceChildren(el('p', {}, t('welcomeSearching')));
     const found = await findTimon(candidateOrigins(address.value, normalizeBaseUrl));
     if (!finding.isConnected) return;
     if (found) {
+      // The address field shows where Timon really is, not a port it may not listen on.
+      address.value = found;
       finding.replaceChildren(
         el('p', {}, t('welcomeFound', new URL(found).host)),
         el('button', { class: 'btn primary', type: 'button', id: 'welcome-connect', onclick: () => pairWithoutCode(found) }, t('welcomeConnect')),
         el('p', { class: 'sg-intro' }, t('pairAutoHint')));
     } else {
+      // Nothing found: the address and code are what is left to do, so they are shown, not folded away.
+      advanced.open = true;
       finding.replaceChildren(
         el('p', {}, t('welcomeNotFound')),
         el('button', { class: 'btn', type: 'button', id: 'welcome-retry', onclick: look }, t('welcomeRetry')));
@@ -142,13 +147,14 @@ export function renderSetup(error) {
     message,
     finding,
     // Last resort, folded: the address and a one-time code from Timon › Settings › Chrome.
-    el('details', { class: 'setup-advanced', id: 'setup-advanced' },
-      el('summary', {}, t('welcomeAdvanced')),
-      el('p', { class: 'sg-intro' }, t('setupIntro')),
-      el('label', {}, t('daemonAddress'), address),
-      el('label', {}, t('pairingCode'), code),
-      el('button', { class: 'btn', type: 'submit' }, t('connect'))),
+    advanced,
   );
+  advanced.append(
+    el('summary', {}, t('welcomeAdvanced')),
+    el('p', { class: 'sg-intro' }, t('setupIntro')),
+    el('label', {}, t('daemonAddress'), address),
+    el('label', {}, t('pairingCode'), code),
+    el('button', { class: 'btn', type: 'submit' }, t('connect')));
   show(el('header', { class: 'topbar' }, brand()), island(form));
   look();
 }
