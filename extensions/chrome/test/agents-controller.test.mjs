@@ -78,8 +78,14 @@ function setup(settings = settingsOn, flags = {}) {
 }
 const textOf = (r) => r.data.content.map((c) => c.text).join('\n');
 
-test('agents: everything is refused while the mode is off, which is the default', async () => {
-  const { run, chromeApi } = setup({});
+test('agents: a never-set mode is on by default', async () => {
+  const { run } = setup({});
+  const r = await run('ada', 'tabs_context');
+  assert.notEqual(r.ok, false);
+});
+
+test('agents: everything is refused once the person switched the mode off', async () => {
+  const { run, chromeApi } = setup({ [KEYS.enabled]: false });
   const r = await run('ada', 'tabs_create', { url: 'https://example.com/' });
   assert.equal(r.ok, false);
   assert.match(r.error, /switched off/);
