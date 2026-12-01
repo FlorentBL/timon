@@ -2,15 +2,15 @@
 
 /**
  * Settings › Chrome extension. The first thing is the connect screen: every profile, one action each, one switch for the agents
- * (`connect-chrome.tsx`). Everything older sits under "Advanced", folded: authorize an extension by its id, a one-time code, the
- * paired extensions to revoke. The token is never displayed.
+ * (`connect-chrome.tsx`), with the pending requests and the one-time code together (`connect-browser.tsx`). Under "Advanced",
+ * folded: authorize an extension by its id, the paired extensions to revoke. The token is never displayed.
  */
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
-  authorizeExtension, canMessageExtension, createPairingCode, extensionIdFromSearch, EXTENSION_NAME_MAX, isExtensionId,
-  listExtensionTokens, revokeExtensionToken, type ExtensionToken, type PairingCode,
+  authorizeExtension, canMessageExtension, extensionIdFromSearch, EXTENSION_NAME_MAX, isExtensionId,
+  listExtensionTokens, revokeExtensionToken, type ExtensionToken,
 } from '@/lib/chrome-extension/pairing';
 import { t } from '@/lib/i18n';
 import { ConnectChromePanel } from './connect-chrome';
@@ -54,8 +54,6 @@ export function ChromeExtensionSettings(): ReactElement {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [code, setCode] = useState<PairingCode | null>(null);
-  const [codeError, setCodeError] = useState(false);
   const [tokens, setTokens] = useState<ExtensionToken[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
 
@@ -85,13 +83,6 @@ export function ChromeExtensionSettings(): ReactElement {
     await refresh();
     if (result.ok) { toast.success(t('chromeExtension.authorize.success')); return; }
     setError(t(`chromeExtension.authorize.errors.${result.reason}`));
-  };
-
-  const generate = async () => {
-    setCodeError(false);
-    const created = await createPairingCode();
-    if (created === null) { setCode(null); setCodeError(true); return; }
-    setCode(created);
   };
 
   const revoke = async (id: string) => {
@@ -135,28 +126,6 @@ export function ChromeExtensionSettings(): ReactElement {
           {busy ? t('chromeExtension.authorize.working') : t('chromeExtension.authorize.submit')}
         </Button>
       </form>
-
-      <section className="space-y-2">
-        <h3 className="text-[13px] font-medium">{t('chromeExtension.code.title')}</h3>
-        <p className="max-w-[65ch] text-[12px] leading-snug text-muted-foreground">{t('chromeExtension.code.hint')}</p>
-        <Button type="button" size="sm" variant="outline" className="h-7 text-[12px]" onClick={() => void generate()}>
-          {t('chromeExtension.code.generate')}
-        </Button>
-        {codeError && <p role="alert" className="text-[12px] text-destructive">{t('chromeExtension.code.error')}</p>}
-        {code && (
-          <div className="space-y-1 rounded-md bg-muted/30 px-3 py-2">
-            <p className="text-[18px] font-medium tracking-[0.15em] tabular-nums select-all">{code.code}</p>
-            <p className="text-[12px]">{t('chromeExtension.code.address')} <span className="font-medium select-all">{code.baseUrl}</span></p>
-            <p className="text-[11px] text-muted-foreground">{t('chromeExtension.code.expires', { date: formatDate(code.expires_at) })}</p>
-            {window.location.protocol === 'https:' && (
-              <div className="space-y-1 pt-1" data-testid="code-remote-address">
-                <p className="text-[12px]">{t('chromeExtension.code.remoteAddress')} <span className="font-medium select-all">{window.location.origin}</span></p>
-                <p className="max-w-[65ch] text-[11px] leading-snug text-muted-foreground">{t('chromeExtension.code.remoteHint')}</p>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
 
       <TokenList tokens={tokens} failed={listFailed} onRevoke={(id) => void revoke(id)} />
 
