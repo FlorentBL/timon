@@ -196,6 +196,16 @@ try {
       await sleep(400);
       await shoot(`40-app-chrome-extension-lower-${scheme}.png`);
     }
+    // The "Connect a browser" block with a real code and the daemon's real address (the demo daemon issues a real one).
+    await page.eval(`(() => { const s = document.querySelector('[data-testid="connect-browser"]'); const open = s && [...s.querySelectorAll('button')].find((b) => /Connect another browser/i.test(b.textContent ?? '')); open?.click(); })()`);
+    await sleep(500);
+    await page.eval(`(() => { const s = document.querySelector('[data-testid="connect-browser"]'); const gen = s && [...s.querySelectorAll('button')].find((b) => /Generate/i.test(b.textContent ?? '')); gen?.click(); })()`);
+    const code = await until("the pairing code", () => page.eval(`!!document.querySelector('[data-testid="pair-code"]')`), 15_000).catch(() => false);
+    if (code) {
+      await page.eval(`document.querySelector('[data-testid="connect-browser"]').scrollIntoView({ block: 'center' })`);
+      await sleep(400);
+      await shoot(`41-app-connect-browser-${scheme}.png`);
+    } else console.log(`${scheme}: no pairing code shown, the connect block was not captured`);
   }
   if (/error|⨯/i.test(webOut.err)) console.log(`app stderr:\n${webOut.err.slice(-1500)}`);
 } finally {
