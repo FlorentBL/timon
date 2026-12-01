@@ -163,7 +163,7 @@ try {
   const sw = await attach(worker.webSocketDebuggerUrl);
   await until("the worker's extension context", async () => (await sw.eval("typeof chrome")) === "object" && (await sw.eval("typeof chrome.storage")) === "object");
 
-  // Pair by writing the connection (the pairing flow itself has its own e2e), settings left at their defaults.
+  // Pair by writing the connection (the pairing flow itself has its own e2e), settings left at their defaults (the mode is on by default; step 1 turns it off explicitly).
   await sw.eval(`chrome.storage.local.set({ 'timon.connection': { baseUrl: ${JSON.stringify(base)}, token: ${JSON.stringify(TOKEN)} } })`);
   // The service worker cannot message itself: it creates the offscreen document the way ensureOffscreen() does.
   await sw.eval("chrome.offscreen.createDocument({ url: 'src/offscreen.html', reasons: ['WORKERS'], justification: 'e2e' })");
@@ -174,13 +174,15 @@ try {
   });
   step("the extension followed the daemon's stream of commands");
 
-  // 1. off by default
+  // 1. an explicit opt-out is honoured (the default, never set, is on)
   await until("a presence", () => presences.length > 0, 60_000);
+  await sw.eval(`chrome.storage.local.set({ 'timon.agents.enabled': false })`);
+  await until("the presence that says it is off", () => presences.at(-1)?.enabled === false);
   let r = await command("Ada", "tabs_create", { url: `${site}/a` });
-  check(!r.ok && /switched off/.test(r.error), `the mode must be off by default: ${JSON.stringify(r)}`);
+  check(!r.ok && /switched off/.test(r.error), `the mode must be off when explicitly disabled: ${JSON.stringify(r)}`);
   const windowsBefore = (await targets()).filter((t) => t.type === "page").length;
   check(windowsBefore === 1, "a window was opened while the mode was off");
-  step("off by default: the agent is told so and no window opens");
+  step("explicitly off: the agent is told so and no window opens");
 
   // 2. switch it on
   await sw.eval(`chrome.storage.local.set({ 'timon.agents.enabled': true, 'timon.agents.label': 'Work', 'timon.agents.account': 'e2e@work.test' })`);
