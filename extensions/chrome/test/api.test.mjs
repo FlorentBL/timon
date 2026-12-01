@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorLabel, failureReasons, listAgents, groupAgents, listConversations, getHistory, sendMessage, createTask, getTask, listProjects, streamMission, pair, ping, ApiError } from '../src/api.js';
+import { errorLabel, failureReasons, listAgents, groupAgents, listConversations, getHistory, sendMessage, setPanelWindow, createTask, getTask, listProjects, streamMission, pair, ping, ApiError } from '../src/api.js';
 
 const conn = { baseUrl: 'http://127.0.0.1:3000', token: 't'.repeat(20) };
 const withFetch = async (impl, fn) => {
@@ -240,4 +240,16 @@ test('pair keeps the daemon\'s refusal apart: the stable code wins over the Engl
   await withFetch(json(403, { error: 'pairing comes from the extension itself', code: 'extension_origin_required' }), async () => {
     await assert.rejects(pair(conn.baseUrl, 'AAAAA-BBBBB'), (e) => e.kind === 'http' && e.status === 403 && e.code === 'extension_origin_required');
   });
+});
+
+test('messages: the side panel tells the daemon which window it sits in, so the agent opens its tabs there', async () => {
+  const bodies = [];
+  const fetchImpl = async (u, init) => { bodies.push(JSON.parse(init.body)); return new Response('{"mission_id":"m1"}'); };
+  try {
+    await withFetch(fetchImpl, () => sendMessage(conn, { agent: 'ada', text: 'hi' }));
+    setPanelWindow(42);
+    await withFetch(fetchImpl, () => sendMessage(conn, { agent: 'ada', text: 'hi' }));
+  } finally { setPanelWindow(null); }
+  assert.equal(bodies[0].window_id, undefined);
+  assert.equal(bodies[1].window_id, 42);
 });

@@ -122,7 +122,7 @@ const base = `http://127.0.0.1:${daemon.address().port}`;
 
 let seq = 0;
 /** Sends one command down the stream, resolves with the extension's posted answer. */
-async function command(agent, tool, args = {}) {
+async function command(agent, tool, args = {}, panelWindowId) {
   check(streams.size > 0, "the extension has no open stream");
   const id = crypto.randomUUID();
   seq += 1;
@@ -130,7 +130,7 @@ async function command(agent, tool, args = {}) {
     waiters.set(id, resolve_);
     setTimeout(() => reject(new Error(`no answer to ${tool} in 40 s`)), 40_000).unref();
   });
-  for (const s of streams) s.write(`event: autonomous-command\ndata: ${JSON.stringify({ id, agent, tool, args, deadline: Date.now() + 120_000 })}\n\n`);
+  for (const s of streams) s.write(`event: autonomous-command\ndata: ${JSON.stringify({ id, agent, tool, args, deadline: Date.now() + 120_000, ...(panelWindowId !== undefined ? { panel_window_id: panelWindowId } : {}) })}\n\n`);
   return answer;
 }
 const textOf = (r) => (r.data?.content ?? []).map((c) => c.text ?? `[${c.type}]`).join("\n");
@@ -332,6 +332,31 @@ try {
   check(!r.ok && /paused/.test(r.error), `pause: ${JSON.stringify(r)}`);
   await sw.eval("chrome.storage.local.set({ 'timon.agents.paused': false })");
   step("pause refuses with an error, resuming lets agents through");
+
+  // 12b. a request typed in a window's side panel is answered in THAT window: no new window, the person's tabs stay out of reach
+  const personWin = await sw.eval(`chrome.windows.create({ url: ${JSON.stringify(`${site}/mine`)}, focused: false }).then((w) => ({ id: w.id, tab: w.tabs[0].id }))`);
+  await until("the person's page", async () => (await sw.eval(`chrome.tabs.get(${personWin.tab}).then((t) => t.status)`)) === "complete");
+  const windowsBeforePanel = await sw.eval("chrome.windows.getAll().then((w) => w.length)");
+  r = await command("Cleo", "tabs_create", { url: `${site}/c` }, personWin.id);
+  check(r.ok, `tabs_create from the panel: ${JSON.stringify(r)}`);
+  check((await sw.eval("chrome.windows.getAll().then((w) => w.length)")) === windowsBeforePanel, "a window was opened for a request typed in the panel");
+  const cleo = await sw.eval(`(async () => {
+    const tabs = await chrome.tabs.query({ windowId: ${personWin.id} });
+    const groups = await chrome.tabGroups.query({ windowId: ${personWin.id} });
+    return { tabs: tabs.map((t) => ({ id: t.id, group: t.groupId, url: t.url, active: t.active })), groups: groups.map((g) => ({ id: g.id, title: g.title })) };
+  })()`);
+  const cleoTab = cleo.tabs.find((t) => t.url.endsWith("/c"));
+  const mine = cleo.tabs.find((t) => t.id === personWin.tab);
+  check(cleoTab?.active && cleo.groups.some((g) => g.title === "Timon · Cleo" && g.id === cleoTab.group), `the agent's tab is not in its group in the person's window: ${JSON.stringify(cleo)}`);
+  check(mine && mine.group === -1, "the person's own tab was grouped");
+  const ctx = textOf(await command("Cleo", "tabs_context", {}, personWin.id));
+  check(ctx.includes("/c") && !ctx.includes("/mine"), `the agent sees the person's tab: ${ctx}`);
+  r = await command("Cleo", "get_page_text", { tabId: personWin.tab }, personWin.id);
+  check(!r.ok, "the agent read the person's tab");
+  await panel.eval("chrome.runtime.sendMessage({ type: 'agents-stop', agent: 'Cleo' })");
+  await until("Cleo's tab to close", async () => !(await sw.eval(`chrome.tabs.query({ windowId: ${personWin.id} }).then((t) => t.some((x) => x.url.endsWith('/c')))`)));
+  check((await sw.eval(`chrome.tabs.query({ windowId: ${personWin.id} }).then((t) => t.map((x) => x.id))`)).join() === String(personWin.tab), "stopping the agent touched the person's window or tabs");
+  step("a request typed in the panel opens the agent's tab in that window, grouped, with no new window; stop leaves the person's window alone");
 
   // 13. switching the mode off closes every agent's window
   await sw.eval("chrome.storage.local.set({ 'timon.agents.enabled': false })");
