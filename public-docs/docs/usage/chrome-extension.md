@@ -24,7 +24,7 @@ Then, if you want your agents to browse for you, switch on **Let my agents brows
 Until the extension is published, **Add to all my profiles** is greyed out with the mention "Available as soon as the extension is published on the Chrome Web Store", and **Add to this profile** opens a help page marked as provisional, meant for contributors (see below). Once the store listing exists, both work and the notice disappears.
 :::
 
-**If you installed the extension first**, without going through Timon: its panel opens on a welcome screen. It looks for Timon on this computer by itself (the usual local addresses), then **Connect to Timon** asks Timon to connect this profile. A card appears in Timon (the Settings screen above, the home card, or the panel of a profile that is already connected) and nothing happens until you select **Allow**. You never copy a code unless Timon cannot be found, and then only from the folded **Advanced** part.
+**If you installed the extension first**, without going through Timon: its panel opens on a welcome screen. It looks for Timon on this computer by itself (the usual local addresses), then **Connect to Timon** asks Timon to connect this profile. A card appears in Timon (the Settings screen above, the home card, or the panel of a profile that is already connected) and nothing happens until you select **Allow**. You never copy a code unless Timon cannot be found, and then only from the **Connect a browser** block at the top of the screen.
 
 ### For contributors: developer mode
 
@@ -36,12 +36,11 @@ This is only needed until the extension is on the Chrome Web Store, or to try yo
 
 Maintainers publish the extension with `extensions/chrome/store/package.mjs` and the guide `extensions/chrome/store/PUBLISHING.md`; the store id is recorded once in `WEB_STORE_EXTENSION_ID`, and that turns on **Add to all my profiles**.
 
-### Advanced: an extension ID or a one-time code
+### Advanced: an extension ID
 
-Folded under **Advanced** in the same Settings screen, for a browser that Timon cannot open for you or a machine where discovery fails:
+Folded under **Advanced** in the same Settings screen, for a browser that Timon cannot open for you:
 
 - **Authorize an extension by its ID.** Enter the ID (32 letters, `a` to `p`; Chrome shows it on `chrome://extensions`), optionally name the pairing, then select **Authorize**. The app sends the token straight to the extension and never displays it. A browser other than Chrome cannot be reached this way.
-- **One-time code**: see [One-time code](#one-time-code).
 - **Paired extensions** are there too (see [Revoke an extension](#revoke-an-extension)).
 
 Select the toolbar icon of a connected profile and the side panel opens, with your projects, agents and conversations. Each connected extension has a token of its own, which you can revoke at any time.
@@ -198,7 +197,7 @@ Leaving the view, sending, closing the panel or navigating away removes the laye
 
 ## One-time code
 
-Under **Advanced**, select **Generate a code**, then type it in the extension's panel, in its folded **Advanced** part. A code is valid 5 minutes and works once; at most 5 can wait at the same time.
+In the **Connect a browser** block at the top of the screen, the requests waiting for your answer and the code sit together. Select **Generate a code**, then enter the address and the code shown (each has a **Copy** button) in the extension's panel, in its folded **Advanced** part. A code is valid 5 minutes and works once; at most 5 can wait at the same time.
 
 ## Revoke an extension
 
@@ -319,7 +318,7 @@ Timon can run on a server (a VPS, a home server) while the Chrome it drives is o
    Only the app is exposed, inside your tailnet. The daemon keeps listening on the loopback of the server: the app relays the extension's own routes to it, and only those.
 2. **On the laptop**, join the same tailnet (install Tailscale, sign in with the same account) and install the Timon extension in Chrome.
 3. In the extension's welcome screen, choose **Timon on another computer**. Read the warning, type the `https://<machine>.tail<XXXX>.ts.net` address.
-4. **In the Timon app, on the server**, open Settings › Chrome extension › **Advanced** and select **Generate a code**. The app also shows the HTTPS address next to the code. Type the code in the extension and select **Connect**. Chrome asks you to allow Timon to reach **that one address**: allow it.
+4. **In the Timon app, on the server**, open Settings › Chrome extension, and in **Connect a browser** select **Generate a code**. The app also shows the HTTPS address next to the code. Type the code in the extension and select **Connect**. Chrome asks you to allow Timon to reach **that one address**: allow it.
 5. The extension now says which Timon it is connected to (Settings › Connection). In the app, Settings › Chrome extension lists the Chrome with its address, **Chrome on another computer**.
 
 To use a domain of your own instead of Tailscale, put the app behind any reverse proxy that serves it over HTTPS and type that address. Plain `http://` is never accepted for another computer.
