@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { canonicalAgentName, listAgents, loadConfig, spawnAgent, teamVisibleAgents, BackendExhaustedError } from '../../agent.js';
 import { extensionGrant } from '../../chrome-extension/auth.js';
-import { CHROME_ORIGIN } from '../../chrome-extension/origin.js';
+import { chromeOrigin } from '../../chrome-extension/origin.js';
 import { pageContextsSchema } from '../../chrome-extension/page-context.js';
 import { imageSchema } from '../../chrome-extension/image-attachment.js';
 import { GROUP_MEMBERS_MAX, GROUP_PROJECTS_MAX, groupGuidance, orchestratorOf, registerGroup } from '../../chrome-extension/group.js';
@@ -40,6 +40,8 @@ const GroupBody = z.object({
   group_id: z.string().uuid().optional(),
   /** The conversations of an earlier group message, by agent. */
   missions: z.record(Name, z.string().uuid()).optional(),
+  /** The browser window of the panel the person typed in: the agents open their tabs there. */
+  window_id: z.number().int().min(0).optional(),
 }).strict().refine((b) => b.agents.length + b.projects.length > 0, { message: 'name at least one agent or project' });
 
 type Target = { agent: string; lead: boolean; project?: string; projectName?: string };
@@ -122,7 +124,7 @@ export function registerGroupRoutes(app: Router): void {
         const mission = existing.get(target.agent);
         if (mission) {
           const turn = plan.turnFor(mission.id, backendOf(target.agent, mission.backend_override), extra);
-          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, CHROME_ORIGIN, turn.shown);
+          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown);
           if (outcome.status >= 300) {
             const failure = outcome.body as { error?: unknown; message?: unknown };
             return { ...base, mission_id: mission.id, error: { code: typeof failure.error === 'string' ? failure.error : 'send_failed', message: typeof failure.message === 'string' ? failure.message : 'The message was not delivered.' } };
@@ -133,7 +135,7 @@ export function registerGroupRoutes(app: Router): void {
         const missionId = randomUUID();
         const first = plan.turnFor(missionId, backendOf(target.agent), extra);
         await spawnAgent(target.agent, first.input, undefined, {
-          missionId, ownerUserId: grant.user.id, origin: CHROME_ORIGIN, presentation: first.shown.presentation, images: first.images,
+          missionId, ownerUserId: grant.user.id, origin: chromeOrigin(body.data.window_id), presentation: first.shown.presentation, images: first.images,
           missionLabel: body.data.message.trim().slice(0, 200), explicitResume: null,
         });
         return { ...base, mission_id: missionId, spawned: true };
