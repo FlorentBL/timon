@@ -596,7 +596,7 @@
   "noConversationsHelp": {"message": "Choisissez un agent ci-dessous pour en commencer une."},
   "agentsTitle": {"message": "Agents autonomes"},
   "agentsIntro": {"message": "Laisse les agents que Timon lance de lui-même, comme les routines, les tâches du Kanban et les autres agents, naviguer dans ce Chrome, chacun dans une fenêtre à lui nommée « Timon · agent ». Ils ne voient jamais vos autres onglets."},
-  "agentsWarning": {"message": "Désactivé par défaut, pour de bonnes raisons. Activé, un agent peut ouvrir tout site non bloqué, avec les comptes où vous êtes connecté dans ce profil Chrome, et y cliquer et saisir sans que vous soyez devant l’écran. Il ne saisit jamais dans un champ de mot de passe. Bloquez les sites qu’il ne doit pas toucher, et activez « Demander avant chaque nouveau site » pour les valider un par un."},
+  "agentsWarning": {"message": "Activé par défaut, pour que vos agents travaillent dès l’appairage ; désactivez-le ici à tout moment. Activé, un agent peut ouvrir tout site non bloqué, avec les comptes où vous êtes connecté dans ce profil Chrome, et y cliquer et saisir sans que vous soyez devant l’écran. Il ne saisit jamais dans un champ de mot de passe. Bloquez les sites qu’il ne doit pas toucher, et activez « Demander avant chaque nouveau site » pour les valider un par un."},
   "agentsEnable": {"message": "Laisser les agents Timon naviguer seuls"},
   "agentsOffHint": {"message": "Les agents qui demandent Chrome apprennent qu’il est désactivé. Le prêt d’un onglet depuis le panneau latéral fonctionne comme avant, séparément."},
   "agentsSaved": {"message": "Enregistré."},

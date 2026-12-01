@@ -596,7 +596,7 @@
   "noConversationsHelp": {"message": "Pick an agent below to start one."},
   "agentsTitle": {"message": "Autonomous agents"},
   "agentsIntro": {"message": "Lets the agents Timon starts on its own, such as routines, Kanban tasks and other agents, browse in this Chrome, each in a window of its own named “Timon · agent”. They never see your other tabs."},
-  "agentsWarning": {"message": "Off by default, for good reason. When on, an agent can open any site that is not blocked, with the accounts you are signed in to in this Chrome profile, and click and type there without you being in front of the screen. It never types in a password field. Block the sites it must not touch, and switch on “Ask before each new site” if you want to approve them one by one."},
+  "agentsWarning": {"message": "On by default, so your agents can work right after pairing; switch it off here at any time. When on, an agent can open any site that is not blocked, with the accounts you are signed in to in this Chrome profile, and click and type there without you being in front of the screen. It never types in a password field. Block the sites it must not touch, and switch on “Ask before each new site” if you want to approve them one by one."},
   "agentsEnable": {"message": "Let Timon agents browse on their own"},
   "agentsOffHint": {"message": "Agents that ask for Chrome are told it is switched off. Lending a tab from the side panel works as before and is separate."},
   "agentsSaved": {"message": "Saved."},

@@ -84,7 +84,7 @@
       },
       "autonomy": {
         "title": "Laisser mes agents naviguer seuls",
-        "intro": "Un seul interrupteur pour tous vos profils connectés. Désactivé par défaut.",
+        "intro": "Un seul interrupteur pour tous vos profils connectés. Activé par défaut ; désactivez-le à tout moment.",
         "on": "Les agents peuvent naviguer seuls dans tous les profils connectés.",
         "off": "Les agents ne peuvent pas naviguer seuls.",
         "applied": "{count} profils connectés sur {total} l’appliquent.",
