@@ -827,6 +827,7 @@ Agents & missions:
   timon agent create <name> [flags]       new agent (prompt via --prompt-file or stdin)
   timon agent update <name> [flags]       partial update (omit prompt to leave unchanged)
     flags: --backend NAME          --model SLUG   --permission-mode MODE
+           --reasoning-effort LEVEL (checked by the daemon against the model; null clears)
            --cwd PATH               --project SLUG
            --role ROLE              (coder, reviewer, merger, research, ops, librarian,
                                     orchestrator…; a new agent without one is an orchestrator)
@@ -938,7 +939,7 @@ Tasks (Kanban backlog):
   timon task get <id>
   timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D] [--priority 1-5]
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
-                   [--model SLUG] [--permission-mode default|acceptEdits|bypassPermissions]
+                   [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
                    [--fallback-backend NAME|none] [--fallback-model SLUG]
                    [--deps id1,id2] [--scheduled ISO8601]
                    [--extra-skills s1,s2] [--extra-mcp mcp1,mcp2]
@@ -1568,7 +1569,7 @@ const AGENT_CONFIG_KEYS = [
   'backend', 'model', 'permission_mode', 'cwd', 'project', 'role',
   'allowed_tools', 'disallowed_tools',
   'skills', 'mcp_servers', 'excluded_mcp_servers',
-  'memory_scope', 'look', 'avatar',
+  'memory_scope', 'look', 'avatar', 'reasoningEffort',
 ];
 
 /** Pull config flags off argv and return them as a partial AgentConfig.
@@ -1577,7 +1578,9 @@ const AGENT_CONFIG_KEYS = [
  *                --excluded-mcp-servers (each accepts a comma-separated list,
  *                or repeat the flag to append).
  *  JSON field: --look (mascot look object, or null).
- *  --avatar emoji|image|mascot (null clears it). */
+ *  --avatar emoji|image|mascot (null clears it).
+ *  --reasoning-effort LEVEL (stored as `reasoningEffort`; the daemon checks it
+ *  against the model, `null` or `default` clears it). */
 function takeConfigFlags(argv) {
   const cfg = {};
   const strFlags = [
@@ -1624,7 +1627,27 @@ function takeConfigFlags(argv) {
   // Checked by the daemon too; `null` is the only word read here.
   const avatar = takeFlag(argv, 'avatar');
   if (avatar !== undefined) cfg.avatar = avatar === 'null' ? null : avatar;
+  const effort = takeFlag(argv, 'reasoning-effort');
+  if (effort !== undefined) cfg.reasoningEffort = effort === 'null' || effort === 'default' ? null : effort;
   return cfg;
+}
+
+/** The level is checked by `PATCH /config` only (the full upsert stores it
+ *  unchecked), so it travels apart from the rest of the config. */
+function splitReasoningEffort(config) {
+  const { reasoningEffort, ...rest } = config;
+  return { rest, effort: reasoningEffort };
+}
+
+/** Sets the level after the agent exists; the daemon's refusal is printed as is. */
+async function patchReasoningEffort(name, effort) {
+  if (effort === undefined) return;
+  const r = await httpRaw('PATCH', `/api/agents/${encodeURIComponent(name)}/config`, { reasoningEffort: effort });
+  if (r.ok) return;
+  const msg = r.body?.error ?? r.body?.message ?? `HTTP ${r.status}`;
+  process.stderr.write(`timon: --reasoning-effort refused: ${msg}${r.body?.code ? ` (${r.body.code})` : ''}\n` +
+    `       the other changes were saved; the level was not set\n`);
+  process.exit(1);
 }
 
 async function cmdAgentCreate(argv) {
@@ -1642,7 +1665,7 @@ async function cmdAgentCreate(argv) {
     process.stderr.write(`timon: agent "${name}" already exists — use \`timon agent update\`\n`);
     process.exit(1);
   }
-  const config = takeConfigFlags(argv);
+  const { rest: config, effort } = splitReasoningEffort(takeConfigFlags(argv));
   // The usage line says --prompt-file; readContent only knows --file.
   const promptFile = takeFlag(argv, 'prompt-file');
   if (promptFile) argv.push('--file', promptFile);
@@ -1657,6 +1680,7 @@ async function cmdAgentCreate(argv) {
   });
   process.stdout.write(JSON.stringify(j, null, 2) + '\n');
   printAgentWarnings(j);
+  await patchReasoningEffort(name, effort);
 }
 
 /** The daemon saved the agent but flags a setting that will not do what it says
@@ -1700,7 +1724,7 @@ async function cmdAgentUpdate(argv) {
     process.stderr.write(`timon: agent "${name}" not found — use \`timon agent create\`\n`);
     process.exit(1);
   }
-  const cfgPatch = takeConfigFlags(argv);
+  const { rest: cfgPatch, effort } = splitReasoningEffort(takeConfigFlags(argv));
   const promptFile = takeFlag(argv, 'prompt-file');
   // Read new prompt only if explicitly requested (file or stdin-with-content);
   // without --prompt-file and with a TTY stdin we leave the prompt untouched.
@@ -1742,14 +1766,22 @@ async function cmdAgentUpdate(argv) {
     });
     process.stdout.write(JSON.stringify(j, null, 2) + '\n');
     printAgentWarnings(j);
+    await patchReasoningEffort(name, effort);
     return;
   }
 
+  if (Object.keys(cfgPatch).length === 0 && effort !== undefined) {
+    // Only the level: the PATCH answers with the whole config, errors included.
+    const j = await http('PATCH', `${agentPath}/config`, { reasoningEffort: effort });
+    process.stdout.write(JSON.stringify(j, null, 2) + '\n');
+    printAgentWarnings(j);
+    return;
+  }
   if (Object.keys(cfgPatch).length === 0) {
     process.stderr.write('timon: nothing to update — pass --prompt-file/stdin or any --config flag\n');
     process.exit(64);
   }
-  const j = await request(http, 'PATCH', `${agentPath}/config`, cfgPatch);
+  const j = await request(http, 'PATCH', `${agentPath}/config`, effort === undefined ? cfgPatch : { ...cfgPatch, reasoningEffort: effort });
   process.stdout.write(JSON.stringify(j, null, 2) + '\n');
   printAgentWarnings(j);
 }
@@ -2231,6 +2263,9 @@ async function cmdTaskCreate(argv) {
   const fallbackBackend = takeFlag(argv, 'fallback-backend');
   const fallbackModel = takeFlag(argv, 'fallback-model');
   const permission = takeFlag(argv, 'permission-mode');
+  // Stored on the task and applied at spawn; the daemon checks nothing here, a
+  // level the model refuses fails the run, not the creation.
+  const reasoningEffort = takeFlag(argv, 'reasoning-effort');
   // --group-id: documented by the timon-task skill for a long time but never
   // read here — tasks created via the CLI had no group, and the wake-loop's
   // "group done" wakeup never fired for them.
@@ -2259,7 +2294,7 @@ async function cmdTaskCreate(argv) {
     process.stderr.write('usage: timon task create --title TEXT --agent NAME [--description D] [--priority 1-5]\n' +
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
       '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
-      '       [--backend NAME] [--model SLUG] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
+      '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
       '       [--fallback-backend NAME|none] [--fallback-model SLUG]\n' +
       '       [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n');
@@ -2292,6 +2327,7 @@ async function cmdTaskCreate(argv) {
     extra_allowed_tools: allow ? allow.split(',').map(s => s.trim()).filter(Boolean) : undefined,
     backend_override: backend || undefined,
     model_override: model || undefined,
+    reasoning_effort: reasoningEffort || undefined,
     fallback_backend_override: fallbackBackend || undefined,
     fallback_model_override: fallbackModel || undefined,
     permission_mode_override: permission || undefined,

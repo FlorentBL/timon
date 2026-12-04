@@ -178,6 +178,13 @@ const TOOLS = [
             'Leave unset → the project role decides. Must match backend_override. ' +
             'Use for one-off deviations.',
         },
+        reasoning_effort: {
+          type: 'string',
+          description:
+            'Reasoning effort for THIS task (e.g. "low", "medium", "high"; the levels depend on the model, see backends_list). ' +
+            'Lets one agent run one task on Sonnet/high and another on Opus/medium. Leave unset → the agent config decides. ' +
+            'It is stored as is and applied when the task runs.',
+        },
         extra_skills: {
           type: 'array', items: { type: 'string' },
           description: 'Skill ids injected for THIS task only (see skill_list). From a mission, no skill whose `allowed-tools` the agent does not already hold.',
@@ -1493,6 +1500,7 @@ async function runTool(rawName, args, ctx) {
       if (args.type !== undefined) body.type = args.type;
       if (args.backend_override !== undefined) body.backend_override = args.backend_override;
       if (args.model_override !== undefined) body.model_override = args.model_override;
+      if (args.reasoning_effort !== undefined) body.reasoning_effort = args.reasoning_effort;
       if (args.fallback_backend_override !== undefined) body.fallback_backend_override = args.fallback_backend_override;
       if (args.fallback_model_override !== undefined) body.fallback_model_override = args.fallback_model_override;
       if (args.permission_mode_override !== undefined) body.permission_mode_override = args.permission_mode_override;
@@ -1862,8 +1870,12 @@ async function runTool(rawName, args, ctx) {
       return { mission_id: r.mission_id };
     }
     case 'agent_create': {
-      const config = agentTools.pickAgentConfig(args);
+      // The full upsert stores the level unchecked: it goes through the config PATCH, which checks it against the model.
+      const { reasoningEffort, ...config } = agentTools.pickAgentConfig(args);
       const r = await call('POST', '/api/agents', { name: args.name, system_prompt: args.system_prompt, config });
+      if (reasoningEffort !== undefined) {
+        await call('PATCH', `/api/agents/${encodeURIComponent(args.name)}/config`, { reasoningEffort });
+      }
       return { name: r?.agent?.name ?? args.name, created: true };
     }
     case 'project_create': {
