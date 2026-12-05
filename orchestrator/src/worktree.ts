@@ -650,7 +650,12 @@ async function containedIn(repo: string, sha: string, holders: readonly string[]
 }
 
 /** Why a guarded removal kept something. `retry`: the next pass may decide otherwise without anyone acting. */
-export type RemovalRefusal = { reason: string; retry: boolean };
+export type RemovalRefusal = {
+  reason: string;
+  retry: boolean;
+  /** Git itself failed to remove a folder every guard accepted (a lock, a submodule): the GC backs off instead of probing it each pass. */
+  gitFailed?: boolean;
+};
 
 const GENERATED_CACHE_DIRS = ['.grepai', 'node_modules', '__pycache__', '.pytest_cache'];
 
@@ -666,6 +671,28 @@ async function worktreeChangesRefusal(path: string): Promise<RemovalRefusal | nu
   ]);
   if (untracked.code !== 0 || untracked.timedOut) return { reason: 'git cannot read its state', retry: true };
   return untracked.stdout ? { reason: 'it holds changes never committed', retry: false } : null;
+}
+
+/**
+ * Null when every initialized submodule of the worktree is at the commit the
+ * parent records, with no change and no untracked file; a refusal otherwise.
+ * `git submodule status` marks a submodule that moved with `+`, a conflicted
+ * one with `U`, an uninitialized one with `-`.
+ */
+async function submodulesRefusal(path: string): Promise<RemovalRefusal | null> {
+  const status = await gitProbe(path, ['submodule', 'status', '--recursive']);
+  if (status.code !== 0 || status.timedOut) return { reason: 'git cannot read its submodules', retry: true };
+  for (const line of status.stdout.split('\n')) {
+    if (!line.trim()) continue;
+    const mark = line[0];
+    if (mark === '-') continue;
+    const sub = line.slice(1).trim().split(' ')[1];
+    if (mark !== ' ' || !sub) return { reason: `its submodule ${sub ?? '?'} is not at the commit the parent records`, retry: false };
+    const dirty = await gitProbe(join(path, sub), ['status', '--porcelain', '-z', '--untracked-files=all']);
+    if (dirty.code !== 0 || dirty.timedOut) return { reason: 'git cannot read the state of a submodule', retry: true };
+    if (dirty.stdout) return { reason: `its submodule ${sub} holds changes never committed`, retry: false };
+  }
+  return null;
 }
 
 async function cleanGeneratedCaches(path: string, check: () => void): Promise<void> {
@@ -772,12 +799,27 @@ export async function removeWorktreeGuarded(r: GuardedRemoval): Promise<GuardedR
       await cleanGeneratedCaches(r.path, check);
       check();
       // From the common dir, never from inside the folder: Windows locks a process's current directory.
-      await exec('git', ['-C', own, 'worktree', 'remove', r.path], { timeout: 15_000 });
+      try {
+        await exec('git', ['-C', own, 'worktree', 'remove', r.path], { timeout: 15_000 });
+      } catch (err) {
+        // Git refuses a worktree holding an initialized submodule unless forced,
+        // and that refusal repeats forever. It is only overridden once every
+        // submodule is proven clean and at the commit the parent records, so
+        // the force can discard nothing but what the parent already has.
+        if (!/submodules? cannot be (moved or )?removed|contain(s|ing)? .*submodule/i.test(String((err as Error).message))) throw err;
+        const dirty = await submodulesRefusal(r.path);
+        if (dirty) {
+          late.refusal = dirty;
+          throw new Error(dirty.reason);
+        }
+        check();
+        await exec('git', ['-C', own, 'worktree', 'remove', '--force', r.path], { timeout: 30_000 });
+      }
       invalidateGitReads();
     } catch (err) {
       giveBack();
       if (existsSync(r.path)) await prepareWorktreeDependencies(r.sourceRepo, r.path);
-      return { ok: false, ...(late.refusal ?? { reason: (err as Error).message.split('\n')[0] ?? 'git refused', retry: false }) };
+      return { ok: false, ...(late.refusal ?? { reason: (err as Error).message.split('\n')[0] ?? 'git refused', retry: false, gitFailed: true }) };
     }
     // No grace: git has just let go of this folder. A failed remove leaves its `.git`, which purgeShell refuses to touch.
     purgeShell(root, r.path, 0, Date.now());
