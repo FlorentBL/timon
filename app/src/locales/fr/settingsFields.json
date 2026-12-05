@@ -9,6 +9,10 @@
       "label": "Conservation des faits bruts de la mémoire",
       "description": "Les faits bruts notés par les agents après leurs missions (learnings, et les fichiers learnings.jsonl de chaque agent) plus anciens que cette durée sont effacés pour de bon, une fois par jour. Les règles de mémoire ne sont pas touchées. 0 garde tout.",
       "unit": "jours"
+    },
+    "TIMON_FALLBACK_GLOBAL_FIRST": {
+      "label": "Essayer mon secours avant l’appariement automatique",
+      "description": "Désactivé (par défaut) : le backend de secours ci-dessus passe en dernier, après la matrice d’équivalence de modèles, qui garde le niveau du modèle d’origine. Activé : quand un backend de secours est défini, il est essayé juste après les autres connexions du pilote et avant la matrice ; s’il est indisponible, la matrice prend le relais comme d’habitude. Les règles de tâche et de série restent prioritaires."
     }
   }
 }

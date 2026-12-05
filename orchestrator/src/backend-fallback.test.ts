@@ -375,6 +375,47 @@ test('the fixed setting stays the last resort when the equivalence finds nothing
   }
 });
 
+test('TIMON_FALLBACK_GLOBAL_FIRST: the global fallback is tried before the matrix, falls through when unusable', async () => {
+  const { invalidateSettingsCache } = await import('./settings.js');
+  clearBackendCooldown('claude');
+  clearBackendCooldown('codex');
+  clearBackendCooldown('grok');
+  const scope = { seriesId: null, scope: 'orchestrator' as const, fromModel: 'haiku' };
+  const setFirst = (v: string | undefined) => {
+    if (v === undefined) delete process.env.TIMON_FALLBACK_GLOBAL_FIRST;
+    else process.env.TIMON_FALLBACK_GLOBAL_FIRST = v;
+    invalidateSettingsCache();
+  };
+  try {
+    // Off (default): the matrix keeps the tier.
+    setFirst(undefined);
+    assert.equal(fallbackFor('claude', scope)?.model, 'gpt-5.6-luna');
+    // On: the fixed setting wins, with its backend's default model.
+    setFirst('1');
+    const first = fallbackFor('claude', scope);
+    assert.equal(first?.backend, 'codex');
+    assert.notEqual(first?.model, 'gpt-5.6-luna');
+    // A task override still wins over it.
+    assert.equal(fallbackFor('claude', scope, { backend: 'grok', model: null })?.backend, 'grok');
+    // Unavailable global fallback: the matrix takes over.
+    noteBackendRateLimit('codex', hit());
+    const dry = fallbackFor('claude', scope);
+    assert.ok(dry, 'the matrix must still find a target');
+    assert.notEqual(dry?.backend, 'codex');
+    assert.notEqual(dry?.backend, 'claude');
+    clearBackendCooldown('codex');
+    // Global fallback unset: nothing changes, the matrix answers.
+    delete process.env.TIMON_FALLBACK_BACKEND;
+    invalidateSettingsCache();
+    assert.equal(fallbackFor('claude', scope)?.model, 'gpt-5.6-luna');
+  } finally {
+    process.env.TIMON_FALLBACK_BACKEND = 'codex';
+    setFirst(undefined);
+    clearBackendCooldown('codex');
+    clearBackendCooldown('grok');
+  }
+});
+
 test('no manual config anywhere: the equivalence matrix takes over, at an equal tier', async () => {
   const { invalidateSettingsCache } = await import('./settings.js');
   // Empty the env TOO: it overrides the database, and as long as it is 'codex' the
