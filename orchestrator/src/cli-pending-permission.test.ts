@@ -94,3 +94,21 @@ test('health prints the load threshold and what holds the queue', async () => {
   const idle = await run(['health'], { ...health, dispatchHold: null });
   assert.doesNotMatch(idle.stdout, /dispatch {5}:/);
 });
+
+// #79: the list flags each waiting task too, and the project delay has a CLI.
+test('task list names every running task that waits on a card', async () => {
+  const tasks = [{ id: 'task-a', status: 'IN_PROGRESS', pending_permission: waiting() }, { id: 'task-b', status: 'PENDING' }];
+  const r = await run(['task', 'list'], { tasks });
+  assert.equal(r.code, 0);
+  assert.deepEqual(JSON.parse(r.stdout), tasks, 'stdout stays plain JSON');
+  assert.match(r.stderr, /task task-a: waiting for a permission \(Bash\)/);
+  assert.doesNotMatch(r.stderr, /task-b/);
+});
+
+test('project card-timeout prints the project delay', async () => {
+  const body = { project: 'lib', card_timeout_ms: 20 * MIN, effective_ms: 20 * MIN };
+  const r = await run(['project', 'card-timeout', 'lib'], body);
+  assert.equal(r.code, 0);
+  assert.deepEqual(JSON.parse(r.stdout), body);
+  assert.equal((await run(['project', 'card-timeout', 'lib', '--minutes', 'x'], body)).code, 64);
+});

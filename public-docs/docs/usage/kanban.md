@@ -393,6 +393,10 @@ When the agent of a running task asks for a permission or asks you a question, i
 
 `timon task get TASK_ID` and `timon status MISSION_ID` report the same wait: a `pending_permission` field in their JSON (`kind`, `tool_name`, `since`, `expires_at`, `remaining_ms`, `count`), and one readable line on stderr, so a script reading stdout is not disturbed. Agents read the same field with `kanban_get` and `mission_status`. On a running task the field is `null` when nothing waits, and also when your account can read the task but not its mission: the right to read every task does not include the right to read every mission.
 
+`timon task list` prints the same line on stderr for each running task that waits.
+
+The delay before an autonomous mission's Allow / Deny card is refused comes from **Delay before auto-deny** in Settings. A project can have its own: `timon project card-timeout my-app --minutes 20` (`0` never refuses, `--reset` goes back to the global setting; the same is `PUT /api/projects/:slug/card-timeout` with `{ "card_timeout_ms": … }`, which needs `projects:manage`). The project's delay applies to the tasks of that project; a form (`question`, `kanban_plan`) keeps its own longer delay, but never expires before a card of the project. The ceiling stays 80 % of **Blocked turn before reap**, whatever the project sets. A delay per role is not available yet.
+
 ## A task waiting to start
 
 Timon holds back new tasks while the machine is busy: the one-minute load is above the threshold (`TIMON_LOAD_THRESHOLD` per core, 0.9 by default), the live-mission cap (`TIMON_MAX_LIVE_MISSIONS`) or the parallel-task cap (`TIMON_MAX_PARALLEL`) is reached, or the disk is almost full. A pending task that is ready to run says so on its card: **Waiting to start: machine load 9.9 > 5.4 for 7 min**, **Waiting to start: 4/4 missions running**, **Waiting to start: 8/8 tasks running** or **Waiting to start: disk almost full**. The line goes as soon as the task starts. A task that still waits for one of its dependencies does not show it: it waits for that task, not for the machine.

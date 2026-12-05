@@ -247,6 +247,9 @@ Projects (agent roles per project):
                        [--remote-url PUSH_URL] | --reset
                                              changes what you pass (needs projects:manage); an empty
                                              --account, --gh-config-dir or --remote-url clears it
+  timon project card-timeout <slug> [--minutes N | --reset]
+                                             the delay before an autonomous mission's Allow / Deny card of
+                                             the project is auto-denied (0 = never; --reset = global setting)
   timon project create <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
                                              registers a project; the cwd must already exist on the host
@@ -955,10 +958,10 @@ usage: timon project get-integration <slug> [--check]
 usage: timon workspace list [--json]
 ```
 
-### timon project list|roles|set-role|get-integration|set-integration|create|update|demo …
+### timon project list|roles|set-role|get-integration|set-integration|card-timeout|create|update|demo …
 
 ```text
-usage: timon project <list|roles|set-role|get-integration|set-integration|create|update|demo> …
+usage: timon project <list|roles|set-role|get-integration|set-integration|card-timeout|create|update|demo> …
 ```
 
 ### timon msg send to_agent payload...

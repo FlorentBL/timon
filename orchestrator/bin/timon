@@ -1020,6 +1020,9 @@ Projects (agent roles per project):
                        [--remote-url PUSH_URL] | --reset
                                              changes what you pass (needs projects:manage); an empty
                                              --account, --gh-config-dir or --remote-url clears it
+  timon project card-timeout <slug> [--minutes N | --reset]
+                                             the delay before an autonomous mission's Allow / Deny card of
+                                             the project is auto-denied (0 = never; --reset = global setting)
   timon project create <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
                                              registers a project; the cwd must already exist on the host
@@ -2233,7 +2236,13 @@ async function cmdTaskList(argv) {
   // CLI keeps printing every task exactly as stored.
   const path = status ? `/api/tasks?full=1&status=${encodeURIComponent(status)}` : '/api/tasks?full=1';
   const j = await http('GET', path);
-  process.stdout.write(JSON.stringify(j.tasks || [], null, 2) + '\n');
+  const tasks = j.tasks || [];
+  process.stdout.write(JSON.stringify(tasks, null, 2) + '\n');
+  for (const t of tasks) {
+    if (!t.pending_permission) continue;
+    process.stderr.write(`task ${t.id}: `);
+    notePendingPermission(t.pending_permission);
+  }
 }
 
 async function cmdTaskGet(argv) {
@@ -3036,6 +3045,29 @@ async function cmdProjectSetIntegration(argv) {
   process.stdout.write(JSON.stringify(j, null, 2) + '\n');
 }
 
+const CARD_TIMEOUT_USAGE =
+  'usage: timon project card-timeout <slug>                 (show the delay of the project)\n' +
+  '       timon project card-timeout <slug> --minutes N     (0 = never auto-deny)\n' +
+  '       timon project card-timeout <slug> --reset         (back to the global setting)\n';
+
+/** `project card-timeout`: the project's delay before an autonomous mission's card is auto-denied. */
+async function cmdProjectCardTimeout(argv) {
+  const reset = argv.includes('--reset');
+  const rest = argv.filter((a) => a !== '--reset');
+  const minutes = takeFlag(rest, 'minutes');
+  const slug = rest[0];
+  const n = minutes === undefined ? null : Number(minutes);
+  if (!slug || rest.length > 1 || (reset && minutes !== undefined) || (n !== null && (!Number.isFinite(n) || n < 0))) {
+    process.stderr.write(CARD_TIMEOUT_USAGE);
+    process.exit(64);
+  }
+  const path = `/api/projects/${encodeURIComponent(slug)}/card-timeout`;
+  const j = reset ? await http('DELETE', path)
+    : n === null ? await http('GET', path)
+      : await http('PUT', path, { card_timeout_ms: Math.round(n * 60_000) });
+  process.stdout.write(JSON.stringify(j, null, 2) + '\n');
+}
+
 const PROJECT_META_FLAGS = ['name', 'cwd', 'workspace', 'color', 'icon', 'speech', 'kind', 'status'];
 
 /** `project create|update`: same body as the MCP tools. An unknown workspace is refused unless --create-workspace. */
@@ -3086,6 +3118,7 @@ async function cmdProject(argv) {
     case 'set-role':  return cmdProjectSetRole(rest);
     case 'get-integration': return cmdProjectGetIntegration(rest);
     case 'set-integration': return cmdProjectSetIntegration(rest);
+    case 'card-timeout': return cmdProjectCardTimeout(rest);
     case 'create':
     case 'update':    return cmdProjectWrite(sub, rest);
     case 'demo': {
@@ -3094,7 +3127,7 @@ async function cmdProject(argv) {
       return;
     }
     default:
-      process.stderr.write('usage: timon project <list|roles|set-role|get-integration|set-integration|create|update|demo> …\n');
+      process.stderr.write('usage: timon project <list|roles|set-role|get-integration|set-integration|card-timeout|create|update|demo> …\n');
       process.exit(64);
   }
 }
