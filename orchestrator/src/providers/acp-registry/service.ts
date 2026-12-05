@@ -132,6 +132,12 @@ export function dialectIdOf(agentId: string): string {
  * Mistral Vibe announces its approval policies as session modes (`ask`, `accept-edits` its default,
  * `smart-approve`, `auto-approve`), through `session/set_mode` and a `mode` config option alike. Left on
  * `accept-edits`, it asks before every command and every MCP tool, whatever the agent's permission mode says.
+ *
+ * Devin opens every `devin acp` session in `accept-edits` and ignores its own config file and
+ * `DEVIN_PERMISSION_MODE` there; it announces `accept-edits`, `smart`, `ask`, `plan` and `bypass`. `default`
+ * maps to `ask` (the mode that asks before acting, like Timon's default), `auto` to `smart`. `bypass` is
+ * reached ONLY from `bypassPermissions`: `dontAsk` stays out of the table, since it means "never prompt, deny
+ * what is not allowed" and must not silently become "allow everything".
  */
 const REGISTRY_SESSION_MODES: Readonly<Record<string, Readonly<Partial<Record<PermissionMode, string>>>>> = {
   'mistral-vibe': {
@@ -140,6 +146,13 @@ const REGISTRY_SESSION_MODES: Readonly<Record<string, Readonly<Partial<Record<Pe
     acceptEdits: 'accept-edits',
     auto: 'smart-approve',
     bypassPermissions: 'auto-approve',
+  },
+  devin: {
+    plan: 'plan',
+    default: 'ask',
+    acceptEdits: 'accept-edits',
+    auto: 'smart',
+    bypassPermissions: 'bypass',
   },
 };
 

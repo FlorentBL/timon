@@ -87,3 +87,18 @@ test('a registry agent with no table keeps the mode it opens in', async () => {
   assert.equal(registryAgentSpec(installed('some-agent'), '/opt/agent', null).sessionModes, undefined);
   assert.deepEqual(await open('some-agent', 'bypassPermissions'), []);
 });
+
+test('Devin: each permission mode selects the ACP mode it maps to, and bypass only for bypassPermissions', async () => {
+  const ids = ['accept-edits', 'smart', 'ask', 'plan', 'bypass'];
+  const devin = {
+    sessionId: 's-1',
+    modes: { currentModeId: 'accept-edits', availableModes: ids.map((id) => ({ id, name: id })) },
+  };
+  const sent = async (mode: string) => (await open('devin', mode, devin)).map((m) => m.params);
+  assert.deepEqual(await sent('bypassPermissions'), [{ sessionId: 's-1', modeId: 'bypass' }]);
+  assert.deepEqual(await sent('auto'), [{ sessionId: 's-1', modeId: 'smart' }]);
+  assert.deepEqual(await sent('default'), [{ sessionId: 's-1', modeId: 'ask' }]);
+  assert.deepEqual(await sent('plan'), [{ sessionId: 's-1', modeId: 'plan' }]);
+  assert.deepEqual(await sent('acceptEdits'), [], 'Devin already opens in accept-edits');
+  assert.deepEqual(await sent('dontAsk'), [], 'dontAsk never selects bypass');
+});
