@@ -466,6 +466,13 @@ type FallbackScopeArg = {
  *   4. FIXED SETTING (`TIMON_FALLBACK_BACKEND`) — last resort, when equivalence
  *      finds nothing (model unknown to the matrix, all equivalents dry).
  *
+ *   OPT-IN ORDER (`TIMON_FALLBACK_GLOBAL_FIRST`, off by default, issue #186):
+ *   when on AND the fixed setting is set, level 4 moves up between 2 bis and
+ *   3, for operators who chose a backup on purpose and want it honoured even
+ *   when another provider has an equivalent model. If that target is dry,
+ *   signed out or missing, the matrix takes over exactly as before. The
+ *   default order above is unchanged.
+ *
  * The two refusal sentinels stay hard stops, never an "otherwise":
  * `taskOverride.backend === 'none'` and a series rule with a null backend both
  * say "I would rather it stopped than continued somewhere else".
@@ -543,6 +550,15 @@ export function fallbackFor(
     }
   }
 
+  // Opt-in (TIMON_FALLBACK_GLOBAL_FIRST, off by default): an operator who set
+  // a global fallback on purpose gets it before the matrix. Unset or unusable
+  // (cooling down, signed out, CLI missing), it falls through to the matrix.
+  const globalTarget = () => usable(settingStr('TIMON_FALLBACK_BACKEND').trim(), settingStr('TIMON_FALLBACK_MODEL'));
+  if (settingBool('TIMON_FALLBACK_GLOBAL_FIRST')) {
+    const first = globalTarget();
+    if (first) return first;
+  }
+
   // No applicable decision: the nearest neighbour of the model being left.
   const equivalent = defaultEquivalentFallback(
     from,
@@ -551,7 +567,7 @@ export function fallbackFor(
   );
   if (equivalent) return equivalent;
 
-  const global = usable(settingStr('TIMON_FALLBACK_BACKEND').trim(), settingStr('TIMON_FALLBACK_MODEL'));
+  const global = globalTarget();
   if (global) return global;
   if (pilot && scope) alertPilotStranded(from, scope.seriesId, owner ?? null);
   return null;

@@ -82,6 +82,10 @@
       "label": "Fallback model",
       "description": "Model used when the fallback backend above is the one that answers. Empty = that backend's default model. Has no effect on fallbacks coming from the series or the equivalence matrix, which carry their own model."
     },
+    "TIMON_FALLBACK_GLOBAL_FIRST": {
+      "label": "Try my fallback before automatic matching",
+      "description": "Off (default): the fallback backend above is used last, after the model-equivalence matrix, which keeps the original model tier. On: when a fallback backend is set, it is tried right after the pilot's other connections and before the matrix; if it is unavailable, the matrix takes over as usual. Task and series rules always win."
+    },
     "TIMON_FALLBACK_COOLDOWN_MS": {
       "label": "How long a backend stays sidelined",
       "description": "Applied only when the provider does NOT give the time its quota reopens. When it does, that time is the one that counts. Default: 5 h, Anthropic's sliding window.",
