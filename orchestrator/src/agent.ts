@@ -117,6 +117,7 @@ import {
   backgroundDescendants, cliBaseline, cliProcessPid, readProcessTable, type ProcessEntry,
 } from './host/process-tree.js';
 import { MissionSession, permissionHost, questionHost, type PermissionGate } from './mission-session.js';
+import type { AgentToolRules } from './approval-rules.js';
 import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHandle } from './mission-handle.js';
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
@@ -1492,6 +1493,42 @@ export function resolveSpawnSkills(agentName: string, cfg: AgentConfig, forcedSk
   }, forcedSkills);
 }
 
+/**
+ * The grants a spawn adds to the agent's own `allowed_tools`: its skills'
+ * frontmatter and the mission's `extra_allowed_tools`. A skill (timon-task…)
+ * thus carries its own permission prerequisites without being copied on every
+ * agent.
+ */
+function missionGrants(agentName: string, cfg: AgentConfig, forcedSkills: string[], extraAllowedJson: string | null | undefined): string[] {
+  const skillAllowed = readSkillsAllowedTools(resolveSpawnSkills(agentName, cfg, forcedSkills).map((sk) => sk.id));
+  let extraAllowed: string[] = [];
+  if (extraAllowedJson) {
+    try {
+      const arr: unknown = JSON.parse(extraAllowedJson);
+      if (Array.isArray(arr)) extraAllowed = arr.filter((v): v is string => typeof v === 'string');
+    } catch { /* malformed JSON — ignore */ }
+  }
+  return [...skillAllowed, ...extraAllowed];
+}
+
+/**
+ * The agent's `allowed_tools` and `disallowed_tools` for one mission, resolved
+ * as its spawn resolves them, for the gate that applies them to an ACP agent's
+ * calls (`sessionPermissionGate`): such an agent is never told of them.
+ * Read at each request, so an edit of the agent's rules holds from its next
+ * call.
+ */
+export function missionToolRules(missionId: string, agentName: string): AgentToolRules {
+  const cfg = loadConfig(agentName);
+  const row = dbApi.getMission(missionId);
+  if (row?.cwd_override) cfg.cwd = row.cwd_override;
+  const grants = missionGrants(agentName, cfg, parseExtraSkills(row?.extra_skills), row?.extra_allowed_tools);
+  return {
+    allowed: [...new Set([...(cfg.allowed_tools ?? []), ...grants])],
+    disallowed: cfg.disallowed_tools ?? [],
+  };
+}
+
 /** What one skill shows in the prompt: its body (`import`) or its catalogue line (`include`). */
 export function skillPromptContent(id: string, mode: SkillMode, content: string): string {
   return mode === 'import'
@@ -2700,17 +2737,8 @@ async function spawnTurn(args: {
   // per-spawn extras. This way a skill (e.g. timon-task) carries its own
   // permission prerequisites without duplicating them on every agent.
   {
-    const skillAllowed = readSkillsAllowedTools(resolveSpawnSkills(agentName, cfg, forcedSkills).map((sk) => sk.id));
-    let extraAllowed: string[] = [];
-    if (missionRow?.extra_allowed_tools) {
-      try {
-        const arr = JSON.parse(missionRow.extra_allowed_tools);
-        if (Array.isArray(arr)) extraAllowed = arr.filter((v) => typeof v === 'string');
-      } catch { /* malformed JSON — ignore */ }
-    }
-    if (skillAllowed.length || extraAllowed.length) {
-      cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...skillAllowed, ...extraAllowed])];
-    }
+    const grants = missionGrants(agentName, cfg, forcedSkills, missionRow?.extra_allowed_tools);
+    if (grants.length) cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...grants])];
   }
   // Backend resolved BEFORE the prompt: the preamble describes its
   // capabilities (permissions, connectors) and so must know who will
@@ -7003,6 +7031,10 @@ function finalizeUnservedTask(agent: RunningAgent): void {
  * left becomes an Allow/Deny card, refused at once on a mission nobody watches
  * when the mode is `auto` or `acceptEdits`. A conversion mission is never allowed by its mode, and its shell or
  * write tools are denied before any card (TODO #469).
+ *
+ * Before the mode, the agent's own `allowed_tools` and `disallowed_tools`,
+ * which an ACP agent is never told of (`agentRulesVerdict`): a refusal comes
+ * first, a grant after the guard on another project's folders.
  */
 export const sessionPermissionGate: PermissionGate = async (input) => {
   // A conversion mission is never auto-allowed, and its shell or write cards never open (TODO #469).
@@ -7010,21 +7042,29 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
   const refusal = conversion ? conversionToolCardRefusal(input.tool_name) : null;
   if (refusal) return { behavior: 'deny', message: refusal };
   if (!conversion) {
-    const { crossProjectWriteGuard, permissionModeVerdict } = await import('./cross-project-guard.js');
+    const {
+      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict,
+    } = await import('./cross-project-guard.js');
     // An ACP request is named after its title: its kind and the files it names say what it writes.
     const call = input.acp ?? null;
+    const asked = {
+      missionId: input.mission_id, toolName: input.tool_name, input: input.input, toolUseId: input.tool_use_id, call,
+    };
+    // The agent's allowed_tools / disallowed_tools, which an ACP agent never sees: a refusal before any card.
+    const byRules = agentRulesVerdict({ ...asked, agent: input.agent });
+    if (byRules.decision === 'deny') return { behavior: 'deny', message: byRules.message };
     // A write into another project's folder is a person's call, outside bypass and auto (TODO #1239).
     const verdict = await crossProjectWriteGuard({
-      missionId: input.mission_id, agent: input.agent, toolName: input.tool_name, input: input.input,
-      toolUseId: input.tool_use_id, call, ...(input.signal ? { signal: input.signal } : {}),
+      ...asked, agent: input.agent, ...(input.signal ? { signal: input.signal } : {}),
       ...(input.retireAtOnce ? { retireAtOnce: true } : {}),
     });
     if (verdict.decision === 'allow') return { behavior: 'allow' };
     if (verdict.decision === 'deny') return { behavior: 'deny', message: verdict.message };
-    const byMode = permissionModeVerdict({
-      missionId: input.mission_id, toolName: input.tool_name, input: input.input, toolUseId: input.tool_use_id, call,
-      ...(input.timonScopes ? { timonScopes: true } : {}),
-    });
+    if (byRules.decision === 'allow') {
+      journalAgentGrant(asked, byRules);
+      return { behavior: 'allow' };
+    }
+    const byMode = permissionModeVerdict({ ...asked, ...(input.timonScopes ? { timonScopes: true } : {}) });
     if (byMode.decision === 'allow') return { behavior: 'allow' };
     if (byMode.decision === 'deny') return { behavior: 'deny', message: byMode.message };
   }
