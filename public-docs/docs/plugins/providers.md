@@ -996,9 +996,10 @@ one that lifts their own sandbox. `launchArgs(spawn)` returns arguments added
 after `args` for one launch, and sees the launch's permission mode in
 `spawn.cfg.permission_mode`. An ACP session keeps the mode it was launched
 with, so the flag holds for the whole process. The model probe never gets
-these arguments. Antigravity's row adds `--dangerously-skip-permissions` under
-`bypassPermissions` only: there, Timon's gate already allows every request, and
-the flag also runs agy's commands outside its own terminal sandbox.
+these arguments. Prefer a session mode whenever the agent has one: a flag that
+approves the agent's tools inside it hides them from Timon's gate, so the
+agent's denied tools can no longer refuse them. Antigravity's row passes no
+flag, even under `bypassPermissions`, for that reason.
 
 Timon declares the HTTP MCP servers of a session (ACP's `McpServerHttp`) only to
 an agent that announces `mcpCapabilities.http` when it starts, because an entry

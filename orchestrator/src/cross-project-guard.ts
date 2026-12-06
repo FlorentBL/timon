@@ -199,7 +199,9 @@ function journalMode(input: ModeVerdictInput, type: ModeEvent, mode: string, pat
  * every backend).
  *
  *   - `bypassPermissions`: allowed, with a line in the thread. No card on any
- *     backend: whoever picked "no guard rail" meant it.
+ *     backend: whoever picked "no guard rail" meant it. Only the agent's own
+ *     `disallowed_tools` still refuses, and on an ACP call the session gate
+ *     reads it before this (`agentRulesVerdict`); claude's CLI holds it itself.
  *   - `auto` and `acceptEdits`: a file edit whose files all lie in the
  *     mission's ground (`fileEditTargets`, `outsideProjectPaths`) is allowed.
  *     An edit that names no file Timon can read is not taken for one inside.
@@ -307,14 +309,17 @@ export function agentRuleRefusalMessage(rule: string): string {
  * agent never sees them, so Timon applies them, with claude's meaning
  * (`agentRuleMatch`).
  *
- *   - A refusal holds in every mode the agent asks in, before any card, and
- *     leaves a line in the thread.
+ *   - A refusal holds in every mode the agent asks in, `bypassPermissions`
+ *     included, before any card, and leaves a line in the thread. In bypass
+ *     it is the only thing that refuses, as claude's `--disallowedTools`
+ *     does (decision of 06/12/2026): agy runs there in `accept-edits` and
+ *     asks about every command. The list every agent is denied
+ *     (`agentForbiddenCommand`) is not read here: bypass blocks no command
+ *     of its own (decision of 05/12/2026).
  *   - A grant spares the card in `default`, `acceptEdits` and `auto`,
  *     attended or not; the caller applies it after the guard on another
  *     project's folders, which a grant never opens (`journalAgentGrant`).
- *   - `bypassPermissions`: no opinion. agy runs with its own approvals lifted
- *     there and asks nothing; what another agent still asks is allowed by the
- *     mode, as before.
+ *     In bypass the mode allows anyway.
  *
  * A call that is not an ACP one (pi applies the rules in its own bridge), a
  * form card, or rules that cannot be read: no opinion, the mode and the card
@@ -325,7 +330,6 @@ export function agentRulesVerdict(input: AgentRulesInput): AgentRulesVerdict {
   const mission = dbApi.getMission(input.missionId);
   if (!mission) return { decision: 'none' };
   const mode = missionMode(input.missionId);
-  if (mode === 'bypassPermissions') return { decision: 'none' };
   let rules: AgentToolRules;
   try {
     rules = input.rules ?? missionToolRules(input.missionId, input.agent);

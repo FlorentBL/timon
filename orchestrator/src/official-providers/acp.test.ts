@@ -127,12 +127,8 @@ test('buildSpawn: opencode and Antigravity are launched as `acp`, Hermes as laun
   }
 });
 
-test('Antigravity in bypass runs outside its own sandbox; every other mode, a one-shot and the other agents keep `acp` alone', async () => {
-  for (const mode of ['bypassPermissions', 'danger-full-access']) {
-    const spawn = await buildUnderSeal('antigravity', opts({}, { permission_mode: mode }));
-    assert.deepEqual(spawn.args, ['acp', '--dangerously-skip-permissions'], mode);
-  }
-  for (const mode of ['auto', 'acceptEdits', 'default', 'plan', 'dontAsk', undefined]) {
+test('Antigravity is launched as `acp` alone in every mode, bypass included: no flag approves its tools out of the gate\'s sight', async () => {
+  for (const mode of ['bypassPermissions', 'danger-full-access', 'auto', 'acceptEdits', 'default', 'plan', 'dontAsk', undefined]) {
     const spawn = await buildUnderSeal('antigravity', opts({}, { permission_mode: mode }));
     assert.deepEqual(spawn.args, ['acp'], String(mode));
   }
@@ -456,8 +452,8 @@ async function sessionModeSelected(id: (typeof IDS)[number], mode: string, over:
   }
 }
 
-test('Antigravity runs the session mode of the mission\'s permission mode: bypass gets its most permissive one, not `default`', async () => {
-  assert.equal(await sessionModeSelected('antigravity', 'bypassPermissions'), 'auto');
+test('Antigravity runs the session mode of the mission\'s permission mode: bypass gets `accept-edits`, where every command comes to the gate', async () => {
+  assert.equal(await sessionModeSelected('antigravity', 'bypassPermissions'), 'accept-edits');
   assert.equal(await sessionModeSelected('antigravity', 'acceptEdits'), 'accept-edits');
   assert.equal(await sessionModeSelected('antigravity', 'plan'), 'plan');
   assert.equal(await sessionModeSelected('antigravity', 'default'), null, 'the session already opens in `default`');
