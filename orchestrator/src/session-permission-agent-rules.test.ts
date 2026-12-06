@@ -26,6 +26,7 @@ const { permissionHost } = await import('./mission-session.js');
 const { listPending } = await import('./permissions.js');
 const { toolName } = await import('./backends/acp/events.js');
 const { agentRuleMatch } = await import('./approval-rules.js');
+const { agentForbiddenCommand } = await import('./backends/command-policy.js');
 const { forgetProjectRoots } = await import('./cross-project-writes.js');
 const { writeMeta } = await import('./projects.js');
 const { agentConfig, agentDir } = await import('./paths.js');
@@ -57,6 +58,7 @@ const TASK_DEFAULT = mission('default', 'dispatcher');
 const CHAT_DEFAULT = mission('default', 'chat');
 const CHAT_PLAN = mission('plan', 'chat');
 const TASK_BYPASS = mission('bypassPermissions', 'dispatcher');
+const CHAT_BYPASS = mission('bypassPermissions', 'chat');
 const CONVERSION = mission('acceptEdits', 'chat', { browser_recording_id: 'br-00000000-0000-4000-8000-000000000469' });
 
 type AcpCall = { kind?: string | null; title?: string | null; rawInput?: unknown };
@@ -148,8 +150,40 @@ test('a refusal comes before any card, on a conversation as unattended, with the
   assert.match(verdict.message ?? '', /disallowed_tools.*Bash\(rm:\*\)/);
 });
 
-test('bypass is left as it is: what agy still asks goes through, a refused command included', async () => {
-  assert.deepEqual(await ask(TASK_BYPASS, agyCommand('rm -rf build')), { allow: true });
+test('bypass: the agent\'s disallowed_tools refuse with no card, on a conversation as unattended', async () => {
+  const before = listPending(CHAT_BYPASS).length;
+  assert.deepEqual(await ask(TASK_BYPASS, agyCommand('rm -rf build')), { allow: false });
+  assert.deepEqual(await ask(CHAT_BYPASS, agyCommand('git commit --no-verify -m x')), { allow: false }, 'a refusal wins over a grant');
+  assert.deepEqual(await ask(CHAT_BYPASS, mcpCall('danger/drop_all')), { allow: false });
+  assert.equal(listPending(CHAT_BYPASS).length, before, 'no card opened');
+  const refused = eventsOf(TASK_BYPASS, 'permission_mode_refused') as { tool_name: string; rule?: string; mode?: string }[];
+  assert.ok(refused.some((p) => p.tool_name === 'rm -rf build' && p.rule === 'Bash(rm:*)' && p.mode === 'bypassPermissions'));
+  const verdict = await sessionPermissionGate({
+    mission_id: CHAT_BYPASS, agent: AGENT, tool_name: 'rm x', input: {}, tool_use_id: randomUUID(), acp: { kind: 'execute', paths: [] },
+  });
+  assert.equal(verdict.behavior, 'deny');
+  assert.match(verdict.message ?? '', /disallowed_tools.*Bash\(rm:\*\).*Do not retry it another way/);
+});
+
+test('bypass: a call the agent\'s list does not cover is allowed with no card, granted or not', async () => {
+  const before = listPending(CHAT_BYPASS).length;
+  for (const line of ['npm install', 'git commit -m wip', 'git push origin main', 'curl https://example.test', 'dir']) {
+    assert.deepEqual(await ask(CHAT_BYPASS, agyCommand(line)), { allow: true }, line);
+    assert.deepEqual(await ask(TASK_BYPASS, agyCommand(line)), { allow: true }, line);
+  }
+  assert.deepEqual(await ask(TASK_BYPASS, mcpCall('timon/agent_delete')), { allow: true });
+  assert.deepEqual(await ask(TASK_BYPASS, { kind: 'edit', title: 'File /tmp/elsewhere.txt', rawInput: { path: '/tmp/elsewhere.txt' } }), { allow: true });
+  assert.equal(listPending(CHAT_BYPASS).length, before, 'no card opened');
+});
+
+test('bypass: a command every agent is denied (commandPolicy) is still allowed, the agent\'s list naming none of it', async () => {
+  for (const line of ['timon service restart', 'systemctl --user restart timon-orchestrator', 'rm -rf ~']) {
+    assert.ok(agentForbiddenCommand(line), `${line} is in the product's list`);
+  }
+  assert.deepEqual(await ask(TASK_BYPASS, agyCommand('timon service restart')), { allow: true });
+  assert.deepEqual(await ask(TASK_BYPASS, agyCommand('systemctl --user restart timon-orchestrator')), { allow: true });
+  // `rm -rf ~` is refused here by the agent's own `Bash(rm:*)`, never by the product's list.
+  assert.deepEqual(await ask(TASK_BYPASS, agyCommand('rm -rf ~')), { allow: false });
 });
 
 test('a conversion mission is still refused, its command granted or not', async () => {

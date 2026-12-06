@@ -7034,7 +7034,8 @@ function finalizeUnservedTask(agent: RunningAgent): void {
  *
  * Before the mode, the agent's own `allowed_tools` and `disallowed_tools`,
  * which an ACP agent is never told of (`agentRulesVerdict`): a refusal comes
- * first, a grant after the guard on another project's folders.
+ * first, in `bypassPermissions` too (no card, as claude's `--disallowedTools`),
+ * a grant after the guard on another project's folders.
  */
 export const sessionPermissionGate: PermissionGate = async (input) => {
   // A conversion mission is never auto-allowed, and its shell or write cards never open (TODO #469).
