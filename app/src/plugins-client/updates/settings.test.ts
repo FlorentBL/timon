@@ -27,6 +27,8 @@ type Answer = { status: number; body: unknown };
 
 async function mount({ status, canWrite, check, notices = true }: { status: UpdateStatus; canWrite: boolean; check?: () => Answer; notices?: boolean }) {
   let noticesValue = notices;
+  // The daemon's status follows a channel written through the settings.
+  let current = status;
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<html><body><div id="root"></div></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
   // A browser on Linux. Set on the navigator: jsdom ignores a `userAgent`
@@ -50,9 +52,9 @@ async function mount({ status, canWrite, check, notices = true }: { status: Upda
   install('fetch', async (input: string, init?: RequestInit) => {
     const url = String(input);
     requests.push(`${init?.method ?? 'GET'} ${url}`);
-    if (url === '/api/ui/updates') return Response.json(status);
+    if (url === '/api/ui/updates') return Response.json(current);
     if (url === '/api/ui/updates/check') {
-      const answer = check?.() ?? { status: 200, body: status };
+      const answer = check?.() ?? { status: 200, body: current };
       return Response.json(answer.body, { status: answer.status });
     }
     if (url === '/api/ui/settings') {
@@ -60,6 +62,10 @@ async function mount({ status, canWrite, check, notices = true }: { status: Upda
         const body = JSON.parse(String(init.body)) as { key: string; value: boolean };
         requests[requests.length - 1] += ` ${body.key}=${String(body.value)}`;
         if (body.key === 'TIMON_NOTICES_CHECK') noticesValue = body.value;
+        if (body.key === 'TIMON_UPDATE_CHANNEL' && current.buildChannel && current.buildChannel !== 'dev') {
+          const chosen = body.value as unknown as 'stable' | 'beta' | null;
+          current = { ...current, channelSetting: chosen ?? 'auto', channel: chosen ?? current.buildChannel, state: 'unchecked' };
+        }
         return Response.json({ ok: true, setting: { key: body.key, value: body.value, source: 'db' } });
       }
       return Response.json({ settings: [{ key: 'TIMON_UPDATES_CHECK', value: status.enabled }, { key: 'TIMON_NOTICES_CHECK', value: noticesValue }] });
@@ -263,31 +269,51 @@ const STABLE_BUILD: UpdateStatus = { ...UP_TO_DATE, channel: 'stable', buildChan
 const channelRow = () => document.querySelector('[data-update-settings-channel]');
 const channelTrigger = () => channelRow()?.querySelector('[role="combobox"]') ?? null;
 
+/** Opens the selector from the keyboard and picks `label`, as Radix Select allows without a pointer. */
+async function chooseChannel(m: Awaited<ReturnType<typeof mount>>, label: RegExp): Promise<void> {
+  // Radix Select scrolls its items into view and reads pointer capture, which jsdom lacks.
+  const proto = window.Element.prototype as unknown as Record<string, unknown>;
+  proto.scrollIntoView ??= () => undefined;
+  proto.hasPointerCapture ??= () => false;
+  proto.releasePointerCapture ??= () => undefined;
+  const trigger = channelTrigger();
+  assert.ok(trigger, 'the selector');
+  assert.equal(trigger.hasAttribute('disabled'), false);
+  await m.React.act(async () => {
+    trigger.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  await m.until(() => document.querySelectorAll('[role="option"]').length === 2, 'the two channels');
+  const option = Array.from(document.querySelectorAll('[role="option"]')).find((o) => label.test(o.textContent ?? ''));
+  assert.ok(option, `the option ${String(label)}`);
+  await m.React.act(async () => {
+    option.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+}
+
 test('"Update channel": the channel read, and beta chosen writes TIMON_UPDATE_CHANNEL then checks at once', async () => {
   const m = await mount({ status: STABLE_BUILD, canWrite: true });
   try {
-    // Radix Select scrolls its items into view and reads pointer capture, which jsdom lacks.
-    const proto = window.Element.prototype as unknown as Record<string, unknown>;
-    proto.scrollIntoView ??= () => undefined;
-    proto.hasPointerCapture ??= () => false;
-    proto.releasePointerCapture ??= () => undefined;
     await m.until(() => channelRow()?.getAttribute('data-update-settings-channel') === 'stable', 'the channel row');
     assert.match(channelRow()?.textContent ?? '', /Update channel/);
     assert.match(channelRow()?.textContent ?? '', /Stable/);
-    const trigger = channelTrigger();
-    assert.ok(trigger, 'the selector');
-    assert.equal(trigger.hasAttribute('disabled'), false);
-    await m.React.act(async () => {
-      trigger.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    });
-    await m.until(() => document.querySelectorAll('[role="option"]').length === 2, 'the two channels');
-    const beta = Array.from(document.querySelectorAll('[role="option"]')).find((o) => /Beta/.test(o.textContent ?? ''));
-    assert.ok(beta, 'the beta option');
-    await m.React.act(async () => {
-      beta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
+    await chooseChannel(m, /Beta/);
     await m.until(() => m.requests.includes('PUT /api/ui/settings TIMON_UPDATE_CHANNEL=beta'), 'the write');
     await m.until(() => m.requests.includes('POST /api/ui/updates/check'), 'a check right after');
+    const put = m.requests.indexOf('PUT /api/ui/settings TIMON_UPDATE_CHANNEL=beta');
+    assert.ok(m.requests.indexOf('GET /api/ui/updates', put) > put, 'the status read again before the check answers');
+    await m.until(() => channelRow()?.getAttribute('data-update-settings-channel') === 'beta', 'the selector on beta');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('"Update channel": going back to the build\'s own channel clears the setting', async () => {
+  const m = await mount({ status: { ...STABLE_BUILD, channel: 'beta', channelSetting: 'beta' }, canWrite: true });
+  try {
+    await m.until(() => channelRow()?.getAttribute('data-update-settings-channel') === 'beta', 'the channel row');
+    await chooseChannel(m, /Stable/);
+    await m.until(() => m.requests.includes('PUT /api/ui/settings TIMON_UPDATE_CHANNEL=null'), 'the setting cleared');
+    await m.until(() => channelRow()?.getAttribute('data-update-settings-channel') === 'stable', 'the selector on stable');
   } finally {
     await m.unmount();
   }

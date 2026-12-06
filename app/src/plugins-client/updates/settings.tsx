@@ -134,9 +134,11 @@ export function UpdatesSettings(): ReactElement {
       if (locked === 'env') toast.error(t('updates.settings.lockedEnv', { key }));
       else if (locked === 'config') toast.error(t('updates.settings.lockedConfig'));
       if (key === NOTICES_SETTING) await loadNotices();
-      // Another channel offers other versions: ask it now rather than at the daemon's next tick.
-      else if (key === UPDATE_CHANNEL_SETTING) await check();
-      else await loadUpdateStatus();
+      else if (key === UPDATE_CHANNEL_SETTING) {
+        // The new channel shows at once, while its check is under way; then ask it now rather than at the daemon's next tick.
+        await loadUpdateStatus();
+        await check();
+      } else await loadUpdateStatus();
     } catch {
       toast.error(t('updates.settings.saveFailed'));
     } finally {
