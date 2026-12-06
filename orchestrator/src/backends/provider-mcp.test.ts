@@ -119,3 +119,16 @@ test('computer use: claude and codex are both handed the server', async () => {
   assert.ok(json.mcpServers['timon-computer']);
   assert.match(serializeCodexMcpToml(servers) ?? '', /\[mcp_servers\.timon-computer\]/);
 });
+
+test('compactCatalog: Timon\'s own servers are told to list the compact catalogue, and only when asked', async () => {
+  const on: BuildSpawnOpts = { ...spawn, cfg: { ...spawn.cfg, computer_use: true } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const flags = async (compactCatalog?: boolean) => {
+    const plan = await providerMcpPlan({ spawn: on, seal: undefined, node: packaged, ...(compactCatalog === undefined ? {} : { options: { compactCatalog } }) });
+    return Object.fromEntries(plan.servers.map((s) => [s.name, s.type === 'stdio' ? s.env.TIMON_MCP_COMPACT : undefined]));
+  };
+  const compact = await flags(true);
+  for (const name of ['timon', 'timon_ask', 'timon-browser']) assert.equal(compact[name], '1', name);
+  assert.equal(compact['timon-computer'], undefined, 'computer use keeps its own catalogue');
+  for (const [name, flag] of Object.entries(await flags())) assert.equal(flag, undefined, `${name}: the full catalogue by default`);
+  for (const [name, flag] of Object.entries(await flags(false))) assert.equal(flag, undefined, name);
+});

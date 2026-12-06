@@ -31,6 +31,12 @@ export type ProviderMcpOptions = {
      * what a sandboxed or protocol-driven CLI needs.
      */
     readonly permissionPrompt?: boolean;
+    /**
+     * The CLI declares only a byte budget of MCP tool schemas to its model and leaves the rest unreachable: Timon's
+     * own servers (`timon`, forms, browser, Chrome) then list every tool under its name with a short
+     * description and a pared-down schema. What the tools do does not change. Default: the full catalogue.
+     */
+    readonly compactCatalog?: boolean;
 };
 /**
  * Timon's MCP servers for ONE mission, neutral: the plugin serializes them for its

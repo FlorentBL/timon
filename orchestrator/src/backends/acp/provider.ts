@@ -115,6 +115,13 @@ export type AcpAgentSpec = {
    * the daemon may hand it a stdio server with variables through its relay, the variables kept in the daemon.
    */
   readonly mcpHttp?: 'announced' | 'always';
+  /**
+   * Which catalogue Timon's own MCP servers list to the agent. `'full'`, the default: every tool with its whole
+   * manual. `'compact'`: the same tools under the same names, with short descriptions and pared-down schemas, for
+   * an agent that declares only a byte budget of tool schemas to its model and leaves the rest unreachable (agy
+   * 1.5.25: about 57 KB for all servers together). Passed to `services.mcp` as `compactCatalog`.
+   */
+  readonly mcpCatalog?: 'full' | 'compact';
 };
 
 /** What the session needs: the MCP servers of the mission, and for a `'session-new'` model probe the declared program's pipes. */
@@ -212,9 +219,17 @@ function checkedMcpHttp(spec: AcpAgentSpec): 'announced' | 'always' {
   throw new Error(`provider \`${spec.id}\`: \`mcpHttp\` must be 'announced' or 'always', not ${JSON.stringify(value)}`);
 }
 
+function checkedMcpCatalog(spec: AcpAgentSpec): 'full' | 'compact' {
+  const value: unknown = spec.mcpCatalog;
+  if (value === undefined || value === 'full') return 'full';
+  if (value === 'compact') return 'compact';
+  throw new Error(`provider \`${spec.id}\`: \`mcpCatalog\` must be 'full' or 'compact', not ${JSON.stringify(value)}`);
+}
+
 export function defineProvider(services: AcpProviderServices, spec: AcpAgentSpec): NativeProviderDefinition {
   const permissionsByAgent = spec.permissionsByAgent ?? false;
   const mcpHttpAlways = checkedMcpHttp(spec) === 'always';
+  const mcpOptions = checkedMcpCatalog(spec) === 'compact' ? { compactCatalog: true } : undefined;
   const extensionRequests = spec.extensionRequests ? { ...spec.extensionRequests } : undefined;
   for (const [method, handler] of Object.entries(extensionRequests ?? {})) {
     const problem = acpExtensionMethodProblem(method);
@@ -249,7 +264,7 @@ export function defineProvider(services: AcpProviderServices, spec: AcpAgentSpec
           // a wrong entry fails the whole `session/new`.
           mcpServers: async (agent) => {
             const http = mcpHttpAlways || agent.http;
-            const { servers, skipped } = serializeAcpMcpServers((await services.mcp(spawn)).servers, { http });
+            const { servers, skipped } = serializeAcpMcpServers((await services.mcp(spawn, mcpOptions)).servers, { http });
             if (skipped.length) {
               console.warn(`[timon] mcp: ${profileId ?? spec.id} announces no HTTP MCP support, left out of the session: ${skipped.join(', ')}`);
             }
