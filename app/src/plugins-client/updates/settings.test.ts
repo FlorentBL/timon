@@ -258,3 +258,55 @@ test('"Show closed cards again" in the menu, for any account: it forgets this ac
     await m.unmount();
   }
 });
+
+const STABLE_BUILD: UpdateStatus = { ...UP_TO_DATE, channel: 'stable', buildChannel: 'stable', channelSetting: 'auto' };
+const channelRow = () => document.querySelector('[data-update-settings-channel]');
+const channelTrigger = () => channelRow()?.querySelector('[role="combobox"]') ?? null;
+
+test('"Update channel": the channel read, and beta chosen writes TIMON_UPDATE_CHANNEL then checks at once', async () => {
+  const m = await mount({ status: STABLE_BUILD, canWrite: true });
+  try {
+    // Radix Select scrolls its items into view and reads pointer capture, which jsdom lacks.
+    const proto = window.Element.prototype as unknown as Record<string, unknown>;
+    proto.scrollIntoView ??= () => undefined;
+    proto.hasPointerCapture ??= () => false;
+    proto.releasePointerCapture ??= () => undefined;
+    await m.until(() => channelRow()?.getAttribute('data-update-settings-channel') === 'stable', 'the channel row');
+    assert.match(channelRow()?.textContent ?? '', /Update channel/);
+    assert.match(channelRow()?.textContent ?? '', /Stable/);
+    const trigger = channelTrigger();
+    assert.ok(trigger, 'the selector');
+    assert.equal(trigger.hasAttribute('disabled'), false);
+    await m.React.act(async () => {
+      trigger.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    await m.until(() => document.querySelectorAll('[role="option"]').length === 2, 'the two channels');
+    const beta = Array.from(document.querySelectorAll('[role="option"]')).find((o) => /Beta/.test(o.textContent ?? ''));
+    assert.ok(beta, 'the beta option');
+    await m.React.act(async () => {
+      beta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await m.until(() => m.requests.includes('PUT /api/ui/settings TIMON_UPDATE_CHANNEL=beta'), 'the write');
+    await m.until(() => m.requests.includes('POST /api/ui/updates/check'), 'a check right after');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('"Update channel": a member without settings:write sees it, locked; an older daemon shows no row', async () => {
+  const member = await mount({ status: { ...STABLE_BUILD, channel: 'beta', channelSetting: 'beta' }, canWrite: false });
+  try {
+    await member.until(() => channelRow()?.getAttribute('data-update-settings-channel') === 'beta', 'the channel row');
+    assert.match(channelRow()?.textContent ?? '', /Beta/);
+    assert.equal(channelTrigger()?.hasAttribute('disabled'), true);
+  } finally {
+    await member.unmount();
+  }
+  const older = await mount({ status: UP_TO_DATE, canWrite: true });
+  try {
+    await older.until(() => row()?.getAttribute('data-update-settings') === 'upToDate', 'the status');
+    assert.equal(channelRow(), null);
+  } finally {
+    await older.unmount();
+  }
+});

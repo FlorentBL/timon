@@ -9,6 +9,10 @@
  * check is off since that stops the feed too, and "Show closed cards again",
  * open to every account since it forgets that account's closings only.
  *
+ * A second row picks the update channel (`TIMON_UPDATE_CHANNEL`), stable or
+ * beta; choosing the build's own channel clears the setting back to `auto`,
+ * and a new choice asks for a check at once.
+ *
  * "Update" goes through `openUpdateDialog()`, the same door as the update
  * card; while nothing provides it, the row links the installer instead.
  * Checking and switching need `settings:write`: without it the row shows the
@@ -24,9 +28,11 @@ import { useMe } from '@/hooks/use-me';
 import { formatRelativeTime } from '@/lib/intl';
 import { t } from '@/lib/i18n';
 import { openUpdateDialog, useUpdateDialogProvided } from '@/lib/update-open';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  manualInstallerLink, NOTICES_SETTING, noticesSettingValue, noticesSwitchView, releaseNotesUrl, settingLockedBy,
-  updateRowView, type UpdateRowStatus,
+  channelRowView, channelSettingValue, manualInstallerLink, NOTICES_SETTING, noticesSettingValue, noticesSwitchView,
+  releaseNotesUrl, settingLockedBy, UPDATE_CHANNEL_SETTING, UPDATE_CHANNELS, updateRowView, type UpdateChannel,
+  type UpdateRowStatus,
 } from '@/lib/update-settings';
 import { checkForUpdatesNow, loadUpdateStatus, useUpdateStore } from '@/lib/updates';
 import { resetDismissedNotices } from '@/lib/notices';
@@ -114,25 +120,29 @@ export function UpdatesSettings(): ReactElement {
     if (!answered) setCheckFailed(true);
   }, []);
 
-  const save = useCallback(async (key: string, enabled: boolean) => {
+  /** `null` clears the setting back to its default. */
+  const save = useCallback(async (key: string, value: boolean | string | null) => {
     setSaving(true);
     try {
       const res = await fetch(SETTINGS_URL, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ key, value: enabled }),
+        body: JSON.stringify({ key, value }),
       });
       if (!res.ok) { toast.error(t('updates.settings.saveFailed')); return; }
       const locked = settingLockedBy(await res.json().catch(() => null));
       if (locked === 'env') toast.error(t('updates.settings.lockedEnv', { key }));
       else if (locked === 'config') toast.error(t('updates.settings.lockedConfig'));
-      await (key === NOTICES_SETTING ? loadNotices() : loadUpdateStatus());
+      if (key === NOTICES_SETTING) await loadNotices();
+      // Another channel offers other versions: ask it now rather than at the daemon's next tick.
+      else if (key === UPDATE_CHANNEL_SETTING) await check();
+      else await loadUpdateStatus();
     } catch {
       toast.error(t('updates.settings.saveFailed'));
     } finally {
       setSaving(false);
     }
-  }, [loadNotices]);
+  }, [check, loadNotices]);
 
   const showClosedNotices = useCallback(async () => {
     setResetting(true);
@@ -180,6 +190,14 @@ export function UpdatesSettings(): ReactElement {
       </Button>
     );
   }
+
+  const channelRow = channelRowView(status);
+  const chooseChannel = (value: string): void => {
+    if (!channelRow || value === channelRow.channel) return;
+    const chosen = UPDATE_CHANNELS.find((channel) => channel === value);
+    if (chosen) void save(UPDATE_CHANNEL_SETTING, channelSettingValue(chosen, channelRow.buildChannel));
+  };
+  const channelTitle = t('updates.settings.channel.title');
 
   const enabled = status?.enabled ?? true;
   const announcements = noticesSwitchView({ updatesEnabled: enabled, notices });
@@ -230,6 +248,23 @@ export function UpdatesSettings(): ReactElement {
           menu={menu}
           menuLabel={t('updates.settings.more')}
         />
+        {channelRow ? (
+          <ProviderSettingRow
+            data-update-settings-channel={channelRow.channel}
+            title={channelTitle}
+            status={t(`updates.settings.channel.status.${channelRow.channel}`)}
+            action={(
+              <Select value={channelRow.channel} onValueChange={chooseChannel} disabled={!canWrite || saving}>
+                <SelectTrigger className="h-8 w-32 text-xs" aria-label={channelTitle}><SelectValue /></SelectTrigger>
+                <SelectContent align="end">
+                  {UPDATE_CHANNELS.map((channel: UpdateChannel) => (
+                    <SelectItem key={channel} value={channel}>{t(`updates.settings.channel.${channel}`)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+        ) : null}
       </ProviderSection>
     </div>
   );

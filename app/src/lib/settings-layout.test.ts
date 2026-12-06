@@ -309,6 +309,8 @@ test('the Updates pane sits under System, after Installation, for every account'
   const notices: SettingsRowLike = { key: 'TIMON_NOTICES_CHECK', group: 'Misc', advanced: false, owner: '@timon/updates' };
   assert.deepEqual(placeSetting(row), { category: 'system', tab: 'updates' });
   assert.deepEqual(placeSetting(notices), { category: 'system', tab: 'updates' });
+  const channel: SettingsRowLike = { key: 'TIMON_UPDATE_CHANNEL', group: 'Misc', advanced: false, owner: '@timon/updates' };
+  assert.deepEqual(placeSetting(channel), { category: 'system', tab: 'updates' });
   const admin = buildSettingsLayout(input({ superadmin: true, rows: [row, notices], plugins }));
   assert.deepEqual(tabIds(admin, 'system'), ['installation', 'updates', 'security']);
   const member = buildSettingsLayout(input({ rows: [row, notices], plugins }));

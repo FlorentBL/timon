@@ -33,7 +33,16 @@
       "lockedConfig": "Decyduje o tym timon.config.json.",
       "showClosedNotices": "Pokaż ponownie zamknięte karty",
       "closedNoticesShown": "Zamknięte karty pojawią się ponownie.",
-      "closedNoticesFailed": "Nie udało się ponownie pokazać zamkniętych kart."
+      "closedNoticesFailed": "Nie udało się ponownie pokazać zamkniętych kart.",
+      "channel": {
+        "title": "Kanał aktualizacji",
+        "stable": "Stabilny",
+        "beta": "Beta",
+        "status": {
+          "stable": "Wersje po sprawdzeniu w becie",
+          "beta": "Nowe wersje od razu po publikacji"
+        }
+      }
     }
   }
 }
