@@ -33,6 +33,7 @@
 import readline from 'node:readline';
 import http from 'node:http';
 import { URL } from 'node:url';
+import { compactRequested, compactTools } from './mcp-compact.mjs';
 
 const ORCH = process.env.TIMON_ORCH_URL || 'http://localhost:3000';
 const MISSION_ID = process.env.TIMON_MISSION_ID || '';
@@ -340,6 +341,22 @@ const KANBAN_PLAN_TOOL = {
   },
 };
 
+/** The short descriptions of the compact catalogue (`mcp-compact.mjs`). */
+const COMPACT = {
+  request: 'Harness-only. Never call it.',
+  question: {
+    d: 'Ask the human 1-4 questions and wait for the answers. Each question has a header (max 12 chars) and 2-4 '
+      + 'options; omit options for a free-text answer. An action option sets actor (agent or user). Not for '
+      + 'planning work: use kanban_plan. Returns {answers}.',
+    p: { message: 'Markdown posted above the form: your report or comparison.' },
+  },
+  kanban_plan: {
+    d: 'Open the Kanban planner and wait for the human. Call it FIRST before creating tasks or starting a series. '
+      + 'Send the title and the volets only, never backends or models. Returns the commands to run.',
+    p: { message: 'Markdown posted above the form.' },
+  },
+};
+
 /** The form's input, with the agent's `message` beside it when there is one:
  *  the daemon posts it, then strips it from the card. */
 function withMessage(input, args) {
@@ -375,9 +392,10 @@ rl.on('line', async (line) => {
   }
 
   if (msg.method === 'tools/list') {
+    const tools = [...(LIST_REQUEST ? [REQUEST_TOOL] : []), QUESTION_TOOL, KANBAN_PLAN_TOOL];
     return send({
       jsonrpc: '2.0', id,
-      result: { tools: [...(LIST_REQUEST ? [REQUEST_TOOL] : []), QUESTION_TOOL, KANBAN_PLAN_TOOL] },
+      result: { tools: compactRequested() ? compactTools(tools, COMPACT) : tools },
     });
   }
 
