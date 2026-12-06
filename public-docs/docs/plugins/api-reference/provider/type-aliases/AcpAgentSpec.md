@@ -62,6 +62,17 @@ The id of the provider (and of the dialect): `cursor`, `opencode`.
 
 ***
 
+### mcpCatalog?
+
+> `readonly` `optional` **mcpCatalog?**: `"full"` \| `"compact"`
+
+Which catalogue Timon's own MCP servers list to the agent. `'full'`, the default: every tool with its whole
+manual. `'compact'`: the same tools under the same names, with short descriptions and pared-down schemas, for
+an agent that declares only a byte budget of tool schemas to its model and leaves the rest unreachable (agy
+1.5.25: about 57 KB for all servers together). Passed to `services.mcp` as `compactCatalog`.
+
+***
+
 ### mcpHttp?
 
 > `readonly` `optional` **mcpHttp?**: `"announced"` \| `"always"`

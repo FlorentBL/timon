@@ -1011,6 +1011,18 @@ the variables kept out of the agent's configuration. Leave it unset
 (`'announced'`) unless you checked that your agent takes them: an older Timon
 ignores it and declares stdio servers only.
 
+Some agents declare only a byte budget of MCP tool schemas to their model and
+leave the tools past it unreachable. `mcpCatalog: 'compact'` asks Timon's own
+servers (`timon`, `timon_ask`, the built-in browser, Chrome) for their compact
+catalogue: every tool under the same name, with a short description and a
+schema without parameter descriptions, bounds or patterns. What the tools do
+does not change, and `tool_help` gives back a tool's full description. The
+servers of the agent's own list are not touched. A provider written without the
+ACP row passes `{ compactCatalog: true }` to `ctx.provider.mcp(spawn, …)`.
+Antigravity's row sets it: agy 1.5.25 declares about 57 KB of tool schemas for
+all servers together, and the full catalogue weighs about 160 KB. An older
+Timon ignores it and serves the full catalogue.
+
 An agent that decides its tool uses alone (`permissionsByAgent: true`) never
 asks Timon, so Timon cannot refuse anything to it. When Timon runs one of its
 own short prompts on it (a compaction summary, a conversation title, a memory

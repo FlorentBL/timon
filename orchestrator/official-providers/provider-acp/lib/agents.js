@@ -313,6 +313,10 @@ export const ACP_AGENTS = Object.freeze([
     },
     // Like Hermes, `agy` announces no `mcpCapabilities` yet takes an `McpServerHttp` with its headers.
     mcpHttp: 'always',
+    // agy 1.5.25 declares about 57 KB of MCP tool schemas to its model, for all servers together and smallest
+    // first, and no dispatcher for the rest when the servers come through `session/new`: past the budget a tool
+    // cannot be called. Timon's full catalogue weighs about 160 KB, its compact one under 50 KB.
+    mcpCatalog: 'compact',
     binary: ANTIGRAVITY.binary,
     declares: { credentialDirs: ANTIGRAVITY.credentialDirs },
   },

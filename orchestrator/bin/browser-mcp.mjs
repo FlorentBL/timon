@@ -4,6 +4,7 @@
 import readline from 'node:readline';
 import { open, unlink } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
+import { compactRequested, compactTools } from './mcp-compact.mjs';
 
 const origin = process.env.TIMON_ORCH_URL || 'http://127.0.0.1:3000';
 const token = process.env.TIMON_API_TOKEN;
@@ -43,6 +44,39 @@ const tools = [
   { name: 'performance_stop_trace', description: 'Stop the recording and return a summary: script, layout and style time, JS heap, navigation timing and Core Web Vitals (LCP, CLS, INP, long tasks). No raw trace file.', inputSchema: schema() },
   { name: 'download_file', description: 'Copy a completed download from list_pages to a new absolute file path on the agent filesystem. Existing files are never overwritten; browser host paths are not exposed.', inputSchema: schema({ downloadId: str, filePath: str }, ['downloadId','filePath']) },
 ];
+/** The short descriptions of the compact catalogue (`mcp-compact.mjs`). */
+const COMPACT = {
+  list_pages: 'List tabs, dialogs, choosers, downloads.',
+  navigate_page: 'Navigate the active tab.',
+  new_page: 'Open a tab.',
+  select_page: 'Select a tab.',
+  close_page: 'Close a tab.',
+  take_screenshot: 'Screenshot the page.',
+  take_snapshot: 'Page text and element uids.',
+  click: 'Click a uid, or x and y.',
+  fill: 'Fill an input by uid.',
+  press_key: 'Press a key.',
+  scroll_page: 'Scroll the page.',
+  evaluate_script: 'Run a JS function in the page.',
+  resize_page: 'Resize the viewport.',
+  list_credentials: 'Saved logins, never passwords.',
+  fill_credential: 'Fill a saved login by id.',
+  handle_dialog: 'Answer a JS dialog.',
+  upload_file: 'Upload files to a file chooser.',
+  hover: 'Hover a uid.',
+  drag: 'Drag a uid onto another.',
+  fill_form: 'Fill several fields.',
+  wait_for: 'Wait for a text.',
+  list_console_messages: 'Console messages.',
+  get_console_message: 'One console message.',
+  list_network_requests: 'Network requests.',
+  get_network_request: 'One network request.',
+  emulate: 'Throttle network or CPU.',
+  performance_start_trace: 'Start a performance trace.',
+  performance_stop_trace: 'Stop the trace and summarise.',
+  download_file: 'Save a download to a path.',
+};
+const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;
 // Copied from isGoogleSigninRejected in app/src/lib/google-signin.ts: `bin/` cannot import the
 // app's sources, so a test holds the two rules equal.
 const GOOGLE_ACCOUNTS_HOST = 'accounts.google.com';
@@ -246,7 +280,7 @@ lines.on('line', async line => {
     let result;
     if (msg.method === 'initialize') result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'timon-browser',version:'1.0.0'}};
     else if (msg.method === 'ping') result={};
-    else if (msg.method === 'tools/list') result={tools};
+    else if (msg.method === 'tools/list') result={tools:listed};
     else if (msg.method === 'tools/call') {
       const value=await run(msg.params?.name,msg.params?.arguments ?? {});
       result={content:value?.screenshot

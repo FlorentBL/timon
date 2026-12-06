@@ -73,6 +73,11 @@ test('HTTP MCP servers: opencode waits for its announcement, Hermes and Antigrav
   assert.equal(backendTakesHttpMcp('pi'), true, 'Pi runs over its own RPC mode, not the ACP driver');
 });
 
+test('MCP catalogue: Antigravity alone asks for the compact one, the others keep the full one', () => {
+  assert.deepEqual(Object.fromEntries(ACP_AGENTS.map((row) => [row.id, row.mcpCatalog ?? 'full'])),
+    { opencode: 'full', hermes: 'full', antigravity: 'compact' });
+});
+
 test('each provider declares a session-driven, resumable, protocol-arbitrated agent', () => {
   for (const id of IDS) {
     const dialect = dialectOf(id);

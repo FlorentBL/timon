@@ -3719,7 +3719,8 @@
       "since": 12,
       "signature": "ProviderMcpOptions",
       "members": {
-        "permissionPrompt?": "boolean | undefined"
+        "permissionPrompt?": "boolean | undefined",
+        "compactCatalog?": "boolean | undefined"
       }
     },
     "ProviderEnvPlan": {
@@ -3957,7 +3958,8 @@
         "oneShotEnv?": "Readonly<Record<string, string>> | undefined",
         "sessionModes?": "Readonly<Partial<Record<\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\", string>>> | undefined",
         "extensionRequests?": "Readonly<Record<string, AcpExtensionHandler>> | undefined",
-        "mcpHttp?": "\"announced\" | \"always\" | undefined"
+        "mcpHttp?": "\"announced\" | \"always\" | undefined",
+        "mcpCatalog?": "\"full\" | \"compact\" | undefined"
       }
     },
     "AcpSignIn": {
