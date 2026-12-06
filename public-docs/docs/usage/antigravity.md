@@ -80,11 +80,24 @@ Antigravity runs in the `agy` mode that matches the agent's permission mode:
 
 **Auto** is not offered for Antigravity. Timon's Auto hands each action to the CLI's own judge, and `agy`'s review is too lenient to be that judge: with `agy` 1.5.25 it let through, without asking, writes outside the project (another folder, the home folder), a force-push and the deletion of a folder next to the project. An Antigravity agent set to Auto, or given no mode, runs in **Accept edits**, and new Antigravity agents start there.
 
-Under **Accept edits**, each command or MCP tool `agy` asks about gets a card, refused at once on a mission nobody watches ([Permission mode of a conversation](./missions.md#permission-mode-of-a-conversation)).
+Under **Accept edits**, each command or MCP tool `agy` asks about gets a card, refused at once on a mission nobody watches, unless the agent's allowed tools cover it (see below) ([Permission mode of a conversation](./missions.md#permission-mode-of-a-conversation)).
 
 In every mode but **Bypass permissions**, `agy` runs its commands in its own terminal sandbox, which has no network and cannot write the repository's `.git`: `npm install` or `git commit` then fail there, and `agy` asks to run them outside it. Under **Bypass permissions**, `agy` is started with `--dangerously-skip-permissions`, so it runs its commands outside that sandbox and asks nothing.
 
-What `agy` asks about appears as an **Allow / Deny** card, or is settled by Timon's permission mode without one: **Allow** lets that one action through, **Deny** refuses it and Antigravity carries on without it. On a shell command or a file edit, **Allow for this session** and **Always allow** let Timon answer the next ones it covers without a card ([what an approval covers](./agents.md#allow-for-this-session-always-allow)). On an autonomous mission with nobody to answer, a card left open ends in a refusal after the usual delay. Rules you set in `agy` itself (commands it may always run) still apply, and what they allow does not reach a card.
+What `agy` asks about appears as an **Allow / Deny** card, or is settled by Timon's permission mode without one: **Allow** lets that one action through, **Deny** refuses it and Antigravity carries on without it. On a shell command or a file edit, **Allow for this session** and **Always allow** let Timon answer the next ones it covers without a card ([what an approval covers](./agents.md#allow-for-this-session-always-allow)). On an autonomous mission with nobody to answer, a card left open ends in a refusal after the usual delay.
+
+`agy acp` ignores the rules of its own `settings.json` (`permissions.allow` and `permissions.deny`). To let an Antigravity agent run a command or an MCP tool without a card, or to forbid one, use the agent's **Allowed tools** and **Denied tools** (Permissions tab of the agent, or `timon agent update <name> --allowed-tools … --disallowed-tools …`), written as for Claude Code:
+
+| Rule | What it covers |
+|---|---|
+| `Bash(dir)` | exactly `dir` |
+| `Bash(git commit:*)` | `git commit` followed by anything, or nothing |
+| `PowerShell(Get-ChildItem *)` | `Get-ChildItem` followed by anything, or nothing |
+| `Bash` | every command |
+| `mcp__timon__agent_list` | that tool of the `timon` MCP server |
+| `mcp__grepai__*` | every tool of the `grepai` MCP server |
+
+Timon reads the command line `agy` gives (or the title it puts on the call). The program's case and its `.exe` or `.cmd` suffix do not matter. A line of several commands (`&&`, `;`, `|`) is allowed only when each of them is, and a line that writes into a file (`>`) or runs a substitution (`$(…)`) still gets its card. An allowed command or tool goes through in **Default** and **Accept edits**, on a mission nobody watches too; in **Plan** it still gets its card. A denied one (for example `Bash(rm:*)` or `PowerShell(Remove-Item:*)`) is refused before any card, in every mode but **Bypass permissions**, where `agy` asks nothing. A denied rule also catches the command after `env`, `sudo` or a path (`/bin/rm`). List each name you mean: `Bash(rm:*)` does not cover PowerShell's `Remove-Item`. A write into another project's folder still gets its card, whatever the agent allows.
 
 Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation. After a restart, the mission reopens its Antigravity conversation without replaying the old messages. Timon's own tools (Kanban, questions, missions, memory) and the MCP servers configured for the agent, stdio or HTTP, reach Antigravity.
 
