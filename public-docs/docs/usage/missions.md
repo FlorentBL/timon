@@ -377,6 +377,10 @@ An agent's conversation can also sit **next to the page** you are on — the Kan
 - On a page other than the chat, the columns of a chat start with the widgets of the chat page, then are arranged for that page on their own. A widget you take out of them stays out.
 - A chat in a tab you are not looking at is closed until you come back to it, and reloads its conversation then.
 
+## A mission's temporary files
+
+Each mission gets its own temporary folder, `tmp/missions/<mission id>` in Timon's data folder, on every system and whether [mission isolation](mission-isolation.md) is on or not. Its agent's CLI finds it in `TMPDIR` (and in `TEMP` and `TMP` on Windows), so `mktemp` and the temporary files of the programs it runs land there, and agents are told to keep their scratch files in it. Timon deletes the folder once the mission is over: nothing is left behind, and the agent has nothing to clean up. A write in this folder counts as one in the mission's project: in **Auto** and **Accept edits** it needs no card.
+
 ## A mission's network activity
 
 Timon can record the outbound connections a mission makes through its proxy: which hosts it reached, when, how much it sent and received, and whether the connection failed. Nothing is blocked; this is a record you can check. It is off by default: [turn it on](network-activity.md#turn-it-on) to use what follows.
