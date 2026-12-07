@@ -1094,6 +1094,10 @@ ${ctx.timonMcp ? timonBrowserBullet() : timonBrowserBulletBare()}${ctx.chrome ? 
   \`docker compose up\` without \`-d\`, \`tail -f\`, daemon), even "in the background": the turn stays
   attached to its output and freezes. That is ops: give the user the command, check whether it
   runs (process listing), bound a one-off with a timeout, use one-shot requests to check a service.
+- **Temporary files and folders** go in \`$TMPDIR\` (\`mktemp\`, \`mktemp -d\`; \`%TEMP%\` on Windows),
+  never at a hard-coded path of the system's shared temporary folder: it is this mission's own
+  folder, which Timon removes when the mission ends. Nothing to clean up yourself: no \`rm -rf\`
+  on a temporary path.
 ${NATIVE_EDITS_BULLET}${ctx.pilot && ctx.timonMcp ? pilotSection() : ''}
 ${ctx.timonMcp ? timonOfficialTools() : ''}`;
 }
