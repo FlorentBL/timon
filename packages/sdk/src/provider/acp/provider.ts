@@ -90,8 +90,12 @@ export type AcpAgentSpec = {
      * the agent announced it, through `session/set_mode` (or the config option). A permission mode left
      * out, a mode the agent did not announce, or no table at all: the session keeps the mode the agent
      * opened it in, and every request it does send still reaches the card and the classifier.
+     *
+     * A list of ids is an order of preference: the first one the session announces is selected
+     * (`{ plan: ['plan', 'ask'] }`), for an agent whose versions name the same mode differently, or a
+     * table that must hold any agent in whichever restrictive mode it has.
      */
-    readonly sessionModes?: Readonly<Partial<Record<PermissionMode, string>>>;
+    readonly sessionModes?: Readonly<Partial<Record<PermissionMode, string | readonly string[]>>>;
     /**
      * The agent's own blocking requests this provider answers, by method (`cursor/ask_question`): each handler
      * translates the request into a card the daemon lends (`cards.ask`, `cards.approvePlan`) and the answer into

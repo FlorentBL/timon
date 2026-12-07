@@ -43,9 +43,10 @@ export type AcpDriverOptions = {
      * The agent's own session mode to select once the session opens, as the
      * provider's table maps the mission's `permission_mode`
      * (`AcpAgentSpec.sessionModes`). Selected only when the session announces it;
-     * null/absent = the session keeps the mode the agent opened it in.
+     * null/absent = the session keeps the mode the agent opened it in. A list is
+     * an order of preference: the first id the session announces is selected.
      */
-    sessionMode?: string | null;
+    sessionMode?: string | readonly string[] | null;
     /** Session to reopen, or null for a fresh one. */
     resumeSession: string | null;
     /** MCP servers of the session, resolved lazily: building them reads the

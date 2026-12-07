@@ -97,8 +97,12 @@ export type AcpAgentSpec = {
    * the agent announced it, through `session/set_mode` (or the config option). A permission mode left
    * out, a mode the agent did not announce, or no table at all: the session keeps the mode the agent
    * opened it in, and every request it does send still reaches the card and the classifier.
+   *
+   * A list of ids is an order of preference: the first one the session announces is selected
+   * (`{ plan: ['plan', 'ask'] }`), for an agent whose versions name the same mode differently, or a
+   * table that must hold any agent in whichever restrictive mode it has.
    */
-  readonly sessionModes?: Readonly<Partial<Record<PermissionMode, string>>>;
+  readonly sessionModes?: Readonly<Partial<Record<PermissionMode, string | readonly string[]>>>;
   /**
    * The agent's own blocking requests this provider answers, by method (`cursor/ask_question`): each handler
    * translates the request into a card the daemon lends (`cards.ask`, `cards.approvePlan`) and the answer into
@@ -165,34 +169,51 @@ function modelsOf(services: AcpProviderServices, spec: AcpAgentSpec): ModelsStra
   };
 }
 
-function checkedSessionModes(spec: AcpAgentSpec): Readonly<Partial<Record<PermissionMode, string>>> | undefined {
+type SessionModeTable = Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
+
+/** A non-empty id, or a non-empty list of them: what one entry of `sessionModes` may be. */
+function sessionModeIds(value: unknown): string[] | null {
+  const list: unknown[] = typeof value === 'string' ? [value] : Array.isArray(value) ? value : [];
+  if (list.length === 0) return null;
+  const ids: string[] = [];
+  for (const id of list) {
+    if (typeof id !== 'string' || id.trim().length === 0) return null;
+    ids.push(id.trim());
+  }
+  return ids;
+}
+
+/** The table, each entry as a list of ids in order of preference. */
+function checkedSessionModes(spec: AcpAgentSpec): SessionModeTable | undefined {
   if (spec.sessionModes === undefined) return undefined;
   const table: unknown = spec.sessionModes;
   if (table === null || typeof table !== 'object' || Array.isArray(table)) {
     throw new Error(`provider \`${spec.id}\`: \`sessionModes\` must map permission modes to the agent's mode ids`);
   }
   const known: readonly string[] = PERMISSION_MODES;
-  for (const [mode, id] of Object.entries(table)) {
+  const checked: Partial<Record<PermissionMode, readonly string[]>> = {};
+  for (const [mode, value] of Object.entries(table)) {
     if (!known.includes(mode)) {
       throw new Error(`provider \`${spec.id}\`: \`sessionModes\` names the unknown permission mode ${JSON.stringify(mode)}; known: ${PERMISSION_MODES.join(', ')}`);
     }
-    if (typeof id !== 'string' || id.trim().length === 0) {
-      throw new Error(`provider \`${spec.id}\`: \`sessionModes.${mode}\` must be the id of one of the agent's modes`);
+    const ids = sessionModeIds(value);
+    if (!ids) {
+      throw new Error(`provider \`${spec.id}\`: \`sessionModes.${mode}\` must be the id of one of the agent's modes, or a non-empty list of them`);
     }
+    checked[mode as PermissionMode] = ids;
   }
-  return { ...spec.sessionModes };
+  return checked;
 }
 
 /**
- * The agent mode the mission's permission mode maps to. A sandbox name counts as the mode it means, and a
- * value Timon does not know as `plan`, as everywhere a mode is resolved. No permission mode set = none:
- * the session keeps the agent's own.
+ * The agent modes the mission's permission mode maps to, in order of preference. A sandbox name counts as
+ * the mode it means, and a value Timon does not know as `plan`, as everywhere a mode is resolved. No
+ * permission mode set = none: the session keeps the agent's own.
  */
-function sessionModeFor(table: Readonly<Partial<Record<PermissionMode, string>>> | undefined, mode: string | undefined): string | null {
+function sessionModeFor(table: SessionModeTable | undefined, mode: string | undefined): readonly string[] | null {
   if (!table || !mode) return null;
   const canonical = resolveSupportedPermissionMode(mode, PERMISSION_MODES);
-  const entry = Object.entries(table).find(([m]) => m === canonical)?.[1];
-  return entry?.trim() || null;
+  return Object.entries(table).find(([m]) => m === canonical)?.[1] ?? null;
 }
 
 /** The provider's extra arguments for this launch; anything but a list of strings fails the launch, named. */

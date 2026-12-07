@@ -991,6 +991,18 @@ mode Timon selected last time. Map every permission mode you can to keep it in
 step. Every permission request the agent sends still reaches the card and the
 classifier.
 
+An entry can also be a list of ids, in order of preference: Timon selects the
+first one the agent announced. Use it when versions of the agent name the same
+mode differently, or to fall back on a stricter mode the agent may not have:
+
+```js
+sessionModes: { plan: ['plan', 'ask'], default: 'ask', acceptEdits: 'accept-edits' },
+```
+
+A daemon released before lists were accepted (Timon 0.1.14 and earlier) refuses
+one when the provider is defined, naming the entry: a single id works on every
+version.
+
 Some agents take part of their behaviour only as a flag of the process, such as
 one that lifts their own sandbox. `launchArgs(spawn)` returns arguments added
 after `args` for one launch, and sees the launch's permission mode in
