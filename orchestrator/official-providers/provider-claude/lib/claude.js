@@ -58,7 +58,7 @@ export function commandPolicyDenyRules(policy) {
 
 /**
  * The folders a mission in `auto` edits without asking Claude's classifier: its working directory,
- * its memory folder and its `write` extra folders, as `Edit` rules (they cover every tool that edits
+ * its memory folder, its temporary folder and its `write` extra folders, as `Edit` rules (they cover every tool that edits
  * a file). The classifier would let most of these through anyway; a rule spares the round trip
  * and the odd card. The shell gets no such rule: Claude Code cannot bound a `Bash` rule to a folder,
  * and a bare `Bash` allow would skip the classifier for every command. A command it finds
@@ -69,7 +69,7 @@ export function commandPolicyDenyRules(policy) {
 export function projectEditRules(opts, platform = process.platform) {
     if (platform === 'win32')
         return [];
-    const dirs = [opts.cfg?.cwd, opts.memoryDir, ...(opts.extraDirs ?? []).filter((d) => d.mode === 'write').map((d) => d.path)];
+    const dirs = [opts.cfg?.cwd, opts.memoryDir, opts.tmpDir, ...(opts.extraDirs ?? []).filter((d) => d.mode === 'write').map((d) => d.path)];
     const rules = [];
     for (const dir of dirs) {
         if (typeof dir !== 'string' || !dir.startsWith('/') || /[()]/.test(dir))
@@ -401,6 +401,10 @@ const legacy = {
             args.push('--resume-session-at', opts.resumeAt, '--fork-session');
         if (opts.memoryDir)
             args.push('--add-dir', opts.memoryDir);
+        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
+        // classifier treat a scratch file there like one in the project instead of asking.
+        if (opts.tmpDir)
+            args.push('--add-dir', opts.tmpDir);
         args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but

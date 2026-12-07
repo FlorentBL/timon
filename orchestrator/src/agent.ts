@@ -59,6 +59,7 @@ import {
 import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
+import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-tmp.js';
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
@@ -2462,9 +2463,15 @@ async function spawnMissionProcess(
   // What the CLI starts inherits this mark, so that it can be found and ended with the mission
   // (`endMissionLeftovers`). A systemd scope already does that; Windows has `killProcessTree`.
   if (host.platform !== 'win32' && !missionScopeActive()) procEnv[MISSION_MARK] = newMissionMark(missionId);
+  // A `mktemp` lands in the mission's own folder, not in a /tmp every other
+  // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
+  // Fenced, it is the folder the fence granted; it is the same path.
+  const tmpDir = launch.fence?.state === 'fenced'
+    ? launch.fence.tmpDir
+    : spawnOpts.tmpDir ?? prepareMissionTmpDir(TIMON_HOME, missionId);
+  if (tmpDir) Object.assign(procEnv, missionTempEnv(tmpDir, host.platform));
   if (launch.fence?.state === 'fenced') {
-    // A `mktemp` lands in the mission's own folder, not in a /tmp every other
-    // mission shares. And a CLI that updates itself writes where the fence
+    // A CLI that updates itself writes where the fence
     // keeps the home read-only: the update is the user's, outside a mission.
     // Traced under the fence (`strace -f -e trace=%file`, claude, codex and
     // grok answering a turn and writing in their worktree): the only refusals
@@ -2472,7 +2479,6 @@ async function spawnMissionProcess(
     // `~/.local/state/claude/locks`, `~/.npm/_logs`) and, on the host's own
     // claude sign-in, the rewrite of `~/.claude.json`, which the CLI survives;
     // none of them earned a place on the write list.
-    if (launch.fence.tmpDir) procEnv.TMPDIR = launch.fence.tmpDir;
     procEnv.DISABLE_AUTOUPDATER = '1';
     // `npx -y`, `pnpm dlx` and `uvx` write their caches, which the read-only
     // home refuses: they get the agent's own. The CLI hands its environment
@@ -2769,6 +2775,8 @@ async function spawnTurn(args: {
     memoryDir = GLOBAL_MEMORY_DIR;
     mkdirSync(memoryDir, { recursive: true });
   }
+  // Fenced or not: what a mission leaves in its temporary folder goes with it (`mission-tmp.ts`).
+  const tmpDir = backend.openRemoteSession ? null : prepareMissionTmpDir(TIMON_HOME, missionId);
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
@@ -2780,7 +2788,8 @@ async function spawnTurn(args: {
     cfg,
     missionId,
     memoryDir,
-    // A mission that reads no file is handed no folder either.
+    // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
+    ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
     ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
     ...(backendCapabilities(backend.name).timonMcp ? {} : { timonMcp: false }),
@@ -2821,6 +2830,7 @@ async function spawnTurn(args: {
       projects: scopeProjects(missionRow?.task_id ?? null, cfg.project, agentCwd, cfg.cwd ?? null),
       extraDirs: spawnOpts.extraDirs ?? [],
       seriesId: pilotSeriesOf(missionId) ?? null,
+      tmpDir: missionTmpPath(TIMON_HOME, missionId),
     },
   };
   running.set(missionId, agent);
@@ -4999,6 +5009,7 @@ export function missionWriteScope(missionId: string): WriteScope | null {
     projects: scopeProjects(mission.task_id, cfg.project, cfg.cwd ?? null, cwd),
     extraDirs: missionExtraDirs(mission.agent_name, agentProject),
     seriesId: pilotSeriesOf(missionId) ?? null,
+    tmpDir: missionTmpPath(TIMON_HOME, missionId),
   };
 }
 
