@@ -1379,6 +1379,21 @@ answers on the card, the reply the agent must get, and `unanswered`, the reply w
 is the worked example. **Record the script from the real agent**; a script written from its documentation proves only that
 your provider speaks the protocol as documented.
 
+For an agent that announces session modes, add `modes` to the expectation: the ids it announces (`announced`), the one it
+opens a session in (`opensIn`), the permission modes your provider offers (`offered`, your definition's
+`permission.supportedModes`, every mode when you declare none) and, for each of them, the agent mode the session must run in
+(`runsIn`). The bench fails on an offered mode with no entry, then opens a session in each mode and checks where it ends. An
+agent left in a mode of its own that approves edits by itself never asks Timon about them: Read-only would then promise what
+the agent does not do.
+
+```js
+modes: {
+  announced: ['default', 'accept-edits', 'plan'], opensIn: 'accept-edits',
+  offered: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  runsIn: { plan: 'plan', default: 'default', acceptEdits: 'accept-edits', bypassPermissions: 'default' },
+},
+```
+
 ## Drive a remote agent with no local process
 
 For an agent reached over the network (an HTTP or WebSocket API) rather than a

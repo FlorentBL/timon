@@ -40,6 +40,8 @@ const AGY_SIGN_IN = literally(ANTIGRAVITY_SIGN_IN);
 type BuildSpawnOpts = import('../backends/types.js').BuildSpawnOpts;
 type NormalizedEvent = import('../backends/types.js').NormalizedEvent;
 type Dialect = import('../backends/types.js').Dialect;
+type PermissionMode = import('../backends/permission-models.js').PermissionMode;
+const { PERMISSION_MODES } = await import('../backends/permission-models.js');
 
 const IDS = ['opencode', 'hermes', 'antigravity'] as const;
 const dialectOf = (id: string): Dialect => getDialect(id) as Dialect;
@@ -703,6 +705,26 @@ function acpScript(id: string, sessionId: string, authMethod: string): import('.
   ];
 }
 
+/**
+ * Where each permission mode leaves each agent's session, for every mode the provider offers (the bench fails on one
+ * left out). Hermes has no plan mode of its own: `plan` stays in `default`, which asks before every edit, and the gate
+ * refuses the writes. opencode arbitrates its own tool uses (`permissionsByAgent`): no mode is switched, on purpose.
+ */
+const SESSION_MODES: Record<(typeof IDS)[number], { announced: string[]; opensIn: string; runsIn: Partial<Record<string, string>> }> = {
+  opencode: {
+    announced: ['build', 'plan'], opensIn: 'build',
+    runsIn: { plan: 'build', default: 'build', acceptEdits: 'build', bypassPermissions: 'build' },
+  },
+  hermes: {
+    announced: ['default', 'accept_edits', 'dont_ask'], opensIn: 'default',
+    runsIn: { plan: 'default', default: 'default', acceptEdits: 'accept_edits', bypassPermissions: 'dont_ask' },
+  },
+  antigravity: {
+    announced: ['default', 'accept-edits', 'auto', 'plan'], opensIn: 'default',
+    runsIn: { plan: 'plan', default: 'default', acceptEdits: 'accept-edits', bypassPermissions: 'auto' },
+  },
+};
+
 const SESSION_CASES = [
   { id: 'opencode', cmd: 'opencode', args: ['acp'], authMethod: 'opencode-login', signIn: /run `opencode auth login` in a terminal on this machine, then retry/ },
   { id: 'hermes', cmd: 'hermes-acp', args: [], authMethod: 'hermes-setup', signIn: /run `hermes setup` in a terminal on this machine, then retry/ },
@@ -712,7 +734,10 @@ const SESSION_CASES = [
 for (const c of SESSION_CASES) {
   const script = acpScript(c.id, `${c.id}-session-1`, c.authMethod);
   const signedOut = [script[0]!, { on: 'session/new', error: { code: -32000, message: 'auth_required' } }, { on: 'authenticate', error: { code: -32000, message: 'not signed in' } }];
+  // The modes the registered provider really offers: the bench then wants an expectation for each of them.
+  const offered = (dialectOf(c.id).supportedPermissionModes ?? PERMISSION_MODES) as PermissionMode[];
   kit.defineConformanceTests(test, kit.acpSessionChecks(kit.bindDialect(dialectOf(c.id), { id: c.id }), {
+    modes: { ...SESSION_MODES[c.id], offered },
     script,
     sessionId: `${c.id}-session-1`,
     cmd: c.cmd,
@@ -724,3 +749,18 @@ for (const c of SESSION_CASES) {
     signIn: { script: signedOut, message: c.signIn },
   }, { cwd: tmpdir() }), `[${c.id} session]`);
 }
+
+test('the bench fails a provider whose modes expectation leaves an offered mode out, or names the wrong agent mode', async () => {
+  const hermes = SESSION_MODES.hermes;
+  const checks = (runsIn: Partial<Record<string, string>>) => kit.acpSessionChecks(kit.bindDialect(dialectOf('hermes'), { id: 'hermes' }), {
+    script: acpScript('hermes', 'hermes-session-1', 'hermes-setup'),
+    sessionId: 'hermes-session-1', cmd: 'hermes-acp', args: [], says: 'README updated.', stopReason: 'end_turn', mcpServers: [],
+    modes: { ...hermes, runsIn, offered: ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'] },
+  }, { cwd: tmpdir() });
+  const named = (list: ReturnType<typeof checks>, start: string) => list.find((check) => check.name.startsWith(start));
+  const { plan: _plan, ...noPlan } = hermes.runsIn;
+  // Auto is offered here (as a provider that forgot to narrow would) but expected nowhere, and plan is left out too.
+  await assert.rejects(async () => named(checks(noPlan), 'says which')!.run(), /no expectation for plan, auto/);
+  // Hermes' `plan` stays in `default`: an expectation of `accept_edits` is caught by playing the session.
+  await assert.rejects(async () => named(checks({ ...hermes.runsIn, plan: 'accept_edits' }), 'in `plan`')!.run());
+});
