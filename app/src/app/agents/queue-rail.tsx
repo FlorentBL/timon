@@ -16,15 +16,11 @@ import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import { ChevronDown } from 'lucide-react';
 import { BrandMark } from '@/components/brand-mark';
 import { useBackendCatalog } from '@/lib/backends';
-import { taskRunAgent, taskRunView, type TaskRunBy } from '@/lib/task-runner';
+import { taskRunView, type TaskRunBy, type TaskRunView } from '@/lib/task-runner';
 import { useAgentLabels } from '@/lib/agent-label';
 
 type Mission = {
   id: string;
-  agent_name: string;
-  mission: string;
-  status: string;
-  source_channel?: string | null;
   turn_active?: boolean;
   pending_action_at?: number | null;
 };
@@ -34,6 +30,7 @@ type Task = {
   title: string;
   agent_name: string;
   status: string;
+  mission_id?: string | null;
   scheduled_at?: number | null;
   type?: string | null;
   project?: string | null;
@@ -54,9 +51,28 @@ function firstLine(s: string | undefined | null, max = 64): string {
   return meaningful.length > max ? meaningful.slice(0, max - 1) + '…' : meaningful;
 }
 
+function TaskModel({ run }: { run: TaskRunView }) {
+  if (!run.model) return null;
+  return (
+    <span className="ml-auto inline-flex min-w-0 max-w-[45%] shrink items-center gap-1 text-[10.5px] text-muted-foreground" data-task-model={run.model}>
+      {!run.mark.empty && (
+        <BrandMark
+          icon={run.mark.icon}
+          brand={run.mark.brand}
+          slug={run.mark.slug}
+          fallbackIcon={run.mark.fallbackIcon}
+          fallbackBrand={run.mark.fallbackBrand}
+          className="size-3 flex-none"
+        />
+      )}
+      <span className="truncate">{run.model}</span>
+    </span>
+  );
+}
+
 export function QueueRail({ handle, className }: WidgetProps) {
-  const [running, setRunning] = useState<Mission[]>([]);
-  const [queued, setQueued] = useState<Task[]>([]);
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [agentProjects, setAgentProjects] = useState<ReadonlyMap<string, string | null>>(new Map());
   const [projects, setProjects] = useState<Projet[]>([]);
   const [choice, setChoice] = useState<string>(ALL_FILTER);
@@ -98,22 +114,25 @@ export function QueueRail({ handle, className }: WidgetProps) {
 
     async function refresh() {
       try {
-        const [mr, tr] = await Promise.all([
-          fetch('/api/ui/missions?limit=200', { cache: 'no-store' }),
-          fetch('/api/ui/tasks?status=PENDING', { cache: 'no-store' }),
-        ]);
-        if (!mr.ok || !tr.ok) return;
-        const mj = (await mr.json()) as { missions: Mission[] };
+        // One board snapshot avoids counting a task twice during dispatch.
+        // Only the Done window is capped; all unfinished tasks are returned.
+        const tr = await fetch('/api/ui/tasks?done_limit=1', { cache: 'no-store' });
+        if (!tr.ok) {
+          console.error('Task queue refresh failed', tr.status);
+          return;
+        }
         const tj = (await tr.json()) as { tasks: Task[] };
         if (cancelled) return;
-        // Exclude internal wake-loop missions ("You have N message(s) waiting…") —
-        // system plumbing, not user-facing work.
-        setRunning(
-          (mj.missions ?? [])
-            .filter((m) => m.status === 'running' && m.source_channel !== 'wake'),
-        );
-        setQueued(tj.tasks ?? []);
-      } catch { /* ignore */ }
+        setTasks(tj.tasks ?? []);
+        // Missions enrich linked task rows only and never decide membership.
+        const mr = await fetch('/api/ui/missions?limit=200', { cache: 'no-store' });
+        if (!mr.ok) {
+          console.error('Task queue activity refresh failed', mr.status);
+          return;
+        }
+        const mj = (await mr.json()) as { missions: Mission[] };
+        if (!cancelled) setMissions(mj.missions ?? []);
+      } catch { console.error('Task queue refresh failed'); }
     }
     refresh();
     const timer = setInterval(refresh, 5000);
@@ -126,23 +145,13 @@ export function QueueRail({ handle, className }: WidgetProps) {
     };
   }, []);
 
-  // De-dup guaranteed: IN_PROGRESS tasks are not returned (filter
-  // status=PENDING on the API side), and running missions have no counterpart
-  // in queued by construction. We still filter out the PENDING ones whose
-  // agent + title match an active mission (rare dispatcher edge case when a
-  // task has just been picked without a state flip).
-  // Capped after the project filter, so a busy project is not hidden behind
-  // the first rows of the others.
-  const shown = useMemo(() => {
-    const f = filterQueueByProject(running, queued, slug, agentProjects);
-    return { missions: f.missions.slice(0, 12), tasks: f.tasks.slice(0, 20) };
-  }, [running, queued, slug, agentProjects]);
-  const runningKeys = new Set(shown.missions.map((m) => m.agent_name + '|' + firstLine(m.mission, 80)));
-  // The mission runs under the agent the roles hand the task to, not always the named one (#1203).
-  const queuedClean = shown.tasks.filter((task) => !runningKeys.has(taskRunAgent(task) + '|' + firstLine(task.title, 80)));
-
-  const runningShown = shown.missions;
-  const empty = runningShown.length === 0 && queuedClean.length === 0;
+  const filtered = useMemo(() => filterQueueByProject(tasks, slug, agentProjects),
+    [tasks, slug, agentProjects]);
+  const missionById = useMemo(() => new Map(missions.map((m) => [m.id, m])), [missions]);
+  // Cap cards after filtering, but keep the counts equivalent to the board.
+  const runningShown = filtered.running.slice(0, 12);
+  const queuedShown = filtered.queued.slice(0, 20);
+  const empty = filtered.running.length === 0 && filtered.queued.length === 0;
 
   // The browser's own arrow is hidden and drawn with the same chevron as the
   // Kanban and Missions filters: the native one looked like an unstyled form
@@ -167,26 +176,27 @@ export function QueueRail({ handle, className }: WidgetProps) {
   // nothing left to do, and the layout no longer jumps when the last task
   // moves to DONE.
   return (
-    <Tile title={t('agentsLayout.tasks')} subtitle={runningShown.length + queuedClean.length || undefined} actions={handle} className={className} bodyClassName="p-3">
+    <Tile title={t('agentsLayout.tasks')} subtitle={filtered.running.length + filtered.queued.length || undefined} actions={handle} className={className} bodyClassName="p-3">
       <div className="flex flex-col gap-3 overflow-y-auto pr-1 scrollbar-none flex-1 pointer-events-auto">
       {picker}
       {runningShown.length > 0 && (
         <section className="flex flex-col gap-2 pointer-events-auto">
           <h3 className="px-1 text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
             <span className="mr-1.5 inline-block size-1.5 animate-pulse rounded-full bg-[hsl(var(--warning))] align-middle shadow-[0_0_6px_hsl(var(--warning))]" />
-            {t('agentsLayout.runningCount', { count: runningShown.length })}
+            {t('agentsLayout.runningCount', { count: filtered.running.length })}
           </h3>
-          {runningShown.map((m) => {
-            // Read per mission: an agent running two missions at once must
-            // animate both (the agents/active feed keeps one row per agent).
-            const activity = missionActivity(m);
+          {runningShown.map((task) => {
+            const run = taskRunView(catalog, task);
+            const mission = task.mission_id ? missionById.get(task.mission_id) : undefined;
+            const activity = missionActivity(mission ?? {});
             return (
             <ChatLink
-              key={m.id}
-              href={chatHref(m.agent_name, m.id)}
+              key={task.id}
+              data-task-id={task.id}
+              href={chatHref(run.agent, task.mission_id ?? undefined)}
               className="qr-card group relative block rounded-xl border border-border/60 bg-card/70 px-3 py-2.5 shadow-lg backdrop-blur transition-all hover:border-primary/60 hover:bg-card/90"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2" title={run.title} data-task-runner={run.agent}>
                 {activity === 'thinking' ? (
                   <span className="qr-thinking shrink-0" aria-label={t('agentsLayout.activityThinking')}>
                     <span className="qr-dot" />
@@ -201,12 +211,18 @@ export function QueueRail({ handle, className }: WidgetProps) {
                     aria-label={t('agentsLayout.activityIdle')}
                   />
                 )}
-                <span className="truncate text-[11px] font-medium text-foreground">
-                  {labelOf(m.agent_name)}
+                <span className="min-w-0 truncate text-[11px] font-medium text-foreground">
+                  {labelOf(run.agent)}
                 </span>
+                {task.type && (
+                  <span className="shrink-0 rounded border border-border/60 bg-muted/30 px-1 text-[9px] uppercase tracking-wider text-muted-foreground">
+                    {task.type}
+                  </span>
+                )}
+                <TaskModel run={run} />
               </div>
               <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-snug text-muted-foreground group-hover:text-foreground/85">
-                {firstLine(m.mission, 140)}
+                {firstLine(task.title, 140)}
               </p>
               {activity === 'needs_action' && (
                 <div className="qr-validation-badge mt-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold">
@@ -220,17 +236,18 @@ export function QueueRail({ handle, className }: WidgetProps) {
         </section>
       )}
 
-      {queuedClean.length > 0 && (
+      {queuedShown.length > 0 && (
         <section className="flex flex-col gap-2 pointer-events-auto">
           <h3 className="px-1 text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
             <span className="mr-1.5 inline-block size-1.5 rounded-full bg-muted-foreground/40 align-middle" />
-            {t('agentsLayout.queuedCount', { count: queuedClean.length })}
+            {t('agentsLayout.queuedCount', { count: filtered.queued.length })}
           </h3>
-          {queuedClean.map((task) => {
+          {queuedShown.map((task) => {
             const run = taskRunView(catalog, task);
             return (
             <ChatLink
               key={task.id}
+              data-task-id={task.id}
               href={chatHref(run.agent)}
               className="qr-card group relative block rounded-xl border border-border/50 bg-card/55 px-3 py-2.5 shadow-md backdrop-blur transition-all hover:border-primary/50 hover:bg-card/85"
             >
@@ -250,21 +267,7 @@ export function QueueRail({ handle, className }: WidgetProps) {
                     {task.type}
                   </span>
                 )}
-                {run.model && (
-                  <span className="ml-auto inline-flex min-w-0 max-w-[45%] shrink items-center gap-1 text-[10.5px] text-muted-foreground" data-task-model={run.model}>
-                    {!run.mark.empty && (
-                      <BrandMark
-                        icon={run.mark.icon}
-                        brand={run.mark.brand}
-                        slug={run.mark.slug}
-                        fallbackIcon={run.mark.fallbackIcon}
-                        fallbackBrand={run.mark.fallbackBrand}
-                        className="size-3 flex-none"
-                      />
-                    )}
-                    <span className="truncate">{run.model}</span>
-                  </span>
-                )}
+                <TaskModel run={run} />
               </div>
               <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-snug text-muted-foreground group-hover:text-foreground/80">
                 {firstLine(task.title, 140)}
