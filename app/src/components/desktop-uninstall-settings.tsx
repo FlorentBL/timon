@@ -52,7 +52,7 @@ export function DesktopUninstallSettings() {
         {t('desktopUninstall.confirmation')}
         <input value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy}
           autoComplete="off" spellCheck={false}
-          className="mt-2 block h-9 w-full rounded-md border border-destructive/50 bg-background px-3"
+          className="mt-2 block h-9 w-full rounded-md border border-destructive/50 bg-background px-3 [@media_(pointer:coarse)]:text-[16px]"
           aria-label={t('desktopUninstall.confirmation')} />
       </label>}
       {info && <p className="text-sm text-muted-foreground">{t(`desktopUninstall.finish.${info.platform === 'darwin' ? 'mac' : info.platform === 'win32' ? 'windows' : info.appImage ? 'appimage' : 'linux'}`)}</p>}

@@ -209,7 +209,7 @@ export function Body({ content, note, editableText, target, onSaved, fill = fals
           aria-label={t('agentInjections.editor')}
           spellCheck={false}
           // code-font: raw source of a prompt file, edited as text
-          className="min-h-64 w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-[12px] leading-snug outline-none focus:border-primary/60"
+          className="min-h-64 w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-[12px] leading-snug outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
         />
         {error && <p role="alert" className="text-[11px] text-destructive">{error}</p>}
         <div className="flex gap-2">

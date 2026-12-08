@@ -31,7 +31,7 @@ const EMPTY_TARGETS: Targets = { project: [], role: [], agent: [], roleLabels: {
 
 const UNKNOWN_GRANTS: AttachmentGrants = { manage: null, privileged: null };
 
-const FIELD = 'h-7 rounded-md border border-input bg-background px-1.5 text-[11.5px] text-foreground disabled:cursor-not-allowed disabled:opacity-50';
+const FIELD = 'h-7 rounded-md border border-input bg-background px-1.5 text-[11.5px] text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media_(pointer:coarse)]:text-[16px]';
 
 async function readJson(url: string): Promise<unknown> {
   const r = await fetch(url, { cache: 'no-store' });

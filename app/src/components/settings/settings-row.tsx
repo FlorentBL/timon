@@ -140,7 +140,7 @@ export function SettingsRow({
                 onChange={(e) => onDraft(setting.key, e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && canSave) void onSave(setting.key, current); }}
                 className={cn(
-                  'h-7 rounded-md border border-border bg-background px-2 text-[12px] tabular-nums',
+                  'h-7 rounded-md border border-border bg-background px-2 text-[12px] tabular-nums [@media_(pointer:coarse)]:text-[16px]',
                   setting.type === 'string' ? 'w-56 max-w-full' : 'w-28',
                   rangeError !== null && 'border-destructive',
                   locked && 'opacity-50',

@@ -15,7 +15,7 @@ import { IntegrationReceiptsSettings } from './integration-receipts';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 
 const FORM_SLOT = 'settings.connection.form';
-const input = 'h-7 w-full rounded-md border border-border bg-background px-2 text-[12px]';
+const input = 'h-7 w-full rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 function StatusChip({ connection }: { connection: UserConnection }): ReactElement {
   const tone = !connection.enabled ? 'bg-muted text-muted-foreground'
