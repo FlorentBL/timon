@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createTestAccount } from '../tests/helpers/accounts.js';
 import { removeHomeOnExit } from '../tests/helpers/test-home.js';
 
 const TMP_HOME = mkdtempSync(join(tmpdir(), 'timon-late-answer-test-'));
@@ -18,6 +19,8 @@ removeHomeOnExit(TMP_HOME);
 
 const { requestPermission, answerLatePermission, expirePendingForMission, isLateAnswerable, setLateDeliveryForTests, listPending, buildLateAnswerMessage } =
   await import('./permissions.js');
+const { findApproval } = await import('./approval-rules.js');
+const { upsertAgent } = await import('./agent.js');
 const { setSetting } = await import('./settings.js');
 const { dbApi } = await import('./db.js');
 
@@ -151,6 +154,30 @@ test('the setting turns it off: the card stays closed for good', async () => {
   } finally {
     setSetting('TIMON_PERMISSION_LATE_ANSWER', null);
   }
+});
+
+test('a late allow on an owned mission remembers a session approval when covered', async () => {
+  sent.length = 0;
+  upsertAgent({
+    name: 'acme.session',
+    system_prompt: 'witness',
+    config: { backend: 'claude', cwd: tmpdir(), skills: [], mcp_servers: [] },
+  });
+  const owner = createTestAccount(dbApi, { email: 'late-owner@example.test', name: 'Owner', passwordHash: 'x', isSuperadmin: true });
+  dbApi.createMission('m-session', 'acme.session', 'inspect', { channel: 'routine' }, owner.id);
+  const call = { command: 'git status' };
+  const decision = await requestPermission({
+    mission_id: 'm-session', agent: 'acme.session', tool_name: 'Bash', input: call, tool_use_id: 'tu-session', timonScopes: true,
+  });
+  assert.equal(decision.behavior, 'deny');
+  const req = dbApi.listEvents('m-session').filter((e) => e.type === 'permission_request').at(-1)!;
+  const id = (JSON.parse(req.payload) as { id: string }).id;
+
+  const out = await answerLatePermission('m-session', id, { behavior: 'allow' }, 'ui_card_allow');
+  assert.deepEqual(out, { ok: true, delivery: 'sent' });
+  const late = dbApi.listEvents('m-session').find((e) => e.type === 'permission_late_answered')!;
+  assert.deepEqual((JSON.parse(late.payload) as { remembered?: unknown }).remembered, { scope: 'session' });
+  assert.equal(findApproval('m-session', { tool_name: 'Bash', input: call })?.scope, 'session');
 });
 
 test('the message quotes a long input only in part', () => {
