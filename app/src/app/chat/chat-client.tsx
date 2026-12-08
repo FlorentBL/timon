@@ -8140,12 +8140,12 @@ function PermissionCard({
               agentName={agentName}
               command={perm.shell_command}
               intent={shellIntent}
-              state={effectiveState}
+              state={lateAnswer ? 'pending' : effectiveState}
               busy={busy}
               offersAllow={offersAllow}
-              scopes={perm.scopes ?? []}
+              scopes={lateAnswer ? [] : (perm.scopes ?? [])}
               motif={perm.motif}
-              offersPaste={offersPaste}
+              offersPaste={offersPaste && !lateAnswer}
               onAllow={(scope) => void resolve('allow', { origin: 'ui_card_allow', ...(scope ? { scope } : {}) })}
               onPaste={() => void paste()}
               onDeny={() => void resolve('deny', { origin: 'ui_card_deny', message: DENY_USER_DENIED })}
