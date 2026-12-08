@@ -183,8 +183,38 @@ test('labels are cleaned and bounded, several buckets of a group are told apart,
   ] } });
   assert.equal(reading.state, 'ok');
   if (reading.state !== 'ok') return;
-  assert.deepEqual(Object.keys(reading.usage.windows), ['Gemini Models (weekly)', 'Gemini Models (daily)', 'Same', 'Same 2', 'Model group 4', 'x'.repeat(60)]);
+  assert.deepEqual(Object.keys(reading.usage.windows), ['Gemini Models (daily)', 'Gemini Models (weekly)', 'Same', 'Same 2', 'Model group 4', 'x'.repeat(60)]);
   assert.equal(reading.usage.windows['Gemini Models (daily)']?.utilization, 75);
+});
+
+test('buckets within a group are ordered shortest window first (5h above weekly, regardless of server order or reset time)', () => {
+  const reading = parseQuotaSummary({ response: { groups: [
+    {
+      displayName: 'Gemini Models',
+      buckets: [
+        // Weekly resets sooner than 5h here (e.g. just before weekly reset): duration label still wins.
+        { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.15, resetTime: '2026-11-17T10:00:00Z' },
+        { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.7, resetTime: '2026-11-17T11:33:00Z' },
+      ],
+    },
+    {
+      displayName: 'Custom Windows',
+      buckets: [
+        { bucketId: 'quota-later', remainingFraction: 0.5, resetTime: '2026-11-22T00:00:00Z' },
+        { bucketId: 'quota-sooner', remainingFraction: 0.8, resetTime: '2026-11-17T12:00:00Z' },
+      ],
+    },
+  ] } });
+  assert.equal(reading.state, 'ok');
+  if (reading.state !== 'ok') return;
+  assert.deepEqual(Object.keys(reading.usage.windows), [
+    'Gemini Models (5h)',
+    'Gemini Models (weekly)',
+    'Custom Windows (quota-sooner)',
+    'Custom Windows (quota-later)',
+  ]);
+  assert.equal(reading.usage.windows['Gemini Models (5h)']?.utilization, 30);
+  assert.equal(reading.usage.windows['Gemini Models (weekly)']?.utilization, 85);
 });
 
 test('the port is the HTTP one of the log, and nothing else', () => {
