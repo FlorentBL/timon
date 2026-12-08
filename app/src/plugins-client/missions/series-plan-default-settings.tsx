@@ -27,7 +27,7 @@ export type SeriesPlanDefault = {
 
 const MODES: readonly Mode[] = ['sequential-here', 'sequential-new-mission', 'kanban-full', 'kanban-code-self', 'kanban-code-group'];
 
-const field = 'h-8 w-full max-w-md rounded-md border border-border bg-background px-2 text-[12.5px]';
+const field = 'h-8 w-full max-w-md rounded-md border border-border bg-background px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]';
 
 function modeLabel(mode: Mode): string {
   switch (mode) {

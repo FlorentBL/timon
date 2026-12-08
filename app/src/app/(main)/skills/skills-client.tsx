@@ -96,7 +96,7 @@ export function SkillsClient({ leading }: { leading?: ReactNode } = {}) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('skillsPage.search')}
             aria-label={t('skillsPage.search')}
-            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
           />
         </div>
         <div className="flex-1" />

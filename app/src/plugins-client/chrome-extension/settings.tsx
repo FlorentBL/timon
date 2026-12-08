@@ -16,7 +16,7 @@ import { t } from '@/lib/i18n';
 import { ConnectChromePanel } from './connect-chrome';
 import { formatDateTime } from '@/lib/intl';
 
-const INPUT = 'h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-[12.5px]';
+const INPUT = 'h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]';
 
 const formatDate = (ms: number): string => formatDateTime(ms, { dateStyle: 'medium', timeStyle: 'short' });
 

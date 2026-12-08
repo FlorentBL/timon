@@ -40,7 +40,7 @@ export const WidgetButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<H
 });
 
 /** A select in the toolbar: filled like a pressed ghost button, same height. */
-export const WIDGET_SELECT = 'h-7 min-w-0 rounded-md border-0 bg-muted/60 px-2 text-[11px] text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring';
+export const WIDGET_SELECT = 'h-7 min-w-0 rounded-md border-0 bg-muted/60 px-2 text-[11px] text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]';
 
 /** One option of a segmented filter: ghost, the pressed one filled. */
 export function widgetSegmentClass(active: boolean): string {

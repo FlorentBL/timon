@@ -596,7 +596,7 @@ export function MissionsClient() {
             onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
             placeholder={t('missionsPage.filters.search')}
             aria-label={t('missionsPage.filters.search')}
-            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
           />
         </div>
         <Button

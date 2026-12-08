@@ -339,7 +339,7 @@ function PickerCore({
               onChange={(e) => setQuery(e.target.value)}
               aria-label={t('modelPicker.searchLabel')}
               placeholder={t('modelPicker.search')}
-              className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground [@media_(pointer:coarse)]:text-[16px]"
             />
           </label>
         </div>
@@ -495,7 +495,7 @@ function CustomSlug({ provider, open, onOpen, value, onValue, disabled, onSubmit
         placeholder={t('modelPicker.customPlaceholder')}
         disabled={disabled}
         autoFocus
-        className="h-6 min-w-0 flex-1 rounded-md bg-muted/60 px-2 text-[11px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-6 min-w-0 flex-1 rounded-md bg-muted/60 px-2 text-[11px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
       />
       <button
         type="submit"

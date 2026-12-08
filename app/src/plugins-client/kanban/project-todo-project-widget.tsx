@@ -75,7 +75,7 @@ export function ProjectTodoWidget(props: WidgetProps & { realtime: ClientRealtim
           if (v) machineScopedStorage(window.localStorage).setItem(CLE_CHOIX, v);
           else machineScopedStorage(window.localStorage).removeItem(CLE_CHOIX);
         }}
-        className="max-w-[10rem] rounded border border-border bg-background/40 px-1 py-0.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground/80 outline-none transition-colors focus:border-primary/60"
+        className="max-w-[10rem] rounded border border-border bg-background/40 px-1 py-0.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground/80 outline-none transition-colors focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
       >
         <option value="">{t('projectTodo.noProjectOption')}</option>
         {projets.map((p) => (

@@ -138,7 +138,7 @@ export function ComputerUseApps({
           }}
           placeholder={t('editPage.computerAppsAdd')}
           aria-label={t('editPage.computerApps')}
-          className="w-full border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+          className="w-full border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
         />
       </div>
       {values.length === 0 && !allApps && (

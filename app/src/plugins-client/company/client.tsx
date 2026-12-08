@@ -66,6 +66,7 @@ const CSS = `
 .timon-company .co-node small { font-size:11px; color:hsl(var(--muted-foreground)); }
 .timon-company .co-empty { flex:1; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; padding:32px; text-align:center; }
 @media(max-width:600px) { .timon-company .co-search { order:3; width:100%; margin-left:0; } .timon-company .co-tools { margin-left:auto; } .timon-company .co-editor { max-height:40dvh; overflow:auto; } }
+@media (pointer: coarse) { .timon-company input, .timon-company select { font-size: 16px; } }
 @media(prefers-reduced-motion:reduce) { .timon-company .co-node { transition:none; } }
 `;
 

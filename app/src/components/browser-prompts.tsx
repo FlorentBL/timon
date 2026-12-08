@@ -32,7 +32,7 @@ export function BrowserPrompts({ status, controlled, command }: { status: Native
       {!controlled && <p className="text-xs text-muted-foreground">{t('browserPanel.native.requestControlHint')}</p>}
       {dialog ? <>
         <p className="break-all text-[11px] text-muted-foreground">{dialog.url}</p><p className="whitespace-pre-wrap break-words text-sm">{dialog.message}</p>
-        {dialog.type === 'prompt' && <input autoFocus value={promptText} disabled={!controlled} aria-label={t('browserPanel.native.dialogAnswer')} onChange={(event) => setPromptText(event.target.value)} className="w-full rounded border border-input bg-background px-2 py-1.5 text-sm" />}
+        {dialog.type === 'prompt' && <input autoFocus value={promptText} disabled={!controlled} aria-label={t('browserPanel.native.dialogAnswer')} onChange={(event) => setPromptText(event.target.value)} className="w-full rounded border border-input bg-background px-2 py-1.5 text-sm [@media_(pointer:coarse)]:text-[16px]" />}
         <div className="flex justify-end gap-2"><button type="button" className={button} disabled={!controlled || busy} onClick={() => void act('dialogRespond', { dialogId: dialog.id, accept: false })}>{t('browserPanel.native.cancel')}</button><button type="button" className={button} disabled={!controlled || busy} onClick={() => void act('dialogRespond', { dialogId: dialog.id, accept: true, promptText })}>{t('browserPanel.native.accept')}</button></div>
       </> : permission ? <>
         <p className="break-all text-xs font-medium">{permission.origin}</p><p className="text-sm">{t('browserPanel.native.permissionRequest', { permission: permission.permission })}</p>

@@ -215,7 +215,7 @@ export function MobileAgentList({ controller }: { controller?: { open: boolean; 
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('mobileAgentList.search')}
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60 [@media_(pointer:coarse)]:text-[16px]"
                 />
                 {query && (
                   <button
