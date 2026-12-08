@@ -15,6 +15,7 @@ import { SettingsSearchField } from '@/components/settings/settings-search';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { INPUT_CLASS as TASK_INPUT_CLASS } from '@/components/task-form/task-form-parts';
+import { WIDGET_SELECT } from '@/components/widget-toolbar';
 import { cn } from '@/lib/utils';
 
 // Components in this tree use the automatic JSX runtime; the test runner compiles classic.
@@ -238,6 +239,11 @@ test('mobile-focusable inputs compute to >= 16px under coarse pointer while pres
       classes: cn(TASK_INPUT_CLASS, 'font-mono text-xs').split(/\s+/).filter(Boolean),
       expectedDesktopPx: 12,
     },
+    {
+      name: 'widget toolbar WIDGET_SELECT',
+      classes: WIDGET_SELECT.split(/\s+/).filter(Boolean),
+      expectedDesktopPx: 11,
+    },
   ];
 
   const rawHtml = cases.map((c) => `<div class="${c.classes.join(' ')}"></div>`).join('\n');
@@ -307,12 +313,37 @@ function collectTsxFiles(dir: string, acc: string[] = []): string[] {
 }
 
 function resolveRelativeModuleFile(fromFile: string, specifier: string): string | null {
-  if (!specifier.startsWith('.')) return null;
-  const base = resolve(dirname(fromFile), specifier);
+  let base: string;
+  if (specifier.startsWith('.')) {
+    base = resolve(dirname(fromFile), specifier);
+  } else if (specifier.startsWith('@/')) {
+    base = resolve(SRC_ROOT, specifier.slice(2));
+  } else if (specifier === '@timon/ui') {
+    base = join(SRC_ROOT, 'lib', 'plugin-host', 'ui-kit.ts');
+  } else {
+    return null;
+  }
   for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')]) {
     if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
   }
   return null;
+}
+
+function isClassConstantInitializer(expr: ts.Expression): boolean {
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr) || ts.isTemplateExpression(expr)) {
+    return true;
+  }
+  if (ts.isCallExpression(expr)) {
+    if (ts.isIdentifier(expr.expression) && expr.expression.text === 'cn') return true;
+    if (
+      ts.isPropertyAccessExpression(expr.expression) &&
+      expr.expression.name.text === 'join' &&
+      ts.isArrayLiteralExpression(expr.expression.expression)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function collectExportedStringConstants(file: string, cache: Map<string, Map<string, string>>): Map<string, string> {
@@ -320,16 +351,57 @@ function collectExportedStringConstants(file: string, cache: Map<string, Map<str
   if (cached) return cached;
   const map = new Map<string, string>();
   cache.set(file, map);
+  if (file.endsWith('.generated.ts')) return map;
   const source = readFileSync(file, 'utf8');
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const localConsts = new Map<string, string>();
+
   for (const stmt of sf.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    const isExported = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
-    if (!isExported) continue;
-    for (const decl of stmt.declarationList.declarations) {
-      if (!ts.isIdentifier(decl.name) || !decl.initializer) continue;
-      if (ts.isStringLiteral(decl.initializer) || ts.isNoSubstitutionTemplateLiteral(decl.initializer)) {
-        map.set(decl.name.text, decl.initializer.text);
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier) && stmt.importClause?.namedBindings) {
+      if (!ts.isNamedImports(stmt.importClause.namedBindings)) continue;
+      const target = resolveRelativeModuleFile(file, stmt.moduleSpecifier.text);
+      if (!target) continue;
+      const exported = collectExportedStringConstants(target, cache);
+      for (const el of stmt.importClause.namedBindings.elements) {
+        const importedName = (el.propertyName ?? el.name).text;
+        const val = exported.get(importedName);
+        if (val !== undefined) localConsts.set(el.name.text, val);
+      }
+    }
+  }
+
+  for (const stmt of sf.statements) {
+    if (ts.isVariableStatement(stmt)) {
+      const isExported = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || !decl.initializer || !isClassConstantInitializer(decl.initializer)) continue;
+        const tokens = extractClassTokensFromExpr(decl.initializer, localConsts);
+        if (tokens.length > 0) {
+          const joined = tokens.join(' ');
+          localConsts.set(decl.name.text, joined);
+          if (isExported) map.set(decl.name.text, joined);
+        }
+      }
+    } else if (ts.isExportDeclaration(stmt)) {
+      if (stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+        const target = resolveRelativeModuleFile(file, stmt.moduleSpecifier.text);
+        if (!target) continue;
+        const exported = collectExportedStringConstants(target, cache);
+        if (!stmt.exportClause) {
+          for (const [k, v] of exported) map.set(k, v);
+        } else if (ts.isNamedExports(stmt.exportClause)) {
+          for (const el of stmt.exportClause.elements) {
+            const orig = (el.propertyName ?? el.name).text;
+            const val = exported.get(orig);
+            if (val !== undefined) map.set(el.name.text, val);
+          }
+        }
+      } else if (stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+        for (const el of stmt.exportClause.elements) {
+          const orig = (el.propertyName ?? el.name).text;
+          const val = localConsts.get(orig);
+          if (val !== undefined) map.set(el.name.text, val);
+        }
       }
     }
   }
@@ -357,11 +429,24 @@ function collectStringConstants(
     }
   }
 
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || !decl.initializer || !isClassConstantInitializer(decl.initializer)) continue;
+      const tokens = extractClassTokensFromExpr(decl.initializer, map);
+      if (tokens.length > 0) map.set(decl.name.text, tokens.join(' '));
+    }
+  }
+
   const visitVars = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer)) {
-        map.set(node.name.text, node.initializer.text);
-      }
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isClassConstantInitializer(node.initializer)
+    ) {
+      const tokens = extractClassTokensFromExpr(node.initializer, map);
+      if (tokens.length > 0) map.set(node.name.text, tokens.join(' '));
     }
     ts.forEachChild(node, visitVars);
   };
@@ -494,5 +579,76 @@ test('the coarse-pointer font-size checks reject unguarded or malformed sub-16px
   assert.equal(computeFontSizePx(compiled.root, unguarded, phoneTouch), 13.5);
   assert.equal(computeFontSizePx(compiled.root, malformed, phoneTouch), 13.5);
   assert.equal(computeFontSizePx(compiled.root, valid, phoneTouch), 16);
+
+  // Verify alias ('@/') imports and cn(...) constants are resolved by the AST scanner.
+  const syntheticSource = [
+    "import { WIDGET_SELECT } from '@/components/widget-toolbar';",
+    "const LOCAL_CN = cn('h-7 text-[13px]', WIDGET_SELECT);",
+  ].join('\n');
+  const syntheticFile = join(SRC_ROOT, 'plugins-client', 'kanban', '__synthetic__.tsx');
+  const syntheticSf = ts.createSourceFile(syntheticFile, syntheticSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const resolvedConsts = collectStringConstants(syntheticFile, syntheticSf, new Map());
+  assert.ok(resolvedConsts.get('WIDGET_SELECT')?.includes('text-[11px]'));
+  assert.ok(resolvedConsts.get('LOCAL_CN')?.includes('text-[13px]'));
+});
+
+test('company client stylesheet raises input and select font-size to >= 16px under coarse pointer only', () => {
+  const companyFile = join(SRC_ROOT, 'plugins-client', 'company', 'client.tsx');
+  const source = readFileSync(companyFile, 'utf8');
+  const sf = ts.createSourceFile(companyFile, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let cssText: string | null = null;
+
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.name.text === 'CSS' && decl.initializer) {
+        if (ts.isNoSubstitutionTemplateLiteral(decl.initializer) || ts.isStringLiteral(decl.initializer)) {
+          cssText = decl.initializer.text;
+        }
+      }
+    }
+  }
+  assert.ok(cssText, 'expected const CSS stylesheet in plugins-client/company/client.tsx');
+
+  const root = postcss.parse(cssText);
+  const resolveControlFontPx = (tag: 'input' | 'select', inheritedPx: number, env: MediaEnv): number => {
+    let px = inheritedPx;
+    const targetSelector = `.timon-company ${tag}`;
+    const visitNodes = (nodes: readonly ChildNode[]): void => {
+      for (const node of nodes) {
+        if (node.type === 'atrule') {
+          const atRule = node as AtRule;
+          if (atRule.name === 'media' && atRule.nodes && matchesMedia(atRule.params, env)) {
+            visitNodes(atRule.nodes);
+          }
+          continue;
+        }
+        if (node.type !== 'rule') continue;
+        const rule = node as Rule;
+        if (!rule.selectors.some((s) => s.trim() === targetSelector)) continue;
+        rule.walkDecls((decl) => {
+          if (decl.prop === 'font' && decl.value.trim() === 'inherit') {
+            px = inheritedPx;
+          } else if (decl.prop === 'font-size') {
+            const parsed = parseFontSizePx(decl.value);
+            if (parsed !== null) px = parsed;
+          }
+        });
+      }
+    };
+    visitNodes(root.nodes);
+    return px;
+  };
+
+  const phoneTouch: MediaEnv = { pointer: 'coarse', widthPx: 390 };
+  const desktopFine: MediaEnv = { pointer: 'fine', widthPx: 1280 };
+
+  // Search box inherits 13px from .timon-company; editor controls inherit 12px from .co-editor label.
+  assert.equal(resolveControlFontPx('input', 13, desktopFine), 13);
+  assert.equal(resolveControlFontPx('input', 12, desktopFine), 12);
+  assert.equal(resolveControlFontPx('select', 12, desktopFine), 12);
+  assert.ok(resolveControlFontPx('input', 13, phoneTouch) >= 16);
+  assert.ok(resolveControlFontPx('input', 12, phoneTouch) >= 16);
+  assert.ok(resolveControlFontPx('select', 12, phoneTouch) >= 16);
 });
 
