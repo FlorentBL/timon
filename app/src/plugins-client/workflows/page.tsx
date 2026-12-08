@@ -166,7 +166,7 @@ export function WorkflowsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="workflow-agent">{t('workflows.agent')}</Label>
-                <select id="workflow-agent" value={agent} disabled={saving} onChange={(event) => setAgent(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                <select id="workflow-agent" value={agent} disabled={saving} onChange={(event) => setAgent(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]">
                   {agents.length === 0 && <option value="">{t('workflows.noCatalogue')}</option>}
                   {agents.map((item) => <option key={item.name} value={item.name}>{labelOf(item.name)}</option>)}
                 </select>

@@ -114,7 +114,7 @@ export function QueuedTurnsPanel({
                     value={draft}
                     rows={2}
                     aria-label={i18n('queuedTurns.editLabel')}
-                    className="w-full resize-none rounded-md bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full resize-none rounded-md bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

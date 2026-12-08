@@ -155,7 +155,7 @@ function errorText(error: FieldError): string {
   return 'limit' in error ? t(`elicitation.fieldErrors.${error.key}`, { limit: error.limit }) : t(`elicitation.fieldErrors.${error.key}`);
 }
 
-const INPUT_CLASS = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [color-scheme:light] dark:[color-scheme:dark]';
+const INPUT_CLASS = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [color-scheme:light] dark:[color-scheme:dark] [@media_(pointer:coarse)]:text-[16px]';
 
 const INPUT_TYPE: Readonly<Record<string, string>> = {
   text: 'text', email: 'email', url: 'url', date: 'date', datetime: 'datetime-local', number: 'number',

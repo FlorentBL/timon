@@ -76,7 +76,7 @@ export function AgentInjectionsCard({ handle, className }: WidgetProps) {
             <select
               value={agent ?? ''}
               onChange={(e) => { setChosen(e.target.value); setOpenId(null); }}
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground [@media_(pointer:coarse)]:text-[16px]"
             >
               {agents.map((a) => <option key={a.name} value={a.name}>{labelOf(a.name)}</option>)}
             </select>

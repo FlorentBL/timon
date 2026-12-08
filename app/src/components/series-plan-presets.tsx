@@ -432,7 +432,7 @@ function NameField({
         }}
         placeholder={t('taskForm.seriesPlan.presets.namePlaceholder')}
         aria-label={t('taskForm.seriesPlan.presets.namePlaceholder')}
-        className={cn('h-7 min-w-0 flex-1 rounded px-2 text-[11.5px] placeholder:text-muted-foreground/60', VEIL, FOCUS_RING)}
+        className={cn('h-7 min-w-0 flex-1 rounded px-2 text-[11.5px] placeholder:text-muted-foreground/60 [@media_(pointer:coarse)]:text-[16px]', VEIL, FOCUS_RING)}
         data-preset-name
       />
       <button type="button" disabled={!valid} onClick={onConfirm} aria-label={confirmLabel} title={confirmLabel} className={ICON_BUTTON} data-preset-name-confirm>

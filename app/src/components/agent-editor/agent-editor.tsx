@@ -1956,7 +1956,7 @@ function ChipsInput({
           }
         }}
         placeholder={t('editPage.toolAdd')}
-        className="min-w-[140px] flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+        className="min-w-[140px] flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
       />
     </div>
   );

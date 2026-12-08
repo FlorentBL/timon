@@ -147,7 +147,7 @@ export function PullRequestSetupDialog({ project, current, onClose, onSaved }: {
                 data-pr-setting-remote=""
                 value={remote}
                 onChange={(e) => pickRemote(e.target.value)}
-                className="h-9 w-full min-w-0 rounded-md border border-input bg-muted/40 px-2 text-base md:text-sm"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-muted/40 px-2 text-base md:text-sm [@media_(pointer:coarse)]:text-[16px]"
               >
                 {!remotes.some((r) => r.name === remote) && <option value={remote}>{remote}</option>}
                 {remotes.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}

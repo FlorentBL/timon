@@ -387,7 +387,7 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
               onChange={(e) => setQDraft(e.target.value)}
               placeholder={i18n('kanbanPage.filterSearchPlaceholder')}
               aria-label={i18n('kanbanPage.filterSearch')}
-              className="h-8 w-48 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground/70"
+              className="h-8 w-48 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
             />
           </label>
           {isFiltered(filters) && (

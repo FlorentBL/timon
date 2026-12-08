@@ -14,8 +14,8 @@ import {
   type FilterOp, type TriggerDraft, type TriggerPublic, type TriggerSource,
 } from './model';
 
-export const INPUT = 'w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary';
-const SELECT = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary';
+export const INPUT = 'w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm [@media_(pointer:coarse)]:text-[16px] focus:outline-none focus:ring-1 focus:ring-primary';
+const SELECT = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm [@media_(pointer:coarse)]:text-[16px] focus:outline-none focus:ring-1 focus:ring-primary';
 const LABEL = 'mb-1 block text-[11px] text-muted-foreground';
 const HINT = 'mt-1 text-[11px] leading-relaxed text-muted-foreground';
 const STEPS = ['source', 'filter', 'action'] as const;
