@@ -1578,6 +1578,7 @@
     "interruptionStopped": "turn stopped by hand from the chat (the conversation stays resumable)",
     "interruptionTimeout": "mission killed: turn silent too long",
     "interruptionTurnBudget": "mission stopped: turn budget reached while still working",
+    "interruptionToolLoop": "mission stopped: the agent kept repeating the same tool call",
     "interruptionCrash": "mission killed: unexpected stop",
     "interruptionUnknown": "mission killed: undetermined cause (no usable signal)",
     "interruptionDefault": "mission interrupted",

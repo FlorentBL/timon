@@ -261,6 +261,7 @@
       "stopped": "handmatig gestopt",
       "timeout": "beurt te lang stil",
       "turn_budget": "beurtbudget bereikt",
+      "tool_loop": "dezelfde toolaanroep herhaald",
       "crash": "onverwachte stop",
       "unknown": "onbekende oorzaak"
     },

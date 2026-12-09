@@ -1783,6 +1783,7 @@
     "interruptionStopped": "채팅에서 수동으로 턴 중지 (대화는 다시 이어 갈 수 있음)",
     "interruptionTimeout": "미션 강제 종료: 턴이 너무 오래 응답 없음",
     "interruptionTurnBudget": "미션 중지: 작업 중 턴 예산 도달",
+    "interruptionToolLoop": "미션 중지: 에이전트가 같은 도구 호출을 반복함",
     "interruptionCrash": "미션 강제 종료: 예기치 않은 중지",
     "interruptionUnknown": "미션 강제 종료: 원인 불명 (사용할 수 있는 신호 없음)",
     "interruptionDefault": "미션 중단됨",

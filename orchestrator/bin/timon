@@ -40,6 +40,7 @@ import { cmdDevice } from './cli-device.mjs';
 import { cmdAgentExport, cmdAgentExportSkill, cmdAgentImport, cmdTeam } from './cli-agent-transfer.mjs';
 import { backendProfilesReport, cmdBackend, formatBackendProfiles } from './cli-backend.mjs';
 import { PROMPT_CANCELLED, readHiddenLine } from './cli-prompt.mjs';
+import { dropEndOfOptions, helpRequested, subcommandOf, usageFor } from './cli-help.mjs';
 import { spawnSync } from 'node:child_process';
 
 // An OEM-code-page Windows console garbles UTF-8 (TIM-0114): ASCII there.
@@ -587,11 +588,11 @@ async function cmdSpawn(argv) {
   const modelOverride = takeFlag(argv, 'model');
   const backendOverride = takeFlag(argv, 'backend');
   const title = takeFlag(argv, 'title');
+  const input = await takeTextInput(argv, 'spawn');
   const agent = argv[0];
-  const input = joinRest(argv, 1).trim();
   if (!agent || !input) {
     process.stderr.write(
-      'usage: timon spawn <agent> <input...> [--idempotency-key <hash>]\n' +
+      'usage: timon spawn <agent> <input...|--input-file PATH|--input-stdin> [--idempotency-key <hash>]\n' +
       '       [--model SLUG] [--backend NAME] [--title "Short name"]\n' +
       '       [--extra-skills skill1,skill2] [--extra-mcp mcp1,mcp2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n',
@@ -635,10 +636,10 @@ async function cmdSpawn(argv) {
 }
 
 async function cmdSend(argv) {
+  const input = await takeTextInput(argv, 'send');
   const id = argv[0];
-  const input = joinRest(argv, 1).trim();
   if (!id || !input) {
-    process.stderr.write('usage: timon send <mission_id> <input...>\n');
+    process.stderr.write('usage: timon send <mission_id> <input...|--input-file PATH|--input-stdin>\n');
     process.exit(64);
   }
   // Real route: /api/agents/:missionId/send (index.ts). The param really is
@@ -658,10 +659,10 @@ const STEER_METHODS = {
 
 async function cmdSteer(argv) {
   const asJson = takeSwitch(argv, 'json');
+  const input = await takeTextInput(argv, 'steer');
   const id = argv[0];
-  const input = joinRest(argv, 1).trim();
   if (!id || !input) {
-    process.stderr.write('usage: timon steer <mission_id> <input...> [--json]\n');
+    process.stderr.write('usage: timon steer <mission_id> <input...|--input-file PATH|--input-stdin> [--json]\n');
     process.exit(64);
   }
   const j = await http('POST', `/api/missions/${encodeURIComponent(id)}/steer`, { input });
@@ -784,7 +785,19 @@ async function cmdWait(argv) {
 }
 
 function help() {
-  process.stdout.write(
+  process.stdout.write(helpText());
+}
+
+/** The usage of `timon <cmd> [sub]`, read from the full help; the full help
+ *  when it does not list the command. */
+function commandHelp(cmd, args) {
+  const usage = usageFor(helpText(), cmd, subcommandOf(args));
+  if (!usage) return help();
+  process.stdout.write(`usage:\n${usage}\n\nEvery command: timon --help\n`);
+}
+
+function helpText() {
+  return (
     `timon — Timon control plane CLI
 
 Getting started:
@@ -812,6 +825,9 @@ Agents & missions:
   timon steer <mission_id> <input...> [--json]
                                          redirect the turn running now: the agent changes course
                                          without waiting for its end
+             spawn, send and steer read the input from --input-file PATH or --input-stdin
+             instead of the words. On Windows, from cmd.exe or PowerShell (timon.cmd), use them
+             for a multi-line input: cmd.exe drops everything after the first line break.
   timon wait <mission_id> [--timeout=120] block until the turn ends, print assistant text
   timon status <mission_id>               full mission detail
   timon kill <mission_id>                 terminate a running mission
@@ -939,7 +955,7 @@ MCP servers (~/.timon/mcp/<id>.json):
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
   timon task get <id>
-  timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D] [--priority 1-5]
+  timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D | --description-file PATH] [--priority 1-5]
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
                    [--fallback-backend NAME|none] [--fallback-model SLUG]
@@ -959,6 +975,7 @@ Tasks (Kanban backlog):
                                                runs a BLOCKED task again now (clears a quota wait), on another
                                                agent or backend if given; its chain is kept
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
+                   [--description D | --description-file PATH]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
 
   timon backends [--json]                      backends and models actually available
@@ -1323,15 +1340,69 @@ Authentication: named profile token, otherwise TIMON_API_TOKEN or daemon-token.
                 daemon-token is only sent to the local listener, whether the
                 target comes from --daemon <url> or TIMON_API.
                 For remote URLs, set TIMON_API_TOKEN or use a named profile.
-`,
+
+Help on one command: timon <command> [subcommand] --help (or -h); it never runs the command.
+Text that starts with a dash goes after --: timon project-todo add -- --help
+`
   );
 }
 
 /* ─── shared helpers ─── */
 async function readAll(stream) {
+  return (await readAllBytes(stream)).toString('utf8');
+}
+
+async function readAllBytes(stream) {
   const chunks = [];
   for await (const c of stream) chunks.push(c);
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Text from a file or a pipe. Windows PowerShell 5 writes UTF-16 with a BOM
+ * (`Out-File`, `>`), Notepad a UTF-8 BOM: read as plain UTF-8, the agent would
+ * get mojibake or a stray U+FEFF.
+ */
+function decodeText(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
+  const text = bytes.toString('utf8');
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/**
+ * The text of `spawn`, `send` and `steer`: the words after the target, or
+ * `--input-file PATH`, or `--input-stdin`. On Windows, `timon.cmd` runs
+ * through cmd.exe, which ends the command line at the first line break and
+ * drops the rest without a word: from cmd.exe or PowerShell, a multi-line
+ * text has to come from a file or a pipe. Call it before reading `argv[0]`.
+ */
+async function takeTextInput(argv, command) {
+  const file = takeFlag(argv, 'input-file');
+  const fromStdin = takeSwitch(argv, 'input-stdin');
+  const words = joinRest(argv, 1).trim();
+  if (file === undefined && !fromStdin) return words;
+  if ((file !== undefined && fromStdin) || words) {
+    process.stderr.write(`timon ${command}: give the input once: as words, --input-file PATH or --input-stdin\n`);
+    process.exit(64);
+  }
+  if (!fromStdin) return decodeText(fs.readFileSync(file)).trim();
+  if (process.stdin.isTTY) {
+    process.stderr.write(`timon ${command}: --input-stdin needs piped input\n`);
+    process.exit(64);
+  }
+  return decodeText(await readAllBytes(process.stdin)).trim();
+}
+
+/** `--description TEXT` or `--description-file PATH` (multi-line, see `takeTextInput`). */
+function takeDescription(argv, command) {
+  const inline = takeFlag(argv, 'description');
+  const file = takeFlag(argv, 'description-file');
+  if (file === undefined) return inline;
+  if (inline !== undefined) {
+    process.stderr.write(`timon ${command}: give --description or --description-file, not both\n`);
+    process.exit(64);
+  }
+  return decodeText(fs.readFileSync(file)).trim();
 }
 
 function takeFlag(argv, name) {
@@ -2258,7 +2329,7 @@ function noteDispatchWait(w) {
 async function cmdTaskCreate(argv) {
   const title = takeFlag(argv, 'title') || joinRest(argv, 0);
   const agent = takeFlag(argv, 'agent');
-  const description = takeFlag(argv, 'description');
+  const description = takeDescription(argv, 'task create');
   const priority = takeFlag(argv, 'priority');
   const deps = takeFlag(argv, 'deps');
   const scheduled = takeFlag(argv, 'scheduled');
@@ -2301,7 +2372,7 @@ async function cmdTaskCreate(argv) {
   const landing = takeFlag(argv, 'landing');
 
   if (!title || !agent) {
-    process.stderr.write('usage: timon task create --title TEXT --agent NAME [--description D] [--priority 1-5]\n' +
+    process.stderr.write('usage: timon task create --title TEXT --agent NAME [--description D | --description-file PATH] [--priority 1-5]\n' +
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
       '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
       '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
@@ -2543,7 +2614,7 @@ async function cmdTaskUpdate(argv) {
   const priority = takeFlag(argv, 'priority');
   const title = takeFlag(argv, 'title');
   const agent = takeFlag(argv, 'agent');
-  const description = takeFlag(argv, 'description');
+  const description = takeDescription(argv, 'task update');
   const scheduled = takeFlag(argv, 'scheduled');
   // Unscheduling requires an explicit flag: `scheduled_at: null` stays a
   // no-op on the API side (null = "field not provided"), otherwise a client
@@ -6248,7 +6319,14 @@ async function main() {
     API = resolveApiUrl(timonHome(), process.env.TIMON_API, undefined, { packaged: packagedCli() });
     API_TOKEN = resolveApiToken(API);
   }
-  const [cmd, ...rest] = argv;
+  const [cmd, ...args] = argv;
+  // Before dispatch, for every subcommand: one that joins its arguments into
+  // text would otherwise write the `--help` it was given.
+  if (cmd !== undefined && !['help', '-h', '--help'].includes(cmd) && helpRequested(args)) {
+    commandHelp(cmd, args);
+    process.exit(0);
+  }
+  const rest = dropEndOfOptions(args);
   try {
     switch (cmd) {
       case 'update':

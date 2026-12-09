@@ -43,7 +43,7 @@
 import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSync, chmodSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The one method this probe calls on agy's language server. */
@@ -387,15 +387,19 @@ export async function readCapped(response, max) {
 
 /**
  * agy's own folder, for the environment its process gets: the home that environment names when it
- * names one (a profile may move it), else the daemon's.
+ * names one (a profile may move it), else the daemon's. On Windows that home is `USERPROFILE`
+ * (`C:\Users\<user>\.gemini\antigravity-cli`, where agy writes `cli.log`), read with Windows path rules
+ * so that a drive path counts as absolute whatever system runs the check.
  *
  * @param {Readonly<Record<string, string>>} [env]
+ * @param {NodeJS.Platform} [platform]
  * @returns {string}
  */
-export function agyDataDir(env = {}) {
-  const own = process.platform === 'win32' ? env.USERPROFILE : env.HOME;
-  const home = typeof own === 'string' && own !== '' && isAbsolute(own) ? own : homedir();
-  return join(home, '.gemini', 'antigravity-cli');
+export function agyDataDir(env = {}, platform = process.platform) {
+  const paths = platform === 'win32' ? win32 : posix;
+  const own = platform === 'win32' ? env.USERPROFILE : env.HOME;
+  const home = typeof own === 'string' && own !== '' && paths.isAbsolute(own) ? own : homedir();
+  return paths.join(home, '.gemini', 'antigravity-cli');
 }
 
 /**
@@ -563,6 +567,14 @@ export function createAntigravityUsage(opts) {
   /** The one search for the leftovers of earlier versions, started after the first session of this run. */
   /** @type {Promise<number> | null} */
   let leftovers = null;
+  /**
+   * What the last reading learnt of the sign-in, at `session/new`: agy opened the session (true) or answered
+   * `auth_required` (false); null before any reading got that far. Kept apart from the quota: a reading that
+   * fails afterwards (an agy version without the quota method) still proved the sign-in.
+   *
+   * @type {boolean | null}
+   */
+  let signIn = null;
 
   /** agy's language server is still listening after the probe, and could not be killed. */
   class LeftoverServerError extends Error {
@@ -585,9 +597,14 @@ export function createAntigravityUsage(opts) {
    */
   async function openSession(transport, cwd) {
     try {
-      return (await transport.newSession({ cwd, mcpServers: [] })).sessionId;
+      const { sessionId } = await transport.newSession({ cwd, mcpServers: [] });
+      signIn = true;
+      return sessionId;
     } catch (err) {
-      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) throw notSignedIn();
+      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) {
+        signIn = false;
+        throw notSignedIn();
+      }
       throw err;
     }
   }
@@ -827,11 +844,25 @@ export function createAntigravityUsage(opts) {
     return request;
   }
 
+  /**
+   * Whether agy is signed in, as a reading proved it: through the cache of `getUsage` (one `agy` every 15
+   * minutes at most, whoever asks), or, with `read` false, only what an earlier reading learnt. `null`: no
+   * reading got as far as `session/new` (agy missing, too slow, no reading allowed).
+   *
+   * @param {ProbeProfile} profile
+   * @param {{ read?: boolean }} [options]
+   * @returns {Promise<boolean | null>}
+   */
+  async function signedIn(profile, options = {}) {
+    if (options.read !== false) await getUsage(profile).catch(() => undefined);
+    return signIn;
+  }
+
   /** Forgets the cache: for tests. */
-  function forget() { cache = null; }
+  function forget() { cache = null; signIn = null; }
 
   /** The search for earlier leftovers, once started (how many agy deleted): for tests. */
   function leftoverSweep() { return leftovers; }
 
-  return { getUsage, forget, leftoverSweep };
+  return { getUsage, signedIn, forget, leftoverSweep };
 }

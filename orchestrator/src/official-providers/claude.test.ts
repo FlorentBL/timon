@@ -2,7 +2,7 @@ import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderContext, dialectConformance, defineConformanceTests } from '../../../packages/provider-testing/src/index.js';
-import { commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
+import { commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
 // The contract the plugin's manifest declares, which `scratch.profile` needs.
@@ -248,6 +248,24 @@ test('#1104: the `claude` subscription profile keeps the CLI\'s own config folde
     cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
   } as never, { id: 'claude', cmd: 'claude', env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } } as never);
   assert.equal(spec.env?.CLAUDE_CONFIG_DIR, undefined);
+});
+
+test('tool search is off on an endpoint other than Anthropic\'s, which leaves deferred tool schemas unexpanded', async () => {
+  const spawnEnv = async (id: string, env: Record<string, string>) => (await dialect.buildSpawn({
+    agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-tool-search-${id}`,
+    cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
+  } as never, { id, cmd: 'claude', env } as never)).env;
+  // A compatible endpoint (a local server, Z.ai, Kimi): every tool declared in full.
+  assert.equal((await spawnEnv('local', { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' }))?.[TOOL_SEARCH_ENV], 'false');
+  assert.equal((await spawnEnv('zai', { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic' }))?.[TOOL_SEARCH_ENV], 'false');
+  // Anthropic's own API expands the references: the CLI keeps its default.
+  assert.equal((await spawnEnv('direct', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }))?.[TOOL_SEARCH_ENV], undefined);
+  // A profile that sets the switch itself keeps its value.
+  assert.equal((await spawnEnv('proxy', { ANTHROPIC_BASE_URL: 'https://proxy.test', [TOOL_SEARCH_ENV]: 'true' }))?.[TOOL_SEARCH_ENV], 'true');
+  // The base URL may come from the daemon's environment rather than the profile.
+  assert.deepEqual(withToolSearchEnv(undefined, { ANTHROPIC_BASE_URL: 'https://llm.test' }), { [TOOL_SEARCH_ENV]: 'false' });
+  assert.equal(withToolSearchEnv(undefined, {}), undefined);
+  assert.equal(withToolSearchEnv({ ANTHROPIC_BASE_URL: 'not a url' }, {})?.[TOOL_SEARCH_ENV], 'false');
 });
 
 test('an agent\'s extra folders: --add-dir for each, an Edit rule refused on a read one, no read one without a fence', async () => {

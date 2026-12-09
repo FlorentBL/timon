@@ -149,6 +149,37 @@ export function writeGuardSettings(servers, platform = process.platform) {
     return { hooks: { PreToolUse: [{ matcher: WRITE_GUARD_MATCHER, hooks: [{ type: 'command', command, timeout: WRITE_GUARD_TIMEOUT_S }] }] } };
 }
 
+/** Claude Code's switch for deferred tool loading (`ToolSearch`). */
+export const TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH';
+
+/** Whether `url` is Anthropic's own API, the one endpoint known to expand `tool_reference` blocks. */
+function anthropicHost(url) {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host === 'anthropic.com' || host.endsWith('.anthropic.com');
+    }
+    catch {
+        return false;
+    }
+}
+
+/**
+ * Tool search off on any endpoint that is not Anthropic's own. With it on, the CLI declares MCP
+ * tools as deferred and sends their schema as a `tool_reference` block once `ToolSearch` selects
+ * them: only Anthropic's API expands that block. A compatible endpoint (Z.ai, Kimi, a local
+ * server, a proxy) leaves it as it is, so the model never sees the schema, never calls the tool,
+ * and searches again in a loop. Off, every tool is declared in full from the first request. A
+ * value the profile sets itself is kept.
+ */
+export function withToolSearchEnv(env, inherited = process.env) {
+    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
+    if (!base || anthropicHost(base))
+        return env;
+    if (env && typeof env[TOOL_SEARCH_ENV] === 'string')
+        return env;
+    return { ...(env ?? {}), [TOOL_SEARCH_ENV]: 'false' };
+}
+
 /** What the core reads about this provider (C1, C2); why its values are what they are: `profile.js`. */
 const CLAUDE = manifestBackend('claude');
 
@@ -447,7 +478,7 @@ const legacy = {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
-            env: withThinkingEnv(env, thinking.env),
+            env: withToolSearchEnv(withThinkingEnv(env, thinking.env)),
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },

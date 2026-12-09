@@ -1783,6 +1783,7 @@
     "interruptionStopped": "turno detenido a mano desde el chat (la conversación se puede reanudar)",
     "interruptionTimeout": "misión cancelada: turno en silencio demasiado tiempo",
     "interruptionTurnBudget": "misión detenida: presupuesto de turno alcanzado mientras seguía trabajando",
+    "interruptionToolLoop": "misión detenida: el agente repetía la misma llamada a una herramienta",
     "interruptionCrash": "misión cancelada: parada inesperada",
     "interruptionUnknown": "misión cancelada: causa indeterminada (sin señal utilizable)",
     "interruptionDefault": "misión interrumpida",

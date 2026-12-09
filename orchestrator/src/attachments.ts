@@ -321,6 +321,25 @@ export function taskAttachmentsWithInherited(
   return [...own, ...listTaskAttachments(root)];
 }
 
+/**
+ * The folders `taskAttachmentsWithInherited` reads for `task` (its own, its
+ * verification root's), only those that exist: what the fence of the mission
+ * running that task opens read-only, and nothing of any other task.
+ */
+export function taskAttachmentDirs(
+  task: { id: string; verification_root_id?: string | null },
+): string[] {
+  const root = task.verification_root_id;
+  const ids = root && root !== task.id ? [task.id, root] : [task.id];
+  const dirs: string[] = [];
+  for (const id of ids) {
+    let dir: string;
+    try { dir = ownerDir('task', id); } catch { continue; }
+    try { if (statSync(dir).isDirectory()) dirs.push(dir); } catch { /* no file attached */ }
+  }
+  return dirs;
+}
+
 /** The public shape: no path. */
 export function publicTaskAttachment(a: StoredTaskAttachment): TaskAttachment {
   return { id: a.id, task_id: a.task_id, name: a.name, size: a.size, mime: a.mime, kind: a.kind, created_at: a.created_at };

@@ -50,8 +50,8 @@ const userMessage = (text: string): string => row('response_item', { type: 'mess
 const COMPACTED = row('compacted', { message: '', replacement_history: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'summary' }] }] });
 
 /** Launches once to create the mission's CODEX_HOME, writes `rollout` there, then resumes the thread. */
-async function resumeWith(rollout: string[] | null): Promise<string | null> {
-  const base = opts({ resumeSession: THREAD });
+async function resumeWith(rollout: string[] | null, systemPrompt = 'sp'): Promise<string | null> {
+  const base = opts({ resumeSession: THREAD, systemPrompt });
   const home = (await provider.launch({ ...base, resumeSession: null }, PROFILE)).env!.CODEX_HOME!;
   if (rollout) {
     const dir = join(home, 'sessions', '2026', '12', '05');
@@ -78,6 +78,25 @@ test('a compaction after the preamble turn brings the preamble back on the resum
 
 test('once the preamble was re-sent after a compaction, the next resumed turn sends the message alone (#316)', async () => {
   assert.equal(await resumeWith([userMessage(PREAMBLE), COMPACTED, userMessage(PREAMBLE)]), 'm');
+});
+
+test('a preamble that changed since it was sent goes out as its new lines only, and once (#316)', async () => {
+  const before = 'rule one\nrule two\nrule three\n\nmode: plan';
+  const after = 'rule one\nrule two\nrule three\n\nmode: auto\nrecalled rule';
+  const first = `# Instructions\n${before}\n\n# Task\nfirst`;
+  const update = await resumeWith([userMessage(first), userMessage('follow-up')], after);
+  assert.match(update ?? '', /^# Instructions update\n/);
+  assert.ok(update?.endsWith('\n\nmode: auto\nrecalled rule\n\n# Task\nm'), update ?? '');
+  assert.doesNotMatch(update ?? '', /rule one/);
+  // The update is in the thread now: the same preamble on the next turn adds nothing.
+  assert.equal(await resumeWith([userMessage(first), userMessage(update ?? '')], after), 'm');
+  // An update is not a full preamble: a compaction after it still brings the whole one back.
+  assert.equal(await resumeWith([userMessage(first), userMessage(update ?? ''), COMPACTED], after), `# Instructions\n${after}\n\n# Task\nm`);
+});
+
+test('a preamble that mostly changed is sent whole again (#316)', async () => {
+  const rewritten = 'another agent\nanother role\nanother memory';
+  assert.equal(await resumeWith([userMessage(PREAMBLE)], rewritten), `# Instructions\n${rewritten}\n\n# Task\nm`);
 });
 
 test('an unreadable or missing rollout falls back to the preamble (#316)', async () => {

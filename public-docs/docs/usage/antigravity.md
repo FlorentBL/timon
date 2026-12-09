@@ -39,6 +39,8 @@ A **personal Google account** signed in to `agy`: the free plan works, and a Goo
 
    `agy` keeps its sign-in in the system keychain, and Timon's agents read it there.
 
+   The provider's page shows Antigravity as connected once Timon has seen `agy` use the sign-in. Only `agy` reads the keychain, so Timon checks through the same short `agy` start as the [quota gauge](#quota), at most every 15 minutes; a sign-in `agy` saved as a file (`~/.gemini/antigravity-cli/antigravity-oauth-token`, written when the keychain is out of reach) counts at once. With the quota gauge switched off, Timon starts no `agy` for the check, and the page shows the connection after an Antigravity mission has run.
+
    On Linux, the keychain is reached over a Unix socket (the D-Bus session bus), and **Mission isolation** (**Settings → System → Security**) blocks Unix sockets by default wherever it can fence missions, except for an agent in **Bypass permissions**. An Antigravity mission it fences cannot reach the keychain: it stops with "sign in first", saying that the file protection keeps it from the keychain. To let it in, turn on **Let Antigravity use the system keychain** in the **Settings** section of the Antigravity page (**Settings → AI models → Providers**), or run the agent in **Bypass permissions**. The switch is off by default, and only the operator can change it: once on, Antigravity missions can read the system keychain, and the other secrets kept in it, through the Unix sockets the isolation then opens to them. With isolation off or on a machine that cannot fence missions, `agy` reads the keychain as it does in your terminal, switch or not. macOS and Windows need nothing.
 
 3. Restart Timon. **Antigravity (Google)** then appears in the model selectors.
