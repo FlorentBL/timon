@@ -55,7 +55,7 @@ func clipToDisplay(_ display: DisplayGeometry, _ bounds: Box) -> Region? {
 
 // ── What stays out of the picture ──────────────────────────────────────────
 
-private struct Exclusions {
+struct Exclusions {
   var pids: Set<Int> = []
   var windows: Set<Int> = []
 
@@ -169,19 +169,15 @@ private func jpeg(_ image: CGImage, quality: Double) -> Data? {
   return CGImageDestinationFinalize(destination) ? data as Data : nil
 }
 
-/// `screenshot`: `{ maxWidth?, windowId?, excludePids?, excludeWindows? }` →
-/// `{ mimeType: "image/jpeg", data (base64), width, height, region?, window? }`.
-/// Without `windowId` the main display; with it, the part of the display that window covers (`region`,
-/// in points, which is what a later click is converted with), or `window_not_visible` when it has none.
-func handleScreenshot(_ args: JSON) throws -> JSON {
-  let maxWidth = try args.clampedInteger("maxWidth", default: defaultMaxWidth, 1...hardMaxWidth)
-  let hidden = try exclusions(args)
+/// The capture of the display, or of the part a window covers, at the answered size's geometry: shared by
+/// `screenshot` and by the fingerprint `wait_for` compares. Returns the raw image (to be resized by the caller).
+func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions) throws -> (raw: CGImage, size: (width: Int, height: Int), region: Region?, window: JSON?) {
   guard CGPreflightScreenCaptureAccess() else { throw HelperError("screen_recording_denied", "Screen Recording is not granted to Timon Computer Use.") }
   let display = primaryDisplay()
 
   var region: Region?
   var window: JSON?
-  if let windowId = args["windowId"] as? String {
+  if let windowId = windowIdArg as? String {
     let (pid, number) = try parseWindowId(windowId)
     guard let info = windowInfos(.optionAll).first(where: { ownerPid($0) == pid && intOf($0[kCGWindowNumber as String]) == number }) else {
       throw HelperError("window_not_found", "No open window has this id.")
@@ -192,7 +188,7 @@ func handleScreenshot(_ args: JSON) throws -> JSON {
     }
     region = clipped
     window = ["id": windowId, "title": windowName(info), "app": (info[kCGWindowOwnerName as String] as? String) ?? ""]
-  } else if args["windowId"] != nil {
+  } else if windowIdArg != nil {
     throw HelperError("invalid_args", "\"windowId\" must be a string.")
   }
 
@@ -205,10 +201,46 @@ func handleScreenshot(_ args: JSON) throws -> JSON {
   } else {
     raw = try captureWithWindowServer(display, region: region, hidden: hidden)
   }
+  return (raw, size, region, window)
+}
+
+/// `screenshot`: `{ maxWidth?, windowId?, excludePids?, excludeWindows? }` →
+/// `{ mimeType: "image/jpeg", data (base64), width, height, region?, window? }`.
+/// Without `windowId` the main display; with it, the part of the display that window covers (`region`,
+/// in points, which is what a later click is converted with), or `window_not_visible` when it has none.
+func handleScreenshot(_ args: JSON) throws -> JSON {
+  let maxWidth = try args.clampedInteger("maxWidth", default: defaultMaxWidth, 1...hardMaxWidth)
+  let hidden = try exclusions(args)
+  let (raw, size, region, window) = try captureRaw(maxWidth: maxWidth, windowId: args["windowId"], hidden: hidden)
   guard let image = resized(raw, to: size), let data = jpeg(image, quality: jpegQuality) else { throw HelperError("capture_failed", "The capture could not be encoded.") }
   log("screenshot \(size.width)x\(size.height) bytes=\(data.count)")
   var result: JSON = ["mimeType": "image/jpeg", "data": data.base64EncodedString(), "width": size.width, "height": size.height]
   if let region { result["region"] = ["x": region.x, "y": region.y, "width": region.width, "height": region.height] }
   if let window { result["window"] = window }
   return result
+}
+
+/// A coarse picture of the screen (or of one window) for `wait_for` `stable`: 32 columns of at most 18 rows
+/// of gray levels, read from a capture drawn at that size. Never sent to the model; two of them are compared
+/// with `fingerprintDistance`. `excludePids` / `excludeWindows` are those of a screenshot.
+func captureFingerprint(windowId: Any?, hidden: Exclusions) throws -> [UInt8] {
+  let (raw, _, _, _) = try captureRaw(maxWidth: fingerprintColumns, windowId: windowId, hidden: hidden)
+  let rows = max(1, min(fingerprintColumns, Int((Double(fingerprintColumns) * Double(raw.height) / Double(max(raw.width, 1))).rounded())))
+  guard let context = CGContext(
+    data: nil, width: fingerprintColumns, height: rows, bitsPerComponent: 8, bytesPerRow: fingerprintColumns,
+    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { throw HelperError("capture_failed", "The capture could not be read.") }
+  context.interpolationQuality = .medium
+  context.draw(raw, in: CGRect(x: 0, y: 0, width: fingerprintColumns, height: rows))
+  guard let pixels = context.data else { throw HelperError("capture_failed", "The capture could not be read.") }
+  return Array(UnsafeBufferPointer(start: pixels.assumingMemoryBound(to: UInt8.self), count: fingerprintColumns * rows))
+}
+
+private let fingerprintColumns = 32
+
+/// The mean difference of two fingerprints on a 0 to 255 scale; a different size (the window resized) is a full change.
+func fingerprintDistance(_ a: [UInt8], _ b: [UInt8]) -> Double {
+  guard a.count == b.count, !a.isEmpty else { return 255 }
+  var total = 0
+  for i in 0..<a.count { total += abs(Int(a[i]) - Int(b[i])) }
+  return Double(total) / Double(a.count)
 }

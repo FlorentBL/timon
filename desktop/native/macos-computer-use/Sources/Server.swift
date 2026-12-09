@@ -191,6 +191,7 @@ final class Server {
     case "a11y_tree": return try handleA11yTree(args)
     case "a11y_action": return try handleA11yAction(args)
     case "a11y_probe": return handleA11yProbe()
+    case "wait_for": return try handleWaitFor(args)
     case "trust": return ["trusted": AXIsProcessTrusted()]
     case "quit":
       // Answer first, leave after: the caller must read "ok".

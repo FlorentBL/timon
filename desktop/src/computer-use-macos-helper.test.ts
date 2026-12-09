@@ -330,3 +330,54 @@ test('macOS helper: installed under a home and driven by the desktop client; rea
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('macOS helper: wait_for answers once, met or not, for windows and the foreground; nothing is launched', { skip, timeout: 240_000 }, async () => {
+  await withHelper(async (client, status) => {
+    const nobody = 'Timon No Such Window 7f3a';
+    // A condition already true answers at once; one that never is answers met:false at the timeout, not an error.
+    const missing = await client.call({ id: 2, cmd: 'wait_for', args: { kind: 'window', match: nobody, timeoutMs: 250 } });
+    assert.equal(missing.ok, true, JSON.stringify(missing.error));
+    assert.equal(missing.result?.met, false);
+    assert.ok((missing.result?.waitedMs as number) >= 200 && (missing.result?.waitedMs as number) < 5000);
+    const gone = await client.call({ id: 3, cmd: 'wait_for', args: { kind: 'window', match: nobody, gone: true, timeoutMs: 5000 } });
+    assert.equal(gone.result?.met, true);
+    assert.ok((gone.result?.waitedMs as number) < 2000, 'a window that is not there is gone at once');
+
+    const windows = (await client.call({ id: 4, cmd: 'list_windows' })).result?.windows as Array<{ id: string; app: string }>;
+    if (windows[0]) {
+      const found = await client.call({ id: 5, cmd: 'wait_for', args: { kind: 'window', match: windows[0].app, timeoutMs: 2000 } });
+      assert.equal(found.result?.met, true);
+      assert.match(String(found.result?.windowId), /^\d+:\d+$/);
+      const stays = await client.call({ id: 6, cmd: 'wait_for', args: { kind: 'window', match: windows[0].app, gone: true, timeoutMs: 200 } });
+      assert.equal(stays.result?.met, false);
+    }
+
+    const front = await client.call({ id: 7, cmd: 'foreground' });
+    if (front.ok) {
+      const there = await client.call({ id: 8, cmd: 'wait_for', args: { kind: 'foreground', app: front.result?.name, timeoutMs: 2000 } });
+      assert.equal(there.result?.met, true);
+      assert.equal(there.result?.pid, front.result?.pid);
+    }
+    assert.equal((await client.call({ id: 9, cmd: 'wait_for', args: { kind: 'foreground', app: nobody, timeoutMs: 150 } })).result?.met, false);
+    // The timeout is brought back into range, and 0 is a single check.
+    assert.equal((await client.call({ id: 10, cmd: 'wait_for', args: { kind: 'window', match: nobody, timeoutMs: 0 } })).result?.met, false);
+
+    for (const [id, args] of [
+      [11, { kind: 'sleep' }], [12, {}], [13, { kind: 'window', match: '' }], [14, { kind: 'window' }], [15, { kind: 'foreground', app: '' }],
+      [16, { kind: 'element', windowId: 'nope', query: 'x' }], [17, { kind: 'element', windowId: '1:2', query: '  ' }], [18, { kind: 'stable', timeoutMs: 'soon' }],
+    ] as Array<[number, Record<string, unknown>]>) {
+      assert.equal((await client.call({ id, cmd: 'wait_for', args })).error?.code, 'invalid_args', JSON.stringify(args));
+    }
+    assert.equal((await client.call({ id: 19, cmd: 'wait_for', args: { kind: 'stable', windowId: 'nope' } })).ok, false);
+    // `stable` and `element` depend on the grants this machine has; when they are missing the refusal is the helper's own.
+    if (status.screenRecording !== true) assert.equal((await client.call({ id: 20, cmd: 'wait_for', args: { kind: 'stable', timeoutMs: 200 } })).error?.code, 'screen_recording_denied');
+    else {
+      const still = await client.call({ id: 21, cmd: 'wait_for', args: { kind: 'stable', quietMs: 100, timeoutMs: 6000 } });
+      assert.equal(still.ok, true, JSON.stringify(still.error));
+      assert.equal(typeof still.result?.met, 'boolean');
+    }
+    if (status.accessibility !== true) assert.equal((await client.call({ id: 22, cmd: 'wait_for', args: { kind: 'element', windowId: '1:2', query: 'ok', timeoutMs: 200 } })).error?.code, 'accessibility_denied');
+    else assert.equal((await client.call({ id: 23, cmd: 'wait_for', args: { kind: 'element', windowId: '1:2', query: 'ok', timeoutMs: 300 } })).result?.met, false);
+    assert.equal((await client.call({ id: 24, cmd: 'status' })).ok, true, 'the helper still answers');
+  });
+});

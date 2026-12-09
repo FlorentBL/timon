@@ -213,6 +213,32 @@ nothing matches.
   for a timeout or no process).
 - Only the bundle id (or the name) is logged, never a path, which can carry the user's folders.
 
+### `wait_for`
+
+Holds the request until a condition is met, then answers once: the replacement for the fixed pauses an agent
+chains after an action. The helper polls inside (every `pollMs`, 50 to 500, default 80; an `element` read at
+most every 250 ms). Reads only: nothing is typed or clicked.
+
+`args: {"kind", "timeoutMs"?, "pollMs"?, …}` → `result: {"met": bool, "waitedMs": <ms>, …}`. `timeoutMs` is 0
+to 15000 (default 15000) and is brought back, not refused; `0` is a single check. **A timeout is not an
+error**: it answers `met: false`. The caller's socket timeout must exceed `timeoutMs`.
+
+| `kind` | other args | met when | extra fields when met |
+|---|---|---|---|
+| `window` | `match` (at most 200 chars), `gone`? | a window whose title or application name contains `match` (case and accents ignored) is open, or, with `gone: true`, none is | `windowId` (not with `gone`) |
+| `foreground` | `app` (name, executable or bundle id, case ignored, `.app` optional) | that application is in front | `app`, `bundle`, `pid` |
+| `element` | `windowId`, `query` (1 to 200) | the window's tree holds an element whose name, value or role contains `query` (an ancestor kept only because of a match does not count) | `elementId`, the id of `a11y_action` |
+| `stable` | `windowId`?, `quietMs`? (50 to 10000, default 300), `excludePids`?, `excludeWindows`? | the screen, or the window, has not changed for `quietMs` | `quietMs` |
+
+- `stable` compares a coarse fingerprint: the capture drawn as 32 columns of gray levels. Two fingerprints are the
+  same when their mean difference is at most 1 on a 0 to 255 scale, so a blinking caret does not count as a change
+  but a menu opening does. The picture is never sent anywhere. It needs Screen Recording (`screen_recording_denied`);
+  `window_not_found` / `window_not_visible` as for `screenshot`.
+- `element` needs Accessibility (`accessibility_denied`). A window that does not exist yet, or a tree too slow to
+  read once, is retried until `timeoutMs`.
+- `invalid_args`: unknown `kind`, a missing or too long `match`, `app`, `query`, a bad `windowId`.
+- Only the kind and the numbers are logged, never a title, a query or an application name.
+
 ### `trust`
 
 `result: {"trusted": bool}`: `AXIsProcessTrusted()`, the former `MAC_TRUST_SCRIPT`.
