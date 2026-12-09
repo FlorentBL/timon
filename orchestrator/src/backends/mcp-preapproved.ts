@@ -49,6 +49,86 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__trigger_list',
   'mcp__timon__docs_search',
   'mcp__timon__docs_read',
+  // Closing the mission's OWN task: the daemon resolves the task from the token's
+  // mission binding only (`plugins-bundled/kanban/own-task.ts`), never from what the
+  // caller names, so these tools close nothing else. The dispatcher already grants
+  // them to a task's agent (`CLOSURE_ALLOWED_TOOLS`); listed here so a backend that
+  // does not read the agent's `allowed_tools` cannot leave a task hanging on a card.
+  'mcp__timon__kanban_mark_as_done',
+  'mcp__timon__kanban_mark_as_failed',
+  // Reads of the Kanban, the series and the missions, each a GET the daemon answers
+  // through `scopedDb(viewer)`: the token sees what its account may see, nothing
+  // more, and nothing changes. A card in front of them refused, in an unattended
+  // `acceptEdits` mission, the very task a librarian was sent to document
+  // (09/12/2026). `worktree_info` reads the task row; `mission_wait` polls
+  // `mission_status`; `mission_egress` needs `missions:read`.
+  'mcp__timon__kanban_get',
+  'mcp__timon__worktree_info',
+  'mcp__timon__series_fallback_list',
+  'mcp__timon__series_role_list',
+  'mcp__timon__mission_status',
+  'mcp__timon__mission_wait',
+  'mcp__timon__mission_search',
+  'mcp__timon__mission_permission_mode_get',
+  'mcp__timon__mission_egress',
+  'mcp__timon__trace_get',
+  // Agents, projects and the inbox, read: lists and identity docs gated by
+  // `agents:read` or the caller's team, file names held to `[\w.-]+.md` inside the
+  // Timon home. Reading the inbox marks nothing; picking a message
+  // (`agent_pick_message`) does, and stays behind the classifier.
+  'mcp__timon__agent_list',
+  'mcp__timon__agent_recv_messages',
+  'mcp__timon__agent_trash_list',
+  'mcp__timon__agent_doc_list',
+  'mcp__timon__agent_doc_get',
+  'mcp__timon__project_list',
+  'mcp__timon__project_roles',
+  'mcp__timon__workspace_list',
+  // Memory, read: rules, notes and the search over them. Their text is what the
+  // preamble already injects into missions; writes and removals stay gated.
+  'mcp__timon__memory_search',
+  'mcp__timon__memory_show',
+  'mcp__timon__memory_overview',
+  'mcp__timon__memory_rule_list',
+  // Catalogues an agent reads before it acts: backends and models (filtered by the
+  // accounts the caller was granted), skills (a skill file is held inside its
+  // folder by `readSkillFile`, masked for a mission), workflows, pipelines,
+  // routines, the navigation and the plugins (filtered by the viewer).
+  'mcp__timon__backends_list',
+  'mcp__timon__skill_list',
+  'mcp__timon__skill_get',
+  'mcp__timon__skill_attachment_list',
+  'mcp__timon__skill_resolve',
+  'mcp__timon__skill_reads',
+  'mcp__timon__workflow_list',
+  'mcp__timon__workflow_get',
+  'mcp__timon__workflow_status',
+  'mcp__timon__workflow_node_types',
+  'mcp__timon__pipeline_list',
+  'mcp__timon__pipeline_get',
+  'mcp__timon__pipeline_run_status',
+  'mcp__timon__routine_list',
+  'mcp__timon__nav_get',
+  'mcp__timon__plugin_list',
+  // MCP servers, read: the list carries no transport, and `GET /api/mcp/:id` scrubs
+  // every secret value for a mission token, `mcp:manage` or not (`redactMcpServer`).
+  'mcp__timon__mcp_server_list',
+  'mcp__timon__mcp_server_get',
+  // State of the machine, from memory: load, live missions, cooldowns filtered by
+  // the caller's accounts; the backup's state, a superadmin's only (refused to an
+  // agent by the daemon). `doctor` is NOT here: it runs programs (`gh --version`,
+  // binary probes, the browser refresh) and names the home folder.
+  'mcp__timon__health',
+  'mcp__timon__backup_status',
+  // What the person sent from the built-in browser: a mission reads its own
+  // annotations, and only a Learn mission reads the recording it was started for,
+  // without the credentials' ids.
+  'mcp__timon__browser_annotations_get',
+  'mcp__timon__browser_recording_get',
+  // Left out on purpose, though they read: `project_integration_get` (its `check`
+  // runs `gh` and calls GitHub, and one tool name cannot be allowed for half its
+  // arguments), `agent_extra_dirs` (the same tool adds and removes folders),
+  // `chrome_tabs` (a tab lent from the side panel, on a turn the person typed).
   // `project_todo_promote` is NOT pre-allowed: promoting CREATES a task
   // immediately eligible for dispatch — exactly the gesture we want to see
   // go through a decision, and the incident of 2026-09-11 in person.

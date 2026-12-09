@@ -21,8 +21,9 @@ test('claude passes the module’s list, plus the ask-form tools, to --allowedTo
   assert.ok(flag >= 0);
   const passed = spawn.args[flag + 1]!.split(',');
   assert.deepEqual(passed, ['Read', ...claudeAskToolNames(), ...PRE_APPROVED_MCP_TOOLS]);
-  // 50 of the `timon` server (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose and kanban_retry) and the 12 of the `chrome` server.
-  assert.equal(passed.length - 1, 50 + 12);
+  // 96 of the `timon` servers (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose,
+  // kanban_retry, the two closing tools and the 44 reads of 09/12/2026) and the 12 of the `chrome` server.
+  assert.equal(passed.length - 1, 96 + 12);
   assert.equal(PRE_APPROVED_MCP_TOOLS.filter((name) => name.startsWith('mcp__chrome__')).length, 12);
   // The setup conversation calls them: a card in front of them stalls the first minutes of a fresh install.
   for (const name of ['setup_set_soul', 'setup_recruit_team', 'setup_create_tim', 'setup_finish', 'onboarding_profile_get', 'onboarding_profile_set']) {
@@ -31,6 +32,20 @@ test('claude passes the module’s list, plus the ask-form tools, to --allowedTo
   assert.equal(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__project_todo_attachments_add'), false, 'reading a host file stays behind a decision');
   assert.equal(PRE_APPROVED_MCP_TOOLS.some((name) => !name.startsWith('mcp__timon') && !name.startsWith('mcp__chrome__')), false, 'the product pre-approves only its own tools (`timon`, and the `chrome` server it injects)');
   assert.equal(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__mission_spawn'), false, 'spawning stays behind a decision');
+});
+
+test('a read of the timon server needs no card, a read that runs a program or a mixed tool does', () => {
+  // The unattended missions of 09/12/2026 were refused these in `acceptEdits`.
+  for (const name of ['kanban_get', 'mission_status', 'mission_search', 'trace_get', 'agent_list', 'skill_get', 'mcp_server_get', 'memory_search']) {
+    assert.ok(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), name);
+  }
+  // A task's agent closes its own task, the daemon reads which from the token.
+  assert.ok(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__kanban_mark_as_done'));
+  assert.ok(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__kanban_mark_as_failed'));
+  for (const name of ['doctor', 'project_integration_get', 'agent_extra_dirs', 'agent_pick_message', 'agent_update', 'agent_create', 'project_todo_promote', 'trigger_test', 'mcp_server_put', 'skill_put', 'mission_kill']) {
+    assert.equal(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), false, name);
+  }
+  assert.equal(new Set(PRE_APPROVED_MCP_TOOLS).size, PRE_APPROVED_MCP_TOOLS.length, 'no name twice');
 });
 
 test('the list is frozen', () => {
