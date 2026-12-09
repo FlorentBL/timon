@@ -558,7 +558,7 @@ export default function SetupPage() {
                 <label className="block space-y-1" key={name}>
                   <span className="text-xs font-medium">{t('setupPage.backendPin', { name: label })}</span>
                   <input
-                    className="w-full rounded-md border bg-background p-2 text-xs"
+                    className="w-full rounded-md border bg-background p-2 text-xs [@media_(pointer:coarse)]:text-[16px]"
                     value={binaries[name] ?? ''}
                     onChange={(e) => setBinaries((prev) => ({ ...prev, [name]: e.target.value }))}
                     placeholder={t('setupPage.notFound')}

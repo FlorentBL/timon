@@ -245,7 +245,7 @@ export function LayoutPresetsSection() {
         }}
         placeholder={t('appearance.menu.presets.namePlaceholder')}
         aria-label={t('appearance.menu.presets.namePlaceholder')}
-        className="min-w-0 flex-1 rounded border border-border bg-surface-2 px-2 py-1 text-xs outline-none focus:border-primary"
+        className="min-w-0 flex-1 rounded border border-border bg-surface-2 px-2 py-1 text-xs outline-none focus:border-primary [@media_(pointer:coarse)]:text-[16px]"
       />
       <button type="button" disabled={busy} onClick={onConfirm} aria-label={t('appearance.menu.presets.confirm')} title={t('appearance.menu.presets.confirm')} className={ICON_BUTTON}>
         <Check className="size-3.5" />

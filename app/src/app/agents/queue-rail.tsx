@@ -153,7 +153,7 @@ export function QueueRail({ handle, className }: WidgetProps) {
         value={choice}
         aria-label={t('agentsLayout.projectFilter')}
         onChange={(e) => { setChoice(e.target.value); writeQueueRailProject(machineScopedStorage(window.localStorage), e.target.value); }}
-        className="h-8 w-full cursor-pointer appearance-none rounded-lg border border-transparent bg-foreground/[0.06] pl-2.5 pr-8 text-[12px] text-foreground outline-none transition-colors focus:border-primary/60"
+        className="h-8 w-full cursor-pointer appearance-none rounded-lg border border-transparent bg-foreground/[0.06] pl-2.5 pr-8 text-[12px] text-foreground outline-none transition-colors focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
       >
         <option value={ALL_FILTER}>{t('agentsLayout.allProjects')}</option>
         {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name || p.slug}</option>)}

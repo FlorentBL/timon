@@ -382,7 +382,7 @@ function ProjectAgentsFateDialog(): ReactElement | null {
                     {mode === 'move' && fateMode === 'move' && (
                       <select
                         aria-label={t('projectsPage.fate.target')}
-                        className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                        className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]"
                         value={fateTarget}
                         onChange={(e) => setFateTarget(e.target.value)}
                       >

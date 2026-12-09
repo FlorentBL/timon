@@ -43,7 +43,7 @@ export function SecretDialog({ secret, scheme, url, outbound = false, onClose }:
             readOnly value={secret} aria-label={t('triggersPage.secret.revealedLabel')} data-testid="trigger-secret-revealed"
             autoFocus onFocus={(e) => e.currentTarget.select()} spellCheck={false}
             // code-font: a secret pasted as is into the sender's settings
-            className="w-full rounded-md border border-border bg-background px-3 py-1.5 font-mono text-sm"
+            className="w-full rounded-md border border-border bg-background px-3 py-1.5 font-mono text-sm [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
           // Masked, and not even in the DOM: copied from memory only.

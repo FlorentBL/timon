@@ -343,7 +343,11 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
         {accountView ? (
           <>
-            <header className="flex items-center gap-3 py-3 pl-5 pr-3 md:pl-8 md:pr-4">
+            {/* Below sm the dialog frame goes fullscreen (h-[100dvh]): this header
+                then sits flush against the top edge, which in a standalone iOS PWA
+                is the status bar / Dynamic Island, not a Safari chrome that would
+                have pushed it down on its own. */}
+            <header className="flex items-center gap-3 pb-3 pl-5 pr-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pl-8 md:pr-4">
               <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold tracking-[-0.02em]">
                 {t(accountView === 'profile' ? 'session.profile' : 'session.license')}
               </h2>
@@ -359,13 +363,14 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
           </>
         ) : (
           <>
-        <header className="flex flex-wrap items-center gap-3 py-3 pl-5 pr-3 md:pl-8 md:pr-4">
+        {/* Same fullscreen-on-phone / safe-area-top concern as the account header above. */}
+        <header className="flex flex-wrap items-center gap-3 pb-3 pl-5 pr-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pl-8 md:pr-4">
           <label htmlFor="settings-category" className="sr-only">{t('settingsPage.selectCategory')}</label>
           <select
             id="settings-category"
             value={resolved?.category.id ?? ''}
             onChange={(e) => select({ category: e.target.value as SettingsCategoryId, tab: null })}
-            className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-muted/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden"
+            className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-muted/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden [@media_(pointer:coarse)]:text-[16px]"
           >
             {navGroups.map((group) => {
               const options = group.categories.map((category) => (
@@ -381,7 +386,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
               aria-label={categoryLabel('plugins')}
               value={resolved.tab.id}
               onChange={(e) => select({ category: 'plugins', tab: e.target.value })}
-              className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-muted/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden"
+              className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-muted/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden [@media_(pointer:coarse)]:text-[16px]"
             >
               {resolved.category.tabs.map((tab) => (
                 <option key={tab.id} value={tab.id}>{tabLabel('plugins', tab)}</option>

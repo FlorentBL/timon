@@ -136,7 +136,7 @@ export function IdentityDocs({ agent, systemPrompt, onSystemPrompt, docs, onDoc,
             onBlur={() => { if (!draftName.trim()) setNaming(false); }}
             aria-label={t('identityDocs.newName')}
             placeholder={t('identityDocs.newName')}
-            /* code-font: file name input */ className="rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[12px] outline-none focus:border-primary/60"
+            /* code-font: file name input */ className="rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[12px] outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
           <button type="button" disabled={!agent} onClick={() => setNaming(true)}
