@@ -66,7 +66,7 @@ import type { FenceTarget } from './host/isolation.js';
 import { journalDirectSkillReads } from './skill-reads.js';
 import {
   getBackend, backendMetadata, assertBackendEnabled, backendForModel, catalogBackend, catalogClaimsModel, asBackendName,
-  ASSISTANT_DELTA, HOST_REQUEST, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
+  ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
   type Backend, type BackendCapabilities, type BackendName, type BuildSpawnOpts, type ImageAttachment, type NormalizedEvent, type SpawnResult,
   type RemoteSessionHost, type RemoteSessionResume, type SessionDriver, type SessionEnd,
   type PermissionModel,
@@ -126,7 +126,7 @@ import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
 import { backendOwnerPlugin, backendTrust, type BackendTrust } from './backends/registry.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
-import { cancelMissionElicitations, routeHostRequest } from './elicitations.js';
+import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from './elicitations.js';
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
@@ -7222,6 +7222,11 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
         ? (requestId, answer) => backend.answerHostRequest!(proc, requestId, answer)
         : null,
     });
+    return;
+  }
+  // The CLI gave one of those requests up: its card closes, nothing answers it.
+  if (type === HOST_REQUEST_CANCELLED) {
+    withdrawHostRequest(agent.missionId, payload);
     return;
   }
   // Before the rate-limit reading below, whose verdict belongs to the new turn.

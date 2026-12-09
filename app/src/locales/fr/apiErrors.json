@@ -753,6 +753,7 @@
     "elicitation_answer_invalid": "Cette réponse n'est pas valide : choisissez accepter, refuser ou annuler.",
     "elicitation_content_invalid": "Cette réponse ne correspond pas à ce que le connecteur a demandé. Vérifiez les champs et réessayez.",
     "elicitation_gone": "Cette demande n'attend plus de réponse : elle a déjà reçu une réponse ou elle a expiré.",
+    "elicitation_withdrawn": "L'agent n'attendait plus cette réponse : elle n'a pas été envoyée.",
     "agent_display_name_refused": "{reason, select, control {Un nom tient sur une seule ligne, sans caractère de contrôle.} bidi {Un nom ne peut pas contenir de caractère qui change le sens du texte.} invisible {Un nom doit contenir au moins un caractère visible.} too_long {Ce nom est trop long : 64 caractères au maximum.} other {Ce nom ne peut pas être utilisé.}}"
   }
 }
