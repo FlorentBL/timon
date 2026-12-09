@@ -57,7 +57,8 @@ expected: `sleep.ms`, `wheel` `dx`/`dy`, `count`, `n`; never a crash), `too_larg
 `invalid_args`, `invalid_key` (a key name the grammar refuses), `accessibility_denied` (input or the
 accessibility tree without the Accessibility grant: the system would drop the events silently),
 `screen_recording_denied`, `capture_failed`, `window_not_found`, `window_not_visible`, `a11y_element_stale`,
-`a11y_tree_too_large`, `a11y_action_unsupported`, `a11y_failed`, `no_foreground`, `internal`.
+`a11y_tree_too_large`, `a11y_action_unsupported`, `a11y_failed`, `no_foreground`, `app_not_found`, `launch_failed`,
+`internal`.
 An error object may carry extra fields, named with the code that has them.
 
 ## Commands
@@ -178,6 +179,39 @@ click-through ghost-pointer sheet) and fully transparent ones are skipped. The t
 activated but no window could be raised (no Accessibility grant, or no usable window). `raised`: the
 application is active and the window was raised (`AXRaise`). Floating windows of the application (layer
 above 0) are never the one raised.
+
+### `resolve_app`
+
+`args: {"app": "<name | bundle id | path of an .app>"}` →
+`result: {"name": "TextEdit", "bundleId": "com.apple.TextEdit", "exe": "TextEdit", "running": bool, "pid"?: 123}`.
+Nothing is launched: the caller judges the application against the allowed list before `open_app`.
+
+`app` is 1 to 1024 characters (`invalid_args` otherwise) and is read as:
+
+- a **path** when it holds a slash or starts with `~`: it must be an existing `.app` bundle;
+- a **bundle identifier** when it looks like one (`com.apple.TextEdit`) and an application has it
+  (`NSWorkspace.urlForApplication(withBundleIdentifier:)`); otherwise it is read as a name;
+- a **name**, with or without `.app`, case and accents ignored: a running regular application of that name
+  first, then the folders `/Applications`, `/Applications/Utilities`, `/System/Applications`,
+  `/System/Applications/Utilities`, `/System/Library/CoreServices/Applications`,
+  `/System/Library/CoreServices` and `~/Applications`, by file name, then by localized name.
+
+`name` is the localized display name (the Dock's), `exe` the `CFBundleExecutable`. `app_not_found` when
+nothing matches.
+
+### `open_app`
+
+`args: {"app": …}` (as `resolve_app`) →
+`result: {"name", "bundleId", "pid": 123, "launched": bool, "windowId"?: "123:4567"}`.
+
+- A running application is only activated (`launched: false`); otherwise it is launched with
+  `NSWorkspace.openApplication(at:configuration:)`, `activates = true`, and the launch is awaited for 10 s.
+- The answer then waits up to 4 s for an on-screen normal window (layer 0) of the process; `windowId` is the
+  first one, in the format of `list_windows`. Absent when none appeared in time (an application that opens
+  no window, or one still starting).
+- Errors: `app_not_found`, `invalid_args`, and `launch_failed` with `launchCode` (the `NSError` code, `-1`
+  for a timeout or no process).
+- Only the bundle id (or the name) is logged, never a path, which can carry the user's folders.
 
 ### `trust`
 

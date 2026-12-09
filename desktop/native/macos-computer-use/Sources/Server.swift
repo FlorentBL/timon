@@ -185,6 +185,8 @@ final class Server {
     case "window_at": return try handleWindowAt(args)
     case "list_windows": return handleListWindows()
     case "focus_window": return try handleFocusWindow(args)
+    case "resolve_app": return try handleResolveApp(args)
+    case "open_app": return try handleOpenApp(args)
     case "screenshot": return try handleScreenshot(args)
     case "a11y_tree": return try handleA11yTree(args)
     case "a11y_action": return try handleA11yAction(args)

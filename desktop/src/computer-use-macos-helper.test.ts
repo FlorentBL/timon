@@ -122,6 +122,17 @@ test('macOS helper: builds, authenticates, answers status, foreground and list_w
     // Refused before anything is posted: an unknown key never reaches the keyboard.
     assert.equal((await client.call({ id: 10, cmd: 'input', args: { action: { kind: 'key', keys: 'cmd+bogus' } } })).error?.code, 'invalid_key');
     assert.equal((await client.call({ id: 11, cmd: 'input', args: {} })).error?.code, 'invalid_args');
+    // Opening: only names nobody has, so nothing is ever launched; resolving reads without launching.
+    assert.equal((await client.call({ id: 20, cmd: 'open_app', args: { app: 'Timon No Such Application 7f3a' } })).error?.code, 'app_not_found');
+    assert.equal((await client.call({ id: 21, cmd: 'open_app', args: { app: 'com.timon.no-such-application-7f3a' } })).error?.code, 'app_not_found');
+    assert.equal((await client.call({ id: 22, cmd: 'open_app', args: { app: join(dir, 'Missing.app') } })).error?.code, 'app_not_found');
+    assert.equal((await client.call({ id: 23, cmd: 'open_app', args: { app: '' } })).error?.code, 'invalid_args');
+    assert.equal((await client.call({ id: 24, cmd: 'open_app', args: {} })).error?.code, 'invalid_args');
+    const finder = await client.call({ id: 25, cmd: 'resolve_app', args: { app: 'com.apple.finder' } });
+    assert.equal(finder.ok, true);
+    assert.equal(finder.result?.bundleId, 'com.apple.finder');
+    assert.equal(finder.result?.exe, 'Finder');
+    assert.equal(typeof finder.result?.running, 'boolean');
     client.close();
 
     const quitter = await Client.open(socketPath);
