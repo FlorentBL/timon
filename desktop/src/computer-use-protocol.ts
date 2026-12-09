@@ -4,6 +4,11 @@ import { A11Y_ACTIONS, A11Y_DEFAULT_MAX_DEPTH, A11Y_DEFAULT_MAX_NODES, A11Y_MAX_
 
 export const COMPUTER_MAX_TEXT = 2000;
 export const COMPUTER_MAX_WAIT_MS = 10_000;
+/** `wait_for`: the longest wait, and the one used when the caller names none. */
+export const COMPUTER_WAIT_FOR_MAX_MS = 15_000;
+export const COMPUTER_WAIT_FOR_DEFAULT_MS = 10_000;
+export const COMPUTER_WAIT_FOR_DEFAULT_QUIET_MS = 300;
+export const COMPUTER_WAIT_FOR_MAX_QUIET_MS = 5_000;
 /** The longest `open_app` argument: a name, a bundle identifier or the path of an .app. */
 export const COMPUTER_MAX_APP = 1024;
 /**
@@ -28,6 +33,13 @@ export class ComputerCommandError extends Error {
   }
 }
 
+/** What `wait_for` waits for; see `parseComputerCommand` for the arguments each one takes. */
+export type WaitForCondition =
+  | { kind: 'window'; match: string; gone: boolean }
+  | { kind: 'foreground'; app: string }
+  | { kind: 'element'; query: string; windowId?: string }
+  | { kind: 'stable'; quietMs: number; windowId?: string };
+
 export type ComputerCommand =
   | { command: 'status' }
   | { command: 'screenshot'; maxWidth: number; windowId?: string }
@@ -42,6 +54,7 @@ export type ComputerCommand =
   | { command: 'list_windows' }
   | { command: 'focus_window'; id: string }
   | { command: 'open_app'; app: string }
+  | { command: 'wait_for'; condition: WaitForCondition; timeoutMs: number }
   | { command: 'a11y_tree'; windowId?: string; maxDepth: number; maxNodes: number; query?: string }
   | { command: 'a11y_action'; id: string; action: A11yAction; value?: string }
   | { command: 'a11y_probe_app'; windowId: string }
@@ -54,7 +67,7 @@ export type ComputerCommand =
   | { command: 'restart_app' };
 
 const NAMES = new Set(['status', 'screenshot', 'cursor_position', 'move', 'click', 'double_click', 'drag',
-  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']);
+  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']);
 
 function coordinate(args: Record<string, unknown>, name: string): number {
   const value = args[name];
@@ -176,6 +189,34 @@ export function parseComputerCommand(name: unknown, rawArgs: unknown): ComputerC
         throw new ComputerCommandError(`"app" must be an application name, a bundle identifier or the absolute path of an .app, of 1 to ${COMPUTER_MAX_APP} characters.`);
       }
       return { command: 'open_app', app };
+    }
+    case 'wait_for': {
+      const timeoutMs = args.timeoutMs === undefined ? COMPUTER_WAIT_FOR_DEFAULT_MS : coordinate(args, 'timeoutMs');
+      if (!Number.isInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > COMPUTER_WAIT_FOR_MAX_MS) throw new ComputerCommandError(`"timeoutMs" must be an integer between 0 and ${COMPUTER_WAIT_FOR_MAX_MS}.`);
+      const text = (name: string, max: number): string => {
+        const value = typeof args[name] === 'string' ? args[name].trim() : '';
+        if (!value || value.length > max || [...value].some((c) => c.charCodeAt(0) < 0x20)) throw new ComputerCommandError(`"${name}" must be a text of 1 to ${max} characters.`);
+        return value;
+      };
+      const windowId = (): { windowId?: string } => {
+        if (args.windowId === undefined) return {};
+        if (typeof args.windowId !== 'string' || !WINDOW_ID.test(args.windowId)) throw new ComputerCommandError('"windowId" must be a window id returned by list_windows.');
+        return { windowId: args.windowId };
+      };
+      switch (args.condition) {
+        case 'window': {
+          if (args.gone !== undefined && typeof args.gone !== 'boolean') throw new ComputerCommandError('"gone" must be a boolean.');
+          return { command: 'wait_for', timeoutMs, condition: { kind: 'window', match: text('match', 200), gone: args.gone === true } };
+        }
+        case 'foreground': return { command: 'wait_for', timeoutMs, condition: { kind: 'foreground', app: text('app', COMPUTER_MAX_APP) } };
+        case 'element': return { command: 'wait_for', timeoutMs, condition: { kind: 'element', query: text('query', A11Y_MAX_QUERY), ...windowId() } };
+        case 'stable': {
+          const quietMs = args.quietMs === undefined ? COMPUTER_WAIT_FOR_DEFAULT_QUIET_MS : coordinate(args, 'quietMs');
+          if (!Number.isInteger(quietMs) || quietMs < 50 || quietMs > COMPUTER_WAIT_FOR_MAX_QUIET_MS) throw new ComputerCommandError(`"quietMs" must be an integer between 50 and ${COMPUTER_WAIT_FOR_MAX_QUIET_MS}.`);
+          return { command: 'wait_for', timeoutMs, condition: { kind: 'stable', quietMs, ...windowId() } };
+        }
+        default: throw new ComputerCommandError('"condition" must be window, foreground, element or stable.');
+      }
     }
     case 'a11y_tree': {
       const bounded = (name: string, fallback: number, max: number): number => {

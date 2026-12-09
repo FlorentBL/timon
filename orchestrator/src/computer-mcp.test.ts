@@ -42,7 +42,7 @@ test('computer MCP lists its tools and warns about screenshots, tokens and passw
   const { result } = await call('tools/list');
   assert.deepEqual(result.tools.map((x: any) => x.name).sort(), [
     'computer_a11y_action', 'computer_a11y_tree', 'computer_actions', 'computer_click', 'computer_cursor_position', 'computer_double_click', 'computer_drag', 'computer_focus_window', 'computer_key',
-    'computer_list_windows', 'computer_move', 'computer_open_app', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait',
+    'computer_list_windows', 'computer_move', 'computer_open_app', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait', 'computer_wait_for',
   ]);
   const text = result.tools.map((x: any) => x.description).join(' ');
   assert.match(text, /screenshot/i);
@@ -194,4 +194,26 @@ test('computer_a11y_action reaches its command, with or without the # an id is s
     ['/api/computer/a11y_action', { id: '10:1#0.0', action: 'set_value', value: 'timon' }],
     ['/api/computer/a11y_action', { id: '10:1#0.1', action: 'press' }],
   ]);
+});
+
+test('computer_wait_for reaches wait_for, also as a step whose timeout is reported, and computer_wait points to it', async (t) => {
+  let met = true;
+  const { requests, call } = await harness(t, (path) => path.endsWith('/wait_for')
+    ? { body: { ok: true, result: { met, waitedMs: met ? 120 : 3000, condition: 'window' } } }
+    : path.endsWith('/screenshot') ? { body: { ok: true, result: { mimeType: 'image/jpeg', data: 'DDDD', width: 100, height: 50 } } } : { body: { ok: true, result: {} } });
+  const direct = await call('tools/call', { name: 'computer_wait_for', arguments: { condition: 'window', match: 'Save', timeoutMs: 3000 } });
+  assert.deepEqual(JSON.parse(direct.result.content[0].text), { met: true, waitedMs: 120, condition: 'window' });
+  met = false;
+  const batch = await call('tools/call', { name: 'computer_actions', arguments: { steps: [
+    { action: 'key', keys: 'cmd+s' }, { action: 'wait_for', condition: 'window', match: 'Save', timeoutMs: 3000 }, { action: 'key', keys: 'Enter' },
+  ] } });
+  assert.deepEqual(JSON.parse(batch.result.content[1].text), { width: 100, height: 50, steps: 3, waits: [{ step: 2, met: false, waitedMs: 3000 }] });
+  assert.deepEqual(requests.map((r) => r.path), ['/api/computer/wait_for', '/api/computer/key', '/api/computer/wait_for', '/api/computer/key', '/api/computer/screenshot']);
+  assert.deepEqual(requests[2]!.body, { condition: 'window', match: 'Save', timeoutMs: 3000 });
+  const listed = (await call('tools/list')).result.tools as Array<{ name: string; description: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }>;
+  const tool = listed.find((entry) => entry.name === 'computer_wait_for')!;
+  assert.deepEqual(tool.inputSchema.required, ['condition']);
+  assert.match(tool.description, /met: false/);
+  assert.match(listed.find((entry) => entry.name === 'computer_wait')!.description, /Prefer computer_wait_for/);
+  assert.match((await call('initialize', {})).result.instructions, /prefer computer_wait_for to a fixed computer_wait/);
 });

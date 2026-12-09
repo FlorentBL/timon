@@ -183,6 +183,24 @@ test('open_app goes through the same path: validated, both lists intersected, th
   assert.deepEqual(logged.args, { app: 'Tool.app', path: true });
 });
 
+test('wait_for on a shared computer: validated, judged by the desktop against the intersected list, with the time a wait needs', async () => {
+  const policy = { share: true, agents: [{ agent: 'bot', apps: [{ app: 'TextEdit', mode: 'foreground' as const }], excludedApps: [] as string[] }] };
+  const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };
+  const seen: { command: string; args: Record<string, unknown>; timeoutMs?: number }[] = [];
+  const stub = async (command: string, args: Record<string, unknown>, _actor: string, options?: { timeoutMs?: number }) => {
+    seen.push({ command, args, ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
+    return { met: false, waitedMs: 3000 };
+  };
+  const ok = await executeHostCommand(machine, { id: 'w1', agent: 'bot', command: 'wait_for', args: { condition: 'window', match: 'Save', timeoutMs: 3000 } }, stub);
+  assert.deepEqual(ok, { ok: true, result: { met: false, waitedMs: 3000 } }, 'a deadline is an answer');
+  assert.deepEqual(seen[0], { command: 'wait_for', args: { condition: 'window', match: 'Save', timeoutMs: 3000 }, timeoutMs: 25_000 });
+  const invalid = await executeHostCommand(machine, { id: 'w2', agent: 'bot', command: 'wait_for', args: { condition: 'window' } }, stub);
+  assert.equal(invalid.ok === false && invalid.code, 'computer_args_invalid');
+  const stranger = await executeHostCommand(machine, { id: 'w3', agent: 'intruder', command: 'wait_for', args: { condition: 'foreground', app: 'Mail' } }, stub);
+  assert.equal(stranger.ok === false && stranger.code, 'computer_remote_not_allowed');
+  assert.equal(seen.length, 1, 'neither reached the desktop');
+});
+
 test('stop comes through for anyone, resume and set-up never do; typed text is not journaled', async () => {
   const policy = machineComputerPolicy(getMachineById(row.id)!);
   const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };

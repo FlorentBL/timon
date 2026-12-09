@@ -22,7 +22,7 @@ Computer use is **refused for everything except an explicit list of applications
 The foreground application is checked just before each action. A window change in the interval between the check and the action remains possible.
 
 - An entry can be the application's name, the name of its executable, or on macOS its bundle identifier (for example `TextEdit`, `notepad` or `com.apple.TextEdit`). The case does not matter, and a trailing `.exe` is ignored.
-- **An empty list means the agent cannot do anything with the computer**, unless [All applications](#allow-every-application) is on. The card warns you about it. Only listing the windows and waiting stay possible.
+- **An empty list means the agent cannot do anything with the computer**, unless [All applications](#allow-every-application) is on. The card warns you about it. Only listing the windows and waiting (a fixed time, or for a window or the front application with `computer_wait_for`) stay possible.
 - **Add from open windows** lists the applications that have a window open right now: click one to add it. Timon reads its accessibility tree first and pre-fills the mode (see below).
 - Only a person can edit the list. An agent cannot add to it, whatever its account holds; it can only remove entries, and it can **ask you** to add some, as the next section describes.
 
@@ -77,7 +77,7 @@ The rules, per application:
 - Screenshots, cursor position, click, double-click, move, drag, type, key and scroll need the application **in front** allowed in the foreground mode. Otherwise: `computer_background_only` when it is allowed in the background ("Notes is allowed in the background only: use a11y_tree / a11y_action"), `computer_app_not_allowed` when it is not on the list.
 - `focus_window` is judged on the application of the window it targets, with the same two refusals.
 - `open_app` is judged on the application it names, with the same two refusals (see [Open an application](#open-an-application)).
-- `computer_list_windows` and `computer_wait` are always possible.
+- `computer_list_windows`, `computer_wait` and `computer_wait_for` on a window or on the front application are always possible. `computer_wait_for` on an element needs the window's application on the list, and on a still screen, the application in front allowed in the foreground mode (see [Wait for a change](#wait-for-a-change)).
 
 ## Allow from the conversation
 
@@ -111,6 +111,23 @@ An agent starts an application itself with `computer_open_app`, or brings it to 
 
 `open_app` can also be a step of a chained call, for example open TextEdit, then type.
 
+## Wait for a change
+
+Instead of pausing for a fixed time after each action, an agent calls `computer_wait_for` (or uses it as a step of a chained call), which returns as soon as what it waits for happens. The condition is one of:
+
+| `condition` | Waits until | Answers |
+|---|---|---|
+| `window` | a window whose title or application contains `match` appears (or, with `gone: true`, disappears) | the window's `windowId` |
+| `element` | an element whose name, value or role contains `query` appears in a window (`windowId`, by default the one in front when the wait starts) | its `elementId`, which `computer_a11y_action` accepts |
+| `stable` | the screen, or one window (`windowId`), has not changed for `quietMs` (300 ms by default) | nothing more: no image is returned |
+| `foreground` | the application `app` (its name or bundle identifier) comes to the front | its name, bundle identifier and process |
+
+- `timeoutMs` is the longest wait: 10 seconds by default, 15 at most. The answer is `{ met, waitedMs, … }`. **A delay that runs out is not an error**: the answer is `met: false`, and the agent decides what to do. In a chained call, a `wait_for` step that times out does not stop the next steps: it is listed under `waits`.
+- The same list of allowed applications applies as for the reads it replaces. `window` and `foreground` can always be waited on, like `computer_list_windows`. `element` needs the window's application on the list, in any mode, like `computer_a11y_tree`, so an agent in the background mode can wait for a button without touching your screen. `stable` looks at the screen, like a screenshot, so it needs the application in front (or the window's) allowed in the foreground mode (`computer_app_not_allowed`, `computer_background_only`). It is checked when the wait starts.
+- `stable` compares a coarse fingerprint of the screen: a blinking cursor does not count as a change, a menu opening or a page loading does. The picture itself is never sent to the model, and not kept.
+- On macOS, `Timon Computer Use` waits and polls on its own, then answers once. Without it, and on Windows and Linux, the desktop app polls the same reads about every 150 ms (300 ms for an element), which is slower to notice a change, and for `stable` compares the exact bytes of a small capture, so a blinking cursor can keep it from settling. Turning computer use off with the stop switch ends a wait that the desktop app polls; one that `Timon Computer Use` holds ends at its own deadline.
+- Each wait appears in the agent's journal with its condition, its arguments and how long it took. `computer_wait` stays for a fixed pause when there is nothing to watch for.
+
 ## Read a window by its elements
 
 Before looking at pixels, the agent reads a window as a **tree of elements** (buttons, fields, menus, with their names, values and the actions they accept) and acts on an element directly. This is faster, cheaper (text instead of an image) and more reliable than guessing coordinates, and it moves neither your mouse nor your keyboard.
@@ -129,7 +146,7 @@ The setup card has an optional **Accessibility tree** line. Without it, or where
 
 An application allowed in the **background** keeps your screen, mouse and keyboard yours, so you can keep working while the agent acts:
 
-- Allowed: `computer_list_windows`, `computer_a11y_tree`, `computer_a11y_action` (`press`, `set_value` written directly into the field, `select`, `expand`, `collapse`, `show_menu`, `scroll_into_view`) and `computer_wait`. The agent acts by window `id`, without bringing the window to the front.
+- Allowed: `computer_list_windows`, `computer_a11y_tree`, `computer_a11y_action` (`press`, `set_value` written directly into the field, `select`, `expand`, `collapse`, `show_menu`, `scroll_into_view`) `computer_wait`, and `computer_wait_for` on a window, on the front application or on an element. The agent acts by window `id`, without bringing the window to the front.
 - Refused with `computer_background_only` (HTTP 403): screenshots, click, double-click, move, drag, type, key, scroll and cursor position while that application is in front, `computer_focus_window` on its windows, `computer_open_app` on it and the `focus` accessibility action, which would take your focus or show your screen.
 - When a toolkit refuses to write a field through accessibility, the keyboard fallback is not used: the agent gets `a11y_failed` and tries another element, or asks you to allow the application in the foreground.
 

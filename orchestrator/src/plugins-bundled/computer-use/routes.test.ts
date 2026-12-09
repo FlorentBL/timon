@@ -563,3 +563,39 @@ test('the desktop\'s open_app refusals keep codes of their own', async () => {
     await assert.rejects(open(), refusal('computer_background_only', 403, /background/));
   } finally { server.close(); }
 });
+
+test('wait_for is an agent\'s command: each condition takes its own arguments, with a time limit that fits the wait', async () => {
+  assert.equal((await post('wait_for', { condition: 'window', match: 'Save' }, 'anonymous')).status, 401);
+  assert.equal((await post('wait_for', { condition: 'window', match: 'Save' }, 'user')).json.code, 'computer_mission_token_required');
+  assert.equal((await post('wait_for', { condition: 'window', match: 'Save' }, 'disabled')).json.code, 'computer_use_disabled');
+  const before = calls.length;
+  for (const body of [
+    {}, { condition: 'sleep' }, { condition: 'window' }, { condition: 'window', match: '' }, { condition: 'window', match: 'x', app: 'y' }, { condition: 'window', match: 'x', quietMs: 300 },
+    { condition: 'foreground' }, { condition: 'foreground', app: 'Mail', gone: true }, { condition: 'element' }, { condition: 'element', query: 'x', match: 'y' },
+    { condition: 'stable', query: 'x' }, { condition: 'stable', quietMs: 10 }, { condition: 'window', match: 'x', timeoutMs: 15_001 }, { condition: 'window', match: 'x', timeoutMs: 1.5 },
+    { condition: 'window', match: 'x', actor: 'human' }, { condition: 'element', query: 'x', windowId: '../x' },
+  ]) {
+    assert.equal((await post('wait_for', body)).json.code, 'computer_args_invalid', JSON.stringify(body));
+  }
+  assert.equal(calls.length, before, 'nothing invalid reaches the desktop');
+  for (const body of [
+    { condition: 'window', match: ' Save ', gone: true, timeoutMs: 15_000 }, { condition: 'foreground', app: 'Mail' }, { condition: 'element', query: 'Save', windowId: '1:2' },
+    { condition: 'stable', quietMs: 800, windowId: 'front', timeoutMs: 0 }, { condition: 'stable' },
+  ]) {
+    assert.equal((await post('wait_for', body)).status, 200, JSON.stringify(body));
+    const sent = calls.at(-1)!;
+    assert.equal(sent.command, 'wait_for');
+    assert.equal(sent.actor, 'agent');
+    assert.equal(sent.timeoutMs, 25_000, 'longer than the 15 s the wait itself may take');
+  }
+  assert.deepEqual(calls.at(-5)!.args, { condition: 'window', match: 'Save', gone: true, timeoutMs: 15_000 });
+  assert.deepEqual(forwarded.at(-1), { allowedApps: [] }, 'judged by the desktop against the agent\'s own list');
+});
+
+test('the journal keeps the command, its condition and how long it waited', async () => {
+  await post('wait_for', { condition: 'element', query: 'Save', windowId: '1:2', timeoutMs: 3000 });
+  const entry = (await getJournal('computer-on', 'user')).json.entries[0];
+  assert.equal(entry.command, 'wait_for');
+  assert.deepEqual(entry.args, { condition: 'element', query: 'Save', windowId: '1:2', timeoutMs: 3000 });
+  assert.equal(typeof entry.duration_ms, 'number');
+});
