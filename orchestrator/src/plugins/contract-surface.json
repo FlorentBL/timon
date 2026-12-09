@@ -15,6 +15,11 @@
       "arity": 1,
       "since": 15
     },
+    "accountProvider.confirmEmail": {
+      "type": "function",
+      "arity": 1,
+      "since": 24
+    },
     "accountProvider.findByEmail": {
       "type": "function",
       "arity": 1,

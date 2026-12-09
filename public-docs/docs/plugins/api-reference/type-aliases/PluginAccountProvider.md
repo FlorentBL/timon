@@ -54,6 +54,30 @@ The latest lines of the install's audit log, newest first (1 to 1000, default 20
 
 ***
 
+### confirmEmail()
+
+> **confirmEmail**(`userId`): [`PluginProviderAccount`](PluginProviderAccount.md)
+
+Confirms the address of an account that is not a superadmin, for when its
+mailed code cannot arrive (an offline install, the mail service down): the
+account's sessions stop being limited to confirming it. Offer it to a
+superadmin only, as a person's gesture. Already confirmed: nothing changes.
+Timon's mail service is not told, so a password reset by email stays refused
+for that address until its owner confirms it with a code. Audited as
+`user.email_confirmed_by_admin`. Absent on an older host: test `typeof`.
+
+#### Parameters
+
+##### userId
+
+`string`
+
+#### Returns
+
+[`PluginProviderAccount`](PluginProviderAccount.md)
+
+***
+
 ### findByEmail()
 
 > **findByEmail**(`email`): [`PluginProviderAccount`](PluginProviderAccount.md) \| `undefined`
