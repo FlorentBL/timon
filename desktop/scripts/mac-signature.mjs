@@ -10,6 +10,7 @@
  * desktop/node_modules may not be installed.
  */
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 /**
  * Reads `codesign -dv` output (it prints on stderr). A Developer ID signature
@@ -42,4 +43,29 @@ export function checkMacSignature(appPath) {
   const details = spawnSync('codesign', ['-dv', '--verbose=2', appPath], { encoding: 'utf8' });
   if (details.error) throw new Error(`codesign: ${details.error.message}`);
   return parseSignatureDetails(`${details.stdout}\n${details.stderr}`);
+}
+
+/**
+ * The signature of the "Timon Computer Use" helper, when the package carries one. The grants a person
+ * gives it (Accessibility, Screen Recording) are tied to this signature: Developer ID or a stable
+ * self-signed identity keeps them across builds, an ad-hoc one keeps them only while the code is unchanged.
+ * Returns null when there is no helper (built without swiftc: Timon then uses its scripts); throws when
+ * the signature is broken.
+ */
+export function checkMacHelperSignature(helperApp) {
+  if (!existsSync(helperApp)) return null;
+  const signature = checkMacSignature(helperApp);
+  // portability: macOS-only packaging step, like the checks above
+  const details = spawnSync('codesign', ['-dv', '--verbose=2', helperApp], { encoding: 'utf8' });
+  const text = `${details.stdout}\n${details.stderr}`;
+  const hardened = /flags=0x[0-9a-f]+\([^)]*\bruntime\b/.test(text);
+  return { ...signature, hardened };
+}
+
+export function describeHelperSignature(result) {
+  if (!result) return 'not packaged (built without swiftc): Timon uses its osascript scripts';
+  const runtime = result.hardened ? ', hardened runtime' : '';
+  if (result.kind === 'adhoc') return 'ad-hoc: its permissions are asked again whenever the helper changes (sign it with TIMON_MAC_HELPER_SIGN_IDENTITY to avoid that)';
+  if (result.kind === 'other') return `signed by ${result.authority}${runtime}: a stable identity, so its permissions survive rebuilds (not for distribution)`;
+  return `${describeSignature(result)}${runtime}`;
 }
