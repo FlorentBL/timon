@@ -68,7 +68,12 @@ export interface ComputerUseDeps {
   now?: () => number;
   /** How long an agent action keeps the indicator on. */
   activeMs?: number;
-  onState?: (state: { active: boolean; stopped: boolean }) => void;
+  onState?: (state: { active: boolean; stopped: boolean; screenLocked: boolean }) => void;
+  /**
+   * macOS: whether the display is kept from sleeping while an agent works, read at each action so a
+   * change applies at once. Absent: kept awake (the default of the setting).
+   */
+  keepAwake?: () => boolean;
   /** What the ghost pointer draws for an agent's action, with the agent's name when the daemon sent it. */
   onPointer?: (event: PointerEvent, agent: string | undefined) => void;
   /**
@@ -121,6 +126,10 @@ export interface ComputerStatus {
   needsRestart: boolean;
   /** macOS: the helper app answered; the grants to give are its own, under this name. */
   helper?: { name: string; version: string };
+  /** An agent action was refused because the screen is locked, asleep or not this user's: the banner says it is waiting. */
+  screenLocked: boolean;
+  /** macOS, with the helper: the state of the session as the helper last read it. */
+  screen?: ScreenState;
   /**
    * macOS, with the helper: a grant was asked for a while ago, the helper was started again since, and it
    * is still missing. Either the person has not ticked it yet, or macOS keeps an entry that no longer
@@ -128,6 +137,9 @@ export interface ComputerStatus {
    */
   staleGrant: boolean;
 }
+
+/** The session as the macOS helper reports it (PROTOCOL.md, `status`). */
+export interface ScreenState { locked: boolean; asleep: boolean; onConsole: boolean }
 
 interface Probe { reason: ComputerUnavailableReason | null; checks: ComputerChecks }
 
@@ -144,6 +156,17 @@ const INPUT_TIMEOUT_NOTE = 'Input command failed.';
 // `focus_window` is judged on the window it targets, in `focus`.
 const FOREGROUND_GATED = new Set(['screenshot', 'cursor_position', 'click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll']);
 // The mouse and the keyboard: refused on a window showing Timon, where only a person approves a card or a permission.
+// What needs a screen that can be seen and driven: refused with `computer_screen_locked` while the session is
+// locked, the screen saver runs, the display sleeps or another user is switched in. `wait_for` is added for its
+// `stable` condition only. Reads through accessibility and `cursor_position` are not in it.
+const SCREEN_GATED = new Set(['screenshot', 'click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll', 'focus_window', 'open_app']);
+/** The helper lets the display-sleep assertion go by itself after this long if nobody renews it. */
+const KEEP_AWAKE_TTL_S = 60;
+/** The assertion is renewed at most this often while actions keep coming. */
+const KEEP_AWAKE_RENEW_MS = 20_000;
+const SCREEN_LOCKED_MESSAGE = 'The screen cannot be used right now: it is locked, showing the screen saver, asleep, or another user\'s session is in front. '
+  + 'Stop and tell the user, who must unlock it themselves. Never try to unlock it, wake it with the keyboard or type a password; '
+  + 'wait for the user to say the screen is ready before trying again.';
 const TIMON_PAGE_GATED = new Set(['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll']);
 /**
  * After a grant was asked through the helper, a probe that still finds it missing starts the helper again
@@ -169,6 +192,18 @@ function windowsFailure(error: unknown): ComputerCommandError {
   return new ComputerCommandError('Listing the windows failed.', 502, 'windows_failed');
 }
 
+/** The helper refused because the screen cannot be used (it checks too, in case it was locked after our read). */
+function isScreenLocked(error: unknown): boolean {
+  return error instanceof MacHelperError && error.code === 'screen_locked';
+}
+
+/** The helper's `screen` object; null when it is absent or unreadable (an older helper). */
+function parseScreen(value: unknown): ScreenState | null {
+  if (!value || typeof value !== 'object') return null;
+  const { locked, asleep, onConsole } = value as Record<string, unknown>;
+  return { locked: locked === true, asleep: asleep === true, onConsole: onConsole !== false };
+}
+
 export class ComputerUseService {
   private stopped = false;
   private lastAgentAt = 0;
@@ -177,7 +212,14 @@ export class ComputerUseService {
   private probe: ({ at: number } & Probe) | null = null;
   private screenWasMissing = false;
   private queue: Promise<unknown> = Promise.resolve();
-  private reported = { active: false, stopped: false };
+  private reported = { active: false, stopped: false, screenLocked: false };
+  /** The last action was refused because the screen could not be used (cleared by the next one that passes). */
+  private screenLocked = false;
+  /** The state of the session at the last read of the helper's status. */
+  private screen: ScreenState | null = null;
+  /** The helper holds the display-sleep assertion for us, and when we last took or renewed it. */
+  private awakeHeld = false;
+  private awakeAt = 0;
   private asked = new Map<string, number>();
   /** The command being run is an agent's (commands run one at a time): only those are drawn. */
   private drawing = false;
@@ -214,24 +256,76 @@ export class ComputerUseService {
 
   /** Pushes the state to the indicator when it changed. */
   private publish(): void {
-    const state = { active: this.isActive, stopped: this.stopped };
-    if (state.active === this.reported.active && state.stopped === this.reported.stopped) return;
+    const state = { active: this.isActive, stopped: this.stopped, screenLocked: this.screenLocked && this.isActive };
+    if (state.active === this.reported.active && state.stopped === this.reported.stopped && state.screenLocked === this.reported.screenLocked) return;
     this.reported = state;
     this.deps.onState?.(state);
   }
 
   private touch(): void {
     this.lastAgentAt = this.now();
-    if (this.activeTimer) clearTimeout(this.activeTimer);
-    this.activeTimer = setTimeout(() => { this.activeTimer = null; this.publish(); }, this.activeMs + 50);
-    this.activeTimer.unref();
+    this.armIdleTimer();
     this.publish();
+  }
+
+  /** After the same quiet delay as the "agent active" banner, the display may sleep again and the waiting banner goes. */
+  private armIdleTimer(): void {
+    if (this.activeTimer) clearTimeout(this.activeTimer);
+    this.activeTimer = setTimeout(() => { this.activeTimer = null; this.screenLocked = false; this.setAwake(false); this.publish(); }, this.activeMs + 50);
+    this.activeTimer.unref();
+  }
+
+  /**
+   * Holds the display awake while an agent works (macOS, with the helper), and lets it go. The helper
+   * also drops it by itself after KEEP_AWAKE_TTL_S, so a Timon that dies does not keep the screen lit.
+   * Never awaited: a slow helper must not slow the action, and a failure only means the display may sleep.
+   */
+  private setAwake(on: boolean): void {
+    const helper = this.helper;
+    if (!helper) return;
+    if (on) {
+      let wanted = true;
+      try { wanted = this.deps.keepAwake?.() ?? true; } catch { /* unreadable: the default */ }
+      if (!wanted) { this.setAwake(false); return; }
+      if (this.awakeHeld && this.now() - this.awakeAt < KEEP_AWAKE_RENEW_MS) return;
+      this.awakeHeld = true;
+      this.awakeAt = this.now();
+      helper.call('keep_awake', { on: true, ttlSeconds: KEEP_AWAKE_TTL_S }).catch(() => { this.awakeHeld = false; });
+      return;
+    }
+    if (!this.awakeHeld) return;
+    this.awakeHeld = false;
+    helper.call('keep_awake', { on: false }).catch(() => undefined);
+  }
+
+  /**
+   * The screen is gated for an agent only. Without the helper nothing is read and nothing is refused
+   * (the scripts cannot tell a locked session without a tool this app does not ship).
+   */
+  private async refuseUnusableScreen(command: ComputerCommand): Promise<void> {
+    const needs = SCREEN_GATED.has(command.command) || (command.command === 'wait_for' && command.condition.kind === 'stable');
+    if (!needs || !this.helper) return;
+    let state: ScreenState | null = null;
+    try { state = parseScreen((await this.helper.call('status'))?.screen); } catch { /* the helper itself refuses a locked screen */ }
+    this.screen = state;
+    if (!state || (!state.locked && !state.asleep && state.onConsole)) {
+      if (this.screenLocked) { this.screenLocked = false; this.publish(); }
+      return;
+    }
+    // The banner shows an agent waiting, though nothing was done: no assertion is taken for it.
+    this.screenLocked = true;
+    this.lastAgentAt = this.now();
+    this.armIdleTimer();
+    this.publish();
+    throw new ComputerCommandError(SCREEN_LOCKED_MESSAGE, 409, 'computer_screen_locked');
   }
 
   /** Called by the global shortcut and the indicator's button: same effect as the `stop` command. */
   stop(): void {
     this.stopped = true;
     if (this.activeTimer) { clearTimeout(this.activeTimer); this.activeTimer = null; }
+    this.screenLocked = false;
+    this.setAwake(false);
     this.publish();
   }
 
@@ -244,6 +338,7 @@ export class ComputerUseService {
   dispose(): void {
     if (this.activeTimer) clearTimeout(this.activeTimer);
     this.activeTimer = null;
+    this.setAwake(false);
   }
 
   private async probed(): Promise<Probe> {
@@ -319,6 +414,7 @@ export class ComputerUseService {
     let answer;
     try { answer = await helper.call('status'); } catch { answer = null; }
     this.helperSeen = answer ? { version: typeof answer.version === 'string' ? answer.version : '' } : null;
+    this.screen = parseScreen(answer?.screen);
     return answer ? { accessibility: answer.accessibility === true, screen: answer.screenRecording === true } : null;
   }
 
@@ -373,6 +469,8 @@ export class ComputerUseService {
       // The helper is started again by the service itself: Timon never needs to be.
       needsRestart: !helper && this.screenWasMissing && checks.screen === 'ok',
       ...(helper ? { helper: { name: MAC_HELPER_NAME, version: helper.version } } : {}),
+      screenLocked: this.screenLocked,
+      ...(helper && this.screen ? { screen: this.screen } : {}),
       staleGrant: !!helper && grantMissing && this.helperAskedAt > 0
         && this.now() - this.helperAskedAt >= STALE_GRANT_AFTER_MS && this.helperRestartedAt > this.helperAskedAt,
     };
@@ -467,7 +565,15 @@ export class ComputerUseService {
     const run = this.queue.then(() => {
       this.drawing = actor === 'agent';
       this.agent = this.drawing ? agent : undefined;
-      return this.dispatch(actor, command, { apps, everything });
+      return this.dispatch(actor, command, { apps, everything }).catch((error: unknown) => {
+        // The helper checks the screen too, in case it was locked between our read and its action.
+        if (actor === 'agent' && isScreenLocked(error)) {
+          this.screenLocked = true;
+          this.publish();
+          throw new ComputerCommandError(SCREEN_LOCKED_MESSAGE, 409, 'computer_screen_locked');
+        }
+        throw error;
+      });
     });
     this.queue = run.catch(() => undefined);
     return run;
@@ -507,7 +613,12 @@ export class ComputerUseService {
     }
     const display = this.deps.display();
     if (!display) throw new ComputerCommandError('Computer use is unavailable: no-desktop.', 503, 'computer_unavailable');
-    if (actor === 'agent') this.touch();
+    // Before anything is drawn or held: a locked screen is refused, not worked around.
+    if (actor === 'agent') await this.refuseUnusableScreen(command);
+    if (actor === 'agent') {
+      this.touch();
+      this.setAwake(true);
+    }
     const platform = this.deps.platform as InputPlatform;
     // Everything is refused except an explicit list: what takes the screen, mouse or keyboard needs the
     // application in front allowed in the foreground mode, each application carrying its own mode.
@@ -695,7 +806,7 @@ export class ComputerUseService {
     if (actor === 'agent') await this.requireForeground(app, access, 'The application of that window');
     let focused = false;
     try { focused = await focusWindow(platform, this.exec, id); }
-    catch { throw new ComputerCommandError('Bringing the window forward failed.', 502, 'windows_failed'); }
+    catch (error) { if (isScreenLocked(error)) throw error; throw new ComputerCommandError('Bringing the window forward failed.', 502, 'windows_failed'); }
     return { focused };
   }
 
@@ -720,7 +831,7 @@ export class ComputerUseService {
       }
       return await openApp(platform, this.exec, spec, app, sleep);
     } catch (error) {
-      if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
+      if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError || isScreenLocked(error) ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
       if (error.kind === 'unsupported') throw new ComputerCommandError(error.message, 501, 'open_app_unsupported');
       if (error.kind === 'not_found') {
         throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
@@ -1061,7 +1172,7 @@ export class ComputerUseService {
       await runInput(this.exec, this.deps.platform as InputPlatform, action, display, motion);
     } catch (error) {
       // A key name refused keeps its own answer, as when the command was built before the run.
-      if (error instanceof ComputerCommandError) throw error;
+      if (error instanceof ComputerCommandError || isScreenLocked(error)) throw error;
       // Never echo the error: for `type` it could carry the text.
       throw new ComputerCommandError(INPUT_TIMEOUT_NOTE, 502, 'input_failed');
     }
