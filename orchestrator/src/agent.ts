@@ -64,6 +64,7 @@ import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
 import type { FenceTarget } from './host/isolation.js';
 import { journalDirectSkillReads } from './skill-reads.js';
+import { clearToolLoop, noteToolLoop, toolLoopWarning } from './tool-loop-guard.js';
 import {
   getBackend, backendMetadata, assertBackendEnabled, backendForModel, catalogBackend, catalogClaimsModel, asBackendName,
   ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
@@ -400,9 +401,11 @@ export type RunningAgent = {
    *    - 'bounced': a TASK mission whose turn bounced off its provider (sterile
    *      `result`), or a session-driven mission (ACP) whose session died, chat
    *      included → `failed`, with the cause observed on the stream
+   *    - 'loop': the tool loop breaker (`tool-loop-guard.ts`) → `failed`,
+   *      cause `tool_loop` (not replayed: it would loop again)
    *  undefined = unsolicited exit → fall back to the exit code (exit 0
    *  = completed, ≠ 0 = crash → failed). */
-  terminationIntent?: 'idle' | 'hung' | 'budget' | 'stopped' | 'interrupted' | 'bounced';
+  terminationIntent?: 'idle' | 'hung' | 'budget' | 'stopped' | 'interrupted' | 'bounced' | 'loop';
   /** The CLI process itself (the spawned pid, except behind a Windows
    *  `.cmd` shim) and its direct children once its MCP servers were up. What
    *  appears under the CLI after that is work the mission started (cf.
@@ -813,7 +816,8 @@ type PreambleContext = {
 export function chromeBullet(): string {
   return `- **The person's Chrome**: the \`chrome\` MCP server (\`mcp__chrome__navigate\`, \`tabs_context\`,
   \`tabs_create\`, \`get_page_text\`, \`read_page\`, \`find\`, \`computer\`, \`form_input\`, \`javascript_exec\`,
-  \`list_profiles\`, \`switch_profile\`; load them with ToolSearch "chrome" if they are not listed) drives the
+  \`list_profiles\`, \`switch_profile\`; load them once with ToolSearch "chrome" if they are not listed, and
+  never search again if they stay uncallable) drives the
   person's real Chrome, in your own window, with their signed-in accounts. Three families of browser tools
   exist, do not mix them up: the built-in browser (\`mcp__timon_browser__*\`) is Timon's own browser, used while
   Timon Desktop is open; lent tabs (\`mcp__timon__chrome_tabs\`, \`chrome_tab_act\`) only work on a tab the
@@ -915,8 +919,10 @@ function timonBrowserBullet(): string {
   return `- **Browser**: each mission has an isolated browser profile (Timon's built-in browser), driven by
   the \`timon-browser\` MCP tools (\`mcp__timon-browser__navigate_page\`, \`take_snapshot\`, \`click\`,
   \`fill\`, \`take_screenshot\`… — the same tools as chrome-devtools-mcp) — NOT by the \`timon\` MCP,
-  which has no browser tool. If they are not in your tool list, load them (ToolSearch
-  "timon-browser") before concluding there are none. A \`chrome-devtools\` server you may also see
+  which has no browser tool. If they are not in your tool list, load them once (ToolSearch
+  "timon-browser") before concluding there are none. If that search still leaves you no browser tool
+  you can call, do not search again and do not fake the check: say the browser is unavailable (in
+  your report, or by closing your task as blocked) and stop. A \`chrome-devtools\` server you may also see
   is the user's own Chrome, not the built-in browser: use it only if asked. "No browser" or a
   forbidden profile is a refusal: never switch to another profile, a local Chrome, or a
   browser you launch yourself (Playwright, Puppeteer, Docker).
@@ -3089,7 +3095,7 @@ async function spawnTurn(args: {
       const intent = agent.terminationIntent;
       const status: 'completed' | 'failed' | 'terminated' =
         intent === 'idle' || intent === 'stopped' || intent === 'interrupted' ? 'terminated'
-          : intent === 'hung' || intent === 'budget' || intent === 'bounced' ? 'failed'
+          : intent === 'hung' || intent === 'budget' || intent === 'bounced' || intent === 'loop' ? 'failed'
             : failed ? 'failed' : 'completed';
       // Death cause, on the same grid as the status above:
       //  - completed           → none (clean end, the task isn't
@@ -3116,6 +3122,7 @@ async function spawnTurn(args: {
           : intent === 'bounced' ? agent.interruptedBy ?? 'crash'
           : intent === 'hung' ? 'timeout'
           : intent === 'budget' ? 'turn_budget'
+          : intent === 'loop' ? 'tool_loop'
             // `interrupted` before `idle`/`stopped`: the human gesture must
             // stay legible on the Kanban, and it's not replayable.
             : intent === 'interrupted' ? 'stopped'
@@ -3179,6 +3186,8 @@ async function spawnTurn(args: {
  * resumed it) is never touched. Fire and forget, the grace period is several seconds.
  */
 function endMissionLeftovers(missionId: string, exited: RunningAgent): void {
+  // The mission is over for good: so are the counts of its tool loop breaker.
+  clearToolLoop(missionId);
   if (!exited.leftoverMark) return;
   const prefix = missionMarkPrefix(missionId);
   const liveMark = () => running.get(missionId)?.leftoverMark;
@@ -7014,6 +7023,31 @@ function finalizeUnservedTask(agent: RunningAgent): void {
 }
 
 /**
+ * The tool loop breaker on the mission's stream (`tool-loop-guard.ts`): a
+ * warning steered into the running turn first, then the stop. The stop ends the
+ * mission as a failure with its own cause, so a task does not replay it.
+ */
+function guardToolLoop(agent: RunningAgent, type: string, payload: unknown): void {
+  const trip = noteToolLoop(agent.missionId, type, payload);
+  if (!trip || agent.terminationIntent || agent.switching) return;
+  if (trip.verdict === 'warn') {
+    console.warn(
+      `[tool-loop] mission ${agent.missionId.slice(0, 8)} (${agent.agentName}) repeated ${trip.tool} `
+      + `${trip.count} times in ${trip.window} calls → warned`,
+    );
+    void steerMission(agent.missionId, toolLoopWarning(trip), { kind: 'system', from: 'orchestrator', mission_id: agent.missionId })
+      .catch((err: unknown) => console.warn(`[tool-loop] could not warn mission ${agent.missionId.slice(0, 8)}: ${(err as Error).message}`));
+    return;
+  }
+  console.warn(
+    `[tool-loop] mission ${agent.missionId.slice(0, 8)} (${agent.agentName}) repeated ${trip.tool} `
+    + `${trip.count} times in ${trip.window} calls after a warning → SIGTERM`,
+  );
+  agent.terminationIntent = 'loop';
+  try { agent.handle.kill('SIGTERM'); } catch { /* already dead */ }
+}
+
+/**
  * Tool uses an ACP agent (or pi) asks about: the mission's permission mode
  * answers first, as it does for claude's `timon_ask` MCP on
  * `POST /api/permissions/request` (`permissionModeVerdict`): `bypassPermissions`
@@ -7429,6 +7463,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // A write into another project's folder is recorded once its result says it went through (TODO #1239).
   if (type === 'assistant') noteToolCalls(agent.missionId, agent.writeScope ?? null, payload);
   else if (type === 'user') noteToolResults(agent.missionId, payload);
+  if (type === 'assistant' || type === 'user') guardToolLoop(agent, type, payload);
   // A path the fence refused, in what a tool printed: the turn goes on, but the thread names the fence
   // right after the output that met it, instead of only when a turn bounces (TODO #1167). Outside a
   // turn a tool output is history, not something this process just met.
