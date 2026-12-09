@@ -189,13 +189,24 @@ This drawing lets your clicks through, never takes the keyboard and is left out 
 To change it, create `computer-pointer.json` in Timon's folder (`~/.timon` on macOS and Linux, `%USERPROFILE%\.timon` on Windows):
 
 ```json
-{ "motionMs": 200, "ghost": true }
+{ "motionMs": 200, "ghost": true, "keepAwake": true }
 ```
 
 - `motionMs`: how long the pointer glides, in milliseconds, up to 2000. `0` makes it jump as before.
 - `ghost`: `false` hides the pointer Timon draws over the screen.
+- `keepAwake`: `false` lets the display go to sleep while an agent works (macOS, see [Locked screen and sleep](#locked-screen-and-sleep)). The environment variable `TIMON_COMPUTER_KEEP_AWAKE` (`1` or `0`) overrides the file.
 
 Changes apply to the next action, without restarting Timon. On Linux, the drawing needs a desktop with compositing (GNOME, KDE Plasma, Cinnamon and most desktops have it); on a window manager without it, set `"ghost": false`.
+
+## Locked screen and sleep
+
+On macOS, the Timon Computer Use helper checks that your screen can be used before an agent acts. When the session is **locked**, the **screen saver** is running, the **display is asleep**, or **another user's session** is in front (fast user switching), anything that needs the screen is refused with `computer_screen_locked` (HTTP 409): screenshots, click, double-click, move, drag, type, key, scroll, `computer_focus_window`, `computer_open_app` and `computer_wait_for` on a still screen. The message tells the agent to stop and warn you. Reading windows through accessibility (`computer_a11y_tree`, `computer_list_windows`, the other waits) is still allowed when macOS serves it.
+
+While an agent waits like this, the banner and the bar on the screen read **Screen locked: the agent is waiting**, and the refusal appears in the action journal.
+
+Timon **never unlocks your Mac and never types a password**: you unlock it yourself, then tell the agent to carry on. Without the helper (when it is not installed or cannot start), nothing is read or refused, and a locked screen only makes the actions fail on their own.
+
+To keep the display from falling asleep in the middle of a task, Timon holds a macOS "prevent display sleep" assertion from the agent's first action. It lets go after the same quiet delay as the "agent active" banner (a few seconds without an action), and the moment you press **Stop**. The helper also drops it by itself after a minute if Timon disappeared. Set `keepAwake` to `false` in `computer-pointer.json` to turn it off. It cannot wake a screen that is already asleep or unlock a locked one.
 
 ## Stop it at any time
 
@@ -216,3 +227,4 @@ Under the setup card, the agent's page shows an **Action journal** with its last
 - **The window under the pointer counts too.** A click lands on whatever is under the pointer, not on the window in front: a click, move, drag or scroll aimed at a part of a Timon window left visible behind an allowed application is refused the same way.
 - **In a browser, the check reads the window title.** A browser extension that rewrites page titles, or a tab whose title no longer starts with `Timon`, defeats it. On Linux, the window under the pointer is found through the window manager with `xprop`: without it, only the window in front is checked. If you allow a browser, prefer opening Timon in another browser or in the desktop app.
 - Text the agent types is never written to Timon's logs.
+- **A locked screen is never worked around.** An agent that meets `computer_screen_locked` is told to stop and warn you; Timon does not unlock the session and never types a password.
