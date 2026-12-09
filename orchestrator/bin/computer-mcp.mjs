@@ -14,10 +14,12 @@ const THRIFT = ' To save tokens, chain the steps you can predict in one computer
 const NO_PASSWORD = ' Never type a password, a one-time code or a payment detail: ask the user to do it.';
 // An agent's shell cannot launch an application (the mission's isolation refuses `open`), and Spotlight or the Finder fail often: the desktop does it.
 const OPEN_APP_RULE = 'To launch or bring back an application, use computer_open_app. Do not use `open` in the shell (refused by the mission\'s isolation), Spotlight or the Finder.';
+// Waiting for a change beats a fixed pause: it returns as soon as the condition holds, and says when it never did.
+const WAIT_FOR_RULE = ' After an action, prefer computer_wait_for to a fixed computer_wait: it returns as soon as the window, the element or the screen is ready.';
 // What the client puts in the agent's instructions while this server is attached.
-const INSTRUCTIONS = `Computer use drives the user's screen through Timon, application by application, as the user allowed. ${OPEN_APP_RULE} Read a window with computer_a11y_tree and act by element first; take a screenshot and click in pixels only when the element is missing from the tree. Never type a password, a one-time code or a payment detail: ask the user to do it.`;
+const INSTRUCTIONS = `Computer use drives the user's screen through Timon, application by application, as the user allowed. ${OPEN_APP_RULE} Read a window with computer_a11y_tree and act by element first; take a screenshot and click in pixels only when the element is missing from the tree. Never type a password, a one-time code or a payment detail: ask the user to do it.${WAIT_FOR_RULE}`;
 // The steps computer_actions accepts: the commands that act or wait, never one that reads.
-const BATCH_ACTIONS = ['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll', 'wait', 'focus_window', 'open_app', 'a11y_action'];
+const BATCH_ACTIONS = ['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll', 'wait', 'wait_for', 'focus_window', 'open_app', 'a11y_action'];
 const A11Y_ACTIONS = ['press', 'focus', 'set_value', 'select', 'expand', 'collapse', 'show_menu', 'scroll_into_view'];
 // Acting by window id keeps the user's screen and focus theirs; an agent set to the background mode cannot do otherwise.
 const NO_FOCUS = ' Prefer acting by windowId with computer_a11y_tree and computer_a11y_action without bringing the window to the front; use computer_focus_window only if needed. The user sets a mode per application. If a call is refused with computer_background_only, that application is allowed in the background only: use computer_list_windows, computer_a11y_tree and computer_a11y_action on its windows (no focus action, no keyboard fallback), never a screenshot, the mouse, the keyboard or computer_focus_window while it is in front. Games and canvas applications have an empty tree: they only work in the foreground, when the user allowed them so.';
@@ -36,7 +38,7 @@ const tools = [
     id: { type: 'string', minLength: 1, maxLength: 120 }, action: { type: 'string', enum: A11Y_ACTIONS }, value: { type: 'string', maxLength: 2000 },
   }, ['id', 'action']) },
   { name: 'computer_screenshot', description: `Capture the main screen as a JPEG, 1024 px wide by default. Ask for a larger maxWidth only to read small text, a smaller one (768) for a quick look.${ONE_WINDOW}${THRIFT}`, inputSchema: schema({ maxWidth: { type: 'integer', minimum: 64, maximum: 4096 }, windowId: WINDOW_ID }) },
-  { name: 'computer_actions', description: `Run several steps in a row, then return one screenshot (unless screenshot is false; windowId limits it to one window, as for computer_screenshot). Each step is an object with an "action" (${BATCH_ACTIONS.join(', ')}) and that action's arguments (an a11y_action step names the element action as \"do\": {\"action\":\"a11y_action\",\"id\":\"...\",\"do\":\"press\"}), for example [{"action":"open_app","app":"TextEdit"},{"action":"key","keys":"cmd+n"},{"action":"type","text":"Hello"},{"action":"wait","ms":500}]. Stops at the first failing step and says which. ${OPEN_APP_RULE}${A11Y_FIRST}${SEE_FIRST}${NO_PASSWORD}`, inputSchema: schema({
+  { name: 'computer_actions', description: `Run several steps in a row, then return one screenshot (unless screenshot is false; windowId limits it to one window, as for computer_screenshot). Each step is an object with an "action" (${BATCH_ACTIONS.join(', ')}) and that action's arguments (an a11y_action step names the element action as \"do\": {\"action\":\"a11y_action\",\"id\":\"...\",\"do\":\"press\"}), for example [{"action":"open_app","app":"TextEdit"},{"action":"key","keys":"cmd+n"},{"action":"type","text":"Hello"},{"action":"wait_for","condition":"window","match":"Untitled"}]. A wait_for step that times out does not stop the steps: its result is listed under "waits" ({step, met, waitedMs}), check it before relying on what it waited for. Stops at the first failing step and says which. ${OPEN_APP_RULE}${A11Y_FIRST}${SEE_FIRST}${NO_PASSWORD}`, inputSchema: schema({
     steps: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', properties: { action: { type: 'string', enum: [...BATCH_ACTIONS] } }, required: ['action'] } },
     screenshot: { type: 'boolean' }, maxWidth: { type: 'integer', minimum: 64, maximum: 4096 }, windowId: WINDOW_ID,
   }, ['steps']) },
@@ -51,13 +53,19 @@ const tools = [
   { name: 'computer_focus_window', description: 'Bring a window to the front, by the id computer_list_windows returned. Refused when its application is not allowed in the foreground mode (computer_background_only if it is allowed in the background only). Take a screenshot afterwards: the windows may have moved. It takes the focus from the user: prefer computer_a11y_tree with a windowId. An application with no open window is started with computer_open_app.', inputSchema: schema({ id: { type: 'string', minLength: 1, maxLength: 64 } }, ['id']) },
   { name: 'computer_open_app', description: `${OPEN_APP_RULE} Launches an application, or brings it to the front when it already runs. app is its name as the Dock shows it ("TextEdit"), its bundle identifier ("com.apple.TextEdit") or the absolute path of its .app. Answers { name, bundleId, pid, launched, windowId? }: windowId is its first window, ready for computer_a11y_tree or computer_screenshot; without it, wait a moment and call computer_list_windows. Judged like computer_focus_window: refused when the application is not allowed in the foreground mode (computer_app_not_allowed, computer_background_only, computer_app_excluded), and always for Timon itself (computer_timon_page). app_not_found: check the name with the user. macOS only for now (open_app_unsupported elsewhere: ask the user to open it).`, inputSchema: schema({ app: { type: 'string', minLength: 1, maxLength: 1024 } }, ['app']) },
   { name: 'computer_cursor_position', description: 'Read the current position of the mouse pointer, in screenshot coordinates.', inputSchema: schema() },
-  { name: 'computer_wait', description: `Wait for the screen to settle, at most 10 seconds.${THRIFT}`, inputSchema: schema({ ms: { type: 'integer', minimum: 0, maximum: 10000 } }, ['ms']) },
+  { name: 'computer_wait_for', description: `Wait until something changes instead of for a fixed time, and return as soon as it does (at most timeoutMs, 10 s by default, 15 s at most). condition: "window" (a window whose title or application contains match appears, or with gone: true disappears; answers its windowId), "element" (an element whose name, value or role contains query appears in the window windowId, by default the window in front; answers its elementId, to give to computer_a11y_action), "stable" (the screen, or the window windowId, has not changed for quietMs, 300 ms by default; reads the screen like a screenshot, so the application in front must be allowed in the foreground mode, but no image is returned) or "foreground" (the application app, by name or bundle identifier, comes to the front). Answers { met, waitedMs, ... }: a delay that ran out is not an error, it is met: false, so check met before going on. window, foreground and element also work for an application allowed in the background. Also a step of computer_actions.${THRIFT}`, inputSchema: schema({
+    condition: { type: 'string', enum: ['window', 'element', 'stable', 'foreground'] },
+    match: { type: 'string', minLength: 1, maxLength: 200 }, gone: { type: 'boolean' }, query: { type: 'string', minLength: 1, maxLength: 200 },
+    app: { type: 'string', minLength: 1, maxLength: 1024 }, windowId: WINDOW_ID, quietMs: { type: 'integer', minimum: 50, maximum: 5000 },
+    timeoutMs: { type: 'integer', minimum: 0, maximum: 15000 },
+  }, ['condition']) },
+  { name: 'computer_wait', description: `Wait a fixed time, at most 10 seconds. Prefer computer_wait_for, which returns as soon as a window, an element, the foreground application or a still screen is seen: use computer_wait only when there is nothing to watch for.${THRIFT}`, inputSchema: schema({ ms: { type: 'integer', minimum: 0, maximum: 10000 } }, ['ms']) },
 ];
 // Tool name -> daemon command: the daemon is the one place that validates the arguments.
 const COMMANDS = {
   computer_screenshot: 'screenshot', computer_click: 'click', computer_double_click: 'double_click', computer_move: 'move',
   computer_drag: 'drag', computer_type: 'type', computer_key: 'key', computer_scroll: 'scroll',
-  computer_cursor_position: 'cursor_position', computer_list_windows: 'list_windows', computer_focus_window: 'focus_window', computer_open_app: 'open_app', computer_wait: 'wait',
+  computer_cursor_position: 'cursor_position', computer_list_windows: 'list_windows', computer_focus_window: 'focus_window', computer_open_app: 'open_app', computer_wait: 'wait', computer_wait_for: 'wait_for',
   computer_a11y_tree: 'a11y_tree', computer_a11y_action: 'a11y_action',
 };
 async function command(name, args) {
@@ -79,23 +87,28 @@ async function runActions(args) {
   const steps = Array.isArray(args.steps) ? args.steps : [];
   if (steps.length === 0 || steps.length > MAX_STEPS) throw new Error(`"steps" must hold 1 to ${MAX_STEPS} steps.`);
   let done = 0;
+  const waits = [];
   for (const step of steps) {
     const { action, ...rest } = step && typeof step === 'object' ? step : {};
     if (!BATCH_ACTIONS.includes(action)) throw new Error(`Step ${done + 1}: unknown action ${JSON.stringify(action)}; ${done} step(s) done before it.`);
-    try { await command(action, action === 'a11y_action' ? a11yStep(rest) : rest); } catch (error) {
+    try {
+      const outcome = await command(action, action === 'a11y_action' ? a11yStep(rest) : rest);
+      if (action === 'wait_for') waits.push({ step: done + 1, met: outcome?.met === true, waitedMs: outcome?.waitedMs });
+    } catch (error) {
       throw new Error(`Step ${done + 1} (${action}) failed: ${error.message}; ${done} step(s) done before it.`);
     }
     done += 1;
   }
-  if (args.screenshot === false) return { steps: done };
+  const waited = waits.length ? { waits } : {};
+  if (args.screenshot === false) return { steps: done, ...waited };
   let shot;
   const shotArgs = { ...(args.maxWidth === undefined ? {} : { maxWidth: args.maxWidth }), ...(args.windowId === undefined ? {} : { windowId: args.windowId }) };
   try { shot = await command('screenshot', shotArgs); } catch (error) {
     // A background agent never gets a capture of the user's screen: the steps are done, so say so.
-    if (error.code === 'computer_background_only') return { steps: done, note: error.message };
+    if (error.code === 'computer_background_only') return { steps: done, ...waited, note: error.message };
     throw error;
   }
-  return { ...shot, steps: done };
+  return { ...shot, steps: done, ...waited };
 }
 /** The tree as indented text: far fewer tokens than the JSON, and the ids stay readable. */
 function renderTree(tree, withBounds) {
@@ -149,7 +162,7 @@ lines.on('line', async line => {
       result = { content: typeof value?.text === 'string' && Object.keys(value).length === 1 ? [{ type: 'text', text: value.text }]
         : typeof value?.data === 'string'
         ? [{ type: 'image', data: value.data, mimeType: value.mimeType || 'image/jpeg' },
-          { type: 'text', text: JSON.stringify({ width: value.width, height: value.height, ...(value.window?.id === undefined ? {} : { windowId: value.window.id }), ...(value.steps === undefined ? {} : { steps: value.steps }) }) }]
+          { type: 'text', text: JSON.stringify({ width: value.width, height: value.height, ...(value.window?.id === undefined ? {} : { windowId: value.window.id }), ...(value.steps === undefined ? {} : { steps: value.steps }), ...(value.waits === undefined ? {} : { waits: value.waits }) }) }]
         : [{ type: 'text', text: JSON.stringify(value) }] };
     } else return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
     send({ jsonrpc: '2.0', id: msg.id, result });

@@ -52,6 +52,24 @@ export const SCHEMAS = {
   // A person's question when adding an application: is its tree rich enough for the background mode?
   a11y_probe_app: z.object({ windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/) }).strict(),
   wait: z.object({ ms: z.number().int().min(0).max(10_000) }).strict(),
+  // Waits for a change instead of a fixed delay; the desktop answers once, `met: false` when the delay ran out.
+  // Each condition takes its own arguments only: a stray one is an invalid call, not something silently ignored.
+  wait_for: z.object({
+    condition: z.enum(['window', 'foreground', 'element', 'stable']),
+    match: z.string().trim().min(1).max(200).optional(),
+    gone: z.boolean().optional(),
+    app: z.string().trim().min(1).max(1024).optional(),
+    query: z.string().trim().min(1).max(200).optional(),
+    windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
+    quietMs: z.number().int().min(50).max(5000).optional(),
+    timeoutMs: z.number().int().min(0).max(15_000).optional(),
+  }).strict().refine((args) => {
+    const { condition, match, gone, app, query, windowId, quietMs } = args;
+    if (condition === 'window') return match !== undefined && app === undefined && query === undefined && windowId === undefined && quietMs === undefined;
+    if (condition === 'foreground') return app !== undefined && match === undefined && gone === undefined && query === undefined && windowId === undefined && quietMs === undefined;
+    if (condition === 'element') return query !== undefined && match === undefined && gone === undefined && app === undefined && quietMs === undefined;
+    return match === undefined && gone === undefined && app === undefined && query === undefined;
+  }, { message: 'window needs match (and may have gone), foreground needs app, element needs query (and may have windowId), stable may have windowId and quietMs' }),
   stop: empty,
   resume: empty,
   request_permissions: empty,
@@ -73,11 +91,12 @@ const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissio
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
 
 /**
- * A launch waits for the application (10 s at most) then for its first window (4 s): longer than the
- * 20 s default leaves for the rest. Within the 30 s the computer MCP gives one call.
+ * A launch waits for the application (10 s at most) then for its first window (4 s), and a `wait_for`
+ * for up to 15 s plus the reads around it: longer than the 20 s default leaves for the rest. Within the
+ * 30 s the computer MCP gives one call.
  */
 export function commandTimeout(command: string): { timeoutMs?: number } {
-  return command === 'open_app' ? { timeoutMs: 25_000 } : {};
+  return command === 'open_app' || command === 'wait_for' ? { timeoutMs: 25_000 } : {};
 }
 
 // The caller builds the error with a literal code: the catalogue test reads the codes from the call sites.
