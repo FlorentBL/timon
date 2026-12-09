@@ -38,7 +38,7 @@ const checks = await ctx.forge.pulls.checks('acme', 51) // state, mergeability, 
 ```
 
 - `issues.list` returns the open issues carrying `label`, the 50 most recent. A label is required.
-- An issue's or a pull request's body is cut at 8,000 characters (`bodyTruncated` says so for an issue); a pull request comes with its 20 latest comments, 2,000 characters each.
+- `issues.get` returns an issue's whole body, up to GitHub's own ceiling of 65,536 characters (`bodyTruncated` says when it was cut). A pull request's body is cut at 8,000 characters; a pull request comes with its 20 latest comments, 2,000 characters each.
 - `mergeState` says how GitHub sees a pull request against its base: `behind` asks for a branch update, `dirty` is a conflict, `blocked` waits for a review or a required check.
 - `closingIssues` is what the pull request's description claims it closes, not a fact.
 
