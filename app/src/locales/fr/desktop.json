@@ -1,5 +1,11 @@
 {
   "desktop": {
+    "computerUse": {
+      "indicator": "Timon contrôle votre ordinateur",
+      "stop": "Arrêter",
+      "shortcutHint": "{shortcut} l'arrête aussi",
+      "screenLocked": "Écran verrouillé : l'agent attend"
+    },
     "menu": {
       "newWindow": "Nouvelle fenêtre",
       "view": "Présentation",

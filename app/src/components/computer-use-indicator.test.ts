@@ -42,6 +42,13 @@ test('the banner shows Stop while active, Resume once stopped, nothing when idle
     assert.ok(stopped);
     await React.act(async () => { stopped.querySelector('button')!.click(); });
     assert.deepEqual(calls, ['stop', 'resume']);
+    // An agent waiting for an unlocked screen: its own banner, still with the stop button.
+    await React.act(async () => {
+      root.render(React.createElement(ComputerUseBanner, { status: { active: true, stopped: false, screenLocked: true }, busy: false, onStop: () => calls.push('stop'), onResume: () => calls.push('resume') }));
+    });
+    const waiting = document.querySelector('[data-computer-use-banner="screen-locked"]');
+    assert.ok(waiting);
+    assert.ok(waiting.querySelector('button'));
   } finally {
     await React.act(async () => root.unmount());
     for (const [key, desc] of saved) {

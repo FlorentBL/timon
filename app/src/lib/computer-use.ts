@@ -8,6 +8,8 @@ export interface ComputerStatus {
   active: boolean;
   /** The human stop is in force: agent commands are refused until a resume. */
   stopped: boolean;
+  /** An agent's action was just refused because the screen is locked or asleep: it waits for the person. */
+  screenLocked?: boolean;
 }
 
 const IDLE: ComputerStatus = { active: false, stopped: false };
@@ -18,7 +20,7 @@ export function parseComputerStatus(raw: unknown): ComputerStatus {
   const body = raw as Record<string, unknown>;
   // The daemon may wrap the desktop's answer in `result`.
   const inner = body.result && typeof body.result === 'object' ? (body.result as Record<string, unknown>) : body;
-  return { active: inner.active === true, stopped: inner.stopped === true };
+  return { active: inner.active === true, stopped: inner.stopped === true, ...(inner.screenLocked === true ? { screenLocked: true } : {}) };
 }
 
 /** One status poll. Desktop absent, feature off, signed out: idle, never an error. */
