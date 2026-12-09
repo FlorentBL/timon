@@ -50,6 +50,7 @@ import { compactCodexThread } from './compact.js';
 import { codexContextSnapshot, codexSentInstructions } from './context.js';
 import { mapCodexEvent } from './events.js';
 import { codexAccountLevels, codexAccountModels, codexAccountSlugs } from './models-cache.js';
+import { createCodexModels } from './models-probe.js';
 import { createCodexUsage } from './usage.js';
 import { codexLoginDriver } from './login.js';
 import { manifestBackend } from './manifest.js';
@@ -413,6 +414,7 @@ export function resumedTurnInput(systemPrompt, message, sent) {
 export function createCodexProvider(services, log) {
     const { runtime } = services;
     const { getCodexAccountUsage, getCodexUsage } = createCodexUsage(runtime);
+    const { discover: discoverModels } = createCodexModels(services, CODEX.binary.names[0]);
     /** `codex --version`, once per daemon lifetime; null when unknown. */
     let cliVersion;
     /** Where each mission's CODEX_HOME is and when its running turn started: the `result` goes looking for the rollout and the pictures there. */
@@ -765,6 +767,9 @@ export function createCodexProvider(services, log) {
         // reopening time (see `rate-limit.ts`).
         limits: { reporting: 'textual' },
         mcp: { timon: true },
+        // The models the CLI itself offers (`codex debug models`): the cache file below is only as fresh as
+        // the person's own last `codex` run, and is never written on an API key sign-in.
+        models: { discover: discoverModels },
         usage: {
             // `options.force`: a person's ↻ (`UsageProbeOptions`), which skips the cache and a cached failure.
             async probe(profile, options) {
