@@ -302,6 +302,8 @@ An agent that drifts is often following an instruction you forgot it had. Add th
 
 The stable text comes first and what is recalled for each mission comes last, so a memory that differs from one mission to the next never breaks the identical start of the prompt.
 
+Codex has no separate system prompt: all of this travels in the first message of the conversation. A follow-up message in the same mission carries only the lines that changed since (a newly recalled memory rule, a new permission mode), and the whole set again when most of it changed or after Codex compacted the conversation.
+
 The project's `AGENTS.md` and `CLAUDE.md`, when they exist in the working folder, are listed last, unnumbered, and marked **may be read by the CLI**. Timon does not inject them: whether the backend reads them, and where they land in the prompt, is up to that CLI and differs from one backend to the next. They are candidates, not part of the order above, and are read-only here. Files a CLI reads elsewhere (your home folder, parent folders, imports) are not listed.
 
 Select a row to read it. Items you can change carry an **editable** badge: **Edit** opens an editor and **Save** writes to the real source (the agent's file, its directives, the role, the memory rule or the skill), then the list is read again. Editing a role changes it for every agent that has it. Preamble, backend description and digest are written by Timon and cannot be edited.
