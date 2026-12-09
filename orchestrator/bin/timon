@@ -40,6 +40,7 @@ import { cmdDevice } from './cli-device.mjs';
 import { cmdAgentExport, cmdAgentExportSkill, cmdAgentImport, cmdTeam } from './cli-agent-transfer.mjs';
 import { backendProfilesReport, cmdBackend, formatBackendProfiles } from './cli-backend.mjs';
 import { PROMPT_CANCELLED, readHiddenLine } from './cli-prompt.mjs';
+import { dropEndOfOptions, helpRequested, subcommandOf, usageFor } from './cli-help.mjs';
 import { spawnSync } from 'node:child_process';
 
 // An OEM-code-page Windows console garbles UTF-8 (TIM-0114): ASCII there.
@@ -784,7 +785,19 @@ async function cmdWait(argv) {
 }
 
 function help() {
-  process.stdout.write(
+  process.stdout.write(helpText());
+}
+
+/** The usage of `timon <cmd> [sub]`, read from the full help; the full help
+ *  when it does not list the command. */
+function commandHelp(cmd, args) {
+  const usage = usageFor(helpText(), cmd, subcommandOf(args));
+  if (!usage) return help();
+  process.stdout.write(`usage:\n${usage}\n\nEvery command: timon --help\n`);
+}
+
+function helpText() {
+  return (
     `timon — Timon control plane CLI
 
 Getting started:
@@ -1322,7 +1335,10 @@ Authentication: named profile token, otherwise TIMON_API_TOKEN or daemon-token.
                 daemon-token is only sent to the local listener, whether the
                 target comes from --daemon <url> or TIMON_API.
                 For remote URLs, set TIMON_API_TOKEN or use a named profile.
-`,
+
+Help on one command: timon <command> [subcommand] --help (or -h); it never runs the command.
+Text that starts with a dash goes after --: timon project-todo add -- --help
+`
   );
 }
 
@@ -6242,7 +6258,14 @@ async function main() {
     API = resolveApiUrl(timonHome(), process.env.TIMON_API, undefined, { packaged: packagedCli() });
     API_TOKEN = resolveApiToken(API);
   }
-  const [cmd, ...rest] = argv;
+  const [cmd, ...args] = argv;
+  // Before dispatch, for every subcommand: one that joins its arguments into
+  // text would otherwise write the `--help` it was given.
+  if (cmd !== undefined && !['help', '-h', '--help'].includes(cmd) && helpRequested(args)) {
+    commandHelp(cmd, args);
+    process.exit(0);
+  }
+  const rest = dropEndOfOptions(args);
   try {
     switch (cmd) {
       case 'update':
