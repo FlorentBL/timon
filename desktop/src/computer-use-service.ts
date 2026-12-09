@@ -15,7 +15,8 @@ import {
   appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
   type ScreenPoint,
 } from './computer-use-windows.js';
-import { isOwnProcess, isTimonPage } from './computer-use-timon-page.js';
+import { isOwnProcess, isTimonApp, isTimonPage } from './computer-use-timon-page.js';
+import { AppOpenError, openApp, resolveApp } from './computer-use-apps.js';
 import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
@@ -519,6 +520,7 @@ export class ComputerUseService {
     switch (command.command) {
       case 'list_windows': return this.windows(platform);
       case 'focus_window': return this.focus(actor, platform, command.id, access);
+      case 'open_app': return this.openApplication(actor, platform, command.app, access);
       case 'a11y_tree': return this.a11yTree(actor, platform, display, command, access);
       case 'a11y_action': return this.a11yAction(actor, platform, command, access, display);
       case 'a11y_probe_app': return this.probeApp(display, command.windowId);
@@ -691,6 +693,36 @@ export class ComputerUseService {
     try { focused = await focusWindow(platform, this.exec, id); }
     catch { throw new ComputerCommandError('Bringing the window forward failed.', 502, 'windows_failed'); }
     return { focused };
+  }
+
+  /**
+   * Launches an application, or brings it forward when it runs. Judged as `focus_window` is, on the
+   * application the argument RESOLVES to (its bundle id, name and executable), before anything starts:
+   * it must be allowed in the foreground mode and not excluded, and Timon itself is never opened.
+   */
+  private async openApplication(actor: ComputerActor, platform: InputPlatform, spec: string, access: AppAccess): Promise<unknown> {
+    const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    try {
+      const app = await resolveApp(platform, this.exec, spec);
+      if (actor === 'agent') {
+        let own: readonly number[] = [];
+        try { own = this.deps.ownPids?.() ?? []; } catch { /* the names still decide */ }
+        let ownBundle: string | null = null;
+        try { ownBundle = this.deps.bundleId?.() ?? null; } catch { /* idem */ }
+        if (isTimonApp(app.identity, app.pid, own, ownBundle)) {
+          throw new ComputerCommandError('Timon itself cannot be opened by an agent: only the user acts in Timon, where cards and permissions are approved.', 403, 'computer_timon_page');
+        }
+        await this.requireForeground(app.identity, access, 'That application');
+      }
+      return await openApp(platform, this.exec, spec, app, sleep);
+    } catch (error) {
+      if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
+      if (error.kind === 'unsupported') throw new ComputerCommandError(error.message, 501, 'open_app_unsupported');
+      if (error.kind === 'not_found') {
+        throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
+      }
+      throw new ComputerCommandError(error.message, 502, 'app_launch_failed');
+    }
   }
 
   /** For a person adding an application: is its accessibility tree rich enough to be driven in the background? */

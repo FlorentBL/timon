@@ -36,14 +36,14 @@ const forwarded: ({ allowedApps: { app: string; mode: string }[] } | undefined)[
 const everything: ({ allApps?: boolean; excludedApps?: readonly string[] } | undefined)[] = [];
 const modes: (string | undefined)[] = [];
 const agents: (string | undefined)[] = [];
-const calls: { command: string; args: Record<string, unknown>; actor: string }[] = [];
+const calls: { command: string; args: Record<string, unknown>; actor: string; timeoutMs?: number }[] = [];
 let desktop: 'up' | 'down' | 'stopped' | 'echo' = 'up';
 const app = express();
 app.use(createDaemonAuthMiddleware({ required: true, token: 'computer-test-daemon' }));
 app.use(express.json());
 registerComputerRoutes(app, {
   call: async (command, args, actor, options) => {
-    calls.push({ command, args, actor });
+    calls.push({ command, args, actor, ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
     modes.push(options?.mode);
     agents.push(options?.agent);
     everything.push(options?.allApps === undefined ? undefined : { allApps: options.allApps, excludedApps: options.excludedApps });
@@ -500,5 +500,66 @@ test('a Timon page refusal from the desktop keeps its own code and never echoes 
       assert.doesNotMatch(error.body.error, /secret title/);
       return true;
     });
+  } finally { server.close(); }
+});
+
+test('open_app is an agent\'s command: validated, given a longer time limit, refused to people and anonymous callers', async () => {
+  assert.equal((await post('open_app', { app: 'TextEdit' }, 'anonymous')).status, 401);
+  assert.equal((await post('open_app', { app: 'TextEdit' }, 'user')).json.code, 'computer_mission_token_required');
+  assert.equal((await post('open_app', { app: 'TextEdit' }, 'disabled')).json.code, 'computer_use_disabled');
+  const before = calls.length;
+  for (const body of [{}, { app: '' }, { app: '   ' }, { app: 'x'.repeat(1025) }, { app: 'Text\nEdit' }, { app: 'TextEdit', actor: 'human' }, { app: 5 }]) {
+    assert.equal((await post('open_app', body)).json.code, 'computer_args_invalid', JSON.stringify(body));
+  }
+  assert.equal(calls.length, before, 'nothing invalid reaches the desktop');
+  assert.equal((await post('open_app', { app: ' TextEdit ' })).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'open_app', args: { app: 'TextEdit' }, actor: 'agent', timeoutMs: 25_000 });
+  assert.deepEqual(forwarded.at(-1), { allowedApps: [] }, 'judged by the desktop against the agent\'s own list');
+});
+
+test('the journal keeps the application opened, and only the bundle\'s name of a path', async () => {
+  await post('open_app', { app: 'com.apple.TextEdit' });
+  assert.deepEqual((await getJournal('computer-on', 'user')).json.entries[0].args, { app: 'com.apple.TextEdit' });
+  await post('open_app', { app: '/Users/someone/Private Projects/Tool.app' });
+  const entry = (await getJournal('computer-on', 'user')).json.entries[0];
+  assert.equal(entry.command, 'open_app');
+  assert.deepEqual(entry.args, { app: 'Tool.app', path: true });
+  assert.doesNotMatch(JSON.stringify(entry), /someone|Private Projects/);
+});
+
+test('the desktop\'s open_app refusals keep codes of their own', async () => {
+  const answers: Array<{ status: number; body: Record<string, unknown> }> = [];
+  const server = (await import('node:http')).createServer((_req, res) => {
+    const next = answers.shift()!;
+    res.statusCode = next.status;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(next.body));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { mkdtempSync, mkdirSync: mk, writeFileSync: write } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  mk(join(home, 'computer-native'));
+  write(join(home, 'computer-native', 'provider.json'), JSON.stringify({ version: 1, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'x'.repeat(40), pid: 1 }));
+  const open = () => callNativeComputer('open_app', { app: 'X' }, 'agent', { home, allowedApps: [] });
+  const refusal = (code: string, status: number, pattern: RegExp) => (error: NativeComputerError) => {
+    assert.equal(error.body.code, code);
+    assert.equal(error.status, status);
+    assert.match(error.body.error, pattern);
+    return true;
+  };
+  try {
+    answers.push({ status: 404, body: { ok: false, code: 'app_not_found', error: 'No application matches "X".' } });
+    await assert.rejects(open(), refusal('computer_app_not_found', 404, /No application matches "X"/));
+    answers.push({ status: 502, body: { ok: false, code: 'app_launch_failed', error: 'X could not be started (code 256).' } });
+    await assert.rejects(open(), refusal('computer_app_launch_failed', 502, /\(code 256\)\. Do not try the shell, Spotlight or the Finder/));
+    answers.push({ status: 501, body: { ok: false, code: 'open_app_unsupported', error: 'Opening an application is only available on macOS for now.' } });
+    await assert.rejects(open(), refusal('computer_open_app_unsupported', 501, /only available on macOS/));
+    answers.push({ status: 403, body: { ok: false, code: 'computer_timon_page', error: 'Timon itself cannot be opened by an agent.' } });
+    await assert.rejects(open(), refusal('computer_timon_page', 403, /^Timon itself cannot be opened by an agent/));
+    answers.push({ status: 403, body: { ok: false, code: 'computer_background_only', error: 'Notes is allowed in the background only.' } });
+    await assert.rejects(open(), refusal('computer_background_only', 403, /background/));
   } finally { server.close(); }
 });

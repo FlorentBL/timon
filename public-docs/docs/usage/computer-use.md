@@ -56,7 +56,7 @@ Each allowed application carries its own mode, so one agent can work in the back
 |---|---|---|
 | What the agent uses | Screenshots, mouse, keyboard, and accessibility | Accessibility only (`computer_a11y_tree`, `computer_a11y_action`) |
 | Your screen, mouse and keyboard | The agent takes them | Stay yours: you can keep working |
-| `focus_window`, the `focus` action, the keyboard fallback of `set_value` | Allowed | Refused (`computer_background_only`) |
+| `focus_window`, `open_app`, the `focus` action, the keyboard fallback of `set_value` | Allowed | Refused (`computer_background_only`) |
 | Needs from the application | Nothing | A **rich accessibility tree** |
 | Examples | Games, canvas applications, a remote-desktop window, applications that draw their own controls | Native applications: TextEdit, Notes, Finder, Notepad, Calculator, many settings windows |
 
@@ -76,6 +76,7 @@ The rules, per application:
 - `computer_a11y_tree` and `computer_a11y_action` work for the application of the window or element, in either mode. In the background, the `focus` action and the keyboard fallback are refused for it.
 - Screenshots, cursor position, click, double-click, move, drag, type, key and scroll need the application **in front** allowed in the foreground mode. Otherwise: `computer_background_only` when it is allowed in the background ("Notes is allowed in the background only: use a11y_tree / a11y_action"), `computer_app_not_allowed` when it is not on the list.
 - `focus_window` is judged on the application of the window it targets, with the same two refusals.
+- `open_app` is judged on the application it names, with the same two refusals (see [Open an application](#open-an-application)).
 - `computer_list_windows` and `computer_wait` are always possible.
 
 ## Allow from the conversation
@@ -97,6 +98,19 @@ Two more actions let the agent find its way around without guessing coordinates:
 
 Both can be used as a step of a chained call. The window `id` is only valid until the windows change: list them again when in doubt.
 
+## Open an application
+
+An agent starts an application itself with `computer_open_app`, or brings it to the front when it already runs: "Open TextEdit, type a sentence and take a screenshot" works without you opening TextEdit first.
+
+- The agent names the application as the Dock shows it (`TextEdit`), by its bundle identifier (`com.apple.TextEdit`) or by the absolute path of its `.app`. The answer gives its name, its bundle identifier, its process, whether it was started, and its first window's `id` when one appears within a few seconds.
+- Timon finds which application that is **before** opening anything, and judges it as `focus_window` judges a window: it must be on the agent's list in the foreground mode (`computer_app_not_allowed`, `computer_background_only`), and with **All applications** on, an excluded application stays refused (`computer_app_excluded`), whatever name the agent used for it. Timon itself is never opened (`computer_timon_page`).
+- An application nobody has answers `computer_app_not_found`; one that fails to start, `computer_app_launch_failed`.
+- The agent does not use the shell, Spotlight or the Finder for this: an agent's commands run isolated from your session, so `open -a` fails there, and the desktop app opens the application on its behalf.
+- On macOS, `Timon Computer Use` opens it (see [Allow Timon on your system](#allow-timon-on-your-system)); without it, the desktop app does. Each opening appears in the agent's journal; for a path, only the application's name is kept.
+- Windows and Linux: not available yet (`computer_open_app_unsupported`). Open the application for the agent.
+
+`open_app` can also be a step of a chained call, for example open TextEdit, then type.
+
 ## Read a window by its elements
 
 Before looking at pixels, the agent reads a window as a **tree of elements** (buttons, fields, menus, with their names, values and the actions they accept) and acts on an element directly. This is faster, cheaper (text instead of an image) and more reliable than guessing coordinates, and it moves neither your mouse nor your keyboard.
@@ -116,7 +130,7 @@ The setup card has an optional **Accessibility tree** line. Without it, or where
 An application allowed in the **background** keeps your screen, mouse and keyboard yours, so you can keep working while the agent acts:
 
 - Allowed: `computer_list_windows`, `computer_a11y_tree`, `computer_a11y_action` (`press`, `set_value` written directly into the field, `select`, `expand`, `collapse`, `show_menu`, `scroll_into_view`) and `computer_wait`. The agent acts by window `id`, without bringing the window to the front.
-- Refused with `computer_background_only` (HTTP 403): screenshots, click, double-click, move, drag, type, key, scroll and cursor position while that application is in front, `computer_focus_window` on its windows and the `focus` accessibility action, which would take your focus or show your screen.
+- Refused with `computer_background_only` (HTTP 403): screenshots, click, double-click, move, drag, type, key, scroll and cursor position while that application is in front, `computer_focus_window` on its windows, `computer_open_app` on it and the `focus` accessibility action, which would take your focus or show your screen.
 - When a toolkit refuses to write a field through accessibility, the keyboard fallback is not used: the agent gets `a11y_failed` and tries another element, or asks you to allow the application in the foreground.
 
 Set every application to Background (or pick Background as the default mode) to get an agent that never touches your screen.

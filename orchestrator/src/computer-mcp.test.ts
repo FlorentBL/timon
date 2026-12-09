@@ -42,7 +42,7 @@ test('computer MCP lists its tools and warns about screenshots, tokens and passw
   const { result } = await call('tools/list');
   assert.deepEqual(result.tools.map((x: any) => x.name).sort(), [
     'computer_a11y_action', 'computer_a11y_tree', 'computer_actions', 'computer_click', 'computer_cursor_position', 'computer_double_click', 'computer_drag', 'computer_focus_window', 'computer_key',
-    'computer_list_windows', 'computer_move', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait',
+    'computer_list_windows', 'computer_move', 'computer_open_app', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait',
   ]);
   const text = result.tools.map((x: any) => x.description).join(' ');
   assert.match(text, /screenshot/i);
@@ -130,6 +130,26 @@ test('computer_actions accepts focus_window as a step, and the window tools reac
   await call('tools/call', { name: 'computer_list_windows', arguments: {} });
   await call('tools/call', { name: 'computer_focus_window', arguments: { id: '7' } });
   assert.deepEqual(requests.map((r) => r.path), ['/api/computer/focus_window', '/api/computer/type', '/api/computer/list_windows', '/api/computer/focus_window']);
+});
+
+test('computer_open_app reaches open_app, also as a step, and its description and the instructions forbid the shell, Spotlight and the Finder', async (t) => {
+  const { requests, call } = await harness(t, () => ({ body: { ok: true, result: { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 5, launched: true, windowId: '5:1' } } }));
+  const rule = /To launch or bring back an application, use computer_open_app\. Do not use `open` in the shell \(refused by the mission's isolation\), Spotlight or the Finder\./;
+  const init = await call('initialize', {});
+  assert.match(init.result.instructions, rule);
+  const listed = (await call('tools/list')).result.tools as Array<{ name: string; description: string; inputSchema: { required: string[] } }>;
+  const tool = listed.find((entry) => entry.name === 'computer_open_app')!;
+  assert.match(tool.description, rule);
+  assert.deepEqual(tool.inputSchema.required, ['app']);
+  const actions = listed.find((entry) => entry.name === 'computer_actions')!.description;
+  assert.match(actions, rule);
+  assert.doesNotMatch(actions, /cmd\+space/, 'the example no longer teaches Spotlight');
+  const out = await call('tools/call', { name: 'computer_open_app', arguments: { app: 'TextEdit' } });
+  assert.deepEqual(JSON.parse(out.result.content[0].text), { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 5, launched: true, windowId: '5:1' });
+  await call('tools/call', { name: 'computer_actions', arguments: { screenshot: false, steps: [{ action: 'open_app', app: 'com.apple.TextEdit' }, { action: 'type', text: 'x' }] } });
+  assert.deepEqual(requests.map((r) => [r.path, r.body]), [
+    ['/api/computer/open_app', { app: 'TextEdit' }], ['/api/computer/open_app', { app: 'com.apple.TextEdit' }], ['/api/computer/type', { text: 'x' }],
+  ]);
 });
 
 const TREE = {

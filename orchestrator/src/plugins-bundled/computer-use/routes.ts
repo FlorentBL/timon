@@ -1,6 +1,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { hostname } from 'node:os';
+import { posix } from 'node:path';
 import { loadConfig, storedComputerUseAllApps, storedComputerUseApps, storedComputerUseExcludedApps, storedComputerUseMachine, storedComputerUseMode, type ComputerUseApp, type ComputerUseMode } from '../../agent-config.js';
 import { apiError } from '../../api-error.js';
 import { dbApi } from '../../db.js';
@@ -33,6 +34,8 @@ export const SCHEMAS = {
   list_windows: empty,
   // An opaque id read from list_windows (a window number, `pid:index`): never a path or a title.
   focus_window: z.object({ id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/) }).strict(),
+  // An application by name, bundle identifier or absolute path of its .app; the desktop resolves it and judges the result.
+  open_app: z.object({ app: z.string().trim().min(1).max(1024).refine((app) => ![...app].some((c) => c.charCodeAt(0) < 0x20), { message: 'no control character' }) }).strict(),
   // Read a window as elements; `windowId` is an id from list_windows, absent = the window in front.
   a11y_tree: z.object({
     windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
@@ -68,6 +71,14 @@ const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y
 const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app', 'a11y_probe_app']);
 
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
+
+/**
+ * A launch waits for the application (10 s at most) then for its first window (4 s): longer than the
+ * 20 s default leaves for the rest. Within the 30 s the computer MCP gives one call.
+ */
+export function commandTimeout(command: string): { timeoutMs?: number } {
+  return command === 'open_app' ? { timeoutMs: 25_000 } : {};
+}
 
 // The caller builds the error with a literal code: the catalogue test reads the codes from the call sites.
 function refuse(error: ReturnType<typeof apiError>, status: number): never {
@@ -128,6 +139,8 @@ function reducedArgs(command: ComputerCommand, body: unknown): Record<string, un
   if (command === 'type') return { length: (args.text as string).length };
   // The value written into a field can be a password: only its length is kept.
   if (command === 'a11y_action' && typeof args.value === 'string') return { id: args.id, action: args.action, valueLength: args.value.length };
+  // A path can name the user's folders: the bundle's name is enough to tell which application.
+  if (command === 'open_app' && typeof args.app === 'string' && args.app.includes('/')) return { app: posix.basename(args.app), path: true };
   return args;
 }
 
@@ -243,7 +256,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
         return;
       }
       try {
-        res.json({ ok: true, result: await call(command, args, actor, scope ? { ...scope, ...(agent ? { agent } : {}) } : {}) });
+        res.json({ ok: true, result: await call(command, args, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) }) });
       } catch (error) {
         // An agent with no desktop to reach is told where it runs, which computers already share, and the two settings that aim it at one.
         if (actor === 'agent' && isDesktopMissing(error)) {

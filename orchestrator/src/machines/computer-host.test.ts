@@ -158,6 +158,31 @@ test('an unlisted application is driven through "All applications" on this compu
   assert.deepEqual(seen[1], { apps: [], allApps: true, excluded: ['Mail', 'Vault'] });
 });
 
+test('open_app goes through the same path: validated, both lists intersected, the desktop judging the result, a path never journaled', async () => {
+  const policy = { share: true, agents: [{ agent: 'bot', apps: [{ app: 'TextEdit', mode: 'foreground' as const }], excludedApps: ['Terminal'] }] };
+  const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };
+  const seen: { command: string; args: Record<string, unknown>; actor: string; apps?: unknown; timeoutMs?: number }[] = [];
+  const stub = async (command: string, args: Record<string, unknown>, actor: string, options?: { allowedApps?: unknown; timeoutMs?: number }) => {
+    seen.push({ command, args, actor, apps: options?.allowedApps, ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
+    return { name: 'TextEdit', launched: true };
+  };
+  const asked = [{ app: 'TextEdit', mode: 'foreground' as const }, { app: 'Terminal', mode: 'foreground' as const }];
+  const ok = await executeHostCommand(machine, { id: 'o1', agent: 'bot', command: 'open_app', args: { app: 'TextEdit' }, allowedApps: asked }, stub);
+  assert.deepEqual(ok, { ok: true, result: { name: 'TextEdit', launched: true } });
+  // Terminal, which this computer does not allow, never reaches the desktop's list: it would refuse to open it.
+  assert.deepEqual(seen[0], { command: 'open_app', args: { app: 'TextEdit' }, actor: 'agent', apps: [{ app: 'TextEdit', mode: 'foreground' }], timeoutMs: 25_000 });
+  const invalid = await executeHostCommand(machine, { id: 'o2', agent: 'bot', command: 'open_app', args: { app: '' }, allowedApps: asked }, stub);
+  assert.equal(invalid.ok === false && invalid.code, 'computer_args_invalid');
+  const stranger = await executeHostCommand(machine, { id: 'o3', agent: 'intruder', command: 'open_app', args: { app: 'TextEdit' }, allowedApps: asked }, stub);
+  assert.equal(stranger.ok === false && stranger.code, 'computer_remote_not_allowed');
+  assert.equal(seen.length, 1, 'neither reached the desktop');
+
+  queue.push(cmd('c5', { command: 'open_app', args: { app: '/Users/someone/Secret/Tool.app' } }));
+  await until(() => results.some((r) => r.id === 'c5'), 'result c5');
+  const logged = dbApi.listComputerJournal('bot').find((e) => e.command === 'open_app')!;
+  assert.deepEqual(logged.args, { app: 'Tool.app', path: true });
+});
+
 test('stop comes through for anyone, resume and set-up never do; typed text is not journaled', async () => {
   const policy = machineComputerPolicy(getMachineById(row.id)!);
   const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };
