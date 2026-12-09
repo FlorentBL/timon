@@ -27,6 +27,7 @@ import { taskProjectSlug } from './task-project.js';
 import { agentDir } from './paths.js';
 import { apiBaseUrl } from './api-url.js';
 import { pendingLanding } from './chain-landing.js';
+import { branchCommitMessages } from './code-gate.js';
 
 /** The name the librarian used to be REQUIRED to carry. Kept as a last
  *  resort for installs whose librarian predates roles. */
@@ -80,6 +81,92 @@ function hasDocTask(taskId: string): boolean {
   return false;
 }
 
+/** Bounds of what a doc brief quotes: a runaway report or branch must not
+ *  bury the instructions under it. */
+const MAX_REPORT_CHARS = 6_000;
+const MAX_COMMITS = 40;
+const MAX_COMMIT_BODY_CHARS = 1_500;
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
+}
+
+/** The root `code` task of the chain `id` belongs to, or undefined. */
+function codeRootOf(id: string): TaskRow | undefined {
+  const t = dbApi.getTask(id);
+  if (!t) return undefined;
+  if (t.type === 'code') return t.verification_root_id ? dbApi.getTask(t.verification_root_id) ?? t : t;
+  if (t.type === 'review') {
+    if (t.verification_root_id) return dbApi.getTask(t.verification_root_id);
+    let deps: unknown;
+    try { deps = JSON.parse(t.deps); } catch { return undefined; }
+    const code = Array.isArray(deps)
+      ? deps.map((d) => (typeof d === 'string' ? dbApi.getTask(d) : undefined)).find((d) => d?.type === 'code')
+      : undefined;
+    return code ? codeRootOf(code.id) : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The code chains a documented task carries: its own for a `code` task, the
+ * one(s) it integrated for a `merge` (a chained merge hangs off a review, a
+ * `code-group` merge off the code tasks).
+ */
+function codeChainsOf(task: TaskRow): TaskRow[] {
+  const roots = new Map<string, TaskRow>();
+  const add = (root: TaskRow | undefined) => { if (root) roots.set(root.id, root); };
+  if (task.type === 'code') add(codeRootOf(task.id));
+  if (task.type === 'merge') {
+    let deps: unknown;
+    try { deps = JSON.parse(task.deps); } catch { deps = []; }
+    if (Array.isArray(deps)) for (const d of deps) if (typeof d === 'string') add(codeRootOf(d));
+  }
+  return [...roots.values()];
+}
+
+/** Where git can read a chain's branch: its worktree while it exists, else the repository. */
+function repoOfChain(root: TaskRow): string | null {
+  if (root.worktree_path && existsSync(root.worktree_path)) return root.worktree_path;
+  const projectCwd = root.project ? dbApi.getProjectRow(root.project)?.cwd : null;
+  if (projectCwd) return projectCwd;
+  try { return loadConfig(root.agent_name).cwd ?? null; } catch { return null; }
+}
+
+/**
+ * What the coder reported and committed, quoted into the brief: the librarian
+ * of an unattended mission must not depend on a tool call to learn what the
+ * work was. Before, it only had the merger's comment ("merged, tsc OK") and
+ * 11 doc tasks out of 16 closed empty (TODO #1318).
+ */
+function chainSections(task: TaskRow): string[] {
+  const out: string[] = [];
+  for (const root of codeChainsOf(task)) {
+    const coders = dbApi.listVerificationChain(root.id)
+      .filter((t) => t.type === 'code' && t.status === 'DONE' && t.done_comment && t.id !== task.id);
+    out.push(``, `## Code task \`${root.id}\` — ${root.title}`);
+    for (const c of coders) {
+      const label = c.iteration > 1 ? ` (iteration ${c.iteration})` : '';
+      out.push(``, `**What the coder reported${label}**:`, clip(c.done_comment!.trim(), MAX_REPORT_CHARS));
+    }
+    // A chain without git (no worktree, no branch) has no commits to quote.
+    if (!root.branch_name) continue;
+    const commits = branchCommitMessages(repoOfChain(root), root.branch_name, MAX_COMMITS);
+    if (commits === null) {
+      out.push(``, `**Commits**: the branch \`${root.branch_name}\` can no longer be read; use the merged SHA above.`);
+    } else if (commits.length === 0) {
+      out.push(``, `**Commits**: none of its own on \`${root.branch_name}\`.`);
+    } else {
+      out.push(``, `**Commits** (oldest first, on \`${root.branch_name}\`):`);
+      for (const c of commits) {
+        out.push(`- \`${c.sha.slice(0, 12)}\` ${c.subject}`);
+        if (c.body) out.push(...clip(c.body, MAX_COMMIT_BODY_CHARS).split('\n').map((l) => (l ? `  ${l}` : '')));
+      }
+    }
+  }
+  return out;
+}
+
 function buildDocDescription(task: TaskRow, projectSlug: string | null): string {
   const lines: string[] = [
     `# Post-task documentation — ${task.title}`,
@@ -90,13 +177,14 @@ function buildDocDescription(task: TaskRow, projectSlug: string | null): string 
   ];
   if (task.branch_name) lines.push(`**Branch**: \`${task.branch_name}\``);
   if (task.merged_commit_sha) lines.push(`**Merged SHA**: \`${task.merged_commit_sha}\``);
-  if (task.done_comment) lines.push(``, `**Summary of the change**:`, task.done_comment);
+  if (task.done_comment) lines.push(``, `**Summary of the change**:`, clip(task.done_comment, MAX_REPORT_CHARS));
+  lines.push(...chainSections(task));
   lines.push(
     ``,
     `## What you must do`,
     `1. Read \`vault/CLAUDE.md\` (vault rules: front matter, cross-linking, language) and check with \`ls vault/\` that you are at the root of the vault repo.`,
-    `2. Get the details of the parent mission through the \`timon\` MCP tools or`,
-    `   \`GET ${apiBaseUrl()}/api/tasks/${task.id}\` + related missions.`,
+    `2. Start from the reports and commits above. Only if they are not enough, read the task with`,
+    `   \`kanban_get\` (or \`GET ${apiBaseUrl()}/api/tasks/${task.id}\`) and the code of the commits.`,
     `3. Identify: (a) non-obvious decisions, (b) pitfalls/bugs, (c) reusable patterns.`,
     `   **Ignore** anything derivable from \`git log\` or the source code.`,
     `   Note: for a \`chore\` or \`research\` task, it is normal that nothing deserves recording — leave cleanly without writing if so.`,
