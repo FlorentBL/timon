@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  COMPUTER_UNREACHABLE, fetchComputerSetup, fetchComputerStatus, parseComputerSetup, parseComputerStatus, requestComputerPermissions,
+  COMPUTER_UNREACHABLE, fetchComputerSetup, fetchComputerStatus, parseComputerSetup, parseComputerStatus, repairComputerPermissions, requestComputerPermissions,
   restartComputerApp, sendComputerControl,
 } from './computer-use';
 
@@ -46,7 +46,7 @@ test('status and controls go through the UI proxy; failures read as idle / refus
 test('the UI proxy only relays status, stop and resume, and refuses the agent commands', async () => {
   const { uiComputerPath } = await import('./computer-use');
   assert.equal(uiComputerPath('GET', 'status'), '/api/computer/status');
-  for (const command of ['status', 'stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app']) {
+  for (const command of ['status', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']) {
     assert.equal(uiComputerPath('POST', command), `/api/computer/${command}`);
   }
   for (const command of ['click', 'type', 'key', 'screenshot', 'move', 'drag', 'scroll', 'wait', '..%2Fstatus', '']) {
@@ -59,6 +59,7 @@ test('the UI proxy only relays status, stop and resume, and refuses the agent co
   assert.equal(uiComputerPath('GET', 'request_permissions'), null);
   assert.equal(uiComputerPath('GET', 'restart_app'), null);
   assert.equal(uiComputerPath('GET', 'reset_permission'), null);
+  assert.equal(uiComputerPath('GET', 'repair_permissions'), null);
 });
 
 test('the UI status poll (GET) is relayed upstream as POST /api/computer/status, the only route the daemon has', async () => {
@@ -73,7 +74,11 @@ test('the UI status poll (GET) is relayed upstream as POST /api/computer/status,
 
 test('parseComputerSetup keeps only known prerequisites and reads anything else as unreachable', () => {
   const setup = parseComputerSetup({ ok: true, result: { platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok', bogus: 'ok', inputTool: 'maybe' } } });
-  assert.deepEqual(setup, { reachable: true, platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok' } });
+  assert.deepEqual(setup, { reachable: true, platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok' }, helper: null, staleGrant: false });
+  const helped = parseComputerSetup({ result: { platform: 'darwin', checks: { desktop: 'ok' }, helper: { name: 'Timon Computer Use', version: '0.1.14' }, staleGrant: true } });
+  assert.equal(helped.helper, 'Timon Computer Use');
+  assert.equal(helped.staleGrant, true);
+  assert.equal(parseComputerSetup({ result: { checks: { desktop: 'ok' }, helper: { name: 42 }, staleGrant: 'yes' } }).helper, null);
   assert.deepEqual(parseComputerSetup(null), COMPUTER_UNREACHABLE);
   assert.deepEqual(parseComputerSetup({ active: true }), COMPUTER_UNREACHABLE, 'an older desktop without checks');
 });
@@ -90,16 +95,19 @@ test('the setup calls go through the UI proxy and fail soft', async () => {
     assert.equal((await fetchComputerSetup()).available, true);
     assert.equal(await requestComputerPermissions(), true);
     assert.equal(await restartComputerApp(), true);
+    assert.equal(await repairComputerPermissions(), true);
     assert.deepEqual(calls, [
       { url: '/api/ui/computer/status', method: 'GET' },
       { url: '/api/ui/computer/request_permissions', method: 'POST' },
       { url: '/api/ui/computer/restart_app', method: 'POST' },
+      { url: '/api/ui/computer/repair_permissions', method: 'POST' },
     ]);
     status = 503;
     assert.deepEqual(await fetchComputerSetup(), COMPUTER_UNREACHABLE);
     assert.equal(await requestComputerPermissions(), false);
     globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
     assert.equal(await restartComputerApp(), false);
+    assert.equal(await repairComputerPermissions(), false);
   } finally {
     globalThis.fetch = real;
   }

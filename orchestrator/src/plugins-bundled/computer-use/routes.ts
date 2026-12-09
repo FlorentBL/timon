@@ -54,16 +54,18 @@ export const SCHEMAS = {
   request_permissions: empty,
   // Which macOS list to clear: a fixed choice, the desktop adds the app's own bundle id.
   reset_permission: z.object({ kind: z.enum(['accessibility', 'screen']) }).strict(),
+  // Both macOS lists at once, then the desktop asks again: nothing the caller sends reaches the system.
+  repair_permissions: empty,
   restart_app: empty,
 } as const;
 export type ComputerCommand = keyof typeof SCHEMAS;
 
 export const isComputerCommand = (value: string): value is ComputerCommand => Object.hasOwn(SCHEMAS, value);
 // A person's session may read the state, list the open windows (to fill the allowed applications) and use the stop switch; nothing else.
-const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app']);
+const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']);
 // The user's switch: an agent never stops or resumes itself.
 // Setting up the machine (system prompts, restart) is the person's too.
-const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app', 'a11y_probe_app']);
+const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app', 'a11y_probe_app']);
 
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
 

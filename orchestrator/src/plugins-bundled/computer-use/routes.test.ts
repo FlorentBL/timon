@@ -169,7 +169,7 @@ test('only a person turns computer_use on', () => {
 });
 
 test('setting up the computer is reserved to people: an agent and an anonymous caller are refused', async () => {
-  for (const command of ['request_permissions', 'restart_app']) {
+  for (const command of ['request_permissions', 'repair_permissions', 'restart_app']) {
     const agent = await post(command, {}, 'enabled');
     assert.equal(agent.status, 403);
     assert.equal(agent.json.code, 'computer_command_user_only');
@@ -184,6 +184,9 @@ test('setting up the computer is reserved to people: an agent and an anonymous c
   assert.equal(person.status, 200);
   assert.deepEqual(calls.at(-1), { command: 'request_permissions', args: {}, actor: 'human' });
   assert.equal((await post('restart_app', {}, 'user')).status, 200);
+  assert.equal((await post('repair_permissions', { bundle: 'x' }, 'user')).json.code, 'computer_args_invalid');
+  assert.equal((await post('repair_permissions', {}, 'user')).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'repair_permissions', args: {}, actor: 'human' });
 });
 
 test('resetting a macOS permission is reserved to people: an agent and an anonymous caller are refused', async () => {

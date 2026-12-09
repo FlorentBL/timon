@@ -9,7 +9,8 @@
  */
 import { A11yError, A11Y_ACTIONS, type A11yAction, type A11yActArgs, type A11yBackend, type A11yBounds, type A11yCheck, type A11yRawNode, type A11yRawTree, type A11yTreeArgs } from './computer-use-a11y.js';
 import { MAC_TRUST_SCRIPT, macCommand } from './computer-use-input.js';
-import { MAC_PICK_WINDOW_JS, type Exec } from './computer-use-windows.js';
+import { MAC_PICK_WINDOW_JS } from './computer-use-windows.js';
+import { MacHelperError, helperCall, type Exec } from './computer-use-mac-port.js';
 
 /**
  * One script for both operations. `argv[0]` is `{ op: 'tree' | 'act', pid, number, path?, action?, value?, maxDepth?, maxNodes? }`.
@@ -193,14 +194,43 @@ async function runScript(exec: Exec, request: Record<string, unknown>): Promise<
   throw new A11yError('failed', 'The accessibility read returned something unreadable.');
 }
 
+/**
+ * The helper's answer to an accessibility request, null without a helper (the script runs instead). Its
+ * errors become the backend's: never its message, which for `set_value` could carry the value.
+ */
+async function askHelper(exec: Exec, cmd: string, args: Record<string, unknown>, action?: string): Promise<Record<string, unknown> | null> {
+  try { return await helperCall(exec, cmd, args); } catch (error) {
+    if (!(error instanceof MacHelperError)) throw new A11yError('failed', 'The accessibility helper did not answer.');
+    switch (error.code) {
+      case 'a11y_element_stale': case 'window_not_found': throw new A11yError('stale', 'That element or window is gone.');
+      case 'a11y_tree_too_large': throw new A11yError('too_large', 'The accessibility tree is too large to read in time.');
+      case 'a11y_action_unsupported': {
+        const listed = error.details.actions;
+        throw new A11yError('unsupported', `The element cannot ${action ?? 'do this'}.`, Array.isArray(listed) ? listed.filter(isAction) : []);
+      }
+      default: throw new A11yError('failed', action ? `The element refused ${action}.` : 'The accessibility tree could not be read.');
+    }
+  }
+}
+
 export function darwinA11yBackend(exec: Exec): A11yBackend {
   return {
     async probe(): Promise<A11yCheck> {
-      try { return (await exec(macCommand(MAC_TRUST_SCRIPT))).stdout.trim() === 'true' ? 'ok' : 'missing'; }
-      catch { return 'missing'; }
+      try {
+        const answer = await helperCall(exec, 'a11y_probe');
+        if (answer) return answer.check === 'ok' ? 'ok' : 'missing';
+        return (await exec(macCommand(MAC_TRUST_SCRIPT))).stdout.trim() === 'true' ? 'ok' : 'missing';
+      } catch { return 'missing'; }
     },
     async tree(args: A11yTreeArgs): Promise<A11yRawTree> {
       const { pid, number } = splitWindowId(args.windowId);
+      // No query: the helper would filter on the raw AX role, the service filters on the mapped one, as for the script.
+      const helped = await askHelper(exec, 'a11y_tree', { windowId: args.windowId, maxDepth: args.maxDepth, maxNodes: args.maxNodes });
+      if (helped) {
+        if (!Array.isArray(helped.nodes)) throw new A11yError('failed', 'The accessibility tree could not be read.');
+        const nodes = helped.nodes.map(parseNode).filter((n): n is A11yRawNode => n !== null);
+        return { truncated: helped.truncated === true || helped.timedOut === true, nodes };
+      }
       const answer = await runScript(exec, { op: 'tree', pid, number, maxDepth: args.maxDepth, maxNodes: args.maxNodes });
       if (answer.error === 'stale') throw new A11yError('stale', 'That window is gone.');
       if (answer.ok !== true || !Array.isArray(answer.nodes)) throw new A11yError('failed', 'The accessibility tree could not be read.');
@@ -209,6 +239,8 @@ export function darwinA11yBackend(exec: Exec): A11yBackend {
     },
     async act(args: A11yActArgs): Promise<void> {
       const { pid, number } = splitWindowId(args.windowId);
+      const helped = await askHelper(exec, 'a11y_action', { id: `${args.windowId}#${args.path}`, action: args.action, ...(args.value === undefined ? {} : { value: args.value }) }, args.action);
+      if (helped) return;
       const answer = await runScript(exec, { op: 'act', pid, number, path: args.path, action: args.action, ...(args.value === undefined ? {} : { value: args.value }) });
       if (answer.ok === true) return;
       if (answer.error === 'stale') throw new A11yError('stale', 'That element is gone.');

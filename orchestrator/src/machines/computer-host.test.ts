@@ -164,7 +164,7 @@ test('stop comes through for anyone, resume and set-up never do; typed text is n
   const stub = async (command: string, _a: Record<string, unknown>, actor: string) => ({ command, actor });
   const stop = await executeHostCommand(machine, { id: 's', agent: 'nobody', command: 'stop', args: {} }, stub);
   assert.deepEqual(stop, { ok: true, result: { command: 'stop', actor: 'human' } });
-  for (const command of ['resume', 'request_permissions', 'reset_permission', 'restart_app']) {
+  for (const command of ['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']) {
     const refused = await executeHostCommand(machine, { id: 'r', agent: 'bot', command, args: {} }, stub);
     assert.equal(refused.ok === false && refused.code, 'computer_command_user_only');
   }

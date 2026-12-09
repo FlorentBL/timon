@@ -7,8 +7,9 @@
  * JSON, and Linux builds an argv array.
  */
 import { macCommand, windowsQueryCommand, type InputPlatform, type SystemCommand } from './computer-use-input.js';
+import { MacHelperError, helperCall, type Exec } from './computer-use-mac-port.js';
 
-export type Exec = (command: SystemCommand) => Promise<{ stdout: string }>;
+export type { Exec };
 
 /** What identifies an application: every spelling the user may have put in the list. */
 export interface AppIdentity {
@@ -439,9 +440,8 @@ export interface ScreenPoint { x: number; y: number }
 /** The top-level window at a point: its title ('' when no window is there) and its owning process when known. */
 export interface WindowAt { title: string; pid?: number }
 
-/** A script's answer `{ title, pid? }`, or null when it printed nothing readable. */
-function windowAtOf(stdout: string): WindowAt | null {
-  const value = parseJson(stdout);
+/** A script's or the helper's answer `{ title, pid? }`, or null when it is nothing readable. */
+function windowAtOf(value: unknown): WindowAt | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.title !== 'string') return null;
@@ -466,8 +466,11 @@ export async function readWindowAt(platform: InputPlatform, exec: Exec, point: S
   const scale = scaleFactor > 0 ? scaleFactor : 1;
   const px = { x: Math.round(point.x * scale), y: Math.round(point.y * scale) };
   try {
-    if (platform === 'darwin') return windowAtOf((await exec(macCommand(MAC_WINDOW_AT_SCRIPT, [point.x, point.y]))).stdout);
-    if (platform === 'win32') return windowAtOf((await exec(windowsQueryCommand({ q: 'at', x: px.x, y: px.y }))).stdout);
+    if (platform === 'darwin') {
+      const answer = await helperCall(exec, 'window_at', { x: point.x, y: point.y });
+      return windowAtOf(answer ?? parseJson((await exec(macCommand(MAC_WINDOW_AT_SCRIPT, [point.x, point.y]))).stdout));
+    }
+    if (platform === 'win32') return windowAtOf(parseJson((await exec(windowsQueryCommand({ q: 'at', x: px.x, y: px.y }))).stdout));
     return await linuxWindowAt(exec, px.x, px.y);
   } catch (error) {
     if (process.env.TIMON_COMPUTER_USE_DEBUG === '1') console.error(`[computer-use] reading the window under a point failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`);
@@ -484,15 +487,27 @@ export async function readAccessibilityTitle(platform: InputPlatform, exec: Exec
   if (platform !== 'darwin') return null;
   const [pid, number] = id.split(':').map(Number);
   if (!Number.isInteger(pid) || !Number.isInteger(number)) return null;
-  try { return titleOf((await exec(macCommand(MAC_WINDOW_TITLE_SCRIPT, [pid, number]))).stdout); } catch { return null; }
+  try {
+    // The helper has no title command: the root of the window's tree is the window, and its name is its AXTitle first.
+    const answer = await helperCall(exec, 'a11y_tree', { windowId: id, maxDepth: 1, maxNodes: 1 });
+    if (answer) return rootName(answer);
+    return titleOf((await exec(macCommand(MAC_WINDOW_TITLE_SCRIPT, [pid, number]))).stdout);
+  } catch { return null; }
+}
+
+/** The name of the window element in a helper `a11y_tree` answer, or null when it holds none. */
+function rootName(answer: Record<string, unknown>): string | null {
+  const nodes = Array.isArray(answer.nodes) ? answer.nodes as unknown[] : [];
+  const root = nodes.find((node) => !!node && typeof node === 'object' && !String((node as Record<string, unknown>).path ?? '').includes('.'));
+  const name = root ? (root as Record<string, unknown>).name : undefined;
+  return typeof name === 'string' ? name : null;
 }
 
 /** The window in front: its application (null when the system cannot tell), its title ('' when unreadable) and its owning process when known. */
 export interface ForegroundWindow { app: AppIdentity | null; title: string; pid?: number }
 
-/** A script's answer: the application, and the title and process it printed beside it. */
-function foregroundOf(stdout: string): ForegroundWindow {
-  const value = parseJson(stdout);
+/** A script's or the helper's answer: the application, and the title and process beside it. */
+function foregroundOf(value: unknown): ForegroundWindow {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const pid = pidOf(raw.pid);
   return { app: identityOf(value), title: str(raw.title), ...(pid === undefined ? {} : { pid }) };
@@ -501,8 +516,11 @@ function foregroundOf(stdout: string): ForegroundWindow {
 /** The window in front, read in one go: the allowed applications are judged on its application, the Timon page guard on its title. */
 export async function readForegroundWindow(platform: InputPlatform, exec: Exec): Promise<ForegroundWindow> {
   try {
-    if (platform === 'darwin') return foregroundOf((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout);
-    if (platform === 'win32') return foregroundOf((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout);
+    if (platform === 'darwin') {
+      const answer = await helperCall(exec, 'foreground');
+      return foregroundOf(answer ?? parseJson((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout));
+    }
+    if (platform === 'win32') return foregroundOf(parseJson((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout));
     // Without a window manager there is no active window: the window holding the input focus is the next best.
     let active = (await exec(xdotool('getactivewindow')).catch(() => ({ stdout: '' }))).stdout.trim();
     if (!/^\d+$/.test(active)) active = (await exec(xdotool('getwindowfocus'))).stdout.trim();
@@ -525,6 +543,8 @@ export async function readForegroundApp(platform: InputPlatform, exec: Exec): Pr
 
 async function entries(platform: InputPlatform, exec: Exec): Promise<WindowEntry[]> {
   if (platform === 'darwin') {
+    const answer = await helperCall(exec, 'list_windows');
+    if (answer) return entriesOf(answer.windows);
     const { stdout } = await exec(macCommand(MAC_LIST_SCRIPT));
     // CI diagnostics only (TIMON_COMPUTER_USE_DEBUG=1): an empty list on a runner said nothing about why.
     if (process.env.TIMON_COMPUTER_USE_DEBUG === '1') console.error(`[computer-use] macOS window list: ${stdout.length} bytes: ${stdout.slice(0, 400)}`);
@@ -568,6 +588,11 @@ export async function focusWindow(platform: InputPlatform, exec: Exec, id: strin
   if (platform === 'darwin') {
     const [pid, number] = id.split(':').map(Number);
     if (!Number.isInteger(pid) || !Number.isInteger(number)) return false;
+    let answer: Record<string, unknown> | null;
+    // The helper names a window nobody has as an error; the script said 'gone' for it.
+    try { answer = await helperCall(exec, 'focus_window', { id }); }
+    catch (error) { if (error instanceof MacHelperError && error.code === 'window_not_found') return false; throw error; }
+    if (answer) return answer.state !== 'gone';
     return (await exec(macCommand(MAC_FOCUS_SCRIPT, [pid, number]))).stdout.trim() !== 'gone';
   }
   if (platform === 'win32') {
