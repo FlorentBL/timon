@@ -2,9 +2,10 @@
 
 `Timon Computer Use.app` (bundle id `com.timon.desktop.computer-use`, `LSUIElement`) is a persistent
 process that carries the Accessibility and Screen Recording grants on its own and does the system work
-of computer use: synthetic input, foreground application, windows. Timon talks to it over a Unix socket.
+of computer use: synthetic input, foreground application, windows, screen captures and the accessibility
+tree. Timon talks to it over a Unix socket.
 
-This is the contract the Node side (step 3) builds on. Step 2 adds captures and accessibility.
+This is the contract the Node side (step 3) builds on.
 
 ## Starting it
 
@@ -51,9 +52,13 @@ connection is closed. A wrong token gets `unauthorized` and the connection is cl
 
 ### Error codes
 
-`unauthorized`, `bad_request` (not a JSON object with a `cmd`), `too_large`, `unknown_command`,
-`invalid_args`, `invalid_key` (a key name the grammar refuses), `accessibility_denied` (input without the
-Accessibility grant: the system would drop the events silently), `no_foreground`, `internal`.
+`unauthorized`, `bad_request` (not a JSON object with a `cmd`, or a number beyond ±1e9 where an integer is
+expected: `sleep.ms`, `wheel` `dx`/`dy`, `count`, `n`; never a crash), `too_large`, `unknown_command`,
+`invalid_args`, `invalid_key` (a key name the grammar refuses), `accessibility_denied` (input or the
+accessibility tree without the Accessibility grant: the system would drop the events silently),
+`screen_recording_denied`, `capture_failed`, `window_not_found`, `window_not_visible`, `a11y_element_stale`,
+`a11y_tree_too_large`, `a11y_action_unsupported`, `a11y_failed`, `no_foreground`, `internal`.
+An error object may carry extra fields, named with the code that has them.
 
 ## Commands
 
@@ -173,6 +178,75 @@ click-through ghost-pointer sheet) and fully transparent ones are skipped. The t
 activated but no window could be raised (no Accessibility grant, or no usable window). `raised`: the
 application is active and the window was raised (`AXRaise`). Floating windows of the application (layer
 above 0) are never the one raised.
+
+### `trust`
+
+`result: {"trusted": bool}`: `AXIsProcessTrusted()`, the former `MAC_TRUST_SCRIPT`.
+
+### `screenshot`
+
+`args: {"maxWidth"?, "windowId"?, "excludePids"?, "excludeWindows"?}` →
+`result: {"mimeType": "image/jpeg", "data": "<base64>", "width", "height", "region"?, "window"?}`.
+Needs Screen Recording (`screen_recording_denied`).
+
+- Without `windowId`: the main display. With `windowId` (an id of `list_windows`): the part of the main
+  display that window covers. A window that is minimised, on another display, or less than 8 points wide
+  or high once cut to the main display gives `window_not_visible`; an id nobody has, `window_not_found`.
+  The picture is a crop of the screen, so windows in front of it appear.
+- Geometry is that of `computer-use-geometry.ts`: `maxWidth` defaults to 1024 (1 to 16384), the width is
+  `min(maxWidth, physical pixels of the area)`, never upscaled, the height keeps the ratio
+  (`Math.round`), the window rectangle is cut to the display in whole points (`clipToDisplay`).
+  `region` (points, relative to the display's top left) is present for a window capture and is what a later
+  click is converted with; `window` is `{id, title, app}`.
+- JPEG, quality 75, without the cursor. Taken with ScreenCaptureKit (`SCScreenshotManager`, macOS 14 and
+  later) at the physical size of the area, then drawn once at the answered size with a high-quality filter.
+  Before macOS 14, `CGWindowListCreateImageFromArray` (looked up at run time) is used instead.
+- Left out of the picture: Timon's ghost-pointer sheet (a titleless window above the normal level, of the
+  screen-saver level 1000, owned by `com.timon.desktop`), any titleless window above the normal level
+  of a process in `excludePids`, and any window number in `excludeWindows`. The menu bar, the Dock and
+  system dialogs stay. A development Electron has another bundle id: pass its pid in `excludePids`.
+
+### `a11y_tree`
+
+`args: {"windowId", "maxDepth"?, "maxNodes"?, "query"?}` →
+`result: {"windowId", "truncated": bool, "timedOut"?: true, "nodes": [...]}`. Needs Accessibility.
+Same reading as `MAC_A11Y_SCRIPT` of `computer-use-a11y-darwin.ts`, through the AXUIElement API:
+
+```
+{"id": "123:4567#0.1.0", "path": "0.1.0", "role": "AXButton", "sub": "AXCloseButton", "name": "…", "value": "…",
+ "enabled": true, "focused": true?, "bounds": {"x", "y", "width", "height"}?, "actions": ["press", …]}
+```
+
+- `path` is the dot-joined index path from the window element (`0`, `0.1`, `0.1.0`), nodes come parents first;
+  `id` is the window id, `#`, the path: the element id of `a11y_action`. `role` and `sub` are the raw AX
+  role and subrole; the contract's roles are mapped on the Node side (`macRole`). `bounds` are screen
+  points. `name` is the first of `AXTitle`, `AXDescription`, `AXPlaceholderValue`, `AXLabel`; `value` is
+  read for text-like roles only (empty otherwise).
+- `maxDepth` defaults to and is capped at 15, `maxNodes` defaults to 400 and is capped at 1500; values
+  beyond are brought back, not refused. `query` (at most 200 characters, case-insensitive) keeps the nodes
+  whose name, value or role contains it, and their ancestors; `maxNodes` then counts the nodes kept (the
+  reading itself goes up to 1500).
+- `truncated`: depth, node limit or deadline reached. The reading stops after 6 s: the nodes read so far
+  are answered with `timedOut: true`; if only the root was read, the error is `a11y_tree_too_large`.
+  `a11y_element_stale`: the window is gone.
+- Electron and Chromium build their tree only when asked: `AXManualAccessibility` is set on the application
+  element before every read, and `AXEnhancedUserInterface` as well for applications whose bundle holds the
+  Electron or Chromium framework. The first read of an application waits 300 ms for its tree to appear.
+
+### `a11y_action`
+
+`args: {"id": "<window id>#<path>", "action", "value"?}` → `result: {}`. Needs Accessibility.
+`action` is one of `press`, `focus`, `set_value` (needs `value`, at most 2000 UTF-16 units), `select`,
+`expand`, `collapse`, `show_menu`, `scroll_into_view`: the actions the node listed in `actions`.
+
+- `a11y_element_stale`: the window or the element at that path is gone.
+- `a11y_action_unsupported`: the element does not accept it; `error.actions` lists what it does.
+- `a11y_failed`: the system refused; `error.axCode` is the `AXError`.
+- The written value is never logged, only its length.
+
+### `a11y_probe`
+
+`result: {"check": "ok" | "missing"}`: `probe()` of the darwin backend (the Accessibility grant).
 
 ### `quit`
 

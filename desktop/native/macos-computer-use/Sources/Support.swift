@@ -63,7 +63,7 @@ extension Dictionary where Key == String, Value == Any {
   func clampedInteger(_ key: String, default fallback: Int, _ range: ClosedRange<Int>) throws -> Int {
     if self[key] == nil { return fallback }
     let value = try number(key)
-    return Int(min(max(value.rounded(.towardZero), Double(range.lowerBound)), Double(range.upperBound)))
+    return Int(Swift.min(Swift.max(value.rounded(.towardZero), Double(range.lowerBound)), Double(range.upperBound)))
   }
 
   func string(_ key: String) throws -> String {
