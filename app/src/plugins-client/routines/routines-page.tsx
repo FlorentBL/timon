@@ -142,7 +142,7 @@ function RoutineDialog({
             <input
               autoFocus required value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
               placeholder={t('routinesPage.namePlaceholder')}
             />
           </div>
@@ -153,7 +153,7 @@ function RoutineDialog({
               required value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               rows={3}
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
               placeholder={t('routinesPage.promptPlaceholder')}
             />
           </div>
@@ -164,7 +164,7 @@ function RoutineDialog({
               <select
                 required value={agent}
                 onChange={(e) => setAgent(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
               >
                 {agents.map((a) => (
                   <option key={a.name} value={a.name}>{labelOf(a.name)}</option>
@@ -176,7 +176,7 @@ function RoutineDialog({
               <select
                 value={taskType}
                 onChange={(e) => setTaskType(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
               >
                 {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
@@ -189,7 +189,7 @@ function RoutineDialog({
               required value={cron}
               onChange={(e) => setCron(e.target.value)}
               // code-font: a cron expression
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full rounded-md border border-border bg-background px-3 py-1.5 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
               placeholder="0 9 * * *"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -212,7 +212,7 @@ function RoutineDialog({
               <input
                 value={project}
                 onChange={(e) => setProject(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
                 // i18n-exempt: sample project slug
                 placeholder="timon"
               />

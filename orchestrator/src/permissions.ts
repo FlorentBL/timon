@@ -34,7 +34,7 @@ import { getTurnState, respawnWithResume, sendToAgent, isAutonomousMission } fro
 import { notifyUser } from './notify.js';
 import { daemonMessage } from './daemon-message.js';
 import { closePushFor, createNotification } from './notifications.js';
-import { settingNum } from './settings.js';
+import { settingBool, settingNum } from './settings.js';
 import {
   validateSeriesPlanForm,
   validateSeriesPlanAnswer,
@@ -46,6 +46,7 @@ import {
   type SeriesPlanVolet,
 } from './series-plan.js';
 import { seriesPlanDefaults } from './series-plan-defaults.js';
+import { defaultSeriesPlanFor } from './series-plan-default.js';
 import { planLanding, planLandingForm } from './plan-landing.js';
 import type { ApprovalScope } from './backends/types.js';
 import { findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, type ApprovalCall } from './approval-rules.js';
@@ -771,6 +772,35 @@ function formLanding(input: RequestInput, form: Record<string, unknown>): { land
   }
 }
 
+/**
+ * The decision `kanban_plan` gets without a dialog when the mission's account
+ * has a default plan with the skip switch on, else null (the dialog opens).
+ *
+ * It goes through `withSeriesPlan` like a plan the person submitted, so the
+ * commands, the integration branch and the landing record are built by the same
+ * code. A plan that code refuses (a branch the project cannot take) falls back
+ * to the dialog rather than to a refusal nobody asked for.
+ */
+function defaultPlanDecision(input: RequestInput): PermissionDecision | null {
+  const form = (input.input as { form?: unknown } | undefined)?.form;
+  if (!isRecord(form) || form.kind !== 'series_plan') return null;
+  try {
+    const owner = dbApi.getMission(input.mission_id)?.owner_user_id;
+    const plan = defaultSeriesPlanFor(owner, form.ask === true);
+    if (!plan) return null;
+    const decision = withSeriesPlan(
+      { input: { form }, mission_id: input.mission_id, agent: input.agent },
+      { behavior: 'allow', updatedInput: { plan } },
+    );
+    if (decision.behavior !== 'allow') return null;
+    console.log(`[permissions] series plan applied from the account default (mission ${input.mission_id.slice(0, 8)})`);
+    return decision;
+  } catch (err) {
+    console.error(`[permissions] default series plan unavailable: ${(err as Error).message}`);
+    return null;
+  }
+}
+
 /** Why a `series_plan` form must not open in this mission, or null. */
 export function seriesPlanRefusal(input: RequestInput): string | null {
   const form = (input.input as { form?: unknown } | undefined)?.form;
@@ -830,7 +860,7 @@ export function userQuestionRefusal(input: RequestInput): string | null {
  * when they could not be read. A preview that cannot be built never keeps the
  * card from opening: it only loses the reading aid.
  */
-function missionScriptPreviews(input: RequestInput): ScriptPreviews | 'failed' | null {
+function missionScriptPreviews(input: Pick<RequestInput, 'mission_id' | 'tool_name' | 'input'>): ScriptPreviews | 'failed' | null {
   const command = shellCommandOfTool(input.tool_name, input.input);
   if (!command) return null;
   try {
@@ -947,6 +977,15 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
     const decision: PermissionDecision = { behavior: 'deny', message: planRefusal };
     RESOLVED.set(key, decision);
     return Promise.resolve(decision);
+  }
+
+  // 2 ter bis. The account's default series plan, when it asked for the dialog
+  //    to be skipped (issue #203): answered here, before the question refusal,
+  //    since an unattended job is the very case the setting is for.
+  const defaultPlan = defaultPlanDecision(input);
+  if (defaultPlan) {
+    RESOLVED.set(key, defaultPlan);
+    return Promise.resolve(defaultPlan);
   }
 
   // 2 quater. An unattended mission never asks the human: its question goes to
@@ -1256,7 +1295,7 @@ function autoTimeoutPending(id: string): void {
     `Continue with a safe alternative that does not need it, or if the action is ` +
     `essential, close out cleanly via \`timon task block --reason "..."\` to escalate.`;
   try { p.resolve({ behavior: 'deny', message: msg }); } catch { /* */ }
-  const payload = { id, behavior: 'expired' as const, origin: 'auto_timeout' satisfies DecisionOrigin };
+  const payload = { id, behavior: 'expired' as const, origin: 'auto_timeout' satisfies DecisionOrigin, ...lateAnswerFlag() };
   const row = dbApi.insertEvent(p.mission_id, 'permission_expired', payload);
   recordPermissionSpan(p.mission_id, row.id, row.timestamp, payload, 'timeout');
   bus.publish({ kind: 'event', missionId: p.mission_id, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1301,7 +1340,7 @@ function detachPending(id: string, waiter: (d: PermissionDecision) => void): voi
   // a shim that reconnects after all get this refusal instead of a new card.
   try { p.resolve({ behavior: 'deny', message }); } catch { /* */ }
   RESOLVED.set(resolvedKey(p.mission_id, p.tool_use_id), { behavior: 'deny', message });
-  const payload = { id, behavior: 'expired' as const, origin: 'client_disconnected' satisfies DecisionOrigin };
+  const payload = { id, behavior: 'expired' as const, origin: 'client_disconnected' satisfies DecisionOrigin, ...lateAnswerFlag() };
   const row = dbApi.insertEvent(p.mission_id, 'permission_expired', payload);
   recordPermissionSpan(p.mission_id, row.id, row.timestamp, payload, 'timeout');
   bus.publish({ kind: 'event', missionId: p.mission_id, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1331,7 +1370,7 @@ export function expirePendingForMission(missionId: string): void {
     PENDING.delete(id);
     clearTimer(id);
     try { p.resolve({ behavior: 'deny', message: 'mission ended — permission expired' }); } catch { /* */ }
-    const payload = { id, behavior: 'expired' as const, origin: 'mission_end' satisfies DecisionOrigin };
+    const payload = { id, behavior: 'expired' as const, origin: 'mission_end' satisfies DecisionOrigin, ...lateAnswerFlag() };
     const row = dbApi.insertEvent(missionId, 'permission_expired', payload);
     recordPermissionSpan(missionId, row.id, row.timestamp, payload, 'timeout');
     bus.publish({ kind: 'event', missionId, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1366,7 +1405,7 @@ export function startPermissionExpiry(): () => void {
  * invalid answer is not silently corrected: it goes back as a `deny` with the
  * named defect, otherwise the agent would apply a config the user never saw.
  */
-function withSeriesPlan(p: Omit<Pending, 'resolve'>, final: PermissionDecision): PermissionDecision {
+function withSeriesPlan(p: Pick<Pending, 'input' | 'mission_id' | 'agent'>, final: PermissionDecision): PermissionDecision {
   const form = (p.input as { form?: unknown } | undefined)?.form;
   if (!isRecord(form) || form.kind !== 'series_plan') return final;
   if (final.behavior !== 'allow') return final;
@@ -1448,6 +1487,163 @@ function withSeriesPlan(p: Omit<Pending, 'resolve'>, final: PermissionDecision):
       }
       : { ...updated, plan, commands },
   };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Late answers (#142)
+   A card that expired (autonomous timeout, abandoned call, mission end, or a
+   restart that lost it) is not dead: the person who comes back hours later can
+   still answer it, and the answer reaches the SAME mission as a new turn, in
+   its own session — it is not dropped. Nothing is held in memory for this: the
+   persisted `permission_request` says what was asked, the absence of a
+   `permission_resolved` / `permission_late_answered` says it is still open.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/** `late_answerable` of a `permission_expired` payload: the card keeps its buttons in the UI. */
+function lateAnswerFlag(): { late_answerable?: true } {
+  return settingBool('TIMON_PERMISSION_LATE_ANSWER') ? { late_answerable: true } : {};
+}
+
+/** Longest input quoted back to the agent in a late-answer message. */
+const LATE_INPUT_QUOTE_MAX = 800;
+
+function quoteInput(input: unknown): string {
+  let text: string;
+  try { text = typeof input === 'string' ? input : JSON.stringify(input) ?? ''; } catch { text = ''; }
+  return text.length > LATE_INPUT_QUOTE_MAX ? `${text.slice(0, LATE_INPUT_QUOTE_MAX)}… (truncated)` : text;
+}
+
+/**
+ * What the agent reads when an expired card is answered. It states the original
+ * request, that it timed out, and the answer. An approval is NOT a retroactive
+ * allow: the call it covered was refused, nothing ran, so it says "you may now".
+ */
+export function buildLateAnswerMessage(
+  p: Pick<Pending, 'tool_name' | 'input' | 'mission_id' | 'agent' | 'id' | 'tool_use_id' | 'created_at' | 'timeout_ms'>,
+  final: PermissionDecision,
+  remembered: boolean,
+): string {
+  const asked = new Date(p.created_at).toISOString();
+  if (p.tool_name === 'ask_user') {
+    const head = `[late answer] A question you asked on ${asked} expired before anyone answered it, so you went on without it. The user has now come back to it.`;
+    if (final.behavior === 'allow') return `${head}\n${buildContinuation(p, final)}`;
+    return `${head} They dismissed it without answering${final.message ? ` (${final.message})` : ''}. Do not ask it again unless you truly cannot proceed.`;
+  }
+  const request = `permission to use \`${p.tool_name}\` with input ${quoteInput(p.input)}`;
+  const head = `[late answer] On ${asked} you asked for ${request}. That request expired before anyone answered it (nobody was there in time), so the call was refused and nothing ran.`;
+  if (final.behavior === 'allow') {
+    return `${head}\nThe user has now ALLOWED it. This is not a retroactive allow: that call did not happen. `
+      + `You may now do it: repeat the call if the action is still needed, skip it if it no longer is.`
+      + (remembered ? ' It is approved for the rest of this session, so repeating it will not ask again.' : ' If you are asked again, the user has already agreed.');
+  }
+  return `${head}\nThe user has now DENIED it${final.message ? ` (${final.message})` : ''}. Do not do it; pick another way or say what you could not do.`;
+}
+
+export type LateAnswerOutcome =
+  | { ok: true; delivery: 'sent' | 'resumed' | 'notified' }
+  | { ok: false; reason: 'gone' | 'unsupported' };
+
+/** Whether an expired card of this mission can still be answered. */
+export function isLateAnswerable(missionId: string, id: string): boolean {
+  return settingBool('TIMON_PERMISSION_LATE_ANSWER') && !PENDING.has(id) && dbApi.findUnsettledPermission(missionId, id) !== null;
+}
+
+/**
+ * Answers a card that is no longer pending. Claims the card first, synchronously
+ * (the `permission_late_answered` event), so a second answer — a double click, two
+ * tabs — finds it settled and gets `gone`: one answer, one delivery.
+ *
+ * Delivery follows the follow-up rules: the mission is written to like any
+ * follow-up turn (live process, else resumed in place from its session). One
+ * exception, a Kanban task that is no longer IN_PROGRESS: reopening a closed
+ * task's mission would let a stale answer undo what its closing decided, so the
+ * answer goes to the user's notifications instead and the task stays as it is.
+ */
+export async function answerLatePermission(
+  missionId: string,
+  id: string,
+  answer: PermissionAnswer,
+  origin: DecisionOrigin = 'unknown',
+  resolvedBy?: QuestionActor,
+): Promise<LateAnswerOutcome> {
+  if (answer.behavior === 'paste') return { ok: false, reason: 'unsupported' };
+  if (!isLateAnswerable(missionId, id)) return { ok: false, reason: 'gone' };
+  const found = dbApi.findUnsettledPermission(missionId, id);
+  const m = dbApi.getMission(missionId);
+  if (!found || !m) return { ok: false, reason: 'gone' };
+  const p = {
+    id, mission_id: missionId, agent: m.agent_name, tool_name: found.tool_name, input: found.input,
+    tool_use_id: found.tool_use_id, created_at: found.created_at, timeout_ms: 0,
+  };
+  let final: PermissionDecision = answer.behavior === 'allow'
+    ? { behavior: 'allow', updatedInput: answer.updatedInput === undefined ? p.input : answer.updatedInput }
+    : answer;
+  final = withSeriesPlan(p, final);
+  // Kept for the rest of the session where Timon can: the agent repeats the call
+  // and it goes through, instead of a second card for the same decision. Never for a
+  // command that runs local files — what they hold now is not what the person saw.
+  let remembered = false;
+  const coverage = rememberableCoverage(missionId, { tool_name: p.tool_name, input: p.input });
+  if (final.behavior === 'allow' && p.tool_name !== 'ask_user' && coverage?.scopes.includes('session')) {
+    const files = missionScriptPreviews({ mission_id: missionId, tool_name: p.tool_name, input: p.input });
+    if (files === null) {
+      try { remembered = rememberApproval(missionId, { tool_name: p.tool_name, input: p.input }, 'session') !== null; } catch (err) {
+        console.warn(`[permissions] late approval not remembered (${missionId.slice(0, 8)}): ${(err as Error).message}`);
+      }
+    }
+  }
+  const message = buildLateAnswerMessage(p, final, remembered);
+  const task = dbApi.getTaskByMission(missionId);
+  const closedTask = task && task.status !== 'IN_PROGRESS' ? task : null;
+  // Claim and trace before the first await.
+  const payload = {
+    id, behavior: final.behavior, tool_use_id: p.tool_use_id, origin,
+    ...(resolvedBy ? { resolved_by: resolvedBy } : {}),
+    ...(remembered ? { remembered: { scope: 'session' as const } } : {}),
+    ...(closedTask ? { delivery: 'notified' as const } : {}),
+  };
+  const row = dbApi.insertEvent(missionId, 'permission_late_answered', payload);
+  bus.publish({ kind: 'event', missionId, type: 'permission_late_answered', timestamp: row.timestamp, payload });
+
+  if (closedTask) {
+    notifyUser(
+      `Late answer not delivered: ${p.tool_name}`,
+      `You answered \`${p.tool_name}\` after it expired, but its task "${closedTask.title}" is already ${closedTask.status}, `
+        + `so the mission was not reopened. The answer was: ${final.behavior === 'allow' ? 'allowed' : 'denied'}. `
+        + `Create or requeue a task if the action is still needed.`,
+      { taskId: closedTask.id, fromMission: missionId },
+    );
+    return { ok: true, delivery: 'notified' };
+  }
+  const delivery = await lateDelivery(missionId, message, p.tool_name, task?.id, final.behavior === 'allow' ? 'allowed' : 'denied');
+  return { ok: true, delivery };
+}
+
+type LateDelivery = typeof deliverLateAnswer;
+let lateDelivery: LateDelivery = (...args) => deliverLateAnswer(...args);
+/** Test seam: the tests record what would reach the agent instead of spawning one. */
+export function setLateDeliveryForTests(fn: LateDelivery | null): void {
+  lateDelivery = fn ?? ((...args) => deliverLateAnswer(...args));
+}
+
+async function deliverLateAnswer(
+  missionId: string, message: string, toolName: string, taskId: string | undefined, answerWord: string,
+): Promise<'sent' | 'resumed' | 'notified'> {
+  try {
+    const outcome = await sendToAgent(missionId, message);
+    if (outcome === 'delivered') return 'sent';
+    // A process that is gone resumes in place from its session. A turn in flight
+    // on a one-shot backend has no input channel: nothing to resume, say so below.
+    if (outcome === 'no_live_process' && await respawnWithResume(missionId, message)) return 'resumed';
+  } catch (err) {
+    console.error(`[permissions] late answer ${missionId.slice(0, 8)}: ${(err as Error).message}`);
+  }
+  notifyUser(
+    `Late answer could not be replayed: ${toolName}`,
+    `You answered \`${toolName}\` for mission ${missionId.slice(0, 8)} after it expired, but it could not be delivered (busy turn, or no live process and no resumable session). The answer was: ${answerWord}. Relaunch the mission if the action is still needed.`,
+    { taskId, fromMission: missionId },
+  );
+  return 'notified';
 }
 
 export function resolvePermission(

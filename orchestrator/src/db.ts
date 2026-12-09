@@ -14,6 +14,7 @@ import {
 import { isDeveloperAccount } from './users/agent-permissions.js';
 import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
+import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
 import { addDismissedNotice, parseStoredDismissedNotices } from './users/dismissed-notices.js';
 import {
@@ -1468,6 +1469,9 @@ CREATE TABLE IF NOT EXISTS user_prefs (
   // The account's model presets for the series planner (`users/plan-presets.ts`):
   // a JSON array of `{id, name, roles, updatedAt}`, the account's like the stars.
   if (!prefCols.includes('plan_presets')) db.exec(`ALTER TABLE user_prefs ADD COLUMN plan_presets TEXT`);
+  // The account's default series plan (`users/series-plan-default.ts`, issue #203):
+  // a JSON object `{mode, primaryPresetId, fallbackPresetId, skipDialog}`; NULL = none.
+  if (!prefCols.includes('series_plan_default')) db.exec(`ALTER TABLE user_prefs ADD COLUMN series_plan_default TEXT`);
   // The notices the account closed for good (`users/dismissed-notices.ts`): a
   // JSON array of `<pluginId>:<noticeId>`, so a card closed on one client stays closed on the others.
   if (!prefCols.includes('dismissed_notices')) db.exec(`ALTER TABLE user_prefs ADD COLUMN dismissed_notices TEXT`);
@@ -3926,6 +3930,19 @@ const reopenMissionStmt = db.prepare(
 const hasPermissionRequestStmt = db.prepare(
   `SELECT 1 FROM events
     WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
+const permissionRequestStmt = db.prepare(
+  `SELECT payload, timestamp FROM events
+    WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
+// What settles a card for good: the click that reached the agent, or the late
+// answer of a card that had expired (`permission_late_answered`).
+const permissionSettledStmt = db.prepare(
+  `SELECT 1 FROM events
+    WHERE mission_id = ? AND type IN ('permission_resolved', 'permission_late_answered')
+      AND json_extract(payload, '$.id') = ?
     LIMIT 1`,
 );
 const resolvedPermissionsStmt = db.prepare(
@@ -7250,6 +7267,27 @@ export const dbApi = {
     }
     return null;
   },
+  /**
+   * The request of a card nobody settled: persisted `permission_request` with no
+   * `permission_resolved` and no `permission_late_answered` after it. The caller
+   * decides whether the card is still live (in memory) or expired. Null when the
+   * mission never raised it or the card was settled.
+   */
+  findUnsettledPermission(
+    missionId: string,
+    id: string,
+  ): { tool_name: string; input: unknown; tool_use_id: string; created_at: number } | null {
+    const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
+    if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
+    try {
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
+      if (typeof p.tool_name !== 'string') return null;
+      return {
+        tool_name: p.tool_name, input: p.input,
+        tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
+      };
+    } catch { return null; }
+  },
   /** Whether `anchor` is the id of a permission card this mission once raised (its persisted `permission_request`). */
   hasPermissionRequest(missionId: string, anchor: string): boolean {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
@@ -10467,6 +10505,26 @@ export const dbApi = {
          updated_at=excluded.updated_at`,
     ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, JSON.stringify(next));
     return next;
+  },
+
+  /** The account's default series plan; null with no account, no row, nothing set or a malformed value. */
+  userSeriesPlanDefaultGet(userId: string | null | undefined): SeriesPlanDefault | null {
+    if (!userId) return null;
+    const row = db.prepare(`SELECT series_plan_default FROM user_prefs WHERE user_id=?`).get(userId) as { series_plan_default: string | null } | undefined;
+    return parseStoredSeriesPlanDefault(row?.series_plan_default);
+  },
+  /** Replaces the default (already validated by the route); null forgets it. The chrome columns keep their defaults when the row is new. */
+  userSeriesPlanDefaultSet(userId: string, value: SeriesPlanDefault | null): SeriesPlanDefault | null {
+    if (!userId) throw new Error('user_prefs.user_id must not be empty');
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO user_prefs (user_id, theme, layout, scheme, updated_at, series_plan_default)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         series_plan_default=excluded.series_plan_default,
+         updated_at=excluded.updated_at`,
+    ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, value ? JSON.stringify(value) : null);
+    return value;
   },
 
   // ── plugin_kv : third-party plugin storage ──────────────────────────────

@@ -227,7 +227,7 @@ export function SheetView({ draft, update, shownModel, catalog, skills, mcp, onP
                 value={draft.rules}
                 onChange={(e) => { const rules = e.target.value; update((d) => ({ ...d, rules })); }}
                 placeholder={t('onboarding.agent.sheet.rulesPlaceholder')}
-                className="w-full resize-y rounded-xl bg-card px-3 py-2.5 text-[13.5px] outline-none ring-1 ring-inset ring-border focus:ring-foreground/55"
+                className="w-full resize-y rounded-xl bg-card px-3 py-2.5 text-[13.5px] outline-none ring-1 ring-inset ring-border focus:ring-foreground/55 [@media_(pointer:coarse)]:text-[16px]"
               />
             </section>
           </>

@@ -11,6 +11,8 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
+import { dbApi } from '../../db.js';
+import { latestTurnWindow } from '../../chrome-extension/turn-origin.js';
 import { extensionGrant } from '../../chrome-extension/auth.js';
 import {
   AUTONOMOUS_TIMEOUT_MS, AutonomousError, announceConnection, completeCommand, dispatchAgentCommand,
@@ -96,7 +98,7 @@ const invalid = (res: Response, issues?: z.ZodIssue[], tool?: string): void => {
 };
 
 /** The agent and the person behind a mission token; anything else is refused. */
-function agentOf(req: Request, res: Response): { agent: string; userId: string } | null {
+function agentOf(req: Request, res: Response): { agent: string; userId: string; missionId: string } | null {
   if (!requireAuth(req, res)) return null;
   const auth = req.auth;
   if (auth?.kind !== 'api-token' || !auth.missionId) {
@@ -113,7 +115,7 @@ function agentOf(req: Request, res: Response): { agent: string; userId: string }
     res.status(403).json(apiError('chrome_agent_no_owner', 'This conversation has no account whose Chrome it could use.'));
     return null;
   }
-  return { agent: mission.agent_name, userId: auth.user.id };
+  return { agent: mission.agent_name, userId: auth.user.id, missionId: auth.missionId };
 }
 
 const asText = (value: string) => ({ content: [{ type: 'text', text: value }] });
@@ -186,7 +188,7 @@ export function registerAutonomousRoutes(app: Router): void {
         res.json(asText(await switchProfile(who.userId, who.agent, String(args.data.profile), { browser: typeof args.data.browser === 'string' ? args.data.browser : undefined })));
         return;
       }
-      const result = await dispatchAgentCommand(who.userId, who.agent, tool as ExtensionTool, args.data, { timeoutMs: AUTONOMOUS_TIMEOUT_MS });
+      const result = await dispatchAgentCommand(who.userId, who.agent, tool as ExtensionTool, args.data, { timeoutMs: AUTONOMOUS_TIMEOUT_MS, panelWindowId: latestTurnWindow(dbApi.listChatEvents(who.missionId)) });
       if (!result.ok) {
         // The extension's own reason (a blocked site, a refused answer, a stale ref): shown to the agent as is.
         res.status(422).json(apiError('chrome_action_failed', result.error ?? 'The action failed.'));

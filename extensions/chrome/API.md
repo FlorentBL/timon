@@ -497,8 +497,7 @@ is in memory on the daemon, except the last label of each profile and the profil
   a portable or test browser.
 - **Not carried over from Timon in Chrome**: the native messaging host and the loopback bridge (the daemon is the bridge, which
   also removes the `nativeMessaging` permission); the `timon-chrome install/sync/connect` commands that wrote the `chrome` server
-  into each agent (injection is automatic); the extension-id allow-list (the pairing token is the credential); autonomous mode
-  ON by default (here it is OFF until the person switches it on); `alarms` (the offscreen document's 30 s presence and the stream
+  into each agent (injection is automatic); the extension-id allow-list (the pairing token is the credential); `alarms` (the offscreen document's 30 s presence and the stream
   keep the connection instead).
 - Control room: the agents working in this Chrome (agent, mascot, site, window, tabs, elapsed time) are listed from the
   browser's own state, with a stop for one agent or all of them (closes the window). The daemon also exposes them

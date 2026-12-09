@@ -129,7 +129,7 @@ export function ReportingLine({ agent, roster, poles, projects = [], onChanged }
                 onKeyDown={(e) => { if (e.key.length === 1 || e.key === ' ') e.stopPropagation(); }}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="my-1 h-8 w-full rounded border border-input bg-card px-2 text-[12.5px]"
+                className="my-1 h-8 w-full rounded border border-input bg-card px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]"
               />
               <div className="max-h-64 overflow-y-auto">
                 {choices.length === 0 && <p className="px-2 py-1.5 text-[12px] text-muted-foreground">{t('orchestration.reportsTo.noMatch')}</p>}

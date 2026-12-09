@@ -85,10 +85,10 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       return text(tabs.map((t) => `${t.id === entry.current ? '*' : ' '} tabId=${t.id} ${t.title || '(untitled)'} — ${t.url}`).join('\n'));
     },
 
-    async tabs_create(agent, { url }) {
+    async tabs_create(agent, { url }, ctx = {}) {
       const target = url || 'about:blank';
       await access.check(agent, target);
-      const tab = await sessions.create(agent, target);
+      const tab = await sessions.create(agent, target, { panelWindowId: ctx.panelWindowId });
       if (url) await waitForLoad(tab.id);
       const fresh = await tabsApi.get(tab.id);
       if (url) await halo?.show(agent, tab.id);
@@ -101,11 +101,11 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       return text(`Closed tab ${tab.id}`);
     },
 
-    async navigate(agent, { tabId, url }) {
+    async navigate(agent, { tabId, url }, ctx = {}) {
       // No tab yet (and none named): the agent's first page opens its window, as in Timon in Chrome.
       if (tabId === undefined && url && url !== 'back' && url !== 'forward' && !(await sessions.live(agent)).tabs.length) {
         await access.check(agent, url);
-        const created = await sessions.create(agent, url);
+        const created = await sessions.create(agent, url, { panelWindowId: ctx.panelWindowId });
         await waitForLoad(created.id);
         const fresh = await tabsApi.get(created.id);
         await access.check(agent, fresh.url); // a redirect must be allowed too

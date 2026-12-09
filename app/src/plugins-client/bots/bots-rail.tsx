@@ -696,7 +696,7 @@ export function BotsRail({
               onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
               placeholder={t('bots.search')}
               aria-label={t('bots.search')}
-              className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [@media_(pointer:coarse)]:text-[16px]"
             />
             {query && (
               <RailTip label={t('bots.clearSearch')}>

@@ -633,7 +633,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
  */
 // A block of the rail: the rail is the island, its blocks are apart by its gap.
 const ASIDE_BLOCK = 'flex flex-col gap-4';
-const SMALL_FIELD_CLASS = cn('h-7 max-w-[10rem] rounded-md px-2 text-[13px] text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring', FIELD_PAPER_CLASS);
+const SMALL_FIELD_CLASS = cn('h-7 max-w-[10rem] rounded-md px-2 text-[13px] text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]', FIELD_PAPER_CLASS);
 
 function inheritedPick(
   catalog: BackendCatalog,

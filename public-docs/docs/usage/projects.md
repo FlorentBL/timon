@@ -19,6 +19,7 @@ Creating a project, opening one from its card, or choosing **Project settings…
 Its head shows the project's logo, its name, its workspace and when it was last active. Its **…** menu holds **Delete** (see [Deleting a project](#deleting-a-project)). Below it, everything follows in one scroll, section after section; a section with nothing to show for the project is left out:
 
 - **Project**: the project's form, every field open: logo, name, slug, colour, workspace, working directory and description. Each change is saved by itself: a text field when you leave it or pause typing, a choice (the workspace, **Auto**, the logo, a folder) as soon as you make it. **Saving…** then **Saved** shows beside the project's name; a change Timon refuses shows its reason under the field, with what you typed kept. **Auto**, next to the colour, puts the project back on the colour drawn from its name. The workspace is picked from a menu of your workspaces, or **None** to leave the project unsorted. The slug is set at creation and cannot be changed.
+- **Archived**: a switch that archives the project, or brings it back. It saves at once, like the other fields (see [Archived projects](#archived-projects)). Left out while you create a project.
 - **Agents**: the project's agents and what each one is doing. Click an agent, or the chat button at the end of its line, to open its conversation: the mission it is running, otherwise its chat.
 - **To do**: one line per thing that waits for you (containers stopped, commits to push, commands waiting for your decision, a repository never published, the code index watcher stopped or never built), each with its action as a button on the right. Only what waits for you is coloured: amber for what can wait a little, red for what is broken. Then **Missions in progress**, the missions the project's agents are running, each opening its conversation.
 - **Git**: the project's git line, the same as on its card: the branch, what is left to push, and its buttons (**Push**, **Publish** to create the remote repository, **git fetch**, open the remote's page). Left out when the folder is not a git repository.
@@ -107,6 +108,19 @@ Select **Show all**, or the box again, to see every project.
 The toolbar stands at the top right of the view. Type in the search field to show only the projects whose name, identifier or workspace matches; press **F3**, **Ctrl+F**, **Ctrl+K** or **/** (**Cmd+F**, **Cmd+K** on a Mac) anywhere on the view to put the cursor in it, its text selected. These keys replace the browser's own search on the Agents page only: on the **Canvas** they open the agent search instead.
 
 The funnel next to the search field sorts the projects inside each workspace section; its tooltip names the current order, and its menu checks it: **Activity** (what an agent waits on, then the most recent work), **Urgency** (what needs you now, then the projects with the most problems) or **Name**. The **Indications** button shows or hides the state lines (git, the containers, a plugin's) of every card and every line of the list at once (they are hidden until you show them); the To do band still counts them. The last two buttons switch between **Cards** and **List**. In the list, each project is one line with its avatar, name, last activity, agents, state lines, main action and **…** menu, still grouped by workspace; asleep projects are shown in full, and a section collapses the same way as with cards. Timon remembers these choices in this browser.
+
+## Archived projects
+
+Archive a project you no longer work on without deleting it: switch **Archived** on in the project's panel. An archived project carries an **Archived** badge beside its name and is hidden from the Projects view; the **archived · N** button in the toolbar shows the archived projects again, and hides them once more. Timon remembers that choice in this browser. This is the project's stored status, not the per-browser **Hide** of the card's **…** menu.
+
+From the terminal, or from an agent through the `project_update` tool:
+
+```bash
+timon project update acme-app --status archived
+timon project update acme-app --status active
+```
+
+The tool accepts `active` or `archived` and refuses any other value.
 
 ## Docker containers
 

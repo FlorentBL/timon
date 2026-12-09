@@ -1,6 +1,6 @@
 // Not paired yet: the daemon address and the one-time code.
 import { saveConnection } from '../config.js';
-import { DEFAULT_BASE_URL, normalizeBaseUrl, checkRemoteUrl, originPermission } from '../pairing.js';
+import { DEFAULT_BASE_URL, normalizeBaseUrl, checkRemoteUrl, originPermission, pairFailureKey } from '../pairing.js';
 import { candidateOrigins, findTimon } from '../discovery.js';
 import * as api from '../api.js';
 import { t } from '../i18n.js';
@@ -31,7 +31,7 @@ async function pairWithoutCode(baseUrl) {
     await chrome.runtime.sendMessage({ type: 'ensure-offscreen' }).catch(() => {});
     go('home');
   } catch (err) {
-    if (!abort.signal.aborted) renderSetup(err.kind === 'unreachable' ? t('daemonUnreachable') : t('pairingFailed'));
+    if (!abort.signal.aborted) renderSetup(t(err.kind === 'unreachable' ? 'daemonUnreachable' : pairFailureKey(err)));
   }
 }
 
@@ -93,27 +93,41 @@ async function connectRemote(baseUrl, code, keep) {
   } catch (err) {
     // Nothing was paired: the permission goes back too, the person granted it for a connection that did not happen.
     await chrome.permissions.remove(originPermission(baseUrl)).catch(() => {});
-    renderRemoteSetup(err.kind === 'unreachable' ? t('remoteUnreachable') : t('pairingFailed'), keep);
+    renderRemoteSetup(t(err.kind === 'unreachable' ? 'remoteUnreachable' : pairFailureKey(err)), keep);
   }
 }
 
+// Nothing answered at the typed address: say whether Timon is somewhere else on this computer (a wrong port), else that the browser
+// itself may be blocking local access, which is what Brave does by default until it is allowed.
+async function describePairFailure(err, baseUrl) {
+  if (err?.kind !== 'unreachable') return t(pairFailureKey(err));
+  const found = await findTimon(candidateOrigins(null, normalizeBaseUrl)).catch(() => null);
+  if (found && found !== baseUrl) return t('pairWrongAddress', new URL(found).host);
+  return t('pairUnreachable');
+}
+
 export function renderSetup(error) {
-  const address = el('input', { id: 'addr', value: DEFAULT_BASE_URL, autocomplete: 'off' });
+  const address = el('input', { id: 'addr', value: '', placeholder: DEFAULT_BASE_URL, autocomplete: 'off' });
   const code = el('input', { id: 'code', autocomplete: 'off', inputmode: 'text' });
   const message = notice(error ?? '', 'error');
   message.hidden = !error;
   // What the welcome shows: searching, then either Timon's address with one button, or how to start Timon and a retry.
+  const advanced = el('details', { class: 'setup-advanced', id: 'setup-advanced' });
   const finding = el('div', { class: 'setup-find', id: 'setup-find', role: 'status' }, el('p', {}, t('welcomeSearching')));
   const look = async () => {
     finding.replaceChildren(el('p', {}, t('welcomeSearching')));
     const found = await findTimon(candidateOrigins(address.value, normalizeBaseUrl));
     if (!finding.isConnected) return;
     if (found) {
+      // The address field shows where Timon really is, not a port it may not listen on.
+      address.value = found;
       finding.replaceChildren(
         el('p', {}, t('welcomeFound', new URL(found).host)),
         el('button', { class: 'btn primary', type: 'button', id: 'welcome-connect', onclick: () => pairWithoutCode(found) }, t('welcomeConnect')),
         el('p', { class: 'sg-intro' }, t('pairAutoHint')));
     } else {
+      // Nothing found: the address and code are what is left to do, so they are shown, not folded away.
+      advanced.open = true;
       finding.replaceChildren(
         el('p', {}, t('welcomeNotFound')),
         el('button', { class: 'btn', type: 'button', id: 'welcome-retry', onclick: look }, t('welcomeRetry')));
@@ -125,8 +139,11 @@ export function renderSetup(error) {
     'form',
     { class: 'setup', onsubmit: async (e) => {
       e.preventDefault();
+      // Each missing piece is named: the field starts empty when Timon was not found, and "failed" would blame the wrong thing.
+      if (!address.value.trim()) return renderSetup(t('pairNeedsAddress'));
       const baseUrl = normalizeBaseUrl(address.value);
-      if (!baseUrl || !code.value.trim()) return renderSetup(t('pairingFailed'));
+      if (!baseUrl) return renderSetup(t('pairBadAddress'));
+      if (!code.value.trim()) return renderSetup(t('pairNeedsCode'));
       try {
         const token = await api.pair(baseUrl, code.value.trim());
         state.conn = { baseUrl, token };
@@ -134,7 +151,7 @@ export function renderSetup(error) {
         await chrome.runtime.sendMessage({ type: 'ensure-offscreen' }).catch(() => {});
         go('home');
       } catch (err) {
-        renderSetup(err.kind === 'unreachable' ? t('daemonUnreachable') : t('pairingFailed'));
+        renderSetup(await describePairFailure(err, baseUrl));
       }
     } },
     el('div', { class: 'hero' }, el('img', { src: '../icons/icon128.png', alt: '' }), el('h1', {}, t('welcomeTitle')), el('p', {}, t('welcomeIntro')), el('p', { class: 'welcome-sites' }, t('welcomeAllSites'))),
@@ -142,13 +159,14 @@ export function renderSetup(error) {
     message,
     finding,
     // Last resort, folded: the address and a one-time code from Timon › Settings › Chrome.
-    el('details', { class: 'setup-advanced', id: 'setup-advanced' },
-      el('summary', {}, t('welcomeAdvanced')),
-      el('p', { class: 'sg-intro' }, t('setupIntro')),
-      el('label', {}, t('daemonAddress'), address),
-      el('label', {}, t('pairingCode'), code),
-      el('button', { class: 'btn', type: 'submit' }, t('connect'))),
+    advanced,
   );
+  advanced.append(
+    el('summary', {}, t('welcomeAdvanced')),
+    el('p', { class: 'sg-intro' }, t('setupIntro')),
+    el('label', {}, t('daemonAddress'), address),
+    el('label', {}, t('pairingCode'), code),
+    el('button', { class: 'btn', type: 'submit' }, t('connect')));
   show(el('header', { class: 'topbar' }, brand()), island(form));
   look();
 }

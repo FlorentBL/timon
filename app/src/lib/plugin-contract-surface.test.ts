@@ -39,6 +39,7 @@ import { useProjectSignal } from '../components/project-signal/project-signal';
 import { ProjectSignalAction, ProjectSignalLine } from '../components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '../components/widget-host/widget-self';
 import { onAccountSwitch } from './account-change';
+import { useChatMission } from '../components/chat/chat-mission';
 import { PLATFORM_MODULE_SOURCES, platformModuleExports } from './plugin-host/platform-modules';
 import { PLATFORM_MODULES } from './plugin-host/modules';
 
@@ -427,4 +428,15 @@ test('the pull request window opens in wave 20, with its slot', () => {
   const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
   assert.ok(declarations.includes('export function usePullRequestDialog(): PullRequestDialogValue | null;'));
   assert.ok(declarations.includes('run(id: PullRequestActionId): void;'));
+});
+
+test('useChatMission joins the browser contract at wave 24', () => {
+  // A widget that reads its column's conversation must declare 24, or a host
+  // 23 would load it and its browser half would die on the missing export.
+  const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
+  assert.ok(snapshot.apiVersion >= 24);
+  assert.equal(UI_KIT.useChatMission, useChatMission);
+  assert.ok(platformModuleExports('ui.js').includes('useChatMission'));
+  assert.equal(snapshot.modules['ui.js']?.useChatMission?.since, 24);
+  assert.ok(declarations.includes('export function useChatMission(): ChatMissionView | null;'));
 });

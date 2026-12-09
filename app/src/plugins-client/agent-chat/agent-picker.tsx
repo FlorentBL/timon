@@ -172,7 +172,7 @@ export function AgentPicker({
           onBlur={() => setExpanded(false)}
           onClick={() => setExpanded(true)}
           onKeyDown={handleKey}
-          className="w-full rounded-lg border border-border bg-background/60 py-1.5 pl-8 pr-2.5 text-[12px] outline-none focus:border-primary/60"
+          className="w-full rounded-lg border border-border bg-background/60 py-1.5 pl-8 pr-2.5 text-[12px] outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
         />
       </div>
       {visible && (

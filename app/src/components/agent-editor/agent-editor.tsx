@@ -1121,7 +1121,11 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   return (
     <div ref={editorRoot} className="flex h-full min-h-0 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <header className="flex items-center gap-4 px-6 py-4">
+        {/* In a standalone PWA on iOS, this near-fullscreen dialog can sit close
+            enough to the top edge for its own header (and the close cross it
+            carries) to land under the status bar / Dynamic Island: there is no
+            Safari chrome left to push it down, unlike a plain browser tab. */}
+        <header className="flex items-center gap-4 px-6 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
           {/* The head the agent shows everywhere, as the draft stands: it
               follows the mode picked in the Avatar tab, which a click opens. */}
           <button
@@ -1952,7 +1956,7 @@ function ChipsInput({
           }
         }}
         placeholder={t('editPage.toolAdd')}
-        className="min-w-[140px] flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+        className="min-w-[140px] flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
       />
     </div>
   );

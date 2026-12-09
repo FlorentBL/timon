@@ -24,6 +24,8 @@ export type ProjectEditFields = {
   workspace: string;
   cwd: string;
   speech: string;
+  /** The manual status: `archived`, or anything else a live project carries (empty = none). */
+  status: string;
 };
 
 /**

@@ -103,7 +103,7 @@ Through the API, `POST /api/missions/<id>/pin` and `POST /api/missions/<id>/unpi
 
 To take a mission out of your list without stopping or deleting it, right-click it and choose **Archive**. A dialog says what it does first: the mission leaves your list, but its conversation stays in the database, what the agents learned from it stays in their memory, agents still find it when they search past missions, and if it is running, it keeps running. Tick **Don't show this message again** to archive directly the next times; **Show closed cards again**, in the **…** menu of **Settings › System › Updates**, brings the message back.
 
-Archiving is yours alone: another account that sees the mission keeps it in its list. A chat opened on an agent no longer lands on a mission you archived. To find one again, choose **Archives** under **Show** in the filter menu: you can open it from there, and **Restore** in its right-click menu puts it back in your list.
+Archiving is yours alone: another account that sees the mission keeps it in its list. A chat opened on an agent no longer lands on a mission you archived. To find one again, choose **Archives** under **Show** in the filter menu: you can open it from there, and **Restore** in its right-click menu puts it back in your list. A search in the list finds archived missions too, with an **Archived** badge: right-click one to **Restore** it from the results.
 
 Through the API, `POST /api/missions/<id>/archive` and `POST /api/missions/<id>/unarchive` archive and restore a mission for the signed-in account. An anonymous request is refused, and so is an agent's or the command line's, which have no archive.
 
@@ -479,6 +479,14 @@ The steps show in the panel (summarising, opening the new conversation, compacti
 **Compact onto another model…** opens the model picker: choose the model the conversation continues on, add an optional first message, and **Compact** starts at once. **Switch** in the same window moves the conversation to that model without compacting.
 
 In the conversation, a compaction is one quiet line: the tokens before and after, **Show the summary** for the summary the agent continues from, or **Open the new conversation** after a summary into a new one.
+
+## Answering a card after it expired
+
+A permission or question card of an unattended mission expires when nobody answers it in time (**Delay before auto-deny** in Settings), when the agent stops waiting for it, or when the mission ends. The agent then goes on without the answer, but the card is not lost: it shows **Expired, you can still answer**, with its usual buttons or form.
+
+When you answer it, your answer reaches the same mission as a new message, in the same session. The message restates what the agent asked, says that the request expired, and gives your answer. Allowing a permission means "you may do it now", not that the earlier call went through: the agent repeats the action if it is still needed. Answering twice delivers once.
+
+A mission that belongs to a Kanban task which is no longer in progress is not reopened: you get a notification with your answer instead. Turn the whole behaviour off with **Answer an expired card later** in Settings (`TIMON_PERMISSION_LATE_ANSWER`). It only covers Timon's own timers: an agent that cuts its own call (for example a provider with its own approval timeout) still stops waiting on its side, and your late answer then arrives as the message above.
 
 ## Permission mode of a conversation
 

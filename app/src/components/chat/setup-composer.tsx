@@ -37,7 +37,7 @@ export function SetupComposer({ value }: { value: ChatComposerValue }) {
             if (canSend) send();
           }
         }}
-        className="max-h-40 min-h-[2.75rem] w-full resize-none bg-transparent px-1 text-[14px] leading-relaxed outline-none placeholder:text-muted-foreground"
+        className="max-h-40 min-h-[2.75rem] w-full resize-none bg-transparent px-1 text-[14px] leading-relaxed outline-none placeholder:text-muted-foreground [@media_(pointer:coarse)]:text-[16px]"
       />
       <div className="flex items-center gap-2">
         <LlmMenu

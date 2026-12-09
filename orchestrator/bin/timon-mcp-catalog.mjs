@@ -1297,6 +1297,7 @@ const TOOLS = [
         workspace: { type: 'string', description: 'Workspace to move the project to; empty string removes it.' },
         cwd: { type: 'string', description: 'Absolute existing path. Only accepted while the project has no cwd yet.' },
         speech: { type: 'string', description: 'Short pitch of the project, shown on its card.' },
+        status: { type: 'string', enum: ['active', 'archived'], description: 'Set `archived` to archive the project (its card is badged and hidden by default on the Projects screen), `active` to bring it back. Any other value is refused.' },
         create_workspace: { type: 'boolean', description: 'Create `workspace` when it does not exist yet. Default false.' },
       },
       required: ['slug'],
@@ -1891,8 +1892,11 @@ async function runTool(rawName, args, ctx) {
       return r.warnings?.length ? { ...out, warnings: r.warnings } : out;
     }
     case 'project_update': {
+      if (args.status !== undefined && args.status !== 'active' && args.status !== 'archived') {
+        throw new Error(`status must be "active" or "archived" (got ${JSON.stringify(args.status)})`);
+      }
       const body = { workspace_policy: args.create_workspace === true ? 'create' : 'existing' };
-      for (const key of ['name', 'color', 'icon', 'workspace', 'cwd', 'speech']) {
+      for (const key of ['name', 'color', 'icon', 'workspace', 'cwd', 'speech', 'status']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       const r = await call('PUT', `/api/projects/${encodeURIComponent(args.slug)}/meta`, body);

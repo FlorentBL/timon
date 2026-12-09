@@ -9,7 +9,7 @@
 //   GET  /api/chrome-extension/agents                                      -> { agents: [{ name, project, role, emoji, color, icon_url }] }
 //   GET  /api/chrome-extension/conversations?agent=<name>&limit=  (agent optional)               -> { conversations: [{ id, agent, title, preview, … }] }
 //   GET  /api/chrome-extension/history?mission=<id>                        -> { messages: [{ role, text, page_attached? }] }
-//   POST /api/chrome-extension/messages       { agent, message, mission_id?, page_context?, image?, annotations? } -> { mission_id, spawned, page_attached, page_truncated }
+//   POST /api/chrome-extension/messages       { agent, message, mission_id?, page_context?, image?, annotations?, window_id? } -> { mission_id, spawned, page_attached, page_truncated }
 //   POST /api/chrome-extension/messages/group { agents?, projects?, message, page_context?, image?, group_id?, missions? } -> { group_id, members: [{ agent, mission_id, spawned, lead, project?, error? }], … }
 //   GET  /api/chrome-extension/stream?mission=<id>   (the app's SSE, narrowed to one conversation)
 //   POST /api/chrome-extension/tabs/presence { mission_id, tabs: [{ tab_id, url, title }] }  (the tabs lent to a conversation)
@@ -101,7 +101,8 @@ async function call(conn, path, { method = 'GET', body, signal } = {}) {
   }
   if (res.ok) return res;
   const parsed = await res.json().catch(() => null);
-  const code = typeof parsed?.error === 'string' ? parsed.error : typeof parsed?.code === 'string' ? parsed.code : undefined;
+  // `code` is the stable name; `error` is the English sentence on the routes that answer with apiError, and the name itself on older ones.
+  const code = typeof parsed?.code === 'string' ? parsed.code : typeof parsed?.error === 'string' ? parsed.error : undefined;
   const detail = readableDetail(parsed);
   // A 403 with a code is a refusal of the action (spawn_not_allowed…), not of the token.
   if (res.status === 401 || (res.status === 403 && !code)) throw new ApiError('unauthorized', res.status, code, detail);
@@ -226,6 +227,10 @@ export async function getHistory(conn, mission) {
   return Array.isArray(data?.messages) ? data.messages : [];
 }
 
+// The window this panel sits in, set by the side panel at start: the daemon tells the agent, which opens its tabs there.
+let panelWindowId = null;
+export const setPanelWindow = (id) => { panelWindowId = Number.isInteger(id) ? id : null; };
+
 /** Resolves to { mission, pageTruncated }. `conversation` absent starts a new one. */
 export async function sendMessage(conn, { agent, text, conversation, pageContext, image, annotations }) {
   const body = { agent, message: text };
@@ -234,6 +239,7 @@ export async function sendMessage(conn, { agent, text, conversation, pageContext
   // The zone the person drew: { media_type: 'image/png' | 'image/jpeg', data: base64 }.
   if (image) body.image = image;
   if (annotations) body.annotations = annotations;
+  if (panelWindowId !== null) body.window_id = panelWindowId;
   const sent = await (await call(conn, '/messages', { method: 'POST', body })).json();
   if (typeof sent?.mission_id !== 'string') throw new ApiError('http', 200);
   return { mission: sent.mission_id, pageTruncated: sent.page_truncated === true };
@@ -251,6 +257,7 @@ export async function sendGroup(conn, { agents = [], projects = [], text, groupI
   if (missions && Object.keys(missions).length) body.missions = missions;
   if (pageContext) body.page_context = pageContext;
   if (image) body.image = image;
+  if (panelWindowId !== null) body.window_id = panelWindowId;
   const sent = await (await call(conn, '/messages/group', { method: 'POST', body })).json();
   if (typeof sent?.group_id !== 'string' || !Array.isArray(sent.members)) throw new ApiError('http', 200);
   const members = sent.members.filter((m) => typeof m?.agent === 'string').map((m) => ({

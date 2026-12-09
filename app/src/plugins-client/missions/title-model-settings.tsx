@@ -41,7 +41,7 @@ type View = {
 /** The select: the three choices that name no model, and "a model" which opens the picker. */
 type Mode = 'inherit' | 'auto' | 'off' | 'model';
 
-const field = 'h-8 w-full max-w-md rounded-md border border-border bg-background px-2 text-[12.5px]';
+const field = 'h-8 w-full max-w-md rounded-md border border-border bg-background px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]';
 
 function modeOf(choice: Choice | null): Mode {
   return choice === null ? 'inherit' : choice.kind;

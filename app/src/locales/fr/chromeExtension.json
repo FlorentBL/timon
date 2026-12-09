@@ -84,7 +84,7 @@
       },
       "autonomy": {
         "title": "Laisser mes agents naviguer seuls",
-        "intro": "Un seul interrupteur pour tous vos profils connectés. Désactivé par défaut.",
+        "intro": "Un seul interrupteur pour tous vos profils connectés. Activé par défaut ; désactivez-le à tout moment.",
         "on": "Les agents peuvent naviguer seuls dans tous les profils connectés.",
         "off": "Les agents ne peuvent pas naviguer seuls.",
         "applied": "{count} profils connectés sur {total} l’appliquent.",
@@ -100,7 +100,7 @@
       },
       "advanced": {
         "title": "Avancé",
-        "hint": "Appairage par identifiant d’extension ou code à usage unique, et extensions appairées à révoquer. La plupart des gens n’en ont jamais besoin."
+        "hint": "Autorisation par identifiant d’extension, et extensions appairées à révoquer. La plupart des gens n’en ont jamais besoin."
       },
       "card": {
         "title": "Connecter Chrome",
@@ -123,6 +123,20 @@
         "label": "{name} · sur un autre ordinateur ({origin})",
         "note": "Ce Chrome est sur un autre ordinateur : seuls ses profils connectés sont pilotables. Timon ne peut pas y ouvrir ni y ajouter de profil."
       }
+    },
+    "pair": {
+      "title": "Connecter un navigateur",
+      "connected": "Un navigateur est connecté.",
+      "another": "Connecter un autre navigateur",
+      "step1": "1. Générez un code.",
+      "step2": "2. Dans l’extension Timon, saisissez cette adresse et ce code.",
+      "step2Wait": "L’adresse et le code s’affichent ici.",
+      "regenerate": "Nouveau code",
+      "addressLabel": "Adresse :",
+      "codeLabel": "Code :",
+      "copy": "Copier",
+      "copied": "Copié.",
+      "copyError": "Copie impossible."
     }
   }
 }

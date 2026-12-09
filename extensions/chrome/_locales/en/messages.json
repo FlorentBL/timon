@@ -596,7 +596,7 @@
   "noConversationsHelp": {"message": "Pick an agent below to start one."},
   "agentsTitle": {"message": "Autonomous agents"},
   "agentsIntro": {"message": "Lets the agents Timon starts on its own, such as routines, Kanban tasks and other agents, browse in this Chrome, each in a window of its own named “Timon · agent”. They never see your other tabs."},
-  "agentsWarning": {"message": "Off by default, for good reason. When on, an agent can open any site that is not blocked, with the accounts you are signed in to in this Chrome profile, and click and type there without you being in front of the screen. It never types in a password field. Block the sites it must not touch, and switch on “Ask before each new site” if you want to approve them one by one."},
+  "agentsWarning": {"message": "On by default, so your agents can work right after pairing; switch it off here at any time. When on, an agent can open any site that is not blocked, with the accounts you are signed in to in this Chrome profile, and click and type there without you being in front of the screen. It never types in a password field. Block the sites it must not touch, and switch on “Ask before each new site” if you want to approve them one by one."},
   "agentsEnable": {"message": "Let Timon agents browse on their own"},
   "agentsOffHint": {"message": "Agents that ask for Chrome are told it is switched off. Lending a tab from the side panel works as before and is separate."},
   "agentsSaved": {"message": "Saved."},
@@ -639,7 +639,7 @@
   "welcomeSearching": { "message": "Looking for Timon on this computer…" },
   "welcomeFound": { "message": "Timon found at $HOST$", "placeholders": { "host": { "content": "$1" } } },
   "welcomeConnect": { "message": "Connect to Timon" },
-  "welcomeNotFound": { "message": "Timon does not seem to be running on this computer. Start Timon, then try again." },
+  "welcomeNotFound": { "message": "Timon not found on this computer. Start Timon and look again, or enter its address and a one-time code below." },
   "welcomeRetry": { "message": "Look again" },
   "welcomeAdvanced": { "message": "Advanced: address and one-time code" },
   "pairAuto": { "message": "Pair with this computer’s Timon" },
@@ -676,5 +676,13 @@
   "allSitesUnchanged": {"message": "Nothing changes about when pages are read: never without your click. Autonomous agents keep their own safeguards, and blocked sites stay blocked. Turn it off any time to go back to one question per site."},
   "allSitesRefused": {"message": "Chrome did not grant access to all sites, so Timon keeps asking site by site."},
   "allSitesLink": {"message": "Allow on all sites"},
-  "welcomeAllSites": {"message": "Chrome asks before Timon reads a page, site by site. You can switch that to one global permission later, in Settings."}
+  "welcomeAllSites": {"message": "Chrome asks before Timon reads a page, site by site. You can switch that to one global permission later, in Settings."},
+  "pairNeedsAddress": {"message": "Type the address Timon shows in Settings › Chrome extension (for example http://127.0.0.1:3000)."},
+  "pairBadAddress": {"message": "This is not a Timon address on this computer. It looks like http://127.0.0.1:3000 (http, 127.0.0.1 or localhost, and the port)."},
+  "pairNeedsCode": {"message": "Type the one-time code shown in Timon › Settings › Chrome extension."},
+  "pairCodeRefused": {"message": "Timon refused this code: it is wrong, already used, or older than five minutes. Generate a new one in Timon › Settings › Chrome extension."},
+  "pairTooMany": {"message": "Too many attempts. Wait a minute, then try again with a new code."},
+  "pairRefused": {"message": "Timon answered but refused this connection. Check that the address is the one Timon shows in Settings › Chrome extension, then try again."},
+  "pairUnreachable": {"message": "Nothing answers at this address. Check that Timon is running and that the address and port are the ones Timon shows. If they are, your browser may be blocking access to this computer: in Brave, open the Shields (lion icon) of a Timon tab or brave://settings/content, allow local network access for Timon, and for this extension turn off Shields; then try again."},
+  "pairWrongAddress": {"message": "Nothing answers at this address, but Timon is running at $HOST$. Use that address.", "placeholders": {"host": {"content": "$1"}}}
 }

@@ -816,6 +816,10 @@
       "ProjectSignalAction": {
         "type": "export",
         "since": 24
+      },
+      "useChatMission": {
+        "type": "export",
+        "since": 24
       }
     },
     "api.js": {

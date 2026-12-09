@@ -32,11 +32,15 @@
     },
     "permission": "permission",
     "permissionToUse": "The agent asks permission to use {tool}",
+    "lateAnswerHint": "Expired — you can still answer; your answer reaches the agent as a new message",
+    "lateAnswerSent": "Answer sent to the agent as a new message.",
+    "lateAnswerNotified": "The task is closed: your answer was not sent to the agent, you were notified instead.",
     "permissionState": {
       "pending": "pending",
       "allowed": "allowed",
       "denied": "denied",
       "expired": "expired",
+      "late": "expired, still answerable",
       "pasted": "pasted"
     },
     "unexpectedReaderResult": "Unexpected file reader result",

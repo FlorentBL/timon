@@ -344,6 +344,9 @@ export const SETTINGS: SettingDef[] = [
     label: 'Delay before an MCP confirmation is cancelled',
     description: "An MCP server may ask the user to confirm an action or fill in a few fields (an elicitation) and the agent waits for the answer. Past this delay with no answer, Timon answers \"cancel\" for the user and the agent goes on. Autonomous missions never ask: their elicitations are declined at once." },
 
+  { key: 'TIMON_PERMISSION_LATE_ANSWER', type: 'bool', default: true, group: 'Permissions',
+    label: 'Answer an expired card later',
+    description: "A card that expired (auto-deny of an autonomous mission, a call the agent abandoned, a mission that ended, a restart) stays answerable. When you answer it later, the answer reaches the same mission as a new message that states the original request, that it expired, and your answer; an approval means \"you may do it now\", not a retroactive allow. A Kanban task that is no longer in progress is never reopened: you get a notification instead. Turn off to keep an expired card closed for good. Only Timon's own timers are concerned: an agent's own timeout (for instance Hermes') still cuts its call on its side." },
   { key: 'TIMON_PERMISSION_DETACH_GRACE_MS', type: 'int', default: 30_000, group: 'Permissions', unit: 'ms',
     label: 'Grace before retiring an abandoned card', advanced: true,
     description: "When the agent stops waiting for a card (call cancelled, MCP bridge gone), the card is retired after this delay, unless the bridge reconnects to it first. Longer than the bridge's own reconnect backoff, so a dropped socket is not mistaken for a cancellation." },
