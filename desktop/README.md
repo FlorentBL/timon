@@ -232,12 +232,23 @@ Coordinates are in the pixels of the last screenshot; the shell converts them to
 - Input: macOS `osascript` (JXA, CGEvent), Windows `powershell.exe` (SendInput), Linux `xdotool` under X11.
   Wayland or a missing tool reports `available: false` with a `reason`. macOS also needs the Accessibility and
   Screen Recording grants (`permission-accessibility`, `permission-screen`).
+- macOS helper: `Timon Computer Use.app` (`native/macos-computer-use/`, protocol in its `PROTOCOL.md`) holds those grants
+  instead of Timon, so they survive Timon's updates. At start the shell copies it from the packaged resources
+  (`Contents/Resources/computer-use/`) or, in development, from `native/macos-computer-use/build/`, to
+  `<TIMON_HOME>/computer-use/`, only when its executable or its Info.plist changed (`computer-use-mac-helper.ts`). It starts it
+  through LaunchServices (`open -g -n -a`) at the first request, never as a child (macOS would credit Timon with the grants),
+  on a socket in a `0700` folder of the home with a token in a `0600` file, starts it again when it went away, and quits it
+  with Timon. Status, permissions, input, windows, captures (Timon's processes and overlay windows left out) and the
+  accessibility tree then go through it; the JXA scripts, Electron's capture and Timon's own grants stay the fallback when it
+  is absent or cannot start. `status.helper` (`{ name, version }`) says it answered.
 - Safety: only a person (`actor: "human"`) can `stop` or `resume`. `Control+Option+Command+Escape` (macOS) or `Ctrl+Alt+Shift+Escape` (Windows, Linux) stops from anywhere, and a
   small always-on-top bar with a Stop button shows while the agent is acting.
 - Setup: `status` also returns `checks` (`desktop`, and per platform `accessibility`, `screen`, `inputTool`, `session`, plus `a11y`, each
   `ok` | `missing` | `unsupported`) and `needsRestart` (Screen Recording granted while the app ran). Two commands are
   reserved to people (`actor: "human"`, 403 otherwise): `request_permissions` (macOS: shows the Accessibility prompt and the
-  Screen Recording prompt, or opens Settings once already asked; elsewhere it only returns the status) and `restart_app`. `reset_permission { kind: "accessibility" | "screen" }` (macOS) runs `tccutil reset` for this app's own bundle id (read from its Info.plist, no shell, no caller-supplied argument), then asks again; `501` elsewhere, and never forwarded from a remote agent daemon.
+  Screen Recording prompt, or opens Settings once already asked; elsewhere it only returns the status) and `restart_app`. `reset_permission { kind: "accessibility" | "screen" }` (macOS) runs `tccutil reset` for the bundle id that holds the grants (the helper's, `com.timon.desktop.computer-use`, when it answers, else this app's own read from its Info.plist; no shell, no caller-supplied argument), then asks again; `repair_permissions` does it for both lists, starts the helper again, then asks; both `501` elsewhere, and never forwarded from a remote agent daemon.
+  With the helper, a grant still missing after it was asked restarts the helper now and then (Screen Recording only reaches a new
+  process, so `needsRestart` stays false), and `staleGrant` turns true 20 s after the ask: the card then offers the repair.
   The agent editor's setup card calls them through `/api/ui/computer/<command>`. On macOS 26 the Settings link may open
   "General" instead of the right pane, which cannot be detected: the card always prints the path.
   An agent's refused action answers `computer_unavailable` with what to ask the user (allow Timon under Privacy & Security,

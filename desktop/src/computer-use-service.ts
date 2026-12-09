@@ -17,8 +17,16 @@ import {
 } from './computer-use-windows.js';
 import { isOwnProcess, isTimonPage } from './computer-use-timon-page.js';
 import {
-  MAC_TRUST_SCRIPT, buildInputCommand, macCommand, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
+  MAC_TRUST_SCRIPT, macCommand, runInput, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
+import { MAC_HELPER_NAME, withMacHelper, type Exec, type MacHelperPort } from './computer-use-mac-port.js';
+
+/** The macOS helper as the service drives it: its requests, its restart, and the bundle id its grants are filed under. */
+export interface MacHelperControl extends MacHelperPort {
+  /** Quits and starts it again; resolves whether the new one answers. */
+  restart(): Promise<boolean>;
+  readonly bundleId: string;
+}
 
 /** What an agent may act in: its listed applications and, when on, "All applications" with its exclusions. */
 interface AppAccess { apps: readonly AllowedApp[]; everything: AllAppsScope | null }
@@ -69,6 +77,15 @@ export interface ComputerUseDeps {
    * whatever its title says. Absent: only the title decides.
    */
   ownPids?: () => readonly number[];
+  /**
+   * macOS: the helper app that holds the grants and does the system work. When it answers, the scripts
+   * and Timon's own grants are no longer used; when it is absent or cannot start, they are.
+   */
+  macHelper?: MacHelperControl;
+  /** macOS: opens the Settings pane of a grant, for the helper's grants once its own prompt was shown. */
+  openSettings?: (reason: 'permission-screen' | 'permission-accessibility') => Promise<void>;
+  /** macOS: the window numbers of this app's overlays (ghost pointer, stop bar), left out of the helper's captures. */
+  overlayWindows?: () => readonly number[];
 }
 
 /** One prerequisite as the setup card shows it. `unsupported`: nothing the person can do on this machine. */
@@ -98,6 +115,14 @@ export interface ComputerStatus {
   checks: ComputerChecks;
   /** macOS: Screen Recording was granted while the app ran, and captures stay empty until it restarts. */
   needsRestart: boolean;
+  /** macOS: the helper app answered; the grants to give are its own, under this name. */
+  helper?: { name: string; version: string };
+  /**
+   * macOS, with the helper: a grant was asked for a while ago, the helper was started again since, and it
+   * is still missing. Either the person has not ticked it yet, or macOS keeps an entry that no longer
+   * applies: the card then offers to repair the permissions.
+   */
+  staleGrant: boolean;
 }
 
 interface Probe { reason: ComputerUnavailableReason | null; checks: ComputerChecks }
@@ -116,6 +141,13 @@ const INPUT_TIMEOUT_NOTE = 'Input command failed.';
 const FOREGROUND_GATED = new Set(['screenshot', 'cursor_position', 'click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll']);
 // The mouse and the keyboard: refused on a window showing Timon, where only a person approves a card or a permission.
 const TIMON_PAGE_GATED = new Set(['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll']);
+/**
+ * After a grant was asked through the helper, a probe that still finds it missing starts the helper again
+ * at most this often: Screen Recording only applies to a process started after it was ticked.
+ */
+const HELPER_RESTART_INTERVAL_MS = 10_000;
+/** How long after the ask a grant still missing reads as possibly stale. */
+const STALE_GRANT_AFTER_MS = 20_000;
 /** Windows whose element bounds are kept for the ghost pointer's frame: the last trees an agent read. */
 const BOUNDS_WINDOWS = 8;
 /** The glide the ghost pointer draws for a drag, about as long as the drag itself. */
@@ -150,10 +182,25 @@ export class ComputerUseService {
   /** Screen bounds of the elements of the last trees read, by window then path: the frame of an a11y action. */
   private bounds = new Map<string, Map<string, A11yBounds>>();
 
+  /** The helper answered at the last probe: its version, for the setup card. */
+  private helperSeen: { version: string } | null = null;
+  /** When a grant was last asked through the helper (0: never in this run), and when the helper last restarted. */
+  private helperAskedAt = 0;
+  private helperRestartedAt = 0;
+  /** The helper already showed its system prompts once: a second ask opens the Settings pane. */
+  private helperPrompted = false;
+
   private readonly a11y: A11yBackend;
+  /** Every system call: the injected executor, with the macOS helper beside it when there is one. */
+  private readonly exec: Exec;
 
   constructor(private readonly deps: ComputerUseDeps) {
-    this.a11y = deps.a11y ?? selectA11yBackend(deps.platform, deps.exec);
+    this.exec = deps.platform === 'darwin' && deps.macHelper ? withMacHelper(deps.exec, deps.macHelper) : deps.exec;
+    this.a11y = deps.a11y ?? selectA11yBackend(deps.platform, this.exec);
+  }
+
+  private get helper(): MacHelperControl | null {
+    return this.deps.platform === 'darwin' ? this.deps.macHelper ?? null : null;
   }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
@@ -218,12 +265,22 @@ export class ComputerUseService {
     const { platform, env } = this.deps;
     const checks: ComputerChecks = { desktop: this.deps.display() === null ? 'missing' : 'ok' };
     if (platform === 'darwin') {
+      const helped = await this.helperGrants();
+      if (helped) {
+        checks.inputTool = 'ok';
+        checks.accessibility = helped.accessibility ? 'ok' : 'missing';
+        checks.screen = helped.screen ? 'ok' : 'missing';
+        const reason = checks.desktop === 'missing' ? 'no-desktop'
+          : checks.screen === 'missing' ? 'permission-screen'
+          : checks.accessibility === 'missing' ? 'permission-accessibility' : null;
+        return { reason, checks };
+      }
       const screen = this.deps.screenPermission();
       checks.screen = screen === 'granted' || screen === 'unknown' ? 'ok' : 'missing';
       if (checks.screen === 'missing') this.screenWasMissing = true;
       checks.inputTool = 'ok';
       try {
-        const out = await this.deps.exec(macCommand(MAC_TRUST_SCRIPT));
+        const out = await this.exec(macCommand(MAC_TRUST_SCRIPT));
         checks.accessibility = out.stdout.trim() === 'true' ? 'ok' : 'missing';
       } catch { checks.inputTool = 'missing'; checks.accessibility = 'missing'; }
       const reason = checks.desktop === 'missing' ? 'no-desktop'
@@ -240,7 +297,7 @@ export class ComputerUseService {
       checks.session = wayland ? 'unsupported' : env.DISPLAY ? 'ok' : 'missing';
       checks.inputTool = 'missing';
       if (checks.session === 'ok') {
-        try { await this.deps.exec({ file: 'xdotool', args: ['version'] }); checks.inputTool = 'ok'; } catch { /* absent */ }
+        try { await this.exec({ file: 'xdotool', args: ['version'] }); checks.inputTool = 'ok'; } catch { /* absent */ }
       }
       const reason = checks.desktop === 'missing' ? 'no-desktop'
         : wayland ? 'wayland'
@@ -251,9 +308,56 @@ export class ComputerUseService {
     return { reason: 'no-desktop', checks: { desktop: 'unsupported' } };
   }
 
+  /** The helper's own grants, or null when it is not there (the scripts and Timon's grants are probed instead). */
+  private async readHelperGrants(): Promise<{ accessibility: boolean; screen: boolean } | null> {
+    const helper = this.helper;
+    if (!helper) return null;
+    let answer;
+    try { answer = await helper.call('status'); } catch { answer = null; }
+    this.helperSeen = answer ? { version: typeof answer.version === 'string' ? answer.version : '' } : null;
+    return answer ? { accessibility: answer.accessibility === true, screen: answer.screenRecording === true } : null;
+  }
+
+  /**
+   * The helper's grants for the probe. While one asked for is still missing, the helper is started again
+   * now and then: Screen Recording only reaches a process started after the box was ticked.
+   */
+  private async helperGrants(): Promise<{ accessibility: boolean; screen: boolean } | null> {
+    const grants = await this.readHelperGrants();
+    if (!grants || (grants.accessibility && grants.screen) || this.helperAskedAt === 0) return grants;
+    if (this.now() - this.helperRestartedAt < HELPER_RESTART_INTERVAL_MS) return grants;
+    this.helperRestartedAt = this.now();
+    if (!(await this.helper!.restart())) return grants;
+    // A new process: its own prompts may show again.
+    this.helperPrompted = false;
+    return (await this.readHelperGrants()) ?? grants;
+  }
+
+  /**
+   * Asks the helper for its missing grants: its system prompts the first time, the Settings pane of each
+   * missing one after that (macOS shows a prompt once, then only Settings can change the answer).
+   */
+  private async askHelper(reasons: ReadonlyArray<'permission-screen' | 'permission-accessibility'>): Promise<void> {
+    const helper = this.helper;
+    if (!helper || reasons.length === 0) return;
+    this.helperAskedAt = this.now();
+    // The restart that makes a new grant apply waits a little: the person is reading the prompt.
+    this.helperRestartedAt = this.now();
+    if (!this.helperPrompted) {
+      this.helperPrompted = true;
+      try { await helper.call('request_permissions'); } catch { /* the status shows what is still missing */ }
+      return;
+    }
+    for (const reason of reasons) {
+      try { await this.deps.openSettings?.(reason); } catch { /* the path on the card stays */ }
+    }
+  }
+
   async status(): Promise<ComputerStatus> {
     const display = this.deps.display();
     const { reason, checks } = await this.probed();
+    const helper = this.helperSeen;
+    const grantMissing = checks.accessibility === 'missing' || checks.screen === 'missing';
     return {
       platform: this.deps.platform,
       available: reason === null,
@@ -262,7 +366,11 @@ export class ComputerUseService {
       active: this.isActive,
       stopped: this.stopped,
       checks,
-      needsRestart: this.screenWasMissing && checks.screen === 'ok',
+      // The helper is started again by the service itself: Timon never needs to be.
+      needsRestart: !helper && this.screenWasMissing && checks.screen === 'ok',
+      ...(helper ? { helper: { name: MAC_HELPER_NAME, version: helper.version } } : {}),
+      staleGrant: !!helper && grantMissing && this.helperAskedAt > 0
+        && this.now() - this.helperAskedAt >= STALE_GRANT_AFTER_MS && this.helperRestartedAt > this.helperAskedAt,
     };
   }
 
@@ -274,7 +382,11 @@ export class ComputerUseService {
     this.probe = null;
     const { checks } = await this.probed();
     const requested: Array<'permission-screen' | 'permission-accessibility'> = [];
-    if (this.deps.platform === 'darwin' && this.deps.requestPermission) {
+    if (this.helperSeen) {
+      if (checks.accessibility === 'missing') requested.push('permission-accessibility');
+      if (checks.screen === 'missing') requested.push('permission-screen');
+      await this.askHelper(requested);
+    } else if (this.deps.platform === 'darwin' && this.deps.requestPermission) {
       if (checks.accessibility === 'missing' && checks.inputTool !== 'missing') requested.push('permission-accessibility');
       if (checks.screen === 'missing') requested.push('permission-screen');
       for (const reason of requested) {
@@ -291,17 +403,55 @@ export class ComputerUseService {
    * the service from the fixed kind: no argument of the caller reaches the command.
    */
   private async resetPermission(kind: PermissionKind): Promise<unknown> {
-    if (this.deps.platform !== 'darwin') throw new ComputerCommandError('Resetting a permission is only available on macOS.', 501, 'unsupported');
-    const bundle = this.deps.bundleId?.() ?? null;
-    if (!bundle || !/^[A-Za-z0-9.-]{1,200}$/.test(bundle)) throw new ComputerCommandError('The identifier of this app could not be read.', 501, 'reset_unavailable');
-    try {
-      await this.deps.exec({ file: 'tccutil', args: ['reset', kind === 'screen' ? 'ScreenCapture' : 'Accessibility', bundle] });
-    } catch { throw new ComputerCommandError('Resetting the permission failed.', 502, 'reset_failed'); }
-    this.probe = null;
-    // Ask again at once: the entry is gone, so the system prompt shows.
-    try { await this.deps.requestPermission?.(kind === 'screen' ? 'permission-screen' : 'permission-accessibility', true); } catch { /* the status shows what is still missing */ }
-    this.probe = null;
+    await this.resetGrants([kind]);
+    await this.askAgain([kind]);
     return { reset: kind, ...(await this.status()) };
+  }
+
+  /**
+   * "Repair permissions": clears both macOS entries of whatever holds the grants (the helper, else this
+   * app), starts the helper again so a fresh process asks, then asks for both. For an entry that looks
+   * ticked but no longer applies, the usual case after the app that holds it changed.
+   */
+  private async repairPermissions(): Promise<unknown> {
+    await this.resetGrants(['accessibility', 'screen']);
+    await this.askAgain(['accessibility', 'screen']);
+    return { repaired: true, ...(await this.status()) };
+  }
+
+  /**
+   * `tccutil reset` for each kind. The bundle id is the helper's when it answers, this app's otherwise (read
+   * from the app itself); the service comes from the fixed kind: no argument of the caller reaches the command.
+   */
+  private async resetGrants(kinds: readonly PermissionKind[]): Promise<void> {
+    if (this.deps.platform !== 'darwin') throw new ComputerCommandError('Resetting a permission is only available on macOS.', 501, 'unsupported');
+    if (!this.helperSeen) { this.probe = null; await this.probed(); }
+    const bundle = this.helperSeen ? this.helper!.bundleId : this.deps.bundleId?.() ?? null;
+    if (!bundle || !/^[A-Za-z0-9.-]{1,200}$/.test(bundle)) throw new ComputerCommandError('The identifier of this app could not be read.', 501, 'reset_unavailable');
+    for (const kind of kinds) {
+      try {
+        await this.exec({ file: 'tccutil', args: ['reset', kind === 'screen' ? 'ScreenCapture' : 'Accessibility', bundle] });
+      } catch { throw new ComputerCommandError('Resetting the permission failed.', 502, 'reset_failed'); }
+    }
+    this.probe = null;
+  }
+
+  /** Asks at once for grants just reset: the entries are gone, so the system prompts show. */
+  private async askAgain(kinds: readonly PermissionKind[]): Promise<void> {
+    const reasons = kinds.map((kind) => (kind === 'screen' ? 'permission-screen' : 'permission-accessibility') as 'permission-screen' | 'permission-accessibility');
+    const helper = this.helperSeen ? this.helper : null;
+    if (helper) {
+      // A process that read its grants before the reset may keep them: a new one asks afresh.
+      this.helperRestartedAt = this.now();
+      try { await helper.restart(); } catch { /* the status shows whether it came back */ }
+      this.helperPrompted = false;
+      await this.askHelper(reasons);
+    } else {
+      for (const reason of reasons) {
+        try { await this.deps.requestPermission?.(reason, true); } catch { /* the status shows what is still missing */ }
+      }
+    }
+    this.probe = null;
   }
 
   /** One command at a time: two inputs interleaved would be worse than a short wait. */
@@ -334,6 +484,10 @@ export class ComputerUseService {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can reset a computer permission.', 403, 'forbidden');
       return this.resetPermission(command.kind);
     }
+    if (command.command === 'repair_permissions') {
+      if (actor !== 'human') throw new ComputerCommandError('Only a person can repair the computer permissions.', 403, 'forbidden');
+      return this.repairPermissions();
+    }
     if (command.command === 'stop' || command.command === 'resume') {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can stop or resume computer use.', 403, 'forbidden');
       if (command.command === 'stop') this.stop(); else this.resume();
@@ -354,7 +508,7 @@ export class ComputerUseService {
     // Everything is refused except an explicit list: what takes the screen, mouse or keyboard needs the
     // application in front allowed in the foreground mode, each application carrying its own mode.
     if (actor === 'agent' && FOREGROUND_GATED.has(command.command)) {
-      const front = await readForegroundWindow(platform, this.deps.exec);
+      const front = await readForegroundWindow(platform, this.exec);
       // Before the allowed applications: a browser on the list must not open Timon to the agent's clicks.
       if (TIMON_PAGE_GATED.has(command.command)) this.refuseTimonPage(front, 'The window in front');
       await this.requireForeground(front.app, access, 'The foreground application');
@@ -423,7 +577,7 @@ export class ComputerUseService {
   }
 
   private async windows(platform: InputPlatform): Promise<unknown> {
-    try { return await listWindows(platform, this.deps.exec); }
+    try { return await listWindows(platform, this.exec); }
     catch (error) { throw windowsFailure(error); }
   }
 
@@ -456,12 +610,12 @@ export class ComputerUseService {
   ): Promise<unknown> {
     await this.requireA11y();
     let windows;
-    try { windows = await listWindows(platform, this.deps.exec); }
+    try { windows = await listWindows(platform, this.exec); }
     catch (error) { throw windowsFailure(error); }
     const info = command.windowId ? windows.find((window) => window.id === command.windowId) : windows.find((window) => window.focused);
     if (!info) throw new ComputerCommandError(command.windowId ? 'No open window has this id.' : 'No window is in front.', 404, 'window_not_found');
     let app;
-    try { app = await windowApp(platform, this.deps.exec, info.id); }
+    try { app = await windowApp(platform, this.exec, info.id); }
     catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
     if (actor === 'agent') this.requireAllowed(app, access, 'The application of that window');
     const query = command.query?.trim().toLowerCase();
@@ -480,7 +634,7 @@ export class ComputerUseService {
     const target = parseElementId(command.id);
     if (!target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
     let entry;
-    try { entry = await findWindow(platform, this.deps.exec, target.windowId); }
+    try { entry = await findWindow(platform, this.exec, target.windowId); }
     catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
     if (!entry) throw this.a11yFailure(new A11yError('stale', 'No such window.'), '');
     const app = entry.identity;
@@ -488,7 +642,7 @@ export class ComputerUseService {
     // list's title comes from the window server; the window's AXTitle is judged as well.
     if (actor === 'agent') {
       this.refuseTimonPage(entry, 'That window');
-      const title = await readAccessibilityTitle(platform, this.deps.exec, entry.id);
+      const title = await readAccessibilityTitle(platform, this.exec, entry.id);
       if (title) this.refuseTimonPage({ title }, 'That window');
     }
     // An application driven in the background never gets the user's focus, mouse or keyboard.
@@ -514,7 +668,7 @@ export class ComputerUseService {
       catch (focusError) { throw this.a11yFailure(focusError, 'The accessibility action failed.'); }
       await (this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(150);
       if (actor === 'agent') {
-        const front = await readForegroundWindow(platform, this.deps.exec);
+        const front = await readForegroundWindow(platform, this.exec);
         this.refuseTimonPage(front, 'The window in front');
         await this.requireForeground(front.app, access, 'The foreground application');
       }
@@ -528,13 +682,13 @@ export class ComputerUseService {
 
   private async focus(actor: ComputerActor, platform: InputPlatform, id: string, access: AppAccess): Promise<unknown> {
     let app;
-    try { app = await windowApp(platform, this.deps.exec, id); }
+    try { app = await windowApp(platform, this.exec, id); }
     catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
     if (!app) throw new ComputerCommandError('No open window has this id.', 404, 'window_not_found');
     // An agent only brings forward the windows of the applications it may drive in the foreground.
     if (actor === 'agent') await this.requireForeground(app, access, 'The application of that window');
     let focused = false;
-    try { focused = await focusWindow(platform, this.deps.exec, id); }
+    try { focused = await focusWindow(platform, this.exec, id); }
     catch { throw new ComputerCommandError('Bringing the window forward failed.', 502, 'windows_failed'); }
     return { focused };
   }
@@ -555,13 +709,14 @@ export class ComputerUseService {
    */
   private async askPermission(reason: 'permission-screen' | 'permission-accessibility'): Promise<void> {
     const request = this.deps.requestPermission;
-    if (!request) return;
+    if (!request && !this.helperSeen) return;
     const last = this.asked.get(reason);
     if (last !== undefined && this.now() - last < PERMISSION_ASK_INTERVAL_MS) return;
     this.asked.set(reason, this.now());
     // The grant changes outside the app: probe again at the next command rather than in 3 s.
     this.probe = null;
-    try { await request(reason); } catch { /* A failed prompt leaves the refusal as it is. */ }
+    if (this.helperSeen) { await this.askHelper([reason]); return; }
+    try { await request!(reason); } catch { /* A failed prompt leaves the refusal as it is. */ }
   }
 
   private currentFrame(display: DisplayInfo): Frame {
@@ -577,12 +732,12 @@ export class ComputerUseService {
   ): Promise<{ region: Region; window: { id: string; title: string; app: string } }> {
     const front = windowId === FRONT_WINDOW;
     let entry;
-    try { entry = await findWindow(platform, this.deps.exec, front ? null : windowId); }
+    try { entry = await findWindow(platform, this.exec, front ? null : windowId); }
     catch { throw new ComputerCommandError('Listing the windows failed.', 502, 'windows_failed'); }
     if (!entry) throw new ComputerCommandError(front ? 'No window is in front.' : 'No open window has this id.', 404, 'window_not_found');
     if (actor === 'agent') await this.requireForeground(entry.identity, access, 'The application of that window');
     let bounds;
-    try { bounds = await windowBounds(platform, this.deps.exec, entry, display.scaleFactor); }
+    try { bounds = await windowBounds(platform, this.exec, entry, display.scaleFactor); }
     catch { throw new ComputerCommandError('Reading the window\'s position failed.', 502, 'windows_failed'); }
     const region = bounds ? clipToDisplay(display, bounds) : null;
     if (!region) {
@@ -596,13 +751,41 @@ export class ComputerUseService {
   ): Promise<unknown> {
     const target = command.windowId ? await this.captureWindow(actor, platform, display, command.windowId, access) : null;
     const size = screenshotSize(display, command.maxWidth, target?.region);
-    const png = await this.deps.capture(size, target?.region);
+    const png = await this.capture(size, target);
     if (!png || png.length === 0) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
     // Later coordinates are expressed in this image, and in the rectangle it shows.
     this.frame = target ? { ...size, region: target.region } : size;
     // The capture is JPEG unless the encoder fell back to PNG: the bytes say which.
     const mimeType = png[0] === 0xff && png[1] === 0xd8 ? 'image/jpeg' : 'image/png';
     return { mimeType, data: png.toString('base64'), width: size.width, height: size.height, ...(target ? { window: target.window } : {}) };
+  }
+
+  /**
+   * The picture: the helper's when it answers (its grant, not Timon's), the app's own capture otherwise.
+   * The helper computes the same geometry (computer-use-geometry.ts), so asking for `size.width` gives
+   * exactly `size`; a window capture is the same crop, named by the window. Timon's overlays are left out
+   * by process and by window number: a development Electron is not com.timon.desktop.
+   */
+  private async capture(size: ImageSize, target: { region: Region; window: { id: string } } | null): Promise<Buffer | null> {
+    const helper = this.helperSeen ? this.helper : null;
+    if (helper) {
+      let pids: readonly number[] = [];
+      let windows: readonly number[] = [];
+      try { pids = this.deps.ownPids?.() ?? []; } catch { /* the helper still leaves out Timon's ghost pointer */ }
+      try { windows = this.deps.overlayWindows?.() ?? []; } catch { /* idem */ }
+      let answer;
+      try {
+        answer = await helper.call('screenshot', {
+          maxWidth: size.width, ...(target ? { windowId: target.window.id } : {}),
+          excludePids: [...new Set([...pids, process.pid])], excludeWindows: [...windows],
+        }, 30_000);
+      } catch { return null; }
+      if (answer) {
+        const data = typeof answer.data === 'string' ? Buffer.from(answer.data, 'base64') : null;
+        return data && data.length > 0 ? data : null;
+      }
+    }
+    return this.deps.capture(size, target?.region);
   }
 
   private pointer(event: PointerEvent): void {
@@ -667,7 +850,7 @@ export class ComputerUseService {
       : action.kind === 'click' || action.kind === 'move' || action.kind === 'scroll' ? [{ x: action.x, y: action.y }] : [];
     for (const point of points) {
       const screen: ScreenPoint = { x: (display.originX ?? 0) + point.x, y: (display.originY ?? 0) + point.y };
-      const under = await readWindowAt(platform, this.deps.exec, screen, display.scaleFactor);
+      const under = await readWindowAt(platform, this.exec, screen, display.scaleFactor);
       if (under) this.refuseTimonPage(under, 'The window under that point');
     }
   }
@@ -693,12 +876,13 @@ export class ComputerUseService {
     }
     if (actor === 'agent') await this.refuseTimonUnder(platform, display, action);
     const motion = this.motion(display);
-    const system = buildInputCommand(this.deps.platform as InputPlatform, action, display, motion);
     // The ghost pointer glides alongside the real one, from the same place and for the same time.
     this.drawAction(action, motion);
     try {
-      await this.deps.exec(system);
-    } catch {
+      await runInput(this.exec, this.deps.platform as InputPlatform, action, display, motion);
+    } catch (error) {
+      // A key name refused keeps its own answer, as when the command was built before the run.
+      if (error instanceof ComputerCommandError) throw error;
       // Never echo the error: for `type` it could carry the text.
       throw new ComputerCommandError(INPUT_TIMEOUT_NOTE, 502, 'input_failed');
     }
