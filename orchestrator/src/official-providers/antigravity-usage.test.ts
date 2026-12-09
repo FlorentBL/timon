@@ -12,11 +12,17 @@ import '../test-home.js';
 import '../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 
 const posix = process.platform !== 'win32';
+// agy's folder is found from the home: never the real one, where the person's conversations live.
+process.env.HOME = mkdtempSync(join(tmpdir(), 'timon-agy-home-'));
+process.env.USERPROFILE = process.env.HOME;
 // Never under the probe's own prefix (`timon-agy-usage-`): its sweep would remove the stand-in once a long suite passes a minute.
 const BIN = mkdtempSync(join(tmpdir(), 'timon-agyfake-'));
 process.env.PATH = `${BIN}${delimiter}${process.env.PATH ?? ''}`;
@@ -29,7 +35,9 @@ const QUOTA_PATH = '/exa.language_server_pb.LanguageServerService/RetrieveUserQu
               listening; it answers only after agy is gone, so the probe meets an agy already exited
             | orphan-nopid: the same, but the log never names the server's pid
    answers  what the quota method returns, one per request, the last one repeated
-   record   folder where it writes `pid`, `children`, `seen.json` and `requests` */
+   refuse   ids `conversations clean` answers "not found" for (agy then refuses the whole call)
+   record   folder where it writes `pid`, `children`, `seen.json`, `requests`, `sessions`, `closed`
+            and `cleaned` (one JSON line per `agy conversations clean`: its ids, and whether agy acp still ran) */
 if (posix) {
   const script = join(BIN, 'agy');
   writeFileSync(script, [
@@ -54,10 +62,18 @@ if (posix) {
     '  setInterval(() => {}, 1000);',
     '  return;',
     '}',
+    // `agy conversations clean --yes <id>…`: recorded, never a file touched.
+    "if (args[0] === 'conversations') {",
+    "  const pidFile = path.join(cfg.record, 'pid');",
+    "  const pids = fs.existsSync(pidFile) ? fs.readFileSync(pidFile, 'utf8').split('\\n').filter(Boolean).map(Number) : [];",
+    '  const agyAlive = pids.some((p) => { try { process.kill(p, 0); return true; } catch { return false; } });',
+    "  fs.appendFileSync(path.join(cfg.record, 'cleaned'), JSON.stringify({ args, agyAlive }) + '\\n');",
+    "  const refuse = cfg.refuse ?? []; process.exit(refuse.includes('*') || args.some((a) => refuse.includes(a)) ? 1 : 0);",
+    '}',
     "const log = args[args.indexOf('--log-file') + 1];",
     "if (args.indexOf('--log-file') !== 0 || args[2] !== 'acp') process.exit(3);",
     "fs.appendFileSync(path.join(cfg.record, 'pid'), process.pid + '\\n');",
-    "fs.writeFileSync(path.join(cfg.record, 'seen.json'), JSON.stringify({ log, dirMode: fs.statSync(path.dirname(log)).mode & 0o777,",
+    "fs.writeFileSync(path.join(cfg.record, 'seen.json'), JSON.stringify({ log, cwd: process.cwd(), dirMode: fs.statSync(path.dirname(log)).mode & 0o777,",
     "  AGY_ADC_AUTH: process.env.AGY_ADC_AUTH, GEMINI_API_KEY: process.env.GEMINI_API_KEY, keys: Object.keys(process.env) }));",
     "fs.writeFileSync(log, 'I starting agy\\nLanguage server listening on random port at 1 for HTTPS\\n');",
     'setInterval(() => {}, 1000);',
@@ -71,21 +87,25 @@ if (posix) {
     '  });',
     '});',
     "const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');",
+    // Like agy 1.5.25: a fresh conversation id per session, and `session/close` announced.
+    "const sessionId = require('node:crypto').randomUUID();",
     "require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l);",
-    "  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, authMethods: [{ id: 'oauth-personal', name: 'Google' }] } });",
+    "  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { close: {} } }, authMethods: [{ id: 'oauth-personal', name: 'Google' }] } });",
     // A real agy opens the Google sign-in page in the browser here: the stand-in only records the call.
     "  else if (m.method === 'authenticate') { fs.appendFileSync(path.join(cfg.record, 'authenticate'), m.params.methodId + '\\n'); send({ id: m.id, result: {} }); }",
+    "  else if (m.method === 'session/close') { fs.appendFileSync(path.join(cfg.record, 'closed'), m.params.sessionId + '\\n'); send({ id: m.id, result: {} }); }",
     "  else if (m.method === 'session/new') {",
+    "    if (cfg.mode !== 'auth' && cfg.mode !== 'hang') fs.appendFileSync(path.join(cfg.record, 'sessions'), sessionId + '\\n');",
     "    if (cfg.mode === 'auth') send({ id: m.id, error: { code: -32000, message: 'Authentication required for someone@example.test' } });",
     "    else if (cfg.mode === 'hang') { /* never answers */ }",
     "    else if (cfg.mode.startsWith('orphan')) {",
     "      require('node:child_process').spawn(process.execPath, [process.argv[1], '--serve', log], { stdio: 'ignore' }).unref();",
-    "      const ready = () => (/for HTTP\\n/.test(fs.readFileSync(log, 'utf8')) ? (send({ id: m.id, result: { sessionId: 'probe-session' } }), setTimeout(() => process.exit(0), 50)) : setTimeout(ready, 20));",
+    "      const ready = () => (/for HTTP\\n/.test(fs.readFileSync(log, 'utf8')) ? (send({ id: m.id, result: { sessionId } }), setTimeout(() => process.exit(0), 50)) : setTimeout(ready, 20));",
     '      ready();',
     '    }',
     "    else server.listen(0, '127.0.0.1', () => {",
     "      if (cfg.mode !== 'noport') fs.appendFileSync(log, 'Language server listening on random port at ' + server.address().port + ' for HTTP\\n');",
-    "      send({ id: m.id, result: { sessionId: 'probe-session' } });",
+    "      send({ id: m.id, result: { sessionId } });",
     '    });',
     '  }',
     '});',
@@ -100,16 +120,20 @@ const usageModule = await import('../../official-providers/provider-acp/lib/anti
   parseQuotaSummary(payload: unknown): { state: 'ok'; usage: { windows: Record<string, { utilization: number; resets_at: string } | null>; extra: null } } | { state: 'pending' } | { state: 'invalid'; reason: string };
   portFromLog(file: string): number | null;
   readCapped(response: Response, max: number): Promise<string | null>;
+  agyDataDir(env?: Record<string, string>): string;
+  uriNamesFolder(uri: unknown, folder: string): boolean;
+  probeLeftovers(dataDir: string, workspace: string, now?: number): Promise<string[]>;
   createAntigravityUsage(opts: {
     services: typeof ctx.provider; names: readonly string[]; env: Record<string, string>;
-    signIn: string; timeoutMs?: number;
+    signIn: string; timeoutMs?: number; dataDir?: string;
   }): {
     getUsage(profile?: { cmd?: string; env?: Record<string, string> }, options?: { force?: boolean; now?: number }): Promise<{ windows: Record<string, { utilization: number; resets_at: string } | null>; extra: null }>;
     forget(): void;
+    leftoverSweep(): Promise<number> | null;
   };
 };
 const { isUsageNotSignedInError } = await import('../backends/usage-error.js');
-const { parseQuotaSummary, portFromLog, readCapped, createAntigravityUsage, QUOTA_METHOD_PATH } = usageModule;
+const { parseQuotaSummary, portFromLog, readCapped, createAntigravityUsage, QUOTA_METHOD_PATH, agyDataDir, uriNamesFolder, probeLeftovers } = usageModule;
 
 /** The answer captured from agy 1.5.9 on a Pro account (research of 14/11/2026), descriptions trimmed. */
 const SUMMARY = {
@@ -252,27 +276,49 @@ test('an answer is read in a stream and abandoned past its ceiling, never held w
 /* ── Through the daemon's process: a stand-in agy ─────────────────────────── */
 
 let unique = 0;
-type Run = { record: string; pids(): number[]; children(): number[]; requests(): string[]; authenticated(): string[]; seen(): { log: string; dirMode: number; AGY_ADC_AUTH?: string; GEMINI_API_KEY?: string; keys: string[] } };
+type Cleaned = { args: string[]; agyAlive: boolean };
+type Run = {
+  record: string; pids(): number[]; children(): number[]; requests(): string[]; authenticated(): string[];
+  sessions(): string[]; closed(): string[]; cleaned(): Cleaned[];
+  seen(): { log: string; cwd: string; dirMode: number; AGY_ADC_AUTH?: string; GEMINI_API_KEY?: string; keys: string[] };
+};
 
-function scenario(mode: string, answers: unknown[] = [SUMMARY]): Run {
+function scenario(mode: string, answers: unknown[] = [SUMMARY], refuse: string[] = []): Run {
   // One record folder per scenario, the stand-in writes into it.
   const dir = mkdtempSync(join(BIN, `run-${++unique}-`));
-  writeFileSync(CONFIG, JSON.stringify({ mode, answers, record: dir }));
+  writeFileSync(CONFIG, JSON.stringify({ mode, answers, record: dir, refuse }));
   const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
+  const lines = (name: string) => read(name).split('\n').filter(Boolean);
   return {
     record: dir,
-    pids: () => read('pid').split('\n').filter(Boolean).map(Number),
-    children: () => read('children').split('\n').filter(Boolean).map(Number),
-    requests: () => read('requests').split('\n').filter(Boolean),
-    authenticated: () => read('authenticate').split('\n').filter(Boolean),
+    pids: () => lines('pid').map(Number),
+    children: () => lines('children').map(Number),
+    requests: () => lines('requests'),
+    authenticated: () => lines('authenticate'),
+    sessions: () => lines('sessions'),
+    closed: () => lines('closed'),
+    cleaned: () => lines('cleaned').map((line) => JSON.parse(line) as Cleaned),
     seen: () => JSON.parse(read('seen.json')) as ReturnType<Run['seen']>,
   };
 }
 
-function probe(timeoutMs?: number) {
+/** An agy folder of the test's own, empty unless a test fills it: never the person's. */
+function emptyAgyDir(): string {
+  return mkdtempSync(join(tmpdir(), 'timon-agy-data-'));
+}
+
+function probe(timeoutMs?: number, dataDir: string = emptyAgyDir()) {
   return createAntigravityUsage({
-    services: ctx.provider, names: ['agy'], env: SWITCHES, signIn: SIGN_IN,
+    services: ctx.provider, names: ['agy'], env: SWITCHES, signIn: SIGN_IN, dataDir,
     ...(timeoutMs ? { timeoutMs } : {}),
+  });
+}
+
+/** Only the ids of each `agy conversations clean` call, after checking its fixed head. */
+function cleanedIds(run: Run): string[][] {
+  return run.cleaned().map(({ args }) => {
+    assert.deepEqual(args.slice(0, 3), ['conversations', 'clean', '--yes'], 'no other flag, ever');
+    return args.slice(3);
   });
 }
 
@@ -316,6 +362,27 @@ test('nominal: the quota of each group, from a throwaway agy that is gone afterw
   assert.equal(seen.keys.includes('TIMON_API_TOKEN'), false);
   assert.equal(seen.dirMode, 0o700, 'the log lives in a folder only the daemon\'s account reads');
   assert.deepEqual(run.requests(), [`POST ${QUOTA_PATH}`], 'one method, never GetUserStatus');
+  const [session] = run.sessions();
+  assert.ok(session, 'agy opened a session');
+  assert.deepEqual(run.closed(), [session], 'the session is closed before agy is stopped');
+  assert.deepEqual(cleanedIds(run), [[session]], 'agy is asked to delete that one conversation, by its id');
+  assert.equal(run.cleaned()[0]?.agyAlive, false, 'once the agy that held it is gone');
+});
+
+test('no session, nothing to delete: agy is never asked to clean', { skip: !posix }, async () => {
+  const auth = scenario('auth');
+  await assert.rejects(probe().getUsage());
+  assert.deepEqual(auth.cleaned(), []);
+  const hang = scenario('hang');
+  await assert.rejects(probe(1_000).getUsage(), /in time/);
+  assert.deepEqual(hang.cleaned(), []);
+});
+
+test('a conversation agy would not delete leaves the reading as it was', { skip: !posix }, async () => {
+  const run = scenario('ok', [SUMMARY], ['*']);
+  assert.deepEqual((await probe().getUsage()).windows, EXPECTED);
+  assert.equal(run.cleaned().length, 1, 'asked once, not in a loop');
+  assertCleanedUp(run);
 });
 
 test('an answer given while the account loads is asked again', { skip: !posix }, async () => {
@@ -444,6 +511,187 @@ test('a failure is cached too, so polling does not start agy every 30 s', { skip
   assert.equal(run.pids().length, 1);
   await assert.rejects(usage.getUsage(undefined, { force: true }));
   assert.equal(run.pids().length, 2);
+});
+
+/* ── The conversations earlier versions left ──────────────────────────────── */
+
+const HOUR = 60 * 60_000;
+/** One conversation of a fake agy folder, shaped like agy 1.5.25's (measured 10/12/2026). */
+type Conversation = {
+  id: string;
+  /** Folders of its history row (`workspace_uris`), or raw strings when `rawUris`. */
+  workspaces?: string[];
+  rawUris?: string[];
+  title?: string;
+  preview?: string;
+  parent?: string;
+  /** `step_count` of the history row. */
+  stepCount?: number;
+  /** Rows of the file's `steps` and `gen_metadata`. */
+  steps?: number;
+  gen?: number;
+  cascade?: string;
+  ageMs?: number;
+  wal?: boolean;
+  /** `none`: a history row without its file; `link`: the file is a symbolic link; `other`: not agy's tables. */
+  file?: 'agy' | 'none' | 'link' | 'other';
+  /** false: a file without a history row. */
+  row?: boolean;
+};
+
+function agyFolder(workspace: string, conversations: Conversation[], now = Date.now()): string {
+  const dir = emptyAgyDir();
+  const folder = join(dir, 'conversations');
+  mkdirSync(folder);
+  const index = new DatabaseSync(join(dir, 'conversation_summaries.db'));
+  index.exec("CREATE TABLE conversation_summaries (conversation_id text, title text NOT NULL DEFAULT '', preview text NOT NULL DEFAULT '', "
+    + "step_count integer NOT NULL DEFAULT 0, workspace_uris text NOT NULL, parent_conversation_id text NOT NULL DEFAULT '', PRIMARY KEY (conversation_id))");
+  const insert = index.prepare('INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, workspace_uris, parent_conversation_id) VALUES (?, ?, ?, ?, ?, ?)');
+  for (const c of conversations) {
+    const uris = c.rawUris ?? (c.workspaces ?? [workspace]).map((p) => pathToFileURL(p).href);
+    if (c.row !== false) insert.run(c.id, c.title ?? '', c.preview ?? '', c.stepCount ?? 0, JSON.stringify(uris), c.parent ?? '');
+    if (c.file === 'none') continue;
+    const target = c.file === 'link' ? join(dir, `${c.id}.real`) : join(folder, `${c.id}.db`);
+    const db = new DatabaseSync(target);
+    if (c.file === 'other') {
+      db.exec('CREATE TABLE notes (body text)');
+    } else {
+      db.exec('CREATE TABLE trajectory_meta (trajectory_id text, cascade_id text, trajectory_type integer, source integer, PRIMARY KEY (trajectory_id))');
+      db.exec('CREATE TABLE steps (idx integer, step_type integer NOT NULL DEFAULT 0, step_payload blob, PRIMARY KEY (idx))');
+      db.exec('CREATE TABLE gen_metadata (idx integer, data blob, size integer NOT NULL DEFAULT 0, PRIMARY KEY (idx))');
+      db.prepare('INSERT INTO trajectory_meta VALUES (?, ?, 4, 17)').run(`t-${c.id}`, c.cascade ?? c.id);
+      for (let i = 0; i < (c.steps ?? 0); i += 1) db.prepare('INSERT INTO steps (idx, step_payload) VALUES (?, ?)').run(i, Buffer.from('Fix the build'));
+      for (let i = 0; i < (c.gen ?? 0); i += 1) db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(i, Buffer.from('model call'));
+    }
+    db.close();
+    if (c.file === 'link') symlinkSync(target, join(folder, `${c.id}.db`));
+    if (c.wal) writeFileSync(join(folder, `${c.id}.db-wal`), 'pending writes');
+    const at = new Date(now - (c.ageMs ?? 2 * HOUR));
+    utimesSync(target, at, at);
+  }
+  index.close();
+  return dir;
+}
+
+/** Every file of a folder with its bytes' hash and its time: to prove a conversation was not touched. */
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of readdirSync(dir).sort()) {
+    const file = join(dir, name);
+    const stat = statSync(file);
+    out[name] = stat.isFile() ? `${createHash('sha256').update(readFileSync(file)).digest('hex')} ${stat.mtimeMs}` : 'dir';
+  }
+  return out;
+}
+
+const uuid = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+const LEFTOVER = uuid(1);
+const LEFTOVER_2 = uuid(2);
+const PERSON = uuid(3);
+
+/** The probe's leftovers, next to every look-alike a person's conversation could have: one change each. */
+function mixedConversations(workspace: string, project: string): Conversation[] {
+  return [
+    { id: LEFTOVER },
+    { id: LEFTOVER_2 },
+    // A person's real conversation, in the very folder the probe runs in.
+    { id: PERSON, title: 'Fix the build', preview: 'the build fails on Windows', stepCount: 3, steps: 3, gen: 2 },
+    { id: uuid(4), workspaces: [project] },
+    { id: uuid(5), workspaces: [workspace, project] },
+    { id: uuid(6), title: 'Untitled draft' },
+    { id: uuid(7), preview: 'hello' },
+    { id: uuid(8), stepCount: 1 },
+    { id: uuid(9), parent: uuid(3) },
+    { id: uuid(10), steps: 1 },
+    { id: uuid(11), gen: 1 },
+    { id: uuid(12), ageMs: 5 * 60_000 },
+    { id: uuid(13), wal: true },
+    { id: uuid(14), cascade: uuid(99) },
+    { id: uuid(15), file: 'none' },
+    { id: uuid(16), file: 'link' },
+    { id: uuid(17), file: 'other' },
+    { id: uuid(18), row: false },
+    { id: 'not-a-conversation-id' },
+    { id: uuid(19), rawUris: ['http://127.0.0.1/'] },
+    { id: uuid(20), rawUris: [`${pathToFileURL(workspace).href}/sub`] },
+  ];
+}
+
+test('a workspace is a local folder of this system, compared as a path', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'timon-agy-ws-'));
+  assert.equal(uriNamesFolder(pathToFileURL(folder).href, folder), true);
+  assert.equal(uriNamesFolder(`${pathToFileURL(folder).href}/`, folder), true, 'a trailing slash is the same folder');
+  assert.equal(uriNamesFolder(pathToFileURL(join(folder, 'project')).href, folder), false);
+  assert.equal(uriNamesFolder(pathToFileURL(join(folder, '..')).href, folder), false);
+  for (const odd of ['http://127.0.0.1/', folder, '', null, 3, ['file:///']]) assert.equal(uriNamesFolder(odd, folder), false, String(odd));
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test('agy\'s folder follows the home its process gets', () => {
+  const home = mkdtempSync(join(tmpdir(), 'timon-agy-profile-home-'));
+  const key = posix ? 'HOME' : 'USERPROFILE';
+  assert.equal(agyDataDir({ [key]: home }), join(home, '.gemini', 'antigravity-cli'));
+  assert.equal(agyDataDir({ [key]: 'relative/home' }), join(process.env.HOME ?? '', '.gemini', 'antigravity-cli'), 'never a relative home');
+  assert.equal(agyDataDir(), join(process.env.HOME ?? '', '.gemini', 'antigravity-cli'));
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('only the empty conversations the probe opened in its own folder are leftovers; a person\'s is never one', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'timon-agy-ws-'));
+  const project = mkdtempSync(join(tmpdir(), 'timon-agy-project-'));
+  const dir = agyFolder(workspace, mixedConversations(workspace, project));
+  const before = snapshot(join(dir, 'conversations'));
+  assert.deepEqual((await probeLeftovers(dir, workspace)).sort(), [LEFTOVER, LEFTOVER_2]);
+  assert.deepEqual(snapshot(join(dir, 'conversations')), before, 'read without a byte or a file written next to them');
+  assert.deepEqual(await probeLeftovers(emptyAgyDir(), workspace), [], 'no agy folder, nothing');
+  for (const d of [workspace, project, dir]) rmSync(d, { recursive: true, force: true });
+});
+
+test('an agy history in another shape is doubt: nothing is a leftover', async () => {
+  const dir = emptyAgyDir();
+  mkdirSync(join(dir, 'conversations'));
+  const index = new DatabaseSync(join(dir, 'conversation_summaries.db'));
+  index.exec('CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text)');
+  index.prepare('INSERT INTO conversation_summaries VALUES (?, ?)').run(LEFTOVER, '[]');
+  index.close();
+  assert.deepEqual(await probeLeftovers(dir, tmpdir()), []);
+  writeFileSync(join(dir, 'conversation_summaries.db'), 'not a database');
+  assert.deepEqual(await probeLeftovers(dir, tmpdir()), []);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('once per run, the leftovers of earlier versions are handed to agy; the person\'s conversation is never named', { skip: !posix }, async () => {
+  const workspace = process.env.TIMON_HOME!;
+  const project = mkdtempSync(join(tmpdir(), 'timon-agy-project-'));
+  const dir = agyFolder(workspace, mixedConversations(workspace, project));
+  const before = snapshot(join(dir, 'conversations'));
+  const run = scenario('ok');
+  const usage = probe(undefined, dir);
+  assert.deepEqual((await usage.getUsage()).windows, EXPECTED);
+  assert.equal(run.seen().cwd, workspace, 'the probe\'s agy runs in the daemon\'s home');
+  assert.equal(await usage.leftoverSweep(), 2);
+  const [session] = run.sessions();
+  const calls = cleanedIds(run);
+  assert.deepEqual(calls[0], [session], 'the probe\'s own session first');
+  assert.deepEqual(calls.slice(1).flat().sort(), [LEFTOVER, LEFTOVER_2]);
+  assert.equal(calls.flat().includes(PERSON), false, 'the person\'s conversation is never named');
+  assert.deepEqual(snapshot(join(dir, 'conversations')), before, 'nor touched: Timon deletes no file of agy\'s');
+  await usage.getUsage(undefined, { force: true });
+  assert.equal(cleanedIds(run).length, calls.length + 1, 'the next reading deletes its own session, and searches no more');
+  assertCleanedUp(run);
+  rmSync(project, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('one id agy refuses does not keep the others: the batch is asked id by id', { skip: !posix }, async () => {
+  const workspace = process.env.TIMON_HOME!;
+  const dir = agyFolder(workspace, [{ id: LEFTOVER }, { id: LEFTOVER_2 }]);
+  const run = scenario('ok', [SUMMARY], [LEFTOVER]);
+  const usage = probe(undefined, dir);
+  await usage.getUsage();
+  assert.equal(await usage.leftoverSweep(), 1);
+  assert.deepEqual(cleanedIds(run).slice(1).map((ids) => ids.sort()), [[LEFTOVER, LEFTOVER_2], [LEFTOVER], [LEFTOVER_2]]);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 /* ── The daemon's own path ─────────────────────────────────────────────────── */
