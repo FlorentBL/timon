@@ -13,12 +13,22 @@ import './test-home.js';
 import '../tests/helpers/paid-license.js';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Context } from '@deepseek-ai/cordis';
 import type { NativeProviderDefinition } from './backends/engine/definition.js';
 import type { NormalizedEvent } from './backends/types.js';
+import type { HostFence } from './host/types.js';
+
+process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
+const BIN = mkdtempSync(join(tmpdir(), 'timon-fenced-bin-'));
+writeFileSync(join(BIN, 'acme-agent'), '', { mode: 0o755 });
+process.env.PATH = `${BIN}${delimiter}${process.env.PATH ?? ''}`;
+process.on('exit', () => rmSync(BIN, { recursive: true, force: true }));
 
 const { readManifest } = await import('./plugins/manifest.js');
 const { createPluginContext, daemonHost } = await import('./plugins/context.js');
@@ -28,7 +38,8 @@ const registry = await import('./backends/registry.js');
 const { providerRuntime } = await import('./backends/provider-runtime.js');
 const catalog = await import('./backends/catalog.js');
 const { catalogBackend, defaultPermissionModeFor, resolvedPermissionModeFor, setMissionFenceProbeForTest, supportedPermissionModesOf } = catalog;
-const { getAgent, upsertAgent } = await import('./agent.js');
+const { getAgent, spawnAgent, upsertAgent } = await import('./agent.js');
+const { getHost } = await import('./host/index.js');
 const { agentConfig } = await import('./paths.js');
 const { dbApi } = await import('./db.js');
 const { missionPermissionState } = await import('./mission-permission-mode.js');
@@ -60,7 +71,11 @@ function definition(id: string, permission: Partial<NativeProviderDefinition['pe
   };
 }
 
-setConfig(TimonConfigSchema.parse({ ...config(), pluginPolicy: { ...config().pluginPolicy, exec: { allow: ['acme-agent'] } } }));
+setConfig(TimonConfigSchema.parse({
+  ...config(),
+  pluginPolicy: { ...config().pluginPolicy, exec: { allow: ['acme-agent'] } },
+  host: { ...config().host, isolation: { ...config().host.isolation, filesystem: 'auto' } },
+}));
 {
   const res = readManifest({ timon: {
     id: 'acme-plugin-fenced', apiVersion: 12, kind: 'provider', permissions: ['backends:register'],
@@ -169,4 +184,62 @@ test('the mission selector offers acceptEdits for the workspace rung while fence
   const open = missionPermissionState('m-fenced', relaxed);
   assert.equal(open?.mode, 'auto');
   assert.ok(open?.choices.includes('auto'));
+});
+
+type FakeChild = EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough };
+
+/** Launches `agent` with the host's fence replaced by one that is `ready` or not; the CLI is a stand-in process. */
+async function launchWith(agent: string, ready: boolean): Promise<{ args: string[]; missionId: string }> {
+  const host = getHost();
+  const original = { spawn: host.spawn, fence: host.fence };
+  const fence: HostFence = {
+    mechanism: 'landlock',
+    probe: () => (ready ? { available: true, abi: 6 } : { available: false, reason: 'kernel without Landlock', abi: 0 }),
+    wrap: (_policy, cmd, args, policyFile) => ({ cmd: '/opt/timon/timon-fence', args: ['--policy', policyFile, '--', cmd, ...args] }),
+    witness: async () => ({ ran: true, status: 0, stderr: '' }),
+  };
+  const child: FakeChild = Object.assign(new EventEmitter(), {
+    pid: 4321, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), killed: false,
+    kill() { return true; },
+  });
+  let args: string[] = [];
+  host.fence = fence;
+  host.spawn = ((_cmd: string, spawned: string[]) => {
+    args = spawned;
+    return child as unknown as ChildProcessWithoutNullStreams;
+  }) as typeof host.spawn;
+  try {
+    const missionId = await spawnAgent(agent, 'ping');
+    return { args, missionId };
+  } finally {
+    host.spawn = original.spawn;
+    host.fence = original.fence;
+    child.emit('exit', 0, null);
+    child.emit('close', 0, null);
+  }
+}
+
+/** The mode the provider's `launch` was handed, as the stand-in writes it in the arguments. */
+function launchedMode(args: readonly string[]): string | undefined {
+  return args[args.indexOf('--mode') + 1];
+}
+
+test('a launch resolves the mode on its own fence answer, and the mission shows the mode the CLI runs', async () => {
+  upsertAgent({ name: 'fenced.launch', system_prompt: 'x', config: { cwd, backend: 'acme-fenced', permission_mode: 'auto', skills: [], memory_scope: 'NONE' } });
+  // The screens' kept answer says "no fence": the launch asks the host itself, and wins.
+  setMissionFenceProbeForTest(() => false);
+  const fenced = await launchWith('fenced.launch', true);
+  assert.equal(launchedMode(fenced.args), 'acceptEdits', 'fenced: auto runs in acceptEdits');
+  assert.ok(fenced.args.includes('--no-sandbox'), 'and the fence turned the CLI\'s own sandbox off');
+  const shown = missionPermissionState(fenced.missionId, relaxed);
+  assert.equal(shown?.configured, 'auto');
+  assert.equal(shown?.mode, launchedMode(fenced.args), 'the mode shown is the mode launched');
+  assert.equal(getAgent('fenced.launch')?.effective_permission_mode, 'acceptEdits');
+
+  setMissionFenceProbeForTest(() => true);
+  const open = await launchWith('fenced.launch', false);
+  assert.equal(launchedMode(open.args), 'auto', 'unfenced: the CLI\'s own judge runs');
+  assert.equal(open.args.includes('--no-sandbox'), false);
+  assert.equal(missionPermissionState(open.missionId, relaxed)?.mode, 'auto');
+  assert.equal(getAgent('fenced.launch')?.effective_permission_mode, 'auto');
 });

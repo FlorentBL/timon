@@ -100,14 +100,14 @@ import {
   fallbackFor,
 } from './backend-fallback.js';
 import { backendStillDry } from './backend-recheck.js';
-import { defaultPermissionModeFor, resolvedPermissionModeFor, supportedPermissionModesOf } from './backends/catalog.js';
+import { defaultPermissionModeFor, losesModesUnderFence, noteMissionFenceAnswer, resolvedPermissionModeFor, supportedPermissionModesOf } from './backends/catalog.js';
 import { resolveSupportedPermissionMode } from './backends/permission-models.js';
 import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
 import { settingBool, settingNum } from './settings.js';
 import { appendCappedLine } from './agent-log.js';
 import {
-  MissionFenceBlockedError, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
+  MissionFenceBlockedError, missionFenceApplies, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
   type MissionFenceOutcome,
 } from './resources.js';
 import {
@@ -2697,8 +2697,14 @@ async function spawnTurn(args: {
   // `acceptEdits` and any other in `plan`, never higher.
   // Resolved here, where every launch path crosses, so the provider, the live
   // agent and the mode it reports all see the level the ceiling judged.
+  // A provider that loses a mode under the fence (`unfencedOnlyModes`) is
+  // resolved on THIS launch's fence answer, asked now and kept for the
+  // screens: the mode they show is the one the CLI runs.
   {
-    const runs = resolvedPermissionModeFor(cfg.backend ?? defaultBackendName(), cfg.permission_mode);
+    const runsOn = cfg.backend ?? defaultBackendName();
+    const fenced = losesModesUnderFence(runsOn) ? missionFenceApplies() : undefined;
+    if (fenced !== undefined) noteMissionFenceAnswer(fenced);
+    const runs = resolvedPermissionModeFor(runsOn, cfg.permission_mode, fenced);
     if (runs !== cfg.permission_mode) cfg.permission_mode = runs;
   }
   // Per-spawn skills added by the code (dispatcher, workflow coordinator) are

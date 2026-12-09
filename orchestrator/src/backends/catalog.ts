@@ -577,6 +577,11 @@ export function supportedPermissionModesOf(backend: string | null | undefined, f
   return withoutUnfencedOnly(declared.supported, declared.unfencedOnly);
 }
 
+/** Whether `backend` honours a mode only outside the fence: a launch on it must know its fence before its mode. */
+export function losesModesUnderFence(backend: string | null | undefined): boolean {
+  return (declaredPermissionModesOf(backend)?.unfencedOnly.length ?? 0) > 0;
+}
+
 /** What the provider of `backend` declares, before this machine's fence is asked. */
 function declaredPermissionModesOf(backend: string | null | undefined): { supported: readonly string[] | undefined; unfencedOnly: readonly string[] } | undefined {
   if (!backend) return undefined;
