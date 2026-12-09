@@ -138,6 +138,8 @@ Agents see the list of a task's files with `kanban_get` (`timon task get`).
 
 A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it.
 
+An agent Timon creates this way works in the project's registered folder, whatever the task type and whichever agent the task names: a lead that belongs to no project can hand a task to a project by naming itself, and the project's code tasks still get a worktree, a review and a merge. When the project has no registered folder and the named agent does not belong to it, Timon cannot create the role agent: the task is blocked with that reason, and `kanban_add` warns about it when you create the task. Register the project's folder, or assign one of its agents, then retry the task.
+
 When you specify a project with a registered folder for a `code` or `merge` task, choose an agent whose working directory is in that project's repository. For a `code` task in a project without Git, choose an agent in the project's folder. Timon rejects a mismatched assignment even when the project has a pinned role. A queued task whose worktree belongs to another repository is blocked before it starts.
 
 For `research` tasks, Timon uses the project's **Research** role. If Timon creates the agent, it names it `<project>.researcher`. Agents with the older `researcher` role ID are still eligible and receive the **Research** directives unless you defined a custom role with that ID.
