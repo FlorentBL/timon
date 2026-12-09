@@ -21,6 +21,13 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__kanban_retry',
   'mcp__timon__kanban_list',
   'mcp__timon__kanban_delete',
+  // Reading one task, and the trace of a mission: pure reads the daemon scopes
+  // to the mission's account (`scopedDb` on `GET /api/tasks/:id` and
+  // `GET /api/trace/:id`), like `kanban_list`. A read-only reviewer or a
+  // librarian reads its own task with them; a card resolved to a refusal in an
+  // unattended mission left the doc tasks with nothing to write (#403).
+  'mcp__timon__kanban_get',
+  'mcp__timon__trace_get',
   // Same logic for a project's "TO DO" notebook: cheap writes, without
   // side effects (nothing there spawns an agent, nothing there is dispatched).
   'mcp__timon__project_todo_list',
