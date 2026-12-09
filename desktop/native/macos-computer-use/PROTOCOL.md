@@ -58,7 +58,7 @@ expected: `sleep.ms`, `wheel` `dx`/`dy`, `count`, `n`; never a crash), `too_larg
 accessibility tree without the Accessibility grant: the system would drop the events silently),
 `screen_recording_denied`, `capture_failed`, `window_not_found`, `window_not_visible`, `a11y_element_stale`,
 `a11y_tree_too_large`, `a11y_action_unsupported`, `a11y_failed`, `no_foreground`, `app_not_found`, `launch_failed`,
-`internal`.
+`screen_locked` (with `screen`, the state below), `internal`.
 An error object may carry extra fields, named with the code that has them.
 
 ## Commands
@@ -66,10 +66,28 @@ An error object may carry extra fields, named with the code that has them.
 ### `status`
 
 ```
-result: {"accessibility": bool, "screenRecording": bool, "version": "…", "protocol": 1, "pid": 4242}
+result: {"accessibility": bool, "screenRecording": bool, "screen": {"locked": bool, "asleep": bool, "onConsole": bool},
+         "version": "…", "protocol": 1, "pid": 4242}
 ```
 
 `AXIsProcessTrusted()` and `CGPreflightScreenCaptureAccess()` of the helper process. No prompt.
+
+`screen` is the state of the session: `locked` (`CGSSessionScreenIsLocked` of `CGSessionCopyCurrentDictionary`, or
+the screen saver engine running), `asleep` (`CGDisplayIsAsleep` of the main display) and `onConsole`
+(`kCGSSessionOnConsoleKey`: false after a fast user switch). While any of them stops the screen from being
+usable, `input`, `screenshot`, `focus_window`, `open_app` and `wait_for` with `kind: "stable"` answer the error
+`screen_locked` (with the same `screen` object) before doing anything. Reads through accessibility
+(`a11y_tree`, `list_windows`, `foreground`, the other `wait_for` kinds) are not refused. The helper never
+unlocks a session and never types a password.
+
+### `keep_awake`
+
+`args: {"on": bool, "ttlSeconds"?: 5…600}` → `result: {"held": bool}`.
+
+`on: true` takes the `PreventUserIdleDisplaySleep` power assertion (IOPMAssertion), or renews it, and `on: false`
+releases it. The assertion lets itself go after `ttlSeconds` (default 60) when nobody renews it, so a caller that
+died does not keep the display lit; the process exit releases it too. It keeps the display from sleeping on idle,
+and does nothing against a screen that is already locked or asleep.
 
 ### `request_permissions`
 

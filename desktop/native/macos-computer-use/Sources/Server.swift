@@ -176,9 +176,21 @@ final class Server {
     }
   }
 
+  /// What needs the screen: refused with `screen_locked` while the session is locked, the screen saver runs,
+  /// the display sleeps or another user is switched in. Reads through accessibility are not in this list.
+  private func requiresScreen(_ command: String, _ args: JSON) -> Bool {
+    switch command {
+    case "input", "screenshot", "focus_window", "open_app": return true
+    case "wait_for": return (args["kind"] as? String) == "stable"
+    default: return false
+    }
+  }
+
   private func dispatch(_ command: String, _ args: JSON) throws -> Any {
+    if requiresScreen(command, args) { try ScreenGuard.requireUsable() }
     switch command {
     case "status": return Permissions.status()
+    case "keep_awake": return try handleKeepAwake(args)
     case "request_permissions": return Permissions.request()
     case "input": return try handleInput(args)
     case "foreground": return try handleForeground()
@@ -195,7 +207,7 @@ final class Server {
     case "trust": return ["trusted": AXIsProcessTrusted()]
     case "quit":
       // Answer first, leave after: the caller must read "ok".
-      DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in cleanup(); exit(0) }
+      DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in _ = ScreenGuard.keepAwake(false, ttl: 0); cleanup(); exit(0) }
       return ["quitting": true]
     default: throw HelperError("unknown_command", "Unknown command \"\(command.prefix(40))\".")
     }
