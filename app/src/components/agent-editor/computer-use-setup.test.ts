@@ -100,6 +100,35 @@ test('a missing macOS grant explains the stale entry; the reset button is local 
   });
 });
 
+test('macOS with the helper: the hints name Timon Computer Use, Repair permissions is local and flags a stale grant', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseSetupView } = await import('./computer-use-setup');
+    const repairs: string[] = [];
+    const render = (setup: ComputerSetup, remoteName?: string) => React.act(async () => {
+      root.render(React.createElement(ComputerUseSetupView, {
+        setup, busy: false, onAllow: () => {}, onRestart: () => {}, onReset: () => {}, onRepair: () => repairs.push('repair'), ...(remoteName ? { remoteName } : {}),
+      }));
+    });
+    const missing = mac({ desktop: 'ok', accessibility: 'missing', screen: 'ok', inputTool: 'ok' }, { helper: 'Timon Computer Use' });
+    await render(missing);
+    const text = doc.body.textContent ?? '';
+    assert.match(text, /Accessibility, then turn Timon Computer Use on/);
+    assert.match(text, /Input control \(Timon Computer Use\)/);
+    assert.doesNotMatch(text, /osascript/);
+    assert.ok(!doc.querySelector('[data-computer-stale-grant]'), 'no stale warning before the helper said so');
+    await React.act(async () => { (doc.querySelector('[data-computer-use-repair]') as HTMLElement).click(); });
+    assert.deepEqual(repairs, ['repair']);
+    await render({ ...missing, staleGrant: true });
+    assert.ok(doc.querySelector('[data-computer-stale-grant]'));
+    // Another computer's card: nothing acts on this one.
+    await render({ ...missing, staleGrant: true }, 'MacBook');
+    assert.ok(!doc.querySelector('[data-computer-use-repair]'));
+    // Every grant given: no repair offered.
+    await render(mac({ desktop: 'ok', accessibility: 'ok', screen: 'ok', inputTool: 'ok' }, { helper: 'Timon Computer Use', available: true }));
+    assert.ok(!doc.querySelector('[data-computer-use-repair]'));
+  });
+});
+
 test('Linux: install commands without xdotool, X11 message under Wayland, no Allow button', async () => {
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseSetupView } = await import('./computer-use-setup');

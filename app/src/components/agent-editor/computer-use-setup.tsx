@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
-  COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, requestComputerPermissions, resetComputerPermission, restartComputerApp,
+  COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, repairComputerPermissions, requestComputerPermissions, resetComputerPermission, restartComputerApp,
   type ComputerCheck, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
@@ -23,6 +23,11 @@ const POLL_MS = 3_000;
 const MAC_PATHS: Partial<Record<ComputerCheckKey, string>> = {
   accessibility: 'computerSetup.pathAccessibility',
   screen: 'computerSetup.pathScreen',
+};
+/** The same paths when the grants belong to the "Timon Computer Use" helper rather than to Timon. */
+const HELPER_PATHS: Partial<Record<ComputerCheckKey, string>> = {
+  accessibility: 'computerSetup.pathAccessibilityHelper',
+  screen: 'computerSetup.pathScreenHelper',
 };
 
 /** Whether anything still needs the person: drives the polling. */
@@ -48,7 +53,7 @@ function Line({ label, state, children }: { label: string; state: ComputerCheck;
 }
 
 export function ComputerUseSetupView({
-  setup, busy, onAllow, onRestart, onReset, remoteName,
+  setup, busy, onAllow, onRestart, onReset, onRepair, remoteName,
 }: {
   setup: ComputerSetup;
   busy: boolean;
@@ -56,12 +61,17 @@ export function ComputerUseSetupView({
   onRestart: () => void;
   /** Clears the stale macOS entry of the missing grant. Absent on a remote card: only the person at that computer can. */
   onReset?: (kind: ComputerPermissionKind) => void;
+  /** Clears both macOS entries and asks again. Absent on a remote card, as the reset. */
+  onRepair?: () => void;
   /** The setup is another computer's: its grants are given there, so no button acts on this one. */
   remoteName?: string;
 }): React.ReactElement {
   const mac = setup.platform === 'darwin';
+  // The grants belong to the helper app when the desktop runs it: every hint names it rather than Timon.
+  const helper = mac && !!setup.helper;
   const rows = COMPUTER_CHECK_KEYS.filter((key) => setup.checks[key] !== undefined);
   const grantMissing = !remoteName && mac && (setup.checks.accessibility === 'missing' || setup.checks.screen === 'missing');
+  const canRepair = grantMissing && !!onRepair;
   return (
     <div data-computer-use-setup className="mt-2 rounded-lg bg-muted/30 px-3.5 py-3">
       <div className="text-[13px] font-medium">{remoteName ? t('computerSetup.titleRemote', { name: remoteName }) : t('computerSetup.title')}</div>
@@ -69,15 +79,17 @@ export function ComputerUseSetupView({
       <ul className="mt-1.5">
         {rows.map((key) => {
           const state = setup.checks[key]!;
-          const path = mac ? MAC_PATHS[key] : undefined;
-          const label = key === 'inputTool' ? t(mac ? 'computerSetup.inputToolMac' : 'computerSetup.inputToolLinux') : t(`computerSetup.${key}`);
+          const path = mac ? (helper ? HELPER_PATHS : MAC_PATHS)[key] : undefined;
+          const label = key === 'inputTool'
+            ? t(!mac ? 'computerSetup.inputToolLinux' : helper ? 'computerSetup.inputToolHelper' : 'computerSetup.inputToolMac')
+            : t(`computerSetup.${key}`);
           return (
             <Line key={key} label={label} state={state}>
               {key === 'desktop' && <p className="text-[11.5px] text-muted-foreground">{t(setup.reachable ? 'computerSetup.desktopNoScreen' : remoteName ? 'computerSetup.desktopHintRemote' : 'computerSetup.desktopHint')}</p>}
               {path && <p className="text-[11.5px] text-muted-foreground">{t('computerSetup.pathLead')} {t(path)}</p>}
               {path && (key === 'accessibility' || key === 'screen') && (
                 // Seen by the agent's side too: the hint explains why a ticked entry can still be refused.
-                <p className="text-[11.5px] text-muted-foreground" data-computer-stale-hint={key}>{t('computerSetup.staleHint')}</p>
+                <p className="text-[11.5px] text-muted-foreground" data-computer-stale-hint={key}>{t(helper ? 'computerSetup.staleHintHelper' : 'computerSetup.staleHint')}</p>
               )}
               {path && (key === 'accessibility' || key === 'screen') && !remoteName && onReset && (
                 <div className="mt-1">
@@ -100,7 +112,7 @@ export function ComputerUseSetupView({
               {key === 'a11y' && (
                 <div className="text-[11.5px] text-muted-foreground">
                   <p>{t(state === 'unsupported' ? 'computerSetup.a11yUnsupported' : 'computerSetup.a11yOptional')}</p>
-                  {state === 'missing' && mac && <p>{t('computerSetup.pathLead')} {t('computerSetup.pathAccessibility')}</p>}
+                  {state === 'missing' && mac && <p>{t('computerSetup.pathLead')} {t(helper ? 'computerSetup.pathAccessibilityHelper' : 'computerSetup.pathAccessibility')}</p>}
                   {state === 'missing' && setup.platform === 'linux' && <p>{t('computerSetup.a11yLinux')}</p>}
                 </div>
               )}
@@ -113,6 +125,15 @@ export function ComputerUseSetupView({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={onAllow} data-computer-use-allow>{t('computerSetup.allow')}</Button>
           <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.allowHint')}</span>
+        </div>
+      )}
+      {canRepair && (
+        <div className="mt-2" data-computer-use-repair-row>
+          {setup.staleGrant && <p className="text-[11.5px] text-amber-700 dark:text-amber-400" data-computer-stale-grant>{t('computerSetup.staleGrant')}</p>}
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={onRepair} data-computer-use-repair>{t('computerSetup.repair')}</Button>
+            <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.repairHint')}</span>
+          </div>
         </div>
       )}
       {remoteName ? null : setup.needsRestart ? (
@@ -218,6 +239,14 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     setSetup(await fetchComputerSetup());
   }, []);
 
+  const repair = useCallback(async () => {
+    setBusy(true);
+    const ok = await repairComputerPermissions();
+    setBusy(false);
+    if (!ok) { toast.error(t('computerSetup.repairFailed')); return; }
+    setSetup(await fetchComputerSetup());
+  }, []);
+
   const restart = useCallback(async () => {
     setBusy(true);
     const ok = await restartComputerApp();
@@ -225,5 +254,5 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     if (!ok) toast.error(t('computerSetup.restartFailed'));
   }, []);
 
-  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} />;
+  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} />;
 }

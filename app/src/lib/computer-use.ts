@@ -55,9 +55,13 @@ export interface ComputerSetup {
   checks: Partial<Record<ComputerCheckKey, ComputerCheck>>;
   /** macOS: Screen Recording was just granted and only a restart makes it work. */
   needsRestart: boolean;
+  /** macOS: the name of the helper app the grants are given to ("Timon Computer Use"); null when Timon holds them itself. */
+  helper?: string | null;
+  /** macOS: a grant asked for a while ago is still missing; macOS may keep an entry that no longer applies. */
+  staleGrant?: boolean;
 }
 
-export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false };
+export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, helper: null, staleGrant: false };
 
 /** Reads a `status` answer for the setup card; anything unexpected reads as "desktop not reachable". */
 export function parseComputerSetup(raw: unknown): ComputerSetup {
@@ -77,7 +81,15 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     available: inner.available === true,
     checks,
     needsRestart: inner.needsRestart === true,
+    helper: helperName(inner.helper),
+    staleGrant: inner.staleGrant === true,
   };
+}
+
+/** The helper's name as the desktop reports it: a short plain name, or null. */
+function helperName(raw: unknown): string | null {
+  const name = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).name : undefined;
+  return typeof name === 'string' && name.trim() && name.length <= 100 ? name.trim() : null;
 }
 
 export async function fetchComputerSetup(): Promise<ComputerSetup> {
@@ -250,6 +262,15 @@ export async function resetComputerPermission(kind: ComputerPermissionKind): Pro
   }
 }
 
+/** "Repair permissions": clears both macOS entries of the app that holds the grants, starts it again, and asks again. */
+export async function repairComputerPermissions(): Promise<boolean> {
+  try {
+    return (await fetch('/api/ui/computer/repair_permissions', { method: 'POST' })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** "Restart Timon", after Screen Recording was granted. */
 export async function restartComputerApp(): Promise<boolean> {
   try {
@@ -268,7 +289,7 @@ const UI_ALLOWED: Record<'GET' | 'POST', ReadonlySet<string>> = {
   GET: new Set(['status']),
   // The person's setup of the machine: system prompts and the restart they may need.
   // list_windows is read-only: a person fills the agent's allowed applications from it. focus_window stays the agent's.
-  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app']),
+  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']),
 };
 
 export function uiComputerPath(method: 'GET' | 'POST', command: string): string | null {
