@@ -25,7 +25,7 @@ The `pi-acp` adapter earlier versions of Timon needed is no longer used; you can
 
 ## Models
 
-Timon does not pick a model for Pi: the default is Pi's own. Pi routes to several providers, so the model picker lists what your Pi setup offers, read from `pi --list-models` and refreshed at most every 12 hours. You can switch model during a conversation, between two replies. Images you attach are sent when the selected model accepts them; otherwise the agent is told they were left out.
+Timon does not pick a model for Pi: the default is Pi's own. Pi routes to several providers, so the model picker lists what your Pi setup offers, read from `pi --list-models` and refreshed at most every 12 hours. The context gauge takes each model's window from the `context` column of that list (Pi rounds it, `184.3K` for 184,320 tokens); a window you type for the model in **Settings → AI models → Providers** wins over it. You can switch model during a conversation, between two replies. Images you attach are sent when the selected model accepts them; otherwise the agent is told they were left out.
 
 ## What agents can do
 
