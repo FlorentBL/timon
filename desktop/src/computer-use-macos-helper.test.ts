@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MacHelperClient, installMacHelper, macHelperPaths } from './computer-use-mac-helper.js';
+import { MacHelperError } from './computer-use-mac-port.js';
 
 const native = join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'macos-computer-use');
 const hasSwiftc = (): boolean => {
@@ -285,4 +287,35 @@ test('macOS helper: a11y_tree reads an open window; nothing is acted on', { skip
       return;
     }
   });
+});
+
+test('macOS helper: installed under a home and driven by the desktop client; reads only', { skip, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cu-'));
+  const children: ChildProcess[] = [];
+  try {
+    const built = execFileSync('sh', [join(native, 'build.sh')], { env: { ...process.env, OUT_DIR: join(dir, 'build') }, encoding: 'utf8' }).trim().split('\n').pop()!;
+    const paths = macHelperPaths(join(dir, 'h'));
+    assert.equal(installMacHelper(built, paths.app), 'installed');
+    assert.equal(installMacHelper(built, paths.app), 'unchanged', 'a second start leaves the installed copy, and its grants, alone');
+    // The executable itself: a test has no grant to keep, and LaunchServices would register a throwaway bundle.
+    const client = new MacHelperClient({
+      ...paths,
+      launch: async (app, args) => { children.push(spawn(join(app, 'Contents', 'MacOS', 'timon-computer-use'), args, { stdio: 'ignore' })); },
+      startTimeoutMs: 10_000,
+    });
+    const status = await client.call('status');
+    assert.equal(typeof status?.accessibility, 'boolean');
+    assert.equal(client.info?.protocol, 1);
+    assert.ok(Array.isArray((await client.call('list_windows'))?.windows));
+    await assert.rejects(client.call('focus_window', { id: 'not-an-id' }), (e: unknown) => e instanceof MacHelperError && e.code === 'invalid_args');
+    assert.equal(await client.restart(), true);
+    assert.equal(children.length, 2);
+    assert.equal(typeof (await client.call('foreground'))?.name, 'string');
+    await client.close();
+    await new Promise((resolve) => (children[1]!.exitCode !== null ? resolve(null) : children[1]!.once('exit', resolve)));
+    assert.throws(() => statSync(paths.socket), 'the helper quit with the client and removed its socket');
+  } finally {
+    for (const child of children) child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
