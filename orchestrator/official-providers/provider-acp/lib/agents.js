@@ -298,6 +298,19 @@ export const ACP_AGENTS = Object.freeze([
     // `hermes-acp` announces no `mcpCapabilities`, yet takes an `McpServerHttp` and connects with its headers
     // (hermes-agent 0.22.5, verified against a loopback HTTP server): it gets the user's remote servers.
     mcpHttp: 'always',
+    // `hermes-acp` announces `default` (asks before edits), `accept_edits` (allows workspace and temp-dir edits,
+    // still asks for sensitive paths) and `dont_ask` (allows file edits except sensitive paths). Hermes keeps a
+    // session's mode across `session/resume`, so every Timon mode is mapped: an agent taken out of Accept edits
+    // goes back to `default` instead of editing unasked in each mission that reopens its session. `dontAsk` is
+    // NOT `dont_ask`: Timon's refuses what was not pre-approved, Hermes' allows file edits.
+    sessionModes: {
+      plan: 'default',
+      default: 'default',
+      auto: 'default',
+      dontAsk: 'default',
+      bypassPermissions: 'default',
+      acceptEdits: 'accept_edits',
+    },
     binary: HERMES.binary,
     declares: { credentialDirs: HERMES.credentialDirs },
   },

@@ -724,3 +724,45 @@ for (const c of SESSION_CASES) {
     signIn: { script: signedOut, message: c.signIn },
   }, { cwd: tmpdir() }), `[${c.id} session]`);
 }
+
+test('Hermes: Accept edits selects its `accept_edits` session mode, every other mode its `default` (#139)', async () => {
+  const { defineProvider } = await import('../backends/acp/provider.js');
+  const { createAcpReplayPeer } = await import('../../../packages/provider-testing/src/acp-checks.js');
+  const spec = ACP_AGENTS.find((agent) => agent.id === 'hermes')!;
+  const services = { mcp: async () => ({ servers: [] }), binary: { converse: async () => { throw new Error('no model probe in this test'); } } } as unknown as Parameters<typeof defineProvider>[0];
+  const modes = (current: string) => ({
+    currentModeId: current,
+    availableModes: ['default', 'accept_edits', 'dont_ask'].map((id) => ({ id, name: id })),
+  });
+  /** Opens a Hermes session announcing `current`; returns the mode ids Timon switched to. */
+  const switched = async (permissionMode: string, current: string): Promise<unknown[]> => {
+    const peer = createAcpReplayPeer([
+      { on: 'initialize', reply: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } },
+      { on: 'session/new', reply: { sessionId: 's-1', modes: modes(current) } },
+      { on: 'session/set_mode', reply: {} },
+    ]);
+    const definition = defineProvider(services, spec);
+    assert.equal(definition.codec.kind, 'driver');
+    if (definition.codec.kind !== 'driver') return [];
+    const driver = definition.codec.openSession({
+      io: peer.io,
+      spawn: opts({}, { permission_mode: permissionMode }),
+      host: { emit: () => undefined, requestPermission: async () => ({ allow: false }) },
+      profileId: 'hermes',
+    });
+    try {
+      await driver.start();
+      return peer.received.filter((m) => m.method === 'session/set_mode').map((m) => (m.params as { modeId: string }).modeId);
+    } finally {
+      driver.close();
+      peer.close();
+    }
+  };
+  assert.deepEqual(await switched('acceptEdits', 'default'), ['accept_edits']);
+  for (const mode of ['plan', 'default', 'auto', 'dontAsk', 'bypassPermissions']) {
+    assert.deepEqual(await switched(mode, 'default'), [], `${mode} stays in default`);
+    assert.deepEqual(await switched(mode, 'accept_edits'), ['default'], `${mode}: a resumed session left in accept_edits goes back`);
+    assert.deepEqual(await switched(mode, 'dont_ask'), ['default'], `${mode}: a session left in dont_ask goes back`);
+  }
+  assert.ok(!Object.values(spec.sessionModes ?? {}).includes('dont_ask'), 'nothing maps to Hermes\' allow-all-edits mode');
+});
