@@ -258,6 +258,48 @@ function tokenAskers(plan) {
     return names;
 }
 
+/**
+ * `tool_timeout_sec` of the forms server (`timon_ask`: a question, a plan to approve), in seconds.
+ * Codex ends any MCP tool call at its own limit (60 s on older CLIs, 300 s on 0.169: "timed out
+ * awaiting tools/call after 300s"), then cancels it, and sends no progress token on `tools/call`, so
+ * the bridge's heartbeat cannot keep it open: without this line a question the person had not
+ * answered yet was cut on codex's side, the agent went on without the answer, and the card was
+ * retired as abandoned. Checked on codex 0.169 with a server that answers after 330 s: cut at 300 s
+ * without the line, answer delivered with it. In a conversation a question waits for the person, so the limit is a
+ * year, which codex reads as "never". An autonomous mission is still bounded by Timon's own card
+ * delay, which answers long before.
+ */
+export const FORMS_TOOL_TIMEOUT_SEC = 365 * 24 * 60 * 60;
+
+/**
+ * The table keys of the servers whose calls wait for a person: the forms server, by role. Keys as
+ * `serializeCodexMcpToml` writes them (a character outside a TOML bare key becomes `_`).
+ *
+ * @param {import('@timon-ai/sdk/provider').ProviderMcpPlan} plan
+ * @returns {Set<string>}
+ */
+function personWaiters(plan) {
+    return new Set(plan.servers
+        .filter((server) => server.role === 'forms')
+        .map((server) => server.name.replace(/[^A-Za-z0-9_-]+/g, '_')));
+}
+
+/**
+ * Gives the named `[mcp_servers.<key>]` tables a `tool_timeout_sec`. The line goes right under the
+ * table's header: in TOML a key belongs to the last header above it, so it can never land in the
+ * server's `.env` sub-table.
+ *
+ * @param {string | null} toml what `serializeCodexMcpToml` wrote
+ * @param {Set<string>} keys
+ * @param {number} seconds
+ * @returns {string | null}
+ */
+export function withToolTimeout(toml, keys, seconds) {
+    if (!toml || keys.size === 0)
+        return toml;
+    return toml.replace(/^\[mcp_servers\.([A-Za-z0-9_-]+)\]$/gm, (header, key) => (keys.has(key) ? `${header}\ntool_timeout_sec = ${seconds}` : header));
+}
+
 /** MIME → file extension for attached images. Codex infers the format from the
  *  content, but a correct extension avoids ambiguity. */
 const IMAGE_EXT = {
@@ -430,9 +472,9 @@ export function createCodexProvider(services, log) {
         // forms server only serves its forms (a question, the Kanban planner).
         const plan = await services.mcp(opts);
         const askers = tokenAskers(plan);
-        const servers = runtime.mcp.serializeCodexMcpToml(withoutToken(plan), {
+        const servers = withToolTimeout(runtime.mcp.serializeCodexMcpToml(withoutToken(plan), {
             forward: (server) => (askers.has(server.name) ? ['TIMON_API_TOKEN'] : []),
-        });
+        }), personWaiters(plan), FORMS_TOOL_TIMEOUT_SEC);
         // config.toml. Rewritten every spawn so MCP toggles take effect on the next turn without
         // surgery. The provider's root key first (a TOML constraint), then the Windows sandbox, the
         // base Timon config, the servers, and the custom provider block — each stays independent.
