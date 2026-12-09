@@ -726,7 +726,7 @@ for (const c of SESSION_CASES) {
   }, { cwd: tmpdir() }), `[${c.id} session]`);
 }
 
-test('Hermes: Accept edits selects its `accept_edits` session mode, every other mode its `default` (#139)', async () => {
+test('Hermes: Accept edits selects `accept_edits`, Bypass `dont_ask`, every other mode `default`, also on a resumed session', async () => {
   const { defineProvider } = await import('../backends/acp/provider.js');
   const { createAcpReplayPeer } = await import('../../../packages/provider-testing/src/acp-checks.js');
   const spec = ACP_AGENTS.find((agent) => agent.id === 'hermes')!;
@@ -760,10 +760,14 @@ test('Hermes: Accept edits selects its `accept_edits` session mode, every other 
     }
   };
   assert.deepEqual(await switched('acceptEdits', 'default'), ['accept_edits']);
-  for (const mode of ['plan', 'default', 'auto', 'dontAsk', 'bypassPermissions']) {
+  assert.deepEqual(await switched('bypassPermissions', 'default'), ['dont_ask']);
+  assert.deepEqual(await switched('bypassPermissions', 'accept_edits'), ['dont_ask']);
+  for (const mode of ['plan', 'default', 'dontAsk']) {
     assert.deepEqual(await switched(mode, 'default'), [], `${mode} stays in default`);
     assert.deepEqual(await switched(mode, 'accept_edits'), ['default'], `${mode}: a resumed session left in accept_edits goes back`);
     assert.deepEqual(await switched(mode, 'dont_ask'), ['default'], `${mode}: a session left in dont_ask goes back`);
   }
-  assert.ok(!Object.values(spec.sessionModes ?? {}).includes('dont_ask'), 'nothing maps to Hermes\' allow-all-edits mode');
+  // Timon's dontAsk refuses what was not pre-approved; Hermes' dont_ask allows edits: only Bypass reaches it.
+  const toDontAsk = Object.entries(spec.sessionModes ?? {}).filter(([, id]) => id === 'dont_ask').map(([mode]) => mode);
+  assert.deepEqual(toDontAsk, ['bypassPermissions']);
 });
