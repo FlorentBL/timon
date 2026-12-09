@@ -102,6 +102,33 @@ export function settingLockedBy(body: unknown): 'env' | 'config' | null {
   return source === 'env' || source === 'config' ? source : null;
 }
 
+export const UPDATE_CHANNEL_SETTING = 'TIMON_UPDATE_CHANNEL';
+
+export type UpdateChannel = 'stable' | 'beta';
+export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'beta'];
+
+export type ChannelRowView = { channel: UpdateChannel; buildChannel: UpdateChannel };
+
+/**
+ * The "Update channel" row: the channel the check reads. None for a source
+ * build, which never checks, nor for a daemon too old to honour the setting.
+ */
+export function channelRowView(status: UpdateStatus | null): ChannelRowView | null {
+  if (!status || status.state === 'dev' || !status.channelSetting) return null;
+  const { channel, buildChannel } = status;
+  if (channel === 'dev' || !buildChannel || buildChannel === 'dev') return null;
+  return { channel, buildChannel };
+}
+
+/**
+ * What choosing `chosen` writes: the build's own channel clears the setting
+ * back to `auto`, so the daemon keeps following whatever build is installed
+ * next; the other channel is written as is.
+ */
+export function channelSettingValue(chosen: UpdateChannel, buildChannel: UpdateChannel): UpdateChannel | null {
+  return chosen === buildChannel ? null : chosen;
+}
+
 export const NOTICES_SETTING = 'TIMON_NOTICES_CHECK';
 
 /** The value of `TIMON_NOTICES_CHECK` in `GET /api/ui/settings`, or `null` when the answer does not carry it. */

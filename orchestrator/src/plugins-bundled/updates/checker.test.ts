@@ -11,7 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as reference from '../../../../scripts/release-manifest.mjs';
 import type { BuildChannel } from '../../build-info.js';
-import { RETRY_JITTER, UpdateChecker, USER_AGENT, checkDelayAfter, entryFor, firstCheckDelay, type FetchLike, type UpdateOffer } from './checker.js';
+import {
+  RETRY_JITTER, UpdateChecker, USER_AGENT, channelSettingOf, checkDelayAfter, effectiveChannel, entryFor, firstCheckDelay,
+  type FetchLike, type UpdateChannelSetting, type UpdateOffer,
+} from './checker.js';
 import { RELEASES_SIGNATURE_DOMAIN, RELEASES_URL, type ReleasePublicKey } from './manifest.js';
 
 type Entry = Parameters<typeof reference.composeReleasesPayload>[0]['entry'];
@@ -52,6 +55,7 @@ function checker(opts: {
   body?: () => string;
   response?: (url: string) => Response | Promise<Response>;
   channel?: BuildChannel;
+  channelSetting?: UpdateChannelSetting;
   installed?: string;
   enabled?: boolean;
   now?: Date;
@@ -62,10 +66,16 @@ function checker(opts: {
   const logs: string[] = [];
   const fake = fakeFetch(opts.response ?? (() => new Response(opts.body?.() ?? '{}')));
   let now = opts.now ?? new Date('2026-11-10T09:00:00.000Z');
-  const settings = { enabled: opts.enabled ?? true, channel: opts.channel ?? 'beta' as BuildChannel, installed: opts.installed ?? '0.1.6' };
+  const settings = {
+    enabled: opts.enabled ?? true,
+    channel: opts.channel ?? 'beta' as BuildChannel,
+    channelSetting: opts.channelSetting ?? 'auto' as UpdateChannelSetting,
+    installed: opts.installed ?? '0.1.6',
+  };
   const instance = new UpdateChecker({
     enabled: () => settings.enabled,
     channel: () => settings.channel,
+    channelSetting: () => settings.channelSetting,
     installed: () => settings.installed,
     keyring: () => keyring,
     stateFile: opts.stateFile ?? join(mkdtempSync(join(tmpdir(), 'timon-updates-')), 'updates', 'state.json'),
@@ -398,4 +408,100 @@ test('the interval after a success is not jittered', async () => {
   const c = checker({ now: at, body: () => text, random: () => 0 });
   await c.instance.check();
   assert.equal(c.instance.nextCheckAt(INTERVAL), at.getTime() + INTERVAL);
+});
+
+/** As release.yml leaves it: 0.1.7 on both channels, then 0.1.8 on beta alone, waiting for its promotion. */
+function betaPhase(): string {
+  const first = reference.composeReleasesPayload({ entry: entry('0.1.7', at), now: at }).payload;
+  const next = reference.composeReleasesPayload({ previous: first, entry: entry('0.1.8', at), now: at, targets: ['beta'] }).payload;
+  return reference.serializeEnvelope(reference.signReleasesPayload(next, key));
+}
+
+test('the channel setting: auto follows the build, a source build stays dev, anything else reads as auto', () => {
+  assert.equal(effectiveChannel('stable', 'auto'), 'stable');
+  assert.equal(effectiveChannel('beta', 'auto'), 'beta');
+  assert.equal(effectiveChannel('stable', 'beta'), 'beta');
+  assert.equal(effectiveChannel('beta', 'stable'), 'stable');
+  assert.equal(effectiveChannel('dev', 'beta'), 'dev');
+  assert.equal(channelSettingOf('beta'), 'beta');
+  assert.equal(channelSettingOf('stable'), 'stable');
+  for (const raw of ['auto', '', 'nightly', 'BETA', undefined]) assert.equal(channelSettingOf(raw), 'auto');
+});
+
+test('a stable build set to beta is offered the version still in its beta phase', async () => {
+  const text = betaPhase();
+  const plain = checker({ body: () => text, channel: 'stable', installed: '0.1.6' });
+  assert.equal((await plain.instance.check()).available?.version, '0.1.7');
+
+  const opted = checker({ body: () => text, channel: 'stable', channelSetting: 'beta', installed: '0.1.6' });
+  const status = await opted.instance.check();
+  assert.equal(status.state, 'available');
+  assert.equal(status.available?.version, '0.1.8');
+  assert.equal(status.channel, 'beta');
+  assert.equal(status.buildChannel, 'stable');
+  assert.equal(status.channelSetting, 'beta');
+  assert.deepEqual(opted.offers.map((o) => [o.offer.version, o.channel]), [['0.1.8', 'beta']]);
+});
+
+test('a beta build set to stable reads the stable channel alone', async () => {
+  const c = checker({ body: betaPhase, channel: 'beta', channelSetting: 'stable', installed: '0.1.6' });
+  const status = await c.instance.check();
+  assert.equal(status.available?.version, '0.1.7');
+  assert.equal(status.channel, 'stable');
+  assert.equal(status.buildChannel, 'beta');
+});
+
+test('moving back from beta to stable never offers an older version', async () => {
+  const c = checker({ body: betaPhase, channel: 'stable', channelSetting: 'beta', installed: '0.1.8' });
+  assert.equal((await c.instance.check()).state, 'up_to_date');
+  c.settings.channelSetting = 'auto';
+  const status = await c.instance.check();
+  assert.equal(status.state, 'up_to_date');
+  assert.equal(status.available, null);
+  assert.equal(c.offers.length, 0);
+});
+
+test('a channel change drops the other channel\'s offer at once and makes a check due without waiting 6 h', async () => {
+  const c = checker({ now: at, body: betaPhase, channel: 'stable', installed: '0.1.6' });
+  await c.instance.check();
+  assert.equal(c.instance.status().available?.version, '0.1.7');
+  assert.equal(c.instance.nextCheckAt(INTERVAL), at.getTime() + INTERVAL);
+
+  c.settings.channelSetting = 'beta';
+  const switched = c.instance.status();
+  assert.equal(switched.state, 'unchecked', 'what was read for stable does not speak for beta');
+  assert.equal(switched.available, null);
+  assert.ok(c.instance.nextCheckAt(INTERVAL) <= at.getTime(), 'due now');
+
+  const after = await c.instance.check();
+  assert.equal(after.available?.version, '0.1.8');
+  assert.equal(c.instance.nextCheckAt(INTERVAL), at.getTime() + INTERVAL);
+
+  c.settings.channelSetting = 'stable';
+  assert.equal(c.instance.status().available, null, 'the beta offer is gone as soon as stable is chosen');
+  assert.equal((await c.instance.check()).available?.version, '0.1.7');
+  assert.deepEqual(c.offers.map((o) => o.offer.version), ['0.1.7', '0.1.8', '0.1.7']);
+});
+
+test('a check asked right after a channel change is not answered by the one already under way', async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const text = betaPhase();
+  const c = checker({ channel: 'stable', installed: '0.1.6', response: async () => { await gate; return new Response(text); } });
+  const first = c.instance.check();
+  c.settings.channelSetting = 'beta';
+  const second = c.instance.check();
+  release();
+  assert.equal((await first).channel, 'beta', 'the status is read once the check ends');
+  const status = await second;
+  assert.equal(status.available?.version, '0.1.8');
+  assert.equal(c.calls.length, 2);
+});
+
+test('a source build set to beta still never checks', async () => {
+  const c = checker({ body: betaPhase, channel: 'dev', channelSetting: 'beta' });
+  const status = await c.instance.check();
+  assert.equal(status.state, 'dev');
+  assert.equal(status.channel, 'dev');
+  assert.equal(c.calls.length, 0);
 });
