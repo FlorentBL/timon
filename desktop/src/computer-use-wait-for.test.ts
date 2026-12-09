@@ -81,7 +81,7 @@ test('wait_for validates what it waits for, and bounds the delay at 15 s', () =>
 });
 
 test('the matching rules ignore case and accents, and an application is a whole name', () => {
-  assert.equal(textMatches('Enregistrer sous… — Éditeur', 'editeur'), true);
+  assert.equal(textMatches('Save as… — Caf\u00e9 editor', 'CAFE'), true);
   assert.equal(textMatches('anything', '  '), false);
   assert.equal(appMatches({ name: 'TextEdit', exe: 'TextEdit', bundle: 'com.apple.TextEdit' }, 'textedit.app'), true);
   assert.equal(appMatches({ name: 'TextEdit', bundle: 'com.apple.TextEdit' }, 'com.apple.textedit'), true);
