@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.timon.desktop.computer-use</string>
+  <key>CFBundleName</key>
+  <string>Timon Computer Use</string>
+  <key>CFBundleDisplayName</key>
+  <string>Timon Computer Use</string>
+  <key>CFBundleExecutable</key>
+  <string>timon-computer-use</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Timon Computer Use reads the screen so that Timon agents can see the application they were allowed to work in.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Timon Computer Use asks other applications to act, when an agent was allowed to work in them.</string>
+</dict>
+</plist>

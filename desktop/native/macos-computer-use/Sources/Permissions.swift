@@ -1,0 +1,36 @@
+// The two grants this process carries on its own: Accessibility (posting events, reading windows)
+// and Screen Recording (window titles from the window server, captures in a later step).
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+let helperProtocolVersion = 1
+
+enum Permissions {
+  static func accessibilityTrusted() -> Bool { AXIsProcessTrusted() }
+
+  static func status() -> JSON {
+    [
+      "accessibility": AXIsProcessTrusted(),
+      "screenRecording": CGPreflightScreenCaptureAccess(),
+      "version": appVersion(),
+      "protocol": helperProtocolVersion,
+      "pid": Int(ProcessInfo.processInfo.processIdentifier),
+    ]
+  }
+
+  /// Asks the system to show its own prompts. Returns the state afterwards, which stays false until the
+  /// person has ticked the box (and, for Screen Recording, restarted the process).
+  static func request() -> JSON {
+    onMain {
+      // The literal of kAXTrustedCheckOptionPrompt.
+      _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+      _ = CGRequestScreenCaptureAccess()
+    }
+    return status()
+  }
+}
+
+func appVersion() -> String {
+  (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.0"
+}
