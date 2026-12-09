@@ -503,6 +503,32 @@ test('a Timon page refusal from the desktop keeps its own code and never echoes 
   } finally { server.close(); }
 });
 
+test('a locked-screen refusal from the desktop keeps its code (409) and tells the agent to stop, never to unlock', async () => {
+  const server = (await import('node:http')).createServer((_req, res) => {
+    res.statusCode = 409;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: false, code: 'computer_screen_locked', error: 'The screen cannot be used right now.' }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { mkdtempSync, mkdirSync: mk, writeFileSync: write } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  mk(join(home, 'computer-native'));
+  write(join(home, 'computer-native', 'provider.json'), JSON.stringify({ version: 1, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'x'.repeat(40), pid: 1 }));
+  try {
+    await assert.rejects(callNativeComputer('screenshot', {}, 'agent', { home, allowedApps: [{ app: 'TextEdit', mode: 'foreground' }] }), (error: NativeComputerError) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.body.code, 'computer_screen_locked');
+      assert.match(error.body.error, /Stop now and tell the user/);
+      assert.match(error.body.error, /Never try to unlock it/);
+      assert.match(error.body.error, /type a password/);
+      return true;
+    });
+  } finally { server.close(); }
+});
+
 test('open_app is an agent\'s command: validated, given a longer time limit, refused to people and anonymous callers', async () => {
   assert.equal((await post('open_app', { app: 'TextEdit' }, 'anonymous')).status, 401);
   assert.equal((await post('open_app', { app: 'TextEdit' }, 'user')).json.code, 'computer_mission_token_required');
