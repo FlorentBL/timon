@@ -175,7 +175,7 @@ export type UsageStrategy = {
     /** `profile` says whether the probe applies (a third-party endpoint behind the same CLI has no such quota). */
     probe(profile?: ProfileRuntime, options?: UsageProbeOptions): Promise<AccountUsage | null>;
 };
-/** Model ids the CLI itself says this account may use; rejects when it cannot tell. Never opens a session to ask. */
+/** Model ids the CLI itself says this account may use, or `DiscoveredModel` entries carrying a model's levels and context window; rejects when it cannot tell. Never opens a session to ask. */
 export type ModelsStrategy = {
     discover(profile: ProfileRuntime): Promise<Array<string | DiscoveredModel>>;
 };

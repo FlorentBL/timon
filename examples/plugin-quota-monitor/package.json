@@ -10,7 +10,7 @@
   },
   "files": ["lib", "icon.svg", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.24.0"
+    "@timon-ai/sdk": "^0.27.0"
   },
   "timon": {
     "id": "quota-monitor",
