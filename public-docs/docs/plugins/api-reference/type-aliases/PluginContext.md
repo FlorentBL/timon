@@ -360,6 +360,14 @@ inactive. Register unconditionally and throw when the key is missing.
 `envFrom` / `requiredEnv` / vault references, which read the daemon's own
 state, are not part of what a plugin may declare.
 
+A profile on the official Codex provider (any provider the release ships
+that serves the OpenAI Responses API) launches that provider's CLI for the
+plugin only as a Responses profile (API 28): no `cmd`, a `providerConfig`
+with `wireApi: 'responses'`, and an `env` function that returns only the
+variable `providerConfig.envKey` names. The daemon's errors and logs never
+quote what the function returned or threw. A profile that would run `claude`
+or `codex` otherwise throws at registration from API 28 on.
+
 A `RemoteDialect` (`transport: 'remote'`, API 7) spawns nothing: no binary,
 so no allowlist to pass. Its driver reaches the agent with `ctx.fetch`,
 under `http:outbound` and `pluginPolicy.http`, like any other plugin call.

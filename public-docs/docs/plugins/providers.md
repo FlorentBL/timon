@@ -18,7 +18,7 @@ row that fits.
 | An endpoint that speaks the Anthropic API or OpenAI Responses, for your own installation | Nothing: a form or a JSON file | [Add a provider](../usage/add-a-provider.md) |
 | The same endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
 | An agent that is in the official ACP registry | Nothing: install it from Settings | [Agents from the ACP registry](#agents-from-the-acp-registry) |
-| An endpoint whose key must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
+| An OpenAI Responses endpoint whose token must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
 | An agent that speaks ACP and is not in the registry | One row of data on the daemon's ACP engine | [Write it with the SDK's provider kit](#write-it-with-the-sdks-provider-kit) |
 | A CLI that prints one JSON object per line | A provider definition: launch line and line parser | [Build a provider on the engine](#build-a-provider-on-the-engine) |
 | An agent reached over HTTP or WebSocket, no local process | A remote provider | [Drive a remote agent](#drive-a-remote-agent-with-no-local-process) |
@@ -494,33 +494,67 @@ published checksum · verified 1.5.0 available to replace it*.
 
 ## Add code for dynamic credentials
 
-Use a host entry point when a token must be refreshed. Declare `main` in the
-package, omit `timon.backends`, and keep `backends:register`, a secret setting,
-and the `settings` permission. For example, `lib/index.ts`:
+Use a host entry point when a token must be refreshed, for an endpoint that
+speaks the **OpenAI Responses API**: Timon's Codex provider runs it, and your
+code only supplies the token. Declare `main` in the package, omit
+`timon.backends`, require API 28 (`"apiVersion": 28`), and keep
+`backends:register`, a secret setting, and the `settings` permission. For
+example, `lib/index.ts`:
 
 ```ts
 import type { PluginContext, RegisteredProfile, EnvResolver } from '@timon-ai/sdk';
 
+const TOKEN_VARIABLE = 'BACKEND_ACME_GATEWAY_TOKEN';
+
 export function apply(ctx: PluginContext) {
-  const env: EnvResolver = () => {
-    const apiKey = ctx.settings.get('apiKey');
-    if (typeof apiKey !== 'string' || !apiKey) throw new Error('Missing provider key');
-    return { ANTHROPIC_AUTH_TOKEN: apiKey };
+  const env: EnvResolver = async () => {
+    const clientSecret = ctx.settings.get('clientSecret');
+    if (typeof clientSecret !== 'string' || !clientSecret) throw new Error('Missing client secret');
+    const token = await exchangeForAccessToken(clientSecret); // your OIDC or OAuth exchange
+    return { [TOKEN_VARIABLE]: token };
   };
   const profile: RegisteredProfile = {
-    id: 'acme-dynamic',
-    dialect: 'claude',
-    label: 'Acme dynamic credentials',
-    env: async () => ({
-      ...await env(),
-      ANTHROPIC_BASE_URL: 'https://anthropic.example.test',
-    }),
+    id: 'acme-gateway',
+    dialect: 'codex',
+    label: 'Acme gateway',
+    providerConfig: {
+      id: 'acme-gateway',
+      name: 'Acme gateway',
+      baseUrl: 'https://gateway.example.com/v1',
+      envKey: TOKEN_VARIABLE,
+      wireApi: 'responses',
+    },
+    env,
     defaultModel: 'example-model',
     models: [{ slug: 'example-model', label: 'Example model' }],
   };
   ctx.backends.registerProfile(profile);
 }
 ```
+
+The rules of such a profile:
+
+- **`env` returns the token and nothing else.** The object must hold exactly
+  one entry, named by `providerConfig.envKey`, with a non-empty value. Any
+  other key refuses the launch. The name must start with `OPENAI_` or
+  `BACKEND_`: the Codex CLI reads it, and other names are refused.
+- **`env` is a function.** It is called at every launch, so a token that lives
+  a few minutes is fresh for each mission. A literal value is refused.
+- **No `cmd`, no `credentialDirs`.** Timon's Codex provider chooses, checks and
+  launches its own program; your profile cannot replace it.
+- **`providerConfig.wireApi` is `'responses'`**, `providerConfig.id` is 1 to 40
+  letters, digits, `-` or `_`, and `baseUrl` is an http(s) URL.
+- **What your profile does not get.** Its missions receive no Timon token, no
+  secrets-vault entry, no subscription sign-in and no sign-in folder. Your
+  plugin's own `ctx.host.exec` still cannot run `codex`.
+
+A profile on Claude's or Codex's provider that breaks one of these rules can
+never launch. From API 28 `registerProfile` throws and names every rule it
+breaks. A plugin that declares an older API registers it, but the profile is
+never offered: the reason appears in the daemon's log and in Settings ›
+AI models. For an Anthropic-compatible endpoint, use the form or a backend file
+in [Add a provider](../usage/add-a-provider.md) instead, or write a provider of
+your own.
 
 Compile TypeScript to JavaScript and point `main` at that output before
 packaging. The file only imports types, so `@timon-ai/sdk` is a development
@@ -572,6 +606,10 @@ const env: EnvResolver = async (launch) => {
 };
 ```
 
+This example is for a provider of your own. On Timon's Codex provider, return
+only the variable `providerConfig.envKey` names: the endpoint is fixed in
+`providerConfig`, so it cannot change per user.
+
 What the function returns on a probe is not always thrown away: the profile's
 usage probe and the daemon's one-shot prompts (summaries, dreaming) start the
 CLI with it. A **local** per-user profile that returns `{}` there will see those
@@ -595,27 +633,23 @@ inside the function instead.
 
 ### Put a profile on a provider Timon ships
 
-Kimi is a profile on the Claude provider and Ollama Cloud a profile on Codex's:
-they bring an endpoint, a key and a model list, and inherit everything else. You
-can do the same. Register a profile whose `dialect` is `claude` or `codex` (the
-IDs of those providers) and your endpoint gets the launch line, the event
-decoding, the permission cards, session resume, usage-limit detection and the
-thinking controls of the provider it rides on, with no protocol code of yours.
+Ollama Cloud is a profile on the Codex provider: it brings an endpoint, a key
+and a model list, and inherits everything else. A plugin can do the same for an
+endpoint that speaks the OpenAI Responses API. Register a profile whose
+`dialect` is `codex`, following the rules of
+[Add code for dynamic credentials](#add-code-for-dynamic-credentials), and your
+endpoint gets the launch line, the event decoding, the permission cards,
+session resume and the thinking controls of the Codex provider, with no
+protocol code of yours.
 
-```ts
-ctx.backends.registerProfile({
-  id: 'acme-claude',
-  dialect: 'claude',
-  label: 'Acme (Anthropic API)',
-  env: async () => ({ ANTHROPIC_BASE_URL: 'https://anthropic.example.test', ANTHROPIC_AUTH_TOKEN: await freshToken() }),
-  defaultModel: 'example-model',
-  models: [{ slug: 'example-model', label: 'Example model' }],
-})
-```
+The Claude provider runs Claude Code, which a plugin's profile never launches:
+Kimi and GLM (Z.ai) are profiles shipped with Timon, not a recipe for plugins.
+For an endpoint that speaks the Anthropic API, use the form or a backend file in
+[Add a provider](../usage/add-a-provider.md).
 
 What to expect:
 
-- **Your profile waits for its provider.** If the Claude or Codex provider is not
+- **Your profile waits for its provider.** If the Codex provider is not
   loaded yet, or is switched off, your profile registers and stays inactive until
   it is back. A dialect that no provider supplies is refused with a reason, so a
   typo is not mistaken for a wait.
@@ -626,8 +660,8 @@ What to expect:
   and cannot choose the program to run: the provider you ride on launches its
   own CLI, and a provider you write yourself is refused if it launches `claude`,
   `codex`, `timon`, a shell or an interpreter. The subscription login of the underlying
-  provider is not yours either: your profile authenticates with the credentials
-  its `env` returns.
+  provider is not yours either: your profile authenticates with the token
+  its `env` returns, and its missions get no Timon token and no vault entry.
 - **Fallback.** Give a profile a `fallbackRank` only if you want Timon to pick it
   automatically when a quota runs out; leave it out for a provider of unknown
   quality.
