@@ -250,7 +250,7 @@ The same tab holds **Worktree creation without progress** (2 min by default, `TI
 
 ## Answer deadlines on autonomous missions (Permissions)
 
-A card opened by a mission nobody is watching (a Kanban task, a routine, a sub-mission) does not wait forever: past a delay, the agent is told it got no answer and goes on without it. The card shows the time left (**Expires in 12:34**). A conversation you are having never expires. **Settings → Missions → Permissions** sets the delays:
+A card opened by a mission nobody is watching (a Kanban task, a routine, a sub-mission) does not wait forever: past a delay, the agent is told it got no answer and goes on without it. The card shows the time left (**Expires in 12:34**). A conversation you are having never expires: a question or a plan the agent asks you waits until you answer, whatever its provider. One exception remains, an agent CLI with a limit of its own that Timon cannot lift (Hermes ends a call after 5 min): its card then stays answerable, and your answer reaches the mission as a new message. **Settings → Missions → Permissions** sets the delays:
 
 - **Delay before auto-deny (autonomous missions)** (5 min by default): an Allow / Deny card, when no phone could be notified.
 - **Delay before auto-deny (human notified)** (35 min by default): the same card, once a push notification reached one of your devices.
