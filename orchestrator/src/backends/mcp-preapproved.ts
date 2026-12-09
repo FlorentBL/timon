@@ -72,34 +72,25 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__mission_permission_mode_get',
   'mcp__timon__mission_egress',
   'mcp__timon__trace_get',
-  // Agents, projects and the inbox, read: lists and identity docs gated by
-  // `agents:read` or the caller's team, file names held to `[\w.-]+.md` inside the
-  // Timon home. Reading the inbox marks nothing; picking a message
-  // (`agent_pick_message`) does, and stays behind the classifier.
-  'mcp__timon__agent_list',
+  // Projects and the inbox, read. Reading the inbox marks nothing; picking a
+  // message (`agent_pick_message`) does, and stays behind the classifier.
   'mcp__timon__agent_recv_messages',
-  'mcp__timon__agent_trash_list',
-  'mcp__timon__agent_doc_list',
-  'mcp__timon__agent_doc_get',
   'mcp__timon__project_list',
   'mcp__timon__project_roles',
   'mcp__timon__workspace_list',
-  // Memory, read: rules, notes and the search over them. Their text is what the
-  // preamble already injects into missions; writes and removals stay gated.
-  'mcp__timon__memory_search',
-  'mcp__timon__memory_show',
-  'mcp__timon__memory_overview',
-  'mcp__timon__memory_rule_list',
   // Catalogues an agent reads before it acts: backends and models (filtered by the
-  // accounts the caller was granted), skills (a skill file is held inside its
-  // folder by `readSkillFile`, masked for a mission), workflows, pipelines,
+  // accounts the caller was granted), the skill list, workflows, pipelines,
   // routines, the navigation and the plugins (filtered by the viewer).
   'mcp__timon__backends_list',
   'mcp__timon__skill_list',
-  'mcp__timon__skill_get',
-  'mcp__timon__skill_attachment_list',
-  'mcp__timon__skill_resolve',
-  'mcp__timon__skill_reads',
+  // Still behind a card, though they read: their routes are not yet held to the
+  // caller's account and team. `agent_list` and `agent_trash_list` show every
+  // agent to an agent without a team; `agent_doc_list`, `agent_doc_get`,
+  // `memory_show`, `skill_attachment_list`, `skill_resolve` and `skill_reads`
+  // take any agent or project the caller names; `memory_search`,
+  // `memory_rule_list` and `memory_overview` read every memory with no viewer;
+  // and `skill_get` writes (it journals the read in `skill_reads`). They can
+  // come back here once their route checks the account and the team.
   'mcp__timon__workflow_list',
   'mcp__timon__workflow_get',
   'mcp__timon__workflow_status',
