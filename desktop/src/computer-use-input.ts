@@ -10,6 +10,7 @@ import { WINDOWS_UIA_LIB } from './computer-use-a11y-win32-script.js';
 import { ComputerCommandError, type MouseButton } from './computer-use-protocol.js';
 import type { DisplayInfo } from './computer-use-geometry.js';
 import { pointerPath, type PointerPath } from './computer-use-pointer.js';
+import { helperCall, type Exec } from './computer-use-mac-port.js';
 
 export interface SystemCommand {
   file: string;
@@ -612,6 +613,20 @@ export function buildInputCommand(platform: InputPlatform, action: InputAction, 
     case 'win32': return windowsCommand(windowsSteps(action, display, glide));
     case 'linux': return linuxCommand(action, display, glide);
   }
+}
+
+/** Input may sleep up to 60 s in the helper (PROTOCOL.md): its answer is awaited a little longer. */
+const MAC_HELPER_INPUT_TIMEOUT_MS = 75_000;
+
+/**
+ * Performs one action. On macOS the helper does it when it is there, from the action itself (the same
+ * semantics as the steps below); the script runs otherwise. The command is built first in every case:
+ * it validates the action (a key name refused) exactly as before.
+ */
+export async function runInput(exec: Exec, platform: InputPlatform, action: InputAction, display: DisplayInfo, motion?: PointerMotion): Promise<void> {
+  const command = buildInputCommand(platform, action, display, motion);
+  if (platform === 'darwin' && await helperCall(exec, 'input', { action, ...(motion ? { motion } : {}) }, MAC_HELPER_INPUT_TIMEOUT_MS)) return;
+  await exec(command);
 }
 
 /** The CFBundleIdentifier of an Info.plist (XML form), or null when absent or not a plain identifier. */
