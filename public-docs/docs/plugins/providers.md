@@ -702,7 +702,7 @@ Decide in this order:
 | `mcp` | yes | `timon: true` if Timon's own MCP servers can be handed to the provider. |
 | `launch(spawn, profile)` | when you own a process | Returns `cmd`, `args`, `initialStdin`, and optionally `env` and `cwd`. The daemon spawns it. |
 | `usage` | no | The account's consumption gauge: [see below](#report-the-accounts-usage). Absent means "no gauge", never zero. |
-| `models` | no | `discover(profile)`: the model IDs the CLI offers to the signed-in account. It rejects when the CLI cannot tell. |
+| `models` | no | `discover(profile)`: the model IDs the CLI offers to the signed-in account, or [`DiscoveredModel`](api-reference/provider/type-aliases/DiscoveredModel.md) objects that add a model's thinking levels and its `contextWindow` in tokens (API 27). A window fills the context gauge of a model the profile gives none; the profile's figure and the one the user typed in Settings win over it, and a value that is not a positive integer is dropped. It rejects when the CLI cannot tell. |
 | `reasoning` | no | `controls`: which thinking controls you can send for a custom model (`levels`, `budget`, `toggle`). |
 | `lifecycle` | no | `dispose(missionId)` and `enrich(event, missionId)`. |
 | `declares` | no | What the rest of Timon reads about the provider: [the table below](#register-a-provider-not-just-a-dialect). |
@@ -1241,13 +1241,14 @@ see [Answer a request your CLI makes to Timon](#answer-a-request-your-cli-makes-
 session error detection and disposal; see
 [Dialect](api-reference/interfaces/Dialect.md). `discoverModels(profile)`
 returns the model IDs the CLI itself offers for the signed-in account (or
-`{ slug, supportedReasoningLevels }` objects, when the CLI declares thinking
-levels per model), when the
+`{ slug, supportedReasoningLevels, contextWindow }` objects, when the CLI
+declares thinking levels or a context window per model), when the
 provider has no public model listing to put in `modelsEndpoint`; it rejects
 when the CLI cannot tell, and Timon keeps the profile's `models` meanwhile.
 Returning objects requires `"apiVersion": 6` in the manifest: an older Timon
 reads every entry as a model ID, so a plugin that must also run there returns
-plain strings.
+plain strings. A Timon older than API 27 drops `contextWindow` and keeps the
+rest of the entry.
 Each model of the catalogue Timon serves also carries `reasoning`
 ([ModelReasoning](api-reference/type-aliases/ModelReasoning.md)): how its
 thinking is set (`levels`, `budget` or `toggle`) and where that comes from —
