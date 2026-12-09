@@ -235,6 +235,8 @@ test('fenced, codex runs without its own sandbox and the fence applies the agent
   assert.equal(sandboxLevel(writing.args), 'danger-full-access', 'bwrap and Seatbelt cannot start inside the fence');
   assert.equal(writing.args.filter((arg) => arg === '--sandbox').length, 1);
   assert.ok(writing.policy.rw.includes(REAL_WT), 'workspace-write: the worktree stays writable');
+  // No mode is Auto, which Codex loses under the fence: it runs in acceptEdits, with no reviewer to ask.
+  assert.equal(writing.args.some((arg) => arg.startsWith('approvals_reviewer')), false, 'fenced, Auto-review is never asked for');
   const reading = await launch('fence.reader');
   assert.equal(sandboxLevel(reading.args), 'danger-full-access');
   assert.ok(reading.policy.ro.includes(REAL_WT) && !reading.policy.rw.includes(REAL_WT), 'plan: the worktree is read-only');
@@ -264,6 +266,7 @@ test('without a fence on the machine, auto launches the bare CLI with the plain 
   assert.equal(missionFenced(missionId), false);
   assert.match(seen.cmd, /codex$/);
   assert.equal(sandboxLevel(seen.args), 'workspace-write', 'unfenced, codex keeps its own sandbox');
+  assert.ok(seen.args.includes('approvals_reviewer="auto_review"'), 'and Auto keeps its reviewer');
   assert.equal(seen.env.DISABLE_AUTOUPDATER, undefined);
   assert.notEqual(seen.env.TMPDIR?.includes(join('tmp', 'missions')), true);
   // Unfenced, the package managers keep the user's own caches.

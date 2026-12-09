@@ -72,6 +72,7 @@ import {
   permissionHintKey,
   managesOwnPermissions,
   supportedPermissionModesFor,
+  unavailableModesFor,
   effectivePermissionMode,
   type BackendCatalog,
   type BackendName,
@@ -1595,6 +1596,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                   onChange={(m) => updateDraft('mode', m)}
                   ignored={ownPermissions}
                   supported={supportedPermissionModesFor(catalog, draftBackend)}
+                  unavailable={unavailableModesFor(catalog, draftBackend)}
+                  backendLabel={catalog.backends.find((b) => b.id === draftBackend)?.label ?? ''}
                 />
               </FormRow>
               <FormRow label={t('editPage.allowedTools')} hint={t('editPage.allowedToolsHint')}>

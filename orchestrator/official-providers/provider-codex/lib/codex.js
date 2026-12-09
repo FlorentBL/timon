@@ -348,7 +348,9 @@ export const READ_ONLY_DISABLED_FEATURES = Object.freeze(['shell_tool', 'unified
  * Not `--approve-for-me`, which sets the same three things: clap refuses it next to `--sandbox`, and
  * the core finds and rewrites `--sandbox` to put a launch under the mission fence (`nestedSandbox`).
  * Under the fence the sandbox is `danger-full-access`, nothing is ever blocked, so nothing reaches the
- * reviewer: the fence is the only limit, as before. MCP calls are never reviewed either: every server
+ * reviewer: the fence is the only limit. That is why `auto` is declared in `CODEX_UNFENCED_ONLY_MODES`:
+ * where the fence applies, Timon offers no Auto for Codex and runs an `auto` agent in `acceptEdits`,
+ * which these arguments then never see. MCP calls are never reviewed either: every server
  * of the per-mission config carries `default_tools_approval_mode = "approve"`. Nor is an outbound
  * request: `sandboxToml` opens the network, which the `timon` CLI needs at every call.
  */
@@ -362,6 +364,14 @@ const AUTO_REVIEW_ARGS = Object.freeze(['-c', 'approval_policy="on-request"', '-
  * @type {readonly import('@timon-ai/sdk/provider').PermissionMode[]}
  */
 export const CODEX_SUPPORTED_MODES = Object.freeze(['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
+
+/**
+ * The modes Codex honours only outside Timon's fence (`PermissionStrategy.unfencedOnlyModes`):
+ * Auto-review judges what Codex's own sandbox refuses, and the fence turns that sandbox off.
+ *
+ * @type {readonly import('@timon-ai/sdk/provider').PermissionMode[]}
+ */
+export const CODEX_UNFENCED_ONLY_MODES = Object.freeze(['auto']);
 
 /** The arguments that hand the sandbox's refusals to Auto-review: `auto` (or its sandbox name) only. */
 export function autoReviewArgs(permissionMode) {
@@ -756,10 +766,12 @@ export function createCodexProvider(services, log) {
         // the reviewer.
         //
         // `auto` is listed: Auto-review is the judge behind it (`autoReviewArgs`). An unset mode
-        // resolves as `auto`, the `workspace-write` an agent with no mode always ran in here.
+        // resolves as `auto`, the `workspace-write` an agent with no mode always ran in here. It is
+        // also unfenced-only: where the fence applies, the core withdraws it and runs `acceptEdits`.
         permission: {
             model: 'sandbox',
             supportedModes: [...CODEX_SUPPORTED_MODES],
+            unfencedOnlyModes: [...CODEX_UNFENCED_ONLY_MODES],
             nestedSandbox: { level: { flag: '--sandbox', off: 'danger-full-access', readOnly: ['read-only'] } },
         },
         // A throttle or quota surfaces as `turn.failed`/`error`, normalised into a

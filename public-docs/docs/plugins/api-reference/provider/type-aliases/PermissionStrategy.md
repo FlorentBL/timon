@@ -80,3 +80,18 @@ ones), and put that judge behind it at launch. A CLI without one leaves
 `auto` out and lists `acceptEdits`: an agent set to `auto` then runs in
 `acceptEdits` (`AUTO_MODE_FALLBACK`), not in `plan`. An agent with no mode
 set resolves as `auto`, the product's default.
+
+***
+
+### unfencedOnlyModes?
+
+> `readonly` `optional` **unfencedOnlyModes?**: readonly [`PermissionMode`](PermissionMode.md)[]
+
+Modes the provider honours only OUTSIDE Timon's mission fence: their judge
+lives in the CLI's own sandbox, which a fenced launch turns off
+(`nestedSandbox`, required with it). Where the fence applies (Landlock on
+Linux, Seatbelt on macOS, isolation not off), these modes leave the
+supported list: the screens stop offering them, and an agent set to one
+runs as the list resolves it (`auto` in `acceptEdits`). Each must be one of
+`supportedModes` (of every mode when that is absent), never `plan`.
+Absent = every supported mode is honoured, fenced or not.

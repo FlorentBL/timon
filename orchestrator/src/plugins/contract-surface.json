@@ -2269,6 +2269,7 @@
         "permissionsByAgent?": "((profileId: string) => boolean) | undefined",
         "appliesPermissionMode?": "boolean | undefined",
         "supportedPermissionModes?": "readonly string[] | undefined",
+        "unfencedOnlyModes?": "readonly string[] | undefined",
         "nestedSandbox?": "NestedSandboxDeclaration | undefined",
         "fenceUnixSockets?": "(() => boolean) | undefined",
         "thinkingControls?": "readonly (\"levels\" | \"budget\" | \"toggle\")[] | undefined",
@@ -2499,6 +2500,7 @@
         "discoverModels?": "((profile: ProfileRuntime) => Promise<Array<string | DiscoveredModel>>) | undefined",
         "permissionsByAgent?": "((profileId: string) => boolean) | undefined",
         "appliesPermissionMode?": "boolean | undefined",
+        "unfencedOnlyModes?": "readonly string[] | undefined",
         "nestedSandbox?": "NestedSandboxDeclaration | undefined",
         "fenceUnixSockets?": "(() => boolean) | undefined",
         "thinkingControls?": "readonly (\"levels\" | \"budget\" | \"toggle\")[] | undefined",
@@ -3350,6 +3352,7 @@
         "byAgent?": "boolean | ((profileId: string) => boolean) | undefined",
         "appliesMode?": "boolean | undefined",
         "supportedModes?": "readonly (\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\")[] | undefined",
+        "unfencedOnlyModes?": "readonly (\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\")[] | undefined",
         "nestedSandbox?": "NestedSandboxDeclaration | undefined",
         "fenceUnixSockets?": "(() => boolean) | undefined"
       }

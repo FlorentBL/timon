@@ -149,6 +149,17 @@ export type PermissionStrategy = {
    */
   readonly supportedModes?: readonly PermissionMode[];
   /**
+   * Modes the provider honours only OUTSIDE Timon's mission fence: their judge
+   * lives in the CLI's own sandbox, which a fenced launch turns off
+   * (`nestedSandbox`, required with it). Where the fence applies (Landlock on
+   * Linux, Seatbelt on macOS, isolation not off), these modes leave the
+   * supported list: the screens stop offering them, and an agent set to one
+   * runs as the list resolves it (`auto` in `acceptEdits`). Each must be one of
+   * `supportedModes` (of every mode when that is absent), never `plan`.
+   * Absent = every supported mode is honoured, fenced or not.
+   */
+  readonly unfencedOnlyModes?: readonly PermissionMode[];
+  /**
    * The CLI has a sandbox of its own that cannot run inside Timon's mission
    * fence, and this is how a fenced launch turns it off: the fence then
    * applies the level that sandbox would have (`NestedSandboxDeclaration`).
