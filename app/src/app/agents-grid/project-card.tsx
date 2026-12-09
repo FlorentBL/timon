@@ -28,6 +28,7 @@
 import { useState, type MouseEvent, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import {
+  Archive,
   CircleAlert,
   Eye,
   EyeOff,
@@ -58,6 +59,7 @@ import { STATE_VISUALS, type ActiveState } from '@/lib/agent-state';
 import { openTerminalWindow } from '@/lib/terminal-web';
 import { agentLabel } from '@/lib/agent-label';
 import { resolveRole } from '@/lib/roles';
+import { isArchivedProject } from './project-status';
 import { lastSeenLabel, type Agent, type Project } from './types';
 import { cardPrimary, commandsProblem, HOST_SOURCE, readProject } from './project-health';
 import { ProjectDisc } from './project-disc';
@@ -333,6 +335,11 @@ export function ProjectCard({
         className="flex min-w-0 items-center gap-1.5 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className={cn('truncate font-semibold leading-tight tracking-tight', row ? 'text-[13px]' : 'text-[14px]')}>{name}</span>
+        {isArchivedProject(project) && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground" data-project-archived="">
+            <Archive aria-hidden className="size-3" />{t('agentsGrid.card.archived')}
+          </span>
+        )}
         {hidden && <EyeOff aria-label={t('agentsGrid.card.hidden')} className="size-3.5 shrink-0 text-muted-foreground" />}
       </button>
       <span className="truncate text-[11.5px] tabular-nums text-muted-foreground">

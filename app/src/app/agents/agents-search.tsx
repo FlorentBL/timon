@@ -284,7 +284,7 @@ function AgentSearchPanel({ id, onChoose, onClose, autoFocus, className }: {
         onChange={(event) => { setQuery(event.target.value); setActive(0); }}
         onKeyDown={onKeyDown}
         data-agents-search-input
-        className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground md:text-sm"
+        className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground md:text-sm [@media_(pointer:coarse)]:text-[16px]"
       />
     </div>
   </div>;

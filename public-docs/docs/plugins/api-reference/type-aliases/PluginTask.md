@@ -81,6 +81,14 @@ JSON array of task ids, as the board stores it.
 
 ***
 
+### iteration
+
+> **iteration**: `number`
+
+Review iteration, 1-based.
+
+***
+
 ### links
 
 > **links**: [`PluginTaskLink`](PluginTaskLink.md)[]
@@ -106,6 +114,14 @@ Inert image of an external ticket: never dispatched.
 > **owner\_user\_id**: `string` \| `null`
 
 Account the task belongs to; `plugin:<id>` when a plugin job created it.
+
+***
+
+### parent\_task\_id
+
+> **parent\_task\_id**: `string` \| `null`
+
+Task this one was created for (a review or merge points at its code task); `null` for a root.
 
 ***
 
@@ -170,3 +186,11 @@ Explicit project slug; `null` = derived from the agent.
 ### updated\_at
 
 > **updated\_at**: `number`
+
+***
+
+### verification\_root\_id
+
+> **verification\_root\_id**: `string` \| `null`
+
+Head of the verification chain this task belongs to; `null` when it heads none.

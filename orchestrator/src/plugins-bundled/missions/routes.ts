@@ -31,7 +31,7 @@ import { MISSION_ORIGIN_FILTERS, isMissionOriginFilter } from '../../mission-ori
 import { parseTimeBound } from '../../mission-search.js';
 import { EXCERPT_CLOSE, EXCERPT_OPEN, groupMissionResults, missionIdPrefix } from '../../mission-search-results.js';
 import { APPROVAL_SCOPES } from '../../backends/types.js';
-import { DENY_REASONS, expirePendingForMission, listPending as listPendingPermissions, parseDecisionOrigin, pendingPermissionSummary, requestPermission, resolvePermission, type PermissionAnswer, type PermissionDecision } from '../../permissions.js';
+import { DENY_REASONS, answerLatePermission, expirePendingForMission, isLateAnswerable, listPending as listPendingPermissions, parseDecisionOrigin, pendingPermissionSummary, requestPermission, resolvePermission, type PermissionAnswer, type PermissionDecision } from '../../permissions.js';
 import { decideAccess } from '../terminal-web/access.js';
 import { resolve } from '../../settings.js';
 import { expandSlashCommand } from '../../slash.js';
@@ -2269,8 +2269,8 @@ export function registerRoutes(
     res.json({ pending });
   });
 
-  app.post('/api/permissions/:id/resolve', (req, res) => {
-    const body = req.body as { behavior?: unknown } & Partial<Omit<PermissionDecision, 'behavior'>> & {
+  app.post('/api/permissions/:id/resolve', async (req, res) => {
+    const body = req.body as { behavior?: unknown; mission_id?: unknown } & Partial<Omit<PermissionDecision, 'behavior'>> & {
       updatedInput?: unknown;
       message?: string;
       /** Action that originated the decision — see DECISION_ORIGINS (permissions.ts). */
@@ -2340,6 +2340,22 @@ export function registerRoutes(
     // answer the same 404.
     const pending = listPendingPermissions().find((p) => p.id === req.params.id);
     const governed = pending ? scopedDb(viewerFromRequest(req)).getMission(pending.mission_id) : undefined;
+    if (!pending) {
+      // An expired card is still answerable (#142): the answer becomes a new turn of
+      // its mission. The caller names the mission (the UI card knows it), since cards
+      // are looked up per mission. Only a person (or the operator's token) answers late:
+      // a mission token writing a message to itself is not an answer.
+      const lateMission = typeof body.mission_id === 'string' ? body.mission_id : '';
+      if (lateMission && req.auth && req.auth.kind !== 'api-token' && !scope
+        && scopedDb(viewerFromRequest(req)).getMission(lateMission) && isLateAnswerable(lateMission, req.params.id)) {
+        const answeredByLate = viewerFromRequest(req)?.id;
+        const late = await answerLatePermission(
+          lateMission, req.params.id, decision, parseDecisionOrigin(body.origin),
+          answeredByLate ? { kind: 'user', id: answeredByLate } : undefined,
+        );
+        if (late.ok) { res.json({ ok: true, late: true, delivery: late.delivery }); return; }
+      }
+    }
     if (!pending || !governed) {
       res.status(404).json(apiError('permission_request_gone', 'permission request not found (already resolved or expired)'));
       return;

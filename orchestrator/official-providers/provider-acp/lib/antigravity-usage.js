@@ -100,9 +100,54 @@ function label(/** @type {unknown} */ value) {
  * @typedef {{ state: 'ok'; usage: AccountUsage } | { state: 'pending' } | { state: 'invalid'; reason: string }} QuotaReading
  */
 
+const UNIT_SECONDS = {
+  s: 1, sec: 1, secs: 1, second: 1, seconds: 1,
+  m: 60, min: 60, mins: 60, minute: 60, minutes: 60,
+  h: 3_600, hr: 3_600, hrs: 3_600, hour: 3_600, hours: 3_600,
+  d: 86_400, day: 86_400, days: 86_400,
+  w: 7 * 86_400, wk: 7 * 86_400, wks: 7 * 86_400, week: 7 * 86_400, weeks: 7 * 86_400,
+  mo: 30 * 86_400, mos: 30 * 86_400, month: 30 * 86_400, months: 30 * 86_400,
+};
+
+const NAMED_WINDOW_SECONDS = {
+  hourly: 3_600,
+  five_hour: 5 * 3_600,
+  daily: 86_400,
+  weekly: 7 * 86_400,
+  seven_day: 7 * 86_400,
+  monthly: 30 * 86_400,
+};
+
 /**
- * `RetrieveUserQuotaSummary` → one window per model group (per bucket when a group has several),
- * keyed by the group's own name: `utilization = (1 − remainingFraction) × 100`, `resets_at = resetTime`.
+ * Duration of a quota window label in seconds, for shortest-first ordering (matching Claude and
+ * Codex, which display their 5-hour window above their 7-day window). Unknown labels return
+ * Infinity so they sort after recognized durations and fall back to reset time / server order.
+ *
+ * @param {string} text
+ * @returns {number}
+ */
+function windowDurationSeconds(text) {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return Number.POSITIVE_INFINITY;
+  if (Object.hasOwn(NAMED_WINDOW_SECONDS, normalized)) return NAMED_WINDOW_SECONDS[normalized];
+  const compact = normalized.replace(/[\s-]+/g, '_');
+  if (Object.hasOwn(NAMED_WINDOW_SECONDS, compact)) return NAMED_WINDOW_SECONDS[compact];
+  const explicit = /(?:^|[\s_-])(\d+)\s*(months?|mos?|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?:$|[\s_-])/i.exec(normalized);
+  if (explicit) {
+    const count = Number(explicit[1]);
+    const unit = UNIT_SECONDS[explicit[2].toLowerCase()];
+    if (count > 0 && unit) return count * unit;
+  }
+  for (const [name, seconds] of Object.entries(NAMED_WINDOW_SECONDS)) {
+    if (new RegExp(`(?:^|[\\s_-])${name}(?:$|[\\s_-])`).test(compact)) return seconds;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * `RetrieveUserQuotaSummary` → one window per model group (per bucket when a group has several,
+ * ordered shortest-to-longest window), keyed by the group's own name:
+ * `utilization = (1 − remainingFraction) × 100`, `resets_at = resetTime`.
  *
  * `pending`: the server answered before it loaded the account (no group, or a group with no bucket
  * yet): asked again. `invalid`: a field is there with the wrong type: the shape changed, and the
@@ -141,6 +186,8 @@ export function parseQuotaSummary(payload) {
     if (group.buckets.length === 0) return { state: 'pending' };
     if (group.buckets.length > MAX_BUCKETS) return { state: 'invalid', reason: 'too many buckets' };
     const groupName = label(group.displayName) || `Model group ${index + 1}`;
+    /** @type {{ own: string; duration: number; reset: number; window: UsageWindow | null }[]} */
+    const parsedBuckets = [];
     for (const rawBucket of group.buckets) {
       const bucket = asRecord(rawBucket);
       if (!bucket) return { state: 'invalid', reason: 'a bucket is not an object' };
@@ -150,13 +197,32 @@ export function parseQuotaSummary(payload) {
         return { state: 'invalid', reason: '`remainingFraction` is not a fraction' };
       }
       if (resetTime !== undefined && typeof resetTime !== 'string') return { state: 'invalid', reason: '`resetTime` is not text' };
-      const own = label(bucket.window) || label(bucket.bucketId);
-      const key = unique(group.buckets.length > 1 && own ? `${groupName} (${own})` : groupName);
+      const windowLabel = label(bucket.window);
+      const idLabel = label(bucket.bucketId);
+      const own = windowLabel || idLabel;
+      const windowDuration = windowDurationSeconds(windowLabel);
+      const duration = windowDuration !== Number.POSITIVE_INFINITY ? windowDuration : windowDurationSeconds(idLabel);
       const reset = typeof resetTime === 'string' ? Date.parse(resetTime) : Number.NaN;
       // No reset time: neither the window nor the fraction can be stated, so the window shows as unavailable.
-      if (!Number.isFinite(reset)) { windows[key] = null; continue; }
-      const used = (1 - (typeof remainingFraction === 'number' ? remainingFraction : 0)) * 100;
-      windows[key] = { utilization: Math.round(Math.max(0, Math.min(100, used)) * 10) / 10, resets_at: new Date(reset).toISOString() };
+      const win = Number.isFinite(reset)
+        ? {
+            utilization: Math.round(Math.max(0, Math.min(100, (1 - (typeof remainingFraction === 'number' ? remainingFraction : 0)) * 100)) * 10) / 10,
+            resets_at: new Date(reset).toISOString(),
+          }
+        : null;
+      parsedBuckets.push({ own, duration, reset, window: win });
+    }
+    if (parsedBuckets.length > 1) {
+      parsedBuckets.sort((a, b) => {
+        if (a.duration !== b.duration) return a.duration - b.duration;
+        const aReset = Number.isFinite(a.reset) ? a.reset : Number.POSITIVE_INFINITY;
+        const bReset = Number.isFinite(b.reset) ? b.reset : Number.POSITIVE_INFINITY;
+        return aReset - bReset;
+      });
+    }
+    for (const item of parsedBuckets) {
+      const key = unique(parsedBuckets.length > 1 && item.own ? `${groupName} (${item.own})` : groupName);
+      windows[key] = item.window;
     }
   }
   return { state: 'ok', usage: { windows, extra: null } };

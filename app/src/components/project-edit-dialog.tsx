@@ -50,14 +50,15 @@ type Project = {
   workspace?: string | null;
   cwd?: string | null;
   speech?: string | null;
+  status?: string | null;
 };
 
 const SLUG_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 /** The fields a write carries besides the slug. */
-const WRITTEN: readonly (keyof ProjectEditFields)[] = ['name', 'color', 'icon', 'workspace', 'cwd', 'speech'];
+const WRITTEN: readonly (keyof ProjectEditFields)[] = ['name', 'color', 'icon', 'workspace', 'cwd', 'speech', 'status'];
 
-const EMPTY_RECORD: ProjectEditFields = { slug: '', name: '', color: '', icon: '', workspace: '', cwd: '', speech: '' };
+const EMPTY_RECORD: ProjectEditFields = { slug: '', name: '', color: '', icon: '', workspace: '', cwd: '', speech: '', status: '' };
 
 /** The daemon's words for a slug another project holds (`createProject`, projects.ts). */
 const TAKEN = /already exists/i;
@@ -68,7 +69,7 @@ const TAKEN = /already exists/i;
  * the panel shows it under that field. `null` when it names none.
  */
 export function fieldOfRefusal(message: string): keyof ProjectEditFields | null {
-  const path = /^(name|color|icon|workspace|cwd|speech|slug)\b\s*:/.exec(message.trim());
+  const path = /^(name|color|icon|workspace|cwd|speech|status|slug)\b\s*:/.exec(message.trim());
   if (path) return path[1] as keyof ProjectEditFields;
   if (TAKEN.test(message) || /\bslug\b/i.test(message)) return 'slug';
   if (/\bcwd\b|working directory/i.test(message)) return 'cwd';
@@ -138,6 +139,7 @@ export function ProjectEditDialog({ slug: openedOn, tab: initialTab, onSaved, on
             workspace: p.workspace ?? '',
             cwd: p.cwd ?? '',
             speech: p.speech ?? '',
+            status: p.status ?? '',
           },
         });
       } catch {
@@ -380,7 +382,7 @@ function ProjectAgentsFateDialog(): ReactElement | null {
                     {mode === 'move' && fateMode === 'move' && (
                       <select
                         aria-label={t('projectsPage.fate.target')}
-                        className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                        className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]"
                         value={fateTarget}
                         onChange={(e) => setFateTarget(e.target.value)}
                       >

@@ -1,5 +1,6 @@
 // What the person decided about autonomous agents, kept in this Chrome (chrome.storage.local), never on the daemon:
-// the daemon is told how things stand (presence) but cannot change them. Everything is OFF until the person says so.
+// the daemon is told how things stand (presence) but cannot change them. Autonomous agents are ON until the person switches them
+// off (nothing stored = never set = on; an explicit false is kept); javascript_exec, "ask" and the blocked sites start empty.
 
 export const KEYS = {
   enabled: 'timon.agents.enabled',
@@ -33,7 +34,7 @@ export function normalizeSite(raw) {
   }
 }
 
-/** The settings as the rest of the code reads them, with the defaults of a person who switched nothing on. */
+/** The settings as the rest of the code reads them, with the defaults of a person who changed nothing. */
 export async function loadSettings(area = chrome.storage.local) {
   const stored = await area.get(Object.values(KEYS));
   let instance = stored[KEYS.instance];
@@ -51,7 +52,8 @@ export async function loadSettings(area = chrome.storage.local) {
   const label = typeof stored[KEYS.label] === 'string' && stored[KEYS.label].trim() ? stored[KEYS.label].trim().slice(0, LABEL_MAX) : `Chrome ${instance}`;
   return {
     profileKey,
-    enabled: stored[KEYS.enabled] === true,
+    // Never set is on; only an explicit false (the person switched it off) is off.
+    enabled: stored[KEYS.enabled] !== false,
     paused: stored[KEYS.paused] === true,
     // On unless the person said "this profile is its own".
     shared: stored[KEYS.shared] !== false,

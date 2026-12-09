@@ -949,6 +949,21 @@ declare module '@timon/ui' {
   };
   /** The bubble a `chat.message.action` occupant is painted under; null elsewhere. Client API 15. */
   export function useChatMessage(): ChatMessageView | null;
+  /** The conversation a chat column shows (client API 24). */
+  export type ChatMissionView = {
+    /** The conversation this chat column shows; null before one is picked. */
+    missionId: string | null;
+    agentId: string;
+    /** The project the column's agent belongs to; null when it has none. */
+    project: string | null;
+  };
+  /**
+   * The conversation shown in the chat column a widget (`chat.left.widget`,
+   * `chat.right.widget`) is painted in; null outside a chat column. Read-only:
+   * two chats open side by side give each widget the mission of its own
+   * column. Client API 24.
+   */
+  export function useChatMission(): ChatMissionView | null;
   /** The earlier message the next turn answers. */
   export type ComposerReply = { eventId: number; role: 'agent' | 'user'; excerpt: string };
   /**

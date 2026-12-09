@@ -143,6 +143,21 @@ test('the connect screen never asks for an extension id, the manual form is fold
   const advanced = settings.indexOf('<details');
   assert.ok(advanced > settings.indexOf('<ConnectChromePanel />'), 'the connect screen comes first');
   assert.ok(settings.indexOf("chromeExtension.authorize.idLabel") > advanced, 'the id field is inside the folded Advanced section');
+  assert.doesNotMatch(settings, /createPairingCode|chromeExtension\.code\./, 'the one-time code is no longer under Advanced');
+  assert.match(settings.slice(advanced), /<TokenList/, 'the tokens to revoke stay under Advanced');
+});
+
+test('the requests to approve and the one-time code sit in the same block, at the top of the connect screen', () => {
+  const dir = new URL('../../plugins-client/chrome-extension/', import.meta.url);
+  const block = readFileSync(new URL('connect-browser.tsx', dir), 'utf8');
+  assert.ok(block.indexOf('<PairRequests />') > 0 && block.indexOf('<PairRequests />') < block.indexOf('<CodeSteps />'), 'requests first, then the code steps');
+  assert.match(block, /createPairingCode/);
+  assert.match(block, /code\.baseUrl/, 'the address shown is the daemon\'s own');
+  assert.match(block, /clipboard\.writeText/, 'each value can be copied');
+  const panel = readFileSync(new URL('connect-chrome.tsx', dir), 'utf8');
+  const render = panel.indexOf('<ConnectBrowserBlock');
+  assert.ok(render > 0 && render < panel.indexOf('<EverywhereBox everywhere') && render < panel.indexOf('<AutonomySwitch profiles'), 'the block comes before the rest');
+  assert.doesNotMatch(panel.slice(render), /<PairRequests \/>[\s\S]*<AutonomySwitch profiles=\{view/, 'no second request list on the screen');
 });
 
 test('add to all my profiles: POST to add, DELETE to remove, null when the daemon refuses (no store id yet)', async () => {

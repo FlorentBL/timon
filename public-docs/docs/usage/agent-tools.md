@@ -432,6 +432,21 @@ When the parts differ in difficulty, the agent can sort them into named groups (
 
 The commands the agent gets back carry it all: `timon series role set --group <name>` and `timon series fallback set --group <name>` for the group's choices, `timon task create --plan-group <name>` on the group's tasks. See [Which agent and model run a task](kanban.md#which-agent-and-model-run-a-task) for the order in which these choices are read.
 
+#### Default plan and skipping the dialog
+
+If you pick the same mode and models every time, save them once in **Settings → Missions → Default series plan**: an execution mode and, optionally, one of your model presets for the primary models and one for the fallbacks (the presets you save from the planner itself). The default belongs to your account, like the presets: another account on the same installation has its own.
+
+The switch **Skip the series plan dialog and launch with this plan** is off by default, so nothing changes until you turn it on. Once it is on, `kanban_plan` does not wait for you: it returns the default plan at once, in the same shape as an answer you would have submitted (`plan`, `commands`, and `integration` when the project lands through a pull request). `plan.note` says the plan was applied without asking, so the agent does not take it for a choice you just made. This works in unattended missions too, which is what it is for.
+
+The dialog still opens when:
+
+- no default mode is saved, even if the switch was on;
+- the mission belongs to no account (a mission started with the daemon token only);
+- you ask to choose this time ("let me pick the models for this one"): the agent then calls `kanban_plan` with `ask: true`;
+- the default cannot be applied, for example because the project refuses its branch.
+
+A preset deleted since is simply left out: that column then follows the project's roles. Groups of workstreams and the branch field are not part of the default; the project's own landing rules apply exactly as after a submitted plan.
+
 ### Getting the right form
 
 Ask in the words of what you want: "plan this on the Kanban", "create the tasks for this", "run these in parallel", "which models for this job" lead to `kanban_plan`; "ask me before you…" leads to `question`.

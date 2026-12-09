@@ -100,6 +100,30 @@ test('an authorised caller creates, reads, edits and lists its task', async () =
   await dispose();
 });
 
+test('a review task exposes the task it reviews, its chain root and its iteration (#109)', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  try {
+    const code = await asAda(() => plugin.kanban.add({ title: 'Code the feature', agent: 'worker' }));
+    assert.equal(code.parent_task_id, null);
+    assert.equal(code.verification_root_id, null);
+    assert.equal(code.iteration, 1);
+
+    const reviewId = 'review-link-109';
+    dbApi.createTask(reviewId, 'review iter:2 — Code the feature', 'worker', {
+      type: 'review', ownerUserId: ada.id, parentTaskId: code.id,
+    });
+    dbApi.setTaskVerificationMeta(reviewId, 2, code.id);
+
+    const read = await asAda(() => plugin.kanban.get(reviewId));
+    assert.equal(read?.parent_task_id, code.id);
+    assert.equal(read?.verification_root_id, code.id);
+    assert.equal(read?.iteration, 2);
+    const listed = (await asAda(() => plugin.kanban.list({ status: 'PENDING' }))).find((t) => t.id === reviewId);
+    assert.equal(listed?.parent_task_id, code.id);
+    assert.equal(listed?.iteration, 2);
+  } finally { await dispose(); }
+});
+
 test('a plugin cannot create or reassign a code task to an agent outside the project workspace', async () => {
   const { plugin, dispose } = await pluginWith(ALL);
   try {

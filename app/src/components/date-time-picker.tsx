@@ -152,7 +152,7 @@ export function DateTimePicker({ id, value, onChange, placeholder, className, tr
             disabled={!parts}
             onChange={(e) => { if (parts && e.target.value) onChange(joinLocalValue(parts.date, e.target.value)); }}
             // The time is typed in place: the browser's own clock popup stays hidden.
-            className="h-8 rounded-lg bg-muted/50 px-2 text-[13px] tabular-nums text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&::-webkit-calendar-picker-indicator]:hidden"
+            className="h-8 rounded-lg bg-muted/50 px-2 text-[13px] tabular-nums text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&::-webkit-calendar-picker-indicator]:hidden [@media_(pointer:coarse)]:text-[16px]"
           />
           <button
             type="button"

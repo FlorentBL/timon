@@ -360,8 +360,10 @@ const PASTILLE_COLONNE =
   'chat-column-toggle pointer-events-auto fixed top-[calc(var(--timon-topbar-h)+16px)] z-20 hidden size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-muted-foreground/40 hover:text-foreground lg:grid';
 
 /** `pasted`: a shell command card answered "Paste into a terminal" — refused
- *  to the agent, typed (without Enter) in the user's terminal instead. */
-type PermissionState = 'pending' | 'allowed' | 'denied' | 'expired' | 'pasted';
+ *  to the agent, typed (without Enter) in the user's terminal instead.
+ *  `late`: the card expired but can still be answered; the answer reaches the
+ *  mission as a new message (#142). */
+type PermissionState = 'pending' | 'allowed' | 'denied' | 'expired' | 'pasted' | 'late';
 
 
 /** Tool invocation rendered inside an assistant bubble. We keep the raw id
@@ -4284,14 +4286,26 @@ export function ChatClient({
     // still pending → the agent can no longer act on it. We flip the
     // card to `expired` so the user doesn't click a ghost.
     if (meta.type === 'permission_expired') {
-      const p = payload as { id?: string };
+      const p = payload as { id?: string; late_answerable?: boolean };
       if (!p.id) return;
+      const state: PermissionState = p.late_answerable === true ? 'late' : 'expired';
       setMessages((m) =>
         m.map((x) =>
           x.perm && x.perm.request_id === p.id
-            ? { ...x, perm: { ...x.perm, state: 'expired' } }
+            ? { ...x, perm: { ...x.perm, state } }
             : x,
         ),
+      );
+      refreshRailLive();
+      return;
+    }
+    // An expired card answered later: it now shows the answer, like a resolved one.
+    if (meta.type === 'permission_late_answered') {
+      const p = payload as { id?: string; behavior?: 'allow' | 'deny' };
+      if (!p.id) return;
+      const state: PermissionState = p.behavior === 'allow' ? 'allowed' : 'denied';
+      setMessages((m) =>
+        m.map((x) => (x.perm && x.perm.request_id === p.id ? { ...x, perm: { ...x.perm, state } } : x)),
       );
       refreshRailLive();
       return;
@@ -7793,6 +7807,9 @@ function PermissionCard({
   // ourselves to make it obvious the click was a no-op.
   const [localState, setLocalState] = useState<PermissionState | null>(null);
   const effectiveState: PermissionState = localState ?? perm.state;
+  // An expired card the person may still answer: same form and buttons, no countdown, no wider scope.
+  const lateAnswer = effectiveState === 'late';
+  const answerable = effectiveState === 'pending' || lateAnswer;
   const agentShown = useAgentLabel(agentName);
 
   // Specialised AskUserQuestion form state: per-question selected labels.
@@ -7840,7 +7857,7 @@ function PermissionCard({
   // Free text typed in each question's own field (its answer, or a remark on the pick).
   const [custom, setCustom] = useState<Record<string, string>>(() => draft?.custom ?? {});
   useEffect(() => {
-    if (!isAskUser || effectiveState !== 'pending') return;
+    if (!isAskUser || !answerable) return;
     saveAskDraft(sessionDraftStorage(), missionId, askQuestions, { picks, custom });
     // `askQuestions` is rebuilt every render; the draft follows what the user changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -7889,7 +7906,7 @@ function PermissionCard({
     behavior: 'allow' | 'deny' | 'paste',
     opts: { origin: DecisionOrigin; message?: string; updatedInput?: unknown; scope?: ApprovalScope },
   ): Promise<boolean> {
-    if (busy || effectiveState !== 'pending') return false;
+    if (busy || !answerable) return false;
     setBusy(true);
     try {
       const r = await fetch(`/api/ui/permissions/${encodeURIComponent(perm.request_id)}/resolve`, {
@@ -7901,6 +7918,8 @@ function PermissionCard({
           message: behavior === 'deny' ? opts.message : undefined,
           updatedInput: opts.updatedInput,
           scope: behavior === 'allow' ? opts.scope : undefined,
+          // Only read for a card that expired: the daemon finds it through its mission.
+          ...(lateAnswer && missionId ? { mission_id: missionId } : {}),
         }),
       });
       if (r.status === 404) {
@@ -7919,6 +7938,10 @@ function PermissionCard({
       }
       // The orchestrator will emit a permission_resolved event over SSE
       // which flips state in our store. No optimistic update needed.
+      if (lateAnswer) {
+        const done = (await r.json().catch(() => ({}))) as { delivery?: string };
+        toast.info(i18n(done.delivery === 'notified' ? 'chatSurface.lateAnswerNotified' : 'chatSurface.lateAnswerSent'));
+      }
       return true;
     } finally {
       setBusy(false);
@@ -8009,6 +8032,11 @@ function PermissionCard({
           {effectiveState === 'pending' && perm.expires_at !== undefined && (
             <PermissionCountdown expiresAt={perm.expires_at} />
           )}
+          {lateAnswer && (
+            <span className="rounded border border-muted-foreground/30 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {i18n('chatSurface.lateAnswerHint')}
+            </span>
+          )}
         </div>
         <div
           className={cn(
@@ -8022,7 +8050,7 @@ function PermissionCard({
               ? 'border-[hsl(var(--warning)/0.5)]'
               : effectiveState === 'allowed' || effectiveState === 'pasted'
                 ? 'border-[hsl(var(--success)/0.5)]'
-                : effectiveState === 'expired'
+                : effectiveState === 'expired' || lateAnswer
                   ? 'border-muted-foreground/40'
                   : 'border-destructive/40',
             highlighted
@@ -8083,7 +8111,7 @@ function PermissionCard({
             <SeriesPlanForm
               form={seriesForm}
               missionId={missionId}
-              pending={effectiveState === 'pending'}
+              pending={answerable}
               busy={busy}
               onSubmit={(plan) =>
                 resolve('allow', { origin: 'ui_form_submit', updatedInput: { plan, note: plan.note } })
@@ -8099,7 +8127,7 @@ function PermissionCard({
               setPicks={setPicks}
               custom={custom}
               setCustom={setCustom}
-              state={effectiveState}
+              state={lateAnswer ? 'pending' : effectiveState}
               busy={busy}
               onSubmit={submitAnswers}
               onCancel={() =>
@@ -8112,12 +8140,12 @@ function PermissionCard({
               agentName={agentName}
               command={perm.shell_command}
               intent={shellIntent}
-              state={effectiveState}
+              state={lateAnswer ? 'pending' : effectiveState}
               busy={busy}
               offersAllow={offersAllow}
-              scopes={perm.scopes ?? []}
+              scopes={lateAnswer ? [] : (perm.scopes ?? [])}
               motif={perm.motif}
-              offersPaste={offersPaste}
+              offersPaste={offersPaste && !lateAnswer}
               onAllow={(scope) => void resolve('allow', { origin: 'ui_card_allow', ...(scope ? { scope } : {}) })}
               onPaste={() => void paste()}
               onDeny={() => void resolve('deny', { origin: 'ui_card_deny', message: DENY_USER_DENIED })}
@@ -8148,7 +8176,7 @@ function PermissionCard({
               )}
               {perm.script_changed && <ScriptChangedNotice paths={perm.script_changed} />}
               <div className="mt-3 flex items-center gap-2">
-                {effectiveState === 'pending' ? (
+                {answerable ? (
                   <>
                     {offersAllow && (
                       <Button
@@ -8160,7 +8188,7 @@ function PermissionCard({
                         {i18n('terminal.request.allow')}
                       </Button>
                     )}
-                    {offersAllow && (perm.scopes ?? []).map((scope) => (
+                    {offersAllow && !lateAnswer && (perm.scopes ?? []).map((scope) => (
                       <Button
                         key={scope}
                         size="sm"
@@ -8177,7 +8205,7 @@ function PermissionCard({
                         )}
                       </Button>
                     ))}
-                    {offersPaste && (
+                    {offersPaste && !lateAnswer && (
                       <Button
                         size="sm"
                         variant="outline"

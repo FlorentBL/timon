@@ -160,7 +160,7 @@ export function AskUserForm({
             }}
             placeholder={q.placeholder || t('chatPage.yourAnswer')}
             aria-label={q.question}
-            className="w-full rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[13px] outline-none focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70"
+            className="w-full rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[13px] outline-none focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70 [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
           <div className="flex flex-col gap-1">
@@ -209,7 +209,7 @@ export function AskUserForm({
               rows={2}
               placeholder={t('chatPage.askFreeTextPlaceholder')}
               aria-label={t('chatPage.askFreeTextLabel')}
-              className="mt-1 w-full resize-y rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[12.5px] leading-snug outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70"
+              className="mt-1 w-full resize-y rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[12.5px] leading-snug outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70 [@media_(pointer:coarse)]:text-[16px]"
             />
           </div>
         )}

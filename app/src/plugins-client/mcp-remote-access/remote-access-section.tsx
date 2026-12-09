@@ -66,7 +66,7 @@ function Reachable({ address, url }: { address: RemoteAccessAddress; url: string
           aria-label={t('remoteAccess.addressLabel')}
           onFocus={(event) => event.currentTarget.select()}
           // code-font: an address to copy
-          className="h-11 min-w-0 flex-1 truncate rounded-lg bg-background px-3 font-mono text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-11 min-w-0 flex-1 truncate rounded-lg bg-background px-3 font-mono text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
         />
         <Button type="button" className="h-11 gap-1.5 px-4" onClick={() => void copy(url)}>
           <Copy aria-hidden className="size-4" />

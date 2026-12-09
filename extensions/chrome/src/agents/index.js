@@ -42,7 +42,7 @@ export function createAutonomousAgents({ api, loadConnection, ask, mascotFor, ch
   const running = new Map(); // agent -> number of commands in flight
 
   /** Runs one command and returns { ok, data? | error? }: never throws, whatever happens. */
-  async function execute({ agent, tool, args, deadline }) {
+  async function execute({ agent, tool, args, deadline, panel_window_id: panelWindowId }) {
     try {
       if (!AGENT_PATTERN.test(agent ?? '')) throw new Error('Invalid agent name');
       const settings = await loadSettings(chromeApi.storage.local);
@@ -56,7 +56,7 @@ export function createAutonomousAgents({ api, loadConnection, ask, mascotFor, ch
       let timer;
       try {
         const content = await Promise.race([
-          tools[tool](agent, args ?? {}),
+          tools[tool](agent, args ?? {}, { panelWindowId }),
           new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The deadline ran out before the page answered.')), budget); }),
         ]);
         return { ok: true, data: { content } };
