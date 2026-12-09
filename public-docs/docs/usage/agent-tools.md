@@ -461,6 +461,14 @@ These tools were called `ask_user` and `ask_series_plan`, on a server named `tim
 
 The Allow / Deny card that appears when an agent wants to run something sensitive is raised by the backend, not chosen by the agent. How it behaves depends on the backend: see [Agents](agents.md#skills-and-tools).
 
+Some `timon` tools never raise a card, whatever the backend, in the **Default**, **Accept edits** and **Auto** modes (**Bypass** asks nothing anyway), on a mission nobody watches too:
+
+- the tools that only read: `kanban_list`, `kanban_get`, `mission_status`, `mission_wait`, `mission_search`, `trace_get`, `agent_list`, `project_list`, `memory_search`, `skill_list`, `skill_get`, `workflow_list`, `pipeline_list`, `mcp_server_get`, `docs_read` and the others of the same kind. Timon answers each one only with what the agent's account may see, and an MCP server's secrets come back masked;
+- `kanban_mark_as_done` and `kanban_mark_as_failed`, which close only the agent's own task;
+- the cheap writes and the proposals you settle yourself: Kanban tasks and ideas, chat messages and cards, the proposals to rearrange your screen or open a page, `terminal_propose`, `secret_request`.
+
+`doctor`, which runs programs on your machine, and `project_integration_get`, whose check runs `gh`, still ask, as do the tools that create, change or delete agents, projects, skills or MCP servers, and `mission_spawn`. An agent's own **Denied tools** still refuse any of these. To let agents call another server's tools without a card, list them in **MCP tools allowed without asking** ([Skills and tools](agents.md#skills-and-tools)).
+
 When the request is a one-line shell command and your account may open a terminal, the card reads like a command request: "*agent* asks to run a command", the agent's description of it, then the command alone on its line with a copy button, instead of the raw input of the call. Besides **Allow**, **Always allow** (with what it covers) and **Deny**, it offers **Paste into a terminal**, which refuses the command to the agent and types it, without Enter, in the terminal of the mission's project, for you to run. For a command Timon forbids to every agent (see the list under **Allow** above), the card offers no Allow at all; when you cannot open a terminal, the agent is refused it without a card and names the command in its report.
 
 ## The guided tour
