@@ -1111,6 +1111,12 @@ export interface Dialect {
      */
     readonly supportedPermissionModes?: readonly string[];
     /**
+     * Modes honoured only outside Timon's mission fence
+     * (`PermissionStrategy.unfencedOnlyModes`): where the fence applies, they
+     * leave the supported list. Absent = none.
+     */
+    readonly unfencedOnlyModes?: readonly string[];
+    /**
      * How a fenced launch turns the CLI's own sandbox off
      * (`PermissionStrategy.nestedSandbox`). Absent = nothing to turn off.
      */

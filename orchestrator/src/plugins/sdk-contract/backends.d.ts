@@ -30,6 +30,10 @@ export type PluginBackendCatalog = {
         selfManagedPermissions?: boolean;
         permissionModeApplied?: boolean;
         supportedPermissionModes?: string[];
+        /** Modes left out of `supportedPermissionModes` on this machine, and why: `fenced` = Timon's isolation turns their judge off. */
+        modeUnavailable?: {
+            [mode: string]: 'fenced';
+        };
         remote?: boolean;
         capabilities: BackendCapabilities;
         nativeCompact?: boolean;
