@@ -283,6 +283,20 @@ test('codex declares every mode, Auto included: an unset mode resolves as auto, 
   assert.equal(resolveSupportedPermissionMode('typo', modes), 'plan');
 });
 
+test('codex loses Auto under Timon\'s fence: its reviewer judges the sandbox the fence turns off', async () => {
+  const { autoReviewArgs } = await import('../../official-providers/provider-codex/lib/codex.js') as { autoReviewArgs(mode: string | undefined): string[] };
+  assert.deepEqual(provider.permission.unfencedOnlyModes, ['auto']);
+  assert.deepEqual(dialect.unfencedOnlyModes, ['auto'], 'the dialect carries them to the core');
+  assert.ok(provider.permission.nestedSandbox, 'only a fenced launch turns its sandbox off');
+  // Where the fence applies, the core resolves on the list without them: auto and an unset mode run as acceptEdits.
+  const fenced = (provider.permission.supportedModes ?? []).filter((mode) => !provider.permission.unfencedOnlyModes?.includes(mode));
+  assert.equal(resolveSupportedPermissionMode('auto', fenced), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode(undefined, fenced), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode('workspace-write', fenced), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode('plan', fenced), 'plan');
+  assert.deepEqual(autoReviewArgs(resolveSupportedPermissionMode('auto', fenced)), [], 'a fenced launch asks for no reviewer it cannot reach');
+});
+
 test('a tool Auto-review declined reads as a refusal, not as a command that succeeded with no output', async () => {
   const { mapCodexEvent } = await import('../../official-providers/provider-codex/lib/events.js') as { mapCodexEvent(ev: unknown): Array<{ type: string; payload: { message?: { content?: Array<{ type: string; content?: string; is_error?: boolean }> } } }> };
   const result = (ev: unknown) => mapCodexEvent(ev).flatMap((e) => e.payload.message?.content ?? []).find((c) => c.type === 'tool_result');
