@@ -27,10 +27,10 @@
  * folders, and the trace still records what got through.
  */
 import { homedir } from 'node:os';
-import { isAutonomousMission, missionWriteScope } from './agent.js';
+import { isAutonomousMission, missionToolRules, missionWriteScope } from './agent.js';
 import { bus } from './bus.js';
 import { isFormCardTool } from './ask-mcp.js';
-import { findApproval } from './approval-rules.js';
+import { agentRuleMatch, findApproval, type AgentToolRules } from './approval-rules.js';
 import {
   editsOnlyUnattendedRefusalMessage, fileEditTargets, judgedUnattendedRefusalMessage, outsideProjectPaths,
   outsideProjectRefusalMessage, outsideProjectWrites, refusedByPersonMessage, toolCallProjectWrites,
@@ -181,8 +181,10 @@ const UNPROMPTED_MODES: ReadonlySet<string> = new Set(['auto', 'acceptEdits']);
 type ModeEvent = 'permission_mode_allowed' | 'permission_mode_refused';
 
 /** Leaves the mode's answer in the mission's thread: no card said it. */
-function journalMode(input: ModeVerdictInput, type: ModeEvent, mode: string, paths?: readonly string[]): void {
-  const payload = { mode, tool_name: input.toolName, tool_use_id: input.toolUseId, ...(paths ? { paths } : {}) };
+function journalMode(input: ModeVerdictInput, type: ModeEvent, mode: string, paths?: readonly string[], rule?: string): void {
+  const payload = {
+    mode, tool_name: input.toolName, tool_use_id: input.toolUseId, ...(paths ? { paths } : {}), ...(rule ? { rule } : {}),
+  };
   try {
     const row = dbApi.insertEvent(input.missionId, type, payload);
     bus.publish({ kind: 'event', missionId: input.missionId, type, timestamp: row.timestamp, payload });
@@ -197,7 +199,9 @@ function journalMode(input: ModeVerdictInput, type: ModeEvent, mode: string, pat
  * every backend).
  *
  *   - `bypassPermissions`: allowed, with a line in the thread. No card on any
- *     backend: whoever picked "no guard rail" meant it.
+ *     backend: whoever picked "no guard rail" meant it. Only the agent's own
+ *     `disallowed_tools` still refuses, and on an ACP call the session gate
+ *     reads it before this (`agentRulesVerdict`); claude's CLI holds it itself.
  *   - `auto` and `acceptEdits`: a file edit whose files all lie in the
  *     mission's ground (`fileEditTargets`, `outsideProjectPaths`) is allowed.
  *     An edit that names no file Timon can read is not taken for one inside.
@@ -270,6 +274,86 @@ function rememberedApproval(input: ModeVerdictInput): boolean {
 function refusalInMode(mode: string, outside: readonly string[] | null): string {
   if (outside) return outside[0] === UNREAD_WRITE_PATH ? unreadWriteRefusalMessage() : outsideProjectRefusalMessage(outside);
   return mode === 'acceptEdits' ? editsOnlyUnattendedRefusalMessage() : judgedUnattendedRefusalMessage();
+}
+
+/* ── The agent's own rules, on an ACP call ───────────────────────────────── */
+
+export type AgentRulesInput = ModeVerdictInput & {
+  agent: string;
+  /** Resolved from the agent's config and the mission by default; given by tests. */
+  rules?: AgentToolRules;
+};
+
+export type AgentRulesVerdict =
+  | { decision: 'none' }
+  | { decision: 'allow'; mode: string; rule: string }
+  | { decision: 'deny'; message: string };
+
+/**
+ * Modes in which a grant spares the card, as claude's `--allowedTools` does.
+ * Not `plan`: there the agent proposes and changes nothing, which claude holds
+ * to whatever was granted. Not a mode Timon cannot read: no gate loosens on
+ * an error.
+ */
+const GRANTING_MODES: ReadonlySet<string> = new Set(['default', 'acceptEdits', 'auto']);
+
+/** What an agent reads when its own rules refuse the call. */
+export function agentRuleRefusalMessage(rule: string): string {
+  return `This agent's disallowed_tools refuse this call (rule \`${rule}\`). Do not retry it another way: `
+    + 'do without it, or ask the person to change the agent\'s rules.';
+}
+
+/**
+ * What the agent's `allowed_tools` and `disallowed_tools` answer to a call its
+ * ACP agent asks about (Antigravity, Hermes, opencode when it asks): such an
+ * agent never sees them, so Timon applies them, with claude's meaning
+ * (`agentRuleMatch`).
+ *
+ *   - A refusal holds in every mode the agent asks in, `bypassPermissions`
+ *     included, before any card, and leaves a line in the thread. In bypass
+ *     it is the only thing that refuses, as claude's `--disallowedTools`
+ *     does (decision of 06/12/2026): agy runs there in `accept-edits` and
+ *     asks about every command. The list every agent is denied
+ *     (`agentForbiddenCommand`) is not read here: bypass blocks no command
+ *     of its own (decision of 05/12/2026).
+ *   - A grant spares the card in `default`, `acceptEdits` and `auto`,
+ *     attended or not; the caller applies it after the guard on another
+ *     project's folders, which a grant never opens (`journalAgentGrant`).
+ *     In bypass the mode allows anyway.
+ *
+ * A call that is not an ACP one (pi applies the rules in its own bridge), a
+ * form card, or rules that cannot be read: no opinion, the mode and the card
+ * decide as before.
+ */
+export function agentRulesVerdict(input: AgentRulesInput): AgentRulesVerdict {
+  if (!input.call || isFormCardTool(input.toolName)) return { decision: 'none' };
+  const mission = dbApi.getMission(input.missionId);
+  if (!mission) return { decision: 'none' };
+  const mode = missionMode(input.missionId);
+  let rules: AgentToolRules;
+  try {
+    rules = input.rules ?? missionToolRules(input.missionId, input.agent);
+  } catch (err) {
+    console.warn(`[permissions] tool rules of ${input.agent} unreadable: ${(err as Error).message}`);
+    return { decision: 'none' };
+  }
+  const match = agentRuleMatch(rules, {
+    tool_name: input.toolName, input: input.input, acp: { kind: input.call.kind, paths: input.call.paths },
+  });
+  if (!match) return { decision: 'none' };
+  if (match.decision === 'deny') {
+    journalMode(input, 'permission_mode_refused', mode ?? 'unknown', undefined, match.rule);
+    console.log(
+      `[permissions] mission ${input.missionId.slice(0, 8)} (${input.agent}) refused \`${input.toolName}\` by its rule ${match.rule}`,
+    );
+    return { decision: 'deny', message: agentRuleRefusalMessage(match.rule) };
+  }
+  return mode && GRANTING_MODES.has(mode) ? { decision: 'allow', mode, rule: match.rule } : { decision: 'none' };
+}
+
+/** Leaves the grant's answer in the thread, once the caller applies it. */
+export function journalAgentGrant(input: ModeVerdictInput, verdict: { mode: string; rule: string }): void {
+  journalMode(input, 'permission_mode_allowed', verdict.mode, undefined, verdict.rule);
 }
 
 /* ── Claude's write-guard hook ───────────────────────────────────────────── */

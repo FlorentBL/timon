@@ -384,6 +384,218 @@ function deniedByAgent(agent: string, toolNames: readonly string[]): boolean {
   }
 }
 
+/* ── The agent's own grants and refusals, on an ACP call ─────────────────── */
+
+/**
+ * An agent's `allowed_tools` and `disallowed_tools`, as the spawn resolves
+ * them (its config, its skills' grants, the mission's `extra_allowed_tools`).
+ * claude, copilot and pi hand them to their CLI; an ACP agent knows nothing of
+ * them, so Timon applies them itself to the calls such an agent asks about.
+ */
+export type AgentToolRules = { readonly allowed: readonly string[]; readonly disallowed: readonly string[] };
+
+/** The rule that settles an ACP call, or null when none does. */
+export type AgentRuleMatch = { readonly decision: 'allow' | 'deny'; readonly rule: string };
+
+/** claude's shell tools: on Windows, an ACP agent runs its commands through PowerShell. */
+const SHELL_RULE_TOOLS = new Set(['Bash', 'PowerShell']);
+/** Bare rules that name every call of an ACP kind. With a path or a domain, they say what an ACP call cannot be matched on. */
+const KIND_RULES = new Map([
+  ['Edit', ['edit', 'delete', 'move']], ['Write', ['edit', 'delete', 'move']], ['MultiEdit', ['edit', 'delete', 'move']],
+  ['NotebookEdit', ['edit', 'delete', 'move']], ['Read', ['read']], ['WebFetch', ['fetch']],
+]);
+/** ACP kinds a call of an MCP tool can never be: a title that looks like a tool's name is not one there. */
+const NOT_MCP_KINDS = new Set(['execute', 'edit', 'delete', 'move']);
+/** Words that run the next one as the command: a refusal looks past them. */
+const RUN_PREFIXES = new Set([
+  'env', 'exec', 'command', 'builtin', 'nohup', 'time', 'nice', 'sudo', 'doas', 'call', 'start', 'start-process',
+  'invoke-expression', 'iex',
+]);
+
+function parseToolRule(raw: string): { tool: string; spec: string | null } | null {
+  const match = /^([A-Za-z][\w-]*)(?:\(([\s\S]*)\))?$/.exec(raw.trim());
+  return match?.[1] ? { tool: match[1], spec: match[2]?.trim() ?? null } : null;
+}
+
+/** A program as a grant names it: case and Windows extension left out, its path kept (`./git` is not `git`). */
+function grantedProgram(word: string): string {
+  return word.toLowerCase().replace(/\.(exe|cmd|bat|ps1|com)$/, '');
+}
+
+type ShellSide = 'allow' | 'deny';
+
+/** One command of a line as a rule reads it: its words, the program normalised. */
+function commandText(words: readonly string[], side: ShellSide): string {
+  const [first, ...rest] = words;
+  if (first === undefined) return '';
+  // A refusal also catches the program reached by its path (`/bin/rm`, `C:\…\git.exe`).
+  return [side === 'deny' ? programOf(first) : grantedProgram(first), ...rest].join(' ');
+}
+
+/**
+ * Whether one shell rule's specifier covers one command, with claude's
+ * meaning: none, `*` or `:*` is any command; `git commit:*` and
+ * `git commit *` are that command followed by anything or nothing; any other
+ * `*` stands for any text; anything else is that command exactly. A grant
+ * holds at a word's end (`git commit:*` is not `git commitx`); a refusal is
+ * wider, a mere prefix.
+ */
+function shellRuleCovers(spec: string | null, words: readonly string[], side: ShellSide): boolean {
+  if (spec === null || spec === '*' || spec === ':*' || spec === '') return true;
+  const prefix = spec.endsWith(':*') ? spec.slice(0, -2) : spec.endsWith(' *') ? spec.slice(0, -2) : null;
+  const ruleSegments = shellSegments(prefix ?? spec);
+  const ruleWords = ruleSegments.length === 1 ? ruleSegments[0]!.words : null;
+  if (!ruleWords?.length) return false;
+  // A refusal ignores case throughout: Windows reads `-Recurse` as `-recurse`.
+  const text = side === 'deny' ? commandText(words, side).toLowerCase() : commandText(words, side);
+  const ruleText = side === 'deny' ? commandText(ruleWords, side).toLowerCase() : commandText(ruleWords, side);
+  if (ruleText.includes('*')) {
+    const pattern = ruleText.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+    const tail = prefix === null ? '' : side === 'allow' ? '(?: .*)?' : '.*';
+    return new RegExp(`^${pattern}${tail}$`, 's').test(text);
+  }
+  if (prefix === null) return text === ruleText;
+  return side === 'deny' ? text.startsWith(ruleText) : text === ruleText || text.startsWith(`${ruleText} `);
+}
+
+/** A command stripped of the leading assignments and launchers that run what follows. */
+function strippedOfLaunchers(words: readonly string[]): string[] {
+  let i = 0;
+  while (i < words.length) {
+    const w = words[i]!;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || RUN_PREFIXES.has(programOf(w)) || (i > 0 && w.startsWith('-'))) i += 1;
+    else break;
+  }
+  return words.slice(i);
+}
+
+/** An ACP agent's own field for the command line: `command`, agy's `CommandLine`, `cmd`, whatever their case. */
+function acpInputCommand(input: unknown): string | null {
+  if (!isRecord(input)) return null;
+  for (const [key, value] of Object.entries(input)) {
+    if (!['command', 'commandline', 'cmd'].includes(key.toLowerCase())) continue;
+    const command = shellCommand({ command: value });
+    if (command) return command;
+  }
+  return null;
+}
+
+/** The command an ACP shell call runs: what its input names, else its title (agy titles it with the command). */
+function acpShellCommands(call: ApprovalCall): string[] {
+  const fromInput = acpInputCommand(call.input);
+  const title = call.tool_name.trim();
+  const fromTitle = title && title !== 'Bash' && title.length <= MAX_COMMAND_CHARS ? title : null;
+  return [...new Set([fromInput, fromTitle].filter((c): c is string => c !== null))];
+}
+
+/** Every command a line may run, substitutions included: a refusal must see each of them. */
+function commandsToRefuse(command: string): string[][] {
+  const opened = command.replace(/\$\(|<\(|>\(|`/g, ' ; ');
+  // Read a second time with Windows separators kept: the shell reading takes `\` for an escape.
+  const readings = opened.includes('\\') ? [opened, opened.replace(/\\/g, '/')] : [opened];
+  return readings.flatMap((line) => shellSegments(line)).flatMap((s) => {
+    const stripped = strippedOfLaunchers(s.words);
+    return stripped.length && stripped.length !== s.words.length ? [s.words, stripped] : [s.words];
+  }).filter((w) => w.length > 0);
+}
+
+/**
+ * The commands of a line a grant may cover, null when one hides from the
+ * reading (a substitution, a here-document, a redirection into a file, too
+ * many commands): such a line keeps its card, whatever the grants say.
+ */
+function commandsToGrant(command: string): string[][] | null {
+  if (/`|\$\(|<\(|>\(|<<|\r/.test(command)) return null;
+  const segments = shellSegments(command);
+  if (!segments.length || segments.length > MAX_SHELL_PARTS) return null;
+  if (segments.some((s) => s.redirects.some((r) => !NULL_DEVICES.has(r.toLowerCase())))) return null;
+  return segments.map((s) => s.words);
+}
+
+type ParsedRule = { raw: string; tool: string; spec: string | null };
+
+function parsedRules(rules: readonly string[]): ParsedRule[] {
+  return rules.flatMap((raw) => {
+    if (typeof raw !== 'string') return [];
+    // An MCP server's name may hold characters a tool's name does not (`.`).
+    if (raw.trim().startsWith('mcp__')) return [{ raw: raw.trim(), tool: raw.trim(), spec: null }];
+    const parsed = parseToolRule(raw);
+    return parsed ? [{ raw: raw.trim(), ...parsed }] : [];
+  });
+}
+
+/**
+ * The names an MCP tool may reach Timon under, from its `mcp__<server>__<tool>`
+ * rule: claude's own form, `server/tool`, `mcp_server.tool` and
+ * `mcp_server_tool`, as ACP agents title such a call. A whole server
+ * (`mcp__srv__*`, `mcp__srv`) is the prefixes that cannot reach another
+ * server's tools (`mcp_srv_` would also cover `mcp_srv_ask_x`).
+ */
+function mcpRuleCovers(rule: string, name: string): boolean {
+  const body = rule.slice('mcp__'.length);
+  const cut = body.indexOf('__');
+  const server = cut < 0 ? body : body.slice(0, cut);
+  const tool = cut < 0 ? '*' : body.slice(cut + 2);
+  if (!server || server.includes('*')) return rule === 'mcp__*' && /^mcp_/.test(name);
+  if (tool === '*' || tool === '') {
+    // portability: an MCP tool's name as an agent writes it, not a path
+    return [`mcp__${server}__`, `${server}/`, `mcp_${server}.`].some((p) => name.startsWith(p) && name.length > p.length);
+  }
+  // portability: an MCP tool's name as an agent writes it, not a path
+  return [`mcp__${server}__${tool}`, `${server}/${tool}`, `mcp_${server}.${tool}`, `mcp_${server}_${tool}`].includes(name);
+}
+
+/** Whether one rule names every call of this ACP kind, or this MCP tool. */
+function toolRuleCovers(rule: ParsedRule, call: ApprovalCall): boolean {
+  const kind = call.acp?.kind ?? null;
+  if (rule.raw.startsWith('mcp__')) return !NOT_MCP_KINDS.has(kind ?? '') && mcpRuleCovers(rule.raw, call.tool_name.trim());
+  const kinds = KIND_RULES.get(rule.tool);
+  return kinds !== undefined && (rule.spec === null || rule.spec === '*') && kind !== null && kinds.includes(kind);
+}
+
+/**
+ * What the agent's own rules say of a call its ACP agent asks about: a
+ * refusal wins over any grant; a grant covers a command line only when each
+ * of its commands is covered (claude's reading); null leaves the call to the
+ * mode and the card, as before.
+ *
+ * Only the calls an ACP agent names by their kind are matched: its shell
+ * commands (`Bash(...)`, `PowerShell(...)`, by the command line it gives or
+ * the title it puts on it), its MCP tools (`mcp__<server>__<tool>`), and for a
+ * refusal, a bare `Edit`, `Read` or `WebFetch`.
+ */
+export function agentRuleMatch(rules: AgentToolRules, call: ApprovalCall): AgentRuleMatch | null {
+  if (!call.acp) return null;
+  const denied = parsedRules(rules.disallowed);
+  const allowed = parsedRules(rules.allowed);
+  if (call.acp.kind === 'execute') {
+    const commands = acpShellCommands(call);
+    const shellDenied = denied.filter((r) => SHELL_RULE_TOOLS.has(r.tool));
+    for (const rule of shellDenied) {
+      if (rule.spec === null || rule.spec === '*') return { decision: 'deny', rule: rule.raw };
+      if (commands.some((c) => commandsToRefuse(c).some((words) => shellRuleCovers(rule.spec, words, 'deny')))) {
+        return { decision: 'deny', rule: rule.raw };
+      }
+    }
+    const command = commands[0];
+    const parts = command === undefined ? null : commandsToGrant(command);
+    if (!parts) return null;
+    const shellAllowed = allowed.filter((r) => SHELL_RULE_TOOLS.has(r.tool));
+    const used: string[] = [];
+    for (const words of parts) {
+      const rule = shellAllowed.find((r) => shellRuleCovers(r.spec, words, 'allow'));
+      if (!rule) return null;
+      if (!used.includes(rule.raw)) used.push(rule.raw);
+    }
+    return { decision: 'allow', rule: used.join(', ') };
+  }
+  const refusal = denied.find((r) => toolRuleCovers(r, call));
+  if (refusal) return { decision: 'deny', rule: refusal.raw };
+  // A grant opens an MCP tool only: an edit stays for the mode and the guards on folders.
+  const grant = allowed.find((r) => r.raw.startsWith('mcp__') && toolRuleCovers(r, call));
+  return grant ? { decision: 'allow', rule: grant.raw } : null;
+}
+
 /** Neither the tool asked for nor the rule it would be stored under is on the red list. */
 function rememberable(agent: string, call: ApprovalCall, coverage: ApprovalCoverage): boolean {
   return !deniedByAgent(agent, [...new Set([call.tool_name.trim(), ...coverage.motifs.map((m) => m.tool_name)])]);

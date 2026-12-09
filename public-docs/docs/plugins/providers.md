@@ -996,9 +996,10 @@ one that lifts their own sandbox. `launchArgs(spawn)` returns arguments added
 after `args` for one launch, and sees the launch's permission mode in
 `spawn.cfg.permission_mode`. An ACP session keeps the mode it was launched
 with, so the flag holds for the whole process. The model probe never gets
-these arguments. Antigravity's row adds `--dangerously-skip-permissions` under
-`bypassPermissions` only: there, Timon's gate already allows every request, and
-the flag also runs agy's commands outside its own terminal sandbox.
+these arguments. Prefer a session mode whenever the agent has one: a flag that
+approves the agent's tools inside it hides them from Timon's gate, so the
+agent's denied tools can no longer refuse them. Antigravity's row passes no
+flag, even under `bypassPermissions`, for that reason.
 
 Timon declares the HTTP MCP servers of a session (ACP's `McpServerHttp`) only to
 an agent that announces `mcpCapabilities.http` when it starts, because an entry
@@ -1009,6 +1010,18 @@ server with environment variables itself and hand it to the agent over HTTP,
 the variables kept out of the agent's configuration. Leave it unset
 (`'announced'`) unless you checked that your agent takes them: an older Timon
 ignores it and declares stdio servers only.
+
+Some agents declare only a byte budget of MCP tool schemas to their model and
+leave the tools past it unreachable. `mcpCatalog: 'compact'` asks Timon's own
+servers (`timon`, `timon_ask`, the built-in browser, Chrome) for their compact
+catalogue: every tool under the same name, with a short description and a
+schema without parameter descriptions, bounds or patterns. What the tools do
+does not change, and `tool_help` gives back a tool's full description. The
+servers of the agent's own list are not touched. A provider written without the
+ACP row passes `{ compactCatalog: true }` to `ctx.provider.mcp(spawn, …)`.
+Antigravity's row sets it: agy 1.5.25 declares about 57 KB of tool schemas for
+all servers together, and the full catalogue weighs about 160 KB. An older
+Timon ignores it and serves the full catalogue.
 
 An agent that decides its tool uses alone (`permissionsByAgent: true`) never
 asks Timon, so Timon cannot refuse anything to it. When Timon runs one of its
