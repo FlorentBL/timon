@@ -549,6 +549,9 @@ Authentication: named profile token, otherwise TIMON_API_TOKEN or daemon-token.
                 daemon-token is only sent to the local listener, whether the
                 target comes from --daemon <url> or TIMON_API.
                 For remote URLs, set TIMON_API_TOKEN or use a named profile.
+
+Help on one command: timon <command> [subcommand] --help (or -h); it never runs the command.
+Text that starts with a dash goes after --: timon project-todo add -- --help
 ```
 
 ## Additional command usage from source
