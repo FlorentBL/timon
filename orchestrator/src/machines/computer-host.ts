@@ -31,7 +31,7 @@ import { apiError } from '../api-error.js';
 import { dbApi } from '../db.js';
 import { DEFAULT_COMPUTER_USE_EXCLUDED_APPS } from '../agent-config.js';
 import { callNativeComputer, computerErrorBody, NativeComputerError } from '../native-computer-provider.js';
-import { isComputerCommand, journalArgs, SCHEMAS } from '../plugins-bundled/computer-use/routes.js';
+import { commandTimeout, isComputerCommand, journalArgs, SCHEMAS } from '../plugins-bundled/computer-use/routes.js';
 import { machineRequest, type MachineResolver } from './client.js';
 import { pendingConsentAgents, recordConsentRequest } from './computer-consent.js';
 import {
@@ -206,6 +206,7 @@ export async function executeHostCommand(
       result: await call(cmd.command, args, 'agent', {
         allowedApps: scope.apps, mode: scope.mode, agent: cmd.agent,
         ...(scope.allApps ? { allApps: true, excludedApps: scope.excludedApps } : {}),
+        ...commandTimeout(cmd.command),
       }),
     };
   } catch (error) {

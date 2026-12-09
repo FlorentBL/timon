@@ -96,6 +96,11 @@ function desktopRefusal(body: { error?: unknown; code?: unknown }, status: numbe
     const found = message ?? 'The foreground application is excluded for this agent.';
     return new NativeComputerError(apiError('computer_app_excluded', `${found} Do not work around it: bring another application to the front, or ask the user to do this step themselves.`, { detail: found }), 403);
   }
+  if (code === 'computer_timon_page' && message?.startsWith('Timon itself')) {
+    // open_app on Timon: no window is in front to blame, the application asked for is the refusal.
+    return new NativeComputerError(apiError('computer_timon_page', 'Timon itself cannot be opened by an agent: only the user acts in Timon, where cards and permissions are approved. '
+      + 'Do not work around it: ask the user to do this step themselves.'), 403);
+  }
   if (code === 'computer_timon_page') {
     // Approving a card or a permission is the user's alone, and an injected click would carry their session.
     return new NativeComputerError(apiError('computer_timon_page', 'The window in front shows a Timon page: an agent may never click, type or act in Timon, where only the user approves a card or a permission. '
@@ -118,6 +123,18 @@ function desktopRefusal(body: { error?: unknown; code?: unknown }, status: numbe
   }
   if (code === 'a11y_unavailable') {
     return new NativeComputerError(apiError('a11y_unavailable', `The accessibility tree is not available on this machine. ${A11Y_HINT} Work from screenshots meanwhile.`), 503);
+  }
+  if (code === 'app_not_found') {
+    // The desktop's text quotes what the agent asked for: nothing it did not send.
+    const found = message ?? 'No application matches this name.';
+    return new NativeComputerError(apiError('computer_app_not_found', found, { detail: found }), 404);
+  }
+  if (code === 'app_launch_failed') {
+    const found = message ?? 'The application could not be started.';
+    return new NativeComputerError(apiError('computer_app_launch_failed', `${found} Do not try the shell, Spotlight or the Finder instead: ask the user to open it.`, { detail: found }), 502);
+  }
+  if (code === 'open_app_unsupported') {
+    return new NativeComputerError(apiError('computer_open_app_unsupported', 'Opening an application is only available on macOS for now. Ask the user to open it.'), 501);
   }
   if (code === 'window_not_found') {
     return new NativeComputerError(apiError('computer_window_not_found', 'That window no longer exists. Call list_windows again.'), 404);

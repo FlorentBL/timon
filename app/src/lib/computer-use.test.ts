@@ -128,6 +128,7 @@ test('list_windows goes through the UI proxy, focus_window never does, and the a
   assert.equal(uiComputerPath('POST', 'list_windows'), '/api/computer/list_windows');
   assert.equal(uiComputerPath('GET', 'list_windows'), null);
   assert.equal(uiComputerPath('POST', 'focus_window'), null);
+  assert.equal(uiComputerPath('POST', 'open_app'), null, 'opening an application is the agent\'s, never a browser request\'s');
   assert.deepEqual(parseComputerWindows({ ok: true, result: [{ id: '1', title: 't', app: 'Notepad', focused: true }, { id: 2 }, null, { id: '3', app: ' ' }] }),
     [{ id: '1', title: 't', app: 'Notepad', focused: true }]);
   assert.deepEqual(parseComputerWindows('nope'), []);
