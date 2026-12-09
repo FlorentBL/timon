@@ -282,6 +282,35 @@ export function branchWork(repoPath: string | null, branch: string | null): Bran
   }
 }
 
+/** One commit of a coder's branch, as a doc brief quotes it. */
+export type BranchCommit = { sha: string; subject: string; body: string };
+
+/**
+ * The messages of the coder's own commits on `branch` (`branchWork`), oldest
+ * first, at most `limit` of them (the newest kept). Null when git cannot read
+ * the branch: a disposed worktree whose branch was deleted, or no repository.
+ */
+export function branchCommitMessages(repoPath: string | null, branch: string | null, limit: number): BranchCommit[] | null {
+  const work = branchWork(repoPath, branch);
+  if (!work || !repoPath) return null;
+  if (work.commits.length === 0) return [];
+  const shas = work.commits.slice(0, Math.max(1, limit));
+  try {
+    const r = gitIn(repoPath)(['log', '--no-color', '--no-walk=unsorted', '--format=%H%x1f%s%x1f%b%x1e', ...shas]);
+    if (r.code !== 0) return null;
+    return r.stdout.split('\x1e')
+      .map((rec) => rec.replace(/^\n/, ''))
+      .filter((rec) => rec.length > 0)
+      .map((rec) => {
+        const [sha = '', subject = '', body = ''] = rec.split('\x1f');
+        return { sha, subject, body: body.trim() };
+      })
+      .reverse();
+  } catch {
+    return null;
+  }
+}
+
 /** Whether `branch`'s head is contained in `baseBranch`; null when git cannot tell. */
 export function branchInBase(repoPath: string | null, branch: string | null, baseBranch: string | null): boolean | null {
   if (!repoPath || !branch || !baseBranch || !existsSync(repoPath)) return null;
