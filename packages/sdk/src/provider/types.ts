@@ -134,6 +134,21 @@ export type ElicitationHostRequest = {
 };
 /** Payload of a `host_request` event, one member per kind. */
 export type HostRequestPayload = ElicitationHostRequest;
+/**
+ * Normalized event type for a `host_request` the CLI stopped waiting on (its
+ * own timeout, the tool call aborted): the daemon retires what it opened for
+ * it (the elicitation card) and sends NO answer, since nothing reads it any
+ * more. A later answer from the person is refused with a message. A daemon
+ * that predates this event stores it as a raw event: the card then lasts until
+ * its delay, as before.
+ */
+export const HOST_REQUEST_CANCELLED = 'host_request_cancelled';
+/** Payload of a `host_request_cancelled` event. */
+export type HostRequestCancelledPayload = {
+    type: typeof HOST_REQUEST_CANCELLED;
+    /** The id of the `host_request` given up. */
+    requestId: string;
+};
 /** A value the user entered in an elicitation form: a primitive, or the
  *  choices of a multi-select field. */
 export type HostRequestValue = string | number | boolean | string[];
@@ -605,7 +620,7 @@ export type RegisteredProfile = Omit<BackendProfile, 'envFrom' | 'requiredEnv' |
 export type DiscoveredModel = {
     slug: string;
     supportedReasoningLevels?: string[];
-    /** Context window in tokens, when the probe reports one (a positive integer; anything else is dropped). */
+    /** Context window in tokens, when the probe reports one (API 27). A positive integer fills a model the profile gives no window; the profile's figure and the one the user typed both win over it, and anything else is dropped. */
     contextWindow?: number;
 };
 /**

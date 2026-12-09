@@ -48,7 +48,7 @@ a separate, test-only package.
 The version reads `0.<API>.<fix>`:
 
 - the **minor** is the plugin API version the SDK describes
-  (`PLUGIN_API_VERSION`). `0.24.x` describes API 24. Declare that number, or a
+  (`PLUGIN_API_VERSION`). `0.27.x` describes API 27. Declare that number, or a
   lower one, as `timon.apiVersion` in your plugin's `package.json`; a Timon
   daemon loads any plugin whose `apiVersion` is at most its own;
 - the **patch** is a fix that changes no contract: a comment, a declaration

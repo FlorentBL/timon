@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { waitUntil } from './test-wait';
 import test from 'node:test';
 import { coverNativeViews, resetNativeViewCoversForTests } from './native-view-cover';
-import { browserPanelBounds, browserPointer, browserRectOnSurface, nativeBrowserCommand, nativeBrowserRequest, shouldAutoClaim } from './native-browser';
+import { browserPanelBounds, browserPointer, browserRectOnSurface, nativeBrowserCommand, nativeBrowserRequest, profileOptionLabel, profileOwnerLabel, shouldAutoClaim } from './native-browser';
 
 test('native bounds round inward and clip the surface to the content window', () => {
   assert.deepEqual(browserPanelBounds({ left: 600.5, top: 263.5, width: 519.5, height: 474.5 }, { width: 1120, height: 738 }), { x: 601, y: 264, width: 519, height: 474 });
@@ -119,18 +119,12 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
   const { WorkspaceLayoutProvider } = await import('../components/workspace-layout-provider');
   const { NativeBrowserView, useNativeBrowserCapability } = await import('../components/native-browser-panel');
   // What the browser island paints, with the island's own state held here: the
-  // mission follows the chat's context event, the display is a param.
+  // display is a param; the mission is the chat's, which the view follows itself.
   function Harness() {
-    const [mission, setMission] = React.useState<string | null>(null);
     const [display, setDisplay] = React.useState<'auto' | 'desktop' | 'mobile'>('auto');
     const capability = useNativeBrowserCapability();
-    React.useEffect(() => {
-      const onContext = (event: Event) => setMission((event as CustomEvent<{ missionId: string | null }>).detail.missionId);
-      window.addEventListener('timon:browser-context', onContext);
-      return () => window.removeEventListener('timon:browser-context', onContext);
-    }, []);
     return React.createElement('div', { 'data-dock-mode': 'floating' }, React.createElement(NativeBrowserView, {
-      agent: 'orphan', mission, visible: true, available: capability.available, capabilityError: capability.error,
+      agent: 'orphan', visible: true, available: capability.available, capabilityError: capability.error,
       retryCapability: capability.retry, display, onDisplay: setDisplay, placement: 0,
     }));
   }
@@ -174,7 +168,8 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
     assert.equal(new Headers(init?.headers).has('Authorization'), false);
     if (url.endsWith('/capabilities')) return Response.json({ available: providerAvailable });
     if (url.endsWith('/profiles')) return Response.json({ profiles: [profile] });
-    if (url.includes('/resolve?')) { const params = new URL(url, 'http://localhost').searchParams; assert.equal(params.get('agent'), 'orphan'); return Response.json({ profile: params.get('mission') === 'disabled-mission' ? null : profile }); }
+    if (url.includes('/resolve?')) { const params = new URL(url, 'http://localhost').searchParams; assert.equal(params.get('agent'), 'orphan'); if (params.get('mission') === 'plugin-mission') return Response.json({ profile: { ...profile, owner: { kind: 'you', name: null } }, missionForeign: true });
+      return Response.json({ profile: params.get('mission') === 'disabled-mission' ? null : profile }); }
     assert.ok(url.endsWith('/limited-profile/command'));
     const body = JSON.parse(String(init?.body)); commands.push(body);
     assert.match(body.clientId, /^[\da-f-]{36}$/i);
@@ -324,6 +319,16 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
     await click('Browser options and profile', () => !!document.querySelector('select[aria-label="Browser profile"]'), 'the profile menu');
     assert.equal((document.querySelector('select[aria-label="Browser profile"]') as HTMLSelectElement).disabled, true, 'a mission binding cannot silently edit the agent defaults');
     assert.match(document.querySelector('[data-dock-mode]')!.textContent!, /This mission keeps its selected profile/);
+    // A conversation someone else launched (a plugin's): the daemon answers with the viewer's own
+    // profile, and the panel says so rather than show it as the mission's.
+    await React.act(async () => window.dispatchEvent(new CustomEvent('timon:browser-context', { detail: { agent: 'orphan', missionId: 'plugin-mission' } })));
+    await until(() => requests.some((url) => url.includes('mission=plugin-mission')), 'the panel to follow the conversation on screen');
+    await click('Browser options and profile', () => /started by another owner/.test(document.querySelector('[data-dock-mode]')!.textContent!), 'the foreign conversation notice');
+    const text = document.querySelector('[data-dock-mode]')!.textContent!;
+    assert.match(text, /Profile for orphan/);
+    assert.match(text, /Only CRM · owner: you/);
+    assert.doesNotMatch(text, /This mission keeps its selected profile/);
+    await until(() => (document.querySelector('select[aria-label="Browser profile"]') as HTMLSelectElement | null)?.disabled === false, 'the viewer to edit their own agent profile');
   } finally {
     resumeResize();
     resetNativeViewCoversForTests();
@@ -332,4 +337,15 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
     for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete (globalThis as Record<string, unknown>)[key]; }
     dom.window.close();
   }
+});
+
+test('a profile is named with its owner; one\'s own profile stays bare in the list', () => {
+  const base = { id: 'bp-1', name: 'General', scope_kind: 'general', scope_ref: null };
+  assert.equal(profileOwnerLabel({ kind: 'you', name: null }), 'you');
+  assert.equal(profileOwnerLabel({ kind: 'plugin', name: 'growth-studio' }), 'plugin growth-studio');
+  assert.equal(profileOwnerLabel({ kind: 'user', name: 'Alice' }), 'Alice');
+  assert.equal(profileOwnerLabel({ kind: 'user', name: null }), 'another account');
+  assert.equal(profileOwnerLabel({ kind: 'system', name: null }), 'system');
+  assert.equal(profileOptionLabel({ ...base, owner: { kind: 'you', name: null } }), 'General');
+  assert.equal(profileOptionLabel({ ...base, owner: { kind: 'plugin', name: 'growth-studio' } }), 'General · plugin growth-studio');
 });

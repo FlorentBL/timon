@@ -1,4 +1,4 @@
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { writePackagedCli } from '../../orchestrator/src/host/packaged-cli.mjs';
 import { Arch } from 'builder-util';
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { BUILD_INFO_FILE, assertPackagedBuildInfo, readBuildInfo } from './build
 import { nodeRuntimeSpec } from './fetch-node.mjs';
 import { assertPackagedShellLocales } from './shell-locales.mjs';
 import { LINUX_PACKAGE_NATIVES, assertGlibcFloor, elfFilesUnder } from './native-linux.mjs';
+import { planPrune } from './staged-prune.mjs';
 import { execFileSync } from 'node:child_process';
 
 // Also runs when electron-builder is invoked directly instead of npm run dist.
@@ -236,6 +237,23 @@ export function assertPackagedStagedTrees(resources, buildResources = dirname(re
   }
 }
 
+/**
+ * The staged trees reached the package pruned (`staged-prune.mjs`, TODO
+ * #1273): a `build-resources/` left by an older `prepare:deps` would ship
+ * thousands of files Defender scans for nothing, and nothing else would say so.
+ */
+export function assertPackagedPruned(resources) {
+  for (const { packaged } of STAGED_TREES) {
+    // Pruning only looks below a `node_modules` folder: start above it.
+    const root = join(resources, basename(packaged) === 'node_modules' ? dirname(packaged) : packaged);
+    const left = planPrune(root);
+    if (left.length) {
+      throw new Error(`${left.length} file(s) no runtime opens reached ${root}, `
+        + `run prepare:deps again: ${left.slice(0, 5).map(({ file }) => file).join(', ')}`);
+    }
+  }
+}
+
 export async function afterPack(context) {
   const name = context.packager.appInfo.productFilename;
   const platform = context.electronPlatformName;
@@ -256,6 +274,7 @@ export async function afterPack(context) {
   assertPackagedFence(resources, platform);
   assertPackagedJobRun(resources, platform);
   assertPackagedStagedTrees(resources);
+  assertPackagedPruned(resources);
   assertPackagedLinuxNatives(app, resources, platform);
   assertPackagedThirdPartyNotices(resources, readFileSync(new URL(`../${THIRD_PARTY_NOTICES}`, import.meta.url)));
   assertPackagedShellLocales(resources);

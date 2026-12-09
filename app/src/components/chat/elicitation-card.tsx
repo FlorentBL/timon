@@ -87,7 +87,7 @@ export function ChatElicitationSlot({ request, highlighted = false }: { request:
 
   const settle = useCallback((outcome: ElicitationAnswerOutcome): boolean => {
     if (outcome.ok) { setFresh({ id: shown.id, status: outcome.status }); return true; }
-    if (outcome.error === 'gone') setFresh({ id: shown.id, status: 'gone' });
+    if (outcome.error === 'gone' || outcome.error === 'withdrawn') setFresh({ id: shown.id, status: outcome.error });
     toast.error(outcome.error === 'invalid' && outcome.message
       ? t('elicitation.errors.invalidWith', { message: outcome.message })
       : t(`elicitation.errors.${outcome.error}`));
@@ -119,7 +119,7 @@ export function ChatElicitationSlot({ request, highlighted = false }: { request:
 }
 
 const PILL_ICON: Readonly<Record<Exclude<ElicitationStatus, 'pending'>, typeof Check>> = {
-  accepted: Check, declined: X, cancelled: X, expired: Clock, closed: CircleSlash, gone: Clock,
+  accepted: Check, declined: X, cancelled: X, expired: Clock, closed: CircleSlash, withdrawn: CircleSlash, gone: Clock,
 };
 
 function StatePill({ status }: { status: Exclude<ElicitationStatus, 'pending'> }): ReactElement {

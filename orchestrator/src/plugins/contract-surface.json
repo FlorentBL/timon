@@ -1,5 +1,5 @@
 {
-  "apiVersion": 24,
+  "apiVersion": 27,
   "members": {
     "accountProvider": {
       "type": "object",
@@ -3239,6 +3239,11 @@
         "elicitation"
       ],
       "since": 22
+    },
+    "provider.HOST_REQUEST_CANCELLED": {
+      "type": "string",
+      "value": "host_request_cancelled",
+      "since": 27
     }
   },
   "kitTypes": {

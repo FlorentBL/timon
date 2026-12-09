@@ -82,6 +82,34 @@ test('native HTTP requires identity, scopes profile ownership and ignores caller
   dbApi.createMission(foreignMission, 'native-other', 'test', undefined, bob.id);
   dbApi.setMissionBrowserProfile(foreignMission, other.id);
   assert.equal((await call(`resolve?mission=${foreignMission}`)).status, 404);
+  assert.deepEqual(resolved.json.profile.owner, { kind: 'you', name: null });
+  assert.equal(resolved.json.missionForeign, undefined);
+});
+
+test('a superadmin who reads a plugin\'s mission gets their own profile for its agent, never the plugin\'s (TODO #1321)', async () => {
+  const admin = createTestAccount(dbApi, { email: 'native-admin@example.test', name: 'Admin', passwordHash: 'unused', isSuperadmin: true });
+  const adminCookie = randomUUID();
+  dbApi.createSession({ tokenHash: hashSessionToken(adminCookie), userId: admin.id, expiresAt: Date.now() + 60_000 });
+  const asAdmin = async (path: string) => {
+    const res = await fetch(`${origin}/${path}`, { headers: { cookie: `${SESSION_COOKIE}=${adminCookie}` } });
+    return { status: res.status, json: await res.json() as any };
+  };
+  const pluginProfile = createBrowserProfile({ name: 'General', owner_user_id: 'plugin:growth-studio' });
+  const pluginMission = randomUUID();
+  dbApi.createMission(pluginMission, 'native-growth', 'test', undefined, 'plugin:growth-studio');
+  dbApi.setMissionBrowserProfile(pluginMission, pluginProfile.id);
+  const own = await asAdmin(`resolve?agent=native-growth&mission=${pluginMission}`);
+  assert.equal(own.status, 200);
+  assert.notEqual(own.json.profile.id, pluginProfile.id, 'the plugin\'s sign-ins are never bound to the admin\'s panel');
+  assert.equal(own.json.profile.owner_user_id, admin.id);
+  assert.deepEqual(own.json.profile.owner, { kind: 'you', name: null });
+  assert.equal(own.json.missionForeign, true);
+  assert.equal((await asAdmin(`resolve?agent=native-growth`)).json.profile.id, own.json.profile.id, 'the same profile as the agent\'s own resolution');
+  // Another account's mission too: Alice's sign-ins stay hers.
+  assert.equal((await asAdmin(`resolve?mission=${mission}`)).json.profile.owner_user_id, admin.id);
+  const listed = (await asAdmin('profiles')).json.profiles as Array<{ id: string; owner: unknown }>;
+  assert.deepEqual(listed.find((p) => p.id === pluginProfile.id)?.owner, { kind: 'plugin', name: 'growth-studio' });
+  assert.deepEqual(listed.find((p) => p.id === profile.id)?.owner, { kind: 'user', name: 'Alice' });
 });
 
 test('mission token cannot select another profile, issue a view ticket, create profiles or impersonate an operator', async () => {

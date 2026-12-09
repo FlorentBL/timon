@@ -191,8 +191,16 @@ import { parseIntegrationId } from './integration-primitives.js';
  * problems a line reports for the project's health, its main action and the
  * Projects view's "To do" band. A manifest naming the slot must declare 24:
  * a host 23 has neither the slot nor the hook (docs/SDK-COMPAT.md §148).
+ *
+ * 27 — a model's context window in what a provider discovers. An entry of
+ * `ModelsStrategy.discover` / `Dialect.discoverModels` may carry
+ * `contextWindow` (tokens): a positive integer reaches the catalogue for a
+ * model the profile gives no window, below the profile's own figure and the
+ * one the user typed. Additive and not gated: an older Timon drops the field,
+ * so a provider that needs the gauge filled declares 27. 25 and 26 are taken
+ * by two waves not on `main` yet (docs/SDK-COMPAT.md §156, §157, §158).
  */
-export const PLUGIN_API_VERSION = 24;
+export const PLUGIN_API_VERSION = 27;
 
 /** First contract that knows `ctx.fetchPublicImage` and the `http:public-images` permission. */
 export const PUBLIC_IMAGES_API_VERSION = 20;
