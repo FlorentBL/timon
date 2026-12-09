@@ -195,6 +195,8 @@ const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   // Switched from the "…" menu of the Updates pane, not as rows of their own under Plugins.
   TIMON_UPDATES_CHECK: { category: 'system', tab: 'updates' },
   TIMON_NOTICES_CHECK: { category: 'system', tab: 'updates' },
+  // The Updates pane's own "Update channel" row.
+  TIMON_UPDATE_CHANNEL: { category: 'system', tab: 'updates' },
 };
 
 /** Bundled plugins whose settings belong to a functional category. */

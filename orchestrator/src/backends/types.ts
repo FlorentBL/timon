@@ -182,6 +182,11 @@ export type BuildSpawnOpts = {
   /** Resolved memory directory to inject via --add-dir, or undefined if
    *  memory_scope is NONE or not set. */
   memoryDir?: string;
+  /** The mission's own temporary folder, its `TMPDIR` (`TEMP` and `TMP` on
+   *  Windows), which the daemon removes once the mission is over. A dialect
+   *  may tell its CLI it is part of the workspace (Claude `--add-dir`), so a
+   *  scratch file there asks nothing. Absent when it could not be created. */
+  tmpDir?: string;
   /** Folders outside the working directory a person gave the agent
    *  (`agent-extra-dirs.ts`), each checked by the daemon at this launch:
    *  `read` to read, `write` to read and write. The fence enforces both when

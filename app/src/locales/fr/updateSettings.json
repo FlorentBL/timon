@@ -33,7 +33,16 @@
       "lockedConfig": "timon.config.json en décide.",
       "showClosedNotices": "Réafficher les cartes fermées",
       "closedNoticesShown": "Les cartes fermées s'afficheront de nouveau.",
-      "closedNoticesFailed": "Impossible de réafficher les cartes fermées."
+      "closedNoticesFailed": "Impossible de réafficher les cartes fermées.",
+      "channel": {
+        "title": "Canal de mise à jour",
+        "stable": "Stable",
+        "beta": "Bêta",
+        "status": {
+          "stable": "Les versions une fois éprouvées en bêta",
+          "beta": "Les nouvelles versions dès leur publication"
+        }
+      }
     }
   }
 }

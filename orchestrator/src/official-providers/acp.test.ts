@@ -75,6 +75,11 @@ test('HTTP MCP servers: opencode waits for its announcement, Hermes and Antigrav
   assert.equal(backendTakesHttpMcp('pi'), true, 'Pi runs over its own RPC mode, not the ACP driver');
 });
 
+test('MCP catalogue: Antigravity alone asks for the compact one, the others keep the full one', () => {
+  assert.deepEqual(Object.fromEntries(ACP_AGENTS.map((row) => [row.id, row.mcpCatalog ?? 'full'])),
+    { opencode: 'full', hermes: 'full', antigravity: 'compact' });
+});
+
 test('each provider declares a session-driven, resumable, protocol-arbitrated agent', () => {
   for (const id of IDS) {
     const dialect = dialectOf(id);
@@ -129,12 +134,8 @@ test('buildSpawn: opencode and Antigravity are launched as `acp`, Hermes as laun
   }
 });
 
-test('Antigravity in bypass runs outside its own sandbox; every other mode, a one-shot and the other agents keep `acp` alone', async () => {
-  for (const mode of ['bypassPermissions', 'danger-full-access']) {
-    const spawn = await buildUnderSeal('antigravity', opts({}, { permission_mode: mode }));
-    assert.deepEqual(spawn.args, ['acp', '--dangerously-skip-permissions'], mode);
-  }
-  for (const mode of ['auto', 'acceptEdits', 'default', 'plan', 'dontAsk', undefined]) {
+test('Antigravity is launched as `acp` alone in every mode, bypass included: no flag approves its tools out of the gate\'s sight', async () => {
+  for (const mode of ['bypassPermissions', 'danger-full-access', 'auto', 'acceptEdits', 'default', 'plan', 'dontAsk', undefined]) {
     const spawn = await buildUnderSeal('antigravity', opts({}, { permission_mode: mode }));
     assert.deepEqual(spawn.args, ['acp'], String(mode));
   }
@@ -458,8 +459,8 @@ async function sessionModeSelected(id: (typeof IDS)[number], mode: string, over:
   }
 }
 
-test('Antigravity runs the session mode of the mission\'s permission mode: bypass gets its most permissive one, not `default`', async () => {
-  assert.equal(await sessionModeSelected('antigravity', 'bypassPermissions'), 'auto');
+test('Antigravity runs the session mode of the mission\'s permission mode: bypass gets `accept-edits`, where every command comes to the gate', async () => {
+  assert.equal(await sessionModeSelected('antigravity', 'bypassPermissions'), 'accept-edits');
   assert.equal(await sessionModeSelected('antigravity', 'acceptEdits'), 'accept-edits');
   assert.equal(await sessionModeSelected('antigravity', 'plan'), 'plan');
   assert.equal(await sessionModeSelected('antigravity', 'default'), null, 'the session already opens in `default`');
@@ -763,4 +764,46 @@ test('the bench fails a provider whose modes expectation leaves an offered mode 
   await assert.rejects(async () => named(checks(noPlan), 'says which')!.run(), /no expectation for plan, auto/);
   // Hermes' `plan` stays in `default`: an expectation of `accept_edits` is caught by playing the session.
   await assert.rejects(async () => named(checks({ ...hermes.runsIn, plan: 'accept_edits' }), 'in `plan`')!.run());
+});
+
+test('Hermes: Accept edits selects its `accept_edits` session mode, every other mode its `default` (#139)', async () => {
+  const { defineProvider } = await import('../backends/acp/provider.js');
+  const { createAcpReplayPeer } = await import('../../../packages/provider-testing/src/acp-checks.js');
+  const spec = ACP_AGENTS.find((agent) => agent.id === 'hermes')!;
+  const services = { mcp: async () => ({ servers: [] }), binary: { converse: async () => { throw new Error('no model probe in this test'); } } } as unknown as Parameters<typeof defineProvider>[0];
+  const modes = (current: string) => ({
+    currentModeId: current,
+    availableModes: ['default', 'accept_edits', 'dont_ask'].map((id) => ({ id, name: id })),
+  });
+  /** Opens a Hermes session announcing `current`; returns the mode ids Timon switched to. */
+  const switched = async (permissionMode: string, current: string): Promise<unknown[]> => {
+    const peer = createAcpReplayPeer([
+      { on: 'initialize', reply: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } },
+      { on: 'session/new', reply: { sessionId: 's-1', modes: modes(current) } },
+      { on: 'session/set_mode', reply: {} },
+    ]);
+    const definition = defineProvider(services, spec);
+    assert.equal(definition.codec.kind, 'driver');
+    if (definition.codec.kind !== 'driver') return [];
+    const driver = definition.codec.openSession({
+      io: peer.io,
+      spawn: opts({}, { permission_mode: permissionMode }),
+      host: { emit: () => undefined, requestPermission: async () => ({ allow: false }) },
+      profileId: 'hermes',
+    });
+    try {
+      await driver.start();
+      return peer.received.filter((m) => m.method === 'session/set_mode').map((m) => (m.params as { modeId: string }).modeId);
+    } finally {
+      driver.close();
+      peer.close();
+    }
+  };
+  assert.deepEqual(await switched('acceptEdits', 'default'), ['accept_edits']);
+  for (const mode of ['plan', 'default', 'auto', 'dontAsk', 'bypassPermissions']) {
+    assert.deepEqual(await switched(mode, 'default'), [], `${mode} stays in default`);
+    assert.deepEqual(await switched(mode, 'accept_edits'), ['default'], `${mode}: a resumed session left in accept_edits goes back`);
+    assert.deepEqual(await switched(mode, 'dont_ask'), ['default'], `${mode}: a session left in dont_ask goes back`);
+  }
+  assert.ok(!Object.values(spec.sessionModes ?? {}).includes('dont_ask'), 'nothing maps to Hermes\' allow-all-edits mode');
 });

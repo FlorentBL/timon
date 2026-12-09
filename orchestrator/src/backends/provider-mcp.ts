@@ -87,6 +87,19 @@ function withoutSecrets(server: McpLaunchServer, seal: LaunchSeal): McpLaunchSer
     : { ...server, headers: map(server.headers) };
 }
 
+/**
+ * Read by Timon's own server scripts (`bin/mcp-compact.mjs`): list the compact catalogue. Set only on the servers
+ * this file runs from `bin/` itself; the project's index and the agent's own servers keep theirs.
+ */
+export const MCP_COMPACT_CATALOG_ENV = 'TIMON_MCP_COMPACT';
+const COMPACT_ROLES: ReadonlySet<ProviderMcpServer['role']> = new Set(['timon', 'forms', 'browser', 'chrome']);
+
+function withCompactCatalog(server: ProviderMcpServer): ProviderMcpServer {
+  return server.type === 'stdio' && COMPACT_ROLES.has(server.role)
+    ? { ...server, env: { ...server.env, [MCP_COMPACT_CATALOG_ENV]: '1' } }
+    : server;
+}
+
 export async function providerMcpPlan(input: {
   spawn: BuildSpawnOpts;
   /** The launch in progress, if the caller is the plugin of its backend. */
@@ -189,7 +202,7 @@ export async function providerMcpPlan(input: {
   }
 
   return Object.freeze({
-    servers: Object.freeze(servers),
+    servers: Object.freeze(input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers),
     identityEnv: Object.freeze(identityEnv),
     daemonUrl,
     scripts: Object.freeze({ timon: TIMON_MCP_PATH, forms: PERMISSION_MCP_PATH }),

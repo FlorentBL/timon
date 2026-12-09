@@ -33,7 +33,16 @@
       "lockedConfig": "由 timon.config.json 决定。",
       "showClosedNotices": "重新显示已关闭的卡片",
       "closedNoticesShown": "已关闭的卡片将再次显示。",
-      "closedNoticesFailed": "无法重新显示已关闭的卡片。"
+      "closedNoticesFailed": "无法重新显示已关闭的卡片。",
+      "channel": {
+        "title": "更新渠道",
+        "stable": "稳定版",
+        "beta": "测试版",
+        "status": {
+          "stable": "在测试版中验证后的版本",
+          "beta": "新版本一经发布即可获取"
+        }
+      }
     }
   }
 }

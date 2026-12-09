@@ -99,7 +99,7 @@ function purgeProviderSessions(): void {
   }
 }
 
-/** The temporary folders fenced missions were handed as `TMPDIR`, once the mission is over. */
+/** The temporary folders missions were handed as `TMPDIR`, fenced or not, once the mission is over. */
 function purgeMissionTmp(): void {
   const removed = purgeMissionTmpDirs(TIMON_HOME, missionLifetime);
   if (removed.length) console.log(`[fence] ${removed.length} temporary folder(s) of finished missions removed`);

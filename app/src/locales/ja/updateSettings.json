@@ -33,7 +33,16 @@
       "lockedConfig": "timon.config.json で決まっています。",
       "showClosedNotices": "閉じたカードを再表示",
       "closedNoticesShown": "閉じたカードが再び表示されます。",
-      "closedNoticesFailed": "閉じたカードを再表示できませんでした。"
+      "closedNoticesFailed": "閉じたカードを再表示できませんでした。",
+      "channel": {
+        "title": "アップデートチャンネル",
+        "stable": "安定版",
+        "beta": "ベータ版",
+        "status": {
+          "stable": "ベータ版で検証された後のバージョン",
+          "beta": "公開されたばかりの新しいバージョン"
+        }
+      }
     }
   }
 }

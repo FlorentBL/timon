@@ -187,8 +187,17 @@ export function antigravityUsage(services, gaugeOn = () => true) {
  *
  * agy 1.5.21 announces `default` (asks before edits and commands), `accept-edits` (approves edits in the
  * workspace), `auto` (approves edits and safe commands, asks before irreversible actions) and `plan`, both as
- * `modes` and as a `mode` config option. It has no session mode that approves everything: `auto` is the most
- * permissive, and a `bypassPermissions` mission also gets the process flag that does (`antigravityLaunchArgs`).
+ * `modes` and as a `mode` config option. It has no session mode that approves everything.
+ *
+ * `bypassPermissions` runs in `accept-edits`, with no process flag (decision of 06/12/2026, measured on agy
+ * 1.5.25 the same day). agy's terminal sandbox only holds the commands agy approves on its own, which `auto`
+ * does: there a DNS lookup answers `EAI_AGAIN` and `git commit` meets a read-only `.git`. In `default` and
+ * `accept-edits`, every command, and every write outside the workspace (the home folder, `~/.gemini`), comes
+ * up as `session/request_permission`, then runs outside that sandbox once approved (`git commit`, `curl`,
+ * `git push` all went through). Reads and writes in the workspace never ask. So the gate sees every command:
+ * in bypass it allows them without a card, and refuses what the agent's own `disallowed_tools` names
+ * (`agentRulesVerdict`), as claude's `--disallowedTools` does. `--dangerously-skip-permissions` approved
+ * everything inside agy, out of the gate's sight: it is no longer passed. A refusal ends agy's turn.
  *
  * No `auto` entry, and Timon's Auto is not offered for agy (`ACP_SUPPORTED_MODES`). Timon's Auto is the CLI's
  * own judge, and agy's review is not one Timon can stand behind: measured on agy 1.5.25 (05/12/2026, session
@@ -202,7 +211,7 @@ const ANTIGRAVITY_SESSION_MODES = Object.freeze({
   plan: 'plan',
   default: 'default',
   acceptEdits: 'accept-edits',
-  bypassPermissions: 'auto',
+  bypassPermissions: 'accept-edits',
 });
 
 /**
@@ -220,24 +229,6 @@ export const ACP_SUPPORTED_MODES = Object.freeze({
   // promise a judge it does not have. The rest stays, as the level the ceiling judges and the default lands on.
   opencode: Object.freeze(['plan', 'default', 'acceptEdits', 'bypassPermissions']),
 });
-
-/**
- * What an `agy` mission in `bypassPermissions` is launched with on top of `acp`. Its session modes all run its
- * commands in its own terminal sandbox (agy 1.5.25, measured on 05/12/2026: in `auto`, a DNS lookup answers
- * `EAI_AGAIN`, `git commit` meets a read-only `.git`), and the agent then retries each command with
- * `BypassSandbox: true`. `--dangerously-skip-permissions` runs them outside it (the same lookup resolves, the
- * `BypassSandbox` parameter disappears) and approves every tool use, which is what Timon's gate answers in
- * bypass anyway. Never for a daemon one-shot, whose requests must all be refused, nor for any other mode:
- * there the fence and the gate confine the mission, and agy's sandbox stays one more layer.
- *
- * @param {import('@timon-ai/sdk/provider').BuildSpawnOpts} spawn
- * @returns {string[]}
- */
-export function antigravityLaunchArgs(spawn) {
-  const mode = spawn.cfg.permission_mode;
-  const bypass = mode === 'bypassPermissions' || mode === 'danger-full-access';
-  return bypass && spawn.oneShot !== true ? ['--dangerously-skip-permissions'] : [];
-}
 
 /**
  * hermes-agent 0.22.5 announces edit modes only: `default` (asks before edits), `accept_edits` (approves
@@ -298,6 +289,19 @@ export const ACP_AGENTS = Object.freeze([
     // `hermes-acp` announces no `mcpCapabilities`, yet takes an `McpServerHttp` and connects with its headers
     // (hermes-agent 0.22.5, verified against a loopback HTTP server): it gets the user's remote servers.
     mcpHttp: 'always',
+    // `hermes-acp` announces `default` (asks before edits), `accept_edits` (allows workspace and temp-dir edits,
+    // still asks for sensitive paths) and `dont_ask` (allows file edits except sensitive paths). Hermes keeps a
+    // session's mode across `session/resume`, so every Timon mode is mapped: an agent taken out of Accept edits
+    // goes back to `default` instead of editing unasked in each mission that reopens its session. `dontAsk` is
+    // NOT `dont_ask`: Timon's refuses what was not pre-approved, Hermes' allows file edits.
+    sessionModes: {
+      plan: 'default',
+      default: 'default',
+      auto: 'default',
+      dontAsk: 'default',
+      bypassPermissions: 'default',
+      acceptEdits: 'accept_edits',
+    },
     binary: HERMES.binary,
     declares: { credentialDirs: HERMES.credentialDirs },
   },
@@ -306,10 +310,9 @@ export const ACP_AGENTS = Object.freeze([
     // `session/new` is started and its tool called; a session is found again by `session/resume` and by
     // `session/load` after the process died.
     id: 'antigravity',
-    // A whole CLI whose `acp` subcommand speaks the protocol. The mission's mode picks one of agy's session
-    // modes, and in bypass adds the flag that lifts its terminal sandbox (`antigravityLaunchArgs`).
+    // A whole CLI whose `acp` subcommand speaks the protocol, in every mode: the mission's mode picks one of
+    // agy's session modes (`ANTIGRAVITY_SESSION_MODES`), never a process flag.
     args: ['acp'],
-    launchArgs: antigravityLaunchArgs,
     permissionsByAgent: false,
     sessionModes: ANTIGRAVITY_SESSION_MODES,
     env: (spawn) => antigravityEnv(spawn.unixSocketsDenied === true),
@@ -323,6 +326,10 @@ export const ACP_AGENTS = Object.freeze([
     },
     // Like Hermes, `agy` announces no `mcpCapabilities` yet takes an `McpServerHttp` with its headers.
     mcpHttp: 'always',
+    // agy 1.5.25 declares about 57 KB of MCP tool schemas to its model, for all servers together and smallest
+    // first, and no dispatcher for the rest when the servers come through `session/new`: past the budget a tool
+    // cannot be called. Timon's full catalogue weighs about 160 KB, its compact one under 50 KB.
+    mcpCatalog: 'compact',
     binary: ANTIGRAVITY.binary,
     declares: { credentialDirs: ANTIGRAVITY.credentialDirs },
   },
