@@ -129,7 +129,9 @@ export function codexContextSnapshotAfter(codexHome, marker) {
 }
 
 /**
- * Whether a resumed turn must carry the preamble again (#316).
+ * What a resumed thread still holds of Timon's instructions (#316): the trimmed, non-empty lines
+ * of its last preamble turn and of every user message after it (instruction updates included), or
+ * null when the whole preamble is due again.
  *
  * Codex compacts a thread in place (`thread/compact/start`, or its own auto-compaction), and the
  * compacted history keeps only a summary plus a token-bounded pick of user messages: the first
@@ -137,30 +139,39 @@ export function codexContextSnapshotAfter(codexHome, marker) {
  * a compaction is a top-level `{"type":"compacted","payload":{"replacement_history":[...]}}` line,
  * and the preamble turn is a top-level `response_item` whose payload is a `role: "user"` message
  * whose text starts with the `# Instructions` header. The preamble is due when a `compacted`
- * line follows the last such message, or when none is found. An unreadable rollout answers true
+ * line follows the last such message, or when none is found. An unreadable rollout answers null
  * (the safe default: a duplicate preamble costs tokens, a missing one costs the agent its rules).
  */
-export function codexPreambleNeeded(codexHome, threadId) {
+export function codexSentInstructions(codexHome, threadId) {
     try {
         const path = newestRollout(join(codexHome, 'sessions'), threadId);
         if (!path)
-            return true;
-        return preambleNeededFromRollout(readFileSync(path, 'utf8'));
+            return null;
+        return sentInstructionsFromRollout(readFileSync(path, 'utf8'));
     }
     catch {
-        return true;
+        return null;
     }
 }
+const PREAMBLE_HEADER = '# Instructions\n';
+/** The texts of a rollout line when it is a user message, else null. */
+function userTexts(row) {
+    if (row.type !== 'response_item' || row.payload?.type !== 'message' || row.payload.role !== 'user'
+        || !Array.isArray(row.payload.content))
+        return null;
+    return row.payload.content.flatMap((c) => (typeof c?.text === 'string' ? [c.text] : []));
+}
 /** Parses a whole rollout. Exported for the test. */
-export function preambleNeededFromRollout(text) {
+export function sentInstructionsFromRollout(text) {
     let lastPreamble = -1;
     let lastCompacted = -1;
+    /** Every user message, in order, with its line: the lines sent since the last preamble are picked at the end. */
+    const users = [];
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i] ?? '';
-        const isCompacted = line.includes('"compacted"');
-        const isPreamble = line.includes('# Instructions');
-        if (!isCompacted && !isPreamble)
+        // Cheap pre-filter: a rollout is megabytes of tool output, and only these two kinds matter.
+        if (!line.includes('"compacted"') && !line.includes('"user"'))
             continue;
         let row;
         try {
@@ -171,12 +182,28 @@ export function preambleNeededFromRollout(text) {
         }
         if (row.type === 'compacted') {
             lastCompacted = i;
+            continue;
         }
-        else if (row.type === 'response_item' && row.payload?.type === 'message' && row.payload.role === 'user'
-            && Array.isArray(row.payload.content)
-            && row.payload.content.some((c) => typeof c?.text === 'string' && c.text.startsWith('# Instructions\n'))) {
+        const texts = userTexts(row);
+        if (!texts)
+            continue;
+        users.push({ at: i, texts });
+        if (texts.some((t) => t.startsWith(PREAMBLE_HEADER)))
             lastPreamble = i;
+    }
+    if (lastPreamble < 0 || lastCompacted > lastPreamble)
+        return null;
+    const sent = new Set();
+    for (const { at, texts } of users) {
+        if (at < lastPreamble)
+            continue;
+        for (const t of texts) {
+            for (const l of t.split('\n')) {
+                const trimmed = l.trim();
+                if (trimmed)
+                    sent.add(trimmed);
+            }
         }
     }
-    return lastPreamble < 0 || lastCompacted > lastPreamble;
+    return sent;
 }
