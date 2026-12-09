@@ -113,7 +113,9 @@ weigh up to 15 MB, and a task holds up to 20 files (100 MB in total).
 - **The agent reads them.** When the task starts, its agent is told where each
   file is on this machine and opens it with its own tools, images included.
   The automatic reviews and repair iterations of the same work receive the
-  original task's files too.
+  original task's files too. Under [mission isolation](mission-isolation.md),
+  the mission that runs the task reads these files, read-only, and no other
+  task's.
 - **They live as long as the task.** Deleting the task deletes its files.
 - **Who can use them.** Attaching or removing a file needs the right to change
   Kanban tasks; seeing them needs the right to read the Kanban. Nobody sees the
