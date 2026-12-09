@@ -991,6 +991,18 @@ mode Timon selected last time. Map every permission mode you can to keep it in
 step. Every permission request the agent sends still reaches the card and the
 classifier.
 
+An entry can also be a list of ids, in order of preference: Timon selects the
+first one the agent announced. Use it when versions of the agent name the same
+mode differently, or to fall back on a stricter mode the agent may not have:
+
+```js
+sessionModes: { plan: ['plan', 'ask'], default: 'ask', acceptEdits: 'accept-edits' },
+```
+
+A daemon released before lists were accepted (Timon 0.1.14 and earlier) refuses
+one when the provider is defined, naming the entry: a single id works on every
+version.
+
 Some agents take part of their behaviour only as a flag of the process, such as
 one that lifts their own sandbox. `launchArgs(spawn)` returns arguments added
 after `args` for one launch, and sees the launch's permission mode in
@@ -1379,6 +1391,21 @@ trip, the sign-in message, and the agent's own requests (`extensions`: the reque
 answers on the card, the reply the agent must get, and `unanswered`, the reply when nobody can be asked). The Cursor template (`examples/plugin-provider-cursor`, see the [cookbook](examples.md#provider-cursor))
 is the worked example. **Record the script from the real agent**; a script written from its documentation proves only that
 your provider speaks the protocol as documented.
+
+For an agent that announces session modes, add `modes` to the expectation: the ids it announces (`announced`), the one it
+opens a session in (`opensIn`), the permission modes your provider offers (`offered`, your definition's
+`permission.supportedModes`, every mode when you declare none) and, for each of them, the agent mode the session must run in
+(`runsIn`). The bench fails on an offered mode with no entry, then opens a session in each mode and checks where it ends. An
+agent left in a mode of its own that approves edits by itself never asks Timon about them: Read-only would then promise what
+the agent does not do.
+
+```js
+modes: {
+  announced: ['default', 'accept-edits', 'plan'], opensIn: 'accept-edits',
+  offered: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  runsIn: { plan: 'plan', default: 'default', acceptEdits: 'accept-edits', bypassPermissions: 'default' },
+},
+```
 
 ## Drive a remote agent with no local process
 

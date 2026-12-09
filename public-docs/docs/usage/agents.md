@@ -452,6 +452,8 @@ Agents that remember approvals themselves, such as Hermes, keep doing so on thei
 
 Auto is offered on Claude Code (with a Claude model), Codex and Ollama Cloud (Codex's Auto-review, [below](#codex-auto-review)), GitHub Copilot (assisted approval) and Qwen Code. It is not offered on Grok, Antigravity, Hermes, opencode or Pi, nor on Kimi and GLM (Z.ai): they run Claude Code on models that are not Claude's, and Claude Code's Auto needs a Claude model. An agent with no permission mode set, on a provider that lists its modes, runs as if it were set to **auto**: in Auto where the provider offers it, in **acceptEdits** elsewhere, never in read-only.
 
+Agents installed from the ACP catalogue follow the same rules. Mistral Vibe and Devin have their permission modes mapped to modes of their own; Auto is offered only for Mistral Vibe. Any other catalogue agent is held in the mode where it asks before acting (`ask` or `default`), whatever its permission mode: every edit and command then comes to Timon, which settles it by the agent's permission mode (Bypass allows it without a card, Read-only refuses edits). A catalogue agent with no such mode keeps its own, and its provider shows the **Unverified** badge.
+
 ### Permission modes on Codex, GitHub Copilot and Grok
 
 These CLIs ask nothing during a turn, so they never show a permission card: the mode fixes their rights when the mission starts.
