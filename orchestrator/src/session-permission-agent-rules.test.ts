@@ -42,7 +42,7 @@ mkdirSync(agentDir(AGENT), { recursive: true });
 writeFileSync(agentConfig(AGENT), JSON.stringify({
   cwd: PROJECT, project: 'rules', backend: 'antigravity',
   allowed_tools: ['Bash(dir)', 'Bash(git commit:*)', 'PowerShell(Get-ChildItem *)', 'mcp__timon__agent_list', 'mcp__grepai__*'],
-  disallowed_tools: ['Bash(rm:*)', 'PowerShell(Remove-Item:*)', 'mcp__danger__*', 'Bash(git commit --no-verify:*)'],
+  disallowed_tools: ['Bash(rm:*)', 'PowerShell(Remove-Item:*)', 'mcp__danger__*', 'Bash(git commit --no-verify:*)', 'mcp__timon__memory_search'],
 }));
 
 const owner = createTestAccount(dbApi, { email: 'agent-rules@example.test', name: 'Owner', passwordHash: 'x' });
@@ -126,6 +126,29 @@ test('a call no rule covers keeps today\'s answer: refused unattended in acceptE
   assert.deepEqual(await ask(TASK_EDITS, mcpCall('timon/agent_delete')), { allow: false });
   assert.ok(eventsOf(TASK_EDITS, 'permission_mode_refused').some((p) => p.tool_name === 'dir /s' && !p.rule));
   assert.equal(await cardOpens(CHAT_EDITS, agyCommand('npm test')), true);
+});
+
+test('a Timon read the product pre-approves passes with no card, unattended in acceptEdits too (09/12/2026)', async () => {
+  // The librarian's missions were refused `kanban_get`, a tester `mission_status`.
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('timon/kanban_get')), { allow: true });
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('mcp_timon.mission_status')), { allow: true });
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('mcp__timon__kanban_mark_as_done')), { allow: true });
+  assert.deepEqual(await ask(TASK_DEFAULT, mcpCall('mcp_timon_trace_get')), { allow: true });
+  const before = listPending(CHAT_DEFAULT).length;
+  assert.deepEqual(await ask(CHAT_DEFAULT, mcpCall('timon/skill_get')), { allow: true });
+  assert.equal(listPending(CHAT_DEFAULT).length, before, 'no card opened');
+  assert.ok(eventsOf(TASK_EDITS, 'permission_mode_allowed').some((p) => p.tool_name === 'timon/kanban_get' && p.rule === 'pre-approved'));
+  // A write, a read that runs a program, a shell call titled as a read: today's answer.
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('timon/agent_update')), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('timon/doctor')), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, { kind: 'execute', title: 'timon/kanban_get', rawInput: { command: 'timon/kanban_get' } }), { allow: false });
+  // The agent's own refusal still wins over the product's list.
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('timon/memory_search')), { allow: false });
+  assert.ok(eventsOf(TASK_EDITS, 'permission_mode_refused').some((p) => p.tool_name === 'timon/memory_search' && p.rule === 'mcp__timon__memory_search'));
+});
+
+test('plan: a pre-approved read keeps its card, as a grant does', async () => {
+  assert.equal(await cardOpens(CHAT_PLAN, mcpCall('timon/kanban_get')), true);
 });
 
 test('plan: a grant does not spare the card', async () => {

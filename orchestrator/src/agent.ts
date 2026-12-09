@@ -7050,7 +7050,9 @@ function finalizeUnservedTask(agent: RunningAgent): void {
  * Before the mode, the agent's own `allowed_tools` and `disallowed_tools`,
  * which an ACP agent is never told of (`agentRulesVerdict`): a refusal comes
  * first, in `bypassPermissions` too (no card, as claude's `--disallowedTools`),
- * a grant after the guard on another project's folders.
+ * a grant after the guard on another project's folders. After the agent's
+ * grants, the MCP tools the product pre-approves for every agent
+ * (`preApprovedToolVerdict`), which claude reads as `--allowedTools`.
  */
 export const sessionPermissionGate: PermissionGate = async (input) => {
   // A conversion mission is never auto-allowed, and its shell or write cards never open (TODO #469).
@@ -7059,7 +7061,7 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
   if (refusal) return { behavior: 'deny', message: refusal };
   if (!conversion) {
     const {
-      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict,
+      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict, preApprovedToolVerdict,
     } = await import('./cross-project-guard.js');
     // An ACP request is named after its title: its kind and the files it names say what it writes.
     const call = input.acp ?? null;
@@ -7078,6 +7080,12 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
     if (verdict.decision === 'deny') return { behavior: 'deny', message: verdict.message };
     if (byRules.decision === 'allow') {
       journalAgentGrant(asked, byRules);
+      return { behavior: 'allow' };
+    }
+    // The MCP tools every agent may call without a card, as claude's `--allowedTools` reads them.
+    const byProduct = preApprovedToolVerdict(asked);
+    if (byProduct.decision === 'allow') {
+      journalAgentGrant(asked, byProduct);
       return { behavior: 'allow' };
     }
     const byMode = permissionModeVerdict({ ...asked, ...(input.timonScopes ? { timonScopes: true } : {}) });

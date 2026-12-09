@@ -31,6 +31,7 @@ import { isAutonomousMission, missionToolRules, missionWriteScope } from './agen
 import { bus } from './bus.js';
 import { isFormCardTool } from './ask-mcp.js';
 import { agentRuleMatch, findApproval, type AgentToolRules } from './approval-rules.js';
+import { PRE_APPROVED_MCP_TOOLS, configuredPreApprovedMcpTools } from './backends/mcp-preapproved.js';
 import {
   editsOnlyUnattendedRefusalMessage, fileEditTargets, judgedUnattendedRefusalMessage, outsideProjectPaths,
   outsideProjectRefusalMessage, outsideProjectWrites, refusedByPersonMessage, toolCallProjectWrites,
@@ -40,6 +41,7 @@ import {
 import { dbApi } from './db.js';
 import { missionPermissionState } from './mission-permission-mode.js';
 import { requestPermission } from './permissions.js';
+import { settingStr } from './settings.js';
 import { RESTRICTED } from './users/privileged-overrides.js';
 
 export type WriteGuardVerdict =
@@ -349,6 +351,32 @@ export function agentRulesVerdict(input: AgentRulesInput): AgentRulesVerdict {
     return { decision: 'deny', message: agentRuleRefusalMessage(match.rule) };
   }
   return mode && GRANTING_MODES.has(mode) ? { decision: 'allow', mode, rule: match.rule } : { decision: 'none' };
+}
+
+/** The rule a call the product pre-approves is journaled under. */
+export const PRE_APPROVED_RULE = 'pre-approved';
+
+/**
+ * Whether an ACP agent's call is one of the MCP tools every agent may call
+ * without a card (`PRE_APPROVED_MCP_TOOLS`, plus the person's
+ * `TIMON_PREAPPROVED_MCP_TOOLS`). claude reads the list as `--allowedTools`
+ * and pi's bridge as its own grants; an ACP agent never sees it, so without
+ * this its read of `kanban_get` became a card, refused on a mission nobody
+ * watches (09/12/2026). The call is matched by the names an ACP agent titles
+ * an MCP tool with, never for a shell, edit, delete or move kind
+ * (`agentRuleMatch`), and only in the modes a grant spares the card in: not
+ * `plan`, where claude holds even its grants back. The agent's own
+ * `disallowed_tools` are read before this and still refuse.
+ */
+export function preApprovedToolVerdict(input: ModeVerdictInput): { decision: 'allow'; mode: string; rule: string } | { decision: 'none' } {
+  if (!input.call || isFormCardTool(input.toolName)) return { decision: 'none' };
+  const mode = missionMode(input.missionId);
+  if (!mode || !GRANTING_MODES.has(mode)) return { decision: 'none' };
+  const allowed = [...PRE_APPROVED_MCP_TOOLS, ...configuredPreApprovedMcpTools(settingStr('TIMON_PREAPPROVED_MCP_TOOLS'))];
+  const match = agentRuleMatch({ allowed, disallowed: [] }, {
+    tool_name: input.toolName, input: input.input, acp: { kind: input.call.kind, paths: input.call.paths },
+  });
+  return match?.decision === 'allow' ? { decision: 'allow', mode, rule: PRE_APPROVED_RULE } : { decision: 'none' };
 }
 
 /** Leaves the grant's answer in the thread, once the caller applies it. */
