@@ -27,7 +27,7 @@ import type { Request, Response } from 'express';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
-import { canonicalAgentName, killRunningForAgent, loadConfig, resolveSpawnSkills } from '../../agent.js';
+import { canonicalAgentName, loadConfig, resolveSpawnSkills, restartAgentSparingCaller } from '../../agent.js';
 import { getRole } from '../../agent-roles.js';
 import { tryDefaultBackendName } from '../../backends/index.js';
 import { agentDir, skillFile } from '../../paths.js';
@@ -86,6 +86,13 @@ function anonymous(req: Request, res: Response): boolean {
 }
 
 /** Why this caller may not write an attachment of `scope` on `target`, or null. */
+/** Restarts the agent an `agent` attachment reaches, sparing the calling mission (`restartAgentSparingCaller`). */
+function restartAgentScope(req: Request, row: SkillAttachment): { killed: number; spared: number } {
+  if (row.scope !== 'agent') return { killed: 0, spared: 0 };
+  const caller = req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+  return restartAgentSparingCaller(row.target, caller);
+}
+
 function writeRefusal(req: Request, scope: SkillAttachment['scope'], target: string): string | null {
   if (isPrivilegedCaller(req)) return null;
   if (scope === 'agent') return promptRewriteRefusal(req, target);
@@ -160,9 +167,10 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     const row = putSkillAttachment({ skill: body.skill, scope: body.scope, target, mode: body.mode, exclude: body.exclude });
     auditRequest(req, 'skill.attach', `skill:${row.skill}@${row.scope}:${row.target} mode=${row.mode}${row.exclude ? ' exclude' : ''}`);
     // Same as a `skills` change in the agent's config: the running process
-    // carries the old prompt, the next turn respawns with the new one.
-    const killed = row.scope === 'agent' ? killRunningForAgent(row.target) : 0;
-    res.json({ ...row, _killed: killed });
+    // carries the old prompt, the next turn respawns with the new one. A
+    // mission attaching to its own agent is spared: it waits for this answer.
+    const { killed, spared } = restartAgentScope(req, row);
+    res.json({ ...row, _killed: killed, _restart_pending: spared });
   });
 
   app.delete('/api/skill-attachments/:id', (req, res) => {
@@ -177,8 +185,8 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     if (refusal) { rejectOverride(req, res, 'skill.detach_denied', `skill:${row.skill}@${row.scope}:${row.target}`, refusal); return; }
     deleteSkillAttachment(id);
     auditRequest(req, 'skill.detach', `skill:${row.skill}@${row.scope}:${row.target}`);
-    const killed = row.scope === 'agent' ? killRunningForAgent(row.target) : 0;
-    res.json({ ok: true, _killed: killed });
+    const { killed, spared } = restartAgentScope(req, row);
+    res.json({ ok: true, _killed: killed, _restart_pending: spared });
   });
 
   // Read by the agent editor to weigh each box: the bodies are not sent, only
