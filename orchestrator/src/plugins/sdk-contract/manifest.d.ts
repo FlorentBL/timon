@@ -7,7 +7,7 @@ import type { PluginPermission } from './permissions.js';
  * `apiVersion` is `<=` its own. The minor of `@timon-ai/sdk`'s version is this
  * number.
  */
-export declare const PLUGIN_API_VERSION = 27;
+export declare const PLUGIN_API_VERSION = 28;
 /**
  * What a plugin is; spelled out from `PLUGIN_KINDS`. Not exported by the SDK:
  * `@inline` writes its values out where the reference uses it.

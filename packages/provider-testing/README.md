@@ -49,7 +49,7 @@ The examples of the repository (`plugin-provider`, `plugin-provider-cursor`,
 ## Versions
 
 The version reads `0.<API>.<fix>`, like `@timon-ai/sdk`: the **minor** is the
-plugin API version the bench checks against (`0.27.x` checks API 27), the
+plugin API version the bench checks against (`0.28.x` checks API 28), the
 **patch** a fix that changes no contract, which starts again at 0 when the API
 version rises. Take the bench whose minor matches the SDK you build with.
 
