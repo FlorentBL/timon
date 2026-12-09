@@ -1783,6 +1783,7 @@
     "interruptionStopped": "tura zatrzymana ręcznie z czatu (rozmowę można wznowić)",
     "interruptionTimeout": "misja zabita: tura zbyt długo milczała",
     "interruptionTurnBudget": "misja zatrzymana: osiągnięto budżet tur w trakcie pracy",
+    "interruptionToolLoop": "misja zatrzymana: agent powtarzał to samo wywołanie narzędzia",
     "interruptionCrash": "misja zabita: nieoczekiwane zatrzymanie",
     "interruptionUnknown": "misja zabita: nieustalona przyczyna (brak użytecznego sygnału)",
     "interruptionDefault": "misja przerwana",

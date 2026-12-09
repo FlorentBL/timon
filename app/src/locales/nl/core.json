@@ -1783,6 +1783,7 @@
     "interruptionStopped": "beurt handmatig gestopt vanuit de chat (het gesprek blijft hervatbaar)",
     "interruptionTimeout": "missie beëindigd: beurt te lang stil",
     "interruptionTurnBudget": "missie gestopt: beurtbudget bereikt terwijl ze nog bezig was",
+    "interruptionToolLoop": "missie gestopt: de agent herhaalde steeds dezelfde toolaanroep",
     "interruptionCrash": "missie beëindigd: onverwachte stop",
     "interruptionUnknown": "missie beëindigd: oorzaak onbekend (geen bruikbaar signaal)",
     "interruptionDefault": "missie onderbroken",
