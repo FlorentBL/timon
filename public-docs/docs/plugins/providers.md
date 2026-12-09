@@ -1523,10 +1523,16 @@ applies to any provider; the sections after it are what each CLI taught.
 - **On Windows, an npm-installed CLI is a `.cmd` shim.** Resolve and start it
   through `ctx.provider.binary`, never with a hand-written `spawn`. The bench's
   fake CLI writes a shim on Windows so you can test this.
-- **A copy of a credential file does not follow a token refresh.** If you give a
-  CLI a copy of its `auth.json` in a private folder, the CLI may refresh the token
-  in the copy only. Prefer `scratch.link` (symlink, then hard link, then copy; a
-  symlink needs a privilege on Windows) and re-link when the account changes.
+- **A copy of a credential file does not follow a token refresh, and a hard link
+  can break one.** If you give a CLI a copy of its `auth.json` in a private folder,
+  the CLI may refresh the token in the copy only. Prefer `scratch.link` (symlink,
+  then hard link, then copy; a symlink needs a privilege on Windows) and re-link
+  when the account changes. A CLI usually saves a refresh by renaming a temporary
+  file over the original, which replaces the link with a plain file, and some
+  (Codex) refuse to save a credential file that has more than one link: turn a
+  hard link into a copy, and when the sign-in rotates its refresh token, copy a
+  credential the CLI refreshed in the mission back to its source at the end of the
+  turn. The Codex provider does both (`provider-codex/lib/auth-link.js`).
 
 ### Claude Code
 
