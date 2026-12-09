@@ -22,6 +22,7 @@ process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-cli-text-input-test-'
 const files = mkdtempSync(join(tmpdir(), 'timon-cli-text-input-files-'));
 
 const TIMON = fileURLToPath(new URL('../bin/timon', import.meta.url));
+// french-ok: one accented letter proves the UTF-8 and UTF-16 decoding keeps non-ASCII text intact.
 const TEXT = 'Task:\nContent: line two\nlast line — é';
 
 type Seen = { method: string; url: string; body: Record<string, unknown> };
