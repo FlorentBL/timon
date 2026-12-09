@@ -22,23 +22,23 @@ struct Box {
   }
 }
 
-private func axApp(_ pid: pid_t) -> AXUIElement {
+func axApp(_ pid: pid_t) -> AXUIElement {
   let element = AXUIElementCreateApplication(pid)
   AXUIElementSetMessagingTimeout(element, axTimeout)
   return element
 }
 
-private func axGet(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+func axGet(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var ref: CFTypeRef?
   guard AXUIElementCopyAttributeValue(element, name as CFString, &ref) == .success else { return nil }
   return ref
 }
 
-private func axText(_ element: AXUIElement, _ name: String) -> String {
+func axText(_ element: AXUIElement, _ name: String) -> String {
   (axGet(element, name) as? String) ?? ""
 }
 
-private func axBox(_ element: AXUIElement) -> Box? {
+func axBox(_ element: AXUIElement) -> Box? {
   guard let position = axGet(element, "AXPosition"), let size = axGet(element, "AXSize"),
         CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
   var point = CGPoint.zero, extent = CGSize.zero
@@ -46,32 +46,32 @@ private func axBox(_ element: AXUIElement) -> Box? {
   return Box(x: Double(point.x), y: Double(point.y), w: Double(extent.width), h: Double(extent.height))
 }
 
-private func axWindows(_ app: AXUIElement) -> [AXUIElement] {
+func axWindows(_ app: AXUIElement) -> [AXUIElement] {
   (axGet(app, "AXWindows") as? [AXUIElement]) ?? []
 }
 
 // ── Window server ──────────────────────────────────────────────────────────
 
-private func windowInfos(_ option: CGWindowListOption) -> [JSON] {
+func windowInfos(_ option: CGWindowListOption) -> [JSON] {
   (CGWindowListCopyWindowInfo(option, kCGNullWindowID) as? [JSON]) ?? []
 }
 
-private func intOf(_ value: Any?) -> Int? { (value as? NSNumber)?.intValue }
+func intOf(_ value: Any?) -> Int? { (value as? NSNumber)?.intValue }
 
-private func boxOf(_ info: JSON) -> Box? {
+func boxOf(_ info: JSON) -> Box? {
   guard let dictionary = info[kCGWindowBounds as String] as? NSDictionary, let rect = CGRect(dictionaryRepresentation: dictionary as CFDictionary) else { return nil }
   return Box(x: Double(rect.origin.x), y: Double(rect.origin.y), w: Double(rect.size.width), h: Double(rect.size.height))
 }
 
-private func ownerPid(_ info: JSON) -> Int { intOf(info[kCGWindowOwnerPID as String]) ?? -1 }
-private func layer(_ info: JSON) -> Int { intOf(info[kCGWindowLayer as String]) ?? 0 }
-private func windowName(_ info: JSON) -> String { (info[kCGWindowName as String] as? String) ?? "" }
+func ownerPid(_ info: JSON) -> Int { intOf(info[kCGWindowOwnerPID as String]) ?? -1 }
+func layer(_ info: JSON) -> Int { intOf(info[kCGWindowLayer as String]) ?? 0 }
+func windowName(_ info: JSON) -> String { (info[kCGWindowName as String] as? String) ?? "" }
 
 /// The Accessibility window for a CGWindowNumber. The window server tells which windows of the
 /// application float (a layer above 0: banners, tooltips, palettes); those are never a target. The wanted
 /// window is found by its bounds, then its title; without a match the focused window, the main window and
 /// only then the first one are used.
-private func pickWindow(app: AXUIElement, pid: Int, number: Int) -> AXUIElement? {
+func pickWindow(app: AXUIElement, pid: Int, number: Int) -> AXUIElement? {
   let infos = windowInfos(.optionAll)
   let floating = infos.filter { ownerPid($0) == pid && layer($0) != 0 }.map(boxOf)
   let targets = axWindows(app).filter { window in
@@ -93,9 +93,14 @@ private func pickWindow(app: AXUIElement, pid: Int, number: Int) -> AXUIElement?
   return sameAs(axGet(app, "AXFocusedWindow")) ?? sameAs(axGet(app, "AXMainWindow")) ?? targets.first
 }
 
-private func parseId(_ args: JSON) throws -> (pid: Int, number: Int) {
-  let parts = try args.string("id").split(separator: ":", omittingEmptySubsequences: false)
-  guard parts.count == 2, let pid = Int(parts[0]), let number = Int(parts[1]), pid > 0, number >= 0 else {
+func parseId(_ args: JSON, key: String = "id") throws -> (pid: Int, number: Int) {
+  try parseWindowId(try args.string(key))
+}
+
+/// `<pid>:<window number>`. Bounded so that `pid_t(pid)` and `CGWindowID(number)` can never trap.
+func parseWindowId(_ id: String) throws -> (pid: Int, number: Int) {
+  let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+  guard parts.count == 2, let pid = Int(parts[0]), let number = Int(parts[1]), pid > 0, pid <= Int(Int32.max), number >= 0, number <= Int(UInt32.max) else {
     throw HelperError("invalid_args", "\"id\" must be \"<pid>:<window number>\".")
   }
   return (pid, number)

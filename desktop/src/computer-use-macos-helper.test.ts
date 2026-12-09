@@ -147,3 +147,142 @@ test('macOS helper: refuses a token file readable by others', { skip, timeout: 2
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** Starts a helper on a fresh socket and runs `body` with an authenticated client; always cleans up. */
+async function withHelper(body: (client: Client, status: Record<string, unknown>) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'cu-'));
+  let child: ChildProcess | null = null;
+  try {
+    const app = execFileSync('sh', [join(native, 'build.sh')], { env: { ...process.env, OUT_DIR: join(dir, 'build') }, encoding: 'utf8' }).trim().split('\n').pop()!;
+    const socketPath = join(dir, 's');
+    const tokenFile = join(dir, 'token');
+    writeFileSync(tokenFile, TOKEN, { mode: 0o600 });
+    child = spawn(join(app, 'Contents', 'MacOS', 'timon-computer-use'), ['--socket', socketPath, '--token-file', tokenFile, '--idle-timeout', '120'], { stdio: 'ignore' });
+    await waitForSocket(socketPath, child);
+    const client = await Client.open(socketPath);
+    assert.equal((await client.call({ id: 0, cmd: 'auth', token: TOKEN })).ok, true);
+    const status = await client.call({ id: 1, cmd: 'status' });
+    try { await body(client, status.result ?? {}); } finally { client.close(); }
+  } finally {
+    child?.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The size a JPEG declares, read from its start-of-frame marker. */
+function jpegSize(bytes: Buffer): { width: number; height: number } {
+  assert.equal(bytes[0], 0xff);
+  assert.equal(bytes[1], 0xd8, 'a JPEG starts with FFD8');
+  let at = 2;
+  while (at + 9 < bytes.length) {
+    assert.equal(bytes[at], 0xff, 'a marker');
+    const marker = bytes[at + 1]!;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
+    at += 2 + bytes.readUInt16BE(at + 2);
+  }
+  throw new Error('no start-of-frame marker');
+}
+
+test('macOS helper: a number out of range is refused with bad_request and never stops the helper', { skip, timeout: 240_000 }, async () => {
+  await withHelper(async (client) => {
+    // Every one of these is refused while the arguments are read, before anything could be posted.
+    const refused: Array<Record<string, unknown>> = [
+      { steps: [{ t: 'sleep', ms: 1e300 }] },
+      { steps: [{ t: 'sleep', ms: -1e300 }] },
+      { steps: [{ t: 'wheel', dx: 1e300, dy: 0 }] },
+      { steps: [{ t: 'wheel', dx: 0, dy: -1e30 }] },
+      { steps: [{ t: 'down', b: 'left', n: 1e20 }] },
+      { steps: [{ t: 'up', b: 'left', n: -1e20 }] },
+      { action: { kind: 'click', x: 1, y: 1, count: 1e300 } },
+    ];
+    let id = 100;
+    for (const args of refused) {
+      const reply = await client.call({ id: id++, cmd: 'input', args });
+      assert.equal(reply.ok, false, JSON.stringify(args));
+      assert.equal(reply.error?.code, 'bad_request', JSON.stringify(args));
+      const alive = await client.call({ id: id++, cmd: 'status' });
+      assert.equal(alive.ok, true, 'the helper still answers');
+    }
+    // Other conversions: a window id no process can have, a limit far beyond its range.
+    assert.equal((await client.call({ id: id++, cmd: 'focus_window', args: { id: '99999999999:1' } })).error?.code, 'invalid_args');
+    assert.equal((await client.call({ id: id++, cmd: 'a11y_tree', args: { windowId: '4294967296:1' } })).ok, false);
+    assert.equal((await client.call({ id: id++, cmd: 'status' })).ok, true);
+  });
+});
+
+test('macOS helper: screenshot answers a JPEG whose size matches its declaration', { skip, timeout: 240_000 }, async () => {
+  await withHelper(async (client, status) => {
+    if (status.screenRecording !== true) {
+      const reply = await client.call({ id: 2, cmd: 'screenshot', args: {} });
+      assert.equal(reply.error?.code, 'screen_recording_denied');
+      return;
+    }
+    const full = await client.call({ id: 3, cmd: 'screenshot', args: { maxWidth: 400 } });
+    assert.equal(full.ok, true, JSON.stringify(full.error));
+    assert.equal(full.result?.mimeType, 'image/jpeg');
+    const width = full.result?.width as number, height = full.result?.height as number;
+    assert.ok(width >= 1 && width <= 400 && height >= 1);
+    assert.deepEqual(jpegSize(Buffer.from(full.result?.data as string, 'base64')), { width, height });
+
+    // A window: its part of the main display, or the refusal when it has none there.
+    const windows = (await client.call({ id: 4, cmd: 'list_windows' })).result?.windows as Array<{ id: string; bounds: { width: number } | null }>;
+    const first = windows.find((window) => window.bounds && window.bounds.width > 50);
+    if (first) {
+      const one = await client.call({ id: 5, cmd: 'screenshot', args: { maxWidth: 300, windowId: first.id } });
+      if (one.ok) {
+        const region = one.result?.region as { x: number; y: number; width: number; height: number };
+        assert.ok(region.width >= 8 && region.height >= 8 && region.x >= 0 && region.y >= 0);
+        assert.deepEqual(jpegSize(Buffer.from(one.result?.data as string, 'base64')), { width: one.result?.width, height: one.result?.height });
+        assert.equal((one.result?.window as { id: string }).id, first.id);
+      } else {
+        assert.equal(one.error?.code, 'window_not_visible');
+      }
+    }
+    assert.equal((await client.call({ id: 6, cmd: 'screenshot', args: { windowId: '1:4000000000' } })).error?.code, 'window_not_found');
+    assert.equal((await client.call({ id: 7, cmd: 'screenshot', args: { windowId: 'nope' } })).error?.code, 'invalid_args');
+  });
+});
+
+test('macOS helper: a11y_tree reads an open window; nothing is acted on', { skip, timeout: 240_000 }, async () => {
+  await withHelper(async (client, status) => {
+    assert.equal((await client.call({ id: 2, cmd: 'trust' })).result?.trusted, status.accessibility);
+    assert.equal((await client.call({ id: 3, cmd: 'a11y_probe' })).result?.check, status.accessibility === true ? 'ok' : 'missing');
+    // Arguments are judged before the grant is looked at.
+    assert.equal((await client.call({ id: 4, cmd: 'a11y_action', args: { id: 'nope', action: 'press' } })).error?.code, 'invalid_args');
+    assert.equal((await client.call({ id: 5, cmd: 'a11y_action', args: { id: '1:2#0.1', action: 'explode' } })).error?.code, 'invalid_args');
+    assert.equal((await client.call({ id: 6, cmd: 'a11y_action', args: { id: '1:2#0.1', action: 'set_value' } })).error?.code, 'invalid_args');
+    if (status.accessibility !== true) {
+      assert.equal((await client.call({ id: 7, cmd: 'a11y_tree', args: { windowId: '1:2' } })).error?.code, 'accessibility_denied');
+      assert.equal((await client.call({ id: 8, cmd: 'a11y_action', args: { id: '1:2#0.1', action: 'press' } })).error?.code, 'accessibility_denied');
+      return;
+    }
+    assert.equal((await client.call({ id: 9, cmd: 'a11y_tree', args: { windowId: '1:2' } })).error?.code, 'a11y_element_stale');
+    assert.equal((await client.call({ id: 10, cmd: 'a11y_action', args: { id: '1:2#0.1', action: 'press' } })).error?.code, 'a11y_element_stale');
+
+    const windows = (await client.call({ id: 11, cmd: 'list_windows' })).result?.windows as Array<{ id: string; app: string }>;
+    // Finder always has its desktop; any ordinary window of any application will do.
+    for (const window of windows.slice(0, 5)) {
+      const tree = await client.call({ id: 12, cmd: 'a11y_tree', args: { windowId: window.id, maxDepth: 4, maxNodes: 60 } });
+      if (!tree.ok) { assert.ok(['a11y_element_stale', 'a11y_tree_too_large'].includes(tree.error?.code ?? ''), tree.error?.code); continue; }
+      const nodes = tree.result?.nodes as Array<Record<string, unknown>>;
+      assert.ok(nodes.length >= 1 && nodes.length <= 60);
+      assert.equal(nodes[0]!.path, '0');
+      assert.equal(nodes[0]!.id, `${window.id}#0`);
+      const paths = new Set<string>();
+      for (const node of nodes) {
+        assert.match(String(node.path), /^0(\.\d+){0,3}$/, 'maxDepth 4 keeps paths short');
+        assert.equal(typeof node.role, 'string');
+        assert.equal(typeof node.enabled, 'boolean');
+        assert.ok(Array.isArray(node.actions));
+        const path = String(node.path);
+        if (path.includes('.')) assert.ok(paths.has(path.slice(0, path.lastIndexOf('.'))), 'parents come first');
+        paths.add(path);
+      }
+      // A query keeps the hits and their ancestors only.
+      const asked = await client.call({ id: 13, cmd: 'a11y_tree', args: { windowId: window.id, maxDepth: 4, maxNodes: 60, query: 'axwindow' } });
+      assert.equal(asked.ok, true);
+      assert.ok((asked.result?.nodes as unknown[]).length >= 1);
+      return;
+    }
+  });
+});

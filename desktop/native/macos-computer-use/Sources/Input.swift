@@ -130,7 +130,7 @@ func stepsOf(action: JSON, motion: JSON?) throws -> [Step] {
   case "click":
     let x = try action.number("x"), y = try action.number("y")
     guard let button = MouseButton(rawValue: (action["button"] as? String) ?? "left") else { throw HelperError("invalid_args", "\"button\" must be left, right or middle.") }
-    let count = Int(try action.number("count", default: 1))
+    let count = try action.integer("count", default: 1)
     guard count == 1 || count == 2 else { throw HelperError("invalid_args", "\"count\" must be 1 or 2.") }
     steps.append(.move(x, y))
     for n in 1...count {
@@ -175,9 +175,9 @@ func stepsOf(raw: [Any]) throws -> [Step] {
     case "drag": steps.append(.drag(try step.number("x"), try step.number("y")))
     case "down", "up":
       guard let button = MouseButton(rawValue: try step.string("b")) else { throw HelperError("invalid_args", "\"b\" must be left, right or middle.") }
-      let n = Int(try step.number("n", default: 0))
+      let n = try step.integer("n", default: 0)
       steps.append(try step.string("t") == "down" ? .down(button, n) : .up(button, n))
-    case "wheel": steps.append(.wheel(dx: Int(try step.number("dx")), dy: Int(try step.number("dy"))))
+    case "wheel": steps.append(.wheel(dx: try step.integer("dx"), dy: try step.integer("dy")))
     case "key":
       let code = try step.number("code"), flags = try step.number("flags")
       guard code >= 0, code < 256, flags >= 0, flags < 4_294_967_296 else { throw HelperError("invalid_args", "A key step is out of range.") }
@@ -190,7 +190,7 @@ func stepsOf(raw: [Any]) throws -> [Step] {
       let s = try step.string("s")
       if s.utf16.count > maxTextLength { throw HelperError("invalid_args", "\"s\" is too long.") }
       steps.append(.text(s))
-    case "sleep": steps.append(.sleep(Int(try step.number("ms"))))
+    case "sleep": steps.append(.sleep(try step.integer("ms")))
     default: throw HelperError("invalid_args", "Unknown step type.")
     }
   }

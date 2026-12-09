@@ -1,6 +1,7 @@
 // The Unix socket: one JSON request per line, one JSON answer per line (PROTOCOL.md). The socket file
 // is 0600, the peer must be the same user, and a connection must prove the shared token before any
 // other command. Idle for too long, the process exits by itself.
+import ApplicationServices
 import Foundation
 
 private let maxLineBytes = 4 * 1024 * 1024
@@ -153,7 +154,9 @@ final class Server {
       return (encode(["id": NSNull(), "ok": false, "error": ["code": "bad_request", "message": "A request is a JSON object with a \"cmd\"."]]), authenticated)
     }
     let id: Any = request["id"] ?? NSNull()
-    func failure(_ code: String, _ message: String) -> JSON { ["id": id, "ok": false, "error": ["code": code, "message": message]] }
+    func failure(_ code: String, _ message: String, _ extra: [String: Any] = [:]) -> JSON {
+      ["id": id, "ok": false, "error": ["code": code, "message": message].merging(extra) { current, _ in current }]
+    }
     if command == "auth" {
       guard let given = request["token"] as? String, tokenMatches(given) else {
         log("auth refused")
@@ -167,7 +170,7 @@ final class Server {
       let result = try dispatch(command, (request["args"] as? JSON) ?? [:])
       return (encode(["id": id, "ok": true, "result": result]), true)
     } catch let error as HelperError {
-      return (encode(failure(error.code, error.message)), true)
+      return (encode(failure(error.code, error.message, error.extra)), true)
     } catch {
       return (encode(failure("internal", "The command failed.")), true)
     }
@@ -182,6 +185,11 @@ final class Server {
     case "window_at": return try handleWindowAt(args)
     case "list_windows": return handleListWindows()
     case "focus_window": return try handleFocusWindow(args)
+    case "screenshot": return try handleScreenshot(args)
+    case "a11y_tree": return try handleA11yTree(args)
+    case "a11y_action": return try handleA11yAction(args)
+    case "a11y_probe": return handleA11yProbe()
+    case "trust": return ["trusted": AXIsProcessTrusted()]
     case "quit":
       // Answer first, leave after: the caller must read "ok".
       DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in cleanup(); exit(0) }
