@@ -18,9 +18,11 @@
  * @typedef {import('@timon-ai/sdk/provider').AcpAgentSpec} AcpAgentSpec
  */
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { posix, win32 } from 'node:path';
 import { manifestBackend } from './manifest.js';
 import { oneShotOverlay } from './opencode-config.js';
-import { createAntigravityUsage } from './antigravity-usage.js';
+import { agyDataDir, createAntigravityUsage } from './antigravity-usage.js';
 
 const OPENCODE = manifestBackend('opencode');
 const HERMES = manifestBackend('hermes');
@@ -167,16 +169,68 @@ const ANTIGRAVITY_AUTH_METHOD = 'oauth-personal';
  * @returns {import('@timon-ai/sdk/provider').UsageStrategy}
  */
 export function antigravityUsage(services, gaugeOn = () => true) {
-  const { getUsage } = createAntigravityUsage({
+  return antigravityReadings(services, gaugeOn).usage;
+}
+
+/** The file `agy` keeps its sign-in in when it cannot reach the system keychain (`antigravityKeychainEnv`). */
+export const ANTIGRAVITY_TOKEN_FILE = 'antigravity-oauth-token';
+
+/**
+ * Whether the person is signed in to `agy`, for the provider page and the backend picker
+ * (`ProviderDeclarations.authStatus`). The token file answers at once when it exists, on any system. Where
+ * there is none, `agy` keeps the sign-in in the system keychain (Windows' Credential Manager, macOS' keychain,
+ * the Secret Service on Linux), which only `agy` reads: the quota reading then answers, since it opens a session
+ * with the saved sign-in and meets `auth_required` without one. It shares the gauge's cache (one `agy` every 15
+ * minutes at most) and its switch: with the gauge off no `agy` is started for this, and only an earlier reading
+ * can tell. Unknown is a rejection, which the daemon reads as "cannot tell", never as signed out; it is marked
+ * handled here, since a caller that only wants an immediate answer (the doctor) drops the promise.
+ *
+ * @param {{
+ *   signedIn: (profile: undefined, options: { read: boolean }) => Promise<boolean | null>;
+ *   readAllowed: () => boolean;
+ *   platform?: NodeJS.Platform;
+ *   exists?: (path: string) => boolean;
+ * }} deps
+ * @returns {(env: Readonly<Record<string, string>>) => import('@timon-ai/sdk/provider').ProviderAuthStatus | Promise<import('@timon-ai/sdk/provider').ProviderAuthStatus>}
+ */
+export function antigravityAuthStatus(deps) {
+  const platform = deps.platform ?? process.platform;
+  const exists = deps.exists ?? existsSync;
+  const paths = platform === 'win32' ? win32 : posix;
+  return (env) => {
+    const path = paths.join(agyDataDir(env, platform), ANTIGRAVITY_TOKEN_FILE);
+    if (exists(path)) return { ok: true, detail: 'agy keeps its sign-in in its own folder', signInCommand: null, path, source: 'file' };
+    const answer = deps.signedIn(undefined, { read: deps.readAllowed() }).then((verdict) => {
+      if (verdict === null) throw new Error('Antigravity sign-in unknown: no agy reading answered yet');
+      return verdict
+        ? { ok: true, detail: 'agy opened a session with the sign-in saved in the system keychain', signInCommand: null, path, source: null }
+        : { ok: false, detail: 'agy has no saved sign-in', signInCommand: 'agy', path, source: null };
+    });
+    answer.catch(() => undefined);
+    return answer;
+  };
+}
+
+/**
+ * The quota gauge and the sign-in check of Antigravity, over ONE quota reading: its cache spaces the `agy`
+ * processes whoever asks.
+ *
+ * @param {Pick<import('@timon-ai/sdk/provider').ProviderServices, 'binary' | 'runtime'>} services
+ * @param {() => boolean} [gaugeOn]
+ */
+export function antigravityReadings(services, gaugeOn = () => true) {
+  const { getUsage, signedIn } = createAntigravityUsage({
     services,
     names: ANTIGRAVITY.binary?.names ?? [],
     env: antigravityEnv(false),
     signIn: ANTIGRAVITY_SIGN_IN,
   });
-  return {
+  /** @type {import('@timon-ai/sdk/provider').UsageStrategy} */
+  const usage = {
     // `options.force`: a person's ↻, already spaced by the daemon's floor.
     probe: (profile, options) => (gaugeOn() ? getUsage(profile, { force: options?.force === true }) : Promise.resolve(null)),
   };
+  return { usage, authStatus: antigravityAuthStatus({ signedIn, readAllowed: gaugeOn }) };
 }
 
 /**

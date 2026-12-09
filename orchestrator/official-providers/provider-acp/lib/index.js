@@ -11,7 +11,7 @@
  * profiles themselves are in `profiles.js`. Pi has a plugin of its own (`provider-pi`).
  */
 import { join } from 'node:path'
-import { ACP_AGENTS, ACP_SUPPORTED_MODES, antigravityUsage } from './agents.js'
+import { ACP_AGENTS, ACP_SUPPORTED_MODES, antigravityReadings } from './agents.js'
 import { ANTIGRAVITY_PROFILE, HERMES_PROFILE, OPENCODE_PROFILE } from './profiles.js'
 
 export const name = 'provider-acp'
@@ -82,19 +82,22 @@ export function systemKeychainOpen(ctx, platform = process.platform) {
 }
 
 /**
- * Antigravity's definition: its quota reading, and the fence opening Unix sockets to its launches once a
- * person allowed the keychain (`PermissionStrategy.fenceUnixSockets`). The core then tells the row that
- * nothing refuses them (`BuildSpawnOpts.unixSocketsDenied` unset), and `agy` keeps the session bus.
+ * Antigravity's definition: its quota reading and its sign-in check, which share that reading
+ * (`antigravityReadings`), and the fence opening Unix sockets to its launches once a person allowed the
+ * keychain (`PermissionStrategy.fenceUnixSockets`). The core then tells the row that nothing refuses them
+ * (`BuildSpawnOpts.unixSocketsDenied` unset), and `agy` keeps the session bus.
  *
  * @param {import('@timon-ai/sdk/provider').ProviderPluginContext} ctx
- * @param {import('@timon-ai/sdk/provider').ProviderDefinition} definition
- * @returns {import('@timon-ai/sdk/provider').ProviderDefinition}
+ * @param {import('@timon-ai/sdk/provider').NativeProviderDefinition} definition
+ * @returns {import('@timon-ai/sdk/provider').NativeProviderDefinition}
  */
 export function withAntigravityKeychain(ctx, definition) {
+  const { usage, authStatus } = antigravityReadings(ctx.provider, () => quotaGaugeOn(ctx))
   return {
     ...definition,
     permission: { ...definition.permission, fenceUnixSockets: () => systemKeychainOpen(ctx) },
-    usage: antigravityUsage(ctx.provider, () => quotaGaugeOn(ctx)),
+    usage,
+    declares: { ...definition.declares, authStatus },
   }
 }
 
