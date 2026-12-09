@@ -120,7 +120,7 @@ const usageModule = await import('../../official-providers/provider-acp/lib/anti
   parseQuotaSummary(payload: unknown): { state: 'ok'; usage: { windows: Record<string, { utilization: number; resets_at: string } | null>; extra: null } } | { state: 'pending' } | { state: 'invalid'; reason: string };
   portFromLog(file: string): number | null;
   readCapped(response: Response, max: number): Promise<string | null>;
-  agyDataDir(env?: Record<string, string>): string;
+  agyDataDir(env?: Record<string, string>, platform?: NodeJS.Platform): string;
   uriNamesFolder(uri: unknown, folder: string): boolean;
   probeLeftovers(dataDir: string, workspace: string, now?: number): Promise<string[]>;
   createAntigravityUsage(opts: {
@@ -128,6 +128,7 @@ const usageModule = await import('../../official-providers/provider-acp/lib/anti
     signIn: string; timeoutMs?: number; dataDir?: string;
   }): {
     getUsage(profile?: { cmd?: string; env?: Record<string, string> }, options?: { force?: boolean; now?: number }): Promise<{ windows: Record<string, { utilization: number; resets_at: string } | null>; extra: null }>;
+    signedIn(profile?: { cmd?: string; env?: Record<string, string> }, options?: { read?: boolean }): Promise<boolean | null>;
     forget(): void;
     leftoverSweep(): Promise<number> | null;
   };
@@ -636,6 +637,91 @@ test('agy\'s folder follows the home its process gets', () => {
   rmSync(home, { recursive: true, force: true });
 });
 
+test('on Windows agy\'s folder is under USERPROFILE, joined with Windows rules whatever system runs the check', () => {
+  const env = { USERPROFILE: 'C:\\Users\\Ada Lovelace', HOME: '/home/ada' };
+  assert.equal(agyDataDir(env, 'win32'), 'C:\\Users\\Ada Lovelace\\.gemini\\antigravity-cli');
+  assert.equal(agyDataDir(env, 'linux'), '/home/ada/.gemini/antigravity-cli');
+  assert.equal(agyDataDir({ USERPROFILE: 'D:/Users/ada' }, 'win32'), 'D:\\Users\\ada\\.gemini\\antigravity-cli', 'forward slashes are a Windows path too');
+  assert.notEqual(agyDataDir({ USERPROFILE: 'Users\\ada' }, 'win32'), 'Users\\ada\\.gemini\\antigravity-cli', 'never a relative home');
+});
+
+/* ── The sign-in check (issue: Windows keeps agy's sign-in in the Credential Manager) ── */
+
+type AuthStatus = { ok: boolean; detail: string; signInCommand: string | null; path?: string; source?: 'file' | 'environment' | null };
+const { antigravityAuthStatus, ANTIGRAVITY_TOKEN_FILE } = await import('../../official-providers/provider-acp/lib/agents.js') as unknown as {
+  ANTIGRAVITY_TOKEN_FILE: string;
+  antigravityAuthStatus(deps: {
+    signedIn: (profile: undefined, options: { read: boolean }) => Promise<boolean | null>;
+    readAllowed: () => boolean;
+    platform?: NodeJS.Platform;
+    exists?: (path: string) => boolean;
+  }): (env: Record<string, string>) => AuthStatus | Promise<AuthStatus>;
+};
+
+const WIN_ENV = { USERPROFILE: 'C:\\Users\\ada', APPDATA: 'C:\\Users\\ada\\AppData\\Roaming' };
+const WIN_TOKEN = 'C:\\Users\\ada\\.gemini\\antigravity-cli\\antigravity-oauth-token';
+
+test('the token file, where agy wrote one, answers at once: the Windows path is the one checked', () => {
+  const asked: string[] = [];
+  const check = antigravityAuthStatus({
+    platform: 'win32',
+    exists: (path) => { asked.push(path); return path === WIN_TOKEN; },
+    signedIn: () => assert.fail('no agy started when the file answers'),
+    readAllowed: () => true,
+  });
+  const status = check(WIN_ENV);
+  assert.ok(!(status instanceof Promise), 'synchronous: the doctor and the first-run screen read it too');
+  assert.deepEqual(status, { ok: true, detail: 'agy keeps its sign-in in its own folder', signInCommand: null, path: WIN_TOKEN, source: 'file' });
+  assert.deepEqual(asked, [WIN_TOKEN]);
+  assert.equal(ANTIGRAVITY_TOKEN_FILE, 'antigravity-oauth-token');
+});
+
+test('with no token file (Windows keeps it in the keychain) agy\'s own answer decides; unknown is never "signed out"', async () => {
+  const calls: Array<{ read: boolean }> = [];
+  let verdict: boolean | null = true;
+  let gauge = true;
+  const check = antigravityAuthStatus({
+    platform: 'win32',
+    exists: () => false,
+    signedIn: async (_profile, options) => { calls.push(options); return verdict; },
+    readAllowed: () => gauge,
+  });
+  const signedIn = check(WIN_ENV);
+  assert.ok(signedIn instanceof Promise, 'only agy can read the keychain: the answer is asynchronous');
+  assert.deepEqual(await signedIn, { ok: true, detail: 'agy opened a session with the sign-in saved in the system keychain', signInCommand: null, path: WIN_TOKEN, source: null });
+
+  verdict = false;
+  assert.deepEqual(await check(WIN_ENV), { ok: false, detail: 'agy has no saved sign-in', signInCommand: 'agy', path: WIN_TOKEN, source: null });
+
+  verdict = null;
+  gauge = false;
+  const unknown = check(WIN_ENV);
+  // Dropped unawaited by a caller that only wants an immediate answer: no unhandled rejection.
+  await new Promise((resolve) => setImmediate(resolve));
+  await assert.rejects(unknown, /unknown/);
+  assert.deepEqual(calls, [{ read: true }, { read: true }, { read: false }], 'the gauge switch off starts no agy for the check');
+});
+
+test('agy\'s session decides the sign-in: opened, refused, or proved even when the quota itself fails', { skip: !posix }, async () => {
+  scenario('ok');
+  const ok = probe();
+  assert.equal(await ok.signedIn(undefined, { read: false }), null, 'before any reading, nothing is known and no agy started');
+  assert.equal(await ok.signedIn(), true);
+
+  const refused = scenario('auth');
+  const out = probe();
+  assert.equal(await out.signedIn(), false);
+  assert.equal(await out.signedIn(), false, 'from the cache');
+  assert.equal(refused.pids().length, 1, 'the check shares the gauge\'s cache: one agy');
+  assert.equal(refused.authenticated().length, 0, 'never `authenticate`: no browser page opened');
+
+  const old = scenario('old');
+  const quotaless = probe();
+  await assert.rejects(quotaless.getUsage(), /does not report its quota/);
+  assert.equal(await quotaless.signedIn(undefined, { read: false }), true, 'the session opened before the quota failed');
+  assertCleanedUp(old);
+});
+
 test('only the empty conversations the probe opened in its own folder are leftovers; a person\'s is never one', async () => {
   const workspace = mkdtempSync(join(tmpdir(), 'timon-agy-ws-'));
   const project = mkdtempSync(join(tmpdir(), 'timon-agy-project-'));
@@ -711,6 +797,22 @@ test('the gauge reaches the probe through the registry, for Antigravity only', {
   assert.equal(seen.AGY_ADC_AUTH, '');
   assert.equal(seen.GEMINI_API_KEY, '');
   assertCleanedUp(run);
+});
+
+test('the daemon\'s sign-in check reaches Antigravity: no token file, agy\'s session answers', { skip: !posix }, async () => {
+  const { mountOfficialProviders } = await import('../../tests/helpers/official-providers.js');
+  await mountOfficialProviders();
+  const { providerAuthStatus, authStatusNow } = await import('../backends/registry.js');
+  const home = mkdtempSync(join(tmpdir(), 'timon-agy-signin-home-'));
+  scenario('ok');
+  const status = await providerAuthStatus('antigravity', { HOME: home });
+  assert.equal(status?.ok, true);
+  assert.equal(status?.path, join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'));
+  assert.equal(authStatusNow('antigravity', { HOME: home }), null, 'an asynchronous answer is not one the doctor waits for');
+  mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}');
+  assert.equal(authStatusNow('antigravity', { HOME: home })?.source, 'file', 'the token file answers at once');
+  rmSync(home, { recursive: true, force: true });
 });
 
 test('the provider page switch turns the gauge off: no agy started, no figures, no error', { skip: !posix }, async () => {
