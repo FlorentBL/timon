@@ -88,6 +88,7 @@ import { AGENTS_SWITCH_HEIGHT_VAR } from './agents-view-selector';
 import { dragsAtOnce, touchPress, zoomTakes } from './canvas-touch-press';
 
 import { AGENTS_STRUCTURE_CHANGED_EVENT, AgentsOrganizationContext } from '@/lib/agents-actions';
+import { sharedGet } from '@/lib/shared-read';
 
 type LiveAgent = {
   name: string;
@@ -2035,7 +2036,7 @@ export function AgentsClient() {
       const version = ++loadVersion;
       try {
         const [agentsRes, projectsRes, polesRes] = await Promise.all([
-          fetch('/api/ui/agents', { cache: 'no-store' }),
+          sharedGet('/api/ui/agents'),
           fetch('/api/ui/projects', { cache: 'no-store' }),
           fetch('/api/ui/workspaces', { cache: 'no-store' }),
         ]);
