@@ -7037,6 +7037,16 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
  *  dialect feeds (persistence, SSE, spans, usage), then it is left to start.
  *  `remote` is the handle of a backend with no process: the driver's
  *  `host.end` settles it, as a process's exit would. */
+/**
+ * A stop the daemon chose and that is no failure: a closed task, a Stop, a
+ * relaunch, the reaper freeing an idle process, a turn cut from the chat. A
+ * session that breaks under one of these breaks because we let go of it. The
+ * failure stops (`hung`, `budget`, `bounced`) keep their error: it says why.
+ */
+export function deliberateStop(intent: RunningAgent['terminationIntent']): boolean {
+  return intent === 'stopped' || intent === 'idle' || intent === 'interrupted';
+}
+
 type TurnLaunchObserver = {
   started(): void;
   /** True if a handover owns this failure and will restore the old session. */
@@ -7066,6 +7076,12 @@ function openMissionSession(
     if (failed || remote?.closing()) return;
     failed = true;
     if (launch?.failed(new Error(message))) return;
+    // The daemon is stopping this mission on purpose (a closed task, a Stop, the
+    // reaper freeing an idle process): letting go of the session rejects the turn
+    // in flight, and that is our gesture, not the agent's failure. The process is
+    // already on its way out; an error `result` would only paint a red end on a
+    // mission that finished its work.
+    if (deliberateStop(agent.terminationIntent)) return;
     console.warn(`[${backend.name}:${missionId.slice(0, 8)}] session failed: ${message}`);
     // The user reads this in the thread: the mission would otherwise end with
     // no word about why.
