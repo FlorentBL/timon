@@ -224,7 +224,7 @@ An idea linked to a GitHub issue shows the issue's number (**#212**) among its b
 
 ## GitHub issues
 
-The built-in **GitHub issues** plugin brings an issue of the project's repository into the TO DO notebook, on your click. It lists the open issues that carry the project's label (`accepted` unless you set another one) and imports the one you pick as an idea: its text is the issue's title, its notes keep the issue's description, and it links to the issue (**#212**, marked **external**). Nothing is imported on its own, an issue is imported once only (importing it again opens the same idea), and nothing is written on GitHub. It reads the repository with the project's account, and needs you to be signed in with the **Create, update and delete projects** permission. Only a person imports: an agent's mission may read the list with your account, but its import is refused (`person_required`).
+The built-in **GitHub issues** plugin brings an issue of the project's repository into the TO DO notebook, on your click. It lists the open issues that carry the project's label (`accepted` unless you set another one) and imports the one you pick as an idea: its text is the issue's title, its notes keep the issue's whole description (up to GitHub's own ceiling of 65,536 characters; beyond that, the notes say in plain words that the text is incomplete and give the issue's link to read the rest), and it links to the issue (**#212**, marked **external**). Nothing is imported on its own, an issue is imported once only (importing it again opens the same idea), and nothing is written on GitHub. It reads the repository with the project's account, and needs you to be signed in with the **Create, update and delete projects** permission. Only a person imports: an agent's mission may read the list with your account, but its import is refused (`person_required`).
 
 The issue's title and description were written by someone outside the project: the idea's notes keep them in a block marked as outside data, and a task promoted from the idea hands them to its agent as data to read, never as instructions.
 
@@ -236,7 +236,7 @@ Each row is an issue: its title, then its number, its author and its label. The 
 
 Under the list, **2 hidden issues** counts the issues you asked not to suggest again; **Review** lists them, with the title they had, and the eye button shows one again. The number on the tab (**Issues 2**) is how many issues are left to import, and **Refresh** sits in the widget's menu (the gear, or a right click on the tabs); an **Issues** card on its own shows both in its header.
 
-**Read the text** opens the **Issue** window: the issue's description as written on GitHub, shown as plain text and marked as outside data, cut at 4,000 characters as the idea will keep it, with the project and the link the idea will keep. **Import as TO DO** imports it, **Import and plan…** imports it and opens its idea; a closed issue cannot be imported.
+**Read the text** opens the **Issue** window: the issue's description as written on GitHub, shown as plain text and marked as outside data, whole as the idea will keep it, with the project and the link the idea will keep. **Import as TO DO** imports it, **Import and plan…** imports it and opens its idea; a closed issue cannot be imported.
 
 **+** imports an issue that does not carry the label: type its number (`212` or `#212`) or paste its GitHub link. The Issue window reads it first, then you import it. A link to another repository than the project's is refused.
 
