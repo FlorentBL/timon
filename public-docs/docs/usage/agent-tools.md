@@ -401,6 +401,8 @@ The agent asks, you click. When it asks several questions, each one has its tab:
 
 Under the choices of each question, a free-text field takes your own words: a remark on the choice you ticked, or your answer when none of the choices fits — tick nothing and write it there. A question needs a ticked choice or some text before you can move on. Nothing is ticked for you in advance.
 
+Once sent, the form stays in the conversation with your answers on it: the choices you ticked and the text you typed, tab by tab, also after you reload the page.
+
 When a choice is something to do, a badge in front of it says who does it: **Agent** means the agent will do it once you pick it, **You** means it is yours to do.
 
 For an open question — the name of a new agent, a phrase — the agent sends no choices and you get one text field instead: type your answer and press Enter. Cancelling the form is not a refusal: the agent is told you did not decide, and may rephrase or go on while stating the assumption it made.
