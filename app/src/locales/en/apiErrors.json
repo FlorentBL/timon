@@ -507,6 +507,7 @@
     "computer_app_excluded": "{detail}",
     "computer_timon_page": "The window in front shows a Timon page: an agent may not click, type or act in Timon, where only a person approves a card or a permission.",
     "computer_background_only": "This agent works in the background: use a11y_tree and a11y_action. The screen, the mouse, the keyboard and focusing a window are refused.",
+    "computer_screen_locked": "The screen is locked, asleep or not this user's, so the action was refused. Stop and tell the user, who must unlock it themselves; never try to unlock it or type a password.",
     "computer_window_not_found": "That window no longer exists. List the open windows again.",
     "computer_app_not_found": "{detail}",
     "computer_app_launch_failed": "{detail}",

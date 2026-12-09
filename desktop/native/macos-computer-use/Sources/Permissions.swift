@@ -13,6 +13,7 @@ enum Permissions {
     [
       "accessibility": AXIsProcessTrusted(),
       "screenRecording": CGPreflightScreenCaptureAccess(),
+      "screen": ScreenGuard.state().json,
       "version": appVersion(),
       "protocol": helperProtocolVersion,
       "pid": Int(ProcessInfo.processInfo.processIdentifier),

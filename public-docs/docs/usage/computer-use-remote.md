@@ -57,6 +57,7 @@ When the host cannot be reached, the agent gets a clear error instead of a silen
 | `computer_app_not_allowed` (403) | The application is not on the host's list for this agent, or not on the agent's own list. |
 | `computer_background_only` (403) | One of the two sides allows the application in the background only. |
 | `computer_stopped` (409) | The host's person stopped computer use. Only a person on the host resumes it. |
+| `computer_screen_locked` (409) | The host's screen is locked, asleep or taken by another user's session. The agent stops and warns; the host's person unlocks it. |
 | `computer_host_timeout` (504) | The host did not answer within 35 seconds. |
 
 An agent that runs on a machine with no desktop, and has no target computer set, is told where it runs, which computers already share with that machine, and the two settings that aim it at one (sharing on the other computer, the target in the agent's settings); it is asked to request the user's help rather than install anything elsewhere. The agent's computer-use card shows the same explanation, with a one-click **Control** button for a computer that already shares. When a host has no entry for the agent yet, a request appears on that computer and the agent's error says so.

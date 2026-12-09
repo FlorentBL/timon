@@ -9,6 +9,11 @@ import {
   restartComputerApp, sendComputerControl,
 } from './computer-use';
 
+test('parseComputerStatus carries the screen-locked wait only when the desktop says so', () => {
+  assert.deepEqual(parseComputerStatus({ active: true, screenLocked: true }), { active: true, stopped: false, screenLocked: true });
+  assert.deepEqual(parseComputerStatus({ active: true, screenLocked: 'yes' }), { active: true, stopped: false });
+});
+
 test('parseComputerStatus reads active, bare or wrapped in result', () => {
   assert.deepEqual(parseComputerStatus({ active: true }), { active: true, stopped: false });
   assert.deepEqual(parseComputerStatus({ ok: true, result: { active: true, stopped: true } }), { active: true, stopped: true });

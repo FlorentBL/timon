@@ -40,15 +40,23 @@ test('no glide without a duration, next to the target, or on a coordinate that i
 });
 
 test('settings: environment, then the file, then the default; a bad value is ignored', () => {
-  assert.deepEqual(resolvePointerSettings({}, null), { motionMs: DEFAULT_POINTER_MOTION_MS, ghost: true });
-  assert.deepEqual(resolvePointerSettings({}, '{"motionMs":0}'), { motionMs: 0, ghost: true });
-  assert.deepEqual(resolvePointerSettings({}, '{"motionMs":350.4}'), { motionMs: 350, ghost: true });
-  assert.deepEqual(resolvePointerSettings({ TIMON_COMPUTER_POINTER_MS: '80' }, '{"motionMs":0}'), { motionMs: 80, ghost: true });
-  assert.deepEqual(resolvePointerSettings({ TIMON_COMPUTER_POINTER_MS: 'fast' }, '{"motionMs":120}'), { motionMs: 120, ghost: true });
-  assert.deepEqual(resolvePointerSettings({}, '{"motionMs":99999}'), { motionMs: MAX_POINTER_MOTION_MS, ghost: true });
+  assert.deepEqual(resolvePointerSettings({}, null), { motionMs: DEFAULT_POINTER_MOTION_MS, ghost: true, keepAwake: true });
+  assert.deepEqual(resolvePointerSettings({}, '{"motionMs":0}'), { motionMs: 0, ghost: true, keepAwake: true });
+  assert.deepEqual(resolvePointerSettings({}, '{"motionMs":350.4}'), { motionMs: 350, ghost: true, keepAwake: true });
+  assert.deepEqual(resolvePointerSettings({ TIMON_COMPUTER_POINTER_MS: '80' }, '{"motionMs":0}'), { motionMs: 80, ghost: true, keepAwake: true });
+  assert.deepEqual(resolvePointerSettings({ TIMON_COMPUTER_POINTER_MS: 'fast' }, '{"motionMs":120}'), { motionMs: 120, ghost: true, keepAwake: true });
+  assert.deepEqual(resolvePointerSettings({}, '{"motionMs":99999}'), { motionMs: MAX_POINTER_MOTION_MS, ghost: true, keepAwake: true });
   for (const text of ['{"motionMs":-1}', '{"motionMs":"slow"}', 'not json', '[1]', 'null']) {
-    assert.deepEqual(resolvePointerSettings({}, text), { motionMs: DEFAULT_POINTER_MOTION_MS, ghost: true }, text);
+    assert.deepEqual(resolvePointerSettings({}, text), { motionMs: DEFAULT_POINTER_MOTION_MS, ghost: true, keepAwake: true }, text);
   }
+});
+
+test('the display is kept awake unless the environment or the file turns it off', () => {
+  assert.equal(resolvePointerSettings({}, null).keepAwake, true);
+  assert.equal(resolvePointerSettings({}, '{"keepAwake":false}').keepAwake, false);
+  assert.equal(resolvePointerSettings({ TIMON_COMPUTER_KEEP_AWAKE: '1' }, '{"keepAwake":false}').keepAwake, true);
+  assert.equal(resolvePointerSettings({ TIMON_COMPUTER_KEEP_AWAKE: '0' }, null).keepAwake, false);
+  assert.equal(resolvePointerSettings({}, '{"keepAwake":"maybe"}').keepAwake, true);
 });
 
 test('the ghost pointer is on unless the environment or the file turns it off', () => {

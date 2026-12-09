@@ -381,3 +381,18 @@ test('macOS helper: wait_for answers once, met or not, for windows and the foreg
     assert.equal((await client.call({ id: 24, cmd: 'status' })).ok, true, 'the helper still answers');
   });
 });
+
+test('macOS helper: status reports the state of the screen, and keep_awake takes then releases the assertion', { skip, timeout: 240_000 }, async () => {
+  await withHelper(async (client, status) => {
+    const screen = status.screen as Record<string, unknown>;
+    assert.deepEqual(Object.keys(screen).sort(), ['asleep', 'locked', 'onConsole']);
+    for (const value of Object.values(screen)) assert.equal(typeof value, 'boolean');
+    assert.equal((await client.call({ id: 2, cmd: 'keep_awake', args: { on: true, ttlSeconds: 5 } })).result?.held, true);
+    // Renewed, then released: the answer says whether the assertion is still held.
+    assert.equal((await client.call({ id: 3, cmd: 'keep_awake', args: { on: true } })).result?.held, true);
+    assert.equal((await client.call({ id: 4, cmd: 'keep_awake', args: { on: false } })).result?.held, false);
+    assert.equal((await client.call({ id: 5, cmd: 'keep_awake', args: { on: false } })).result?.held, false, 'releasing twice is harmless');
+    assert.equal((await client.call({ id: 6, cmd: 'keep_awake', args: { on: 'yes' } })).error?.code, 'invalid_args');
+    assert.equal((await client.call({ id: 7, cmd: 'keep_awake', args: {} })).error?.code, 'invalid_args');
+  });
+});

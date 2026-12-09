@@ -341,7 +341,7 @@ test('every agent command goes through the helper, with the allowed applications
 
   port.calls.length = 0;
   await run('click', { x: 360, y: 225 });
-  assert.deepEqual(port.calls.map((c) => c.cmd).filter((cmd) => cmd !== 'status' && cmd !== 'a11y_probe'), ['foreground', 'window_at', 'input']);
+  assert.deepEqual(port.calls.map((c) => c.cmd).filter((cmd) => cmd !== 'status' && cmd !== 'a11y_probe' && cmd !== 'keep_awake'), ['foreground', 'window_at', 'input']);
   const input = port.calls.find((c) => c.cmd === 'input')!.args as { action: Record<string, unknown> };
   assert.equal(input.action.kind, 'click');
   assert.equal(input.action.button, 'left');
@@ -472,7 +472,7 @@ test('end to end: the service, the real client and a fake helper socket', async 
   });
   await svc.handle('agent', parseComputerCommand('move', { x: 5, y: 5 }), ['TextEdit']);
   assert.equal(launches.length, 1);
-  assert.deepEqual(helper.commands.map((c) => c.cmd), ['status', 'a11y_probe', 'foreground', 'window_at', 'input']);
+  assert.deepEqual(helper.commands.map((c) => c.cmd), ['status', 'a11y_probe', 'status', 'keep_awake', 'foreground', 'window_at', 'input']);
   assert.deepEqual(scripts, []);
   await client.close();
 });

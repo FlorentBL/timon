@@ -68,10 +68,17 @@ async function capturePrimary(size: ImageSize, region?: Region): Promise<Buffer 
 /** Small always-on-top bar with a Stop button. Hidden from captures so the agent never reads it as part of the task. */
 class Indicator {
   private window: BrowserWindow | null = null;
+  /** The agent is waiting for the screen to be unlocked: the bar says so instead of "controlling". */
+  private waiting = false;
   constructor(private readonly t: ShellText, private readonly onStop: () => void) {}
 
-  show(): void {
-    if (this.window && !this.window.isDestroyed()) { this.window.showInactive(); return; }
+  show(waiting = false): void {
+    if (this.window && !this.window.isDestroyed()) {
+      if (waiting !== this.waiting) { this.waiting = waiting; void this.window.loadURL(this.pageUrl()); }
+      this.window.showInactive();
+      return;
+    }
+    this.waiting = waiting;
     const area = screen.getPrimaryDisplay().workArea;
     const width = 420;
     const window = new BrowserWindow({
@@ -86,7 +93,7 @@ class Indicator {
     // The button is a link: the navigation is the click, no script and no preload in this page.
     window.webContents.on('will-navigate', (event) => { event.preventDefault(); this.onStop(); });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(this.page())}`);
+    void window.loadURL(this.pageUrl());
     window.once('ready-to-show', () => window.showInactive());
     this.window = window;
   }
@@ -104,12 +111,14 @@ class Indicator {
     if (this.window && !this.window.isDestroyed()) this.window.moveTop();
   }
 
+  private pageUrl(): string { return `data:text/html;charset=utf-8,${encodeURIComponent(this.page())}`; }
+
   private page(): string {
     const escape = (value: string): string => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
     const hint = this.t('computerUse.shortcutHint', { shortcut: COMPUTER_STOP_SHORTCUT_LABEL });
     return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <body style="margin:0;font:13px system-ui,sans-serif;color:#fff"><div style="display:flex;align-items:center;gap:12px;height:44px;box-sizing:border-box;padding:0 12px 0 16px;background:#b3261e;border-radius:22px">
-<span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escape(hint)}">${escape(this.t('computerUse.indicator'))}</span>
+<span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escape(hint)}">${escape(this.t(this.waiting ? 'computerUse.screenLocked' : 'computerUse.indicator'))}</span>
 <a href="timon-computer-stop:" style="background:#fff;color:#b3261e;text-decoration:none;font-weight:600;padding:6px 14px;border-radius:14px">${escape(this.t('computerUse.stop'))}</a></div></body>`;
   }
 }
@@ -238,8 +247,10 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     requestPermission: requestMacPermission,
     bundleId: readOwnBundleId,
     restart,
-    onState: ({ active }) => {
-      if (active) { indicator?.show(); return; }
+    // Read at each action: turning it off applies to the next one.
+    keepAwake: () => readPointerSettings(home).keepAwake,
+    onState: ({ active, screenLocked }) => {
+      if (active) { indicator?.show(screenLocked); return; }
       indicator?.hide();
       ghost.hide();
     },

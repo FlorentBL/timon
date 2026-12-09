@@ -3,7 +3,8 @@
     "computerUse": {
       "indicator": "Timon is controlling your computer",
       "stop": "Stop",
-      "shortcutHint": "{shortcut} also stops it"
+      "shortcutHint": "{shortcut} also stops it",
+      "screenLocked": "Screen locked: the agent is waiting"
     },
     "menu": {
       "newWindow": "New window",

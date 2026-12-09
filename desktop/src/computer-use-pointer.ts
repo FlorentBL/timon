@@ -20,6 +20,11 @@ export interface PointerSettings {
   motionMs: number;
   /** Whether the ghost pointer (the agent's name, its path, a halo on each click) is drawn over the screen. */
   ghost: boolean;
+  /**
+   * macOS: keep the display from sleeping on idle while an agent works (the helper holds the assertion).
+   * It lives here, in the shell preferences of this computer, because the daemon has no say in it.
+   */
+  keepAwake: boolean;
 }
 
 /** A shell preference of this computer, like `dock-icon.json`: the daemon has no say in how the pointer looks. */
@@ -39,11 +44,11 @@ function ghostValue(value: unknown): boolean | null {
 }
 
 /**
- * Environment first (`TIMON_COMPUTER_POINTER_MS`, `TIMON_COMPUTER_GHOST_POINTER`), then the file,
+ * Environment first (`TIMON_COMPUTER_POINTER_MS`, `TIMON_COMPUTER_GHOST_POINTER`, `TIMON_COMPUTER_KEEP_AWAKE`), then the file,
  * then the defaults. A value that cannot be read is ignored, never an error: the pointer is cosmetic.
  */
 export function resolvePointerSettings(env: NodeJS.ProcessEnv, fileText: string | null): PointerSettings {
-  let file: { motionMs?: unknown; ghost?: unknown } = {};
+  let file: { motionMs?: unknown; ghost?: unknown; keepAwake?: unknown } = {};
   if (fileText) {
     try {
       const parsed: unknown = JSON.parse(fileText);
@@ -53,6 +58,7 @@ export function resolvePointerSettings(env: NodeJS.ProcessEnv, fileText: string 
   return {
     motionMs: motionValue(env.TIMON_COMPUTER_POINTER_MS) ?? motionValue(file.motionMs) ?? DEFAULT_POINTER_MOTION_MS,
     ghost: ghostValue(env.TIMON_COMPUTER_GHOST_POINTER) ?? ghostValue(file.ghost) ?? true,
+    keepAwake: ghostValue(env.TIMON_COMPUTER_KEEP_AWAKE) ?? ghostValue(file.keepAwake) ?? true,
   };
 }
 
