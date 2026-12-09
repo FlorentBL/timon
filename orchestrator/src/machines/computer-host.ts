@@ -157,7 +157,7 @@ function refusal(error: NativeComputerError): HostOutcome {
 
 /** Commands a person may give from the agent daemon: stopping only. The rest of the set-up is this computer's. */
 const REMOTE_PERSON_COMMANDS = new Set(['stop']);
-const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'restart_app', 'a11y_probe_app']);
+const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app', 'a11y_probe_app']);
 
 /** One command against this computer's policy, run by the local desktop. */
 export async function executeHostCommand(
