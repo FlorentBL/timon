@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isAutonomousMission } from '../../agent.js';
 import { bus } from '../../bus.js';
+import { postCardMessage, splitCardMessage } from '../../chat-post.js';
 import { db, dbApi, type MissionRow } from '../../db.js';
 import { deliverLate } from '../../late-delivery.js';
 import { createNotification } from '../../notifications.js';
@@ -184,7 +185,9 @@ export type RaiseOutcome = { status: number; body: Record<string, unknown> };
  * comes back to the agent as a message.
  */
 export function raiseSecretRequest(missionId: string, rawBody: unknown, now = Date.now()): RaiseOutcome {
-  const parsed = RequestBody.safeParse(rawBody ?? {});
+  const card = splitCardMessage(rawBody);
+  if (!card.ok) return { status: 400, body: { error: 'invalid_request', message: card.defect } };
+  const parsed = RequestBody.safeParse(card.rest);
   if (!parsed.success) {
     return { status: 400, body: { error: 'invalid_request', message: parsed.error.issues[0]?.message ?? 'invalid body' } };
   }
@@ -247,6 +250,7 @@ export function raiseSecretRequest(missionId: string, rawBody: unknown, now = Da
     created_at: now,
     expires_at: now + SECRET_REQUEST_TTL_MS,
   });
+  postCardMessage(mission.id, card.message, 'secret_request');
   publish(mission.id, SECRET_REQUEST_EVENT, secretRequestView(row));
   createNotification({
     type: 'action_required',

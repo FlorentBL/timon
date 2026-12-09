@@ -13,6 +13,7 @@ import type { Request, Response, Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getAgent } from '../../agent.js';
+import { splitCardMessage } from '../../chat-post.js';
 import { dbApi, type MissionRow, type UserRow } from '../../db.js';
 import { galleryPlugins, loaderFromApp } from '../../plugins/runtime.js';
 import type { PluginPublic } from '../../plugins/public.js';
@@ -236,10 +237,12 @@ export function proposeWidgets(
   audit: AuditFn,
   origin?: ProposalOrigin,
 ): Reply {
-  if (Buffer.byteLength(JSON.stringify(raw)) > PROPOSAL_MAX_BYTES) {
+  const card = splitCardMessage(raw);
+  if (!card.ok) return { status: 400, body: { error: 'invalid_request', message: card.defect } };
+  if (Buffer.byteLength(JSON.stringify(card.rest)) > PROPOSAL_MAX_BYTES) {
     return { status: 413, body: { error: 'too_large', message: `a proposal is at most ${PROPOSAL_MAX_BYTES} bytes` } };
   }
-  const { note: rawNote, ...rest } = raw;
+  const { note: rawNote, ...rest } = card.rest;
   const note = z.string().max(300).optional().safeParse(rawNote);
   const target = targetOf(caller, typeof rest.view === 'string' ? rest.view : undefined,
     rest.project === null ? '' : typeof rest.project === 'string' ? rest.project : undefined);
@@ -276,6 +279,7 @@ export function proposeWidgets(
     owner: caller.owner,
     payload: proposal,
     note: note.data ?? null,
+    message: card.message,
     origin,
   });
   audit('widgets.propose', row.id);
@@ -359,7 +363,7 @@ export function registerWidgetRoutes(app: Router, opts: WidgetRouteOptions = {})
       allowed: allowedFor(owner, pluginsOf(req)),
     });
   };
-  registerProposalKind(WIDGETS_KIND, { label: 'widget arrangement', revalidate });
+  registerProposalKind(WIDGETS_KIND, { label: 'widget arrangement', tool: 'widgets_propose', revalidate });
 
   // The owner's browser hands over what only it knows: titles, compact forms, starters, mounted zones.
   app.put('/api/widgets/snapshot', (req, res) => {
