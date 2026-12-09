@@ -39,6 +39,9 @@ Agents & missions:
   timon steer <mission_id> <input...> [--json]
                                          redirect the turn running now: the agent changes course
                                          without waiting for its end
+             spawn, send and steer read the input from --input-file PATH or --input-stdin
+             instead of the words. On Windows, from cmd.exe or PowerShell (timon.cmd), use them
+             for a multi-line input: cmd.exe drops everything after the first line break.
   timon wait <mission_id> [--timeout=120] block until the turn ends, print assistant text
   timon status <mission_id>               full mission detail
   timon kill <mission_id>                 terminate a running mission
@@ -166,7 +169,7 @@ MCP servers (~/.timon/mcp/<id>.json):
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
   timon task get <id>
-  timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D] [--priority 1-5]
+  timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D | --description-file PATH] [--priority 1-5]
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
                    [--fallback-backend NAME|none] [--fallback-model SLUG]
@@ -186,6 +189,7 @@ Tasks (Kanban backlog):
                                                runs a BLOCKED task again now (clears a quota wait), on another
                                                agent or backend if given; its chain is kept
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
+                   [--description D | --description-file PATH]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
 
   timon backends [--json]                      backends and models actually available
@@ -554,25 +558,25 @@ Authentication: named profile token, otherwise TIMON_API_TOKEN or daemon-token.
 
 These blocks supplement the root help (for example pipeline flags). Some commands have no separate usage block. The generator reads them without invoking them.
 
-### timon spawn agent input... [--idempotency-key hash]
+### timon spawn agent input...|--input-file PATH|--input-stdin [--idempotency-key hash]
 
 ```text
-usage: timon spawn <agent> <input...> [--idempotency-key <hash>]
+usage: timon spawn <agent> <input...|--input-file PATH|--input-stdin> [--idempotency-key <hash>]
        [--model SLUG] [--backend NAME] [--title "Short name"]
        [--extra-skills skill1,skill2] [--extra-mcp mcp1,mcp2]
        [--allow "Bash(timon:*),Read(/tmp/*)"]
 ```
 
-### timon send mission_id input...
+### timon send mission_id input...|--input-file PATH|--input-stdin
 
 ```text
-usage: timon send <mission_id> <input...>
+usage: timon send <mission_id> <input...|--input-file PATH|--input-stdin>
 ```
 
-### timon steer mission_id input... [--json]
+### timon steer mission_id input...|--input-file PATH|--input-stdin [--json]
 
 ```text
-usage: timon steer <mission_id> <input...> [--json]
+usage: timon steer <mission_id> <input...|--input-file PATH|--input-stdin> [--json]
 ```
 
 ### timon status mission_id
@@ -754,10 +758,10 @@ usage: timon mission <summarize|fork|search|reindex|permission-mode|egress> …
 usage: timon task get <id>
 ```
 
-### timon task create --title TEXT --agent NAME [--description D] [--priority 1-5]
+### timon task create --title TEXT --agent NAME …
 
 ```text
-usage: timon task create --title TEXT --agent NAME [--description D] [--priority 1-5]
+usage: timon task create --title TEXT --agent NAME [--description D | --description-file PATH] [--priority 1-5]
        [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]
        [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]
        [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
