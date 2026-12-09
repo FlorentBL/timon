@@ -3234,6 +3234,11 @@
         "elicitation"
       ],
       "since": 22
+    },
+    "provider.HOST_REQUEST_CANCELLED": {
+      "type": "string",
+      "value": "host_request_cancelled",
+      "since": 24
     }
   },
   "kitTypes": {
