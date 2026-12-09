@@ -5,7 +5,9 @@ import Foundation
 struct HelperError: Error {
   let code: String
   let message: String
-  init(_ code: String, _ message: String) { self.code = code; self.message = message }
+  /// Fields added to the error object of the answer (the actions an element accepts, a system code).
+  let extra: [String: Any]
+  init(_ code: String, _ message: String, extra: [String: Any] = [:]) { self.code = code; self.message = message; self.extra = extra }
 }
 
 typealias JSON = [String: Any]
@@ -22,8 +24,16 @@ func onMain<T>(_ body: () -> T) -> T {
   return DispatchQueue.main.sync(execute: body)
 }
 
+/// The largest magnitude an integer argument may have. Far beyond any real use, and far below where
+/// `Int(Double)` traps: a number from the wire never reaches a conversion that can crash.
+let maxIntegerArgument = 1_000_000_000.0
+
 /// JavaScript's Math.round: halves go up, so a negative half rounds toward zero, as the JXA scripts did.
-func jsRound(_ value: Double) -> Int { Int((value + 0.5).rounded(.down)) }
+/// Saturating: a huge value gives a huge Int, never a crash.
+func jsRound(_ value: Double) -> Int {
+  guard value.isFinite else { return 0 }
+  return Int(min(max((value + 0.5).rounded(.down), -1e12), 1e12))
+}
 
 func isFiniteNumber(_ value: Any?) -> Bool {
   guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return false }
@@ -39,6 +49,21 @@ extension Dictionary where Key == String, Value == Any {
   func number(_ key: String, default fallback: Double) throws -> Double {
     if self[key] == nil { return fallback }
     return try number(key)
+  }
+
+  /// An integer argument: the number cut toward zero, `bad_request` beyond ±1e9 (never a trap).
+  func integer(_ key: String, default fallback: Int? = nil) throws -> Int {
+    if self[key] == nil, let fallback { return fallback }
+    let value = try number(key)
+    guard abs(value) <= maxIntegerArgument else { throw HelperError("bad_request", "\"\(key)\" is out of range.") }
+    return Int(value)
+  }
+
+  /// An integer that is brought back into `range` instead of refused: limits such as maxDepth.
+  func clampedInteger(_ key: String, default fallback: Int, _ range: ClosedRange<Int>) throws -> Int {
+    if self[key] == nil { return fallback }
+    let value = try number(key)
+    return Int(min(max(value.rounded(.towardZero), Double(range.lowerBound)), Double(range.upperBound)))
   }
 
   func string(_ key: String) throws -> String {
