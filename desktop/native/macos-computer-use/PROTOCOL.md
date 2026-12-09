@@ -1,0 +1,184 @@
+# Timon Computer Use (macOS helper): protocol
+
+`Timon Computer Use.app` (bundle id `com.timon.desktop.computer-use`, `LSUIElement`) is a persistent
+process that carries the Accessibility and Screen Recording grants on its own and does the system work
+of computer use: synthetic input, foreground application, windows. Timon talks to it over a Unix socket.
+
+This is the contract the Node side (step 3) builds on. Step 2 adds captures and accessibility.
+
+## Starting it
+
+```
+timon-computer-use --socket <path> [--token-file <path>] [--idle-timeout <seconds>]
+timon-computer-use --version
+```
+
+- `--socket` (required): where to listen. Any stale socket file is replaced; a path that exists and is
+  not a socket is refused. At most 103 bytes (the `sun_path` limit). The file is created `0600`.
+- Token: the file given by `--token-file` (must belong to the user and be `0600`, else the helper exits
+  with status 2), or the `TIMON_CU_TOKEN` variable (read, then removed from the environment). At least
+  16 characters. Never on the command line.
+- `--idle-timeout`: seconds without a request before the helper exits by itself and removes its socket
+  (default 600, `0` = never). A request in progress is never cut. SIGTERM, SIGINT, SIGHUP and the
+  `quit` command also remove the socket.
+- Start it with `open -n -a "Timon Computer Use.app" --args …` (or by running the executable inside the
+  bundle) so that macOS attributes the grants to the helper itself.
+
+The peer of every connection must be the same user (`getpeereid`), else the connection is dropped.
+
+## Wire format
+
+One JSON object per line (UTF-8, `\n`), in both directions. A request line is at most 4 MiB.
+
+```
+→ {"id": <any JSON>, "cmd": "<name>", "args": { … }}
+← {"id": <same>, "ok": true,  "result": { … }}
+← {"id": <same>, "ok": false, "error": {"code": "<code>", "message": "<text>"}}
+```
+
+Requests on one connection are answered in order, one at a time. Several connections may be open; input
+commands are serialised across them.
+
+### Authentication
+
+The first request of a connection must be `auth`; any other command first gets `unauthorized` and the
+connection is closed. A wrong token gets `unauthorized` and the connection is closed.
+
+```
+→ {"id": 1, "cmd": "auth", "token": "<token>"}
+← {"id": 1, "ok": true, "result": {"version": "0.1.14", "protocol": 1, "pid": 4242}}
+```
+
+### Error codes
+
+`unauthorized`, `bad_request` (not a JSON object with a `cmd`), `too_large`, `unknown_command`,
+`invalid_args`, `invalid_key` (a key name the grammar refuses), `accessibility_denied` (input without the
+Accessibility grant: the system would drop the events silently), `no_foreground`, `internal`.
+
+## Commands
+
+### `status`
+
+```
+result: {"accessibility": bool, "screenRecording": bool, "version": "…", "protocol": 1, "pid": 4242}
+```
+
+`AXIsProcessTrusted()` and `CGPreflightScreenCaptureAccess()` of the helper process. No prompt.
+
+### `request_permissions`
+
+Asks the system to show its own prompts (`AXIsProcessTrustedWithOptions` with the prompt option,
+`CGRequestScreenCaptureAccess`) and returns the same object as `status`, taken right after. The values
+stay `false` until the person has ticked the box; Screen Recording only takes effect after the helper is
+restarted.
+
+### `input`
+
+Exactly one of:
+
+- `args.action`: a high-level action, optionally with `args.motion`;
+- `args.steps`: the raw steps of the former JXA script, for callers that build their own.
+
+Requires the Accessibility grant (`accessibility_denied` otherwise). Returns `{"steps": <number run>}`.
+Coordinates are screen points of the global display space (origin at the top left of the primary display),
+as before. Total sleeping is capped at 60 s, a single sleep at 5 s, text at 100 000 UTF-16 units.
+
+**Actions** (same semantics as `macSteps()` in `desktop/src/computer-use-input.ts`):
+
+| `kind` | fields | what it does |
+|---|---|---|
+| `move` | `x`, `y` | moves the pointer |
+| `click` | `x`, `y`, `button` (`left` default, `right`, `middle`), `count` (1 default, or 2) | moves, then down/up per count with `clickState` 1, 2 and 40 ms between the presses |
+| `drag` | `fromX`, `fromY`, `toX`, `toY` | left button: move, down, 60 ms, 8 `leftMouseDragged` steps of 15 ms along the line, up |
+| `type` | `text` | text typed as Unicode (`CGEventKeyboardSetUnicodeString`, layout independent, modifiers cleared); `\n`, `\r`, `\r\n` are Enter and `\t` is Tab, as real key presses |
+| `key` | `keys` | a combination, see below |
+| `scroll` | `x`, `y`, `deltaX` (0), `deltaY` (0) | moves, then a line-unit wheel event; DOM convention in (positive = down), wheel convention out: `-round(delta)` |
+
+`round` is JavaScript's `Math.round`.
+
+**`motion`** (`{"fromX", "fromY", "durationMs"}`) applies to `move` and `click`: the pointer glides from
+`from` to the target before the action, with the path of `computer-use-pointer.ts` (ease-out cubic,
+about one step per 16 ms, at most 60 steps, no glide under 3 points; `durationMs` above 2000 is clamped).
+
+**Key names**, the grammar of `parseKeys()`: parts split on `+`, trimmed, case-insensitive; a trailing
+`++` is the plus key.
+
+- modifiers: `ctrl` `control`, `alt` `option` `opt`, `shift`, `cmd` `command` `meta` `super` `win` `windows`;
+- named keys: `enter` (`return`), `tab`, `escape` (`esc`), `backspace` (`bksp`), `delete` (`del`), `space`,
+  `up` `down` `left` `right` (`arrowup`…), `home`, `end`, `pageup` (`pgup`, `page_up`), `pagedown` (`pgdn`,
+  `page_down`), `f1`…`f12`;
+- a single character: `a`-`z`, `0`-`9`, ``` ` - = [ ] ; ' , . / ``` and `+`;
+- exactly one non-modifier key is required; anything else is `invalid_key`.
+
+Modifiers are pressed in order, each with the accumulated flags (a flag alone is not a pressed key:
+Spotlight and Chromium ignore ⌘A unless ⌘ itself goes down first), then the key down and up, then the
+modifiers released in reverse order. A character key is looked up on the **current ASCII-capable keyboard
+layout**, not by physical position (on AZERTY, `cmd+a` must press the key that types "a", not the one that
+is "A" on QWERTY); Shift is added when the layout reaches the character with it (`+`). If the layout cannot
+be read the ANSI position is used. This is one deliberate difference from the JXA script, which went by
+the layout only for chords with a modifier and used physical positions for a bare character key. Named
+keys always use their physical code.
+
+**Raw steps** (`args.steps`, an array of objects, at most 20 000), the format of `MAC_INPUT_SCRIPT`:
+
+| `t` | fields |
+|---|---|
+| `move`, `drag` | `x`, `y` (`drag` is a left-button drag event) |
+| `down`, `up` | `b` (`left`/`right`/`middle`), `n` (click state) |
+| `wheel` | `dx`, `dy` (wheel convention, lines) |
+| `key` | `code`, `flags` (CGEventFlags raw), `down` |
+| `keycode` | `code`: pressed and released |
+| `text` | `s`: typed as Unicode (the JXA `text` went through System Events) |
+| `sleep` | `ms` |
+
+The `chord` step of the JXA script does not exist: send `{"kind": "key"}` instead.
+
+### `foreground`
+
+The application in front, as `MAC_FOREGROUND_SCRIPT`:
+
+```
+result: {"bundle": "com.apple.Safari", "name": "Safari", "exe": "Safari", "title": "…", "pid": 123}
+```
+
+`title` is the `AXTitle` of the application's focused window (empty without the Accessibility grant, or
+when it has none). `no_foreground` when nothing is in front.
+
+### `list_windows`
+
+The open windows, front to back, normal layer only (layer 0), at most 60, as `MAC_LIST_SCRIPT`:
+
+```
+result: {"windows": [{"id": "123:4567", "title": "…", "app": "Safari", "bundle": "com.apple.Safari",
+                      "focused": true, "bounds": {"x": 0, "y": 33, "width": 1200, "height": 800}, "pid": 123}]}
+```
+
+- `id` is `<unix pid>:<CGWindowID>`; the Node side validates it with `^[A-Za-z0-9:_.-]{1,64}$`.
+- `title` is the window server's name: empty unless the helper holds Screen Recording.
+- `app` is the owner name, `bundle` the bundle identifier (empty when unknown).
+- `focused`: the first window of the front application in the list.
+- `bounds` in points, or `null`.
+
+### `window_at`
+
+`args: {"x", "y"}` → `result: {"title": "…", "pid": 123}`, or `{"title": ""}` when no window is there.
+The window a click at that point reaches: windows above the normal level (menu bar, Dock, Timon's
+click-through ghost-pointer sheet) and fully transparent ones are skipped. The title is the window's
+`AXTitle`, the window server's name otherwise.
+
+### `focus_window`
+
+`args: {"id": "<pid>:<CGWindowID>"}` → `result: {"state": "gone" | "activated" | "raised"}`.
+`gone`: the process no longer exists (the caller treats it as a failure). `activated`: the application was
+activated but no window could be raised (no Accessibility grant, or no usable window). `raised`: the
+application is active and the window was raised (`AXRaise`). Floating windows of the application (layer
+above 0) are never the one raised.
+
+### `quit`
+
+Answers `{"quitting": true}`, then exits and removes the socket.
+
+## Privacy
+
+Typed text, key combinations and window titles are never logged: the helper writes to stderr only command
+names, kinds, counts and lengths.
