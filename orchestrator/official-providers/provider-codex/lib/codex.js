@@ -46,7 +46,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { codexApiKey, codexAuthPath, inspectCodexAuth } from './auth.js';
 import { compactCodexThread } from './compact.js';
-import { codexContextSnapshot, codexPreambleNeeded } from './context.js';
+import { codexContextSnapshot, codexSentInstructions } from './context.js';
 import { mapCodexEvent } from './events.js';
 import { codexAccountLevels, codexAccountModels, codexAccountSlugs } from './models-cache.js';
 import { createCodexUsage } from './usage.js';
@@ -344,6 +344,35 @@ function combineSystemAndUser(systemPrompt, message) {
 }
 
 /**
+ * What a resumed turn writes on stdin (#316). `sent` is what the thread already holds of the
+ * instructions (`codexSentInstructions`), null when the preamble must be sent whole.
+ *
+ * The preamble is rebuilt at every turn and part of it moves with the message (the memory rules
+ * recalled for it, a permission mode changed mid-mission): hashing it would re-send all of it
+ * almost every time. Its new lines go out instead, under a header that does not read as a full
+ * preamble (`# Instructions update`), so a compaction still brings the whole one back. When most
+ * of it changed (another agent's prompt, a role switch), the whole preamble is cheaper to follow
+ * than a patchwork.
+ *
+ * @param {string} systemPrompt
+ * @param {string} message
+ * @param {Set<string> | null} sent
+ */
+export function resumedTurnInput(systemPrompt, message, sent) {
+    if (!sent)
+        return combineSystemAndUser(systemPrompt, message);
+    const lines = systemPrompt.split('\n').map((l) => l.trim()).filter(Boolean);
+    const added = [...new Set(lines.filter((l) => !sent.has(l)))];
+    if (added.length === 0)
+        return message;
+    if (added.length * 2 > new Set(lines).size)
+        return combineSystemAndUser(systemPrompt, message);
+    return '# Instructions update\n'
+        + 'Your instructions changed since they were sent. The lines below are new: they replace any earlier instruction they contradict, and everything else still stands.\n\n'
+        + `${added.join('\n')}\n\n# Task\n${message}`;
+}
+
+/**
  * The Codex provider, written against `ctx.provider` only.
  *
  * @param {import('@timon-ai/sdk/provider').ProviderServices} services `ctx.provider`
@@ -559,12 +588,12 @@ export function createCodexProvider(services, log) {
                     ...(account ? { CODEX_API_KEY: '' } : {}),
                 },
                 // A resumed thread already holds the preamble from its first turn: sending it again
-                // appended another ~5k-token copy on every follow-up (#316). Except after a
-                // compaction, which can drop that first message: the rollout says so. A resume that
-                // falls back to a fresh thread (rollout lost) is relaunched with resumeSession null,
-                // so it gets the full preamble again.
-                initialStdin: opts.resumeSession && !codexPreambleNeeded(scratch.path, opts.resumeSession)
-                    ? opts.message
+                // appended another ~5k-token copy on every follow-up (#316). Only what changed since
+                // goes out, or the whole of it after a compaction, which can drop that first message:
+                // the rollout says so. A resume that falls back to a fresh thread (rollout lost) is
+                // relaunched with resumeSession null, so it gets the full preamble again.
+                initialStdin: opts.resumeSession
+                    ? resumedTurnInput(opts.systemPrompt, opts.message, codexSentInstructions(scratch.path, opts.resumeSession))
                     : combineSystemAndUser(opts.systemPrompt, opts.message),
             };
         },
