@@ -144,7 +144,7 @@ A mission shown as "running" is only an open conversation: the agent's process s
 | **Working** | The agent's process is alive and a turn is running. |
 | **Turn done** | The process is alive, but the last turn is over: the agent waits for your next message. |
 | **Open** | The mission is still open but nothing is running: no process, or no finished turn yet. |
-| **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached or crashed. |
+| **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached, same tool call repeated or crashed. |
 
 A finished mission shows no badge. Next to the badge, a letter icon counts the messages still waiting in the agent's inbox and an arrow icon the requests it received and has not answered yet.
 
