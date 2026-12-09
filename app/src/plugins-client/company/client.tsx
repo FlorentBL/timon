@@ -5,6 +5,7 @@ import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { ChatLink } from '@/components/chat/chat-link';
 import { chatHref } from '@/lib/chat-island-params';
 import type { HierarchyWorkspace } from '@/lib/hierarchy';
+import { sharedGet } from '@/lib/shared-read';
 import { CARD_HEIGHT, CARD_WIDTH, canReportTo, companyMembers, layoutCompany, legacyManagers, readOrganization, setTitle, withoutManagers, type Agent, type Organization } from './model';
 
 const t = createTranslator({
@@ -87,7 +88,7 @@ async function writeReportsTo(agent: string, manager: string | null, signal?: Ab
 }
 
 async function readAgents(signal: AbortSignal): Promise<Agent[]> {
-  const res = await fetch('/api/ui/agents', { cache: 'no-store', signal });
+  const res = await sharedGet('/api/ui/agents', { signal });
   if (!res.ok) throw new Error('agents');
   const body = await res.json();
   if (!Array.isArray(body.agents)) throw new Error('agents');

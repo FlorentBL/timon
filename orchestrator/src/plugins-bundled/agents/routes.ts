@@ -590,8 +590,12 @@ export function registerRoutes(app: express.IRouter): void {
   // look). The working directory, tools, MCP servers and directives are
   // configuration, read behind the permission like the detail route.
   app.get('/api/agents', (req, res) => {
+    // One read of the agents folder for the list and the seat: each read loads
+    // every agent's configuration. The seat is the install's, so it is taken
+    // from the whole list, never from what a mission in a team may see.
+    const roster = listAgents();
     const agents = teamVisibleAgents(
-      listAgents(),
+      roster,
       req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null,
     );
     // `main` names the agent one talks to, whatever it was called at
@@ -599,7 +603,7 @@ export function registerRoutes(app: express.IRouter): void {
     // second hand-made orchestrator took its place on the Company canvas.
     // `main_seat` says when nobody holds the seat, and who may take it: with
     // every `main` false, the UI could only guess (TIM-0142).
-    const seat = mainSeatState();
+    const seat = mainSeatState(roster);
     const main = seat.holder;
     const main_seat = { holder: seat.holder, empty: seat.empty, candidates: seat.candidates };
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {

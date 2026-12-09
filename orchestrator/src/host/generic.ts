@@ -10,7 +10,9 @@ import { join, posix, win32 } from 'node:path';
 import type { TimonConfig } from '../config/schema.js';
 import { TIMON_HOME } from '../paths.js';
 import type { Capability, ExecOpts, ExecResult, Host, SpawnOpts } from './types.js';
-import { findExecutableBinary, resolvePinnedBinary, withNpmNativeEnv, type BinarySearchOptions } from './binary-path.js';
+import { findExecutableBinary, resolvePinnedBinary, usableExecutable, withNpmNativeEnv, type BinarySearchOptions } from './binary-path.js';
+import { hostCache } from './host-cache.js';
+import { missionWritableRoots } from './mission-writable.js';
 import { containersSuppression } from './containers-policy.js';
 import { spawnDetachedGeneric } from './detached.js';
 import { inspectListenPort } from './listen-port.js';
@@ -27,8 +29,7 @@ import {
 /** Where the adapter reads `host.binaries` at each resolution. */
 export type BinaryPins = () => Record<string, string | null>;
 
-function resolveBin(pins: BinaryPins, name: string, options: BinarySearchOptions): string {
-  const configured = pins()[name];
+function searchBin(name: string, configured: string | null | undefined, options: BinarySearchOptions): string {
   if (configured) {
     const pinned = resolvePinnedBinary(name, configured, options);
     if (pinned) return pinned;
@@ -37,6 +38,38 @@ function resolveBin(pins: BinaryPins, name: string, options: BinarySearchOptions
   const resolved = findExecutableBinary(name, options);
   if (resolved) return resolved;
   throw new Error(`binary "${name}" not found in PATH`);
+}
+
+/**
+ * What each name resolved to, kept for one window of `host-cache.ts`: the
+ * search checks a dozen candidates, and the daemon resolves `git` for every
+ * git call and a CLI for every spawn. The key holds what the search reads
+ * besides the disk and the rest of the environment: the name, its pin, PATH
+ * and the live write list, so a pin, a PATH or a configuration that changes
+ * is searched anew at once. A file found is checked again at each read (one
+ * `stat`, and still outside the folders a mission writes): a binary removed or
+ * moved is searched for again at once, never handed to a spawn. A binary
+ * installed by hand is found once the window has passed, one installed from
+ * the app at once (`recheckBinaries` clears the caches). A caller simulating
+ * another machine (`options`) reads the disk every time.
+ */
+const resolvedBins = hostCache<{ file: string } | { error: string }>();
+
+function resolveBin(pins: BinaryPins, name: string, options: BinarySearchOptions): string {
+  const configured = pins()[name];
+  if (Object.keys(options).length > 0) return searchBin(name, configured, options);
+  const key = JSON.stringify([name, configured ?? null, process.env.PATH ?? process.env.Path ?? '', missionWritableRoots()]);
+  const known = resolvedBins.get(key);
+  if (known && 'error' in known) throw new Error(known.error);
+  if (known && usableExecutable(known.file)) return known.file;
+  try {
+    const file = searchBin(name, configured, options);
+    resolvedBins.set(key, { file });
+    return file;
+  } catch (error) {
+    resolvedBins.set(key, { error: (error as Error).message });
+    throw error;
+  }
 }
 
 /**

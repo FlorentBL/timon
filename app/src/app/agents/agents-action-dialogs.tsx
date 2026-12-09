@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { TaskFormModal } from '@/components/task-form-modal';
 import { ProjectEditDialog } from '@/components/project-edit-dialog';
 import { AGENTS_STRUCTURE_CHANGED_EVENT } from '@/lib/agents-actions';
+import { sharedGet } from '@/lib/shared-read';
 import { PoleDialog } from './pole-dialog';
 
 export type AgentsActionDialog = 'task' | 'project' | 'workspace';
@@ -16,7 +17,7 @@ function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
   const [agents, setAgents] = useState<string[]>([]);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch('/api/ui/agents', { cache: 'no-store', signal: controller.signal })
+    void sharedGet('/api/ui/agents', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const { agents = [] } = await response.json() as { agents?: { name: string }[] };
