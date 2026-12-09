@@ -135,6 +135,11 @@ function safeRoots(): readonly string[] {
   try { return rootsSource(); } catch { return []; }
 }
 
+/** The folders of the fence's write list, as the live configuration gives them now: part of the key of any answer built on this module. */
+export function missionWritableRoots(): readonly string[] {
+  return safeRoots();
+}
+
 /**
  * The links of every path the daemon checks, remembered for one window of
  * `host-cache.ts`: binary resolution checks a dozen candidates per spawn and
