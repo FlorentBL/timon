@@ -174,7 +174,7 @@ test('a toolbar occupant shows in the address bar and opens its drawer over the 
     await React.act(async () => root.render(React.createElement(PathnameContext.Provider, { value: '/chat' },
       React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams('agent=orphan') },
         React.createElement(WorkspaceLayoutProvider, { children: React.createElement(NativeBrowserView, {
-          agent: 'orphan', mission: null, visible: true, available: true, capabilityError: null, retryCapability: () => {},
+          agent: 'orphan', visible: true, available: true, capabilityError: null, retryCapability: () => {},
           display: 'auto', onDisplay: () => {}, placement: 0,
         }) })))));
     await until(() => commands.some((call) => call.action === 'start'), 'the profile to start');
