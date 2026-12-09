@@ -129,6 +129,30 @@ Electron ships with, so `runtimeFuses` re-signs ad-hoc on macOS
 `codesign` (`scripts/mac-signature.mjs`): a broken signature fails the build.
 A Developer ID identity in the keychain, when there is one, signs over it.
 
+### macOS: the Timon Computer Use helper
+
+`npm run dist` runs `npm run prepare:mac-helper` (`scripts/build-mac-helper.mjs`) before electron-builder: it compiles
+`native/macos-computer-use/` with `swiftc` (through its `build.sh`) into `build-resources/computer-use/`, and
+`electron-builder.yml` ships that as `Contents/Resources/computer-use/`, where `macHelperSource` reads it. Not on macOS, or
+without `swiftc`, the step is skipped with a warning, no helper ships and Timon drives the Mac with its osascript scripts.
+`mac.signIgnore` keeps electron-builder from re-signing the helper with Timon's identity, which would drop the signature the
+grants are tied to; `afterPack` verifies it and prints how it is signed (`checkMacHelperSignature`).
+
+The helper is signed with the identity in `TIMON_MAC_HELPER_SIGN_IDENTITY` (anything `codesign --sign` accepts), ad hoc when
+unset; a real identity also gets the hardened runtime, and a "Developer ID" one a secure timestamp. macOS ties the
+Accessibility and Screen Recording grants to the signature, so:
+
+| Signature | The grants |
+|---|---|
+| Developer ID (release) | survive Timon updates and helper rebuilds |
+| Self-signed, stable name | survive rebuilds on that Mac |
+| Ad hoc | survive until the helper's code changes, then are asked again |
+
+For a development Mac, `scripts/mac-local-signing-identity.sh` creates a self-signed code-signing certificate named
+"Timon Local Signing" in your login keychain; then `export TIMON_MAC_HELPER_SIGN_IDENTITY="Timon Local Signing"`. It never runs
+by itself: you run it, once. macOS asks for your login keychain password to import the key and to trust the certificate for
+your user, and may ask once more at the first `codesign` ("Always Allow"). It is for your own builds, not for distribution.
+
 ## Modes
 
 | `daemon.supervisor` | What the shell does |
