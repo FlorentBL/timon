@@ -89,6 +89,16 @@ test('with the question tool: one call per turn, a recommended option', () => {
   assert.match(text, /Never ask in plain text/);
 });
 
+test('with the question tool: every explanation goes in the card tool\'s `message`, never in the turn before a card', () => {
+  const text = preambleFor('claude', 'auto');
+  assert.match(text, /\*\*Every explanation goes in the `message` field of the card tool\.\*\*/);
+  for (const tool of ['question', 'kanban_plan', '*_propose']) {
+    assert.ok(text.includes(`\`${tool}\``), `${tool} is named`);
+  }
+  assert.match(text, /write no text in your turn before a card/);
+  assert.match(text, /text written after a card arrives after their click/);
+});
+
 test('without the question tool: one plain-text question with a recommendation', () => {
   const text = preambleFor('act-by-default-no-tools', 'auto');
   assert.match(text, /You have no question tool: ask it as one short plain-text question at the end of your reply, with your recommendation/);

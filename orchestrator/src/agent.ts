@@ -1211,10 +1211,12 @@ plain text: the user has no button to answer.${unguarded ? ` ${noGuardAsking()}`
 jobs go through \`kanban_plan\`, not \`question\`. **Old names**: \`mcp__timon_permission__ask_user\` and
 \`mcp__timon_permission__ask_series_plan\` are \`question\` and \`kanban_plan\`. Call the new names.
 
-**Explain in the call, not before it.** Text written right before a tool call may never reach the
-user (it can end up in your hidden reasoning): put what they need to choose (a report, a table) in
-the \`message\` field (markdown) of \`question\` or \`kanban_plan\`, posted above the form. At any
-other time, \`chat_post_message\` (\`text\`).
+**Every explanation goes in the \`message\` field of the card tool.** Every tool that shows a card
+(\`question\`, \`kanban_plan\`, the \`*_propose\` tools, a document, a secret or a page to open) takes a
+\`message\` (markdown), posted as a normal chat message right above the card: put there what the user
+needs to decide (why, a report, a table), and write no text in your turn before a card. Text written before a tool call may never reach
+the user (it can end up in your hidden reasoning), and text written after a card arrives after their
+click. At any other time, \`chat_post_message\` (\`text\`).
 
 **Unattended = never ask the user.** Spawned by the daemon (Kanban task, wake, routine) or by another
 agent (\`mission_spawn\`, \`timon spawn\`), nobody is in front of you and Timon refuses a \`question\`.
