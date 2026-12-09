@@ -796,6 +796,20 @@ when the mission runs unattended (a task, a routine) or when your codec has no
 turn is stopped and when the process exits. A request of a kind Timon does not
 know is declined. `answerHostRequest` must never throw.
 
+When your CLI gives a request up itself (the tool call that raised it was
+aborted, or timed out on the CLI's side), say so with a
+`host_request_cancelled` event (`HOST_REQUEST_CANCELLED`) carrying the same
+`requestId`. Timon closes the request in the conversation and sends no answer
+for it; a person who answers it afterwards is told the agent stopped waiting.
+
+```js
+// in parseLine, for the CLI's own "request withdrawn" frame
+return [{ type: HOST_REQUEST_CANCELLED, payload: { type: HOST_REQUEST_CANCELLED, requestId } }];
+```
+
+Without that event, the request stays open in the conversation until its delay
+runs out.
+
 
 ## Write it with the SDK's provider kit
 
