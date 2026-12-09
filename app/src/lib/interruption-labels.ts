@@ -23,6 +23,7 @@ export const INTERRUPTION_REASONS = [
   'stopped',
   'timeout',
   'turn_budget',
+  'tool_loop',
   'crash',
   'unknown',
 ] as const;
@@ -40,6 +41,7 @@ export const INTERRUPTION_LABEL_KEYS: Record<InterruptionReason, string> = {
   stopped: 'kanbanPage.interruptionStopped',
   timeout: 'kanbanPage.interruptionTimeout',
   turn_budget: 'kanbanPage.interruptionTurnBudget',
+  tool_loop: 'kanbanPage.interruptionToolLoop',
   crash: 'kanbanPage.interruptionCrash',
   // Explicit, and above all NOT empty: a missing cause reads as a business
   // block set by the agent, which it is not.

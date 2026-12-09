@@ -1813,6 +1813,7 @@
     "interruptionStopped": "已在聊天中手动停止本轮，对话仍可继续",
     "interruptionTimeout": "任务会话已终止：当前轮次长时间无响应",
     "interruptionTurnBudget": "任务会话已停止：工作尚未完成，但已达到轮次预算",
+    "interruptionToolLoop": "任务会话已停止：智能体反复进行同一个工具调用",
     "interruptionCrash": "任务会话已终止：意外停止",
     "interruptionUnknown": "任务会话已终止：原因不明（无可用信号）",
     "interruptionDefault": "任务会话已中断",

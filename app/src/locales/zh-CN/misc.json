@@ -253,6 +253,7 @@
       "stopped": "已手动停止",
       "timeout": "当前轮次长时间无响应",
       "turn_budget": "已达到本轮预算上限",
+      "tool_loop": "重复同一个工具调用",
       "crash": "意外停止",
       "unknown": "原因未知"
     },
