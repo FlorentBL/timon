@@ -304,6 +304,8 @@ import { applyMissionTitleChange, parseMissionTitleChange } from '@/lib/mission-
 import { nextHeaderScrollState } from '@/lib/header-scroll';
 import { projectSlugOf } from '@/lib/project-slug';
 import {
+  askAnswersOf,
+  askFormStateFromAnswers,
   buildAskAnswers,
   type AskUserQuestion,
 } from '@/lib/ask-user-answers';
@@ -586,6 +588,8 @@ type Msg = {
     script_changed?: string[];
     /** The other projects' files this call would write: the card says so before its buttons. */
     cross_project?: CrossProjectTarget[];
+    /** A question form's answers, as its resolution stored them (cf. `askAnswersOf`). */
+    answers?: Record<string, unknown>;
   };
   /** A command the agent asks the user to decide (role === 'command'). */
   cmd?: CommandRequestView;
@@ -4089,14 +4093,16 @@ export function ChatClient({
     }
     if (meta.type === 'permission_resolved') {
       // A paste keeps `behavior: 'deny'` for older readers; `choice` says what was clicked.
-      const p = payload as { id?: string; behavior?: 'allow' | 'deny'; choice?: string; script_changed?: unknown };
+      const p = payload as { id?: string; behavior?: 'allow' | 'deny'; choice?: string; script_changed?: unknown; decision?: unknown };
       if (!p.id) return;
       const changed = scriptChangedOf(p.script_changed);
+      // What the person answered to a question form: the card keeps showing it.
+      const answers = askAnswersOf(p.decision);
       setMessages((m) =>
         m.map((x) => {
           if (!x.perm || x.perm.request_id !== p.id) return x;
           const state: PermissionState = p.choice === 'paste' ? 'pasted' : p.behavior === 'allow' ? 'allowed' : 'denied';
-          return { ...x, perm: { ...x.perm, state, ...(changed.length ? { script_changed: changed } : {}) } };
+          return { ...x, perm: { ...x.perm, state, ...(changed.length ? { script_changed: changed } : {}), ...(answers ? { answers } : {}) } };
         }),
       );
       // Clear the "action requise" badge in the sidebar as soon as the
@@ -7856,6 +7862,15 @@ function PermissionCard({
   });
   // Free text typed in each question's own field (its answer, or a remark on the pick).
   const [custom, setCustom] = useState<Record<string, string>>(() => draft?.custom ?? {});
+  // A decided card shows the answers its resolution stored, not this state:
+  // the state is empty again after a reload, or in another window.
+  const sentAnswers = perm.answers;
+  const sent = useMemo(
+    () => (isAskUser && !answerable && sentAnswers ? askFormStateFromAnswers(askQuestions, sentAnswers) : null),
+    // `askQuestions` is rebuilt every render; it only changes with the payload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isAskUser, answerable, sentAnswers, perm.input, recovered],
+  );
   useEffect(() => {
     if (!isAskUser || !answerable) return;
     saveAskDraft(sessionDraftStorage(), missionId, askQuestions, { picks, custom });
@@ -8123,9 +8138,9 @@ function PermissionCard({
           ) : isAskUser ? (
             <AskUserForm
               questions={askQuestions}
-              picks={picks}
+              picks={sent?.picks ?? picks}
               setPicks={setPicks}
-              custom={custom}
+              custom={sent?.custom ?? custom}
               setCustom={setCustom}
               state={lateAnswer ? 'pending' : effectiveState}
               busy={busy}
