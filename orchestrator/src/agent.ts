@@ -5061,6 +5061,25 @@ export function killRunningForAgent(agentName: string, opts: { except?: string }
   return n;
 }
 
+/**
+ * `killRunningForAgent` after a launch-time setting of `agentName` changed
+ * through a request (a skill attached, `agent_update`…). When the caller is
+ * itself a live mission of that agent, its tool call is still waiting for the
+ * answer: killing it would end its turn with no result. It is spared, and its
+ * persistent process is relaunched on its own session before its next message,
+ * so the new setting applies from the next turn (a one-shot backend respawns
+ * every turn anyway). Every other process of the agent is stopped as before.
+ */
+export function restartAgentSparingCaller(agentName: string, callerMissionId: string | null | undefined): { killed: number; spared: number } {
+  const caller = callerMissionId ? running.get(callerMissionId) : undefined;
+  if (!callerMissionId || !caller || caller.agentName !== agentName) {
+    return { killed: killRunningForAgent(agentName), spared: 0 };
+  }
+  const killed = killRunningForAgent(agentName, { except: callerMissionId });
+  relaunchBeforeNextMessage(callerMissionId);
+  return { killed, spared: 1 };
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
    Reaper — finalizes/kills ghost missions to keep the live counter accurate
    ──────────────────────────────────────────────────────────────────────────── */
