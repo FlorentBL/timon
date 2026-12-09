@@ -4,6 +4,8 @@ import { A11Y_ACTIONS, A11Y_DEFAULT_MAX_DEPTH, A11Y_DEFAULT_MAX_NODES, A11Y_MAX_
 
 export const COMPUTER_MAX_TEXT = 2000;
 export const COMPUTER_MAX_WAIT_MS = 10_000;
+/** The longest `open_app` argument: a name, a bundle identifier or the path of an .app. */
+export const COMPUTER_MAX_APP = 1024;
 /**
  * 1024 px: the cost of an image to the model grows with its pixels, and 1024 is a whole number of
  * the 512 px tiles some models bill by. Wide enough to read ordinary text; an agent asks for more when needed.
@@ -39,6 +41,7 @@ export type ComputerCommand =
   | { command: 'scroll'; x: number; y: number; deltaX: number; deltaY: number }
   | { command: 'list_windows' }
   | { command: 'focus_window'; id: string }
+  | { command: 'open_app'; app: string }
   | { command: 'a11y_tree'; windowId?: string; maxDepth: number; maxNodes: number; query?: string }
   | { command: 'a11y_action'; id: string; action: A11yAction; value?: string }
   | { command: 'a11y_probe_app'; windowId: string }
@@ -51,7 +54,7 @@ export type ComputerCommand =
   | { command: 'restart_app' };
 
 const NAMES = new Set(['status', 'screenshot', 'cursor_position', 'move', 'click', 'double_click', 'drag',
-  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']);
+  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']);
 
 function coordinate(args: Record<string, unknown>, name: string): number {
   const value = args[name];
@@ -165,6 +168,14 @@ export function parseComputerCommand(name: unknown, rawArgs: unknown): ComputerC
       // An opaque id from list_windows (a window number, `pid:index`).
       if (typeof args.id !== 'string' || !/^[A-Za-z0-9:_.-]{1,64}$/.test(args.id)) throw new ComputerCommandError('"id" must be a window id returned by list_windows.');
       return { command: 'focus_window', id: args.id };
+    }
+    case 'open_app': {
+      const app = typeof args.app === 'string' ? args.app.trim() : '';
+      // A name, a bundle id or an absolute path: never a relative one, which the desktop's own folder would resolve.
+      if (!app || app.length > COMPUTER_MAX_APP || [...app].some((c) => c.charCodeAt(0) < 0x20) || (app.includes('/') && !app.startsWith('/') && !app.startsWith('~/'))) {
+        throw new ComputerCommandError(`"app" must be an application name, a bundle identifier or the absolute path of an .app, of 1 to ${COMPUTER_MAX_APP} characters.`);
+      }
+      return { command: 'open_app', app };
     }
     case 'a11y_tree': {
       const bounded = (name: string, fallback: number, max: number): number => {

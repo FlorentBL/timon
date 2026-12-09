@@ -66,6 +66,24 @@ export function isOwnProcess(pid: number | undefined, own: readonly number[]): b
   return pid !== undefined && Number.isInteger(pid) && pid > 0 && own.includes(pid);
 }
 
+/** The bundle identifiers of the desktop app and its helpers: `com.timon.desktop`, `com.timon.desktop.computer-use`. */
+const OWN_BUNDLE_PREFIX = 'com.timon.desktop';
+
+/**
+ * Whether an application is Timon itself: the desktop app or one of its helpers, by bundle identifier
+ * (`ownBundle` is the running app's, which a development build changes), by name, or by a process the app owns.
+ * An agent never opens it: Timon is where only a person approves a card or a permission.
+ */
+export function isTimonApp(
+  app: { name?: string; bundle?: string; exe?: string }, pid: number | undefined, own: readonly number[], ownBundle: string | null = null,
+): boolean {
+  if (isOwnProcess(pid, own)) return true;
+  const bundle = (app.bundle ?? '').trim().toLowerCase();
+  if (bundle && (bundle === OWN_BUNDLE_PREFIX || bundle.startsWith(`${OWN_BUNDLE_PREFIX}.`) || bundle === ownBundle?.trim().toLowerCase())) return true;
+  // "Timon", "Timon Beta", "Timon Computer Use": the product name, then nothing or a space.
+  return [app.name, app.exe].some((name) => !!name && new RegExp(`^${PRODUCT}(?:$|\\s)`).test(name.trim()));
+}
+
 /**
  * Whether a window titled `title` shows a Timon page. `origins` are the apps of this home
  * (`http://127.0.0.1:3110`). An empty title tells nothing and is not one.

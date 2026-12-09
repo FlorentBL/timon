@@ -554,6 +554,11 @@ async function entries(platform: InputPlatform, exec: Exec): Promise<WindowEntry
   return linuxWindows(exec);
 }
 
+/** The open windows with their application and process, front to back. */
+export async function listWindowEntries(platform: InputPlatform, exec: Exec): Promise<WindowEntry[]> {
+  return entries(platform, exec);
+}
+
 /** The open windows, front to back as far as the system says. */
 export async function listWindows(platform: InputPlatform, exec: Exec): Promise<WindowInfo[]> {
   return (await entries(platform, exec)).map(({ id, title, app, focused }) => ({ id, title, app, focused }));
