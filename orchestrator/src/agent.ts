@@ -58,6 +58,7 @@ import {
 } from './skill-attachments.js';
 import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
+import { taskAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
@@ -2173,14 +2174,42 @@ function pilotSeriesOf(missionId: string): string | undefined {
 }
 
 function missionRunsTask(missionId: string): boolean {
-  if (dbApi.getTaskByMission(missionId)) return true;
+  return missionTaskIds(missionId).length > 0;
+}
+
+/** The Kanban tasks this mission runs: the one its task row names, and the one its spawn source names. */
+function missionTaskIds(missionId: string): string[] {
+  const ids = new Set<string>();
+  const named = dbApi.getTaskByMission(missionId)?.id;
+  if (named) ids.add(named);
   // At launch the task is only in the source meta: the task row names its mission later.
   const meta = dbApi.getMissionRunner(missionId)?.source_meta;
-  if (!meta) return false;
+  if (meta) {
+    try {
+      const fromSource = taskIdOfSource({ channel: '', meta: JSON.parse(meta) as unknown });
+      if (fromSource) ids.add(fromSource);
+    } catch {
+      // a source meta that is not JSON names no task
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * The attachment folders of the tasks this mission runs, its verification
+ * root's included, as the dispatcher lists them in the task's prompt. Only
+ * these tasks' folders: another task's files stay behind the fence. Never
+ * throws, it runs at a launch.
+ */
+function missionTaskAttachmentDirs(missionId: string): string[] {
   try {
-    return taskIdOfSource({ channel: '', meta: JSON.parse(meta) as unknown }) !== null;
-  } catch {
-    return false;
+    return missionTaskIds(missionId).flatMap((id) => {
+      const task = dbApi.getTask(id);
+      return task ? taskAttachmentDirs(task) : [];
+    });
+  } catch (err) {
+    console.warn(`[agent] mission ${missionId.slice(0, 8)}: task attachments not opened to the fence: ${(err as Error).message}`);
+    return [];
   }
 }
 
@@ -2189,8 +2218,9 @@ function missionRunsTask(missionId: string): boolean {
  * (`host/isolation.ts`, `FenceTarget`): who it is, the subscription account
  * and provider plugin it runs on, the profile whose folder of the plugin's
  * cache is the only one it reaches, the git directories its worktree commits
- * into, the plugin packages its MCP servers run from, and the folder its chat
- * attachments were saved to. Every path is checked again by `resolveFence`.
+ * into, the plugin packages its MCP servers run from, the folder its chat
+ * attachments were saved to, and the attachment folders of the Kanban task it
+ * runs. Every path is checked again by `resolveFence`.
  */
 export function missionFenceTarget(input: {
   missionId: string;
@@ -2234,7 +2264,8 @@ export function missionFenceTarget(input: {
     pluginDirs: pluginPackageDirs(commandLines, TIMON_HOME),
     // An ACP registry agent runs from the folder the daemon extracted it to: its version folder only.
     installedProgram: installedProgramOf(input.backend),
-    timonRead: attachments ? [attachments] : [],
+    // Read-only: the chat attachments folder, and the files of the Kanban task it runs.
+    timonRead: [...(attachments ? [attachments] : []), ...missionTaskAttachmentDirs(input.missionId)],
     // Read again from the agent's config file and the project's row, like
     // `agentCwd`: the folders a person gave the agent or its project, each
     // checked again at this launch.

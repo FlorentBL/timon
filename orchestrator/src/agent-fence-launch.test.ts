@@ -155,6 +155,36 @@ test('a Kanban task mission gets no series folder, neither granted nor created',
   assert.ok(!existsSync(own), 'no empty folder left behind per task mission');
 });
 
+test('a Kanban task mission reads its task\'s attachments, never another task\'s', async () => {
+  const { db, dbApi } = await import('./db.js');
+  const { saveTaskAttachment } = await import('./attachments.js');
+  const csv = { name: 'values.csv', data: Buffer.from('a,b\n1,2\n').toString('base64') };
+  for (const id of ['files-own', 'files-other']) {
+    dbApi.createTask(id, id, 'fence.witness', { type: 'chore' });
+    saveTaskAttachment(id, csv);
+  }
+  const uploads = join(REAL_HOME, 'uploads', 'tasks');
+  const own = join(uploads, 'files-own');
+  const other = join(uploads, 'files-other');
+
+  const run = await launch('fence.witness', { channel: 'dispatcher', meta: { task_id: 'files-own' } });
+  assert.ok(run.policy.ro.includes(own), 'the task\'s own attachments folder, read-only');
+  assert.ok(!run.policy.rw.some((p) => p === uploads || p.startsWith(`${uploads}${sep}`)), 'never writable');
+  assert.ok(!run.policy.ro.includes(uploads), 'not the folder listing every task');
+  assert.ok(![...run.policy.ro, ...run.policy.rw].some((p) => p === other || p.startsWith(`${other}${sep}`)), 'another task stays closed');
+
+  // An iteration is a new task: it reads its verification root's files too, and only those.
+  dbApi.createTask('files-iter', 'files-own [iter:2]', 'fence.witness', { type: 'chore' });
+  db.prepare('UPDATE tasks SET verification_root_id = ? WHERE id = ?').run('files-own', 'files-iter');
+  const iteration = await launch('fence.witness', { channel: 'dispatcher', meta: { task_id: 'files-iter' } });
+  assert.ok(iteration.policy.ro.includes(own), 'the verification root\'s attachments');
+  assert.ok(![...iteration.policy.ro, ...iteration.policy.rw].some((p) => p === other || p.startsWith(`${other}${sep}`)));
+
+  // A chat mission runs no task: no task's files.
+  const chat = await launch();
+  assert.ok(![...chat.policy.ro, ...chat.policy.rw].some((p) => p.startsWith(`${uploads}${sep}`)));
+});
+
 test('a relaunched pilot is granted the series it has taken over', async () => {
   const { dbApi } = await import('./db.js');
   const original = 'old-pilot';
