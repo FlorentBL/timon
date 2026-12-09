@@ -1,5 +1,6 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
@@ -1313,6 +1314,12 @@ if (!cols.includes('parent_agent')) db.exec(`ALTER TABLE missions ADD COLUMN par
 if (!cols.includes('task_id')) db.exec(`ALTER TABLE missions ADD COLUMN task_id TEXT`);
 if (!cols.includes('routine_id')) db.exec(`ALTER TABLE missions ADD COLUMN routine_id TEXT`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_parent ON missions(parent_mission_id)`);
+// Missions once written as their own parent are made roots again: see
+// `mission-lineage-repair.ts`.
+{
+  const repaired = repairSelfParentedMissions(db);
+  if (repaired > 0) console.log(`[db] ${repaired} mission(s) named as their own parent: parent cleared`);
+}
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_task ON missions(task_id)`);
 // — a mission_complete retry (e.g. zombie sweep at boot) finds the flag set and does
 // not re-spawn. MCP override: when set (JSON array), replaces cfg.mcp_servers instead
@@ -8086,6 +8093,13 @@ export const dbApi = {
       routineId?: string | null;
     },
   ): void {
+    // A mission is never its own parent. The self-loop breaks every ancestry
+    // walk (the delegation guard refuses it as a cycle for each descendant),
+    // so it is dropped here, whichever spawn path computed it.
+    if (lineage.parentMissionId === id) {
+      console.warn(`[db] mission ${id} named as its own parent: parent dropped`);
+      lineage = { ...lineage, parentMissionId: null };
+    }
     setMissionLineageStmt.run(
       lineage.parentMissionId ?? null,
       lineage.parentAgent ?? null,

@@ -265,14 +265,17 @@ function findOrchestratorName(task?: TaskRow): string | null {
  * halves of the lineage then named different agents, and the wake-loop
  * ping-ponged the series between them (2026-10-01, 14 wake missions).
  */
-export function taskOrchestrator(task: TaskRow): { agent: string | null; missionId: string | null } {
+export function taskOrchestrator(
+  task: TaskRow,
+  linkedMissionId: string | null = null,
+): { agent: string | null; missionId: string | null } {
   const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
-  if (creator) return { agent: creator.agent_name, missionId: creator.id };
+  if (creator && creator.id !== linkedMissionId) return { agent: creator.agent_name, missionId: creator.id };
   // A creator id that names no mission is dropped, not kept: keeping it would
   // pair the fallback agent with a mission of nobody we know, and the two
   // halves of the lineage would disagree again.
   const agent = findOrchestratorName(task);
-  return { agent, missionId: fallbackOrchestratorMission(agent) };
+  return { agent, missionId: fallbackOrchestratorMission(agent, linkedMissionId) };
 }
 
 /**
@@ -281,10 +284,16 @@ export function taskOrchestrator(task: TaskRow): { agent: string | null; mission
  * longer exists: legacy tasks, or created outside an orchestrator mission). Best-effort: the orchestrator's
  * running mission, otherwise its most recent one. Returns null if no
  * mission is known.
+ *
+ * `linkedMissionId` is the mission the lineage is being written for, and is
+ * never a candidate. A task given to the orchestrator agent itself is spawned
+ * BEFORE its lineage is set, so the orchestrator's most recent running mission
+ * is that very mission: picking it made the mission its own parent, and every
+ * delegation downstream was then refused as a cycle.
  */
-function fallbackOrchestratorMission(orchestratorName: string | null): string | null {
+function fallbackOrchestratorMission(orchestratorName: string | null, linkedMissionId: string | null): string | null {
   if (!orchestratorName) return null;
-  const missions = dbApi.listMissions(20, [orchestratorName]);
+  const missions = dbApi.listMissions(20, [orchestratorName]).filter((m) => m.id !== linkedMissionId);
   const running = missions.find((m) => m.status === 'running');
   return (running ?? missions[0])?.id ?? null;
 }
@@ -1920,7 +1929,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       // orchestrator's wake-up will resume with the project's context. The
       // project's orchestrator is only a fallback for tasks with no creator
       // (see taskOrchestrator).
-      const lineage = taskOrchestrator(task);
+      const lineage = taskOrchestrator(task, missionId);
       dbApi.setMissionLineage(missionId, {
         parentMissionId: lineage.missionId,
         parentAgent: lineage.agent,
