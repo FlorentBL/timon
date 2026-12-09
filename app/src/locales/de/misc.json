@@ -261,6 +261,7 @@
       "stopped": "von Hand gestoppt",
       "timeout": "Turn zu lange stumm",
       "turn_budget": "Turn-Budget erreicht",
+      "tool_loop": "derselbe Werkzeugaufruf wiederholt",
       "crash": "unerwarteter Stopp",
       "unknown": "unbekannte Ursache"
     },

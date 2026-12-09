@@ -239,6 +239,8 @@ The same tab holds **Share anonymous usage statistics**: its row says whether st
 
 A turn waiting on a permission card you have not answered is never stopped by either setting.
 
+A fast loop is caught without a setting: an agent that keeps making the same tool call and getting the same result (six of its last twenty calls) is told, in its running turn, to report what it cannot do instead of trying again. If it goes on (twelve of the last twenty), the mission is stopped with the cause *same tool call repeated*, and its Kanban task is not replayed automatically. Tools made to wait, such as reading a background job's output, are not counted.
+
 Two more govern an autonomous mission (a Kanban task, a routine, a sub-mission) whose turn has ended:
 
 - **Idle time before reap** (10 min by default, `TIMON_REAP_IDLE_MS`): the mission is ended and frees its slot once its turn has ended and nothing has been heard from it for this long.
@@ -248,7 +250,7 @@ The same tab holds **Worktree creation without progress** (2 min by default, `TI
 
 ## Answer deadlines on autonomous missions (Permissions)
 
-A card opened by a mission nobody is watching (a Kanban task, a routine, a sub-mission) does not wait forever: past a delay, the agent is told it got no answer and goes on without it. The card shows the time left (**Expires in 12:34**). A conversation you are having never expires. **Settings → Missions → Permissions** sets the delays:
+A card opened by a mission nobody is watching (a Kanban task, a routine, a sub-mission) does not wait forever: past a delay, the agent is told it got no answer and goes on without it. The card shows the time left (**Expires in 12:34**). A conversation you are having never expires: a question or a plan the agent asks you waits until you answer, whatever its provider. One exception remains, an agent CLI with a limit of its own that Timon cannot lift (Hermes ends a call after 5 min): its card then stays answerable, and your answer reaches the mission as a new message. **Settings → Missions → Permissions** sets the delays:
 
 - **Delay before auto-deny (autonomous missions)** (5 min by default): an Allow / Deny card, when no phone could be notified.
 - **Delay before auto-deny (human notified)** (35 min by default): the same card, once a push notification reached one of your devices.

@@ -631,6 +631,15 @@ export type EnvResolver = (launch?: BackendLaunchContext) => Record<string, stri
  * mission launch: that is where a plugin reads `ctx.secrets` or refreshes a
  * short-lived token. A value computed at registration would be frozen for the
  * plugin's whole life.
+ *
+ * On a provider the release ships that runs a CLI no plugin may run (`claude`,
+ * `codex`), a profile with no `cmd` launches only as a Responses profile
+ * (API 28): the provider serves the OpenAI Responses API, `providerConfig`
+ * declares the endpoint with `wireApi: 'responses'`, and `env` is a function
+ * that returns exactly `{ [providerConfig.envKey]: token }`. The provider keeps
+ * the launch line and the program; the profile stays third party for the rest
+ * (no Timon token, no vault, no sign-in folder). Anything else is refused at
+ * registration from API 28 on, and kept inactive with its reason before.
  */
 export type RegisteredProfile = Omit<BackendProfile, 'envFrom' | 'requiredEnv' | 'env'> & {
   env?: Record<string, string> | EnvResolver;

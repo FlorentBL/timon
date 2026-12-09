@@ -15,6 +15,8 @@ const { timon: TIMON_MCP_PATH, forms: PERMISSION_MCP_PATH } = mcpScriptPaths(res
  *
  * One deliberate difference since, written in the file by hand: `auto` hands the sandbox's refusals
  * to Codex's Auto-review (`approval_policy` / `approvals_reviewer`, see `autoReviewArgs`).
+ * Another: the forms server (`timon_ask`) carries `tool_timeout_sec`, so a question waits for the
+ * person past Codex's own limit on a tool call (see `FORMS_TOOL_TIMEOUT_SEC`).
  */
 import '../test-home.js';
 import { test } from 'node:test';
