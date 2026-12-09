@@ -930,6 +930,7 @@ export function createTaskFromBody(
 export function reroutingWarning(task: TaskRow): string | null {
   let routing: TaskRouting;
   try { routing = previewTaskRouting(task); } catch { return null; }
+  if (routing.unroutable) return `task ${task.id.slice(0, 8)} will be blocked at dispatch: ${routing.unroutable}`;
   if (routing.agent === task.agent_name) return null;
   return `task ${task.id.slice(0, 8)} will be run by ${routing.agent}, not ${task.agent_name}: ` +
     `${describeRouting(task.agent_name, routing)} (backend and model follow ${routing.agent})`;
