@@ -47,6 +47,32 @@ test('Windows launcher scopes its environment and uses the shipped Node with rel
   assert.ok(!script.includes('ELECTRON_RUN_AS_NODE'));
 });
 
+test('a Windows package also ships an sh launcher that keeps line breaks, for Git Bash', { skip: process.platform === 'win32' }, () => {
+  // cmd.exe ends `timon.cmd`'s command line at the first line break: a
+  // multi-line `spawn` input lost everything after its first line, and every
+  // argument after it. Git Bash finds the extensionless `cli/timon` first.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'timon-cli-win-')));
+  try {
+    const app = join(home, 'Timon');
+    const runtime = join(app, 'resources', 'node', 'node.exe');
+    const cli = join(app, 'resources', 'orchestrator', 'bin', 'timon');
+    mkdirSync(dirname(runtime), { recursive: true });
+    mkdirSync(dirname(cli), { recursive: true });
+    symlinkSync(process.execPath, runtime);
+    writeFileSync(cli, 'console.log(JSON.stringify(process.argv.slice(2)));process.exit(9);');
+    const cmd = writePackagedCli(app, 'win32');
+    assert.equal(cmd, join(app, 'cli', 'timon.cmd'));
+    const launcher = join(app, 'cli', 'timon');
+    const script = readFileSync(launcher, 'utf8');
+    assert.ok(!script.includes('\r'), 'sh reads a CR into the last argument');
+    assert.ok(script.includes('/../resources/node/node.exe" '), script);
+    const args = ['spawn', 'agent', 'Task:\nContent: line two\r\nline three', 'tail', '--title', 'a "b"'];
+    const result = spawnSync('/bin/sh', [launcher, ...args], { cwd: home, env: { ...process.env, TIMON_HOME: home }, encoding: 'utf8' });
+    assert.equal(result.status, 9, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), args);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test('macOS pkg installs idempotently and refuses an unrelated command', { skip: process.platform === 'win32' }, () => {
   const home = mkdtempSync(join(tmpdir(), 'timon-pkg-'));
   try {
