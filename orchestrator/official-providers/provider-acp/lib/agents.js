@@ -239,9 +239,16 @@ export const ACP_SUPPORTED_MODES = Object.freeze({
  * No `auto` (`ACP_SUPPORTED_MODES`): Hermes' own guard (`approvals.mode: smart`) only judges dangerous
  * commands, never edits, and lives in the person's `~/.hermes/config.yaml`, not in a session mode Timon can
  * select. An agent left on `auto` runs in `acceptEdits`.
+ *
+ * Hermes keeps a session's mode across `session/resume`, so every mode Timon can resolve to is mapped: an agent
+ * taken out of Accept edits or Bypass goes back to `default` instead of editing unasked in each mission that
+ * reopens its session. `dontAsk` is NOT `dont_ask`: Timon's refuses what was not pre-approved, Hermes' allows
+ * file edits; only Bypass, which allows everything, selects it.
  */
 const HERMES_SESSION_MODES = Object.freeze({
+  plan: 'default',
   default: 'default',
+  dontAsk: 'default',
   acceptEdits: 'accept_edits',
   bypassPermissions: 'dont_ask',
 });
@@ -289,19 +296,6 @@ export const ACP_AGENTS = Object.freeze([
     // `hermes-acp` announces no `mcpCapabilities`, yet takes an `McpServerHttp` and connects with its headers
     // (hermes-agent 0.22.5, verified against a loopback HTTP server): it gets the user's remote servers.
     mcpHttp: 'always',
-    // `hermes-acp` announces `default` (asks before edits), `accept_edits` (allows workspace and temp-dir edits,
-    // still asks for sensitive paths) and `dont_ask` (allows file edits except sensitive paths). Hermes keeps a
-    // session's mode across `session/resume`, so every Timon mode is mapped: an agent taken out of Accept edits
-    // goes back to `default` instead of editing unasked in each mission that reopens its session. `dontAsk` is
-    // NOT `dont_ask`: Timon's refuses what was not pre-approved, Hermes' allows file edits.
-    sessionModes: {
-      plan: 'default',
-      default: 'default',
-      auto: 'default',
-      dontAsk: 'default',
-      bypassPermissions: 'default',
-      acceptEdits: 'accept_edits',
-    },
     binary: HERMES.binary,
     declares: { credentialDirs: HERMES.credentialDirs },
   },
