@@ -300,6 +300,10 @@ project's agents then report to it, and it to your main agent.
 changes only the fields you pass and never moves the `cwd` of a project that
 already has one. All three need `projects:manage` on the account that launched
 the mission.
+`project_set_role` pins the agent that runs a task type on a project, with the
+same permission. It refuses an agent whose working directory is not the
+project's; pass `force: true` when the agent is meant to serve several projects
+(a researcher or an ops agent, for example).
 
 What a message does depends on its `kind`. A `request` wakes the agent it is
 addressed to and expects an answer; a `response` that answers a request goes

@@ -1010,8 +1010,9 @@ Pull requests (projects whose jobs land through one, see set-integration):
 Projects (agent roles per project):
   timon project list                           lists configured projects
   timon project roles <slug>                   shows the role→agent mapping
-  timon project set-role <slug> <role> <agent> [--model SLUG] [--permission-mode MODE]
-                                             sets the agent + model/permission for a role
+  timon project set-role <slug> <role> <agent> [--backend NAME] [--model SLUG] [--permission-mode MODE] [--force]
+                                             sets the agent + model/permission for a role;
+                                             --force pins an agent whose cwd differs from the project's
   timon project get-integration <slug> [--check]
                                              how the project's Kanban jobs land (local merge or pull request);
                                              --check asks gh which account the configured folder signs in as
@@ -2973,11 +2974,15 @@ async function cmdProjectSetRole(argv) {
   const backend = takeFlag(argv, 'backend');
   const model = takeFlag(argv, 'model');
   const permission = takeFlag(argv, 'permission-mode');
+  const force = takeSwitch(argv, 'force');
   const [slug, role, agent] = argv;
-  if (!slug || !role || agent === undefined) {
+  // A leftover argument is a mistyped or unknown flag: ignoring it would send
+  // a request the user did not mean (issue: `--force` used to vanish here).
+  if (!slug || !role || agent === undefined || argv.length > 3 || argv.some((a) => a.startsWith('--'))) {
     process.stderr.write('usage: timon project set-role <slug> <code|review|merge|research|doc|chore> <agent-name>\n' +
-      '       [--backend NAME] [--model SLUG] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
-      '       timon project set-role <slug> <role> ""   (to clear)\n');
+      '       [--backend NAME] [--model SLUG] [--permission-mode default|acceptEdits|bypassPermissions] [--force]\n' +
+      '       timon project set-role <slug> <role> ""   (to clear)\n' +
+      '       --force pins an agent whose cwd differs from the project\'s (a shared agent)\n');
     process.exit(64);
   }
   await assertBackend('project set-role', backend);
@@ -2985,6 +2990,7 @@ async function cmdProjectSetRole(argv) {
   if (backend) body.backend = backend;
   if (model) body.model = model;
   if (permission) body.permission_mode = permission;
+  if (force) body.force = true;
   const j = await http('PATCH', `/api/projects/${encodeURIComponent(slug)}/roles/${encodeURIComponent(role)}`, body);
   process.stdout.write(JSON.stringify(j.roles, null, 2) + '\n');
 }

@@ -54,6 +54,12 @@ To assign an existing agent to a role:
 timon project set-role PROJECT_SLUG code PROJECT_AGENT
 ```
 
+An agent whose working directory is not the project's is refused, since its tasks would create their worktrees in the wrong repository. When the sharing is intended (a generic agent, such as a researcher or an ops agent, that serves every project), add `--force`; agents do the same with `force: true` on the `project_set_role` tool. Both need the `projects:manage` permission.
+
+```bash
+timon project set-role PROJECT_SLUG research SHARED_AGENT --force
+```
+
 To register or edit a project from the terminal, and to see the workspaces it can belong to:
 
 ```bash
