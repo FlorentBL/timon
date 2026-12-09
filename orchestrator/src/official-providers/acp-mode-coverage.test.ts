@@ -37,9 +37,6 @@ type Case = { readonly label: string; readonly spec: AcpAgentSpec; readonly offe
 
 /** A mode a provider offers without switching its agent, and why the agent's own mode already holds there. */
 const KEPT_ON_PURPOSE: Readonly<Record<string, Readonly<Partial<Record<PermissionMode, string>>>>> = {
-  hermes: {
-    plan: 'Hermes has no plan mode; it opens in `default`, which asks before every edit, and the gate refuses the writes.',
-  },
   cursor: Object.fromEntries(CURSOR_SUPPORTED_MODES.map((mode) => [mode,
     'Cursor asks for every tool use (its ACP documentation): the gate settles each request by the mode.'])),
 };
