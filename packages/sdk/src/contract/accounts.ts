@@ -50,8 +50,8 @@ export type PluginProviderAccount = {
   createdAt: number;
   lastLoginAt: number | null;
   /**
-   * The address still waits for its mailed code: nobody proved they read it.
-   * Absent on an older host.
+   * API 27 — the address still waits for its mailed code: nobody proved they
+   * read it. Absent on an older host.
    */
   emailUnverified?: boolean;
 };
@@ -138,13 +138,13 @@ export type PluginAccountProvider = {
    */
   serveDirectory(fn: (viewer: PluginDirectoryViewer) => readonly PluginDirectoryEntry[]): () => void;
   /**
-   * Confirms the address of an account that is not a superadmin, for when its
+   * API 27 — confirms the address of an account that is not a superadmin, for when its
    * mailed code cannot arrive (an offline install, the mail service down): the
    * account's sessions stop being limited to confirming it. Offer it to a
    * superadmin only, as a person's gesture. Already confirmed: nothing changes.
    * Timon's mail service is not told, so a password reset by email stays refused
    * for that address until its owner confirms it with a code. Audited as
-   * `user.email_confirmed_by_admin`. Absent on an older host: test `typeof`.
+   * `user.email_confirmed_by_admin`. Absent on an older host: test `typeof` or declare 27.
    */
   confirmEmail(userId: string): PluginProviderAccount;
 };
