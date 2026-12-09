@@ -216,6 +216,19 @@ export function hostRequestEvent(obj, unknown) {
 }
 
 /**
+ * A `control_cancel_request`: the CLI no longer waits on its request `request_id` (the MCP call
+ * that raised the elicitation was aborted, or timed out on the CLI's side). It becomes a
+ * `host_request_cancelled` event: the daemon closes the card and sends no answer. `null` without
+ * an id.
+ */
+export function hostRequestCancelledEvent(obj) {
+    const requestId = typeof obj.request_id === 'string' && obj.request_id ? obj.request_id : null;
+    if (!requestId)
+        return null;
+    return { type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId } };
+}
+
+/**
  * The `control_response` that answers the CLI's request `requestId`: the user's answer for an
  * elicitation, an error for a request this provider does not handle (`unsupported`).
  */
@@ -473,6 +486,13 @@ const legacy = {
             const event = hostRequestEvent(obj, unsupportedRequests);
             if (event)
                 return [event];
+        }
+        if (type === 'control_cancel_request') {
+            const event = hostRequestCancelledEvent(obj);
+            if (event) {
+                unsupportedRequests.delete(event.payload.requestId);
+                return [event];
+            }
         }
 
 

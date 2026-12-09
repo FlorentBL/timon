@@ -136,6 +136,27 @@ test('a control request of a subtype Timon does not handle is answered with an e
   io.stdin.destroy(); io.stdout.destroy();
 });
 
+test('TODO #1310: a control_cancel_request is relayed as host_request_cancelled, and an unhandled request it gives up is forgotten', async () => {
+  // As the CLI writes it when the call that raised the elicitation is aborted.
+  assert.deepEqual(definition.codec.parseLine(JSON.stringify({ type: 'control_cancel_request', request_id: 'req-elic-1' })),
+    [{ type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId: 'req-elic-1' } }]);
+
+  // An unhandled subtype the CLI withdraws: its id no longer answers with an error.
+  definition.codec.parseLine(JSON.stringify({ type: 'control_request', request_id: 'req-hook-2', request: { subtype: 'hook_callback' } }));
+  definition.codec.parseLine(JSON.stringify({ type: 'control_cancel_request', request_id: 'req-hook-2' }));
+  const io = await pipes();
+  definition.codec.answerHostRequest!(io, 'req-hook-2', { action: 'cancel' });
+  await io.flush();
+  assert.deepEqual(io.frames, [{ type: 'control_response', response: {
+    subtype: 'success', request_id: 'req-hook-2', response: { action: 'cancel' },
+  } }]);
+  io.stdin.destroy(); io.stdout.destroy();
+
+  // Without an id it names nothing: it stays a raw event.
+  assert.deepEqual(definition.codec.parseLine(JSON.stringify({ type: 'control_cancel_request' })),
+    [{ type: 'control_cancel_request', payload: { type: 'control_cancel_request' } }]);
+});
+
 test('an elicitation with a field of the wrong type leaves it out, so the daemon declines it as unreadable', () => {
   const [event] = definition.codec.parseLine(JSON.stringify({
     type: 'control_request', request_id: 'req-bad', request: { subtype: 'elicitation', mcp_server_name: 42, message: 'm', requested_schema: [1] },
