@@ -8,7 +8,7 @@ import {
   COMPUTER_DEFAULT_MAX_WIDTH, ComputerCommandError, FRONT_WINDOW, type AllAppsScope, type AllowedApp, type ComputerActor, type ComputerUseMode, type ComputerCommand, type PermissionKind, type ComputerUnavailableReason,
 } from './computer-use-protocol.js';
 import { clipToDisplay, imageToPoints, pointsToImage, screenshotSize, type DisplayInfo, type Frame, type ImageSize, type Region } from './computer-use-geometry.js';
-import { A11Y_DEFAULT_MAX_DEPTH, A11Y_PROBE_MAX_NODES, A11yError, buildTree, parseElementId, probeVerdict, type A11yBackend, type A11yBounds } from './computer-use-a11y.js';
+import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds } from './computer-use-a11y.js';
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import {
@@ -20,7 +20,10 @@ import { AppOpenError, openApp, resolveApp } from './computer-use-apps.js';
 import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
-import { MAC_HELPER_NAME, withMacHelper, type Exec, type MacHelperPort } from './computer-use-mac-port.js';
+import { MAC_HELPER_NAME, MacHelperError, MacHelperLost, withMacHelper, type Exec, type MacHelperPort } from './computer-use-mac-port.js';
+import {
+  WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pictureDigest, pollUntil, textMatches, type PollClock,
+} from './computer-use-wait-for.js';
 
 /** The macOS helper as the service drives it: its requests, its restart, and the bundle id its grants are filed under. */
 export interface MacHelperControl extends MacHelperPort {
@@ -521,6 +524,7 @@ export class ComputerUseService {
       case 'list_windows': return this.windows(platform);
       case 'focus_window': return this.focus(actor, platform, command.id, access);
       case 'open_app': return this.openApplication(actor, platform, command.app, access);
+      case 'wait_for': return this.waitFor(actor, platform, display, command, access);
       case 'a11y_tree': return this.a11yTree(actor, platform, display, command, access);
       case 'a11y_action': return this.a11yAction(actor, platform, command, access, display);
       case 'a11y_probe_app': return this.probeApp(display, command.windowId);
@@ -722,6 +726,149 @@ export class ComputerUseService {
         throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
       }
       throw new ComputerCommandError(error.message, 502, 'app_launch_failed');
+    }
+  }
+
+  /**
+   * `wait_for`: hands back control as soon as a window, the foreground application, an element or a still
+   * screen is seen, instead of a fixed pause. A deadline that passes is `met: false`, never an error.
+   * Judged like the reads it replaces: a window or the foreground can be waited on for any application,
+   * an element needs its window's application allowed (in any mode, as `a11y_tree`), and a still screen
+   * is a capture, so the application in front (or the window's) must be allowed in the foreground mode, as
+   * for `screenshot`. The helper does the polling when it can, else this class does, through the same reads.
+   */
+  private async waitFor(
+    actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'wait_for' }>, access: AppAccess,
+  ): Promise<unknown> {
+    const { condition, timeoutMs } = command;
+    const clock: PollClock = { now: () => this.now(), sleep: this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))) };
+    // The user's stop ends a wait that polls from here; one held by the helper ends at its own deadline.
+    const interrupted = (): void => {
+      if (actor === 'agent' && this.stopped) throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
+    };
+    const answer = (met: boolean, waitedMs: number, extra: Record<string, unknown> = {}) => ({ met, waitedMs, condition: condition.kind, ...extra });
+    const fromHelper = (reply: Record<string, unknown>) => {
+      const { met, waitedMs, ...rest } = reply;
+      return answer(met === true, typeof waitedMs === 'number' ? waitedMs : 0, rest);
+    };
+    switch (condition.kind) {
+      case 'window': {
+        const helped = await this.helperWait({ kind: 'window', match: condition.match, ...(condition.gone ? { gone: true } : {}), timeoutMs });
+        if (helped) return fromHelper(helped);
+        const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_POLL_MS, async () => {
+          let windows;
+          try { windows = await listWindows(platform, this.exec); } catch (error) { throw windowsFailure(error); }
+          const hit = windows.find((window) => textMatches(window.title, condition.match) || textMatches(window.app, condition.match));
+          if (condition.gone) return hit ? null : {};
+          return hit ? { windowId: hit.id } : null;
+        }, interrupted);
+        return answer(found !== null, waitedMs, found ?? {});
+      }
+      case 'foreground': {
+        const helped = await this.helperWait({ kind: 'foreground', app: condition.app, timeoutMs });
+        if (helped) return fromHelper(helped);
+        const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_POLL_MS, async () => {
+          let front;
+          try { front = await readForegroundWindow(platform, this.exec); } catch (error) { throw windowsFailure(error); }
+          if (!appMatches(front.app, condition.app)) return null;
+          return { app: front.app?.name ?? '', ...(front.app?.bundle ? { bundle: front.app.bundle } : {}), ...(front.pid === undefined ? {} : { pid: front.pid }) };
+        }, interrupted);
+        return answer(found !== null, waitedMs, found ?? {});
+      }
+      case 'element': {
+        await this.requireA11y();
+        const query = condition.query.toLowerCase();
+        // The window is the one asked for or, without an id, the one in front; once found it is kept.
+        let pinned: string | null = null;
+        const target = async (): Promise<string | null> => {
+          if (pinned) return pinned;
+          let windows;
+          try { windows = await listWindows(platform, this.exec); } catch (error) { throw windowsFailure(error); }
+          const wanted = condition.windowId && condition.windowId !== FRONT_WINDOW ? condition.windowId : null;
+          const info = wanted ? windows.find((window) => window.id === wanted) : windows.find((window) => window.focused);
+          if (!info) return null;
+          let app;
+          try { app = await windowApp(platform, this.exec, info.id); } catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
+          if (actor === 'agent') this.requireAllowed(app, access, 'The application of that window');
+          pinned = info.id;
+          return pinned;
+        };
+        const first = await target();
+        if (first) {
+          const helped = await this.helperWait({ kind: 'element', windowId: first, query, timeoutMs });
+          if (helped) return fromHelper(helped);
+        }
+        const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_ELEMENT_POLL_MS, async () => {
+          const windowId = await target();
+          if (!windowId) return null;
+          let raw;
+          try { raw = await this.a11y.tree({ windowId, maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_MAX_NODES, query }); }
+          catch (error) {
+            // A window that went away, or a tree too slow to read this time, is just "not yet".
+            if (error instanceof A11yError && (error.kind === 'stale' || error.kind === 'too_large')) return null;
+            throw this.a11yFailure(error, 'Reading the accessibility tree failed.');
+          }
+          const node = firstElementMatching(raw.nodes, query);
+          return node ? { elementId: elementId(windowId, node.path) } : null;
+        }, interrupted);
+        return answer(found !== null, waitedMs, found ?? {});
+      }
+      case 'stable': {
+        // What it reads is a capture of the screen: the application in front (or the window's) must be allowed in the foreground mode.
+        let target: { region: Region; window: { id: string } } | null = null;
+        if (condition.windowId) target = await this.captureWindow(actor, platform, display, condition.windowId, access);
+        else if (actor === 'agent') {
+          let front;
+          try { front = await readForegroundWindow(platform, this.exec); } catch (error) { throw windowsFailure(error); }
+          await this.requireForeground(front.app, access, 'The foreground application');
+        }
+        const helped = await this.helperWait({
+          kind: 'stable', quietMs: condition.quietMs, ...(target ? { windowId: target.window.id } : {}), timeoutMs, ...this.captureExclusions(),
+        });
+        if (helped) return fromHelper(helped);
+        // Fallback: the digest of a small capture, equal bytes meaning an equal picture. Coarser than the helper's, which tolerates a caret.
+        const size = screenshotSize(display, 64, target?.region);
+        let last: string | null = null;
+        let quietSince = this.now();
+        const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_POLL_MS, async () => {
+          const picture = await this.capture(size, target);
+          if (!picture || picture.length === 0) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
+          const digest = pictureDigest(picture);
+          if (digest !== last) { last = digest; quietSince = this.now(); return null; }
+          return this.now() - quietSince >= condition.quietMs ? { quietMs: condition.quietMs } : null;
+        }, interrupted);
+        return answer(found !== null, waitedMs, found ?? {});
+      }
+    }
+  }
+
+  /** What a capture leaves out: Timon's own processes and overlay windows, as `capture` passes them. */
+  private captureExclusions(): { excludePids: number[]; excludeWindows: number[] } {
+    let pids: readonly number[] = [];
+    let windows: readonly number[] = [];
+    try { pids = this.deps.ownPids?.() ?? []; } catch { /* the helper still leaves out Timon's ghost pointer */ }
+    try { windows = this.deps.overlayWindows?.() ?? []; } catch { /* idem */ }
+    return { excludePids: [...new Set([...pids, process.pid])], excludeWindows: [...windows] };
+  }
+
+  /**
+   * The helper's own `wait_for`, which polls inside and answers once; null when there is no helper or it
+   * is too old to know the command (the caller then polls). Its socket gets the wait plus a margin.
+   */
+  private async helperWait(args: Record<string, unknown> & { timeoutMs: number }): Promise<Record<string, unknown> | null> {
+    const helper = this.helperSeen ? this.helper : null;
+    if (!helper) return null;
+    try { return await helper.call('wait_for', args, args.timeoutMs + 5000); }
+    catch (error) {
+      if (error instanceof MacHelperError) {
+        if (error.code === 'unknown_command') return null;
+        if (error.code === 'window_not_found') throw new ComputerCommandError('No open window has this id.', 404, 'window_not_found');
+        if (error.code === 'window_not_visible') throw new ComputerCommandError('That window is minimised or not on the main screen: bring it forward with focus_window, or wait on the whole screen.', 409, 'window_not_visible');
+        if (error.code === 'screen_recording_denied' || error.code === 'accessibility_denied') throw new ComputerCommandError('Computer use is unavailable: a permission is missing.', 503, 'computer_unavailable');
+        if (error.code === 'a11y_element_stale') return null;
+      }
+      if (error instanceof MacHelperLost) throw new ComputerCommandError('The computer use helper did not answer in time.', 504, 'wait_failed');
+      throw new ComputerCommandError('Waiting failed.', 502, 'wait_failed');
     }
   }
 
