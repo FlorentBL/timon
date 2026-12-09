@@ -70,6 +70,29 @@ test('the mode is frozen with a warning only when the backend ignores it', async
     assert.deepEqual(offered(), ['default', 'acceptEdits', 'plan', 'bypassPermissions']);
     assert.equal(checkedMode(), 'acceptEdits');
     assert.match(document.querySelector('[data-permission-mode-runs-as="acceptEdits"]')?.textContent ?? '', /no judge/);
+    assert.ok(!document.querySelector('[data-permission-mode-unavailable]'));
+    // Codex under Timon's isolation: Auto is taken away by this machine, and the note says so.
+    await React.act(async () => {
+      root.render(React.createElement(PermissionModeField, {
+        value: 'auto', onChange: (m: string) => picked.push(m), ignored: false,
+        supported: ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
+        unavailable: { auto: 'fenced' }, backendLabel: 'Codex',
+      }));
+    });
+    assert.equal(offered().includes('auto'), false);
+    assert.equal(checkedMode(), 'acceptEdits');
+    const fenced = document.querySelector('[data-permission-mode-unavailable="fenced"]');
+    assert.ok(fenced, 'the isolation note is shown');
+    assert.match(fenced.textContent ?? '', /Auto runs as Accept edits: under Timon's isolation, Codex's reviewer is never consulted/);
+    // A mode the agent picked itself needs no note.
+    await React.act(async () => {
+      root.render(React.createElement(PermissionModeField, {
+        value: 'acceptEdits', onChange: (m: string) => picked.push(m), ignored: false,
+        supported: ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
+        unavailable: { auto: 'fenced' }, backendLabel: 'Codex',
+      }));
+    });
+    assert.ok(!document.querySelector('[data-permission-mode-runs-as]'));
     // No list (claude): every mode, no note, named for a person, Auto as the LLM's judge.
     await show('auto', null);
     assert.deepEqual(offered(), ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions']);

@@ -2415,7 +2415,9 @@
     "permissionModeLabel": "Mode de permission",
     "permissionModeIgnored": "Ce mode est ignoré : le backend applique sa propre configuration de permissions. Pour opencode, modifiez la clé permission de son fichier opencode.json.",
     "permissionModeRunsAsPlan": "Ce backend ne sait pas exécuter {mode} : l'agent tourne en plan (lecture seule). Choisissez l'un des modes qu'il prend en charge.",
-    "permissionModeRunsAsAcceptEdits": "Ce backend n'a pas de juge à lui : l'agent tourne en Accepter les modifs."
+    "permissionModeRunsAsAcceptEdits": "Ce backend n'a pas de juge à lui : l'agent tourne en Accepter les modifs.",
+    "permissionModeFencedAuto": "Auto tourne en Accepter les modifs : sous l'isolation de Timon, le relecteur de {backend} n'est jamais consulté.",
+    "permissionModeFencedBackend": "le CLI"
   },
   "route": {
     "unknown": "Aucune page n'est enregistrée pour {path}.",
