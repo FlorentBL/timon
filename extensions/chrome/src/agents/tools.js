@@ -1,12 +1,17 @@
-// The twelve tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
+// The thirteen tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
 // Same names and results as "Timon in Chrome" (MIT, Florent BL), which this extension absorbs.
 // Every tool checks the site first; nothing here ever types in a password field.
-import { parseKeys, truncate } from './lib.js';
-import { pageText, snapshot, refCenter, setValue, isPasswordFocused, inspectFileTarget, fileTargetElement } from './page-scripts.js';
+import { AccessError } from './access.js';
+import { parseKeys, parseRef, frameOriginOf, truncate } from './lib.js';
+import { pageText, snapshot, refCenter, setValue, isPasswordFocused, inspectFileTarget, fileTargetElement, waitProbe } from './page-scripts.js';
 
 const SCREENSHOT_MAX_WIDTH = 1280;
 const FILE_CHOOSER_WAIT_MS = 10_000;
 const DRAG_STEPS = 10;
+const MAX_FRAMES = 16; // iframes read per page: beyond that they are ads and trackers, and each one costs a round trip
+const WAIT_POLL_MS = 250;
+const WAIT_MAX_S = 60;
+const WAIT_DEFAULT_S = 10;
 const PASSWORD_PROMPT = /pass(word|code|phrase)|mot de passe|\bpin\b|\bcvv\b|secret|token|api.?key|card number|credit card|\bssn\b|social security|\biban\b/i;
 export const PASSWORD_REFUSAL = 'Password fields are off limits: ask the user to type the password themselves.';
 const sizeText = (n) => (!Number.isFinite(n) ? 'size unknown' : n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
@@ -16,13 +21,88 @@ const text = (value) => [{ type: 'text', text: value }];
  * `deps`: { sessions, access, cdp, chromeApi, sleep }. `sessions` is agents/sessions.js, `access` agents/access.js,
  * `cdp` agents/cdp.js. The result of a tool is the `content` array an MCP tool returns.
  */
-export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chrome, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chrome, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   const { tabs: tabsApi } = chromeApi;
   const scales = new Map(); // tabId -> screenshot pixels per CSS pixel
   tabsApi.onRemoved?.addListener((tabId) => scales.delete(tabId));
 
   // Over the debugger, never chrome.scripting: that needs a host permission for the site, which the extension does not hold.
   const inPage = (tab, func, ...args) => cdp.inPage(tab.id, func, ...args);
+
+  // read_page and find number the iframes they list (f1, f2…, stable for the life of the tab): a ref inside one reads ref_f2_15.
+  const frameTables = new Map(); // tabId -> { byId: Map(frameId -> n), byNum: Map(n -> frameId) }
+  tabsApi.onRemoved?.addListener((tabId) => frameTables.delete(tabId));
+  function numberOf(tabId, frameId) {
+    let table = frameTables.get(tabId);
+    if (!table) { table = { byId: new Map(), byNum: new Map() }; frameTables.set(tabId, table); }
+    if (!table.byId.has(frameId)) { const n = table.byId.size + 1; table.byId.set(frameId, n); table.byNum.set(n, frameId); }
+    return table.byId.get(frameId);
+  }
+
+  /**
+   * The iframes of the page under the main frame, in document order (nested ones included), each with its number, the site it
+   * is judged by and, when the person's rules refuse that site, the refusal (`refused`): the frame is then left unread.
+   */
+  async function pageFrames(agent, tab) {
+    const { mainId, list } = await cdp.frames(tab.id);
+    const children = new Map();
+    for (const f of list) {
+      if (f.id === mainId) continue;
+      if (!children.has(f.parentId)) children.set(f.parentId, []);
+      children.get(f.parentId).push(f);
+    }
+    const ordered = [];
+    const walk = (id, depth) => { if (depth > 8) return; for (const f of children.get(id) ?? []) { ordered.push(f); walk(f.id, depth + 1); } };
+    walk(mainId, 0);
+    const frames = [];
+    for (const f of ordered.slice(0, MAX_FRAMES)) {
+      const origin = frameOriginOf(f);
+      let refused = null;
+      if (origin) { try { await access.check(agent, origin); } catch (e) { refused = String(e?.message ?? e); } }
+      frames.push({ ...f, n: numberOf(tab.id, f.id), site: origin ?? (f.origin || 'about:blank'), refused });
+    }
+    return { frames, omitted: Math.max(0, ordered.length - MAX_FRAMES) };
+  }
+
+  /** Runs a page script in every readable iframe at once; the refused ones and the failures come back as rows too. */
+  async function inChildFrames(agent, tab, func, ...args) {
+    const { frames, omitted } = await pageFrames(agent, tab);
+    const rows = await Promise.all(frames.map(async (frame) => {
+      if (frame.refused) return { frame, refused: frame.refused };
+      try { return { frame, value: await cdp.inFrame(tab.id, frame, func, ...args) }; } catch (e) { return { frame, failed: String(e?.message ?? e).slice(0, 160) }; }
+    }));
+    return { rows, omitted };
+  }
+  // A refused site's frames (and the frames inside them) all give the same line: it is said once.
+  const unique = (parts) => parts.filter((part, i) => parts.indexOf(part) === i);
+  const frameHeader = (frame) => `[frame: ${frame.site}]`;
+  /** The notes about the frames that could not be read: the agent must know that something of the page is missing. */
+  const frameNote = (row) => (row.refused ? `${frameHeader(row.frame)} not readable: ${row.refused}` : row.failed ? `${frameHeader(row.frame)} could not be read: ${row.failed}` : null);
+  const omittedNote = (omitted) => (omitted ? `… ${omitted} more frame${omitted > 1 ? 's' : ''} not read` : null);
+  /** A line of a frame's outline, its refs made unambiguous: [ref_15] of frame f2 is [ref_f2_15]. */
+  const inFrameRefs = (n, line) => line.replace(/\[ref_(\d+)\]/g, `[ref_f${n}_$1]`);
+
+  /** Where a ref lives: the main frame, or the iframe its "f2" names, which the person's rules must allow as for any page. */
+  async function refTarget(agent, tab, ref) {
+    const parsed = parseRef(ref);
+    if (parsed.frame === null) return { frame: null, ref: parsed.ref, byId: null };
+    const frameId = frameTables.get(tab.id)?.byNum.get(parsed.frame);
+    if (!frameId) throw new Error(`Frame f${parsed.frame} is unknown: read the page again with read_page or find.`);
+    const byId = new Map((await cdp.frames(tab.id)).list.map((f) => [f.id, f]));
+    const frame = byId.get(frameId);
+    if (!frame) throw new Error(`Frame f${parsed.frame} is not on the page any more: read the page again with read_page or find.`);
+    const origin = frameOriginOf(frame);
+    if (origin) await access.check(agent, origin);
+    return { frame, ref: parsed.ref, byId };
+  }
+
+  /** A password may sit in the page or in any of its iframes (a payment form): none of them is ever typed into. */
+  async function passwordFocused(tab) {
+    if (await inPage(tab, isPasswordFocused)) return true;
+    const { mainId, list } = await cdp.frames(tab.id);
+    const others = list.filter((f) => f.id !== mainId).slice(0, MAX_FRAMES);
+    return (await Promise.all(others.map((f) => cdp.inFrame(tab.id, f, isPasswordFocused).catch(() => false)))).some(Boolean);
+  }
 
   function waitForLoad(tabId, timeout = 30_000) {
     return new Promise((resolve) => {
@@ -36,11 +116,15 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
 
   const activate = async (tab) => { if (!tab.active) await tabsApi.update(tab.id, { active: true }); };
 
-  async function point(tab, { coordinate, ref }) {
+  /** A point of the page, in CSS pixels of its viewport; a ref inside an iframe is converted from the iframe's own viewport. */
+  async function point(agent, tab, { coordinate, ref }) {
     if (ref) {
-      const c = await inPage(tab, refCenter, ref);
-      if (c?.error) throw new Error(c.error);
-      return c;
+      const target = await refTarget(agent, tab, ref);
+      const c = await cdp.inFrame(tab.id, target.frame, refCenter, target.ref);
+      if (c?.error) throw new Error(c.error.replace(target.ref, ref));
+      if (!target.frame) return c;
+      const offset = await cdp.frameOffset(tab.id, target.frame, target.byId); // after refCenter: the scroll is done
+      return { x: c.x + offset.x, y: c.y + offset.y };
     }
     if (!Array.isArray(coordinate) || coordinate.length !== 2) throw new Error('Provide coordinate [x, y] or ref.');
     const scale = scales.get(tab.id) || 1;
@@ -122,21 +206,21 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
   }
 
   /** Drops files (paths the daemon validated) on an element, as if they came from the file manager. */
-  async function dropFiles(tab, ref, paths) {
+  async function dropFiles(agent, tab, ref, paths) {
     await activate(tab);
-    const at = await point(tab, { ref });
+    const at = await point(agent, tab, { ref });
     await halo?.move(tab.id, at);
     const data = { items: [], files: paths, dragOperationsMask: 1 };
     for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send(tab.id, 'Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
   }
 
-  async function computerAction(tab, args) {
+  async function computerAction(agent, tab, args) {
     switch (args.action) {
       case 'screenshot': return screenshot(tab);
       case 'wait': await sleep(Math.min(Number(args.duration) || 1, 10) * 1000); return text('Waited');
       case 'left_click': case 'right_click': case 'double_click': case 'triple_click': {
         await activate(tab);
-        const at = await point(tab, args);
+        const at = await point(agent, tab, args);
         await halo?.move(tab.id, at);
         const count = { double_click: 2, triple_click: 3 }[args.action] || 1;
         await click(tab, at, args.action === 'right_click' ? 'right' : 'left', count);
@@ -145,29 +229,29 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       }
       case 'left_click_drag': {
         await activate(tab);
-        const from = await point(tab, { coordinate: args.start_coordinate, ref: args.start_ref });
-        const to = await point(tab, { coordinate: args.coordinate, ref: args.ref });
+        const from = await point(agent, tab, { coordinate: args.start_coordinate, ref: args.start_ref });
+        const to = await point(agent, tab, { coordinate: args.coordinate, ref: args.ref });
         await halo?.move(tab.id, from);
         const native = await drag(tab, from, to); // no halo after it: the page may be blocked by a dialog now
         await sleep(300);
         return text(`left_click_drag from ${Math.round(from.x)},${Math.round(from.y)} to ${Math.round(to.x)},${Math.round(to.y)} (CSS px)${native ? ': the page started a native drag, which was dropped at the end point' : ''}`);
       }
       case 'hover': {
-        const at = await point(tab, args);
+        const at = await point(agent, tab, args);
         await halo?.move(tab.id, at);
         await cdp.send(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
         return text('Hovered');
       }
       case 'type': {
         if (typeof args.text !== 'string') throw new Error('Missing text');
-        if (await inPage(tab, isPasswordFocused)) throw new Error(PASSWORD_REFUSAL);
+        if (await passwordFocused(tab)) throw new Error(PASSWORD_REFUSAL);
         await cdp.send(tab.id, 'Input.insertText', { text: args.text });
         return text('Typed');
       }
       case 'key': {
         const keys = parseKeys(args.text);
         // A key that inserts a character is typing: the password rule holds for it too. Enter submits, it does not type.
-        if (keys.some((k) => k.text && k.text !== '\r') && await inPage(tab, isPasswordFocused)) throw new Error(PASSWORD_REFUSAL);
+        if (keys.some((k) => k.text && k.text !== '\r') && await passwordFocused(tab)) throw new Error(PASSWORD_REFUSAL);
         for (const k of keys) {
           const { text: chars, commands, ...base } = k;
           await cdp.send(tab.id, 'Input.dispatchKeyEvent', { type: chars ? 'keyDown' : 'rawKeyDown', ...base, text: chars, commands });
@@ -178,7 +262,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       }
       case 'scroll': {
         const { cssVisualViewport: v } = await cdp.send(tab.id, 'Page.getLayoutMetrics');
-        const at = args.coordinate || args.ref ? await point(tab, args) : { x: v.clientWidth / 2, y: v.clientHeight / 2 };
+        const at = args.coordinate || args.ref ? await point(agent, tab, args) : { x: v.clientWidth / 2, y: v.clientHeight / 2 };
         const amount = Math.min(Number(args.scroll_amount) || 3, 20) * 100;
         const [dx, dy] = { up: [0, -amount], down: [0, amount], left: [-amount, 0], right: [amount, 0] }[args.scroll_direction || 'down'] || [0, amount];
         await cdp.send(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: dx, deltaY: dy });
@@ -187,7 +271,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       }
       case 'scroll_to': {
         if (!args.ref) throw new Error('Missing ref');
-        await point(tab, { ref: args.ref });
+        await point(agent, tab, { ref: args.ref });
         return text(`Scrolled to ${args.ref}`);
       }
       default: throw new Error(`Unknown action: ${args.action}`);
@@ -256,27 +340,60 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
 
     async get_page_text(agent, { tabId, max_chars = 30000 }) {
       const tab = await allowedTab(agent, tabId);
-      const r = await inPage(tab, pageText, Math.min(max_chars, 100000));
-      return text(`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}`);
+      const limit = Math.min(max_chars, 100000);
+      const r = await inPage(tab, pageText, limit);
+      const parts = [`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}`];
+      const { rows, omitted } = await inChildFrames(agent, tab, pageText, limit);
+      for (const row of rows) {
+        const note = frameNote(row);
+        if (note) parts.push(note);
+        else if (row.value?.text) parts.push(`${frameHeader(row.frame)}\n${row.value.text}${row.value.total > row.value.text.length ? `\n… [truncated: ${row.value.total} characters in total]` : ''}`);
+      }
+      if (omittedNote(omitted)) parts.push(omittedNote(omitted));
+      return text(unique(parts).join('\n\n'));
     },
 
     async read_page(agent, { tabId, filter = 'interactive', max_chars = 40000 }) {
       const tab = await allowedTab(agent, tabId);
-      const r = await inPage(tab, snapshot, filter === 'all' ? 'all' : 'interactive', Math.min(max_chars, 100000), '');
-      return text(`${r.title} — ${r.url}\nviewport ${r.viewport}, scroll ${r.scroll}\n\n${r.lines.join('\n') || '(no elements)'}${r.truncated ? '\n… [truncated]' : ''}`);
+      const mode = filter === 'all' ? 'all' : 'interactive';
+      const limit = Math.min(max_chars, 100000);
+      const r = await inPage(tab, snapshot, mode, limit, '');
+      const parts = [`${r.title} — ${r.url}\nviewport ${r.viewport}, scroll ${r.scroll}\n\n${r.lines.join('\n') || '(no elements)'}${r.truncated ? '\n… [truncated]' : ''}`];
+      const { rows, omitted } = await inChildFrames(agent, tab, snapshot, mode, limit, '');
+      for (const row of rows) {
+        const note = frameNote(row);
+        if (note) parts.push(note);
+        else if (row.value?.lines?.length) parts.push(`${frameHeader(row.frame)}\n${row.value.lines.map((l) => inFrameRefs(row.frame.n, l)).join('\n')}${row.value.truncated ? '\n… [truncated]' : ''}`);
+      }
+      if (omittedNote(omitted)) parts.push(omittedNote(omitted));
+      return text(truncate(unique(parts).join('\n\n'), limit * 2));
     },
 
     async find(agent, { tabId, query }) {
       if (!query) throw new Error('Missing query');
       const tab = await allowedTab(agent, tabId);
-      const r = await inPage(tab, snapshot, 'all', 100000, query.toLowerCase());
+      const q = query.toLowerCase();
+      const r = await inPage(tab, snapshot, 'all', 100000, q);
       const lines = r.lines.map((l) => l.trim()).slice(0, 20);
-      return text(lines.length ? lines.join('\n') : `No element matches "${query}".`);
+      const parts = lines.length ? [lines.join('\n')] : [];
+      let room = 20 - lines.length;
+      const notes = [];
+      const { rows, omitted } = await inChildFrames(agent, tab, snapshot, 'all', 100000, q);
+      for (const row of rows) {
+        const note = frameNote(row);
+        if (note) { notes.push(note); continue; }
+        const hits = (row.value?.lines ?? []).map((l) => inFrameRefs(row.frame.n, l.trim())).slice(0, room);
+        if (!hits.length) continue;
+        room -= hits.length;
+        parts.push(`${frameHeader(row.frame)}\n${hits.join('\n')}`);
+      }
+      if (omittedNote(omitted)) notes.push(omittedNote(omitted));
+      return text(unique([...(parts.length ? parts : [`No element matches "${query}".`]), ...notes]).join('\n\n'));
     },
 
     async computer(agent, args) {
       const tab = await allowedTab(agent, args.tabId);
-      return withDialogNote(tab, await computerAction(tab, args));
+      return withDialogNote(tab, await computerAction(agent, tab, args));
     },
 
     async handle_dialog(agent, { tabId, action, prompt_text: promptText }) {
@@ -292,7 +409,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
         if (PASSWORD_PROMPT.test(d.message)) throw new Error(PASSWORD_REFUSAL);
         // The page's thread is blocked by the dialog and may not answer: then only the question above protects.
         let timer;
-        const focused = await Promise.race([inPage(tab, isPasswordFocused).catch(() => false), new Promise((r) => { timer = setTimeout(() => r(false), 1500); })]);
+        const focused = await Promise.race([passwordFocused(tab).catch(() => false), new Promise((r) => { timer = setTimeout(() => r(false), 1500); })]);
         clearTimeout(timer);
         if (focused) throw new Error(PASSWORD_REFUSAL);
       }
@@ -306,8 +423,9 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
 
     async form_input(agent, { tabId, ref, value }) {
       const tab = await allowedTab(agent, tabId);
-      const r = await inPage(tab, setValue, ref, value);
-      if (r?.error) throw new Error(r.error);
+      const target = await refTarget(agent, tab, ref);
+      const r = await cdp.inFrame(tab.id, target.frame, setValue, target.ref, value);
+      if (r?.error) throw new Error(r.error.replace(target.ref, ref));
       return text(r.ok);
     },
 
@@ -318,7 +436,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       const list = paths.map((p, i) => `${p.split(/[\\/]/).pop()} (${sizeText(sizes[i])})`).join(', ');
       const plural = `${paths.length} file${paths.length > 1 ? 's' : ''}`;
       const dropped = async (why) => {
-        await dropFiles(tab, ref, paths);
+        await dropFiles(agent, tab, ref, paths);
         await sleep(300);
         return withDialogNote(tab, text(`${why}Dropped ${plural} on ${ref}: ${list}. The page received the drop events; check the page to see that it took them.`));
       };
@@ -326,43 +444,99 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
         if (!ref) throw new Error('method "drop" needs the ref of the element to drop the files on.');
         return dropped('');
       }
-      const info = await inPage(tab, inspectFileTarget, ref ?? null);
-      if (info?.error) throw new Error(info.error);
+      // The element may be in an iframe: its commands then go to the session that frame lives in (a node id means nothing to another).
+      const target = ref ? await refTarget(agent, tab, ref) : { frame: null, ref: null };
+      const frameSession = target.frame?.sessionId ?? null;
+      const info = await cdp.inFrame(tab.id, target.frame, inspectFileTarget, target.ref);
+      if (info?.error) throw new Error(info.error.replace(target.ref ?? '', ref ?? ''));
       const needMultiple = `${paths.length} files given, but this field takes one file: give one path, or the ref of a field that accepts several.`;
       const noPicker = `No file picker opened within 10 s of clicking ${ref}: it is not a file button, or the page needs another step first.`;
       let backendNodeId;
+      let nodeSession = frameSession;
       if (info.kind === 'input') {
         // Straight into the input: no click, no system window.
         if (paths.length > 1 && !info.multiple) throw new Error(needMultiple);
-        backendNodeId = await cdp.nodeOf(tab.id, fileTargetElement, ref ?? null);
+        backendNodeId = await cdp.nodeIn(tab.id, target.frame, fileTargetElement, target.ref);
         if (!backendNodeId) throw new Error(`Reference ${ref} not found: read the page again with read_page or find.`);
       } else {
         // A button or a drop zone: Chrome is told to hand the picker to us instead of opening the system window.
-        await cdp.send(tab.id, 'Page.enable');
-        await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: true });
+        await cdp.send(tab.id, 'Page.enable', {}, frameSession);
+        await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: true }, frameSession);
         try {
           const opened = cdp.waitForEvent(tab.id, 'Page.fileChooserOpened', FILE_CHOOSER_WAIT_MS, noPicker);
           try {
             await activate(tab);
-            const at = await point(tab, { ref });
+            const at = await point(agent, tab, { ref });
             await halo?.move(tab.id, at);
             await click(tab, at);
           } catch (e) { opened.cancel(); throw e; }
           const chooser = await opened.promise;
           if (paths.length > 1 && chooser.mode !== 'selectMultiple') throw new Error(needMultiple);
           backendNodeId = chooser.backendNodeId;
+          nodeSession = chooser.sessionId ?? null;
           if (!backendNodeId) throw new Error('Chrome opened a file picker but did not say which input it belongs to: give the ref of the file input itself.');
         } catch (e) {
           // A drop zone opens no picker: the files are dropped on it, as from the file manager.
           if (e?.message !== noPicker) throw e;
-          await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+          await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }, frameSession).catch(() => {});
           return dropped('No file picker opened, so the files were dropped on the element instead. ');
         } finally {
-          await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+          await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }, frameSession).catch(() => {});
         }
       }
-      await cdp.send(tab.id, 'DOM.setFileInputFiles', { files: paths, backendNodeId });
+      await cdp.send(tab.id, 'DOM.setFileInputFiles', { files: paths, backendNodeId }, nodeSession);
       return text(`Attached ${plural} to ${ref ?? 'the file input of the page'}: ${list}. The page now holds them; it may still need a click to upload or send.`);
+    },
+
+    /**
+     * Waits for text, a CSS selector or a ref to be visible (or, with state "hidden", gone), checking every quarter of a second
+     * in the page and its iframes: the agent does not loop on pauses itself. A dialog of the page ends the wait (it blocks the
+     * page); a timeout is an answer, not an error.
+     */
+    async wait_for(agent, { tabId, text: wanted, selector, ref, state = 'visible', timeout_s: timeoutS }) {
+      if (!wanted && !selector && !ref) throw new Error('Give what to wait for: text, selector or ref.');
+      if (state !== 'visible' && state !== 'hidden') throw new Error('state must be "visible" or "hidden".');
+      const seconds = timeoutS === undefined ? WAIT_DEFAULT_S : Math.min(Math.max(Number(timeoutS) || 0, 0), WAIT_MAX_S);
+      const tab = await allowedTab(agent, tabId); // a dialog already open fails the wait at once
+      const want = state === 'visible';
+      const started = now();
+      const elapsed = () => `${((now() - started) / 1000).toFixed(1)} s`;
+      const what = [wanted && `the text "${wanted}"`, selector && `the selector ${selector}`, ref && `${ref}`].filter(Boolean).join(' and ');
+      // Whether the conditions hold now: every one given is visible somewhere in the page (want visible), or none is (want hidden).
+      async function holds() {
+        const seen = {};
+        const take = (answer) => { if (answer?.error) throw new Error(answer.error); for (const k of ['text', 'selector', 'ref']) if (answer?.[k]) seen[k] = true; };
+        const given = [wanted && 'text', selector && 'selector', ref && 'ref'].filter(Boolean);
+        const decided = () => (want ? given.every((k) => seen[k]) : given.some((k) => seen[k]));
+        if (ref) {
+          const target = await refTarget(agent, tab, ref);
+          const answer = await cdp.inFrame(tab.id, target.frame, waitProbe, { ref: target.ref });
+          if (want && !answer.refKnown) throw new Error(`Reference ${ref} not found: read the page again with read_page or find.`);
+          take({ ref: answer.ref });
+        }
+        if (wanted || selector) {
+          const spec = { ...(wanted ? { text: wanted } : {}), ...(selector ? { selector } : {}) };
+          take(await inPage(tab, waitProbe, spec));
+          // The text or the element may be in an iframe: only looked for there when the page itself did not settle the question.
+          if (!decided()) for (const row of (await inChildFrames(agent, tab, waitProbe, spec)).rows) take(row.value);
+        }
+        return want ? decided() : !decided();
+      }
+      const opening = cdp.waitForEvent(tab.id, 'Page.javascriptDialogOpening', seconds * 1000 + 10_000);
+      opening.promise.catch(() => {});
+      const dialog = opening.promise.then(() => 'dialog', () => new Promise(() => {}));
+      let lastError = null;
+      try {
+        for (;;) {
+          const check = holds().then((v) => { lastError = null; return v; }, (e) => { if (e instanceof AccessError || /^(Invalid CSS|Reference|Frame f)/.test(e?.message)) throw e; lastError = e; return false; });
+          check.catch(() => {});
+          const outcome = await Promise.race([check, dialog]); // a dialog blocks the page's thread: the check would never answer
+          if (outcome === 'dialog') throw cdp.dialogError(tab.id) ?? new Error('A dialog of the page opened while waiting: answer it with handle_dialog.');
+          if (outcome) return text(`${want ? 'Found' : 'Gone'}: ${what} ${want ? 'is visible' : 'is no longer visible'} after ${elapsed()}.`);
+          if ((now() - started) / 1000 >= seconds) return text(`Timed out after ${elapsed()}: ${what} ${want ? 'is still not visible' : 'is still visible'}.${lastError ? ` The last check failed: ${String(lastError.message).slice(0, 200)}` : ''}`);
+          await sleep(WAIT_POLL_MS);
+        }
+      } finally { opening.cancel(); }
     },
 
     async javascript_exec(agent, { tabId, code }) {

@@ -18,12 +18,19 @@ function fakeChrome({ passwordFocused = false } = {}) {
   const debuggerEvents = listeners();
   const winRemoved = listeners();
   const sent = [];
+  const sentTo = []; // the target (tab, and session for a frame of another process) of each entry of `sent`
   const groups = new Map();
+  // Iframes: `children` are in the page's own frame tree; `oopifs` live in a process (session) of their own and are reported by Target.attachedToTarget.
+  // `data[frameId]` scripts what the page scripts return in a frame, `page` in the main frame; `owners`/`boxes` place the <iframe> elements.
+  const frames = { children: [], oopifs: [], data: {}, owners: {}, boxes: {} };
+  const page = {};
+  const worldFrame = new Map();
+  const frameNode = (c) => ({ frame: { id: c.id, parentId: c.parentId ?? 'f', url: c.url, securityOrigin: c.url ? new URL(c.url).origin : '' }, childFrames: (c.children ?? []).map(frameNode) });
   // dialogState.next: a dialog the page opens on the next click; dialogState.native: data of a native drag the page starts.
   const dialogState = { open: false, next: null, handled: [], native: null, dragged: false };
   const openDialog = (tabId, dialog) => { dialogState.open = true; debuggerEvents.fire({ tabId }, 'Page.javascriptDialogOpening', dialog); };
   const api = {
-    sent, wins, tabMap: tabs, groups, local, session, flags: { passwordFocused },
+    sent, sentTo, frames, page, debuggerEvents, wins, tabMap: tabs, groups, local, session, flags: { passwordFocused },
     storage: { local, session },
     runtime: { id: 'me', getURL: (p) => `chrome-extension://me/${p}`, onMessage: listeners() },
     tabs: {
@@ -47,6 +54,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
       attach: async () => {}, detach: async () => {},
       sendCommand: async (target, method, params) => {
         sent.push([method, params]);
+        sentTo.push(target);
         // A dialog of the page blocks its thread: evaluations never answer, and an input command returns only once it is answered.
         if (dialogState.open && method === 'Runtime.evaluate') return new Promise(() => {});
         if (dialogState.open && (method.startsWith('Input.dispatch') || method === 'Input.insertText')) return new Promise(() => {});
@@ -56,11 +64,34 @@ function fakeChrome({ passwordFocused = false } = {}) {
           debuggerEvents.fire({ tabId: target.tabId }, 'Page.javascriptDialogClosed', { result: params.accept });
           return {};
         }
-        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f' } } };
-        if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 };
+        if (method === 'Page.getFrameTree') {
+          if (target.sessionId) {
+            const o = frames.oopifs.find((x) => x.sessionId === target.sessionId);
+            if (!o) throw new Error('No session with given id');
+            return { frameTree: frameNode(o) };
+          }
+          return { frameTree: { frame: { id: 'f' }, childFrames: frames.children.map(frameNode) } };
+        }
+        if (method === 'Page.createIsolatedWorld') {
+          const id = params.frameId === 'f' ? 7 : 1000 + worldFrame.size;
+          worldFrame.set(id, params.frameId);
+          return { executionContextId: id };
+        }
+        if (method === 'DOM.getFrameOwner') return { backendNodeId: frames.owners[params.frameId] };
+        if (method === 'DOM.getBoxModel') return { model: { content: frames.boxes[params.backendNodeId] } };
         if (method === 'Runtime.evaluate') {
           const fn = /^\(function (\w+)/.exec(params.expression)?.[1];
           const tab = tabs.get(target.tabId);
+          const frameId = worldFrame.get(params.contextId) ?? 'f';
+          const scripted = (frameId === 'f' ? page : frames.data[frameId])?.[fn];
+          if (scripted !== undefined) {
+            const args = JSON.parse(/\)\(\.\.\.(\[.*\])\)$/s.exec(params.expression)?.[1] ?? '[]');
+            return { result: { value: typeof scripted === 'function' ? scripted(...args) : scripted } };
+          }
+          if (frameId !== 'f' && fn === 'isPasswordFocused') return { result: { value: false } };
+          if (frameId !== 'f' && fn === 'pageText') return { result: { value: { title: '', url: '', text: '', total: 0 } } };
+          if (frameId !== 'f' && fn === 'snapshot') return { result: { value: { lines: [], truncated: false } } };
+          if (fn === 'snapshot') return { result: { value: { title: tab.title, url: tab.url, viewport: '800x600', scroll: '0,0', lines: [], truncated: false } } };
           if (fn === 'isPasswordFocused') return { result: { value: api.flags.passwordFocused } };
           if (fn === 'pageText') return { result: { value: { title: tab.title, url: tab.url, text: `text of ${tab.url}`, total: 20 } } };
           if (fn === 'inspectFileTarget') return { result: { value: fileTarget.error ? { error: fileTarget.error } : { kind: fileTarget.kind, multiple: fileTarget.multiple } } };
@@ -96,7 +127,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
 }
 
 const settingsOn = { [KEYS.enabled]: true, [KEYS.label]: 'Work', [KEYS.account]: 'me@work.test' };
-function setup(settings = settingsOn, flags = {}) {
+function setup(settings = settingsOn, flags = {}, extra = {}) {
   const chromeApi = fakeChrome(flags);
   Object.assign(chromeApi.local.data, settings);
   const results = [];
@@ -107,6 +138,7 @@ function setup(settings = settingsOn, flags = {}) {
     api: { result: async (_c, body) => { results.push(body); }, presence: async (_c, body) => { presences.push(body); } },
     ask: async () => 'always',
     sleep: async () => {},
+    ...extra,
   });
   const run = (agent, tool, args = {}) => agents.execute({ agent, tool, args, deadline: Date.now() + 120_000 });
   return { chromeApi, agents, run, results, presences };
@@ -420,7 +452,7 @@ test('dialogs: a click that opens a dialog returns at once and says so; the othe
   assert.match(textOf(clicked), /A confirm dialog opened on this tab: "Delete this\?"\. Answer it with handle_dialog/);
   const expected = /A confirm dialog is open on this tab: "Delete this\?"\. Answer it with handle_dialog \(accept or dismiss\) first\./;
   for (const [tool, args] of [['get_page_text', {}], ['read_page', {}], ['find', { query: 'x' }], ['computer', { action: 'screenshot' }], ['computer', { action: 'left_click', ref: 'ref_1' }],
-    ['form_input', { ref: 'ref_1', value: 'x' }], ['upload_file', { paths: ['/a'] }], ['javascript_exec', { code: '1' }], ['navigate', { url: 'https://a.test/b' }]]) {
+    ['form_input', { ref: 'ref_1', value: 'x' }], ['upload_file', { paths: ['/a'] }], ['wait_for', { text: 'x' }], ['javascript_exec', { code: '1' }], ['navigate', { url: 'https://a.test/b' }]]) {
     chromeApi.local.data[KEYS.javascript] = true;
     const r = await Promise.race([run('ada', tool, args), new Promise((resolve) => setTimeout(() => resolve('HUNG'), 500))]);
     assert.notEqual(r, 'HUNG', `${tool} must not wait on a blocked tab`);
@@ -536,4 +568,316 @@ test('drag: a dialog opened by the drop is reported, and the mouse is not left p
   assert.equal(r.ok, true, r.error);
   assert.match(textOf(r), /alert dialog opened on this tab: "Dropped"/);
   assert.deepEqual(chromeApi.sent.filter(([m]) => m === 'Input.setInterceptDrags').map(([, p]) => p.enabled), [true, false]);
+});
+
+// ── iframes: read, act and wait, in the page's own process and in another one ──
+
+/** A page with a same-site iframe (f1), a cross-site one that lives in its own process (f2, session S1) and a frame inside that (f3). */
+async function pageWithFrames(opts = {}) {
+  const t = setup(opts.settings ?? settingsOn, opts.flags ?? {}, opts.extra ?? {});
+  await t.run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const tabId = [...t.chromeApi.tabMap.keys()][0];
+  const f = t.chromeApi.frames;
+  f.children = [{ id: 'same', url: 'https://a.test/inner' }];
+  f.oopifs = [{ id: 'pay', sessionId: 'S1', url: 'https://pay.example/form', children: [{ id: 'deep', parentId: 'pay', url: 'https://pay.example/deep' }] }];
+  t.chromeApi.debuggerEvents.fire({ tabId }, 'Target.attachedToTarget', { sessionId: 'S1', targetInfo: { type: 'iframe', targetId: 'pay' } });
+  f.data.same = {
+    snapshot: (_filter, _max, query) => ({ lines: ['textbox "Name" [ref_1]', 'button "Go" [ref_2]'].filter((l) => !query || l.toLowerCase().includes(query)), truncated: false }),
+    pageText: { title: '', url: '', text: 'Inner text', total: 10 },
+  };
+  f.data.pay = {
+    snapshot: (_filter, _max, query) => ({ lines: ['textbox "Card number" [ref_1]', 'button "Pay now" [ref_2]'].filter((l) => !query || l.toLowerCase().includes(query)), truncated: false }),
+    pageText: { title: '', url: '', text: 'Pay securely', total: 12 },
+  };
+  t.chromeApi.page.snapshot = (_filter, _max, query) => ({ title: 'Shop', url: 'https://a.test/', viewport: '800x600', scroll: '0,0', lines: ['button "Checkout" [ref_1]'].filter((l) => !query || l.toLowerCase().includes(query)), truncated: false });
+  t.chromeApi.page.pageText = { title: 'Shop', url: 'https://a.test/', text: 'Shop page', total: 9 };
+  return { ...t, tabId };
+}
+const evalsIn = (chromeApi, sessionId) => chromeApi.sent.filter(([m], i) => m === 'Runtime.evaluate' && (chromeApi.sentTo[i].sessionId ?? null) === sessionId);
+
+test('frames: a window behind the person\'s own gets focus emulation, so its input is not held back, and frames of other sites are attached to', async () => {
+  const { run, chromeApi, tabId } = await pageWithFrames();
+  await run('ada', 'get_page_text');
+  const focus = chromeApi.sent.filter(([m]) => m === 'Emulation.setFocusEmulationEnabled');
+  assert.deepEqual(focus.map(([, p]) => p), [{ enabled: true }], 'once per attach');
+  const attach = chromeApi.sent.map((e, i) => [e, chromeApi.sentTo[i]]).filter(([[m]]) => m === 'Target.setAutoAttach');
+  assert.equal(attach[0][0][1].flatten, true);
+  assert.equal(attach[0][1].sessionId, undefined, 'the page itself first');
+  assert.ok(attach.some(([, target]) => target.sessionId === 'S1' && target.tabId === tabId), 'frames inside a frame of another process are attached to in turn');
+});
+
+test('frames: read_page, get_page_text and find include the iframes, named by their origin, with refs that say which frame they belong to', async () => {
+  const { run } = await pageWithFrames();
+  const outline = textOf(await run('ada', 'read_page'));
+  assert.match(outline, /button "Checkout" \[ref_1\]/);
+  assert.match(outline, /\[frame: https:\/\/a\.test\]\ntextbox "Name" \[ref_f1_1\]\nbutton "Go" \[ref_f1_2\]/);
+  assert.match(outline, /\[frame: https:\/\/pay\.example\]\ntextbox "Card number" \[ref_f2_1\]\nbutton "Pay now" \[ref_f2_2\]/);
+  // The numbers stay the same from one reading to the next.
+  assert.match(textOf(await run('ada', 'read_page')), /\[ref_f2_2\]/);
+
+  const read = textOf(await run('ada', 'get_page_text'));
+  assert.match(read, /Shop page/);
+  assert.match(read, /\[frame: https:\/\/a\.test\]\nInner text/);
+  assert.match(read, /\[frame: https:\/\/pay\.example\]\nPay securely/);
+
+  const found = textOf(await run('ada', 'find', { query: 'pay' }));
+  assert.match(found, /\[frame: https:\/\/pay\.example\]\nbutton "Pay now" \[ref_f2_2\]/);
+  assert.doesNotMatch(found, /Checkout|\[frame: https:\/\/a\.test\]/, 'a frame with no match is not listed');
+  assert.match(textOf(await run('ada', 'find', { query: 'nothing here' })), /No element matches "nothing here"/);
+});
+
+test('frames: an iframe of a site the person blocked stays unreadable, says so in one line, and is never touched', async () => {
+  const { run, chromeApi } = await pageWithFrames({ settings: { ...settingsOn, [KEYS.blocked]: { 'pay.example': { agent: 'user' } } } });
+  for (const [tool, args] of [['read_page', {}], ['get_page_text', {}], ['find', { query: 'pay' }]]) {
+    const out = textOf(await run('ada', tool, args));
+    assert.match(out, /\[frame: https:\/\/pay\.example\] not readable: The user blocked pay\.example\. Do not retry\./, tool);
+    assert.doesNotMatch(out, /Card number|Pay securely|Pay now/, tool);
+    if (tool !== 'find') assert.match(out, /Inner|Name|Shop/, 'the rest of the page is still read');
+    assert.equal(out.split('not readable').length - 1, 1, 'said once, though the frame inside it is of the same site');
+  }
+  assert.equal(evalsIn(chromeApi, 'S1').length, 0, 'no script ran in the blocked frame');
+  // A ref of that frame is refused as the site would be.
+  const click = await run('ada', 'computer', { action: 'left_click', ref: 'ref_f2_2' });
+  assert.match(click.error, /blocked pay\.example/);
+  assert.equal((await run('ada', 'form_input', { ref: 'ref_f2_1', value: '4242' })).ok, false);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Input.dispatchMouseEvent'), false);
+  assert.equal(evalsIn(chromeApi, 'S1').length, 0);
+});
+
+test('frames: with "ask before each new site", an iframe is a site of its own that the person approves or refuses like any other', async () => {
+  const asked = [];
+  const ask = async ({ site }) => { asked.push(site); return site === 'pay.example' ? 'deny' : 'always'; };
+  const { run, chromeApi } = await pageWithFrames({ settings: { ...settingsOn, [KEYS.ask]: true }, extra: { ask } });
+  const out = textOf(await run('ada', 'read_page'));
+  assert.deepEqual(asked.filter((s) => s !== 'a.test'), ['pay.example'], 'asked once for the site of the frames, not once per frame');
+  assert.match(out, /\[frame: https:\/\/pay\.example\] not readable: Access to pay\.example was not granted/);
+  assert.match(out, /\[frame: https:\/\/a\.test\]\ntextbox "Name"/, 'the site already approved is read');
+  assert.ok(chromeApi.local.data[KEYS.blocked]['pay.example'], 'a refusal is remembered as for a page');
+});
+
+test('frames: a click, a hover and a drag by ref inside an iframe land where the element is on the page (frame corner + point)', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  await run('ada', 'read_page'); // numbers the frames
+  const f = chromeApi.frames;
+  f.owners = { same: 301, pay: 302, deep: 303 };
+  f.boxes = { 301: [100, 50, 400, 50, 400, 150, 100, 150], 302: [10, 300, 310, 300, 310, 420, 10, 420], 303: [40, 60, 140, 60, 140, 120, 40, 120] };
+  f.data.same.refCenter = { x: 5, y: 6 };
+  f.data.pay.refCenter = { x: 20, y: 30 };
+  const mouse = () => chromeApi.sent.filter(([m]) => m === 'Input.dispatchMouseEvent').map(([, p]) => p);
+
+  let r = await run('ada', 'computer', { action: 'left_click', ref: 'ref_f1_1' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /left_click at 105,56/);
+  assert.deepEqual(mouse().map((p) => [p.type, p.x, p.y]), [['mouseMoved', 105, 56], ['mousePressed', 105, 56], ['mouseReleased', 105, 56]]);
+
+  // A frame of another process: its corner is measured by the page that holds it, and the point is in the frame's own viewport.
+  chromeApi.sent.length = 0; chromeApi.sentTo.length = 0;
+  r = await run('ada', 'computer', { action: 'hover', ref: 'ref_f2_1' });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(mouse().map((p) => [p.x, p.y]), [[30, 330]]);
+  const owner = chromeApi.sent.findIndex(([m]) => m === 'DOM.getFrameOwner');
+  assert.equal(chromeApi.sentTo[owner].sessionId, undefined, 'the page that holds the frame measures it');
+  assert.deepEqual(chromeApi.sent[owner][1], { frameId: 'pay' });
+  const scripts = evalsIn(chromeApi, 'S1');
+  assert.equal(scripts.length, 1, 'the point inside the frame is read in the frame\'s own process');
+
+  // A frame inside it: measured in its parent's viewport (the process root), which is placed in the page.
+  f.data.deep = { refCenter: { x: 1, y: 2 } };
+  await run('ada', 'read_page'); // numbers the frame inside the frame
+  const deepRef = 'ref_f3_9';
+  chromeApi.sent.length = 0; chromeApi.sentTo.length = 0;
+  r = await run('ada', 'computer', { action: 'left_click', ref: deepRef });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(mouse().map((p) => [p.x, p.y]), [[51, 362], [51, 362], [51, 362]]);
+  const owners = chromeApi.sent.map((e, i) => [e, chromeApi.sentTo[i]]).filter(([[m]]) => m === 'DOM.getFrameOwner');
+  assert.deepEqual(owners.map(([[, p], target]) => [p.frameId, target.sessionId ?? null]), [['deep', 'S1'], ['pay', null]]);
+
+  // Drag from one frame to another, then a scroll to a ref: the same conversion.
+  chromeApi.sent.length = 0;
+  r = await run('ada', 'computer', { action: 'left_click_drag', start_ref: 'ref_f1_1', ref: 'ref_f2_1' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /left_click_drag from 105,56 to 30,330/);
+  assert.equal((await run('ada', 'computer', { action: 'scroll_to', ref: 'ref_f2_1' })).ok, true);
+});
+
+test('frames: a ref of a frame nobody listed, or one that left the page, is an error that says to read the page again', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  assert.match((await run('ada', 'computer', { action: 'left_click', ref: 'ref_f1_1' })).error, /Frame f1 is unknown: read the page again/);
+  await run('ada', 'read_page');
+  chromeApi.frames.children = []; // the iframe was removed
+  assert.match((await run('ada', 'form_input', { ref: 'ref_f1_1', value: 'x' })).error, /Frame f1 is not on the page any more/);
+  assert.equal((await run('ada', 'computer', { action: 'left_click', ref: 'ref_1' })).ok, true, 'a ref of the page itself is as before');
+});
+
+test('frames: the password rule holds in iframes: not typed into, not set, not keyed', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  await run('ada', 'read_page');
+  chromeApi.frames.data.pay.isPasswordFocused = true; // the card number field of the payment frame has the focus
+  const typed = await run('ada', 'computer', { action: 'type', text: '4242424242424242' });
+  assert.match(typed.error, /Password fields are off limits/);
+  assert.match((await run('ada', 'computer', { action: 'key', text: '4' })).error, /Password fields are off limits/);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Input.insertText' || m === 'Input.dispatchKeyEvent'), false);
+  chromeApi.frames.data.pay.isPasswordFocused = false;
+  assert.equal((await run('ada', 'computer', { action: 'type', text: 'Ada' })).ok, true);
+
+  chromeApi.frames.data.pay.setValue = { error: 'Password fields are off limits: ask the user to type the password themselves.' };
+  const set = await run('ada', 'form_input', { ref: 'ref_f2_1', value: 'hunter2' });
+  assert.match(set.error, /Password fields are off limits/);
+  const ran = evalsIn(chromeApi, 'S1').filter(([, p]) => /^\(function setValue/.test(p.expression));
+  assert.equal(ran.length, 1, 'set in the frame, never in the page');
+  assert.match(ran[0][1].expression, /\)\(\.\.\.\["ref_1","hunter2"\]\)$/, 'the frame\'s own ref, not ref_f2_1');
+  chromeApi.frames.data.pay.setValue = { ok: 'Value set' };
+  assert.equal(textOf(await run('ada', 'form_input', { ref: 'ref_f2_1', value: '4242' })), 'Value set');
+  chromeApi.frames.data.same.setValue = { ok: 'Value set' };
+  assert.equal((await run('ada', 'form_input', { ref: 'ref_f1_1', value: 'Ada' })).ok, true);
+});
+
+test('frames: upload_file attaches to an input inside an iframe through the session of that frame', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  await run('ada', 'read_page');
+  const r = await run('ada', 'upload_file', { ref: 'ref_f2_1', paths: ['/home/me/id.png'], sizes: [10] });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /Attached 1 file to ref_f2_1: id\.png/);
+  const i = chromeApi.sent.findIndex(([m]) => m === 'DOM.setFileInputFiles');
+  assert.deepEqual(chromeApi.sent[i][1], { files: ['/home/me/id.png'], backendNodeId: 55 });
+  assert.equal(chromeApi.sentTo[i].sessionId, 'S1', 'a node id means something only to the session it came from');
+  assert.equal(chromeApi.sent.map((e, k) => [e, chromeApi.sentTo[k]]).find(([[m]]) => m === 'DOM.describeNode')[1].sessionId, 'S1');
+});
+
+test('frames: upload_file through a button of an iframe intercepts the picker in that frame, and fills the input the picker names', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  await run('ada', 'read_page');
+  chromeApi.frames.owners = { pay: 302 };
+  chromeApi.frames.boxes = { 302: [10, 300, 310, 300, 310, 420, 10, 420] };
+  chromeApi.frames.data.pay.refCenter = { x: 20, y: 30 };
+  chromeApi.fileTarget.kind = 'button';
+  chromeApi.fileTarget.chooser = { mode: 'selectOne', backendNodeId: 77 };
+  const r = await run('ada', 'upload_file', { ref: 'ref_f2_2', paths: ['/home/me/id.png'], sizes: [10] });
+  assert.equal(r.ok, true, r.error);
+  const sends = chromeApi.sent.map((e, i) => [e, chromeApi.sentTo[i]]);
+  const toggles = sends.filter(([[m]]) => m === 'Page.setInterceptFileChooserDialog');
+  assert.deepEqual(toggles.map(([[, p], t]) => [p.enabled, t.sessionId]), [[true, 'S1'], [false, 'S1']]);
+  assert.deepEqual(chromeApi.sent.find(([m, p]) => m === 'Input.dispatchMouseEvent' && p.type === 'mousePressed')[1].x, 30);
+  assert.equal(sends.find(([[m]]) => m === 'DOM.setFileInputFiles')[1].sessionId ?? null, null, 'the chooser said which session it came from: here, the page\'s');
+});
+
+// ── wait_for ──
+
+/** A clock the waiting moves by itself: sleeping advances it, so a minute-long wait takes no time. */
+function fakeClock() {
+  let t = Date.now();
+  return { now: () => t, sleep: async (ms) => { t += ms; } };
+}
+
+test('wait_for: a text already there is found at once, with the time it took', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.page.waitProbe = (spec) => ({ text: spec.text === 'Order confirmed' });
+  const r = await run('ada', 'wait_for', { text: 'Order confirmed' });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(textOf(r), 'Found: the text "Order confirmed" is visible after 0.0 s.');
+});
+
+test('wait_for: it checks again every quarter of a second until the text shows, with no fixed pause for the agent to loop on', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  let calls = 0;
+  chromeApi.page.waitProbe = () => ({ text: ++calls >= 5 });
+  const r = await run('ada', 'wait_for', { text: 'Done', timeout_s: 30 });
+  assert.match(textOf(r), /^Found: the text "Done" is visible after 1\.0 s\.$/);
+  assert.equal(calls, 5);
+});
+
+test('wait_for: past the delay it answers (not an error) with the time waited, and the delay is capped at 60 s', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.page.waitProbe = () => ({ text: false, selector: false });
+  const r = await run('ada', 'wait_for', { text: 'Never', timeout_s: 2 });
+  assert.equal(r.ok, true);
+  assert.equal(textOf(r), 'Timed out after 2.0 s: the text "Never" is still not visible.');
+  const capped = await run('ada', 'wait_for', { selector: '#spinner', timeout_s: 500 });
+  assert.equal(textOf(capped), 'Timed out after 60.0 s: the selector #spinner is still not visible.');
+  const once = await run('ada', 'wait_for', { text: 'x', timeout_s: 0 });
+  assert.match(textOf(once), /^Timed out after 0\.0 s/);
+});
+
+test('wait_for: state "hidden" waits for the element or text to go', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  let calls = 0;
+  chromeApi.page.waitProbe = () => ({ selector: ++calls < 3 });
+  const r = await run('ada', 'wait_for', { selector: '.spinner', state: 'hidden', timeout_s: 10 });
+  assert.match(textOf(r), /^Gone: the selector \.spinner is no longer visible after 0\.5 s\.$/);
+  chromeApi.page.waitProbe = () => ({ selector: true });
+  assert.match(textOf(await run('ada', 'wait_for', { selector: '.spinner', state: 'hidden', timeout_s: 1 })), /Timed out after 1\.0 s: the selector \.spinner is still visible\./);
+});
+
+test('wait_for: the text or element may be in an iframe, a blocked one does not count, and several conditions must all hold', async () => {
+  const { run, chromeApi } = await pageWithFrames({ extra: fakeClock() });
+  chromeApi.page.waitProbe = () => ({ text: false });
+  chromeApi.frames.data.pay.waitProbe = (spec) => ({ text: spec.text === 'Payment accepted' });
+  assert.match(textOf(await run('ada', 'wait_for', { text: 'Payment accepted' })), /^Found: the text "Payment accepted" is visible/);
+
+  chromeApi.page.waitProbe = (spec) => ({ text: false, selector: spec.selector === '#ok' });
+  assert.match(textOf(await run('ada', 'wait_for', { text: 'Payment accepted', selector: '#missing', timeout_s: 1 })), /^Timed out after 1\.0 s: the text "Payment accepted" and the selector #missing is still not visible/);
+  assert.match(textOf(await run('ada', 'wait_for', { text: 'Payment accepted', selector: '#ok' })), /^Found: the text "Payment accepted" and the selector #ok is visible/);
+
+  const blocked = await pageWithFrames({ extra: fakeClock(), settings: { ...settingsOn, [KEYS.blocked]: { 'pay.example': { agent: 'user' } } } });
+  blocked.chromeApi.page.waitProbe = () => ({ text: false });
+  blocked.chromeApi.frames.data.pay.waitProbe = () => ({ text: true });
+  assert.match(textOf(await blocked.run('ada', 'wait_for', { text: 'Payment accepted', timeout_s: 1 })), /^Timed out/);
+  assert.equal(evalsIn(blocked.chromeApi, 'S1').length, 0, 'nothing ran in the blocked frame');
+});
+
+test('wait_for: a ref (of the page or of an iframe) is waited for like any element; an unknown ref is an error, not a wait', async () => {
+  const { run, chromeApi } = await pageWithFrames({ extra: fakeClock() });
+  await run('ada', 'read_page');
+  chromeApi.page.waitProbe = (spec) => ({ ref: spec.ref === 'ref_1', refKnown: true });
+  assert.match(textOf(await run('ada', 'wait_for', { ref: 'ref_1' })), /^Found: ref_1 is visible/);
+  chromeApi.frames.data.pay.waitProbe = (spec) => ({ ref: spec.ref === 'ref_2', refKnown: true });
+  assert.match(textOf(await run('ada', 'wait_for', { ref: 'ref_f2_2' })), /^Found: ref_f2_2 is visible/);
+  chromeApi.page.waitProbe = () => ({ ref: false, refKnown: false });
+  assert.match((await run('ada', 'wait_for', { ref: 'ref_99' })).error, /Reference ref_99 not found/);
+  // Gone is not an error even when the element is no longer known: that is what gone means.
+  assert.match(textOf(await run('ada', 'wait_for', { ref: 'ref_99', state: 'hidden' })), /^Gone: ref_99/);
+  assert.match((await run('ada', 'wait_for', { ref: 'ref_f9_1' })).error, /Frame f9 is unknown/);
+});
+
+test('wait_for: bad arguments are refused before anything is looked at', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.sent.length = 0;
+  assert.match((await run('ada', 'wait_for', {})).error, /Give what to wait for/);
+  assert.match((await run('ada', 'wait_for', { text: 'x', state: 'gone' })).error, /state must be/);
+  chromeApi.page.waitProbe = () => ({ error: 'Invalid CSS selector: [' });
+  const bad = await run('ada', 'wait_for', { selector: '[', timeout_s: 30 });
+  assert.match(bad.error, /Invalid CSS selector/, 'a selector that cannot work is not waited on');
+  assert.equal(chromeApi.sent.filter(([m, p]) => m === 'Runtime.evaluate' && /^\(function waitProbe/.test(p.expression)).length, 1);
+});
+
+test('wait_for: it fails at once when a dialog is open, and ends when one opens while it waits', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const tabId = [...chromeApi.tabMap.keys()][0];
+  let calls = 0;
+  chromeApi.page.waitProbe = () => {
+    if (++calls === 2) chromeApi.openDialog(tabId, { type: 'confirm', message: 'Really?', url: 'https://a.test/', defaultPrompt: '' });
+    return { text: false };
+  };
+  const r = await Promise.race([run('ada', 'wait_for', { text: 'Never', timeout_s: 30 }), new Promise((resolve) => setTimeout(() => resolve('HUNG'), 1000))]);
+  assert.notEqual(r, 'HUNG', 'a dialog blocks the page: the wait must not wait on it');
+  assert.match(r.error, /A confirm dialog is open on this tab: "Really\?"\. Answer it with handle_dialog/);
+  const again = await Promise.race([run('ada', 'wait_for', { text: 'x' }), new Promise((resolve) => setTimeout(() => resolve('HUNG'), 1000))]);
+  assert.notEqual(again, 'HUNG');
+  assert.match(again.error, /dialog is open on this tab/);
+});
+
+test('wait_for: another agent\'s tab, and a site the person blocked, are refused as for the other tools', async () => {
+  const { run, chromeApi } = setup({ ...settingsOn, [KEYS.blocked]: { 'bank.com': { agent: 'user' } } }, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://ok.test/' });
+  await run('bob', 'tabs_create', { url: 'https://b.test/' });
+  const bobTab = [...chromeApi.tabMap.values()].find((t) => t.url === 'https://b.test/').id;
+  assert.match((await run('ada', 'wait_for', { text: 'x', tabId: bobTab })).error, /does not belong to ada/);
+  [...chromeApi.tabMap.values()][0].url = 'https://bank.com/';
+  assert.match((await run('ada', 'wait_for', { text: 'x' })).error, /blocked bank\.com/);
 });

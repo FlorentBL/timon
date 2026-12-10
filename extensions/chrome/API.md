@@ -472,7 +472,7 @@ is in memory on the daemon, except the last label of each profile and the profil
 - **Tools** (same names and schemas as the separate "Timon in Chrome" extension, so existing instructions stay valid):
   `list_profiles`, `switch_profile` (answered by the daemon from the paired profiles; the choice is remembered per agent and
   account), then `tabs_context`, `tabs_create`, `tabs_close`, `navigate`, `get_page_text`, `read_page`, `find`, `computer`,
-  `form_input`, `upload_file`, `handle_dialog`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
+  `form_input`, `upload_file`, `handle_dialog`, `wait_for`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
   `paths` already validated by the daemon (real paths, plus `sizes`): a file input gets `DOM.setFileInputFiles`; any other element is clicked
   with `Page.setInterceptFileChooserDialog` on, and the files go to the `backendNodeId` of `Page.fileChooserOpened` (10 s wait, interception
   released in a `finally`). `method: 'drop'` skips the click and, in `auto` too when no picker opens within the wait, drops the files on the element with
@@ -485,7 +485,32 @@ is in memory on the daemon, except the last label of each profile and the profil
   kept attached while a dialog is open (no idle detach). Tabs of other agents and of the person are never watched.
   **Drag.** `computer` `left_click_drag { start_coordinate | start_ref, coordinate | ref }`: `mouseMoved`, `mousePressed`, ten `mouseMoved` steps, `mouseReleased`,
   with `Input.setInterceptDrags` on (released in a `finally`): when Chrome reports `Input.dragIntercepted` (a native HTML5 drag), `dragEnter`, `dragOver` and `drop`
-  are dispatched at the end point with the intercepted data before the release. The extension reads and acts through `chrome.debugger` only
+  are dispatched at the end point with the intercepted data before the release.
+  **Iframes.** `read_page`, `find` and `get_page_text` read the main frame, then every iframe under it (nested ones included, at most 16, in document order),
+  each introduced by `[frame: <origin>]`; `src/agents/cdp.js` `frames(tabId)` is the union of `Page.getFrameTree` (the frames of the page's process) and
+  of the tree of each session of a frame of another site, which `Target.setAutoAttach { autoAttach, flatten: true, filter: iframe only }` (made on attach, and in
+  each frame session for the frames inside it) reports with `Target.attachedToTarget` (the target id is the frame id; the frame is not in the page's own tree).
+  Each frame has an isolated world of its own (`Page.createIsolatedWorld` with its `frameId`, on its session), so a page function runs there like in the page.
+  A ref names its frame: `ref_15` is the main frame's, `ref_f2_15` the element `ref_15` of the frame numbered 2 (numbers are given when `read_page`, `find` or
+  `get_page_text` first list a frame, then stay for the life of the tab; the extension strips the prefix before the page function sees the ref). `computer`
+  (every action that takes a ref), `form_input`, `upload_file`, `scroll_to`, `left_click_drag` and `wait_for` accept them. A point inside a frame is turned into a point of the
+  page: `DOM.getFrameOwner` + `DOM.getBoxModel` (content quad) of the `<iframe>`, on the session of its parent, give its corner in the viewport of the parent's process root;
+  a frame of another process adds the offset of that root (recursively). Mouse events always go to the page, which routes them to the frame. `upload_file` sends
+  `DOM.describeNode` and `DOM.setFileInputFiles` on the session the element's frame lives in, and intercepts the file picker on that session
+  (the `Page.fileChooserOpened` event says which session it came from). **Access.** The origin of each frame (its address, else the origin it inherited) goes
+  through `access.check` like a page: a frame of a blocked site (or one the person refuses when asked) is not read, and its slot says so (`[frame: <origin>] not readable: <reason>`,
+  once per site); a ref of such a frame is refused. The password rule holds across frames: `type`, `key` and the prompt of `handle_dialog` check every frame for a focused
+  password field, `form_input` refuses it in any frame. Not covered: `javascript_exec` (main frame only), a dialog opened by a frame of another process
+  (its session has no page domain), a CSS-transformed or scaled iframe (the offset assumes a 1:1 box).
+  **wait_for** `{ tabId?, text?, selector?, ref?, state?: 'visible'|'hidden', timeout_s? ≤ 60 (default 10) }`: at least one of `text` (case and spacing ignored, against the
+  rendered text), `selector` (CSS), `ref`; several must all hold. The extension checks four times a second (`waitProbe` in the page and in each readable iframe; `visible` means in
+  the layout, not `display: none` or `visibility: hidden`) and answers `Found: …` / `Gone: …` with the time waited, or `Timed out after N s: …` (a normal result, not an error). A bad
+  selector, an unknown ref or a refused frame fails at once. It fails at once while a dialog is open, and ends with the dialog's error if one opens while it waits. The daemon allows 120 s
+  per command, so 60 s leaves room for the checks.
+  **Input in a window behind another one.** An agent's window is often behind the person's. Chrome treats it as occluded and holds each `Input.dispatch*` command until
+  an internal timer (about 5 s) fires: a click took 5 s and a ten-step drag up to a minute. `ensure` therefore sends `Emulation.setFocusEmulationEnabled { enabled: true }` once per attach
+  (measured: the delay was already there before the dialog and drag tools, at 1d077a3b a click made by `upload_file` took 5.1 s; with it a click is below 1 s, a drag below 5 s;
+  `e2e/agents.mjs` fails above those). The extension reads and acts through `chrome.debugger` only
   (`src/agents/cdp.js`: `inPage` runs a page function in an isolated world made with `Page.createIsolatedWorld`, `Input.*` for
   events, `Page.captureScreenshot`), never `chrome.scripting`, so a site needs no host permission. `navigate` with a `url` and no
   tab yet opens the agent's window and tab group first (as `tabs_create` would); the other tools say `No tab yet` and point at

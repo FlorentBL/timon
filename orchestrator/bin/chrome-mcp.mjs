@@ -35,12 +35,12 @@ const tools = [
   { name: 'tabs_create', description: 'Open a new tab in your window, optionally at a URL.', inputSchema: { type: 'object', properties: { url: { type: 'string' } } } },
   { name: 'tabs_close', description: 'Close one of your tabs.', inputSchema: { type: 'object', properties: { tabId }, required: ['tabId'] } },
   { name: 'navigate', description: 'Go to a URL in a tab, or "back" / "forward". Waits for the page to load.', inputSchema: { type: 'object', properties: { tabId, url: { type: 'string' } }, required: ['url'] } },
-  { name: 'get_page_text', description: 'Visible text of the page (main/article content first).', inputSchema: { type: 'object', properties: { tabId, max_chars: { type: 'integer', default: 30000 } } } },
-  { name: 'read_page', description: 'Outline of the page: interactive elements (default) or all elements, each with a ref_N usable by computer and form_input.', inputSchema: { type: 'object', properties: { tabId, filter: { type: 'string', enum: ['interactive', 'all'] }, max_chars: { type: 'integer', default: 40000 } } } },
-  { name: 'find', description: 'Up to 20 elements whose role, name or text contains the query, with refs.', inputSchema: { type: 'object', properties: { tabId, query: { type: 'string' } }, required: ['query'] } },
+  { name: 'get_page_text', description: 'Visible text of the page (main/article content first), then the text of each iframe it holds, introduced by "[frame: <origin>]". An iframe of a site the user blocked is listed as not readable.', inputSchema: { type: 'object', properties: { tabId, max_chars: { type: 'integer', default: 30000 } } } },
+  { name: 'read_page', description: 'Outline of the page: interactive elements (default) or all elements, each with a ref_N usable by computer and form_input. Iframes (payment forms, editors, widgets, other sites included) follow the page under "[frame: <origin>]", their refs named after the frame: ref_f2_15.', inputSchema: { type: 'object', properties: { tabId, filter: { type: 'string', enum: ['interactive', 'all'] }, max_chars: { type: 'integer', default: 40000 } } } },
+  { name: 'find', description: 'Up to 20 elements whose role, name or text contains the query, with refs. Looks in the iframes too ("[frame: <origin>]", refs like ref_f2_15).', inputSchema: { type: 'object', properties: { tabId, query: { type: 'string' } }, required: ['query'] } },
   {
     name: 'computer',
-    description: 'Mouse, keyboard and screenshots. left_click_drag drags from start_coordinate/start_ref to coordinate/ref (sliders, canvases, sortable lists and HTML5 drag-and-drop). Coordinates are pixels of the latest screenshot; a ref from read_page/find can replace them. key takes space-separated keys or chords like "Enter" or "cmd+a".',
+    description: 'Mouse, keyboard and screenshots. left_click_drag drags from start_coordinate/start_ref to coordinate/ref (sliders, canvases, sortable lists and HTML5 drag-and-drop). Coordinates are pixels of the latest screenshot; a ref from read_page/find can replace them, in an iframe too (ref_f2_15). key takes space-separated keys or chords like "Enter" or "cmd+a".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -61,6 +61,7 @@ const tools = [
   { name: 'form_input', description: 'Set the value of an input, textarea, select, checkbox or radio by ref. Password fields are refused.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, value: { type: ['string', 'number', 'boolean'] } }, required: ['ref', 'value'] } },
   { name: 'upload_file', description: 'Attach local files to a page without the system file window. ref is an input[type=file], or the button or drop zone that opens the file picker (it is clicked for you); with no ref, the page must hold exactly one file input. paths: 1 to 10 absolute paths of files on this computer (Chrome must run on the same machine as Timon); hidden folders (.ssh, .timon…) are refused. Several files need an input that accepts them.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }, method: { type: 'string', enum: ['auto', 'drop'], description: 'auto (default): fill the input, or click the button for its picker, and if no picker opens drop the files on the element. drop: only drop the files on the element (a drop zone such as the one of YouTube Studio); needs ref.' } }, required: ['paths'] } },
   { name: 'handle_dialog', description: 'Answer a dialog the page opened (alert, confirm, prompt, "Leave site?"). While one is open on a tab, the other tools of that tab refuse at once and tell you so; a click that opens one says so in its result. action: accept (OK, Leave) or dismiss (Cancel, Stay). prompt_text fills a prompt; passwords and secrets are refused.', inputSchema: { type: 'object', properties: { tabId, action: { type: 'string', enum: ['accept', 'dismiss'] }, prompt_text: { type: 'string' } }, required: ['action'] } },
+  { name: 'wait_for', description: 'Wait until a text, a CSS selector or a ref is visible (state "visible", default) or gone (state "hidden"), in the page or any of its iframes, instead of pausing in a loop. Checks four times a second; answers as soon as it holds ("Found" or "Gone", with the time waited) or after timeout_s (default 10, at most 60) with "Timed out". Give at least one of text (case and spacing ignored), selector, ref; several must all hold. Fails at once while a dialog of the page is open (handle_dialog), and when one opens.', inputSchema: { type: 'object', properties: { tabId, text: { type: 'string' }, selector: { type: 'string', description: 'A CSS selector.' }, ref: { type: 'string' }, state: { type: 'string', enum: ['visible', 'hidden'] }, timeout_s: { type: 'number', minimum: 0, maximum: 60, default: 10 } } } },
   { name: 'javascript_exec', description: 'Evaluate JavaScript in the page for inspection; the last expression is returned as JSON. Prefer the other tools for actions. The user can switch this tool off in the extension.', inputSchema: { type: 'object', properties: { tabId, code: { type: 'string' } }, required: ['code'] } },
 ];
 
@@ -79,6 +80,7 @@ const COMPACT = {
   form_input: 'Set a field by ref.',
   upload_file: 'Attach local files to a page.',
   handle_dialog: 'Accept or dismiss a page dialog.',
+  wait_for: 'Wait for text or an element.',
   javascript_exec: 'Evaluate JS in the page.',
 };
 const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;

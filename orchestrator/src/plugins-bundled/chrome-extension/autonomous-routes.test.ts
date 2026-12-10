@@ -210,6 +210,36 @@ test('autonomous: handle_dialog and left_click_drag are validated, forwarded as 
   stream.off();
 });
 
+test('autonomous: wait_for needs something to wait for, caps its delay at 60 s, forwards a frame ref as sent, and is refused to anonymous callers', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('wait_for', {})).status, 400);
+  assert.equal((await agentCall('wait_for', { state: 'visible' })).status, 400);
+  assert.equal((await agentCall('wait_for', { text: 'Done', state: 'gone' })).status, 400);
+  assert.equal((await agentCall('wait_for', { text: 'Done', timeout_s: 61 })).status, 400);
+  assert.equal((await agentCall('wait_for', { text: 'Done', timeout_s: -1 })).status, 400);
+  assert.equal((await agentCall('wait_for', { selector: 5 })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'wait_for', args: { text: 'Done' } } })).status, 401);
+
+  const waiting = agentCall('wait_for', { ref: 'ref_f2_15', state: 'hidden', timeout_s: 60 });
+  const sent = await stream.next();
+  assert.equal(sent?.tool, 'wait_for');
+  assert.deepEqual(sent?.args, { ref: 'ref_f2_15', state: 'hidden', timeout_s: 60 });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'Gone' }] } } });
+  assert.equal((await waiting).status, 200);
+
+  // A frame ref goes to the other tools unchanged too: the extension, not the daemon, knows the frames.
+  const clicking = agentCall('computer', { action: 'left_click', ref: 'ref_f2_15' });
+  const click = await stream.next();
+  assert.deepEqual(click?.args, { action: 'left_click', ref: 'ref_f2_15' });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: click!.id, ok: true, data: { content: [{ type: 'text', text: 'Clicked' }] } } });
+  assert.equal((await clicking).status, 200);
+  stream.off();
+});
+
 test('autonomous: upload_file refuses bad paths before Chrome is asked, and sends real paths otherwise', async () => {
   auto.resetAutonomous();
   const { id, token } = await authorize();

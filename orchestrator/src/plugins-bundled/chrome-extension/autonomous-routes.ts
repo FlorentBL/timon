@@ -55,6 +55,14 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
   form_input: z.object({ tabId, ref: text(64).min(1), value: z.union([z.string().max(20_000), z.number(), z.boolean()]) }),
   upload_file: z.object({ tabId, ref: text(64).min(1).optional(), paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES), method: z.enum(['auto', 'drop']).optional() }),
   handle_dialog: z.object({ tabId, action: z.enum(['accept', 'dismiss']), prompt_text: text(20_000).optional() }),
+  wait_for: z.object({
+    tabId,
+    text: text(2000).min(1).optional(),
+    selector: text(1000).min(1).optional(),
+    ref: text(64).min(1).optional(),
+    state: z.enum(['visible', 'hidden']).optional(),
+    timeout_s: z.number().finite().min(0).max(60).optional(),
+  }).refine((v) => v.text !== undefined || v.selector !== undefined || v.ref !== undefined, { message: 'Give text, selector or ref.' }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 

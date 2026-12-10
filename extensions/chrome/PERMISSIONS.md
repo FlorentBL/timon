@@ -94,11 +94,15 @@ never the person's others; never typing in a password field; blocked sites and t
 and the page cannot see it). It is NOT stopped at password fields, which is why it is off by default. Attached on demand,
 detached after 30 s without a command.
 
-It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, `upload_file`, `handle_dialog`, the position of an element
+It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, `upload_file`, `handle_dialog`, `wait_for`, the position of an element
 for a click): the extension's own page functions (`src/agents/page-scripts.js`) run in the same isolated world, through
 `Runtime.evaluate`. That is deliberate. `chrome.scripting` would need a host permission for each site, and the extension holds
 none beyond the loopback daemon and never asks for `<all_urls>`; the debugger needs none, and is limited by the same rules (the
 agent's own tabs, blocked sites, per-site approval, pause, no password field).
+The same goes for the iframes of those tabs, including the ones of another site, which live in another process: the extension
+attaches to them through the debugger session of the tab (`Target.setAutoAttach`, iframes only) and reads each one only if its
+origin passes the same site rules as a page. Chrome's own isolation between sites is not bypassed: each frame is read by a page
+function running in an isolated world of that frame, never across frames.
 
 ## `background`
 Keeps Chrome running in the background (and with it this extension) after its last window is closed. Without it, on macOS
