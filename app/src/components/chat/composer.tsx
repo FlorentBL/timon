@@ -1273,8 +1273,18 @@ function ComposerSettingsPills({
           </button>
         </LlmMenu>
       )}
-      {/* Right after the model it measures. The reasoning level has no pill
-        * of its own: the model's menu already sets it. */}
+      {/* A mission only — before the first send there is no row to carry
+        * the mode yet. The reasoning level has no pill of its own: the
+        * model's menu already sets it. */}
+      {appearance.showPermission && currentMissionId && (
+        <PermissionModeMenu
+          missionId={currentMissionId}
+          compact={compact}
+          className={cn(pill, 'shrink-0', foldedPill)}
+          labelClassName={foldedLabel}
+          refreshKey={`${effBackend}:${thinking ? 'turn' : 'idle'}`}
+        />
+      )}
       {appearance.showContext && currentMissionId && (
         <ComposerContextGauge
           agent={agent}
@@ -1285,17 +1295,6 @@ function ComposerSettingsPills({
           onOpenLlm={onOpenLlm}
           thinking={thinking}
           compact={compact}
-        />
-      )}
-      {/* A mission only — before the first send there is no row to carry
-        * the mode yet. */}
-      {appearance.showPermission && currentMissionId && (
-        <PermissionModeMenu
-          missionId={currentMissionId}
-          compact={compact}
-          className={cn(pill, 'shrink-0', foldedPill)}
-          labelClassName={foldedLabel}
-          refreshKey={`${effBackend}:${thinking ? 'turn' : 'idle'}`}
         />
       )}
     </div>

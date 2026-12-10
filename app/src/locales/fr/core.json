@@ -1988,7 +1988,7 @@
         "plan": "Plan",
         "default": "Demander",
         "acceptEdits": "Accepter les modifs",
-        "auto": "Auto (juge du LLM)",
+        "auto": "Auto",
         "bypassPermissions": "Sans garde-fou",
         "dontAsk": "Ne pas demander"
       },
