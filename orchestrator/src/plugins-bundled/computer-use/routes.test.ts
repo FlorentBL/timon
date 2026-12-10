@@ -581,8 +581,10 @@ test('the desktop\'s open_app refusals keep codes of their own', async () => {
     await assert.rejects(open(), refusal('computer_app_not_found', 404, /No application matches "X"/));
     answers.push({ status: 502, body: { ok: false, code: 'app_launch_failed', error: 'X could not be started (code 256).' } });
     await assert.rejects(open(), refusal('computer_app_launch_failed', 502, /\(code 256\)\. Do not try the shell, Spotlight or the Finder/));
-    answers.push({ status: 501, body: { ok: false, code: 'open_app_unsupported', error: 'Opening an application is only available on macOS for now.' } });
-    await assert.rejects(open(), refusal('computer_open_app_unsupported', 501, /only available on macOS/));
+    answers.push({ status: 501, body: { ok: false, code: 'open_app_unsupported', error: 'Opening an application is not available on Linux yet (Cua Driver is not running, and nothing else opens applications there). Ask the user to open it.' } });
+    await assert.rejects(open(), refusal('computer_open_app_unsupported', 501, /not available on Linux yet \(Cua Driver is not running/));
+    answers.push({ status: 501, body: { ok: false, code: 'open_app_unsupported' } });
+    await assert.rejects(open(), refusal('computer_open_app_unsupported', 501, /not available on this system/));
     answers.push({ status: 403, body: { ok: false, code: 'computer_timon_page', error: 'Timon itself cannot be opened by an agent.' } });
     await assert.rejects(open(), refusal('computer_timon_page', 403, /^Timon itself cannot be opened by an agent/));
     answers.push({ status: 403, body: { ok: false, code: 'computer_background_only', error: 'Notes is allowed in the background only.' } });
