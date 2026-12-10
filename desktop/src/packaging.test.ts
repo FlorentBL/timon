@@ -859,6 +859,11 @@ test('distribution requires the signed daemon staging and verifies from the shel
   // The read-only Task Scheduler questions overlap the check, and are asked again after an approved update or restore.
   assert.ok(body.indexOf('const earlyTask = winService ? readWindowsTask() : null') < body.indexOf('await verifyInstalledRelease()'));
   assert.match(body, /earlyTask && !updateApproved && restoreId === null \? earlyTask : readWindowsTask\(\)/);
+  // The check starts once the shell holds its home, before Electron is ready, and main() awaits that same verdict.
+  const shell = main.slice(main.indexOf('function startShell(): void {'));
+  assert.match(shell, /^function startShell\(\): void \{\n(?:\s*\/\/.*\n)*\s*if \(app\.isPackaged\) earlyReleaseCheck = startReleaseCheck\(\);/);
+  assert.match(main, /const check = earlyReleaseCheck \?\? startReleaseCheck\(\);/);
+  assert.equal(main.match(/startReleaseCheck\(\);/g)?.length, 2, 'no other start than the early one and its fallback');
 });
 
 test('native package CLI hooks exist at their builder-resolved paths', () => {

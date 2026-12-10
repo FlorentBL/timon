@@ -1509,19 +1509,38 @@ function showReleaseCheckWindow(): () => void {
  * to show the check window; the verdict and its messages stay those of
  * `verifyRelease`.
  */
+function startReleaseCheck(): { verdict: Promise<CheckedRelease>; startedAt: number } {
+  const startedAt = Date.now();
+  // A missing key rejects the verdict instead of throwing here: main() reports it as before.
+  const verdict = Promise.resolve().then(() => {
+    const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
+    return verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey);
+  });
+  // Handled where main() awaits it; until then a failure must not count as unhandled.
+  verdict.catch(() => undefined);
+  return { verdict, startedAt };
+}
+
+/**
+ * Started by `startShell`, as soon as this shell holds its home: reading
+ * 1 203 files Defender has never seen took 2.9 s on the first launch after a
+ * Windows update (VM, 10/12/2026), and Electron is not ready yet for part of
+ * it. Nothing of the release runs before main() has the verdict.
+ */
+let earlyReleaseCheck: ReturnType<typeof startReleaseCheck> | null = null;
+
 async function verifyInstalledRelease(): Promise<void> {
-  const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
-  const started = Date.now();
+  const check = earlyReleaseCheck ?? startReleaseCheck();
+  earlyReleaseCheck = null;
+  const waiting = Date.now();
   releasePending = true;
   let stats: CheckedRelease['stats'] | null = null;
   try {
-    ({ stats } = await checkWithWindow({
-      verify: () => verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey),
-      show: showReleaseCheckWindow,
-    }));
+    ({ stats } = await checkWithWindow({ verify: () => check.verdict, show: showReleaseCheckWindow }));
   } finally {
     releasePending = false;
-    console.log(`[desktop] ${describeCheck(Date.now() - started, stats)}`);
+    const now = Date.now();
+    console.log(`[desktop] ${describeCheck(now - check.startedAt, stats, now - waiting)}`);
   }
 }
 
@@ -2044,6 +2063,8 @@ function refuseIncompleteInstall(problem: RuntimeProblem): void {
 }
 
 function startShell(): void {
+  // First, before Electron is ready: only the shell that holds the home checks.
+  if (app.isPackaged) earlyReleaseCheck = startReleaseCheck();
   const restartAfterSetup = setupRestarter({
     validate: () => {
       if (!existsSync(join(desktopHome, 'timon.config.json'))) {

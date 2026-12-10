@@ -46,6 +46,9 @@ test('the log line says where a slow check spent its time', () => {
   assert.equal(describeCheck(6164.4, null), 'release check: 6164 ms');
   assert.equal(describeCheck(6164, { files: 1203, bytes: 13_748_815, inventoryMs: 62.3, readMs: 6020.6, hashMs: 29.4 }),
     'release check: 6164 ms (1203 files, 13.1 MiB: inventory 62 ms, reads 6021 ms of which hashing 29 ms)');
+  assert.equal(describeCheck(2956, { files: 1203, bytes: 13_748_815, inventoryMs: 53, readMs: 2878, hashMs: 31 }, 2610.2),
+    'release check: 2956 ms (1203 files, 13.1 MiB: inventory 53 ms, reads 2878 ms of which hashing 31 ms), the startup waited 2610 ms');
+  assert.equal(describeCheck(120, null, 0), 'release check: 120 ms, the startup waited 0 ms');
 });
 
 test('the concurrent check returns what the synchronous one does, one read or many at a time', async (t) => {
