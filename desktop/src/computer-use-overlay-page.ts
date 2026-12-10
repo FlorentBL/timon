@@ -1,7 +1,8 @@
 /**
  * The page of the ghost pointer: a transparent sheet over the primary display that draws the agent's
  * pointer, its name, the path it just took, a halo on each click and a frame on the accessibility
- * element an action touched. Fixed text, no Electron: the window lives in `computer-use-overlay.ts`.
+ * element an action touched. With a free pointer (`virtual`), the arrow is hollow and appears where the
+ * agent acts without gliding. Fixed text, no Electron: the window lives in `computer-use-overlay.ts`.
  */
 import type { PointerEvent } from './computer-use-pointer.js';
 
@@ -22,6 +23,8 @@ svg.trail polyline.gone{opacity:0}
 #pointer{position:fixed;left:0;top:0;will-change:transform;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 #pointer[hidden]{display:none}
 #pointer svg{display:block}
+#pointer.virtual path{fill:rgba(255,255,255,.85);stroke:${ACCENT};stroke-width:2;stroke-dasharray:3 2}
+#pointer.virtual #label{background:#fff;color:${ACCENT};box-shadow:inset 0 0 0 1.5px ${ACCENT}}
 #label{position:absolute;left:18px;top:20px;max-width:240px;padding:2px 8px;border-radius:10px;background:${ACCENT};color:#fff;font:600 12px/18px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #label:empty{display:none}
 .halo{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid ${ACCENT};box-sizing:border-box;animation:halo .5s ease-out forwards}
@@ -52,6 +55,8 @@ svg.trail polyline.gone{opacity:0}
     var fx = num(e.fromX), fy = num(e.fromY), x = num(e.x), y = num(e.y), ms = Math.max(0, num(e.ms));
     var points = [fx + ',' + fy];
     pointer.hidden = false;
+    // With a free pointer nothing glides: the agent's pointer appears where it acts, with no trail.
+    if (e.virtual === true) { trail.classList.add('gone'); place(x, y); return; }
     trail.classList.remove('gone');
     var start = performance.now();
     function step(now) {
@@ -92,12 +97,14 @@ svg.trail polyline.gone{opacity:0}
   window.timonPointer = function (e) {
     if (!e || typeof e !== 'object') return;
     label.textContent = typeof e.agent === 'string' ? e.agent : '';
+    // Drawn apart from the person's cursor, which did not move: a hollow, dashed arrow.
+    if (e.t === 'move' || e.t === 'click') pointer.classList.toggle('virtual', e.virtual === true);
     if (e.t === 'move') move(e);
     else if (e.t === 'click') click(e);
     else if (e.t === 'frame') box(e);
   };
   window.timonPointerState = function () {
-    return { x: at.x, y: at.y, visible: !pointer.hidden, label: label.textContent, halos: document.querySelectorAll('.halo').length,
+    return { x: at.x, y: at.y, visible: !pointer.hidden, virtual: pointer.classList.contains('virtual'), label: label.textContent, halos: document.querySelectorAll('.halo').length,
       frame: frame.classList.contains('on') ? { x: frame.offsetLeft, y: frame.offsetTop, w: frame.offsetWidth, h: frame.offsetHeight } : null };
   };
 })();
