@@ -56,6 +56,7 @@ export function PermissionModeMenu({
   missionId,
   compact = false,
   className,
+  labelClassName,
   refreshKey,
   fetchImpl = fetch,
 }: {
@@ -63,6 +64,8 @@ export function PermissionModeMenu({
   compact?: boolean;
   /** The trigger's shape, from the host: the composer paints it as a pill. */
   className?: string;
+  /** Passed to the mode's name, so a narrow host can show the icon alone. */
+  labelClassName?: string;
   /** Changes when the level may have moved under the menu (a turn ended, the
    *  backend changed): the level is read again. */
   refreshKey?: string;
@@ -167,7 +170,7 @@ export function PermissionModeMenu({
           )}
         >
           <Icon aria-hidden className={cn('shrink-0', compact ? 'size-3' : 'size-3.5')} />
-          <span className="truncate">{busy ? '…' : permissionModeLabel(state.mode)}</span>
+          <span className={cn('truncate', labelClassName)}>{busy ? '…' : permissionModeLabel(state.mode)}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-64">

@@ -127,7 +127,6 @@ export function useChatAppearanceControls(): Omit<ChatAppearanceValue, 'appearan
 
 const TOGGLE_LABEL: Record<ComposerToggle, string> = {
   showModel: 'chatPage.appearance.model',
-  showEffort: 'chatPage.appearance.effort',
   showPermission: 'chatPage.appearance.permission',
   showBranch: 'chatPage.appearance.branch',
   showContext: 'chatPage.appearance.context',

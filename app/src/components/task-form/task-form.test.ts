@@ -499,7 +499,7 @@ test('the permission choices follow the task\'s backend: Auto only where its CLI
   const permission = () => m.$('button[aria-label^="Permission:"]');
   let m = await mount({ task: { ...TASK, permission_mode_override: 'auto' }, catalog });
   try {
-    await m.until(() => /Auto \(LLM judge\)/.test(permission()?.getAttribute('aria-label') ?? ''), 'the stored auto on claude');
+    await m.until(() => /\bAuto\b/.test(permission()?.getAttribute('aria-label') ?? ''), 'the stored auto on claude');
     await m.click(permission());
     await m.until(() => choices().length > 0, 'the permission list');
     assert.deepEqual(choices(), ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions']);

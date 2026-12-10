@@ -133,7 +133,7 @@ new provider joins the list and opens on its own page.
 
 A model's **Edit** dialog also has a **context window** field. Its placeholder shows the
 window Timon detected (for example `auto · 400k`). If the context gauge in the
-chat (the ring beside the send button, with the maximum in its centre)
+chat (the ring after the permission shield, with the maximum in its centre)
 shows the wrong limit for your plan or gateway, type the right one, such as
 `200k`, `1M` or `128000`. A value you type is used instead of the detected one,
 including the value the CLI reports. Clear the field to go back to detection.

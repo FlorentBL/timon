@@ -34,7 +34,6 @@ test('an explicit choice survives the read, field by field', () => {
     toolCalls: 'stacked',
     showUsage: false,
     showModel: false,
-    showEffort: false,
     showPermission: false,
     showBranch: false,
     showContext: false,
