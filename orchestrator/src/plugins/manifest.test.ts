@@ -16,6 +16,7 @@ import {
   readManifest, PLUGIN_API_VERSION, SLOT_API_VERSIONS, ALLOWED_INJECT, PLUGIN_PERMISSIONS, SENSITIVE_PLUGIN_PERMISSIONS, ORDINARY_PLUGIN_PERMISSIONS,
   dictationEgressLines, PluginManifestSchema, PLUGIN_KINDS,
   PROVIDER_CREDENTIAL_DIRS_MAX, PROVIDER_CREDENTIAL_DIRS_LEGACY_MAX, PROVIDER_CREDENTIAL_DIRS_API_VERSION,
+  PRESENTATION_API_VERSION, PRESENTATION_FIELDS,
 } from './manifest.js';
 
 /** A plugin `package.json`, overriding only what the test observes. */
@@ -331,6 +332,95 @@ test('icon is an SVG of the package, never a URL nor a raster', () => {
     assert.ok(!res.ok, `icon \`${icon}\` should have been refused`);
     assert.match(res.message, /icon/);
   }
+});
+
+/** Every presentation field, valid. */
+const PRESENTATION = {
+  title: 'Acme CRM sync — your contacts in every agent',
+  summary: 'Keeps the Acme CRM contacts a mission reads up to date.',
+  categories: ['productivity', 'crm'],
+  keywords: ['crm', 'contacts', 'Acme'],
+  homepage: 'https://acme.test/timon',
+  repository: 'https://github.com/acme/timon-crm-sync',
+  support: 'help@acme.test',
+};
+
+test('a manifest written before the presentation fields reads the same', () => {
+  const res = readManifest(pkg({ apiVersion: 1, label: 'Acme', description: 'Sync.', author: 'Acme' }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  for (const key of Object.keys(PRESENTATION)) {
+    assert.equal(key in res.manifest, false, `${key} stays absent, not defaulted`);
+  }
+  assert.equal(res.manifest.label, 'Acme');
+});
+
+test('the presentation fields are read from contract 29', () => {
+  const res = readManifest(pkg({ apiVersion: PRESENTATION_API_VERSION, ...PRESENTATION }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(PRESENTATION).map((key) => [key, res.manifest[key as keyof typeof PRESENTATION]])),
+    PRESENTATION,
+  );
+  const page = readManifest(pkg({ support: 'https://acme.test/help' }));
+  assert.ok(page.ok, page.ok ? '' : page.message);
+  assert.equal(page.manifest.support, 'https://acme.test/help');
+});
+
+test('an invalid presentation field refuses a manifest of contract 29, with its path', () => {
+  const invalid: Array<[string, unknown]> = [
+    ['title', ''],
+    ['title', 'two\nlines'],
+    ['title', 'x'.repeat(101)],
+    ['summary', 'x'.repeat(201)],
+    ['summary', 42],
+    ['categories', []],
+    ['categories', ['Productivity']],
+    ['categories', ['a', 'bb', 'cc', 'dd'].map((c) => `cat-${c}`)],
+    ['categories', ['crm', 'crm']],
+    ['keywords', ['x'.repeat(33)]],
+    ['keywords', Array.from({ length: 11 }, (_, i) => `k${i}`)],
+    ['keywords', ['CRM', 'crm']],
+    ['homepage', 'http://acme.test'],
+    ['homepage', 'javascript:alert(1)'],
+    ['homepage', 'https://user:secret@acme.test'],
+    ['homepage', 'acme.test'],
+    ['repository', { type: 'git', url: 'git+https://github.com/acme/x.git' }],
+    ['repository', 'git+https://github.com/acme/x.git'],
+    ['support', 'not an address'],
+    ['support', 'mailto:help@acme.test'],
+    ['support', 'ftp://acme.test'],
+  ];
+  for (const [key, value] of invalid) {
+    const res = readManifest(pkg({ apiVersion: PRESENTATION_API_VERSION, [key]: value }));
+    assert.ok(!res.ok, `${key}: ${JSON.stringify(value)} must be refused`);
+    assert.equal(res.code, 'manifest');
+    assert.match(res.message, new RegExp(`${key}`), `the refusal names \`${key}\``);
+  }
+});
+
+test('below contract 29 an invalid presentation field is dropped, never a refusal', () => {
+  // A key the daemon ignored before 29 cannot start refusing a plugin already installed.
+  const res = readManifest(pkg({
+    apiVersion: PRESENTATION_API_VERSION - 1,
+    repository: { type: 'git', url: 'git+https://github.com/acme/x.git' },
+    title: '',
+    summary: PRESENTATION.summary,
+  }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.equal('repository' in res.manifest, false);
+  assert.equal('title' in res.manifest, false);
+  assert.equal(res.manifest.summary, PRESENTATION.summary, 'a valid one is kept');
+  // The rest of the manifest is judged as before.
+  const broken = readManifest(pkg({ apiVersion: 10, repository: 42, icon: 'icon.png' }));
+  assert.ok(!broken.ok);
+  assert.match(broken.message, /icon/);
+  assert.doesNotMatch(broken.message, /repository/);
+});
+
+test('the presentation fields are listed once, for the manifest and for its leniency', () => {
+  const schemaKeys = Object.keys(PluginManifestSchema.shape);
+  for (const key of Object.keys(PRESENTATION_FIELDS)) assert.ok(schemaKeys.includes(key), key);
+  assert.deepEqual(Object.keys(PRESENTATION_FIELDS).sort(), Object.keys(PRESENTATION).sort());
 });
 
 test('the `examples/plugin-*` templates are accepted by the schema', async () => {

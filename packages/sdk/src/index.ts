@@ -7,6 +7,7 @@
 export {
   PLUGIN_API_VERSION,
   type PluginManifest,
+  type PluginPresentation,
   type PluginSetting,
   type PluginWebhookDecl,
   type PluginDictationDecl,
