@@ -37,7 +37,7 @@ export type PluginForgeIssue = Readonly<{
 
 export type PluginForgeIssueDetails = PluginForgeIssue & Readonly<{
   body: string;
-  /** The body was longer than 8,000 characters and was cut. */
+  /** The body was longer than 65,536 characters (GitHub's own ceiling) and was cut. */
   bodyTruncated: boolean;
   stateReason: 'completed' | 'not_planned' | 'reopened' | 'duplicate' | null;
 }>;

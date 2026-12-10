@@ -2,7 +2,7 @@ import '../test-home.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  actionsJobOf, assertNoForce, CHECK_LOG_TAIL_CHARS, deleteBranchArguments, CHECK_LOG_TAIL_LINES, checkLogTail, FORGE_BODY_LIMIT, FORGE_TITLE_LIMIT, githubForge, githubRepoFromUrl, gitTransport, ISSUE_COMMENT_LIMIT, ISSUE_LIST_LIMIT,
+  actionsJobOf, assertNoForce, CHECK_LOG_TAIL_CHARS, deleteBranchArguments, CHECK_LOG_TAIL_LINES, checkLogTail, FORGE_TITLE_LIMIT, githubForge, githubRepoFromUrl, gitTransport, ISSUE_BODY_LIMIT, ISSUE_COMMENT_LIMIT, ISSUE_LIST_LIMIT,
   parseGeneralReviews, parsePullRequestBranch, parsePullRequestChecks, GENERAL_REVIEW_LIMIT, readWithoutRefusedFields, refusedPullFields, pushArguments, pushCommitArguments, redactedOutput, REVIEW_THREAD_BODY_LIMIT, REVIEW_THREAD_LIMIT, type GitRunner,
 } from './forge.js';
 import type { GhRunner } from './gh.js';
@@ -469,13 +469,13 @@ test('issues: a failure or an odd answer is never a list, and carries no token',
 });
 
 test('one issue: its text bounded and stripped of control characters, its state and reason', async () => {
-  const body = `Steps\u0007 to reproduce\n${'y'.repeat(FORGE_BODY_LIMIT)}`;
+  const body = `Steps\u0007 to reproduce\n${'y'.repeat(ISSUE_BODY_LIMIT)}`;
   const { run, calls } = recorder({ stdout: JSON.stringify({ ...ISSUE, state: 'CLOSED', stateReason: 'NOT_PLANNED', body, comments: [{ body: 'dropped' }] }) });
   const out = await githubForge(null, { gh: run }).issueDetails('acme/app', 212);
   assert.ok(out.ok);
   assert.equal(out.issue.state, 'closed');
   assert.equal(out.issue.stateReason, 'not_planned');
-  assert.equal(out.issue.body.length, FORGE_BODY_LIMIT);
+  assert.equal(out.issue.body.length, ISSUE_BODY_LIMIT);
   assert.equal(out.issue.bodyTruncated, true);
   assert.ok(out.issue.body.startsWith('Steps to reproduce\n'));
   assert.ok(!('comments' in out.issue));
@@ -485,6 +485,14 @@ test('one issue: its text bounded and stripped of control characters, its state 
   assert.ok(open.ok);
   assert.equal(open.issue.bodyTruncated, false);
   assert.equal(open.issue.stateReason, null);
+
+  // A long issue, its acceptance criteria last, arrives whole: they are what
+  // an agent plans from.
+  const long = `${'x'.repeat(12_000)}\n## Acceptance criteria\n- the end`;
+  const whole = await githubForge(null, { gh: recorder({ stdout: JSON.stringify({ ...ISSUE, body: long, stateReason: '' }) }).run }).issueDetails('acme/app', 212);
+  assert.ok(whole.ok);
+  assert.equal(whole.issue.body, long);
+  assert.equal(whole.issue.bodyTruncated, false);
 });
 
 test('one issue: an odd number, a failure or an odd answer is never an issue', async () => {

@@ -14,6 +14,7 @@ import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
 import { resolveHierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
 import type { PoleRecord } from './agents-client';
+import { sharedGet } from '@/lib/shared-read';
 import { deletePole } from './hierarchy-actions';
 import type { WorkspaceData, WorkspaceDialog, WorkspaceMembers } from './workspace-card';
 import { NO_WORKSPACE } from './workspace-selection';
@@ -49,7 +50,7 @@ export function useWorkspaceDirectory({ onChanged }: { onChanged?: () => void } 
         const responses = await Promise.all([
           fetch('/api/ui/workspaces', options),
           fetch('/api/ui/projects', options),
-          fetch('/api/ui/agents', options),
+          sharedGet('/api/ui/agents', { signal: controller.signal }),
         ]);
         const [workspaces, projects, agents] = await Promise.all(responses.map((response) => {
           if (!response.ok) throw new Error(`Request failed (${response.status})`);

@@ -106,6 +106,8 @@ test('the three shapes of provider are coherent', () => {
   assert.deepEqual(definitionProblems({ ...perTurn(), permission: { model: 'sandbox', supportedModes: ['plan', 'bypassPermissions'] } }), []);
   assert.deepEqual(definitionProblems({ ...perTurn(), permission: { model: 'sandbox', nestedSandbox: { level: { flag: '--sandbox', off: 'none', readOnly: ['ro'] } } } }), []);
   assert.deepEqual(definitionProblems({ ...perTurn(), permission: { model: 'mcp-bridge', nestedSandbox: { offArgs: ['--no-sandbox'] } } }), []);
+  assert.deepEqual(definitionProblems({ ...perTurn(), permission: { model: 'sandbox', supportedModes: ['plan', 'acceptEdits', 'auto'], unfencedOnlyModes: ['auto'], nestedSandbox: { offArgs: ['--no-sandbox'] } } }), []);
+  assert.deepEqual(definitionProblems({ ...perTurn(), permission: { model: 'sandbox', unfencedOnlyModes: ['auto', 'dontAsk'], nestedSandbox: { offArgs: ['--no-sandbox'] } } }), [], 'no supportedModes: any mode but plan');
   assert.deepEqual(definitionProblems(persistentDriver()), []);
   assert.deepEqual(definitionProblems(remote()), []);
 });
@@ -121,6 +123,13 @@ test('a capability declared without the member that serves it is refused, naming
     ['supportedModes naming an unknown mode', (d) => { d.permission = { model: 'sandbox', supportedModes: ['plan', 'yolo'] }; }, /supportedModes.*unknown modes "yolo"/],
     ['supportedModes listing a mode twice', (d) => { d.permission = { model: 'sandbox', supportedModes: ['plan', 'plan'] }; }, /supportedModes.*twice/],
     ['supportedModes without plan', (d) => { d.permission = { model: 'sandbox', supportedModes: ['bypassPermissions'] }; }, /supportedModes.*must include 'plan'/],
+    ['unfencedOnlyModes that is not a list', (d) => { d.permission = { model: 'sandbox', unfencedOnlyModes: 'auto', nestedSandbox: { offArgs: ['-x'] } }; }, /unfencedOnlyModes.*non-empty list/],
+    ['an empty unfencedOnlyModes', (d) => { d.permission = { model: 'sandbox', unfencedOnlyModes: [], nestedSandbox: { offArgs: ['-x'] } }; }, /unfencedOnlyModes.*non-empty list/],
+    ['unfencedOnlyModes outside supportedModes', (d) => { d.permission = { model: 'sandbox', supportedModes: ['plan', 'acceptEdits'], unfencedOnlyModes: ['auto'], nestedSandbox: { offArgs: ['-x'] } }; }, /unfencedOnlyModes.*"auto".*supportedModes/],
+    ['unfencedOnlyModes naming an unknown mode', (d) => { d.permission = { model: 'sandbox', unfencedOnlyModes: ['yolo'], nestedSandbox: { offArgs: ['-x'] } }; }, /unfencedOnlyModes.*"yolo"/],
+    ['unfencedOnlyModes listing a mode twice', (d) => { d.permission = { model: 'sandbox', unfencedOnlyModes: ['auto', 'auto'], nestedSandbox: { offArgs: ['-x'] } }; }, /unfencedOnlyModes.*twice/],
+    ['unfencedOnlyModes withdrawing plan', (d) => { d.permission = { model: 'sandbox', unfencedOnlyModes: ['plan'], nestedSandbox: { offArgs: ['-x'] } }; }, /unfencedOnlyModes.*cannot list 'plan'/],
+    ['unfencedOnlyModes without a nested sandbox', (d) => { d.permission = { model: 'sandbox', unfencedOnlyModes: ['auto'] }; }, /unfencedOnlyModes.*needs `permission\.nestedSandbox`/],
     ['a nestedSandbox that says nothing', (d) => { d.permission = { model: 'sandbox', nestedSandbox: {} }; }, /nestedSandbox.*`level`, `offArgs` or both/],
     ['a nestedSandbox level that is no option', (d) => { d.permission = { model: 'sandbox', nestedSandbox: { level: { flag: 'sandbox', off: 'none' } } }; }, /nestedSandbox\.level\.flag/],
     ['a nestedSandbox read-only level that turns it off', (d) => { d.permission = { model: 'sandbox', nestedSandbox: { level: { flag: '--sandbox', off: 'none', readOnly: ['none'] } } }; }, /nestedSandbox\.level\.readOnly/],

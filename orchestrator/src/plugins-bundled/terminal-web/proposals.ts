@@ -13,6 +13,7 @@ import type { Request, Response, Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isAutonomousMission, missionPermissionModel } from '../../agent.js';
+import { splitCardMessage } from '../../chat-post.js';
 import type { PermissionModel } from '../../backends/types.js';
 import { dbApi, type MissionRow, type UserRow } from '../../db.js';
 import { auditRequest } from '../../users/audit-actor.js';
@@ -116,9 +117,11 @@ export function raiseCommandRequest(
   permissionModel: (missionId: string) => PermissionModel | null,
   origin?: RequestOrigin,
 ): RaisedCommand {
-  const parsed = ProposalBody.safeParse(rawBody ?? {});
+  const card = splitCardMessage(rawBody);
+  if (!card.ok) return { reply: { status: 400, body: { error: 'invalid_request', message: card.defect } } };
+  const parsed = ProposalBody.safeParse(card.rest);
   if (!parsed.success) {
-    return { reply: { status: 400, body: { error: 'invalid_request', message: 'expected { command: single line, note?, session_id? }' } } };
+    return { reply: { status: 400, body: { error: 'invalid_request', message: 'expected { command: single line, note?, session_id?, message? }' } } };
   }
   const mission = dbApi.getMission(missionId);
   const owner = mission?.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
@@ -135,6 +138,7 @@ export function raiseCommandRequest(
     command: parsed.data.command,
     note: parsed.data.note ?? null,
     sessionId: parsed.data.session_id?.toLowerCase() ?? null,
+    message: card.message,
     origin,
   });
   // The text itself stays out of the audit trail: it may quote a secret.

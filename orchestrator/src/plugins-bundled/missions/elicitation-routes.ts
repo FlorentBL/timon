@@ -12,7 +12,8 @@ import type express from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import {
-  answerElicitation, getElicitation, listElicitations, MAX_ELICITATION_VALUE_CHARS,
+  answerElicitation, ELICITATION_WITHDRAWN_MESSAGE, getElicitation, listElicitations, MAX_ELICITATION_VALUE_CHARS,
+  withdrawnElicitationMission,
 } from '../../elicitations.js';
 import { forbidden, isPersonAuth, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
@@ -59,6 +60,13 @@ export function registerElicitationRoutes(app: express.IRouter): void {
     }
     const view = getElicitation(req.params.id);
     const viewer = viewerFromRequest(req);
+    // The agent gave the request up while the card was still shown: say so,
+    // rather than "already answered", to whoever can read the mission.
+    const withdrawnFrom = view ? undefined : withdrawnElicitationMission(req.params.id);
+    if (withdrawnFrom && scopedDb(viewer).getMission(withdrawnFrom)) {
+      res.status(409).json(apiError('elicitation_withdrawn', ELICITATION_WITHDRAWN_MESSAGE));
+      return;
+    }
     if (!view || !scopedDb(viewer).getMission(view.missionId)) {
       res.status(404).json(apiError('elicitation_gone', 'elicitation not found (already answered or expired)'));
       return;
@@ -66,6 +74,7 @@ export function registerElicitationRoutes(app: express.IRouter): void {
     const result = answerElicitation(view.id, body, { kind: 'user', id: viewer?.id ?? null });
     if (!result.ok) {
       if (result.code === 'not_found') res.status(404).json(apiError('elicitation_gone', result.message));
+      else if (result.code === 'withdrawn') res.status(409).json(apiError('elicitation_withdrawn', result.message));
       else res.status(400).json(apiError('elicitation_content_invalid', result.message));
       return;
     }

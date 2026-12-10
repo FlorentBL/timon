@@ -120,7 +120,9 @@ weigh up to 15 MB, and a task holds up to 20 files (100 MB in total).
 - **The agent reads them.** When the task starts, its agent is told where each
   file is on this machine and opens it with its own tools, images included.
   The automatic reviews and repair iterations of the same work receive the
-  original task's files too.
+  original task's files too. Under [mission isolation](mission-isolation.md),
+  the mission that runs the task reads these files, read-only, and no other
+  task's.
 - **They live as long as the task.** Deleting the task deletes its files.
 - **Who can use them.** Attaching or removing a file needs the right to change
   Kanban tasks; seeing them needs the right to read the Kanban. Nobody sees the
@@ -142,6 +144,8 @@ Agents see the list of a task's files with `kanban_get` (`timon task get`).
 ### Which agent and model run a task
 
 A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it.
+
+An agent Timon creates this way works in the project's registered folder, whatever the task type and whichever agent the task names: a lead that belongs to no project can hand a task to a project by naming itself, and the project's code tasks still get a worktree, a review and a merge. When the project has no registered folder and the named agent does not belong to it, Timon cannot create the role agent: the task is blocked with that reason, and `kanban_add` warns about it when you create the task. Register the project's folder, or assign one of its agents, then retry the task.
 
 When you specify a project with a registered folder for a `code` or `merge` task, choose an agent whose working directory is in that project's repository. For a `code` task in a project without Git, choose an agent in the project's folder. Timon rejects a mismatched assignment even when the project has a pinned role. A queued task whose worktree belongs to another repository is blocked before it starts.
 

@@ -8,8 +8,8 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "dictation-models.json", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/provider-testing": "^0.24.0",
-    "@timon-ai/sdk": "^0.24.0"
+    "@timon-ai/provider-testing": "^0.28.0",
+    "@timon-ai/sdk": "^0.28.0"
   },
   "timon": {
     "id": "example-dictation",

@@ -1578,6 +1578,7 @@
     "interruptionStopped": "tour interrompu à la main depuis le chat (la conversation reste reprenable)",
     "interruptionTimeout": "mission tuée : tour silencieux trop longtemps",
     "interruptionTurnBudget": "mission arrêtée : budget de durée du tour atteint, alors qu'elle travaillait encore",
+    "interruptionToolLoop": "mission arrêtée : l'agent répétait le même appel d'outil",
     "interruptionCrash": "mission tuée : arrêt inattendu",
     "interruptionUnknown": "mission tuée : cause indéterminée (aucun signal exploitable)",
     "interruptionDefault": "mission interrompue",
@@ -1949,7 +1950,6 @@
     "backendModelOfConv": "Backend + modèle de cette conversation",
     "currentlyRunning": "en cours : {model}",
     "perMissionOverride": "Override per-mission ; n'affecte pas la config de l'agent",
-    "thinkingLevelIcon": "Niveau de raisonnement",
     "composerProject": "Projet {name}",
     "projectSettings": "Réglages du projet…",
     "copyMarkdown": "Copier en Markdown",
@@ -1989,7 +1989,7 @@
         "plan": "Plan",
         "default": "Demander",
         "acceptEdits": "Accepter les modifs",
-        "auto": "Auto (juge du LLM)",
+        "auto": "Auto",
         "bypassPermissions": "Sans garde-fou",
         "dontAsk": "Ne pas demander"
       },
@@ -2114,7 +2114,6 @@
       },
       "controls": "Contrôles de la saisie",
       "model": "Modèle",
-      "effort": "Effort de réflexion",
       "permission": "Mode de permission",
       "branch": "Branche git",
       "context": "Contexte utilisé",
@@ -2414,7 +2413,9 @@
     "permissionModeLabel": "Mode de permission",
     "permissionModeIgnored": "Ce mode est ignoré : le backend applique sa propre configuration de permissions. Pour opencode, modifiez la clé permission de son fichier opencode.json.",
     "permissionModeRunsAsPlan": "Ce backend ne sait pas exécuter {mode} : l'agent tourne en plan (lecture seule). Choisissez l'un des modes qu'il prend en charge.",
-    "permissionModeRunsAsAcceptEdits": "Ce backend n'a pas de juge à lui : l'agent tourne en Accepter les modifs."
+    "permissionModeRunsAsAcceptEdits": "Ce backend n'a pas de juge à lui : l'agent tourne en Accepter les modifs.",
+    "permissionModeFencedAuto": "Auto tourne en Accepter les modifs : sous l'isolation de Timon, le relecteur de {backend} n'est jamais consulté.",
+    "permissionModeFencedBackend": "le CLI"
   },
   "route": {
     "unknown": "Aucune page n'est enregistrée pour {path}.",

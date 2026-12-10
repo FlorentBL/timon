@@ -63,7 +63,7 @@ machine (loopback address). There is no analytics, no telemetry, no remote code 
   and sent to your local daemon. The daemon keeps a 300-character excerpt of each reading, never the page. For a watch read
   by Timon, the daemon itself fetches the public page, without your cookies.
 
-- Only if you switch on **Autonomous agents** (off by default): the name and account label you typed for this Chrome profile, the
+- Unless you switch **Autonomous agents** off (on by default): the name and account label you typed for this Chrome profile, the
   addresses of the sites the agents are on and how many tabs each has, to your own daemon. What an agent reads in its window
   (page text, outline, screenshots, the result of `javascript_exec`) goes to the agent that asked, through your daemon and
   the agent's model provider like any other tool result. The extension also keeps a random key in its own storage and reports it

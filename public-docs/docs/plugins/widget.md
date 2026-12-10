@@ -55,6 +55,8 @@ return h(Tile, { title: 'Issues', subtitle: onTab ? undefined : left, actions: i
 
 A widget placed in a chat column (`chat.left.widget`, `chat.right.widget`) does not get a fixed width: the user resizes each column, from 240 to 800px, and can open a second column per side. Lay the body out for any width in that range — no fixed pixel width, let rows wrap or truncate. A second column, like a column tab, is a zone of its own (`chat.right.widget#…`) governed by its column's slot: register in the column's slot as usual, never under a tab's zone ID, which belongs to one user's layout.
 
+To know which conversation its column shows, a widget reads `useChatMission()` from `@timon/ui`: `{ missionId, agentId, project }`, where `missionId` is `null` until a conversation is picked, and the whole value is `null` outside a chat column (in the cockpit, for instance). Each chat island has its own column, so two chats side by side give each widget the mission of its own island; do not read `?mission=` from the address. It is read-only, and needs `apiVersion: 24`.
+
 ## On the top bar
 
 The right side of the top bar is a widget zone laid out as one line, `topbar.widget`, 36px tall. It only admits widgets registered with `bar: true`; any other card is refused there before the drop. Register in `cockpit.widget` as usual, set `zone: 'topbar.widget'` to make the top bar its first place, and `placedByDefault: true` only if the surface was already on screen before it became a widget.

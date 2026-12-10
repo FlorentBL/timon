@@ -275,7 +275,7 @@ function RenameForm({ device, onDone }: { device: PairedDevice; onDone: (renamed
     <form onSubmit={(event) => void submit(event)} className="flex flex-wrap items-center gap-2">
       <input
         aria-label={t('devicesSettings.renameLabel')}
-        className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px]"
+        className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]"
         value={name}
         maxLength={DEVICE_NAME_MAX}
         autoFocus

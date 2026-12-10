@@ -124,6 +124,9 @@ test('the chip of a posting call leaves its text to the thread', () => {
   assert.deepEqual(chipInput('mcp__timon_ask__question', { message: REPORT, ...QUESTIONS }), QUESTIONS);
   assert.deepEqual(chipInput('mcp__timon_ask__kanban_plan', { message: REPORT, chantier: 'X' }), { chantier: 'X' });
   assert.deepEqual(chipInput('mcp__timon_permission__ask_user', { message: REPORT, ...QUESTIONS }), QUESTIONS);
+  for (const tool of ['terminal_propose', 'ui_render', 'secret_request', 'computer_use_propose', 'widgets_propose', 'islands_propose', 'nav_propose', 'ui_navigate', 'workflow_propose', 'trigger_create']) {
+    assert.deepEqual(chipInput(`mcp__timon__${tool}`, { message: REPORT, note: 'n' }), { note: 'n' }, tool);
+  }
   // Another tool's own `message` / `text` is what it is about: kept.
   assert.deepEqual(chipInput('mcp__timon__agent_send_message', { message: 'hi' }), { message: 'hi' });
   assert.deepEqual(chipInput('mcp__other__chat_post_message', { text: 'hi' }), { text: 'hi' });

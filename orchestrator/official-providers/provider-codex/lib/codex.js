@@ -41,14 +41,16 @@
  * the mission's private folder, the account a launch runs on, the git folders a sandbox must open, the
  * base environment, the program's version and the pictures the CLI generated all come from the daemon.
  */
-import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { codexApiKey, codexAuthPath, inspectCodexAuth } from './auth.js';
+import { exposeCodexAuth, linksElsewhere, returnRefreshedAuth } from './auth-link.js';
 import { compactCodexThread } from './compact.js';
-import { codexContextSnapshot } from './context.js';
+import { codexContextSnapshot, codexSentInstructions } from './context.js';
 import { mapCodexEvent } from './events.js';
 import { codexAccountLevels, codexAccountModels, codexAccountSlugs } from './models-cache.js';
+import { createCodexModels } from './models-probe.js';
 import { createCodexUsage } from './usage.js';
 import { codexLoginDriver } from './login.js';
 import { manifestBackend } from './manifest.js';
@@ -65,22 +67,10 @@ export const CODEX_CREDENTIAL_DIR_ENV = Object.freeze(['CODEX_AUTH_DIR']);
 const REMEMBERED_MISSIONS = 256;
 
 /** Exported for the test: `dst` is a symlink that does not lead to `src`. */
-export function linksElsewhere(dst, src) {
-    try {
-        if (!lstatSync(dst).isSymbolicLink())
-            return false;
-    }
-    catch {
-        return false;
-    }
-    try {
-        return realpathSync(dst) !== realpathSync(src);
-    }
-    catch {
-        // Dangling: whatever it pointed to is gone.
-        return true;
-    }
-}
+export { linksElsewhere };
+
+/** The marker of the sign-in a mission's `auth.json` came from, beside it in the mission's folder. */
+const AUTH_SOURCE_MARKER = '.timon-auth-source';
 
 function parseVersion(text) {
     return /(\d+)\.(\d+)\.(\d+)/.exec(text)?.[0] ?? null;
@@ -258,6 +248,48 @@ function tokenAskers(plan) {
     return names;
 }
 
+/**
+ * `tool_timeout_sec` of the forms server (`timon_ask`: a question, a plan to approve), in seconds.
+ * Codex ends any MCP tool call at its own limit (60 s on older CLIs, 300 s on 0.169: "timed out
+ * awaiting tools/call after 300s"), then cancels it, and sends no progress token on `tools/call`, so
+ * the bridge's heartbeat cannot keep it open: without this line a question the person had not
+ * answered yet was cut on codex's side, the agent went on without the answer, and the card was
+ * retired as abandoned. Checked on codex 0.169 with a server that answers after 330 s: cut at 300 s
+ * without the line, answer delivered with it. In a conversation a question waits for the person, so the limit is a
+ * year, which codex reads as "never". An autonomous mission is still bounded by Timon's own card
+ * delay, which answers long before.
+ */
+export const FORMS_TOOL_TIMEOUT_SEC = 365 * 24 * 60 * 60;
+
+/**
+ * The table keys of the servers whose calls wait for a person: the forms server, by role. Keys as
+ * `serializeCodexMcpToml` writes them (a character outside a TOML bare key becomes `_`).
+ *
+ * @param {import('@timon-ai/sdk/provider').ProviderMcpPlan} plan
+ * @returns {Set<string>}
+ */
+function personWaiters(plan) {
+    return new Set(plan.servers
+        .filter((server) => server.role === 'forms')
+        .map((server) => server.name.replace(/[^A-Za-z0-9_-]+/g, '_')));
+}
+
+/**
+ * Gives the named `[mcp_servers.<key>]` tables a `tool_timeout_sec`. The line goes right under the
+ * table's header: in TOML a key belongs to the last header above it, so it can never land in the
+ * server's `.env` sub-table.
+ *
+ * @param {string | null} toml what `serializeCodexMcpToml` wrote
+ * @param {Set<string>} keys
+ * @param {number} seconds
+ * @returns {string | null}
+ */
+export function withToolTimeout(toml, keys, seconds) {
+    if (!toml || keys.size === 0)
+        return toml;
+    return toml.replace(/^\[mcp_servers\.([A-Za-z0-9_-]+)\]$/gm, (header, key) => (keys.has(key) ? `${header}\ntool_timeout_sec = ${seconds}` : header));
+}
+
 /** MIME → file extension for attached images. Codex infers the format from the
  *  content, but a correct extension avoids ambiguity. */
 const IMAGE_EXT = {
@@ -316,7 +348,9 @@ export const READ_ONLY_DISABLED_FEATURES = Object.freeze(['shell_tool', 'unified
  * Not `--approve-for-me`, which sets the same three things: clap refuses it next to `--sandbox`, and
  * the core finds and rewrites `--sandbox` to put a launch under the mission fence (`nestedSandbox`).
  * Under the fence the sandbox is `danger-full-access`, nothing is ever blocked, so nothing reaches the
- * reviewer: the fence is the only limit, as before. MCP calls are never reviewed either: every server
+ * reviewer: the fence is the only limit. That is why `auto` is declared in `CODEX_UNFENCED_ONLY_MODES`:
+ * where the fence applies, Timon offers no Auto for Codex and runs an `auto` agent in `acceptEdits`,
+ * which these arguments then never see. MCP calls are never reviewed either: every server
  * of the per-mission config carries `default_tools_approval_mode = "approve"`. Nor is an outbound
  * request: `sandboxToml` opens the network, which the `timon` CLI needs at every call.
  */
@@ -331,6 +365,14 @@ const AUTO_REVIEW_ARGS = Object.freeze(['-c', 'approval_policy="on-request"', '-
  */
 export const CODEX_SUPPORTED_MODES = Object.freeze(['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
 
+/**
+ * The modes Codex honours only outside Timon's fence (`PermissionStrategy.unfencedOnlyModes`):
+ * Auto-review judges what Codex's own sandbox refuses, and the fence turns that sandbox off.
+ *
+ * @type {readonly import('@timon-ai/sdk/provider').PermissionMode[]}
+ */
+export const CODEX_UNFENCED_ONLY_MODES = Object.freeze(['auto']);
+
 /** The arguments that hand the sandbox's refusals to Auto-review: `auto` (or its sandbox name) only. */
 export function autoReviewArgs(permissionMode) {
     return permissionMode === 'auto' || permissionMode === 'workspace-write' ? [...AUTO_REVIEW_ARGS] : [];
@@ -344,6 +386,35 @@ function combineSystemAndUser(systemPrompt, message) {
 }
 
 /**
+ * What a resumed turn writes on stdin (#316). `sent` is what the thread already holds of the
+ * instructions (`codexSentInstructions`), null when the preamble must be sent whole.
+ *
+ * The preamble is rebuilt at every turn and part of it moves with the message (the memory rules
+ * recalled for it, a permission mode changed mid-mission): hashing it would re-send all of it
+ * almost every time. Its new lines go out instead, under a header that does not read as a full
+ * preamble (`# Instructions update`), so a compaction still brings the whole one back. When most
+ * of it changed (another agent's prompt, a role switch), the whole preamble is cheaper to follow
+ * than a patchwork.
+ *
+ * @param {string} systemPrompt
+ * @param {string} message
+ * @param {Set<string> | null} sent
+ */
+export function resumedTurnInput(systemPrompt, message, sent) {
+    if (!sent)
+        return combineSystemAndUser(systemPrompt, message);
+    const lines = systemPrompt.split('\n').map((l) => l.trim()).filter(Boolean);
+    const added = [...new Set(lines.filter((l) => !sent.has(l)))];
+    if (added.length === 0)
+        return message;
+    if (added.length * 2 > new Set(lines).size)
+        return combineSystemAndUser(systemPrompt, message);
+    return '# Instructions update\n'
+        + 'Your instructions changed since they were sent. The lines below are new: they replace any earlier instruction they contradict, and everything else still stands.\n\n'
+        + `${added.join('\n')}\n\n# Task\n${message}`;
+}
+
+/**
  * The Codex provider, written against `ctx.provider` only.
  *
  * @param {import('@timon-ai/sdk/provider').ProviderServices} services `ctx.provider`
@@ -353,6 +424,7 @@ function combineSystemAndUser(systemPrompt, message) {
 export function createCodexProvider(services, log) {
     const { runtime } = services;
     const { getCodexAccountUsage, getCodexUsage } = createCodexUsage(runtime);
+    const { discover: discoverModels } = createCodexModels(services, CODEX.binary.names[0]);
     /** `codex --version`, once per daemon lifetime; null when unknown. */
     let cliVersion;
     /** Where each mission's CODEX_HOME is and when its running turn started: the `result` goes looking for the rollout and the pictures there. */
@@ -389,6 +461,41 @@ export function createCodexProvider(services, log) {
         }
     }
 
+    /** Said once per daemon: on Windows without the privilege every mission copies, which is expected. */
+    let copyAnnounced = false;
+    /**
+     * Exposes the sign-in at `authSrc` in a mission's folder for the coming turn (`exposeCodexAuth`)
+     * and records where it came from. Returns the real path of that sign-in: the only file a refresh
+     * made in the mission is ever written back to. The marker only says whether the last turn ran on
+     * the same sign-in; it never names a file to write.
+     */
+    function exposeSignIn(authSrc, { dest, marker, link, writeMarker }) {
+        const source = realpathSync(authSrc);
+        let previousSource;
+        try { previousSource = readFileSync(marker, 'utf8'); }
+        catch { /* A mission adopted from the old dialect has no source marker yet. */ }
+        const method = exposeCodexAuth({ dest, source, sameSource: previousSource === source, link, warn: (text) => log.warn(text) });
+        if (method === 'copy' && !copyAnnounced) {
+            copyAnnounced = true;
+            log.warn('codex: auth.json is copied into mission homes (no symbolic link possible): a sign-in a mission refreshes is copied back at the end of its turn');
+        }
+        writeMarker(source);
+        return source;
+    }
+
+    /** Writes a sign-in the CLI refreshed in the mission's folder back to its source. Never throws. */
+    function returnSignIn(home, source) {
+        if (!home || !source)
+            return;
+        try {
+            if (returnRefreshedAuth(join(home, 'auth.json'), source) === 'failed')
+                log.warn('codex: the mission refreshed its sign-in but it could not be written back to its source; the next turn tries again');
+        }
+        catch (error) {
+            log.warn(`codex: the mission's sign-in could not be compared with its source (${error instanceof Error ? error.message : error})`);
+        }
+    }
+
     /**
      * Builds (or refreshes) the per-mission CODEX_HOME and returns its folder. Idempotent —
      * re-callable on follow-up turns of the same mission. The base Timon config (network + the
@@ -401,27 +508,21 @@ export function createCodexProvider(services, log) {
         // auth.json → the sign-in of the host (or of the subscription account). A symlink keeps the
         // mission in step with the host's token refreshes. On Windows creating one needs a privilege
         // most accounts lack, and the old silent `catch` let the mission start without credentials:
-        // codex answered 401 and the tester had no clue (TIM-0009). A hard link is the next best
-        // thing (same volume, follows rewrites in place); a copy is the floor, and failing all
-        // three is an error worth reading (`scratch.link` walks that chain).
+        // codex answered 401 and the tester had no clue (TIM-0009). `scratch.link` walks symbolic
+        // link, hard link, copy, and failing all three is an error worth reading; a hard link is
+        // turned into a copy, and a copy the CLI refreshed goes back to its source (`auth-link.js`).
         // A subscription account (TODO #52) links its own sign-in instead. A link left by an
-        // earlier turn on another sign-in is replaced, including a hard link or copy. Remember the
-        // source, not its contents: a credential refreshed by the CLI stays valid on the same account.
+        // earlier turn on another sign-in is replaced, including a copy, and nothing of it is
+        // written anywhere: only the sign-in this turn runs on ever receives a refresh.
         const authSrc = accountAuth ?? codexAuthPath();
+        let authSource = null;
         if (useAuthFile && existsSync(authSrc)) {
-            const source = realpathSync(authSrc);
-            let previousSource;
-            try { previousSource = readFileSync(scratch.resolve('.timon-auth-source'), 'utf8'); }
-            catch { /* A mission adopted from the old dialect has no source marker yet. */ }
-            if (previousSource !== source || linksElsewhere(scratch.resolve('auth.json'), authSrc))
-                scratch.remove('auth.json');
-            if (!scratch.has('auth.json')) {
-                const method = scratch.link(authSrc, 'auth.json');
-                if (method === 'copy') {
-                    log.warn('codex: auth.json copied into the mission home (no link possible): a login refresh on the host will not reach running missions');
-                }
-            }
-            scratch.writeFile('.timon-auth-source', source);
+            authSource = exposeSignIn(authSrc, {
+                dest: scratch.resolve('auth.json'),
+                marker: scratch.resolve(AUTH_SOURCE_MARKER),
+                link: () => scratch.link(authSrc, 'auth.json'),
+                writeMarker: (source) => scratch.writeFile(AUTH_SOURCE_MARKER, source),
+            });
         }
 
         // The agent's opt-in servers come after Timon's in the plan; the daemon already removed from
@@ -430,9 +531,9 @@ export function createCodexProvider(services, log) {
         // forms server only serves its forms (a question, the Kanban planner).
         const plan = await services.mcp(opts);
         const askers = tokenAskers(plan);
-        const servers = runtime.mcp.serializeCodexMcpToml(withoutToken(plan), {
+        const servers = withToolTimeout(runtime.mcp.serializeCodexMcpToml(withoutToken(plan), {
             forward: (server) => (askers.has(server.name) ? ['TIMON_API_TOKEN'] : []),
-        });
+        }), personWaiters(plan), FORMS_TOOL_TIMEOUT_SEC);
         // config.toml. Rewritten every spawn so MCP toggles take effect on the next turn without
         // surgery. The provider's root key first (a TOML constraint), then the Windows sandbox, the
         // base Timon config, the servers, and the custom provider block — each stays independent.
@@ -451,7 +552,7 @@ export function createCodexProvider(services, log) {
         const generated = scratch.resolve('generated_images');
         mkdirSync(generated, { recursive: true });
         services.media.allowShow(opts.missionId, generated);
-        return scratch;
+        return { scratch, authSource };
     }
 
     return {
@@ -508,9 +609,9 @@ export function createCodexProvider(services, log) {
                 if (auth.source === 'environment')
                     apiKey = codexApiKey(env);
             }
-            const scratch = await ensureCodexHome(opts, profile, { useAuthFile: !apiKey && !profile.providerConfig, accountAuth });
+            const { scratch, authSource } = await ensureCodexHome(opts, profile, { useAuthFile: !apiKey && !profile.providerConfig, accountAuth });
             const imagePaths = writeTurnImages(scratch, opts.images);
-            remember(opts.missionId, { home: scratch.path, since: Date.now() });
+            remember(opts.missionId, { home: scratch.path, since: Date.now(), authSource });
             await assertCliVersion(profile.cmd, profile.minCliVersion);
             const args = ['exec', '--json', '--skip-git-repo-check'];
             // exec-level options: they must come before the `resume` subcommand.
@@ -558,7 +659,14 @@ export function createCodexProvider(services, log) {
                     // Blanked: an inherited key would override the account's sign-in.
                     ...(account ? { CODEX_API_KEY: '' } : {}),
                 },
-                initialStdin: combineSystemAndUser(opts.systemPrompt, opts.message),
+                // A resumed thread already holds the preamble from its first turn: sending it again
+                // appended another ~5k-token copy on every follow-up (#316). Only what changed since
+                // goes out, or the whole of it after a compaction, which can drop that first message:
+                // the rollout says so. A resume that falls back to a fresh thread (rollout lost) is
+                // relaunched with resumeSession null, so it gets the full preamble again.
+                initialStdin: opts.resumeSession
+                    ? resumedTurnInput(opts.systemPrompt, opts.message, codexSentInstructions(scratch.path, opts.resumeSession))
+                    : combineSystemAndUser(opts.systemPrompt, opts.message),
             };
         },
         session: {
@@ -602,37 +710,20 @@ export function createCodexProvider(services, log) {
                     }
                     const useAuthFile = !apiKey && !profile?.providerConfig;
                     const authSrc = accountAuth ?? codexAuthPath(env);
+                    let authSource = null;
                     if (useAuthFile && existsSync(authSrc)) {
-                        const source = realpathSync(authSrc);
-                        const marker = join(ctx.scratch, '.timon-auth-source');
                         const dest = join(ctx.scratch, 'auth.json');
-                        let previousSource;
-                        try { previousSource = readFileSync(marker, 'utf8'); } catch { /* first refresh */ }
-                        let staleCopy = false;
-                        if (existsSync(dest)) {
-                            try {
-                                const destStat = lstatSync(dest);
-                                const srcStat = statSync(authSrc);
-                                if (!destStat.isSymbolicLink() && destStat.ino !== srcStat.ino && srcStat.mtimeMs > destStat.mtimeMs) {
-                                    staleCopy = true;
-                                }
-                            } catch { /* re-link below if unreadable */ }
-                        }
-                        if (previousSource !== source || linksElsewhere(dest, authSrc) || staleCopy) {
-                            try { unlinkSync(dest); } catch { /* absent */ }
-                        }
-                        if (!existsSync(dest)) {
-                            let method;
-                            try { symlinkSync(authSrc, dest); method = 'symlink'; }
-                            catch {
-                                try { linkSync(authSrc, dest); method = 'hardlink'; }
-                                catch { copyFileSync(authSrc, dest); method = 'copy'; }
-                            }
-                            if (method === 'copy') {
-                                log.warn('codex: auth.json copied into the mission home (no link possible): a login refresh on the host will not reach running missions');
-                            }
-                        }
-                        writeFileSync(marker, source, 'utf8');
+                        const marker = join(ctx.scratch, AUTH_SOURCE_MARKER);
+                        // No hard link here: the CLI refuses to persist a sign-in whose file has two.
+                        authSource = exposeSignIn(authSrc, {
+                            dest,
+                            marker,
+                            link: () => {
+                                try { symlinkSync(realpathSync(authSrc), dest); return 'symlink'; }
+                                catch { copyFileSync(authSrc, dest); return 'copy'; }
+                            },
+                            writeMarker: (source) => writeFileSync(marker, source, 'utf8'),
+                        });
                     }
                     const spawnEnv = {
                         ...(ctx.env ?? {}),
@@ -641,7 +732,13 @@ export function createCodexProvider(services, log) {
                         ...(apiKey ? { CODEX_API_KEY: apiKey } : {}),
                         ...(account ? { CODEX_API_KEY: '' } : {}),
                     };
-                    return compactCodexThread(services.binary, { ...ctx, env: spawnEnv }, profile?.cmd ?? CODEX.binary.names[0]);
+                    try {
+                        return await compactCodexThread(services.binary, { ...ctx, env: spawnEnv }, profile?.cmd ?? CODEX.binary.names[0]);
+                    }
+                    finally {
+                        // The compaction's own model call may have refreshed the sign-in.
+                        returnSignIn(ctx.scratch, authSource);
+                    }
                 },
             },
         },
@@ -669,10 +766,12 @@ export function createCodexProvider(services, log) {
         // the reviewer.
         //
         // `auto` is listed: Auto-review is the judge behind it (`autoReviewArgs`). An unset mode
-        // resolves as `auto`, the `workspace-write` an agent with no mode always ran in here.
+        // resolves as `auto`, the `workspace-write` an agent with no mode always ran in here. It is
+        // also unfenced-only: where the fence applies, the core withdraws it and runs `acceptEdits`.
         permission: {
             model: 'sandbox',
             supportedModes: [...CODEX_SUPPORTED_MODES],
+            unfencedOnlyModes: [...CODEX_UNFENCED_ONLY_MODES],
             nestedSandbox: { level: { flag: '--sandbox', off: 'danger-full-access', readOnly: ['read-only'] } },
         },
         // A throttle or quota surfaces as `turn.failed`/`error`, normalised into a
@@ -680,6 +779,9 @@ export function createCodexProvider(services, log) {
         // reopening time (see `rate-limit.ts`).
         limits: { reporting: 'textual' },
         mcp: { timon: true },
+        // The models the CLI itself offers (`codex debug models`): the cache file below is only as fresh as
+        // the person's own last `codex` run, and is never written on an API key sign-in.
+        models: { discover: discoverModels },
         usage: {
             // `options.force`: a person's ↻ (`UsageProbeOptions`), which skips the cache and a cached failure.
             async probe(profile, options) {
@@ -708,6 +810,9 @@ export function createCodexProvider(services, log) {
                 const turn = turns.get(missionId);
                 if (!turn)
                     return ev;
+                // The turn is over: a sign-in the CLI refreshed in the mission's copy goes back now,
+                // before another mission or the host spends the refresh token it replaced.
+                returnSignIn(turn.home, turn.authSource);
                 const snap = codexContextSnapshot(turn.home);
                 let media = [];
                 try {

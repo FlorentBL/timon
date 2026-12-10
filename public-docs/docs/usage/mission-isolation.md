@@ -32,7 +32,7 @@ This is the fence of a mission in every permission mode but **Bypass**. A missio
 
 When `workspacesRoot` is not set, the agents created during setup without a project folder work in `~/.timon/workspace/home`, and the demo project lives in `~/.timon/workspace/timon-demo`. A mission never receives the `~/.timon/workspace` folder itself, which holds the other agents' folders, with one exception: an agent whose working folder is exactly that folder, as setup made it up to version 0.1.8, keeps it, for reading and writing. Its missions then also reach the other folders in it, and the daemon log says so once for each such agent. Give that agent a project folder, or a folder inside `~/.timon/workspace`, to fence it more tightly.
 
-Codex and Claude Code have sandboxes of their own, which cannot run inside another one. In a fenced mission, Timon turns them off and the fence takes over: for Codex, it applies the permission level you chose, so a read-only mission cannot write its working folder either.
+Codex and Claude Code have sandboxes of their own, which cannot run inside another one. In a fenced mission, Timon turns them off and the fence takes over: for Codex, it applies the permission level you chose, so a read-only mission cannot write its working folder either. Codex's **Auto** mode relies on a reviewer that judges what its own sandbox refuses: with that sandbox off, the reviewer is never asked, so where the fence applies Timon does not offer Auto for Codex and runs a Codex agent set to Auto in **Accept edits** (see [Codex Auto-review](agents.md#codex-auto-review)).
 
 ## Missions in full access
 

@@ -9,6 +9,7 @@
  * every check (autonomous mode, pause, profile), the extension owns the rest (sites, passwords, windows).
  */
 import readline from 'node:readline';
+import { compactRequested, compactTools } from './mcp-compact.mjs';
 
 const origin = process.env.TIMON_ORCH_URL || 'http://127.0.0.1:3000';
 const token = process.env.TIMON_API_TOKEN;
@@ -59,6 +60,23 @@ const tools = [
   { name: 'javascript_exec', description: 'Evaluate JavaScript in the page for inspection; the last expression is returned as JSON. Prefer the other tools for actions. The user can switch this tool off in the extension.', inputSchema: { type: 'object', properties: { tabId, code: { type: 'string' } }, required: ['code'] } },
 ];
 
+/** The short descriptions of the compact catalogue (`mcp-compact.mjs`); the server instructions stay whole. */
+const COMPACT = {
+  list_profiles: 'Chrome profiles.',
+  switch_profile: 'Use another Chrome profile.',
+  tabs_context: 'Your tabs.',
+  tabs_create: 'Open a tab.',
+  tabs_close: 'Close a tab.',
+  navigate: 'Go to a URL, back or forward.',
+  get_page_text: 'Text of the page.',
+  read_page: 'Page elements with refs.',
+  find: 'Find elements by text.',
+  computer: 'Mouse, keyboard, screenshots.',
+  form_input: 'Set a field by ref.',
+  javascript_exec: 'Evaluate JS in the page.',
+};
+const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;
+
 async function call(name, args) {
   if (!token) throw new Error('A mission token is required: the Chrome tools only work inside a Timon conversation.');
   let response;
@@ -90,7 +108,7 @@ const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
         return send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: msg.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'chrome', version: '1.0.0' }, instructions: INSTRUCTIONS } });
       }
       if (msg.method === 'ping') return send({ jsonrpc: '2.0', id: msg.id, result: {} });
-      if (msg.method === 'tools/list') return send({ jsonrpc: '2.0', id: msg.id, result: { tools } });
+      if (msg.method === 'tools/list') return send({ jsonrpc: '2.0', id: msg.id, result: { tools: listed } });
       if (msg.method === 'tools/call') {
         const name = msg.params?.name;
         if (!tools.some((t) => t.name === name)) return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `Unknown tool: ${name}` } });

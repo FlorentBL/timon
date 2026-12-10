@@ -58,15 +58,18 @@ import {
 } from './skill-attachments.js';
 import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
+import { taskAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
+import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-tmp.js';
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
 import type { FenceTarget } from './host/isolation.js';
 import { journalDirectSkillReads } from './skill-reads.js';
+import { clearToolLoop, noteToolLoop, toolLoopWarning } from './tool-loop-guard.js';
 import {
   getBackend, backendMetadata, assertBackendEnabled, backendForModel, catalogBackend, catalogClaimsModel, asBackendName,
-  ASSISTANT_DELTA, HOST_REQUEST, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
+  ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
   type Backend, type BackendCapabilities, type BackendName, type BuildSpawnOpts, type ImageAttachment, type NormalizedEvent, type SpawnResult,
   type RemoteSessionHost, type RemoteSessionResume, type SessionDriver, type SessionEnd,
   type PermissionModel,
@@ -98,14 +101,14 @@ import {
   fallbackFor,
 } from './backend-fallback.js';
 import { backendStillDry } from './backend-recheck.js';
-import { defaultPermissionModeFor, resolvedPermissionModeFor, supportedPermissionModesOf } from './backends/catalog.js';
+import { defaultPermissionModeFor, losesModesUnderFence, noteMissionFenceAnswer, resolvedPermissionModeFor, supportedPermissionModesOf } from './backends/catalog.js';
 import { resolveSupportedPermissionMode } from './backends/permission-models.js';
 import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
 import { settingBool, settingNum } from './settings.js';
 import { appendCappedLine } from './agent-log.js';
 import {
-  MissionFenceBlockedError, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
+  MissionFenceBlockedError, missionFenceApplies, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
   type MissionFenceOutcome,
 } from './resources.js';
 import {
@@ -117,6 +120,7 @@ import {
   backgroundDescendants, cliBaseline, cliProcessPid, readProcessTable, type ProcessEntry,
 } from './host/process-tree.js';
 import { MissionSession, permissionHost, questionHost, type PermissionGate } from './mission-session.js';
+import type { AgentToolRules } from './approval-rules.js';
 import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHandle } from './mission-handle.js';
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
@@ -126,7 +130,7 @@ import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
 import { backendOwnerPlugin, backendTrust, type BackendTrust } from './backends/registry.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
-import { cancelMissionElicitations, routeHostRequest } from './elicitations.js';
+import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from './elicitations.js';
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
@@ -400,9 +404,11 @@ export type RunningAgent = {
    *    - 'bounced': a TASK mission whose turn bounced off its provider (sterile
    *      `result`), or a session-driven mission (ACP) whose session died, chat
    *      included → `failed`, with the cause observed on the stream
+   *    - 'loop': the tool loop breaker (`tool-loop-guard.ts`) → `failed`,
+   *      cause `tool_loop` (not replayed: it would loop again)
    *  undefined = unsolicited exit → fall back to the exit code (exit 0
    *  = completed, ≠ 0 = crash → failed). */
-  terminationIntent?: 'idle' | 'hung' | 'budget' | 'stopped' | 'interrupted' | 'bounced';
+  terminationIntent?: 'idle' | 'hung' | 'budget' | 'stopped' | 'interrupted' | 'bounced' | 'loop';
   /** The CLI process itself (the spawned pid, except behind a Windows
    *  `.cmd` shim) and its direct children once its MCP servers were up. What
    *  appears under the CLI after that is work the mission started (cf.
@@ -813,7 +819,8 @@ type PreambleContext = {
 export function chromeBullet(): string {
   return `- **The person's Chrome**: the \`chrome\` MCP server (\`mcp__chrome__navigate\`, \`tabs_context\`,
   \`tabs_create\`, \`get_page_text\`, \`read_page\`, \`find\`, \`computer\`, \`form_input\`, \`javascript_exec\`,
-  \`list_profiles\`, \`switch_profile\`; load them with ToolSearch "chrome" if they are not listed) drives the
+  \`list_profiles\`, \`switch_profile\`; load them once with ToolSearch "chrome" if they are not listed, and
+  never search again if they stay uncallable) drives the
   person's real Chrome, in your own window, with their signed-in accounts. Three families of browser tools
   exist, do not mix them up: the built-in browser (\`mcp__timon_browser__*\`) is Timon's own browser, used while
   Timon Desktop is open; lent tabs (\`mcp__timon__chrome_tabs\`, \`chrome_tab_act\`) only work on a tab the
@@ -915,9 +922,9 @@ function timonBrowserBullet(): string {
   return `- **Browser**: each mission has an isolated browser profile (Timon's built-in browser), driven by
   the \`timon-browser\` MCP tools (\`mcp__timon-browser__navigate_page\`, \`take_snapshot\`, \`click\`,
   \`fill\`, \`take_screenshot\`… — the same tools as chrome-devtools-mcp) — NOT by the \`timon\` MCP,
-  which has no browser tool. If they are not in your tool list, load them (ToolSearch
-  "timon-browser") before concluding there are none. A \`chrome-devtools\` server you may also see
-  is the user's own Chrome, not the built-in browser: use it only if asked. "No browser" or a
+  which has no browser tool. Not in your tool list? Load them once (ToolSearch "timon-browser"); if
+  still none is callable, do not search again or fake the check: say the browser is unavailable and
+  stop. A \`chrome-devtools\` server is the user's own Chrome: use it only if asked. "No browser" or a
   forbidden profile is a refusal: never switch to another profile, a local Chrome, or a
   browser you launch yourself (Playwright, Puppeteer, Docker).
 `;
@@ -1092,6 +1099,10 @@ ${ctx.timonMcp ? timonBrowserBullet() : timonBrowserBulletBare()}${ctx.chrome ? 
   \`docker compose up\` without \`-d\`, \`tail -f\`, daemon), even "in the background": the turn stays
   attached to its output and freezes. That is ops: give the user the command, check whether it
   runs (process listing), bound a one-off with a timeout, use one-shot requests to check a service.
+- **Temporary files and folders** go in \`$TMPDIR\` (\`mktemp\`, \`mktemp -d\`; \`%TEMP%\` on Windows),
+  never at a hard-coded path of the system's shared temporary folder: it is this mission's own
+  folder, which Timon removes when the mission ends. Nothing to clean up yourself: no \`rm -rf\`
+  on a temporary path.
 ${NATIVE_EDITS_BULLET}${ctx.pilot && ctx.timonMcp ? pilotSection() : ''}
 ${ctx.timonMcp ? timonOfficialTools() : ''}`;
 }
@@ -1211,10 +1222,11 @@ plain text: the user has no button to answer.${unguarded ? ` ${noGuardAsking()}`
 jobs go through \`kanban_plan\`, not \`question\`. **Old names**: \`mcp__timon_permission__ask_user\` and
 \`mcp__timon_permission__ask_series_plan\` are \`question\` and \`kanban_plan\`. Call the new names.
 
-**Explain in the call, not before it.** Text written right before a tool call may never reach the
-user (it can end up in your hidden reasoning): put what they need to choose (a report, a table) in
-the \`message\` field (markdown) of \`question\` or \`kanban_plan\`, posted above the form. At any
-other time, \`chat_post_message\` (\`text\`).
+**Every explanation goes in the \`message\` field of the card tool.** Every tool that shows a card
+(\`question\`, \`kanban_plan\`, the \`*_propose\` tools, a document, a secret or a page to open) takes a
+\`message\` (markdown), posted right above the card: put there what the user needs to decide, and
+write no text in your turn before a card (it may never reach the user); text written after a card arrives after their
+click. At any other time, \`chat_post_message\` (\`text\`).
 
 **Unattended = never ask the user.** Spawned by the daemon (Kanban task, wake, routine) or by another
 agent (\`mission_spawn\`, \`timon spawn\`), nobody is in front of you and Timon refuses a \`question\`.
@@ -1490,6 +1502,42 @@ export function resolveSpawnSkills(agentName: string, cfg: AgentConfig, forcedSk
     role: cfg.role ?? null,
     draft,
   }, forcedSkills);
+}
+
+/**
+ * The grants a spawn adds to the agent's own `allowed_tools`: its skills'
+ * frontmatter and the mission's `extra_allowed_tools`. A skill (timon-task…)
+ * thus carries its own permission prerequisites without being copied on every
+ * agent.
+ */
+function missionGrants(agentName: string, cfg: AgentConfig, forcedSkills: string[], extraAllowedJson: string | null | undefined): string[] {
+  const skillAllowed = readSkillsAllowedTools(resolveSpawnSkills(agentName, cfg, forcedSkills).map((sk) => sk.id));
+  let extraAllowed: string[] = [];
+  if (extraAllowedJson) {
+    try {
+      const arr: unknown = JSON.parse(extraAllowedJson);
+      if (Array.isArray(arr)) extraAllowed = arr.filter((v): v is string => typeof v === 'string');
+    } catch { /* malformed JSON — ignore */ }
+  }
+  return [...skillAllowed, ...extraAllowed];
+}
+
+/**
+ * The agent's `allowed_tools` and `disallowed_tools` for one mission, resolved
+ * as its spawn resolves them, for the gate that applies them to an ACP agent's
+ * calls (`sessionPermissionGate`): such an agent is never told of them.
+ * Read at each request, so an edit of the agent's rules holds from its next
+ * call.
+ */
+export function missionToolRules(missionId: string, agentName: string): AgentToolRules {
+  const cfg = loadConfig(agentName);
+  const row = dbApi.getMission(missionId);
+  if (row?.cwd_override) cfg.cwd = row.cwd_override;
+  const grants = missionGrants(agentName, cfg, parseExtraSkills(row?.extra_skills), row?.extra_allowed_tools);
+  return {
+    allowed: [...new Set([...(cfg.allowed_tools ?? []), ...grants])],
+    disallowed: cfg.disallowed_tools ?? [],
+  };
 }
 
 /** What one skill shows in the prompt: its body (`import`) or its catalogue line (`include`). */
@@ -2171,14 +2219,42 @@ function pilotSeriesOf(missionId: string): string | undefined {
 }
 
 function missionRunsTask(missionId: string): boolean {
-  if (dbApi.getTaskByMission(missionId)) return true;
+  return missionTaskIds(missionId).length > 0;
+}
+
+/** The Kanban tasks this mission runs: the one its task row names, and the one its spawn source names. */
+function missionTaskIds(missionId: string): string[] {
+  const ids = new Set<string>();
+  const named = dbApi.getTaskByMission(missionId)?.id;
+  if (named) ids.add(named);
   // At launch the task is only in the source meta: the task row names its mission later.
   const meta = dbApi.getMissionRunner(missionId)?.source_meta;
-  if (!meta) return false;
+  if (meta) {
+    try {
+      const fromSource = taskIdOfSource({ channel: '', meta: JSON.parse(meta) as unknown });
+      if (fromSource) ids.add(fromSource);
+    } catch {
+      // a source meta that is not JSON names no task
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * The attachment folders of the tasks this mission runs, its verification
+ * root's included, as the dispatcher lists them in the task's prompt. Only
+ * these tasks' folders: another task's files stay behind the fence. Never
+ * throws, it runs at a launch.
+ */
+function missionTaskAttachmentDirs(missionId: string): string[] {
   try {
-    return taskIdOfSource({ channel: '', meta: JSON.parse(meta) as unknown }) !== null;
-  } catch {
-    return false;
+    return missionTaskIds(missionId).flatMap((id) => {
+      const task = dbApi.getTask(id);
+      return task ? taskAttachmentDirs(task) : [];
+    });
+  } catch (err) {
+    console.warn(`[agent] mission ${missionId.slice(0, 8)}: task attachments not opened to the fence: ${(err as Error).message}`);
+    return [];
   }
 }
 
@@ -2187,8 +2263,9 @@ function missionRunsTask(missionId: string): boolean {
  * (`host/isolation.ts`, `FenceTarget`): who it is, the subscription account
  * and provider plugin it runs on, the profile whose folder of the plugin's
  * cache is the only one it reaches, the git directories its worktree commits
- * into, the plugin packages its MCP servers run from, and the folder its chat
- * attachments were saved to. Every path is checked again by `resolveFence`.
+ * into, the plugin packages its MCP servers run from, the folder its chat
+ * attachments were saved to, and the attachment folders of the Kanban task it
+ * runs. Every path is checked again by `resolveFence`.
  */
 export function missionFenceTarget(input: {
   missionId: string;
@@ -2232,7 +2309,8 @@ export function missionFenceTarget(input: {
     pluginDirs: pluginPackageDirs(commandLines, TIMON_HOME),
     // An ACP registry agent runs from the folder the daemon extracted it to: its version folder only.
     installedProgram: installedProgramOf(input.backend),
-    timonRead: attachments ? [attachments] : [],
+    // Read-only: the chat attachments folder, and the files of the Kanban task it runs.
+    timonRead: [...(attachments ? [attachments] : []), ...missionTaskAttachmentDirs(input.missionId)],
     // Read again from the agent's config file and the project's row, like
     // `agentCwd`: the folders a person gave the agent or its project, each
     // checked again at this launch.
@@ -2425,9 +2503,15 @@ async function spawnMissionProcess(
   // What the CLI starts inherits this mark, so that it can be found and ended with the mission
   // (`endMissionLeftovers`). A systemd scope already does that; Windows has `killProcessTree`.
   if (host.platform !== 'win32' && !missionScopeActive()) procEnv[MISSION_MARK] = newMissionMark(missionId);
+  // A `mktemp` lands in the mission's own folder, not in a /tmp every other
+  // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
+  // Fenced, it is the folder the fence granted; it is the same path.
+  const tmpDir = launch.fence?.state === 'fenced'
+    ? launch.fence.tmpDir
+    : spawnOpts.tmpDir ?? prepareMissionTmpDir(TIMON_HOME, missionId);
+  if (tmpDir) Object.assign(procEnv, missionTempEnv(tmpDir, host.platform));
   if (launch.fence?.state === 'fenced') {
-    // A `mktemp` lands in the mission's own folder, not in a /tmp every other
-    // mission shares. And a CLI that updates itself writes where the fence
+    // A CLI that updates itself writes where the fence
     // keeps the home read-only: the update is the user's, outside a mission.
     // Traced under the fence (`strace -f -e trace=%file`, claude, codex and
     // grok answering a turn and writing in their worktree): the only refusals
@@ -2435,7 +2519,6 @@ async function spawnMissionProcess(
     // `~/.local/state/claude/locks`, `~/.npm/_logs`) and, on the host's own
     // claude sign-in, the rewrite of `~/.claude.json`, which the CLI survives;
     // none of them earned a place on the write list.
-    if (launch.fence.tmpDir) procEnv.TMPDIR = launch.fence.tmpDir;
     procEnv.DISABLE_AUTOUPDATER = '1';
     // `npx -y`, `pnpm dlx` and `uvx` write their caches, which the read-only
     // home refuses: they get the agent's own. The CLI hands its environment
@@ -2658,8 +2741,14 @@ async function spawnTurn(args: {
   // `acceptEdits` and any other in `plan`, never higher.
   // Resolved here, where every launch path crosses, so the provider, the live
   // agent and the mode it reports all see the level the ceiling judged.
+  // A provider that loses a mode under the fence (`unfencedOnlyModes`) is
+  // resolved on THIS launch's fence answer, asked now and kept for the
+  // screens: the mode they show is the one the CLI runs.
   {
-    const runs = resolvedPermissionModeFor(cfg.backend ?? defaultBackendName(), cfg.permission_mode);
+    const runsOn = cfg.backend ?? defaultBackendName();
+    const fenced = losesModesUnderFence(runsOn) ? missionFenceApplies() : undefined;
+    if (fenced !== undefined) noteMissionFenceAnswer(fenced);
+    const runs = resolvedPermissionModeFor(runsOn, cfg.permission_mode, fenced);
     if (runs !== cfg.permission_mode) cfg.permission_mode = runs;
   }
   // Per-spawn skills added by the code (dispatcher, workflow coordinator) are
@@ -2700,17 +2789,8 @@ async function spawnTurn(args: {
   // per-spawn extras. This way a skill (e.g. timon-task) carries its own
   // permission prerequisites without duplicating them on every agent.
   {
-    const skillAllowed = readSkillsAllowedTools(resolveSpawnSkills(agentName, cfg, forcedSkills).map((sk) => sk.id));
-    let extraAllowed: string[] = [];
-    if (missionRow?.extra_allowed_tools) {
-      try {
-        const arr = JSON.parse(missionRow.extra_allowed_tools);
-        if (Array.isArray(arr)) extraAllowed = arr.filter((v) => typeof v === 'string');
-      } catch { /* malformed JSON — ignore */ }
-    }
-    if (skillAllowed.length || extraAllowed.length) {
-      cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...skillAllowed, ...extraAllowed])];
-    }
+    const grants = missionGrants(agentName, cfg, forcedSkills, missionRow?.extra_allowed_tools);
+    if (grants.length) cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...grants])];
   }
   // Backend resolved BEFORE the prompt: the preamble describes its
   // capabilities (permissions, connectors) and so must know who will
@@ -2741,6 +2821,8 @@ async function spawnTurn(args: {
     memoryDir = GLOBAL_MEMORY_DIR;
     mkdirSync(memoryDir, { recursive: true });
   }
+  // Fenced or not: what a mission leaves in its temporary folder goes with it (`mission-tmp.ts`).
+  const tmpDir = backend.openRemoteSession ? null : prepareMissionTmpDir(TIMON_HOME, missionId);
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
@@ -2752,7 +2834,8 @@ async function spawnTurn(args: {
     cfg,
     missionId,
     memoryDir,
-    // A mission that reads no file is handed no folder either.
+    // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
+    ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
     ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
     ...(backendCapabilities(backend.name).timonMcp ? {} : { timonMcp: false }),
@@ -2793,6 +2876,7 @@ async function spawnTurn(args: {
       projects: scopeProjects(missionRow?.task_id ?? null, cfg.project, agentCwd, cfg.cwd ?? null),
       extraDirs: spawnOpts.extraDirs ?? [],
       seriesId: pilotSeriesOf(missionId) ?? null,
+      tmpDir: missionTmpPath(TIMON_HOME, missionId),
     },
   };
   running.set(missionId, agent);
@@ -3089,7 +3173,7 @@ async function spawnTurn(args: {
       const intent = agent.terminationIntent;
       const status: 'completed' | 'failed' | 'terminated' =
         intent === 'idle' || intent === 'stopped' || intent === 'interrupted' ? 'terminated'
-          : intent === 'hung' || intent === 'budget' || intent === 'bounced' ? 'failed'
+          : intent === 'hung' || intent === 'budget' || intent === 'bounced' || intent === 'loop' ? 'failed'
             : failed ? 'failed' : 'completed';
       // Death cause, on the same grid as the status above:
       //  - completed           → none (clean end, the task isn't
@@ -3116,6 +3200,7 @@ async function spawnTurn(args: {
           : intent === 'bounced' ? agent.interruptedBy ?? 'crash'
           : intent === 'hung' ? 'timeout'
           : intent === 'budget' ? 'turn_budget'
+          : intent === 'loop' ? 'tool_loop'
             // `interrupted` before `idle`/`stopped`: the human gesture must
             // stay legible on the Kanban, and it's not replayable.
             : intent === 'interrupted' ? 'stopped'
@@ -3179,6 +3264,8 @@ async function spawnTurn(args: {
  * resumed it) is never touched. Fire and forget, the grace period is several seconds.
  */
 function endMissionLeftovers(missionId: string, exited: RunningAgent): void {
+  // The mission is over for good: so are the counts of its tool loop breaker.
+  clearToolLoop(missionId);
   if (!exited.leftoverMark) return;
   const prefix = missionMarkPrefix(missionId);
   const liveMark = () => running.get(missionId)?.leftoverMark;
@@ -4971,6 +5058,7 @@ export function missionWriteScope(missionId: string): WriteScope | null {
     projects: scopeProjects(mission.task_id, cfg.project, cfg.cwd ?? null, cwd),
     extraDirs: missionExtraDirs(mission.agent_name, agentProject),
     seriesId: pilotSeriesOf(missionId) ?? null,
+    tmpDir: missionTmpPath(TIMON_HOME, missionId),
   };
 }
 
@@ -5059,6 +5147,25 @@ export function killRunningForAgent(agentName: string, opts: { except?: string }
     }
   }
   return n;
+}
+
+/**
+ * `killRunningForAgent` after a launch-time setting of `agentName` changed
+ * through a request (a skill attached, `agent_update`…). When the caller is
+ * itself a live mission of that agent, its tool call is still waiting for the
+ * answer: killing it would end its turn with no result. It is spared, and its
+ * persistent process is relaunched on its own session before its next message,
+ * so the new setting applies from the next turn (a one-shot backend respawns
+ * every turn anyway). Every other process of the agent is stopped as before.
+ */
+export function restartAgentSparingCaller(agentName: string, callerMissionId: string | null | undefined): { killed: number; spared: number } {
+  const caller = callerMissionId ? running.get(callerMissionId) : undefined;
+  if (!callerMissionId || !caller || caller.agentName !== agentName) {
+    return { killed: killRunningForAgent(agentName), spared: 0 };
+  }
+  const killed = killRunningForAgent(agentName, { except: callerMissionId });
+  relaunchBeforeNextMessage(callerMissionId);
+  return { killed, spared: 1 };
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -6995,6 +7102,31 @@ function finalizeUnservedTask(agent: RunningAgent): void {
 }
 
 /**
+ * The tool loop breaker on the mission's stream (`tool-loop-guard.ts`): a
+ * warning steered into the running turn first, then the stop. The stop ends the
+ * mission as a failure with its own cause, so a task does not replay it.
+ */
+function guardToolLoop(agent: RunningAgent, type: string, payload: unknown): void {
+  const trip = noteToolLoop(agent.missionId, type, payload);
+  if (!trip || agent.terminationIntent || agent.switching) return;
+  if (trip.verdict === 'warn') {
+    console.warn(
+      `[tool-loop] mission ${agent.missionId.slice(0, 8)} (${agent.agentName}) repeated ${trip.tool} `
+      + `${trip.count} times in ${trip.window} calls → warned`,
+    );
+    void steerMission(agent.missionId, toolLoopWarning(trip), { kind: 'system', from: 'orchestrator', mission_id: agent.missionId })
+      .catch((err: unknown) => console.warn(`[tool-loop] could not warn mission ${agent.missionId.slice(0, 8)}: ${(err as Error).message}`));
+    return;
+  }
+  console.warn(
+    `[tool-loop] mission ${agent.missionId.slice(0, 8)} (${agent.agentName}) repeated ${trip.tool} `
+    + `${trip.count} times in ${trip.window} calls after a warning → SIGTERM`,
+  );
+  agent.terminationIntent = 'loop';
+  try { agent.handle.kill('SIGTERM'); } catch { /* already dead */ }
+}
+
+/**
  * Tool uses an ACP agent (or pi) asks about: the mission's permission mode
  * answers first, as it does for claude's `timon_ask` MCP on
  * `POST /api/permissions/request` (`permissionModeVerdict`): `bypassPermissions`
@@ -7003,6 +7135,11 @@ function finalizeUnservedTask(agent: RunningAgent): void {
  * left becomes an Allow/Deny card, refused at once on a mission nobody watches
  * when the mode is `auto` or `acceptEdits`. A conversion mission is never allowed by its mode, and its shell or
  * write tools are denied before any card (TODO #469).
+ *
+ * Before the mode, the agent's own `allowed_tools` and `disallowed_tools`,
+ * which an ACP agent is never told of (`agentRulesVerdict`): a refusal comes
+ * first, in `bypassPermissions` too (no card, as claude's `--disallowedTools`),
+ * a grant after the guard on another project's folders.
  */
 export const sessionPermissionGate: PermissionGate = async (input) => {
   // A conversion mission is never auto-allowed, and its shell or write cards never open (TODO #469).
@@ -7010,21 +7147,29 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
   const refusal = conversion ? conversionToolCardRefusal(input.tool_name) : null;
   if (refusal) return { behavior: 'deny', message: refusal };
   if (!conversion) {
-    const { crossProjectWriteGuard, permissionModeVerdict } = await import('./cross-project-guard.js');
+    const {
+      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict,
+    } = await import('./cross-project-guard.js');
     // An ACP request is named after its title: its kind and the files it names say what it writes.
     const call = input.acp ?? null;
+    const asked = {
+      missionId: input.mission_id, toolName: input.tool_name, input: input.input, toolUseId: input.tool_use_id, call,
+    };
+    // The agent's allowed_tools / disallowed_tools, which an ACP agent never sees: a refusal before any card.
+    const byRules = agentRulesVerdict({ ...asked, agent: input.agent });
+    if (byRules.decision === 'deny') return { behavior: 'deny', message: byRules.message };
     // A write into another project's folder is a person's call, outside bypass and auto (TODO #1239).
     const verdict = await crossProjectWriteGuard({
-      missionId: input.mission_id, agent: input.agent, toolName: input.tool_name, input: input.input,
-      toolUseId: input.tool_use_id, call, ...(input.signal ? { signal: input.signal } : {}),
+      ...asked, agent: input.agent, ...(input.signal ? { signal: input.signal } : {}),
       ...(input.retireAtOnce ? { retireAtOnce: true } : {}),
     });
     if (verdict.decision === 'allow') return { behavior: 'allow' };
     if (verdict.decision === 'deny') return { behavior: 'deny', message: verdict.message };
-    const byMode = permissionModeVerdict({
-      missionId: input.mission_id, toolName: input.tool_name, input: input.input, toolUseId: input.tool_use_id, call,
-      ...(input.timonScopes ? { timonScopes: true } : {}),
-    });
+    if (byRules.decision === 'allow') {
+      journalAgentGrant(asked, byRules);
+      return { behavior: 'allow' };
+    }
+    const byMode = permissionModeVerdict({ ...asked, ...(input.timonScopes ? { timonScopes: true } : {}) });
     if (byMode.decision === 'allow') return { behavior: 'allow' };
     if (byMode.decision === 'deny') return { behavior: 'deny', message: byMode.message };
   }
@@ -7037,6 +7182,16 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
  *  dialect feeds (persistence, SSE, spans, usage), then it is left to start.
  *  `remote` is the handle of a backend with no process: the driver's
  *  `host.end` settles it, as a process's exit would. */
+/**
+ * A stop the daemon chose and that is no failure: a closed task, a Stop, a
+ * relaunch, the reaper freeing an idle process, a turn cut from the chat. A
+ * session that breaks under one of these breaks because we let go of it. The
+ * failure stops (`hung`, `budget`, `bounced`) keep their error: it says why.
+ */
+export function deliberateStop(intent: RunningAgent['terminationIntent']): boolean {
+  return intent === 'stopped' || intent === 'idle' || intent === 'interrupted';
+}
+
 type TurnLaunchObserver = {
   started(): void;
   /** True if a handover owns this failure and will restore the old session. */
@@ -7066,6 +7221,12 @@ function openMissionSession(
     if (failed || remote?.closing()) return;
     failed = true;
     if (launch?.failed(new Error(message))) return;
+    // The daemon is stopping this mission on purpose (a closed task, a Stop, the
+    // reaper freeing an idle process): letting go of the session rejects the turn
+    // in flight, and that is our gesture, not the agent's failure. The process is
+    // already on its way out; an error `result` would only paint a red end on a
+    // mission that finished its work.
+    if (deliberateStop(agent.terminationIntent)) return;
     console.warn(`[${backend.name}:${missionId.slice(0, 8)}] session failed: ${message}`);
     // The user reads this in the thread: the mission would otherwise end with
     // no word about why.
@@ -7222,6 +7383,11 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
         ? (requestId, answer) => backend.answerHostRequest!(proc, requestId, answer)
         : null,
     });
+    return;
+  }
+  // The CLI gave one of those requests up: its card closes, nothing answers it.
+  if (type === HOST_REQUEST_CANCELLED) {
+    withdrawHostRequest(agent.missionId, payload);
     return;
   }
   // Before the rate-limit reading below, whose verdict belongs to the new turn.
@@ -7389,6 +7555,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // A write into another project's folder is recorded once its result says it went through (TODO #1239).
   if (type === 'assistant') noteToolCalls(agent.missionId, agent.writeScope ?? null, payload);
   else if (type === 'user') noteToolResults(agent.missionId, payload);
+  if (type === 'assistant' || type === 'user') guardToolLoop(agent, type, payload);
   // A path the fence refused, in what a tool printed: the turn goes on, but the thread names the fence
   // right after the output that met it, instead of only when a turn bounces (TODO #1167). Outside a
   // turn a tool output is history, not something this process just met.

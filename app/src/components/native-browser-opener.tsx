@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { BROWSER_PANEL_CONTEXT, BROWSER_PANEL_CONTEXT_QUERY, BROWSER_PANEL_OPEN, BROWSER_PANEL_QUERY, BROWSER_PANEL_TOGGLE, publishBrowserPanelState, type BrowserMissionContext } from '@/lib/browser-panel-bus';
+import { BROWSER_PANEL_OPEN, BROWSER_PANEL_QUERY, BROWSER_PANEL_TOGGLE, publishBrowserPanelState } from '@/lib/browser-panel-bus';
 import { activateIslandTab, closeIslandTab, islandTabOf, openInIsland, useIslandBus } from '@/lib/island-bus';
 import type { IslandContent } from '@/lib/island-tree';
 
@@ -21,22 +21,15 @@ export function NativeBrowserPanel() {
   const pathname = usePathname();
   const params = useSearchParams();
   const agent = params.get('agent') || '';
-  const [chatContext, setChatContext] = useState<BrowserMissionContext | null>(null);
-  const mission = params.get('mission') || (chatContext?.agent === agent ? chatContext.missionId : null);
   const bus = useIslandBus();
   const islandTab = agent ? islandTabOf(bus, BROWSER_ISLAND_TYPE, (p) => p.agent === agent) : null;
   const tabRef = useRef(islandTab);
   tabRef.current = islandTab;
   const contentRef = useRef<IslandContent | null>(null);
+  // No mission: the island outlives the conversation it opens beside, and follows the chat instead.
   contentRef.current = pathname === '/chat' && agent
-    ? { type: BROWSER_ISLAND_TYPE, params: { agent, mission, display: 'auto' } }
+    ? { type: BROWSER_ISLAND_TYPE, params: { agent, display: 'auto' } }
     : null;
-  useEffect(() => {
-    const context = (event: Event) => setChatContext((event as CustomEvent<BrowserMissionContext>).detail);
-    window.addEventListener(BROWSER_PANEL_CONTEXT, context);
-    window.dispatchEvent(new CustomEvent(BROWSER_PANEL_CONTEXT_QUERY));
-    return () => window.removeEventListener(BROWSER_PANEL_CONTEXT, context);
-  }, []);
   useEffect(() => {
     const show = () => {
       const tab = tabRef.current;

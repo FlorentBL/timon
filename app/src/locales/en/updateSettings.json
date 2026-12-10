@@ -33,7 +33,16 @@
       "lockedConfig": "timon.config.json decides this.",
       "showClosedNotices": "Show closed cards again",
       "closedNoticesShown": "Closed cards will show again.",
-      "closedNoticesFailed": "The closed cards could not be shown again."
+      "closedNoticesFailed": "The closed cards could not be shown again.",
+      "channel": {
+        "title": "Update channel",
+        "stable": "Stable",
+        "beta": "Beta",
+        "status": {
+          "stable": "Versions once they have been tested on beta",
+          "beta": "New versions as soon as they are published"
+        }
+      }
     }
   }
 }

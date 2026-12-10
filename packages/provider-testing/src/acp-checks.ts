@@ -18,8 +18,8 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
 import {
-  ASSISTANT_DELTA, type Backend, type BuildSpawnOpts, type NormalizedEvent, type PermissionDecision, type PermissionRequest,
-  type ProviderConversation, type SessionAskOutcome, type SessionAskRequest, type SessionDriver, type SessionHost, type SessionStdio,
+  ASSISTANT_DELTA, PERMISSION_MODES, type Backend, type BuildSpawnOpts, type NormalizedEvent, type PermissionDecision, type PermissionMode,
+  type PermissionRequest, type ProviderConversation, type SessionAskOutcome, type SessionAskRequest, type SessionDriver, type SessionHost, type SessionStdio,
 } from '../../sdk/src/provider.js';
 import { DEFAULT_MESSAGE, spawnOptions } from './line-checks.js';
 import type { ConformanceCheck, ConformanceContext } from './types.js';
@@ -155,6 +155,31 @@ export type AcpSessionExpectation = {
    * the script's `session/prompt` sends (`send` with an `id`).
    */
   readonly extensions?: readonly AcpExtensionExpectation[];
+  /**
+   * The agent's own session modes, and the one the session must run in for each permission mode the provider
+   * offers. Give it for every agent that announces modes: an agent left in a mode of its own that approves edits
+   * by itself never asks Timon, and a permission mode such as `plan` then promises what the agent does not do.
+   */
+  readonly modes?: AcpModesExpectation;
+};
+
+/**
+ * What the agent announces in `session/new`, and where each permission mode must leave the session. Every mode
+ * the provider offers must have an entry: the bench fails on one left out, so that a mode added to the provider,
+ * or a provider that offers every mode by default, is a decision written down, not a gap.
+ */
+export type AcpModesExpectation = {
+  /**
+   * The permission modes the provider offers: its definition's `permission.supportedModes`. Absent = every mode,
+   * as a definition that declares none offers them all.
+   */
+  readonly offered?: readonly PermissionMode[];
+  /** The ids the agent announces (`modes.availableModes`). */
+  readonly announced: readonly string[];
+  /** The mode the agent opens a session in (`modes.currentModeId`). */
+  readonly opensIn: string;
+  /** For each permission mode the provider offers, the agent mode the session runs in once open. */
+  readonly runsIn: Readonly<Partial<Record<PermissionMode, string>>>;
 };
 
 /** One of the agent's own blocking requests, played through a card the bench answers. */
@@ -182,12 +207,16 @@ type Rig = {
   close(): void;
 };
 
-function open(provider: Backend, ctx: ConformanceContext, script: readonly AcpScriptStep[], allow: boolean, ask?: SessionHost['ask']): Rig {
+function open(
+  provider: Backend, ctx: ConformanceContext, script: readonly AcpScriptStep[], allow: boolean, ask?: SessionHost['ask'],
+  permissionMode?: PermissionMode,
+): Rig {
   assert.ok(provider.openSession, 'an ACP provider drives its agent through a session: `openSession` is missing');
   const peer = createAcpReplayPeer(script);
   const events: NormalizedEvent[] = [];
   const asked: PermissionRequest[] = [];
-  const spawn = spawnOptions(ctx, '', null);
+  const base = spawnOptions(ctx, '', null);
+  const spawn = permissionMode ? { ...base, cfg: { ...base.cfg, permission_mode: permissionMode } } : base;
   const driver = provider.openSession({
     io: peer.io,
     spawn,
@@ -327,6 +356,49 @@ export function acpSessionChecks(provider: Backend, exp: AcpSessionExpectation, 
       checks.push({
         name: `with nobody to ask, the agent's own \`${method}\` is answered at once`,
         run: () => play(undefined, extension.unanswered),
+      });
+    }
+  }
+
+  if (exp.modes) {
+    const modes = exp.modes;
+    const offered: readonly PermissionMode[] = modes.offered ?? PERMISSION_MODES;
+    const initialize = script.find((step) => step.on === 'initialize');
+    // The recorded agent's handshake, then a session that announces the modes and takes any switch.
+    const modeScript: AcpScriptStep[] = [
+      ...(initialize ? [initialize] : []),
+      {
+        on: 'session/new',
+        reply: { sessionId: exp.sessionId, modes: { currentModeId: modes.opensIn, availableModes: modes.announced.map((id) => ({ id, name: id })) } },
+      },
+      { on: 'session/set_mode', reply: {} },
+    ];
+    checks.push({
+      name: 'says which of the agent\'s modes the session runs in for every permission mode it offers',
+      run() {
+        const missing = offered.filter((mode) => !Object.hasOwn(modes.runsIn, mode));
+        assert.deepEqual(missing, [], `no expectation for ${missing.join(', ')}: give each offered mode the agent mode it must run in, or stop offering it (\`supportedModes\`)`);
+        for (const [mode, id] of Object.entries(modes.runsIn)) {
+          assert.ok(modes.announced.includes(id ?? ''), `\`${mode}\` expects \`${String(id)}\`, which the agent does not announce`);
+        }
+      },
+    });
+    for (const mode of offered) {
+      const want = modes.runsIn[mode];
+      if (want === undefined) continue;
+      checks.push({
+        name: `in \`${mode}\`, the session runs in the agent's \`${want}\``,
+        async run() {
+          const rig = open(provider, ctx, modeScript, false, undefined, mode);
+          try {
+            await rig.driver.start();
+            const switches = rig.peer.received.filter((message) => message.method === 'session/set_mode');
+            const last = switches.at(-1)?.params as { modeId?: string } | undefined;
+            assert.equal(last?.modeId ?? modes.opensIn, want);
+          } finally {
+            rig.close();
+          }
+        },
       });
     }
   }

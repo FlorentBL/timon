@@ -55,6 +55,7 @@
       "cancelled": "Cancelled",
       "expired": "Expired, nobody answered",
       "closed": "Closed, the turn stopped",
+      "withdrawn": "Withdrawn, the agent stopped waiting",
       "gone": "No longer waiting"
     },
     "fieldErrors": {
@@ -73,6 +74,7 @@
     },
     "errors": {
       "gone": "This request is no longer waiting for an answer.",
+      "withdrawn": "The agent stopped waiting for this answer: it was not sent.",
       "forbidden": "Only you can accept this request, from your own session.",
       "invalid": "The server's form refused these values.",
       "invalidWith": "The server's form refused these values: {message}",

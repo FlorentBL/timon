@@ -24,7 +24,7 @@ import {
 } from '@/lib/machines/computer-sharing';
 
 const POLL_MS = 5_000;
-const INPUT = 'h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px]';
+const INPUT = 'h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 const modeLabel = (mode: ComputerAppMode): string => t(mode === 'background' ? 'machines.sharing.modeBackground' : 'machines.sharing.modeForeground');
 
@@ -92,7 +92,7 @@ function AgentRow({ agent, apps, allApps, excluded, onApps, onAllApps, onRemove,
             <span className="min-w-0 flex-1 truncate">{entry.app}</span>
             <select
               aria-label={t('machines.sharing.modeFor', { app: entry.app })}
-              className="h-6 rounded-md border border-border bg-background px-1 text-[11.5px]"
+              className="h-6 rounded-md border border-border bg-background px-1 text-[11.5px] [@media_(pointer:coarse)]:text-[16px]"
               value={entry.mode}
               disabled={disabled}
               onChange={(event) => onApps(apps.map((other) => (other === entry ? { app: entry.app, mode: event.target.value === 'background' ? 'background' : 'foreground' } : other)))}

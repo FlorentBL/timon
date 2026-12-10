@@ -24,6 +24,7 @@ import {
   useEffect,
   useState,
   type Dispatch,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
 } from 'react';
@@ -67,7 +68,6 @@ import { openChat } from '@/lib/chat-navigation';
 import { chatHref } from '@/lib/chat-island-params';
 import { ContextRing } from './context-ring';
 import { PermissionModeMenu } from './permission-mode-menu';
-import { ThinkingLevelMenu } from './thinking-level-menu';
 import { useComposerReply } from './message-actions';
 import { QuoteSelection } from './quote-selection';
 import { ReplyStrip } from './reply-quote';
@@ -77,7 +77,6 @@ import { isModuleOn, isWidgetSurfaceAllowed, isZoneVisible, useCapabilities, typ
 import { fetchTerminalStatus, openConversationTerminal } from '@/lib/terminal-web';
 import { backendLabel, capabilitiesFor, isAccountInstance, nativeCompactFor, useBackendCatalog, type BackendName } from '@/lib/backends';
 import { AccountStateBadge } from '@/components/account-state-badge';
-import { thinkingBarFor, thinkingLabel } from '@/lib/thinking-bar';
 import { Slot, SlotSingle } from '@/lib/plugin-host/render';
 import { declareSlot, register, slotKind } from '@/lib/plugin-host/slots';
 import { contextLimitFor, nextStandardLimit } from './chat-format';
@@ -181,7 +180,12 @@ export type ChatComposerValue = {
   onNewConversation: () => void;
   /** The project's agents the New button offers instead (TODO #344). */
   newMission?: NewMissionOptions | null;
+  /** The page's buttons that open its side columns as drawers, when the
+   *  chat is too narrow to show them: drawn on each side of the tab. */
+  columnToggles?: ComposerColumnToggles | null;
 };
+
+export type ComposerColumnToggles = { left?: ReactNode; right?: ReactNode };
 
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
 
@@ -303,10 +307,12 @@ function ChatComposer() {
     slashOpen, slashSuggestions, slashSel, setSlashSel, setSlashDismissed, acceptSlash,
     recording, toggleDictation, dictationUnavailable, audioLevels, visualizerActive, missionCwd,
     gptLive, thinking, stopping, turnResumable, stopTurn, onNewConversation, newMission,
+    columnToggles,
   } = c;
   // Declared by the backend: a remote agent cannot open a file announced by
   // its path on this disk. Images still go inline (paste, drop).
   const acceptsFiles = capabilitiesFor(catalog, effBackend).attachments;
+  const hasDraft = !!input.trim() || pendingImages.length > 0 || pendingFiles.length > 0 || boxed.length > 0;
   // `send` empties the field: the prompt is taken before it goes.
   // `alternate` = Ctrl/Cmd+Enter: while the agent works, the other of steer
   // and queue than Enter does.
@@ -358,6 +364,7 @@ function ChatComposer() {
         narrow={narrow}
         onNewConversation={onNewConversation}
         newMission={newMission}
+        columnToggles={columnToggles}
       />
       <div
         onDragOver={(e) => {
@@ -563,7 +570,7 @@ function ChatComposer() {
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         placeholder={workingPlaceholder}
         rows={1}
-        className="w-full resize-none overscroll-contain border-0 bg-transparent px-1 py-2 text-[13.5px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70"
+        className="w-full resize-none overscroll-contain border-0 bg-transparent px-1 py-2 text-[13.5px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
         style={{ minHeight: 24, maxHeight: COMPOSER_MAX_HEIGHT }}
       />
     </div>
@@ -572,7 +579,9 @@ function ChatComposer() {
       * with the buttons. Left: how the next turn runs (model, reasoning,
       * permissions) as pills. Right: what acts on the message, gathered
       * around the send button. */}
-    <div className="flex items-center justify-between gap-2 pt-1">
+    {/* Measured as a container: the pills fold on the bar's own width,
+      * so a phone and a narrow island on a desktop both get it. */}
+    <div className="flex items-center justify-between gap-2 pt-1 [container-type:inline-size]">
       <ComposerSettingsPills
         agent={agent}
         liveStats={liveStats}
@@ -587,6 +596,7 @@ function ChatComposer() {
         thinking={thinking}
         reasoningEffort={pendingReasoningEffort ?? missionReasoningEffort}
         onReasoningEffort={applyReasoningEffort}
+        onOpenLlm={() => setLlmOpen(true)}
       />
       <div className="flex shrink-0 items-center gap-0.5">
         {recording && (
@@ -618,12 +628,10 @@ function ChatComposer() {
             <span className="hidden sm:inline">{i18n('chatPage.listening')}</span>
           </div>
         )}
-        {/* STOP — visible only during an active turn. It DOUBLES the
-          * send instead of replacing it: the composer already
-          * accepts stacking a turn while the agent talks (cf.
-          * flushQueuedTurn), and hiding Send would remove that
-          * option for nothing. */}
-        {thinking && (
+        {/* A separate stop only while a turn runs AND a message waits: the
+          * action button then sends (a turn can be stacked while the agent
+          * talks, cf. flushQueuedTurn), and the turn must stay stoppable. */}
+        {thinking && hasDraft && !recording && (
           <button
             type="button"
             onClick={() => void stopTurn()}
@@ -641,18 +649,6 @@ function ChatComposer() {
             <Square className="size-3.5 fill-current" />
           </button>
         )}
-        {appearance.showContext && currentMissionId && (
-          <ComposerContextGauge
-            agent={agent}
-            liveStats={liveStats}
-            currentMissionId={currentMissionId}
-            effBackend={effBackend}
-            effModel={effModel}
-            onOpenLlm={() => setLlmOpen(true)}
-            thinking={thinking}
-            compact={dense}
-          />
-        )}
         {/* The explanation sits on a wrapper: a disabled button gets no hover
           * in every browser, so its own title may never show. */}
         <span title={acceptsFiles ? undefined : i18n('chatPage.attachImagesOnly')}>
@@ -667,30 +663,6 @@ function ChatComposer() {
             <Paperclip className="size-4" />
           </button>
         </span>
-        <button
-          type="button"
-          onClick={toggleDictation}
-          className={cn(
-            'relative grid size-8 place-items-center rounded-full transition-colors',
-            recording
-              ? 'bg-destructive/15 text-destructive'
-              : dictationUnavailable
-                ? 'cursor-not-allowed text-muted-foreground opacity-40'
-                : 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground',
-          )}
-          title={
-            recording
-              ? i18n('chatPage.stopDictation')
-              : dictationUnavailable
-                ? i18n('chatPage.voiceDictationDesktopUnavailable')
-                : i18n('chatPage.dictateMessage')
-          }
-          aria-label={recording ? i18n('chatPage.stopDictation') : i18n('chatPage.dictateMessage')}
-          aria-pressed={recording}
-          aria-disabled={dictationUnavailable && !recording}
-        >
-          {recording ? <MicOff className="size-4" /> : <Mic className="size-4" />}
-        </button>
         {gptLive && (
           <button
             type="button"
@@ -712,11 +684,43 @@ function ChatComposer() {
           </button>
         )}
         <Slot name="chat.composer.action" />
-        <SendButton
-          onClick={() => submit()}
-          disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0 && boxed.length === 0}
-          label={i18n('chatPage.send')}
-        />
+        {/* One button, four faces, picked by what the next tap should do:
+          * stop the dictation under way, send what is written, stop the
+          * running turn, or start a dictation. */}
+        {recording ? (
+          <ActionButton
+            onClick={toggleDictation}
+            label={i18n('chatPage.stopDictation')}
+            tone="recording"
+          >
+            <MicOff className="size-4" />
+          </ActionButton>
+        ) : hasDraft ? (
+          <SendButton onClick={() => submit()} disabled={false} label={i18n('chatPage.send')} />
+        ) : thinking ? (
+          <ActionButton
+            onClick={() => void stopTurn()}
+            disabled={stopping}
+            label={i18n('chatPage.interruptTurn')}
+            title={turnResumable
+              ? i18n('chatPage.interruptTurnResumable')
+              : i18n('chatPage.interruptTurnFinal')}
+            tone="stop"
+          >
+            <Square className="size-3 fill-current" />
+          </ActionButton>
+        ) : (
+          // Shown even when dictation cannot run here: the tap says why.
+          <ActionButton
+            onClick={toggleDictation}
+            label={i18n('chatPage.dictateMessage')}
+            title={dictationUnavailable ? i18n('chatPage.voiceDictationDesktopUnavailable') : undefined}
+            tone="idle"
+            dimmed={dictationUnavailable}
+          >
+            <Mic className="size-4" />
+          </ActionButton>
+        )}
       </div>
     </div>
     <input
@@ -992,6 +996,50 @@ export function SendButton({ onClick, disabled, label }: { onClick: () => void; 
   );
 }
 
+const ACTION_TONE = {
+  idle: 'bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.12]',
+  stop: 'bg-foreground text-background hover:bg-foreground/85',
+  recording: 'bg-destructive/15 text-destructive hover:bg-destructive/25',
+} as const;
+
+/** The send button's other faces: same place and size, another gesture. */
+function ActionButton({
+  onClick,
+  label,
+  title,
+  tone,
+  disabled = false,
+  dimmed = false,
+  children,
+}: {
+  onClick: () => void;
+  label: string;
+  title?: string;
+  tone: keyof typeof ACTION_TONE;
+  disabled?: boolean;
+  /** Looks unavailable but stays clickable, so the click can explain why. */
+  dimmed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-disabled={dimmed || undefined}
+      title={title ?? label}
+      className={cn(
+        'ml-1 grid size-8 shrink-0 place-items-center rounded-full transition-[background-color,opacity] disabled:opacity-50',
+        ACTION_TONE[tone],
+        dimmed && 'cursor-not-allowed opacity-40',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 /**
  * The composer's branch bar is part of the Git widgets: a role without them is
  * refused the read (TODO #689), so it shows no bar rather than a broken one.
@@ -1018,6 +1066,7 @@ function ComposerHeader({
   narrow,
   onNewConversation,
   newMission,
+  columnToggles,
 }: {
   agent: Agent;
   cwd: string | null;
@@ -1025,6 +1074,7 @@ function ComposerHeader({
   narrow: boolean;
   onNewConversation: () => void;
   newMission?: NewMissionOptions | null;
+  columnToggles?: ComposerColumnToggles | null;
 }) {
   const appearance = useChatAppearance();
   // The cwd's branch comes from the shared Git store: a checkout in the Git
@@ -1039,14 +1089,22 @@ function ComposerHeader({
   // is that project's repository before it offers to switch its branches.
   const g = useGit('agent', gitOn && later ? agentGitId(agent.name, gitSlug) : null).data;
 
+  const sides = !compact && columnToggles && (columnToggles.left || columnToggles.right);
   return (
-    <div className={cn(!compact && !narrow && 'mx-auto max-w-[calc(var(--chat-col,780px)+48px)]')}>
+    <div className={cn(
+      !compact && !narrow && 'mx-auto max-w-[calc(var(--chat-col,780px)+48px)]',
+      // The column buttons flank the tab, outside it, on its own line: they
+      // no longer float over the thread's last line.
+      sides && 'relative z-0 -mb-3 flex items-start gap-1',
+    )}>
+      {sides && <div className="flex shrink-0 gap-1 pt-0.5">{columnToggles.left}</div>}
       <div className={cn(
         'group/composer-bar relative z-0 flex items-center justify-between gap-2 tabular-nums text-muted-foreground',
         compact
           ? 'px-1 pb-1 pt-0.5 text-[9.5px]'
           : cn(
-              'mx-3 -mb-3 rounded-t-xl bg-foreground/[0.05] px-3 pb-[1.125rem] pt-1.5 text-[11.5px]',
+              sides ? 'min-w-0 flex-1' : 'mx-3 -mb-3',
+              'rounded-t-xl bg-foreground/[0.05] px-3 pb-[1.125rem] pt-1.5 text-[11.5px]',
               // Outlined with the card, a shade softer than its edge. Its foot
               // hides under the card, so the two outlines never double.
               appearance.showInputBorder ? 'border border-border/60' : 'border border-transparent',
@@ -1079,18 +1137,17 @@ function ComposerHeader({
           </NewMissionMenu>
         </div>
       </div>
+      {sides && <div className="flex shrink-0 gap-1 pt-0.5">{columnToggles.right}</div>}
     </div>
   );
 }
 
 /**
  * How the next turn runs, as pills at the foot of the composer: the model,
- * its reasoning level, the mission's permission mode.
- * — The model pill opens the model picker. Before the 1st send it sets the
- *   override for the mission about to be born; during the mission it switches
- *   the thread.
- * — The reasoning pill opens a list of the model's levels on its own: the
- *   picker's slider stays for whoever changes both at once.
+ * the context it fills, the mission's permission mode.
+ * — The model pill opens the model picker, reasoning level included. Before
+ *   the 1st send it sets the override for the mission about to be born;
+ *   during the mission it switches the thread.
  */
 function ComposerSettingsPills({
   agent,
@@ -1106,6 +1163,7 @@ function ComposerSettingsPills({
   thinking = false,
   reasoningEffort,
   onReasoningEffort,
+  onOpenLlm,
 }: {
   agent: Agent;
   liveStats: LiveStats;
@@ -1128,6 +1186,8 @@ function ComposerSettingsPills({
   reasoningEffort?: string | null;
   /** Applies a level to the next turn. */
   onReasoningEffort: (effort: string | null) => Promise<void>;
+  /** Opens the LLM modal, where the gauge's "compact elsewhere" leads. */
+  onOpenLlm: () => void;
 }) {
   // Runtime catalog (empty on first paint): presets, per-backend models
   // and context windows are derived from it, nothing is hard-coded here.
@@ -1154,12 +1214,12 @@ function ComposerSettingsPills({
   const hasOverride =
     !!pendingBackendOverride
     || (!!pendingModelOverride && pendingModelOverride !== agent.model);
-  // A model outside the catalog (versioned slug, provider with no list)
-  // announces no level: the pill disappears rather than offering values
-  // the CLI would refuse.
-  const thinkingBar = thinkingBarFor(catalog, effBackend, effModel);
-  const showEffort = appearance.showEffort && thinkingBar !== null;
   const pill = composerPillClass(compact);
+  // Under 30rem the permission pill keeps its icon only: it cannot shrink
+  // (its word matters whole), and on a phone it slid under the buttons on
+  // the right. The word stays for screen readers.
+  const foldedLabel = '[@container_(max-width:30rem)]:sr-only';
+  const foldedPill = '[@container_(max-width:30rem)]:px-1.5';
 
   async function setEffort(level: string | null): Promise<void> {
     if (effortBusy || level === (reasoningEffort ?? null)) return;
@@ -1213,24 +1273,28 @@ function ComposerSettingsPills({
           </button>
         </LlmMenu>
       )}
-      {showEffort && (
-        <ThinkingLevelMenu
-          bar={thinkingBar}
-          value={reasoningEffort ?? null}
-          busy={effortBusy}
-          onPick={(level) => void setEffort(level)}
-          className={cn(pill, 'shrink-0')}
-          compact={compact}
-        />
-      )}
       {/* A mission only — before the first send there is no row to carry
-        * the mode yet. */}
+        * the mode yet. The reasoning level has no pill of its own: the
+        * model's menu already sets it. */}
       {appearance.showPermission && currentMissionId && (
         <PermissionModeMenu
           missionId={currentMissionId}
           compact={compact}
-          className={cn(pill, 'shrink-0')}
+          className={cn(pill, 'shrink-0', foldedPill)}
+          labelClassName={foldedLabel}
           refreshKey={`${effBackend}:${thinking ? 'turn' : 'idle'}`}
+        />
+      )}
+      {appearance.showContext && currentMissionId && (
+        <ComposerContextGauge
+          agent={agent}
+          liveStats={liveStats}
+          currentMissionId={currentMissionId}
+          effBackend={effBackend}
+          effModel={effModel}
+          onOpenLlm={onOpenLlm}
+          thinking={thinking}
+          compact={compact}
         />
       )}
     </div>

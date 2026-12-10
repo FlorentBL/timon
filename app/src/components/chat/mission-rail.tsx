@@ -33,7 +33,7 @@ import { HumanFace, humanSpeaker } from './human-speaker';
 import type { MissionSummary } from './chat-types';
 import { NativeViewCover } from '@/lib/native-view-cover';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
-import { missionSearchQuery } from '@/lib/mission-rail-search';
+import { missionSearchQuery, type MissionSearchResult } from '@/lib/mission-rail-search';
 import { MissionSearchResults, useMissionSearch } from './mission-search-results';
 import { MissionRemovalDialog } from './mission-removal-dialog';
 import { MissionArchivedBadge, MissionPinnedMark } from './mission-marks';
@@ -131,6 +131,10 @@ export function MissionRail({
   const [archived, setArchived] = useState<MissionSummary[] | null>(null);
   /** Archives (`true`) and restores (`false`) made here, shown until the chat's next read brings them. */
   const [justArchived, setJustArchived] = useState<Readonly<Record<string, boolean>>>({});
+  /** The same gestures as the search results see them: their answer is not read again until the query changes. */
+  const [searchArchived, setSearchArchived] = useState<Readonly<Record<string, boolean>>>({});
+  /** Right-click menu on a search result, which is not a row of the list. */
+  const [searchMenu, setSearchMenu] = useState<{ result: MissionSearchResult; x: number; y: number } | null>(null);
   /** The mission whose archive explanation is open. */
   const [archiveAsk, setArchiveAsk] = useState<{ id: string; title: string } | null>(null);
   /** Missions deleted here, kept out of the list until the chat's next read drops them. */
@@ -231,6 +235,14 @@ export function MissionRail({
   };
   const searchQ = missionSearchQuery(searchText);
   const search = useMissionSearch(searchQ);
+  // A new query reads the archive state afresh: the gestures made on the
+  // previous answer are in it by then.
+  const [searchArchivedFor, setSearchArchivedFor] = useState(searchQ);
+  if (searchArchivedFor !== searchQ) {
+    setSearchArchivedFor(searchQ);
+    setSearchArchived({});
+    setSearchMenu(null);
+  }
 
   // The role is the agent's field, never its name's suffix (AGENTS.md): the
   // identity's role once the agents are read, the row's own copy until then.
@@ -281,17 +293,19 @@ export function MissionRail({
   }
 
   /** Archives at once when the person asked not to be told again, else explains first. */
-  async function askArchive(m: MissionSummary) {
-    if (await archiveExplainerSkipped()) void doArchive(m.id, true);
-    else setArchiveAsk({ id: m.id, title: titleOf(m) });
+  async function askArchive(id: string, title: string) {
+    if (await archiveExplainerSkipped()) void doArchive(id, true);
+    else setArchiveAsk({ id, title });
   }
 
   async function doArchive(id: string, archive: boolean) {
     setJustArchived((prev) => ({ ...prev, [id]: archive }));
+    setSearchArchived((prev) => ({ ...prev, [id]: archive }));
     if (!archive) setArchived((prev) => prev?.filter((m) => m.id !== id) ?? prev);
     const ok = await setMissionArchived(id, archive);
     if (!ok) {
       setJustArchived((prev) => { const { [id]: _dropped, ...rest } = prev; return rest; });
+      setSearchArchived((prev) => { const { [id]: _dropped, ...rest } = prev; return rest; });
       if (!archive) void loadArchived();
       toast.error(i18n(archive ? 'missionRail.archiveFailed' : 'missionRail.restoreFailed'));
       return;
@@ -461,7 +475,7 @@ export function MissionRail({
             key: 'archive',
             label: i18n('missionRail.archive'),
             icon: <Archive className="size-3.5" />,
-            onSelect: () => { void askArchive(menuMission); },
+            onSelect: () => { void askArchive(menuMission.id, titleOf(menuMission)); },
           }]
     : [];
   const deleteItems: FileMenuItem[] = menuMission && mayPurgeMission(menuMission, viewer)
@@ -488,6 +502,45 @@ export function MissionRail({
       : []),
   ];
   const menuItems: FileMenuItem[] = menuMission ? [...openSection, ...editSection, ...copySection, ...endSection] : [];
+
+  // A search result is often not in the list at all (an archived mission never
+  // is): its menu holds what a result carries — open, copy, archive or restore.
+  const searchHit = searchMenu?.result;
+  const searchHitArchived = searchHit ? (searchArchived[searchHit.mission_id] ?? searchHit.archived === true) : false;
+  const searchHitTitle = searchHit
+    ? missionDisplayTitle({ id: searchHit.mission_id, title: searchHit.title, task_title: searchHit.task_title, mission: searchHit.mission }, i18n('missionRail.emptyTitle'))
+    : '';
+  const searchMenuItems: FileMenuItem[] = searchHit
+    ? [
+        {
+          key: 'open',
+          label: i18n('missionRail.open'),
+          icon: <AppWindow className="size-3.5" />,
+          onSelect: () => onPick(searchHit.mission_id, null),
+        },
+        {
+          key: 'copy-id',
+          label: i18n('chatPage.copyMissionId'),
+          icon: <Copy className="size-3.5" />,
+          onSelect: () => { void navigator.clipboard?.writeText(searchHit.mission_id).then(() => toast.success(searchHit.mission_id), () => {}); },
+        },
+        ...(archiveScope
+          ? [searchHitArchived
+              ? {
+                  key: 'restore',
+                  label: i18n('missionRail.restore'),
+                  icon: <ArchiveRestore className="size-3.5" />,
+                  onSelect: () => { void doArchive(searchHit.mission_id, false); },
+                }
+              : {
+                  key: 'archive',
+                  label: i18n('missionRail.archive'),
+                  icon: <Archive className="size-3.5" />,
+                  onSelect: () => { void askArchive(searchHit.mission_id, searchHitTitle); },
+                }]
+          : []),
+      ]
+    : [];
 
   /** One row of the rail. A group head gets its fold toggle and pulses while
    *  one of its children works. Unfolded children sit on a tinted island
@@ -572,7 +625,7 @@ export function MissionRail({
               if (e.key === 'Enter') void commitRename(m.id, renaming.value);
               if (e.key === 'Escape') setRenaming(null);
             }}
-            className="w-full rounded-md border border-primary/35 bg-background px-2 py-2 text-[12.5px] font-medium outline-none"
+            className="w-full rounded-md border border-primary/35 bg-background px-2 py-2 text-[12.5px] font-medium outline-none [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
         <button
@@ -827,6 +880,9 @@ export function MissionRail({
       {menu && menuItems.length > 0 && (
         <FileContextMenu x={menu.x} y={menu.y} label={menuMission ? titleOf(menuMission) : ''} items={menuItems} onClose={() => setMenu(null)} />
       )}
+      {searchMenu && (
+        <FileContextMenu x={searchMenu.x} y={searchMenu.y} label={searchHitTitle} items={searchMenuItems} onClose={() => setSearchMenu(null)} />
+      )}
       {archiveAsk && (
         <MissionRemovalDialog
           open
@@ -906,6 +962,8 @@ export function MissionRail({
             currentMissionId={currentMissionId}
             identityOf={identityOf}
             onPick={(id) => onPick(id, null)}
+            onMenu={(result, x, y) => { setMenu(null); setSearchMenu({ result, x, y }); }}
+            archivedNow={searchArchived}
           />
         ) : rail.entries.length === 0 ? (
           <div className="px-2 py-3 text-[11.5px] text-muted-foreground/70">
@@ -971,7 +1029,7 @@ function MissionSearchField({ inputRef, value, onChange, onClose, onSubmit }: {
           }
           if (e.key === 'Enter') { e.preventDefault(); onSubmit(); }
         }}
-        className="h-full w-full min-w-0 rounded-md bg-transparent pl-2 pr-7 text-[11.5px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+        className="h-full w-full min-w-0 rounded-md bg-transparent pl-2 pr-7 text-[11.5px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden [@media_(pointer:coarse)]:text-[16px]"
       />
       {value && (
         <button

@@ -11,6 +11,7 @@
  * holds it until it is unloaded.
  */
 import type { Response } from 'express';
+import { z } from 'zod';
 import { bus } from '../bus.js';
 import { dbApi } from '../db.js';
 import { DuplicateEmailError } from '../users/errors.js';
@@ -56,9 +57,12 @@ const AUDIT_LOG_MAX = 1000;
 function view(user: UserRow): PluginProviderAccount {
   return {
     id: user.id, email: user.email, name: user.name, status: user.status, isSuperadmin: user.is_superadmin,
-    createdAt: user.created_at, lastLoginAt: user.last_login_at,
+    createdAt: user.created_at, lastLoginAt: user.last_login_at, emailUnverified: dbApi.userEmailUnverified(user.id),
   };
 }
+
+/** An account id as `confirmEmail` takes it: what reaches here came from a plugin route's path. */
+const AccountId = z.string().trim().min(1).max(128);
 
 function auditText(value: unknown, what: string): string {
   if (typeof value !== 'string' || !value.trim() || value.length > AUDIT_TEXT_MAX) {
@@ -260,6 +264,24 @@ export function createAccountProviderFacade(opts: {
       const server: DirectoryServerFn = (viewer) => fn({ userId: viewer.userId });
       setAccountDirectory(pluginId, server);
       return () => { clearAccountDirectory(pluginId, server); };
+    },
+
+    confirmEmail(userId: string): PluginProviderAccount {
+      enter();
+      const id = AccountId.safeParse(userId);
+      const user = id.success ? dbApi.getUserById(id.data) : undefined;
+      if (!user) throw new AccountProviderError('invalid', 'no such account');
+      // The superadmin's own address is confirmed with its code, never by a plugin.
+      if (user.is_superadmin) throw new AccountProviderError('refused', 'a superadmin account is never changed by a plugin');
+      if (!dbApi.userEmailUnverified(user.id)) return view(user);
+      // The relay is not told on purpose: it mails a reset code only to an
+      // address it saw confirmed by a code, and an admin's word is not one.
+      dbApi.setUserEmailUnverified(user.id, false);
+      dbApi.insertAuditLog({
+        userId: opts.callerUserId?.() ?? null, actor: `plugin:${pluginId}`, action: 'user.email_confirmed_by_admin',
+        target: `user:${user.id}`, ip: null,
+      });
+      return view(dbApi.getUserById(user.id)!);
     },
   };
 }

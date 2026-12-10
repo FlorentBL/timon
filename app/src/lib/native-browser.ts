@@ -1,7 +1,22 @@
 /** Shared client contract. The daemon authorizes the selected profile on every call. */
 import { apiErrorMessage } from '@/lib/api-error';
+import { t } from '@/lib/i18n';
 
-export type BrowserProfile = { id: string; name: string; scope_kind: string; scope_ref: string | null };
+/** Whose sign-ins a profile holds, as the daemon names it: a superadmin lists every account's profiles. */
+export type BrowserProfileOwner = { kind: 'you' | 'user' | 'plugin' | 'system'; name: string | null };
+export type BrowserProfile = { id: string; name: string; scope_kind: string; scope_ref: string | null; owner?: BrowserProfileOwner };
+
+export function profileOwnerLabel(owner: BrowserProfileOwner | undefined): string {
+  if (!owner || owner.kind === 'you') return t('browserPanel.native.ownerYou');
+  if (owner.kind === 'plugin') return t('browserPanel.native.ownerPlugin', { name: owner.name ?? '?' });
+  if (owner.kind === 'system') return t('browserPanel.native.ownerSystem');
+  return owner.name ?? t('browserPanel.native.ownerAccount');
+}
+
+/** Two "General" profiles side by side are told apart by their owner; one's own stays bare. */
+export function profileOptionLabel(profile: BrowserProfile): string {
+  return !profile.owner || profile.owner.kind === 'you' ? profile.name : `${profile.name} · ${profileOwnerLabel(profile.owner)}`;
+}
 export type NativeBrowserStatus = {
   running: boolean; profileId: string; tabs: { id: string; url: string; title: string }[];
   activeTabId: string | null; width: number; height: number; mobile?: boolean;

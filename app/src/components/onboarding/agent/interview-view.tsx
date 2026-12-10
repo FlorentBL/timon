@@ -81,7 +81,7 @@ function QuestionBody({ draft, update }: { draft: AgentDraft; update: UpdateDraf
           onChange={(e) => { const other = e.target.value; update((d) => ({ ...d, other })); }}
           placeholder={t('onboarding.agent.interview.other')}
           maxLength={200}
-          className="mt-2 h-[42px] w-full rounded-xl bg-muted px-3 text-[13.5px] outline-none ring-1 ring-inset ring-border focus:ring-foreground/55"
+          className="mt-2 h-[42px] w-full rounded-xl bg-muted px-3 text-[13.5px] outline-none ring-1 ring-inset ring-border focus:ring-foreground/55 [@media_(pointer:coarse)]:text-[16px]"
         />
       </>
     );
@@ -132,7 +132,7 @@ function QuestionBody({ draft, update }: { draft: AgentDraft; update: UpdateDraf
                 const at = e.target.value;
                 update((d) => ({ ...d, at, triggers: d.triggers.includes('daily') ? d.triggers : [...d.triggers, 'daily'] }));
               }}
-              className="h-[34px] w-[110px] rounded-lg bg-background px-2.5 text-[13px] tabular-nums outline-none ring-1 ring-inset ring-border"
+              className="h-[34px] w-[110px] rounded-lg bg-background px-2.5 text-[13px] tabular-nums outline-none ring-1 ring-inset ring-border [@media_(pointer:coarse)]:text-[16px]"
             />
           )}
         >

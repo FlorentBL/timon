@@ -33,9 +33,21 @@ Secrets and backend sign-ins are not in the archive: reconnect your backends and
 
 ## Know when a new version is out
 
-Timon checks whether a newer version is published for its channel: at startup, then every 6 hours. A check that fails, because the site cannot be reached for instance, is tried again after 15 minutes, then after 1 hour, and so on up to the 6 hours. Opening the desktop app also checks again when the last successful check is more than 30 minutes old. A beta build is offered release candidates as well as final versions; a stable build is offered final versions only, and never a version older than or equal to the one you run.
+Timon checks whether a newer version is published for its channel ([stable or beta](#choose-your-channel)): at startup, then every 6 hours. A check that fails, because the site cannot be reached for instance, is tried again after 15 minutes, then after 1 hour, and so on up to the 6 hours. Opening the desktop app also checks again when the last successful check is more than 30 minutes old. On the beta channel Timon is offered release candidates as well as final versions; on the stable channel, final versions only, and never a version older than or equal to the one you run.
 
 A final version reaches the beta channel first, and the stable channel about a day later, once nothing has been reported against it. A version withdrawn in between is no longer offered on either channel; a computer that already installed it keeps it until the next version.
+
+### Choose your channel
+
+Timon follows the channel of the package you installed. To change it, open **Settings › System › Updates** and pick **Stable** or **Beta** in the **Update channel** row: Timon checks the new channel at once. On beta you get each final version as soon as it is published, about a day before stable; back on stable, Timon waits for the next stable version and never offers one older than the version you run. Picking the channel of your package again makes Timon follow the package's channel.
+
+You can also set it in `timon.config.json` (`auto` follows the package):
+
+```json
+{ "settings": { "TIMON_UPDATE_CHANNEL": "beta" } }
+```
+
+The environment variable `TIMON_UPDATE_CHANNEL` (`auto`, `stable` or `beta`) overrides both. A build run from the sources never checks, whatever the channel.
 
 When one is out, a card at the bottom left of the app says **Timon x.y.z is available**, with one button, **Update**. Its **×** puts it off: that version is not announced again, on any device of your account, and the next one is.
 
@@ -76,6 +88,8 @@ Clicking **Restart and install** or **Install** is your approval of the update: 
 - **Update**, when a newer version is out: opens the update window, as the card does.
 
 The **…** menu next to it links the release notes and the installer for a download by hand (from a browser, or for a Timon running without a window), and turns the automatic check on or off. Checking and turning the check on or off need the right to change settings: an account without it sees the state only. **Show closed cards again**, in the same menu and open to every account, brings back the cards you closed at the bottom left (announcements, the GitHub star, the Discord invitation, a version put off), on all your devices.
+
+The **Update channel** row below it picks stable or beta: see [Choose your channel](#choose-your-channel).
 
 From a terminal:
 

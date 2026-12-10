@@ -64,6 +64,12 @@ export type SettingDef = {
    * to sit behind a toggle anyone can flip.
    */
   hidden?: boolean;
+  /**
+   * The only values a string setting takes. A write outside them is refused,
+   * and an outside value found in the environment, the config file or the
+   * table is skipped as unreadable, so the next source down applies.
+   */
+  options?: readonly string[];
 };
 
 export type SettingSource = 'env' | 'config' | 'db' | 'default';
@@ -113,6 +119,12 @@ export const SETTINGS: SettingDef[] = [
     description: "Reads the signed list of announcements on timon-ai.com with the update check, to show them as "
       + "cards at the bottom left. Same request as the update check: no licence, account or machine identifier. "
       + "Off, or with the update check off: nothing is requested." },
+  { key: 'TIMON_UPDATE_CHANNEL', type: 'string', default: 'auto', group: 'Misc', owner: '@timon/updates',
+    options: ['auto', 'stable', 'beta'],
+    label: 'Update channel',
+    description: "Which published versions the update check offers. stable: a version once it has spent its time "
+      + "on beta; beta: every version as soon as it is published; auto: the channel this build was made for. "
+      + "Moving back to stable never offers an older version. A build run from the sources never checks." },
 
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',
@@ -344,6 +356,9 @@ export const SETTINGS: SettingDef[] = [
     label: 'Delay before an MCP confirmation is cancelled',
     description: "An MCP server may ask the user to confirm an action or fill in a few fields (an elicitation) and the agent waits for the answer. Past this delay with no answer, Timon answers \"cancel\" for the user and the agent goes on. Autonomous missions never ask: their elicitations are declined at once." },
 
+  { key: 'TIMON_PERMISSION_LATE_ANSWER', type: 'bool', default: true, group: 'Permissions',
+    label: 'Answer an expired card later',
+    description: "A card that expired (auto-deny of an autonomous mission, a call the agent abandoned, a mission that ended, a restart) stays answerable. When you answer it later, the answer reaches the same mission as a new message that states the original request, that it expired, and your answer; an approval means \"you may do it now\", not a retroactive allow. A Kanban task that is no longer in progress is never reopened: you get a notification instead. Turn off to keep an expired card closed for good. Only Timon's own timers are concerned: an agent's own timeout (for instance Hermes') still cuts its call on its side." },
   { key: 'TIMON_PERMISSION_DETACH_GRACE_MS', type: 'int', default: 30_000, group: 'Permissions', unit: 'ms',
     label: 'Grace before retiring an abandoned card', advanced: true,
     description: "When the agent stops waiting for a card (call cancelled, MCP bridge gone), the card is retired after this delay, unless the bridge reconnects to it first. Longer than the bridge's own reconnect backoff, so a dropped socket is not mistaken for a cancellation." },
@@ -672,7 +687,7 @@ export function invalidateSettingsCache(): void {
   cache = null;
 }
 
-function parse(type: SettingType, raw: string): boolean | number | string | null {
+function parse(type: SettingType, raw: string, options?: readonly string[]): boolean | number | string | null {
   switch (type) {
     case 'bool':
       // Accepts both historical conventions ('1'/'0') and booleans
@@ -689,7 +704,7 @@ function parse(type: SettingType, raw: string): boolean | number | string | null
       return Number.isFinite(n) ? n : null;
     }
     case 'string':
-      return raw;
+      return options && !options.includes(raw) ? null : raw;
   }
 }
 
@@ -715,19 +730,19 @@ function buildCache(): Map<string, ResolvedSetting> {
     let source: SettingSource = 'default';
 
     if (dbValue !== null && !def.hidden) {
-      const parsed = parse(def.type, dbValue);
+      const parsed = parse(def.type, dbValue, def.options);
       if (parsed !== null) { value = parsed; source = 'db'; }
     }
     // `timon.config.json` overrides the database: it is the PORTABLE source,
     // the one an export takes along, whereas the `settings` table is local.
     const fromConfig = configSettings()[def.key];
     if (fromConfig !== undefined) {
-      const parsed = parse(def.type, String(fromConfig));
+      const parsed = parse(def.type, String(fromConfig), def.options);
       if (parsed !== null) { value = parsed; source = 'config'; }
     }
     // The env overrides everything else: a punctual override always wins.
     if (envRaw !== undefined && envRaw !== '') {
-      const parsed = parse(def.type, envRaw);
+      const parsed = parse(def.type, envRaw, def.options);
       if (parsed !== null) { value = parsed; source = 'env'; }
     }
     out.set(def.key, { def, value, source, dbValue });
@@ -791,8 +806,9 @@ export function setSetting(key: string, raw: string | null): { ok: true } | { ok
     invalidateSettingsCache();
     return { ok: true };
   }
-  const parsed = parse(def.type, raw);
+  const parsed = parse(def.type, raw, def.options);
   if (parsed === null) {
+    if (def.options) return { ok: false, error: `${key} must be one of ${def.options.join(', ')}` };
     return { ok: false, error: `invalid value for ${key} (type ${def.type}): ${raw}` };
   }
   const range = outOfRange(def, parsed);

@@ -405,6 +405,7 @@
     "trigger_proposal_webhook_refused": "An agent cannot propose a webhook that runs a script: ask the user to create it.",
     "trigger_source_invalid": "Unknown source. Choose {expected}.",
     "trigger_definition_invalid": "This trigger is not valid: {detail}",
+    "trigger_message_invalid": "The message shown above this card must be text of 20,000 characters at most.",
     "trigger_note_invalid": "A proposal note has at most 300 characters, and a proposal carries no secret.",
     "trigger_note_not_allowed": "A note only goes with a trigger an agent proposes.",
     "trigger_secret_invalid": "A secret has 16 to 256 characters, and only an authenticated webhook takes one.",
@@ -806,6 +807,8 @@
     "elicitation_answer_invalid": "This answer is not valid: choose accept, decline or cancel.",
     "elicitation_content_invalid": "This answer does not match what the connector asked for. Check the fields and try again.",
     "elicitation_gone": "This request is no longer waiting: it was already answered or it expired.",
+    "elicitation_withdrawn": "The agent stopped waiting for this answer: it was not sent.",
+    "series_plan_default_invalid": "This default series plan is not valid: use a known execution mode.",
     "agent_display_name_refused": "{reason, select, control {A name must fit on one line, without control characters.} bidi {A name cannot hold characters that change the text direction.} invisible {A name needs at least one visible character.} too_long {This name is too long: 64 characters at most.} other {This name cannot be used.}}"
   }
 }

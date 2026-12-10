@@ -86,6 +86,12 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Ask you for a password, a code or an API key it must never see | `secret_request` |
 | Set up itself during the setup conversation: write its character, recruit its two teammates, create another TIM, finish (and ask for a picture) | `setup_set_soul`, `setup_recruit_team`, `setup_create_tim`, `setup_finish`, `setup_request_avatar` |
 
+### The explanation above a card
+
+Every tool that shows you a card takes an optional `message`, like the two forms of the [`timon_ask` server](#the-explanation-before-the-form): `terminal_propose`, `ui_render`, `secret_request`, `computer_use_propose`, `widgets_propose`, `islands_propose`, `nav_propose`, `ui_navigate`, `workflow_propose`, and `trigger_create` when the trigger runs a script. Timon posts it as an ordinary agent message, in markdown, right above the card and before you decide: why the agent asks, what the command or the change does, what to check. A card that does not open (a refused call, a secret already asked for, a page opened at once during a guided tour) posts no message, and a message is never posted twice.
+
+Agents are told to put every explanation there rather than in their reply: text an agent writes just before a card can stay in its reasoning, and text written after a card that waits for you only arrives once you answered. A card a plugin raises has no such message: it is not the agent speaking.
+
 `kanban_list` returns short rows (id, title, status, type, agent, project,
 priority, dependencies) of the agent's own project, unfinished tasks first, at
 most 100. It leaves out descriptions and closing comments: the agent reads one
@@ -300,6 +306,10 @@ project's agents then report to it, and it to your main agent.
 changes only the fields you pass and never moves the `cwd` of a project that
 already has one. All three need `projects:manage` on the account that launched
 the mission.
+`project_set_role` pins the agent that runs a task type on a project, with the
+same permission. It refuses an agent whose working directory is not the
+project's; pass `force: true` when the agent is meant to serve several projects
+(a researcher or an ops agent, for example).
 
 What a message does depends on its `kind`. A `request` wakes the agent it is
 addressed to and expects an answer; a `response` that answers a request goes
@@ -401,6 +411,8 @@ The agent asks, you click. When it asks several questions, each one has its tab:
 
 Under the choices of each question, a free-text field takes your own words: a remark on the choice you ticked, or your answer when none of the choices fits — tick nothing and write it there. A question needs a ticked choice or some text before you can move on. Nothing is ticked for you in advance.
 
+Once sent, the form stays in the conversation with your answers on it: the choices you ticked and the text you typed, tab by tab, also after you reload the page.
+
 When a choice is something to do, a badge in front of it says who does it: **Agent** means the agent will do it once you pick it, **You** means it is yours to do.
 
 For an open question — the name of a new agent, a phrase — the agent sends no choices and you get one text field instead: type your answer and press Enter. Cancelling the form is not a refusal: the agent is told you did not decide, and may rephrase or go on while stating the assumption it made.
@@ -431,6 +443,21 @@ When the parts differ in difficulty, the agent can sort them into named groups (
 - **Quota fallback** works the same way: a group's fallback is tried before the series' one; a group that sets none follows the general fallback.
 
 The commands the agent gets back carry it all: `timon series role set --group <name>` and `timon series fallback set --group <name>` for the group's choices, `timon task create --plan-group <name>` on the group's tasks. See [Which agent and model run a task](kanban.md#which-agent-and-model-run-a-task) for the order in which these choices are read.
+
+#### Default plan and skipping the dialog
+
+If you pick the same mode and models every time, save them once in **Settings → Missions → Default series plan**: an execution mode and, optionally, one of your model presets for the primary models and one for the fallbacks (the presets you save from the planner itself). The default belongs to your account, like the presets: another account on the same installation has its own.
+
+The switch **Skip the series plan dialog and launch with this plan** is off by default, so nothing changes until you turn it on. Once it is on, `kanban_plan` does not wait for you: it returns the default plan at once, in the same shape as an answer you would have submitted (`plan`, `commands`, and `integration` when the project lands through a pull request). `plan.note` says the plan was applied without asking, so the agent does not take it for a choice you just made. This works in unattended missions too, which is what it is for.
+
+The dialog still opens when:
+
+- no default mode is saved, even if the switch was on;
+- the mission belongs to no account (a mission started with the daemon token only);
+- you ask to choose this time ("let me pick the models for this one"): the agent then calls `kanban_plan` with `ask: true`;
+- the default cannot be applied, for example because the project refuses its branch.
+
+A preset deleted since is simply left out: that column then follows the project's roles. Groups of workstreams and the branch field are not part of the default; the project's own landing rules apply exactly as after a submitted plan.
 
 ### Getting the right form
 

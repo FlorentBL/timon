@@ -73,5 +73,23 @@ test('a table that names an unknown permission mode or an empty agent mode is re
   assert.throws(() => defineProvider(services, { ...BASE, sessionModes: { readonly: 'plan' } as never }), /unknown permission mode "readonly"/);
   assert.throws(() => defineProvider(services, { ...BASE, sessionModes: { plan: ' ' } }), /sessionModes\.plan/);
   assert.throws(() => defineProvider(services, { ...BASE, sessionModes: ['plan'] as never }), /must map permission modes/);
+  assert.throws(() => defineProvider(services, { ...BASE, sessionModes: { plan: [] } }), /sessionModes\.plan/, 'an empty list');
+  assert.throws(() => defineProvider(services, { ...BASE, sessionModes: { plan: ['plan', ' '] } }), /sessionModes\.plan/, 'a blank id in a list');
+  assert.throws(() => defineProvider(services, { ...BASE, sessionModes: { plan: [1] as never } }), /sessionModes\.plan/, 'a list of non-strings');
   assert.doesNotThrow(() => defineProvider(services, { ...BASE, sessionModes: TABLE }));
+  assert.doesNotThrow(() => defineProvider(services, { ...BASE, sessionModes: { plan: ['plan', 'ask'] } }));
+});
+
+test('a list selects the first id the agent announces, in the provider\'s order', async () => {
+  // `MODES` announces ask (current), read-only and edit: `plan` is skipped, `read-only` is the first announced.
+  assert.deepEqual(await open({ ...BASE, sessionModes: { plan: ['plan', 'read-only', 'edit'] } }, 'plan', true),
+    [{ sessionId: 's-1', modeId: 'read-only' }]);
+  assert.deepEqual(await open({ ...BASE, sessionModes: { acceptEdits: ['edit', 'read-only'] } }, 'acceptEdits', true),
+    [{ sessionId: 's-1', modeId: 'edit' }], 'the first one wins even when a later one is announced too');
+});
+
+test('a list whose first announced id is the current mode, or that names none the agent announced, sends nothing', async () => {
+  assert.deepEqual(await open({ ...BASE, sessionModes: { bypassPermissions: ['yolo', 'ask', 'edit'] } }, 'bypassPermissions', true), [],
+    'ask is the first announced and the session already runs it');
+  assert.deepEqual(await open({ ...BASE, sessionModes: { plan: ['plan', 'readonly'] } }, 'plan', true), [], 'none announced');
 });

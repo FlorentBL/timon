@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSharedSettings, sharedOf } from '../src/agents/shared.js';
-import { KEYS } from '../src/agents/settings.js';
+import { KEYS, loadSettings } from '../src/agents/settings.js';
 
 /** A chrome.storage.local in memory and a fake daemon holding the shared state. */
 function world({ remote = { rev: 0, settings: null }, paired = true } = {}) {
@@ -72,4 +72,20 @@ test('unpaired or unreachable: quiet, never throws', async () => {
   assert.equal(await broken.pull(), false);
   void w;
   assert.deepEqual(sharedOf({ blocked: { b: { agent: 'x' }, a: {} } }).blocked, { a: {}, b: { agent: 'x' } });
+});
+
+test('autonomous agents are on until the person switches them off: never set is on, an explicit off is kept', async () => {
+  const w = world();
+  const area = { get: async (k) => Object.fromEntries((Array.isArray(k) ? k : [k]).filter((x) => x in w.store).map((x) => [x, w.store[x]])), set: async (v) => { Object.assign(w.store, v); } };
+  assert.equal((await loadSettings(area)).enabled, true, 'a new install');
+  // Nothing was shared and this profile changed nothing: it does not seed the daemon with the defaults.
+  assert.equal(await w.shared.pull(), false);
+  assert.equal(w.calls.put.length, 0);
+  w.store[KEYS.enabled] = false;
+  assert.equal((await loadSettings(area)).enabled, false, 'an explicit off');
+  assert.equal(await w.shared.push(), true);
+  assert.equal(w.calls.put[0].enabled, false, 'the choice to switch off is shared');
+  const other = world({ remote: { rev: 2, settings: { enabled: false, ask: false, javascript: false, blocked: {} } } });
+  await other.shared.pull();
+  assert.equal(other.store[KEYS.enabled], false, 'a new profile follows the explicit off');
 });

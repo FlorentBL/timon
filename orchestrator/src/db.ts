@@ -1,5 +1,6 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
@@ -14,6 +15,7 @@ import {
 import { isDeveloperAccount } from './users/agent-permissions.js';
 import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
+import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
 import { addDismissedNotice, parseStoredDismissedNotices } from './users/dismissed-notices.js';
 import {
@@ -1312,6 +1314,12 @@ if (!cols.includes('parent_agent')) db.exec(`ALTER TABLE missions ADD COLUMN par
 if (!cols.includes('task_id')) db.exec(`ALTER TABLE missions ADD COLUMN task_id TEXT`);
 if (!cols.includes('routine_id')) db.exec(`ALTER TABLE missions ADD COLUMN routine_id TEXT`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_parent ON missions(parent_mission_id)`);
+// Missions once written as their own parent are made roots again: see
+// `mission-lineage-repair.ts`.
+{
+  const repaired = repairSelfParentedMissions(db);
+  if (repaired > 0) console.log(`[db] ${repaired} mission(s) named as their own parent: parent cleared`);
+}
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_task ON missions(task_id)`);
 // — a mission_complete retry (e.g. zombie sweep at boot) finds the flag set and does
 // not re-spawn. MCP override: when set (JSON array), replaces cfg.mcp_servers instead
@@ -1468,6 +1476,9 @@ CREATE TABLE IF NOT EXISTS user_prefs (
   // The account's model presets for the series planner (`users/plan-presets.ts`):
   // a JSON array of `{id, name, roles, updatedAt}`, the account's like the stars.
   if (!prefCols.includes('plan_presets')) db.exec(`ALTER TABLE user_prefs ADD COLUMN plan_presets TEXT`);
+  // The account's default series plan (`users/series-plan-default.ts`, issue #203):
+  // a JSON object `{mode, primaryPresetId, fallbackPresetId, skipDialog}`; NULL = none.
+  if (!prefCols.includes('series_plan_default')) db.exec(`ALTER TABLE user_prefs ADD COLUMN series_plan_default TEXT`);
   // The notices the account closed for good (`users/dismissed-notices.ts`): a
   // JSON array of `<pluginId>:<noticeId>`, so a card closed on one client stays closed on the others.
   if (!prefCols.includes('dismissed_notices')) db.exec(`ALTER TABLE user_prefs ADD COLUMN dismissed_notices TEXT`);
@@ -3928,6 +3939,19 @@ const hasPermissionRequestStmt = db.prepare(
     WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
     LIMIT 1`,
 );
+const permissionRequestStmt = db.prepare(
+  `SELECT payload, timestamp FROM events
+    WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
+// What settles a card for good: the click that reached the agent, or the late
+// answer of a card that had expired (`permission_late_answered`).
+const permissionSettledStmt = db.prepare(
+  `SELECT 1 FROM events
+    WHERE mission_id = ? AND type IN ('permission_resolved', 'permission_late_answered')
+      AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
 const resolvedPermissionsStmt = db.prepare(
   `SELECT payload FROM events
     WHERE mission_id = ? AND type = 'permission_resolved'
@@ -4113,6 +4137,13 @@ const eventsAfterStmt = db.prepare(
   `SELECT id, mission_id, type, timestamp, payload FROM events WHERE id > ? AND rewound_by IS NULL ORDER BY id LIMIT ?`,
 );
 const maxEventIdStmt = db.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events`);
+/** True once the catch-up has reached the head. `insertEvent` is the only
+ *  writer of `events` and indexes each row itself, so nothing written after
+ *  that point needs the catch-up. Rewinding `event_cursor` for a full rebuild
+ *  means deleting this key too. */
+function missionSearchLive(): boolean {
+  return ((getSearchStateStmt.get('live') as { v: number } | undefined)?.v ?? 0) === 1;
+}
 const unindexedMissionsStmt = db.prepare(
   `SELECT id, mission, started_at FROM missions m
     WHERE NOT EXISTS (SELECT 1 FROM mission_search s WHERE s.mission_id = m.id AND s.event_id IS NULL)`,
@@ -7250,6 +7281,27 @@ export const dbApi = {
     }
     return null;
   },
+  /**
+   * The request of a card nobody settled: persisted `permission_request` with no
+   * `permission_resolved` and no `permission_late_answered` after it. The caller
+   * decides whether the card is still live (in memory) or expired. Null when the
+   * mission never raised it or the card was settled.
+   */
+  findUnsettledPermission(
+    missionId: string,
+    id: string,
+  ): { tool_name: string; input: unknown; tool_use_id: string; created_at: number } | null {
+    const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
+    if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
+    try {
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
+      if (typeof p.tool_name !== 'string') return null;
+      return {
+        tool_name: p.tool_name, input: p.input,
+        tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
+      };
+    } catch { return null; }
+  },
   /** Whether `anchor` is the id of a permission card this mission once raised (its persisted `permission_request`). */
   hasPermissionRequest(missionId: string, anchor: string): boolean {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
@@ -7431,6 +7483,12 @@ export const dbApi = {
     }
     const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    if (missionSearchLive()) {
+      // Every event past the cursor went through `insertEvent`, which indexed
+      // it: rescanning them would only redo that work.
+      if (maxEventId > cursor) setSearchStateStmt.run('event_cursor', maxEventId);
+      return { scanned: 0, indexed: 0, cursor: Math.max(cursor, maxEventId), maxEventId, done: true };
+    }
     const rows = eventsAfterStmt.all(cursor, Math.max(1, Math.min(5000, batch))) as {
       id: number; mission_id: string; type: string; timestamp: number; payload: string;
     }[];
@@ -7445,15 +7503,21 @@ export const dbApi = {
         indexed += dbApi.indexMissionEvent(e.mission_id, e.id, e.type, payload, e.timestamp);
       }
       setSearchStateStmt.run('event_cursor', last);
+      // The head as it stood when this batch started: the events written
+      // since were indexed by `insertEvent`, so the catch-up is over for good.
+      // Comparing against the live head instead never ends on a busy daemon.
+      if (rows.length === 0 || last >= maxEventId) setSearchStateStmt.run('live', 1);
     });
     run();
     return { scanned: rows.length, indexed, cursor: last, maxEventId, done: rows.length === 0 || last >= maxEventId };
   },
   /** Catch-up progress, to display it rather than let people believe the index is
-   *  complete when it is at 12 %. */
+   *  complete when it is at 12 %. Once the catch-up has reached the head, the
+   *  cursor follows it: `insertEvent` indexes every new event as it is written. */
   missionSearchProgress(): { cursor: number; maxEventId: number; fragments: number; done: boolean } {
-    const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
+    const stored = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    const cursor = missionSearchLive() ? Math.max(stored, maxEventId) : stored;
     const fragments = (db.prepare(`SELECT COUNT(*) AS c FROM mission_search`).get() as { c: number }).c;
     return { cursor, maxEventId, fragments, done: cursor >= maxEventId };
   },
@@ -8048,6 +8112,13 @@ export const dbApi = {
       routineId?: string | null;
     },
   ): void {
+    // A mission is never its own parent. The self-loop breaks every ancestry
+    // walk (the delegation guard refuses it as a cycle for each descendant),
+    // so it is dropped here, whichever spawn path computed it.
+    if (lineage.parentMissionId === id) {
+      console.warn(`[db] mission ${id} named as its own parent: parent dropped`);
+      lineage = { ...lineage, parentMissionId: null };
+    }
     setMissionLineageStmt.run(
       lineage.parentMissionId ?? null,
       lineage.parentAgent ?? null,
@@ -10467,6 +10538,26 @@ export const dbApi = {
          updated_at=excluded.updated_at`,
     ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, JSON.stringify(next));
     return next;
+  },
+
+  /** The account's default series plan; null with no account, no row, nothing set or a malformed value. */
+  userSeriesPlanDefaultGet(userId: string | null | undefined): SeriesPlanDefault | null {
+    if (!userId) return null;
+    const row = db.prepare(`SELECT series_plan_default FROM user_prefs WHERE user_id=?`).get(userId) as { series_plan_default: string | null } | undefined;
+    return parseStoredSeriesPlanDefault(row?.series_plan_default);
+  },
+  /** Replaces the default (already validated by the route); null forgets it. The chrome columns keep their defaults when the row is new. */
+  userSeriesPlanDefaultSet(userId: string, value: SeriesPlanDefault | null): SeriesPlanDefault | null {
+    if (!userId) throw new Error('user_prefs.user_id must not be empty');
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO user_prefs (user_id, theme, layout, scheme, updated_at, series_plan_default)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         series_plan_default=excluded.series_plan_default,
+         updated_at=excluded.updated_at`,
+    ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, value ? JSON.stringify(value) : null);
+    return value;
   },
 
   // ── plugin_kv : third-party plugin storage ──────────────────────────────

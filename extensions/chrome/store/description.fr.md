@@ -17,7 +17,7 @@ Ce que vous pouvez faire
 - Demander sans ouvrir le panneau : un menu du clic droit et une bulle facultative sur les sites que vous choisissez.
 - Garder des pages, surveiller une page pour y voir un changement, remplir un formulaire avec l’aide d’un agent, montrer un parcours une fois à un agent pour qu’il le refasse.
 - Prêter un onglet à un agent le temps d’une conversation, et voir ce qu’il y fait.
-- Laisser vos agents naviguer seuls, dans une fenêtre à eux, quand vous l’activez. C’est désactivé tant que vous ne le faites pas, un seul interrupteur pour tous vos profils Chrome, avec des sites que vous pouvez bloquer et une question facultative avant chaque nouveau site.
+- Laisser vos agents naviguer seuls : une demande tapée dans le panneau ouvre les onglets de l’agent dans votre fenêtre, sous son nom, et un agent qui travaille seul utilise une fenêtre à lui. C’est activé dès la connexion, un seul interrupteur pour tous vos profils Chrome permet de le couper, avec des sites que vous pouvez bloquer et une question facultative avant chaque nouveau site.
 
 La connexion prend une minute et rien à saisir : Timon liste vos profils Chrome, ajoute l’extension à ceux que vous choisissez et connecte chacun tout seul.
 
