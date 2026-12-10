@@ -50,7 +50,8 @@ function driverCandidates() {
   if (sys === 'darwin') out.push('/Applications/CuaDriver.app/Contents/MacOS/cua-driver', join(home, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'), join(home, '.local', 'bin', 'cua-driver'));
   else if (sys === 'win32') {
     const local = process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
-    out.push(join(local, 'Programs', 'cua-driver', 'cua-driver.exe'), join(local, 'cua-driver', 'cua-driver.exe'), join(home, '.local', 'bin', 'cua-driver.exe'));
+    // Same list as cuaBinaryCandidates in src/computer-use-cua.ts: keep the two identical.
+    out.push(join(local, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'), join(local, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe'));
   } else out.push(join(home, '.local', 'bin', 'cua-driver'), '/usr/local/bin/cua-driver', '/usr/bin/cua-driver');
   return out;
 }
@@ -245,9 +246,20 @@ async function main() {
       log('The calculator opened in front on this system. Click another application\'s window now: waiting up to 20 s…');
       for (let i = 0; i < 40 && front && front.pid === launchedPid; i++) { await sleep(500); front = await frontPid(); }
     }
+    // On Windows the calculator is a UWP app hosted by ApplicationFrameHost.exe: Windows activates it at launch
+    // whatever the driver asks, and the window's front pid is the host's, not the launched pid. Hand the focus
+    // back to the starting application so the keystrokes are still measured against a real baseline.
+    let uwpActivated = false;
+    if (sys === 'win32' && frontBefore && front && front.pid !== frontBefore.pid) {
+      uwpActivated = true;
+      await call('focus_window', { pid: frontBefore.pid }, 'refocus starting application').catch(() => {});
+      for (let i = 0; i < 6; i++) { await sleep(250); front = await frontPid(); if (front?.pid === frontBefore.pid) break; }
+    }
     const frontBase = await frontPid();
     const mouseBase = await rawCall(ep.path, 'get_cursor_position', { session: SESSION }).then((r) => parse('get_cursor_position', r));
-    if (frontBase?.pid === launchedPid && sys === 'linux') check('calculator in the background', 'skip', 'GNOME puts a newly launched window in front: noted, not a failure of the driver');
+    if (uwpActivated && frontBase && frontBefore && frontBase.pid !== frontBefore.pid) check('calculator in the background', 'skip', `UWP activated by Windows at launch (${frontBefore.app} → ${frontBase.app}), could not refocus: noted, not a failure of the driver`);
+    else if (uwpActivated) check('calculator in the background', 'pass', `launched app was activated by Windows, front restored to ${frontBase?.app}`);
+    else if (frontBase?.pid === launchedPid && sys === 'linux') check('calculator in the background', 'skip', 'GNOME puts a newly launched window in front: noted, not a failure of the driver');
     else if (frontBase?.pid === launchedPid) check('calculator in the background', 'fail', 'the calculator is in front: the trial cannot tell whether it acted without taking focus');
     else check('calculator in the background', frontBase ? 'pass' : 'skip', frontBase ? `front: ${frontBase.app}` : 'this desktop does not report the window stacking order');
 
