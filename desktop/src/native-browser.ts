@@ -38,6 +38,7 @@ import {
   bubbleLabel, bubbleMessageOf, type AnnotationRoutes, type BubbleConversation, type BubbleHost, type BubbleScheme, type QueuedCapture,
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
+import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
 
@@ -203,6 +204,9 @@ async function captureFrame(contents: Pick<WebContents, 'capturePage' | 'isDestr
     }
   }
 }
+
+/** Where each tab's pointer last was, so the next movement starts from there. */
+const pointerPositions = new WeakMap<BrowserTab, PointerPoint>();
 
 /** How long a right button waits for the page's `context-menu`: none comes when the page cancels it. */
 const CONTEXT_MENU_WAIT_MS = 500;
@@ -2072,6 +2076,25 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
   }
 
+  /**
+   * Sweeps the pointer from where the tab last had it to `target` with `mouseMoved` events, so the
+   * page sees an approach (hover, enter and move events on the way) before a press. A tab that never
+   * had a pointer starts a short way off the target instead of teleporting onto it.
+   */
+  private async glidePointer(
+    profile: BrowserProfile, tab: BrowserTab, target: PointerPoint,
+    params: Record<string, unknown>, targetWidth: number | undefined,
+  ): Promise<void> {
+    const from = pointerPositions.get(tab) ?? {
+      x: Math.min(profile.viewport.width - 1, Math.max(0, target.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 140))),
+      y: Math.min(profile.viewport.height - 1, Math.max(0, target.y + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 100))),
+    };
+    for (const step of pointerPath(from, target, { targetWidth, viewport: profile.viewport })) {
+      if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
+      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' });
+    }
+  }
+
   private async input(profile: BrowserProfile, tab: BrowserTab, event: Record<string, unknown>): Promise<void> {
     let modifiers = 0;
     if (Array.isArray(event.modifiers)) {
@@ -2137,10 +2160,16 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     // before): the right button waits for it, briefly, so the status that follows lists the menu.
     // The menu opens on press, on release under Windows: only that half waits.
     const opensMenu = event.type === 'click' || event.type === (process.platform === 'win32' ? 'up' : 'down');
+    // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
+    if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
+      await this.glidePointer(profile, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
+    }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
+    pointerPositions.set(tab, { x, y });
     if (event.type === 'click') {
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
         buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] });
+      if (event.natural === true && naturalPointerEnabled()) await new Promise((resolve) => setTimeout(resolve, clickHoldMs()));
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
     } else if (event.type === 'down' || event.type === 'up') {
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: event.type === 'down' ? 'mousePressed' : 'mouseReleased', clickCount });
