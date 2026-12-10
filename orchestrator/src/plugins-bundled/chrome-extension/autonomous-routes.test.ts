@@ -240,6 +240,45 @@ test('autonomous: wait_for needs something to wait for, caps its delay at 60 s, 
   stream.off();
 });
 
+test('autonomous: console_messages, network_requests and network_request are validated, and anonymous callers are refused', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('console_messages', { level: 'loud' })).status, 400);
+  assert.equal((await agentCall('console_messages', { max: 0 })).status, 400);
+  assert.equal((await agentCall('console_messages', { max: 301 })).status, 400);
+  assert.equal((await agentCall('console_messages', { clear: 'yes' })).status, 400);
+  assert.equal((await agentCall('network_requests', { max: 501 })).status, 400);
+  assert.equal((await agentCall('network_requests', { filter: '' })).status, 400);
+  assert.equal((await agentCall('network_requests', { type: 'xhr; drop' })).status, 400);
+  assert.equal((await agentCall('network_requests', { failed_only: 'true' })).status, 400);
+  assert.equal((await agentCall('network_request', {})).status, 400, 'the id is required');
+  assert.equal((await agentCall('network_request', { id: '12' })).status, 400, 'an id is what the list gave: r12');
+  assert.equal((await agentCall('network_request', { id: 'r1; x' })).status, 400);
+  assert.equal((await agentCall('network_request', { id: 'r1', body: 'yes' })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  for (const tool of ['console_messages', 'network_requests', 'network_request']) {
+    assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool, args: { id: 'r1' } } })).status, 401, tool);
+  }
+
+  for (const [tool, args] of [
+    ['console_messages', { tabId: 3, level: 'error', clear: true, max: 300 }],
+    ['console_messages', {}],
+    ['network_requests', { filter: '/api/', type: 'xhr', failed_only: true, max: 500 }],
+    ['network_requests', {}],
+    ['network_request', { id: 'r12', body: true, tabId: 3 }],
+  ] as const) {
+    const running = agentCall(tool, args);
+    const sent = await stream.next();
+    assert.equal(sent?.tool, tool);
+    assert.deepEqual(sent?.args, args);
+    await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'ok' }] } } });
+    assert.equal((await running).status, 200, tool);
+  }
+  stream.off();
+});
+
 test('autonomous: download_file takes one http(s) address or one ref, downloads_list and max_items are validated, and anonymous callers are refused', async () => {
   auto.resetAutonomous();
   const { id, token } = await authorize();

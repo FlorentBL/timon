@@ -72,6 +72,16 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
     ref: text(64).min(1).optional(),
     timeout_s: z.number().finite().min(0).max(90).optional(),
   }).refine((v) => (v.url !== undefined) !== (v.ref !== undefined), { message: 'Give url or ref, one of the two.' }),
+  console_messages: z.object({ tabId, level: z.enum(['error', 'warning', 'all']).optional(), clear: z.boolean().optional(), max: z.number().int().min(1).max(300).optional() }),
+  network_requests: z.object({
+    tabId,
+    filter: text(500).min(1).optional(),
+    type: text(32).regex(/^[A-Za-z][A-Za-z-]*$/).optional(),
+    failed_only: z.boolean().optional(),
+    max: z.number().int().min(1).max(500).optional(),
+  }),
+  // The id the list gave ("r12"). `body` asks for the response body: the extension refuses it unless the person switched JavaScript on.
+  network_request: z.object({ tabId, id: text(16).regex(/^r\d{1,9}$/), body: z.boolean().optional() }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 

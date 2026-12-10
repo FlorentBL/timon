@@ -68,6 +68,9 @@ machine (loopback address). There is no analytics, no telemetry, no remote code 
   (page text, outline, screenshots, the result of `javascript_exec`) goes to the agent that asked, through your daemon and
   the agent's model provider like any other tool result. So do the name, state, size and path on your computer of the files
   that agent's own pages downloaded or that it fetched with `download_file` (never your other downloads, nor another agent's).
+  The same goes for what the agent asks about a page it works on: its console messages and its requests (address, method, status, size, timing, headers), with cookies,
+  `Authorization` and anything that looks like a token, key, secret or password hidden before the agent gets them, and the answer's body only if you switched **JavaScript** on.
+  The extension keeps this in memory only, for that agent's own tabs, and forgets it when the tab closes or you stop the agent.
   The extension also keeps a random key in its own storage and reports it
   to your daemon, which looks for it in this browser's profile folders on your computer to learn which profile this is, so it can
   open the profile when it is closed. The daemon reads the browser's profile list and the extensions' storage files for that key

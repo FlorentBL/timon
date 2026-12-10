@@ -1,0 +1,4 @@
+---
+type: added
+---
+Agents driving your Chrome can now debug a site, like with the developer tools. `console_messages` gives what the page logged (errors, warnings, uncaught exceptions, and what the browser reports about blocked scripts, CORS or failed loads) with the file and line; `network_requests` lists the requests of the tab (method, address, status, type, size, time, error) and `network_request` gives one in detail, with its headers. Cookies, `Authorization` and anything named like a token, key, secret, signature, password, code or session show as `[hidden]`, in the headers, the address and what the page sent (which is not shown at all when the page has a password field or the address is a sign-in). The body of an answer needs the **JavaScript** switch. Only the agent's own tabs, kept in memory and forgotten with the tab.

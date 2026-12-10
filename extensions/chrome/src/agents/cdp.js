@@ -1,14 +1,19 @@
 // The only module of the autonomous agents that talks to chrome.debugger (CDP 1.3): real mouse and keyboard
 // events, screenshots, and javascript_exec. Attached on demand, detached after 30 s without a command.
 // Adapted from "Timon in Chrome" (MIT, Florent BL); javascript_exec runs in an ISOLATED WORLD here (see below).
+import { createDebugLog } from './debug.js';
 
 export const IDLE_DETACH_MS = 30_000;
 export const COMMAND_TIMEOUT_MS = 25_000;
 const MAIN = 'main';
 // Only the frames of the page: workers are of no use to an agent. The same call is made in every frame session, for nested ones.
+// The page's console is recorded from the moment a tab is attached (agents/debug.js keeps it, a few hundred entries, in memory);
+// the network only once an agent asks for it (startNetwork), because Network.enable makes Chrome report every request.
+const NETWORK_BUFFERS = { maxTotalBufferSize: 5_000_000, maxResourceBufferSize: 1_000_000 };
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }, { exclude: true }] };
 
-export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now } = {}) {
+  const debug = createDebugLog({ now });
   const attached = new Map(); // tabId -> idle timer
   const worlds = new Map(); // tabId -> Map(world key -> execution context id of the isolated world); the key is MAIN or a frame id
   const oopifs = new Map(); // tabId -> Map(frameId -> sessionId) of the frames that live in another process (cross-site iframes)
@@ -23,18 +28,22 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
   };
   async function detach(tabId, { force = true } = {}) {
     // A dialog stays open without us: detaching would lose track of it, and the next command would hang on the tab.
-    if (!force && dialogs.has(tabId)) { idle(tabId); return; }
+    // The same for a tab whose network is recorded: the debugger is what brings the requests, and a gap in them would mislead.
+    if (!force && (dialogs.has(tabId) || debug.isRecording(tabId))) { idle(tabId); return; }
     clearTimer(attached.get(tabId));
     attached.delete(tabId);
     worlds.delete(tabId);
     oopifs.delete(tabId);
     dialogs.delete(tabId);
+    debug.detached(tabId);
     await api.detach({ tabId }).catch(() => {});
   }
   async function ensure(tabId) {
     if (!attached.has(tabId)) {
       try { await api.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(String(e?.message))) throw e; }
       attached.set(tabId, null);
+      // Chrome replays the console it holds when the domain is switched on: the copy of an earlier attachment would show it twice.
+      debug.resetConsole(tabId);
       // Page events (dialogs) only flow once the page domain is on. A dialog already open is reported again by Chrome.
       await api.sendCommand({ tabId }, 'Page.enable', {}).catch(() => {});
       // A window behind the person's own is occluded: Chrome then holds every input event until its 5 s timer fires
@@ -42,6 +51,9 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
       await api.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
       // Iframes of another site live in another process: only a session of their own can read them (see frames()).
       await api.sendCommand({ tabId }, 'Target.setAutoAttach', AUTO_ATTACH).catch(() => {});
+      // console.* calls and uncaught exceptions (Runtime), and what the browser itself reports: CSP, CORS, failed loads (Log).
+      await api.sendCommand({ tabId }, 'Runtime.enable', {}).catch(() => {});
+      await api.sendCommand({ tabId }, 'Log.enable', {}).catch(() => {});
     }
     idle(tabId);
   }
@@ -69,7 +81,7 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
   };
 
   // DevTools closed the session, or the tab went: what was cached is stale.
-  const onDetach = (source) => { clearTimer(attached.get(source.tabId)); attached.delete(source.tabId); worlds.delete(source.tabId); oopifs.delete(source.tabId); dialogs.delete(source.tabId); };
+  const onDetach = (source) => { debug.detached(source.tabId); clearTimer(attached.get(source.tabId)); attached.delete(source.tabId); worlds.delete(source.tabId); oopifs.delete(source.tabId); dialogs.delete(source.tabId); };
 
   /** The dialog open on the tab ({ type, message, defaultPrompt, url }), or null. Only tabs we are attached to are known. */
   const dialog = (tabId) => dialogs.get(tabId) ?? null;
@@ -191,9 +203,31 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     return measure(frame, 0);
   }
 
+  /** Starts recording the tab's requests. True when it was not recording (what was loaded before is then not in the list). */
+  async function startNetwork(tabId) {
+    await ensure(tabId);
+    if (!debug.startNetwork(tabId)) return false;
+    try {
+      await command(tabId, 'Network.enable', NETWORK_BUFFERS);
+      // Requests of cross-site iframes are reported by their own sessions.
+      await Promise.all([...oopifsOf(tabId).values()].map((sessionId) => command(tabId, 'Network.enable', NETWORK_BUFFERS, sessionId).catch(() => {})));
+    } catch (e) { debug.detached(tabId); throw e; }
+    return true;
+  }
+  /** Empties the console list, and Chrome's own copy of it, which a new attachment would replay. */
+  async function clearConsole(tabId) {
+    debug.clearConsole(tabId);
+    if (attached.has(tabId)) await command(tabId, 'Runtime.discardConsoleEntries', {}).catch(() => {});
+  }
+  /** The response body of a recorded request ({ body, base64Encoded }), asked of the session the request went through. */
+  const responseBody = (tabId, entry) => send(tabId, 'Network.getResponseBody', { requestId: entry.requestId }, entry.sessionId);
+  /** The tab is gone, or the agent stopped: its console and requests are forgotten. */
+  const forget = (tabId) => debug.forget(tabId);
+
   // Events of the debugger (Page.fileChooserOpened): chrome.debugger has one listener for every tab.
   const waiters = new Set();
   api.onEvent?.addListener((source, method, params) => {
+    debug.onEvent(source.tabId, source.sessionId ?? null, method, params);
     if (method === 'Page.javascriptDialogOpening') {
       // `sessionId` is the frame of another process the dialog opened in (null: the page itself): it is the one to answer it.
       dialogs.set(source.tabId, { type: params?.type ?? 'alert', message: params?.message ?? '', defaultPrompt: params?.defaultPrompt ?? '', url: params?.url ?? '', sessionId: source.sessionId ?? null });
@@ -208,6 +242,8 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
       api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, 'Target.setAutoAttach', AUTO_ATTACH)?.catch?.(() => {});
       // Page events (a dialog the frame opens) only flow from a session whose page domain is on, as for the page itself.
       api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, 'Page.enable', {})?.catch?.(() => {});
+      for (const domain of ['Runtime.enable', 'Log.enable']) api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, domain, {})?.catch?.(() => {});
+      if (debug.isRecording(source.tabId)) api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, 'Network.enable', NETWORK_BUFFERS)?.catch?.(() => {});
     } else if (method === 'Target.detachedFromTarget' && params?.sessionId) {
       const known = oopifs.get(source.tabId);
       for (const [frameId, sessionId] of known ?? []) if (sessionId === params.sessionId) known.delete(frameId);
@@ -231,5 +267,5 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     return { promise, cancel: () => cancel() };
   }
 
-  return { send, detach, onDetach, dialog, dialogError, watch, closeDialog, evaluate, inPage, inFrame, nodeOf, nodeIn, frames, frameOffset, waitForEvent, attached: () => [...attached.keys()] };
+  return { debug, startNetwork, clearConsole, responseBody, forget, send, detach, onDetach, dialog, dialogError, watch, closeDialog, evaluate, inPage, inFrame, nodeOf, nodeIn, frames, frameOffset, waitForEvent, attached: () => [...attached.keys()] };
 }

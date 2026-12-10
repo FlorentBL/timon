@@ -1,10 +1,11 @@
-// The fifteen tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
+// The eighteen tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
 // Same names and results as "Timon in Chrome" (MIT, Florent BL), which this extension absorbs.
 // Every tool checks the site first; nothing here ever types in a password field.
 import { AccessError } from './access.js';
 import { parseKeys, parseRef, frameOriginOf, truncate } from './lib.js';
-import { pageText, snapshot, refCenter, refLink, setValue, isPasswordFocused, inspectFileTarget, fileTargetElement, waitProbe } from './page-scripts.js';
+import { pageText, snapshot, refCenter, refLink, setValue, isPasswordFocused, hasPasswordField, inspectFileTarget, fileTargetElement, waitProbe } from './page-scripts.js';
 import { describeDownload } from './downloads.js';
+import { describeConsole, describeRequest, describeRequestDetail, describeBody } from './debug.js';
 
 const SCREENSHOT_MAX_WIDTH = 1280;
 const FILE_CHOOSER_WAIT_MS = 10_000;
@@ -16,6 +17,10 @@ const FEED_POLL_MS = 300;
 const DOWNLOAD_POLL_MS = 250;
 const DOWNLOAD_MAX_S = 90; // the daemon gives up on a command at 120 s, and the extension stops 10 s before
 const DOWNLOAD_DEFAULT_S = 30;
+const CONSOLE_DEFAULT = 100;
+const NETWORK_DEFAULT = 50;
+const NETWORK_KEPT = 500;
+const HIDDEN_BODY = '[hidden]';
 const WAIT_POLL_MS = 250;
 const WAIT_MAX_S = 60;
 const WAIT_DEFAULT_S = 10;
@@ -101,6 +106,13 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
     const origin = frameOriginOf(frame);
     if (origin) await access.check(agent, origin);
     return { frame, ref: parsed.ref, byId };
+  }
+
+  /** Whether the page, or one of its readable iframes, holds a password field. An iframe that cannot be asked counts as holding one. */
+  async function pageHasPassword(agent, tab) {
+    if (await inPage(tab, hasPasswordField)) return true;
+    const { rows } = await inChildFrames(agent, tab, hasPasswordField);
+    return rows.some((row) => row.value === true || row.failed || row.refused);
   }
 
   /** A password may sit in the page or in any of its iframes (a payment form): none of them is ever typed into. */
@@ -615,6 +627,64 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
         if (waitingForPerson || elapsed >= seconds) return text(`${waitingForPerson ? 'Not finished' : `Still downloading after ${elapsed.toFixed(1)} s`}: ${describeDownload(d).slice(2)}. It goes on in Chrome; read downloads_list later for its final path.`);
         await sleep(DOWNLOAD_POLL_MS);
       }
+    },
+
+    /** What the page logged (console.*, uncaught exceptions, CSP and CORS reports, failed loads), oldest first. Recorded since the tab was first used. */
+    async console_messages(agent, { tabId, level = 'all', clear = false, max = CONSOLE_DEFAULT } = {}) {
+      if (!['all', 'warning', 'error'].includes(level)) throw new Error('level must be "error", "warning" or "all".');
+      const tab = await allowedTab(agent, tabId);
+      const limit = Math.min(Math.max(Math.trunc(Number(max)) || CONSOLE_DEFAULT, 1), 300);
+      const { entries, total, held } = cdp.debug.consoleEntries(tab.id, { level, max: limit });
+      if (clear) await cdp.clearConsole(tab.id);
+      const head = `${tab.url}`;
+      if (!entries.length) {
+        return text(`${head}\nNo ${level === 'all' ? '' : `${level} `}console message${held && level !== 'all' ? ` (${held} of other levels)` : ''} since this tab was first used by you${clear ? '; the list is cleared' : ''}. Messages from before that are not kept: reload the page to see its start.`);
+      }
+      const omitted = total - entries.length;
+      return text(`${head}\n${entries.length} console message${entries.length > 1 ? 's' : ''}${omitted ? ` (the ${omitted} older ones are not shown: raise max)` : ''}, oldest first${clear ? '; the list is cleared' : ''}:\n${entries.map(describeConsole).join('\n')}`);
+    },
+
+    /** The requests of the tab, newest first. The recording starts here, on the first use: Chrome reports every request once it is on. */
+    async network_requests(agent, { tabId, filter, type, failed_only: failedOnly = false, max = NETWORK_DEFAULT } = {}) {
+      const tab = await allowedTab(agent, tabId);
+      const started = await cdp.startNetwork(tab.id);
+      const limit = Math.min(Math.max(Math.trunc(Number(max)) || NETWORK_DEFAULT, 1), 500);
+      const { entries, total, held } = cdp.debug.requestList(tab.id, { filter, type, failedOnly, max: limit });
+      const notes = [];
+      if (started) notes.push('Recording of this tab\'s requests starts now: the ones made before this call are not in the list. Reload the page (navigate to its address) or repeat the action, then call again.');
+      if (!entries.length) return text(`${tab.url}\n${held ? `None of the ${held} recorded request${held > 1 ? 's' : ''} matches.` : 'No request recorded yet.'}${notes.map((n) => `\n${n}`).join('')}`);
+      const omitted = total - entries.length;
+      return text(`${tab.url}\n${entries.length} request${entries.length > 1 ? 's' : ''}, newest first${omitted ? ` (${omitted} more not shown: raise max)` : ''}; ${held} kept (the last ${NETWORK_KEPT}). Address and headers have their secrets hidden. network_request { id } gives one in detail.\n${entries.map(describeRequest).join('\n')}${notes.map((n) => `\n${n}`).join('')}`);
+    },
+
+    /**
+     * One recorded request. What the page SENT in its body is shown only when it cannot be a credential (no password field on the
+     * page or in its frames, not a sign-in address); the answer's body only on request, and the extension's JavaScript switch is
+     * checked by the caller (index.js), as for javascript_exec.
+     */
+    async network_request(agent, { tabId, id, body = false } = {}) {
+      if (!/^r\d+$/i.test(String(id ?? ''))) throw new Error('Give the id of a request listed by network_requests (like r12).');
+      const tab = await allowedTab(agent, tabId);
+      const entry = cdp.debug.requestById(tab.id, id);
+      if (!entry) throw new Error(`Request ${id} is not in the list of this tab (the last ${NETWORK_KEPT} are kept, and only from the first network_requests call). Call network_requests again.`);
+      let bodyHidden = null;
+      if (entry.postData !== null || body) {
+        if (entry.signIn) bodyHidden = 'a sign-in address';
+        else if (await pageHasPassword(agent, tab)) bodyHidden = 'the page has a password field';
+      }
+      const parts = [describeRequestDetail(entry, { bodyHidden })];
+      if (body) {
+        if (bodyHidden) parts.push(`response body: ${HIDDEN_BODY} (${bodyHidden})`);
+        else if (!entry.done) parts.push('response body: the request has not finished yet: ask again in a moment.');
+        else if (entry.error) parts.push('response body: none (the request failed).');
+        else {
+          try {
+            const r = await cdp.responseBody(tab.id, entry);
+            parts.push(`response body:\n${describeBody(r.body ?? '', r.base64Encoded)}`);
+          } catch (e) { parts.push(`response body: not available (${String(e?.message ?? e).slice(0, 160)}). Chrome keeps it only for a while, and not for a redirect.`); }
+        }
+      }
+      return text(parts.join('\n'));
     },
 
     async javascript_exec(agent, { tabId, code }) {

@@ -41,7 +41,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
   // `sessionId`: the frame of another process the dialog opens in (absent: the page itself).
   const openDialog = (tabId, dialog, sessionId) => { dialogState.open = true; debuggerEvents.fire({ tabId, ...(sessionId ? { sessionId } : {}) }, 'Page.javascriptDialogOpening', dialog); };
   const api = {
-    sent, sentTo, frames, page, debuggerEvents, wins, tabMap: tabs, groups, local, session, flags: { passwordFocused },
+    sent, sentTo, frames, page, debuggerEvents, bodies: {}, wins, tabMap: tabs, groups, local, session, flags: { passwordFocused },
     storage: { local, session },
     runtime: { id: 'me', getURL: (p) => `chrome-extension://me/${p}`, onMessage: listeners() },
     tabs: {
@@ -114,6 +114,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
             const args = JSON.parse(/\)\(\.\.\.(\[.*\])\)$/s.exec(params.expression)?.[1] ?? '[]');
             return { result: { value: typeof scripted === 'function' ? scripted(...args) : scripted } };
           }
+          if (fn === 'hasPasswordField') return { result: { value: false } };
           if (frameId !== 'f' && fn === 'isPasswordFocused') return { result: { value: false } };
           if (frameId !== 'f' && fn === 'pageText') return { result: { value: { title: '', url: '', text: '', total: 0 } } };
           if (frameId !== 'f' && fn === 'snapshot') return { result: { value: { lines: [], truncated: false } } };
@@ -127,6 +128,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
           if (fn === 'throws') return { exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: boom' } } };
           return { result: { value: 42 } };
         }
+        if (method === 'Network.getResponseBody') { if (!(params.requestId in api.bodies)) throw new Error('No resource with given identifier found'); return api.bodies[params.requestId]; }
         if (method === 'DOM.describeNode') return { node: { backendNodeId: 55 } };
         if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased' && dialogState.next) {
           const dialog = dialogState.next;
@@ -1201,4 +1203,352 @@ test('download_file: another agent\'s tab, and a dialog that blocks the tab, are
   assert.match((await run('ada', 'download_file', { url: 'https://shop.test/a.pdf', tabId: bobTab })).error, /does not belong to ada/);
   chromeApi.openDialog([...chromeApi.tabMap.keys()][0], confirm);
   assert.match((await run('ada', 'download_file', { url: 'https://shop.test/a.pdf' })).error, /dialog is open on this tab/);
+});
+
+// ── console_messages, network_requests, network_request ──
+
+const SECRET = 'S3cr3t-VALUE-9f2c';
+const blockedBank = { ...settingsOn, [KEYS.blocked]: { 'bank.com': { at: '2026-01-01' } } };
+async function debugPage(settings = settingsOn, extra = {}) {
+  const ctx = setup(settings, {}, extra);
+  await ctx.run('ada', 'tabs_create', { url: 'https://site.test/app' });
+  const tabId = [...ctx.chromeApi.tabMap.keys()][0];
+  const fire = (method, params, sessionId) => ctx.chromeApi.debuggerEvents.fire({ tabId, ...(sessionId ? { sessionId } : {}) }, method, params);
+  const sentMethods = () => ctx.chromeApi.sent.map(([m]) => m);
+  return { ...ctx, tabId, fire, sentMethods };
+}
+const consoleCall = (type, ...args) => ({ type, args: args.map((value) => (typeof value === 'object' ? value : { type: 'string', value })), stackTrace: { callFrames: [{ url: 'https://site.test/app.js?token=' + SECRET, lineNumber: 41 }] } });
+/** A request that went out, was answered and finished. */
+function traffic(fire, { requestId, method = 'GET', url, status = 200, type = 'Fetch', headers = {}, responseHeaders = {}, postData, error, size = 1234 }) {
+  fire('Network.requestWillBeSent', { requestId, timestamp: 100, wallTime: 1_800_000_000, type, request: { url, method, headers, ...(postData ? { postData } : {}) } });
+  if (error) { fire('Network.loadingFailed', { requestId, timestamp: 100.2, errorText: error, type }); return; }
+  fire('Network.responseReceived', { requestId, type, response: { status, statusText: status === 404 ? 'Not Found' : 'OK', mimeType: 'application/json', headers: responseHeaders, protocol: 'h2' } });
+  fire('Network.loadingFinished', { requestId, timestamp: 100.085, encodedDataLength: size });
+}
+
+test('console_messages: console calls, exceptions and the browser\'s own reports are listed with level, source and line, and the console is recorded from the first use of the tab', async () => {
+  const { run, fire, sentMethods, chromeApi } = await debugPage();
+  assert.ok(sentMethods().includes('Runtime.enable') && sentMethods().includes('Log.enable'), 'the console is switched on at attachment');
+  assert.ok(!sentMethods().includes('Network.enable'), 'not the network');
+  fire('Runtime.consoleAPICalled', consoleCall('error', 'Failed to load', { type: 'object', description: 'TypeError: x is undefined' }));
+  fire('Runtime.consoleAPICalled', consoleCall('log', 'hello'));
+  fire('Runtime.consoleAPICalled', consoleCall('warning', 'careful'));
+  fire('Runtime.exceptionThrown', { exceptionDetails: { text: 'Uncaught', url: 'https://site.test/boot.js', lineNumber: 6, exception: { description: 'ReferenceError: boom is not defined\n    at boot.js:7' } } });
+  fire('Log.entryAdded', { entry: { source: 'security', level: 'error', text: "Refused to load the script because it violates the Content Security Policy directive: \"script-src 'self'\"", url: 'https://site.test/' } });
+  fire('Log.entryAdded', { entry: { source: 'network', level: 'error', text: 'Failed to load resource: the server responded with a status of 404 ()', url: 'https://site.test/missing.json', lineNumber: 0 } });
+  fire('Log.entryAdded', { entry: { source: 'javascript', level: 'error', text: 'duplicate of an exception' } });
+  const all = textOf(await run('ada', 'console_messages'));
+  assert.match(all, /6 console messages, oldest first/);
+  assert.match(all, /error console\.error https:\/\/site\.test\/app\.js:42 — Failed to load TypeError: x is undefined/);
+  assert.match(all, /info console\.log .* — hello/);
+  assert.match(all, /warning console\.warn .* — careful/);
+  assert.match(all, /error exception https:\/\/site\.test\/boot\.js:7 — ReferenceError: boom is not defined/);
+  assert.match(all, /error security https:\/\/site\.test\/ — Refused to load the script because it violates the Content Security Policy/);
+  assert.match(all, /error network https:\/\/site\.test\/missing\.json:1 — Failed to load resource/);
+  assert.doesNotMatch(all, /duplicate of an exception/, 'a console call or an exception is not listed twice');
+  assert.ok(!all.includes(SECRET));
+  const errors = textOf(await run('ada', 'console_messages', { level: 'error' }));
+  assert.match(errors, /4 console messages/);
+  assert.doesNotMatch(errors, /hello|careful/);
+  const warnings = textOf(await run('ada', 'console_messages', { level: 'warning' }));
+  assert.match(warnings, /careful/);
+  assert.doesNotMatch(warnings, /hello/);
+  assert.equal(chromeApi.sent.filter(([m]) => m === 'Runtime.enable').length, 1, 'attached once');
+});
+
+test('console_messages: max keeps the newest, clear empties the list (and Chrome\'s own copy), and an empty console says what it does not cover', async () => {
+  const { run, fire, chromeApi } = await debugPage();
+  assert.match(textOf(await run('ada', 'console_messages')), /No console message since this tab was first used by you/);
+  for (let i = 1; i <= 5; i += 1) fire('Runtime.consoleAPICalled', consoleCall('log', `line ${i}`));
+  const two = textOf(await run('ada', 'console_messages', { max: 2 }));
+  assert.match(two, /2 console messages \(the 3 older ones are not shown/);
+  assert.match(two, /line 4[\s\S]*line 5/);
+  assert.doesNotMatch(two, /line 3/);
+  const cleared = textOf(await run('ada', 'console_messages', { clear: true }));
+  assert.match(cleared, /line 1/);
+  assert.match(cleared, /the list is cleared/);
+  assert.ok(chromeApi.sent.some(([m]) => m === 'Runtime.discardConsoleEntries'));
+  assert.match(textOf(await run('ada', 'console_messages')), /No console message/);
+  assert.match((await run('ada', 'console_messages', { level: 'loud' })).error, /level must be/);
+});
+
+test('console_messages: the buffer is bounded to 300 entries per tab, and a long message is cut', async () => {
+  const { run, fire } = await debugPage();
+  for (let i = 1; i <= 320; i += 1) fire('Runtime.consoleAPICalled', consoleCall('log', `m${i}`));
+  const out = textOf(await run('ada', 'console_messages', { max: 300 }));
+  assert.match(out, /300 console messages/);
+  assert.match(out, / — m21\n/);
+  assert.doesNotMatch(out, / — m20\n/, 'the oldest 20 went');
+  fire('Runtime.consoleAPICalled', consoleCall('log', 'x'.repeat(5000)));
+  const long = textOf(await run('ada', 'console_messages', { max: 1 }));
+  assert.ok(long.length < 1300, `cut (${long.length})`);
+});
+
+test('console_messages: values that look like credentials are hidden in what the page logged', async () => {
+  const { run, fire } = await debugPage();
+  fire('Runtime.consoleAPICalled', consoleCall('error', `fetch https://api.site.test/me?access_token=${SECRET}&page=2 failed`));
+  fire('Runtime.consoleAPICalled', consoleCall('log', `Authorization: Bearer ${SECRET}`));
+  fire('Runtime.consoleAPICalled', consoleCall('log', { type: 'string', value: JSON.stringify({ password: SECRET, user: 'ada', status: 404, code: 404 }) }));
+  fire('Runtime.consoleAPICalled', consoleCall('log', 'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcdefghijk'));
+  fire('Log.entryAdded', { entry: { source: 'network', level: 'error', text: `Failed to load https://cdn.test/a.js?sig=${SECRET}`, url: `https://cdn.test/a.js?sig=${SECRET}` } });
+  const out = textOf(await run('ada', 'console_messages'));
+  assert.ok(!out.includes(SECRET), out);
+  assert.ok(!out.includes('eyJhbGci'), out);
+  assert.match(out, /access_token=\[hidden\]&page=2/);
+  assert.match(out, /"user":"ada"/);
+  assert.match(out, /"code":404/, 'a status code in plain text is not a secret');
+});
+
+test('console_messages: only the agent\'s own tabs, a blocked site is refused, and a closed tab or a stop forgets the console', async () => {
+  const ctx = await debugPage(blockedBank);
+  const { run, fire, chromeApi, tabId } = ctx;
+  fire('Runtime.consoleAPICalled', consoleCall('error', 'private'));
+  await run('bob', 'tabs_create', { url: 'https://other.test/' });
+  const bobTab = [...chromeApi.tabMap.keys()].find((id) => id !== tabId);
+  assert.match((await run('bob', 'console_messages', { tabId })).error, /does not belong to bob/);
+  assert.match((await run('ada', 'console_messages', { tabId: bobTab })).error, /does not belong to ada/);
+  assert.doesNotMatch(textOf(await run('bob', 'console_messages')), /private/);
+  chromeApi.tabMap.get(tabId).url = 'https://bank.com/';
+  assert.match((await run('ada', 'console_messages')).error, /blocked bank\.com/);
+  chromeApi.tabMap.get(tabId).url = 'https://site.test/app';
+  chromeApi.tabs.remove(tabId); // closing the tab: the same event Chrome fires
+  const again = await run('ada', 'tabs_create', { url: 'https://site.test/again' });
+  assert.equal(again.ok, true);
+  assert.match(textOf(await run('ada', 'console_messages')), /No console message/, 'nothing of the closed tab is left');
+  const { agents } = ctx;
+  fire('Runtime.consoleAPICalled', consoleCall('error', 'second'));
+  const newTab = [...chromeApi.tabMap.keys()].find((id) => chromeApi.tabMap.get(id).url === 'https://site.test/again');
+  chromeApi.debuggerEvents.fire({ tabId: newTab }, 'Runtime.consoleAPICalled', consoleCall('error', 'on the new tab'));
+  await agents.stop('ada');
+  await run('ada', 'tabs_create', { url: 'https://site.test/third' });
+  assert.match(textOf(await run('ada', 'console_messages')), /No console message/, 'a stop forgets it');
+});
+
+test('console_messages: a new attachment starts from the page\'s own replay, not on top of the old copy', async () => {
+  const { run, fire, chromeApi, tabId } = await debugPage();
+  fire('Runtime.consoleAPICalled', consoleCall('log', 'kept by the page'));
+  // DevTools lets go of the tab (the person closed the banner); the next command attaches again and Chrome replays the console it holds.
+  chromeApi.debugger.onDetach.fire({ tabId });
+  const send = chromeApi.debugger.sendCommand;
+  chromeApi.debugger.sendCommand = async (target, method, params) => {
+    const r = await send(target, method, params);
+    if (method === 'Runtime.enable') fire('Runtime.consoleAPICalled', consoleCall('log', 'kept by the page'));
+    return r;
+  };
+  const out = textOf(await run('ada', 'console_messages'));
+  assert.equal((out.match(/kept by the page/g) ?? []).length, 1, out);
+});
+
+test('network_requests: nothing is recorded, and the network is not switched on, until the first call; the answer says so', async () => {
+  const { run, fire, sentMethods } = await debugPage();
+  traffic(fire, { requestId: 'early', url: 'https://site.test/before.json' }); // before anyone asked: the debugger is not even told about it
+  assert.ok(!sentMethods().includes('Network.enable'));
+  const first = textOf(await run('ada', 'network_requests'));
+  assert.ok(sentMethods().includes('Network.enable'));
+  assert.match(first, /No request recorded yet/);
+  assert.match(first, /Recording of this tab's requests starts now/);
+  traffic(fire, { requestId: 'a', url: 'https://site.test/api/items' });
+  const second = textOf(await run('ada', 'network_requests'));
+  assert.doesNotMatch(second, /starts now/);
+  assert.match(second, /1 request, newest first/);
+  assert.equal(sentMethods().filter((m) => m === 'Network.enable').length, 1, 'switched on once');
+  assert.doesNotMatch(second, /before\.json/);
+});
+
+test('network_requests: a list with method, status, type, size, time and error; filtered by text, type and failures; newest first and bounded', async () => {
+  const { run, fire } = await debugPage();
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: '1', url: 'https://site.test/', type: 'Document', status: 200, size: 20480 });
+  traffic(fire, { requestId: '2', url: 'https://site.test/api/items', status: 200 });
+  traffic(fire, { requestId: '3', url: 'https://site.test/api/missing', status: 404 });
+  traffic(fire, { requestId: '4', method: 'POST', url: 'https://site.test/api/save', status: 500, type: 'XHR' });
+  traffic(fire, { requestId: '5', url: 'https://cdn.test/app.js', type: 'Script', error: 'net::ERR_CONNECTION_REFUSED' });
+  const all = textOf(await run('ada', 'network_requests'));
+  const lines = all.split('\n').filter((l) => /^r\d+ /.test(l));
+  assert.equal(lines.length, 5);
+  assert.match(lines[0], /^r5 GET FAILED script .* https:\/\/cdn\.test\/app\.js — net::ERR_CONNECTION_REFUSED/, 'newest first');
+  assert.match(lines[1], /^r4 POST 500 xhr 1\.2 KB 85 ms https:\/\/site\.test\/api\/save/);
+  assert.match(lines[4], /^r1 GET 200 document 20\.0 KB 85 ms https:\/\/site\.test\/$/);
+  assert.match(textOf(await run('ada', 'network_requests', { filter: '/API/' })), /3 requests/);
+  assert.match(textOf(await run('ada', 'network_requests', { type: 'fetch' })), /2 requests/);
+  assert.match(textOf(await run('ada', 'network_requests', { type: 'XHR' })), /1 request,/);
+  const failed = textOf(await run('ada', 'network_requests', { failed_only: true }));
+  assert.match(failed, /3 requests/);
+  assert.doesNotMatch(failed, /api\/items/);
+  const two = textOf(await run('ada', 'network_requests', { max: 2 }));
+  assert.match(two, /2 requests, newest first \(3 more not shown/);
+  assert.match(textOf(await run('ada', 'network_requests', { filter: 'nothing-here' })), /None of the 5 recorded requests matches/);
+});
+
+test('network_requests: the buffer is bounded to 500 requests, and a redirect is two entries', async () => {
+  const { run, fire } = await debugPage();
+  await run('ada', 'network_requests');
+  for (let i = 1; i <= 520; i += 1) traffic(fire, { requestId: `q${i}`, url: `https://site.test/n/${i}` });
+  const out = textOf(await run('ada', 'network_requests', { max: 500 }));
+  assert.match(out, /500 requests, newest first; 500 kept/);
+  assert.match(out, /\/n\/520\n/);
+  assert.doesNotMatch(out, /\/n\/20$/m, 'the oldest ones went');
+  fire('Network.requestWillBeSent', { requestId: 'rd', timestamp: 1, type: 'Document', request: { url: 'https://site.test/old', method: 'GET', headers: {} } });
+  fire('Network.requestWillBeSent', { requestId: 'rd', timestamp: 1.1, type: 'Document', redirectResponse: { status: 301, statusText: 'Moved', headers: { Location: '/new' } }, request: { url: 'https://site.test/new', method: 'GET', headers: {} } });
+  const tail = textOf(await run('ada', 'network_requests', { filter: 'site.test/old', max: 5 }));
+  assert.match(tail, / 301 document .*site\.test\/old/);
+});
+
+test('network_request: URL parameters and headers that look like credentials are hidden everywhere, and never reach the agent', async () => {
+  const { run, fire } = await debugPage();
+  await run('ada', 'network_requests');
+  traffic(fire, {
+    requestId: 'sec', url: `https://user:${SECRET}@api.site.test/v1/me?token=${SECRET}&access_token=${SECRET}&apiKey=${SECRET}&sig=${SECRET}&q=keyword&page=2#access_token=${SECRET}`,
+    headers: { Authorization: `Bearer ${SECRET}`, Cookie: `sid=${SECRET}`, 'Proxy-Authorization': SECRET, 'X-Api-Key': SECRET, 'X-CSRF-Token': SECRET, 'X-Session-Id': SECRET, Accept: 'application/json', Referer: `https://site.test/?code=${SECRET}&x=1` },
+    responseHeaders: { 'Set-Cookie': `session=${SECRET}; HttpOnly`, 'Content-Type': 'application/json', Location: `https://site.test/next?password=${SECRET}`, 'X-Request-Id': 'abc' },
+  });
+  const list = textOf(await run('ada', 'network_requests'));
+  const detail = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  for (const out of [list, detail]) {
+    assert.ok(!out.includes(SECRET), out);
+    assert.doesNotMatch(out, /user:/);
+  }
+  assert.match(list, /https:\/\/\[hidden\]@api\.site\.test\/v1\/me\?token=\[hidden\]&access_token=\[hidden\]&apiKey=\[hidden\]&sig=\[hidden\]&q=keyword&page=2#access_token=\[hidden\]/);
+  assert.match(detail, /authorization: \[hidden\]/);
+  assert.match(detail, /cookie: \[hidden\]/);
+  assert.match(detail, /proxy-authorization: \[hidden\]/);
+  assert.match(detail, /x-api-key: \[hidden\]/);
+  assert.match(detail, /x-csrf-token: \[hidden\]/);
+  assert.match(detail, /x-session-id: \[hidden\]/);
+  assert.match(detail, /set-cookie: \[hidden\]/);
+  assert.match(detail, /accept: application\/json/, 'what is not a credential stays');
+  assert.match(detail, /content-type: application\/json/);
+  assert.match(detail, /x-request-id: abc/);
+  assert.match(detail, /referer: https:\/\/site\.test\/\?code=\[hidden\]&x=1/);
+  assert.match(detail, /location: https:\/\/site\.test\/next\?password=\[hidden\]/);
+  assert.match(detail, /status: 200 OK · type: fetch \(application\/json\) · size: 1\.2 KB · time: 85 ms · h2/);
+  // The address cannot be guessed through the filter either: it looks at what is shown.
+  assert.match(textOf(await run('ada', 'network_requests', { filter: SECRET })), /None of the 1 recorded request/);
+});
+
+test('network_request: what the page sent is shown, unless the page holds a password field or the address is a sign-in', async () => {
+  const { run, fire, chromeApi } = await debugPage();
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: 'p1', method: 'POST', url: 'https://site.test/api/notes', postData: JSON.stringify({ title: 'hello', password: SECRET }) });
+  traffic(fire, { requestId: 'p2', method: 'POST', url: 'https://site.test/account/login', postData: `user=ada&secret=${SECRET}` });
+  traffic(fire, { requestId: 'p3', method: 'POST', url: 'https://site.test/oauth/token', postData: `grant=${SECRET}` });
+  const shown = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  assert.match(shown, /request body:\n\{"title":"hello","password":"\[hidden\]"\}/, 'a secret field of an allowed body is still hidden');
+  assert.ok(!shown.includes(SECRET));
+  for (const id of ['r2', 'r3']) {
+    const out = textOf(await run('ada', 'network_request', { id }));
+    assert.match(out, /request body: \[hidden\] \(a sign-in address\)/);
+    assert.ok(!out.includes(SECRET));
+  }
+  chromeApi.page.hasPasswordField = () => true;
+  const withPassword = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  assert.match(withPassword, /request body: \[hidden\] \(the page has a password field\)/);
+  assert.ok(!withPassword.includes('hello'));
+  chromeApi.page.hasPasswordField = () => false;
+  // A password field in an iframe counts as well, and so does a frame that cannot be asked.
+  chromeApi.frames.children = [{ id: 'c1', url: 'https://site.test/frame' }];
+  chromeApi.frames.data.c1 = { hasPasswordField: true };
+  assert.match(textOf(await run('ada', 'network_request', { id: 'r1' })), /the page has a password field/);
+});
+
+test('network_request: the response body is text, capped at 20 000 characters, with credentials in it hidden, and only when asked', async () => {
+  const { run, fire, chromeApi } = await debugPage({ ...settingsOn, [KEYS.javascript]: true });
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: 'b1', url: 'https://site.test/api/me' });
+  traffic(fire, { requestId: 'b2', url: 'https://site.test/big.txt' });
+  traffic(fire, { requestId: 'b3', url: 'https://site.test/logo.png' });
+  traffic(fire, { requestId: 'b4', url: 'https://site.test/api/login' });
+  fire('Network.requestWillBeSent', { requestId: 'b5', timestamp: 1, type: 'Fetch', request: { url: 'https://site.test/slow', method: 'GET', headers: {} } });
+  chromeApi.bodies.b1 = { body: JSON.stringify({ name: 'Ada', access_token: SECRET, items: [1, 2] }), base64Encoded: false };
+  chromeApi.bodies.b2 = { body: 'y'.repeat(30_000), base64Encoded: false };
+  chromeApi.bodies.b3 = { body: 'iVBORw0KGgo=', base64Encoded: true };
+  chromeApi.bodies.b4 = { body: JSON.stringify({ token: SECRET }), base64Encoded: false };
+  const without = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  assert.doesNotMatch(without, /response body/);
+  assert.ok(!chromeApi.sent.some(([m]) => m === 'Network.getResponseBody'), 'the body is not even fetched');
+  const me = textOf(await run('ada', 'network_request', { id: 'r1', body: true }));
+  assert.match(me, /response body:\n\{"name":"Ada","access_token":"\[hidden\]","items":\[1,2\]\}/);
+  assert.ok(!me.includes(SECRET));
+  const big = textOf(await run('ada', 'network_request', { id: 'r2', body: true }));
+  assert.match(big, /\[truncated: 10000 more characters\]/);
+  assert.ok(big.length < 21_500, String(big.length));
+  assert.match(textOf(await run('ada', 'network_request', { id: 'r3', body: true })), /\(binary body: not shown\)/);
+  const login = textOf(await run('ada', 'network_request', { id: 'r4', body: true }));
+  assert.match(login, /response body: \[hidden\] \(a sign-in address\)/);
+  assert.ok(!login.includes(SECRET));
+  assert.match(textOf(await run('ada', 'network_request', { id: 'r5', body: true })), /has not finished yet/);
+  assert.equal(chromeApi.sent.filter(([m]) => m === 'Network.getResponseBody').length, 3, 'the page, the big one and the image; never the sign-in one');
+});
+
+test('network_request: without the JavaScript switch a body is refused with a clear error, and the rest still works', async () => {
+  const { run, fire, chromeApi } = await debugPage();
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: 'b1', url: 'https://site.test/api/me' });
+  chromeApi.bodies.b1 = { body: 'secret answer', base64Encoded: false };
+  const refused = await run('ada', 'network_request', { id: 'r1', body: true });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Response bodies are switched off.*JavaScript.*like javascript_exec/);
+  assert.ok(!chromeApi.sent.some(([m]) => m === 'Network.getResponseBody'));
+  assert.equal((await run('ada', 'network_request', { id: 'r1' })).ok, true);
+  assert.equal((await run('ada', 'network_request', { id: 'r1', body: false })).ok, true);
+});
+
+test('network_request: an unknown id, a wrong id, another agent\'s tab and a blocked site are errors', async () => {
+  const { run, fire, chromeApi, tabId } = await debugPage(blockedBank);
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: 'a', url: 'https://site.test/x' });
+  assert.match((await run('ada', 'network_request', { id: 'r99' })).error, /not in the list of this tab/);
+  assert.match((await run('ada', 'network_request', { id: '12' })).error, /Give the id of a request/);
+  await run('bob', 'tabs_create', { url: 'https://other.test/' });
+  assert.match((await run('bob', 'network_request', { id: 'r1', tabId })).error, /does not belong to bob/);
+  assert.match((await run('bob', 'network_requests', { tabId })).error, /does not belong to bob/);
+  assert.match(textOf(await run('bob', 'network_requests')), /No request recorded yet/, 'bob\'s own tab shows nothing of ada\'s');
+  chromeApi.tabMap.get(tabId).url = 'https://bank.com/';
+  assert.match((await run('ada', 'network_requests')).error, /blocked bank\.com/);
+  assert.match((await run('ada', 'network_request', { id: 'r1' })).error, /blocked bank\.com/);
+});
+
+test('network_requests: the debugger stays on a tab that records, and the recording goes with a stop or a stop all', async () => {
+  const { run, fire, agents, chromeApi, tabId } = await debugPage();
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: 'a', url: 'https://site.test/x' });
+  assert.match(textOf(await run('ada', 'network_requests')), /1 request,/);
+  await agents.stop('ada');
+  await run('ada', 'tabs_create', { url: 'https://site.test/again' });
+  assert.match(textOf(await run('ada', 'network_requests')), /Recording of this tab's requests starts now/, 'a stop forgets the recording');
+  const second = [...chromeApi.tabMap.keys()][0];
+  assert.notEqual(second, tabId);
+  traffic((m, p) => chromeApi.debuggerEvents.fire({ tabId: second }, m, p), { requestId: 'b', url: 'https://site.test/y' });
+  assert.match(textOf(await run('ada', 'network_requests')), /1 request,/);
+  await agents.stopAll();
+  await run('ada', 'tabs_create', { url: 'https://site.test/third' });
+  assert.match(textOf(await run('ada', 'network_requests')), /Recording of this tab's requests starts now/, 'stop all too');
+});
+
+test('network_requests: a closed tab forgets its requests, and the debugger is let go of by DevTools: recording is switched on again', async () => {
+  const { run, fire, chromeApi, tabId } = await debugPage();
+  await run('ada', 'network_requests');
+  traffic(fire, { requestId: 'a', url: 'https://site.test/x' });
+  chromeApi.debugger.onDetach.fire({ tabId }); // the person closed the debugging banner
+  const again = textOf(await run('ada', 'network_requests'));
+  assert.match(again, /1 request,/, 'what was seen stays');
+  assert.match(again, /starts now/, 'but the recording was off: it is on again, and the answer says so');
+  assert.equal(chromeApi.sent.filter(([m]) => m === 'Network.enable').length, 2);
+});
+
+test('network_requests: requests of an iframe of another site are recorded through its own session, which the network is switched on in', async () => {
+  const { run, fire, chromeApi, tabId } = await debugPage();
+  await run('ada', 'network_requests');
+  chromeApi.debuggerEvents.fire({ tabId }, 'Target.attachedToTarget', { sessionId: 'S9', targetInfo: { type: 'iframe', targetId: 'oop' } });
+  const enabled = chromeApi.sent.map((e, i) => [e[0], chromeApi.sentTo[i].sessionId]).filter(([m]) => m === 'Network.enable' || m === 'Runtime.enable' || m === 'Log.enable');
+  assert.ok(enabled.some(([m, s]) => m === 'Network.enable' && s === 'S9'));
+  assert.ok(enabled.some(([m, s]) => m === 'Runtime.enable' && s === 'S9'));
+  assert.ok(enabled.some(([m, s]) => m === 'Log.enable' && s === 'S9'));
+  fire('Network.requestWillBeSent', { requestId: 'same', timestamp: 1, type: 'XHR', request: { url: 'https://pay.example/main', method: 'GET', headers: {} } });
+  fire('Network.requestWillBeSent', { requestId: 'same', timestamp: 1, type: 'XHR', request: { url: 'https://pay.example/frame', method: 'GET', headers: {} } }, 'S9');
+  fire('Runtime.consoleAPICalled', consoleCall('error', 'frame problem'), 'S9');
+  const list = textOf(await run('ada', 'network_requests'));
+  assert.match(list, /pay\.example\/main/);
+  assert.match(list, /pay\.example\/frame/, 'the same request id in another session is another request');
+  assert.match(textOf(await run('ada', 'console_messages')), /frame problem/);
 });

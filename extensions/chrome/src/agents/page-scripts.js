@@ -186,6 +186,16 @@ export function setValue(ref, value) {
   return { ok: 'Value set' };
 }
 
+// Whether a password field is on the page (or in one of its open shadow trees): what a form sends then may be a credential.
+export function hasPasswordField() {
+  const seek = (root) => {
+    if (root.querySelector('input[type="password" i]')) return true;
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot && seek(el.shadowRoot)) return true;
+    return false;
+  };
+  return seek(document);
+}
+
 export function isPasswordFocused() {
   const el = document.activeElement;
   return !!el && el.tagName === 'INPUT' && el.type === 'password';

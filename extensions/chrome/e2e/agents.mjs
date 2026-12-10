@@ -164,9 +164,33 @@ document.getElementById('process').onclick = () => setTimeout(() => { document.g
 await new Promise((r) => paySite.listen(0, "127.0.0.1", r));
 cleanups.push(async () => paySite.close());
 
+const DEBUG_SECRET = "e2e-SECRET-7c1d9a";
+const debugSeen = []; // what the API routes of the debug page received: the credentials really were sent
 // A page with a button that changes its own title, a text field and a password field.
 const page = createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
+  // console_messages / network_requests: a page that logs, throws, calls an API that answers, one that does not exist, one with
+  // credentials in its headers, its address and its body, and a site that refuses it (CORS). With ?pw it holds a password field.
+  if (req.url.startsWith("/api/")) {
+    const path = req.url.split("?")[0];
+    debugSeen.push({ path, auth: req.headers.authorization, key: req.headers["x-api-key"], url: req.url });
+    if (path === "/api/ok") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: true, items: [1, 2, 3] })); }
+    if (path === "/api/secure") { res.writeHead(200, { "content-type": "application/json", "set-cookie": `sid=${DEBUG_SECRET}; HttpOnly` }); return res.end(JSON.stringify({ name: "ada", access_token: DEBUG_SECRET })); }
+    res.writeHead(404, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ error: "nothing here" }));
+  }
+  if (req.url.startsWith("/debug")) {
+    return res.end(`<!doctype html><title>Debug</title>${req.url.includes("pw") ? '<input type="password" aria-label="Pass">' : ""}<p>Debug page</p>
+<script>
+console.log('calling the API with Authorization: Bearer ${DEBUG_SECRET}');
+console.error('E2E console error: the widget failed');
+setTimeout(() => { throw new Error('E2E uncaught in a timer'); }, 0);
+fetch('/api/ok').then((r) => r.json());
+fetch('/api/missing');
+fetch('/api/secure?token=${DEBUG_SECRET}&page=2', { method: 'POST', headers: { Authorization: 'Bearer ${DEBUG_SECRET}', 'X-Api-Key': '${DEBUG_SECRET}', 'content-type': 'application/json' }, body: JSON.stringify({ note: 'hello', client_secret: '${DEBUG_SECRET}' }) }).then((r) => r.json());
+fetch('http://${PAY_HOST}:${paySite.address().port}/secret.txt').catch(() => {});
+</script>`);
+  }
   // iframes: one of the same origin, one of another site (its own process), each with a field and a button; and what wait_for waits for.
   if (req.url.startsWith("/frame-same")) {
     return res.end(`<!doctype html><title>Same</title><p>Same-origin frame</p><input aria-label="Nickname"><button onclick="parent.postMessage('same:' + document.querySelector('input').value, '*')">Save nickname</button>`);
@@ -683,6 +707,78 @@ try {
     r = await command("Bob", "get_page_text");
     check(r.ok && /A single article\n\nIts first paragraph\.\n\nIts second paragraph\./.test(textOf(r)) && !textOf(r).includes("[1]") && !textOf(r).includes("Site header"), `a page with one article is read as before: ${textOf(r)}`);
     step("get_page_text: a timeline drawn after the load is a list of posts with author, date and link, max_items cuts it, and a single article is unchanged");
+  }
+
+  // 7h. console_messages, network_requests, network_request: a site's console and requests, with no credential in what the agent reads
+  {
+    const SECRET = DEBUG_SECRET;
+    const noSecret = (what, text) => check(!text.includes(SECRET) && !text.includes("7c1d9a"), `${what} leaks a credential: ${text}`);
+    const idOf = (list, needle) => list.split("\n").find((l) => /^r\d+ /.test(l) && l.includes(needle))?.split(" ")[0];
+    r = await command("Bob", "navigate", { url: `${site}/post` });
+    check(r.ok, `navigate before recording: ${JSON.stringify(r)}`);
+    r = await command("Bob", "network_requests");
+    fast(3000, "network_requests, which switches the network on, in the window behind Ada's");
+    check(r.ok && /Recording of this tab's requests starts now/.test(textOf(r)), `the first call must say the recording starts: ${JSON.stringify(r)}`);
+    r = await command("Bob", "navigate", { url: `${site}/debug` });
+    check(r.ok, `navigate to the debug page: ${JSON.stringify(r)}`);
+    const errors = await until("the page's console errors", async () => { const t = textOf(await command("Bob", "console_messages", { level: "error" })); return /uncaught in a timer/.test(t) && /nothing here|status of 404/.test(t) ? t : null; });
+    fast(1500, "console_messages in the window behind Ada's");
+    check(/error console\.error \S+\/debug:\d+ — E2E console error: the widget failed/.test(errors), `console.error with its source and line: ${errors}`);
+    check(/error exception \S+\/debug:\d+ — Error: E2E uncaught in a timer/.test(errors), `the uncaught exception: ${errors}`);
+    check(/error network .*404/.test(errors), `the browser's own report of the 404: ${errors}`);
+    check(/error \w+ .*(CORS|Access-Control|ERR_FAILED)/i.test(errors), `the CORS refusal of the other site: ${errors}`);
+    noSecret("console_messages (errors)", errors);
+    const everything = textOf(await command("Bob", "console_messages"));
+    check(/info console\.log .* — calling the API with Authorization: Bearer \[hidden\]/.test(everything), `a log line is kept, its credential hidden: ${everything}`);
+    noSecret("console_messages", everything);
+    check(!/console\.log/.test(textOf(await command("Bob", "console_messages", { level: "error" }))), "level error must leave the logs out");
+    r = await command("Bob", "console_messages", { clear: true, max: 1 });
+    check(r.ok && /the list is cleared/.test(textOf(r)), `clear: ${JSON.stringify(r)}`);
+    check(/No console message/.test(textOf(await command("Bob", "console_messages"))), "the console must be empty after clear");
+
+    const list = await until("the debug page's requests", async () => { const t = textOf(await command("Bob", "network_requests")); return /api\/secure/.test(t) && /api\/ok/.test(t) && /api\/missing/.test(t) && /secret\.txt/.test(t) && !/ pending /.test(t) ? t : null; });
+    check(/^r\d+ GET 200 document .*\/debug$/m.test(list), `the page's own request: ${list}`);
+    check(/^r\d+ GET 404 fetch .*\/api\/missing$/m.test(list), `the 404: ${list}`);
+    check(/^r\d+ GET 200 fetch .*\/api\/ok$/m.test(list), `the success: ${list}`);
+    check(/^r\d+ POST 200 fetch .*\/api\/secure\?token=\[hidden\]&page=2$/m.test(list), `the secret in the address must be hidden: ${list}`);
+    check(/^r\d+ GET FAILED fetch .*secret\.txt — net::ERR_FAILED/m.test(list), `the request a site refused: ${list}`);
+    noSecret("network_requests", list);
+    check(debugSeen.some((h) => h.path === "/api/secure" && h.auth === `Bearer ${SECRET}` && h.key === SECRET && h.url.includes(`token=${SECRET}`)), "the page really did send the credentials");
+    const failedOnly = textOf(await command("Bob", "network_requests", { failed_only: true }));
+    check(/api\/missing/.test(failedOnly) && /secret\.txt/.test(failedOnly) && !/api\/ok/.test(failedOnly), `failed_only: ${failedOnly}`);
+    const fetches = textOf(await command("Bob", "network_requests", { type: "fetch", filter: "/api/" }));
+    check(/3 requests/.test(fetches) && !/ document /.test(fetches), `type and filter: ${fetches}`);
+
+    const secureId = idOf(list, "/api/secure");
+    r = await command("Bob", "network_request", { id: secureId });
+    const detail = textOf(r);
+    check(r.ok && /authorization: \[hidden\]/.test(detail) && /x-api-key: \[hidden\]/.test(detail) && !/sid=/.test(detail) && /content-type: application\/json/.test(detail), `headers: ${detail}`);
+    check(/status: 200 OK · type: fetch \(application\/json\)/.test(detail) && /request body:\n\{"note":"hello","client_secret":"\[hidden\]"\}/.test(detail), `status and request body: ${detail}`);
+    noSecret("network_request", detail);
+    r = await command("Bob", "network_request", { id: secureId, body: true });
+    check(!r.ok && /Response bodies are switched off/.test(r.error), `a body with the JavaScript switch off: ${JSON.stringify(r)}`);
+    await sw.eval("chrome.storage.local.set({ 'timon.agents.javascript': true })");
+    r = await command("Bob", "network_request", { id: secureId, body: true });
+    check(r.ok && /response body:\n\{"name":"ada","access_token":"\[hidden\]"\}/.test(textOf(r)), `the body, text only, secrets hidden: ${JSON.stringify(r)}`);
+    noSecret("network_request body", textOf(r));
+    r = await command("Bob", "network_request", { id: idOf(list, "/api/ok"), body: true });
+    check(r.ok && /response body:\n\{"ok":true,"items":\[1,2,3\]\}/.test(textOf(r)), `a body with nothing to hide: ${JSON.stringify(r)}`);
+    await sw.eval("chrome.storage.local.set({ 'timon.agents.javascript': false })");
+    await until("the javascript switch off again", () => presences.at(-1)?.javascript === false);
+    check(!(await command("Bob", "network_request", { id: "r99999" })).ok, "an id that is not in the list must be an error");
+
+    // a page with a password field: what it sends is not shown at all
+    r = await command("Bob", "navigate", { url: `${site}/debug?pw=1` });
+    const second = await until("the second load's requests", async () => { const t = textOf(await command("Bob", "network_requests", { filter: "/api/secure" })); return (t.match(/^r\d+ POST 200/gm) ?? []).length === 2 ? t : null; });
+    const pwId = second.split("\n").find((l) => /^r\d+ POST/.test(l)).split(" ")[0];
+    r = await command("Bob", "network_request", { id: pwId });
+    check(r.ok && /request body: \[hidden\] \(the page has a password field\)/.test(textOf(r)) && !/hello/.test(textOf(r)), `a page with a password field: ${textOf(r)}`);
+    noSecret("network_request on a page with a password field", textOf(r));
+    // another agent never reads Bob's console or requests
+    check(/No console message|^https?:\S+\n/.test(textOf(await command("Ada", "console_messages")).split("\n").slice(0, 2).join("\n")) && !/E2E console error/.test(textOf(await command("Ada", "console_messages"))), "another agent saw Bob's console");
+    r = await command("Ada", "network_requests");
+    check(r.ok && !/api\/secure/.test(textOf(r)) && /starts now/.test(textOf(r)), `another agent's own tab starts its own recording: ${textOf(r)}`);
+    step("console_messages and network_requests: errors, exceptions, CORS and 404 with their source, requests with status, type and size; Authorization, cookies, ?token= and secrets in a body never appear; bodies need the JavaScript switch; a password field hides what the page sent");
   }
 
   // A page dialog takes the focus of its window to Chrome: give it back to Ada's, so the side panel the later steps open
