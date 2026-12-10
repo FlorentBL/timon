@@ -1,32 +1,28 @@
 /**
- * The "Tasks" rail's project filter, as pure functions. A mission carries no
- * project of its own — it follows its agent's; a task follows its own `project`
- * when it was created with one, else its agent's (same rule as the Kanban board,
- * `taskProject`).
+ * The "Tasks" rail follows the Kanban board: a task's own project wins,
+ * otherwise it belongs to its assigned agent's project.
  */
 import { ALL_FILTER, taskProject } from './kanban-filters';
 
 /** Per browser, like the Project TO DO widget's choice. */
 export const QUEUE_RAIL_PROJECT_KEY = 'timon.queue-rail.project';
 
-type QueueTask = { agent_name: string; project?: string | null };
-type QueueMission = { agent_name: string };
+type QueueTask = { agent_name: string; project?: string | null; status: string };
 
 /**
- * `slug` is the project to keep; `ALL_FILTER` (or null) keeps everything. The
- * agent map is passed whole, so an agent absent from it belongs to no project
- * and is hidden while a project is selected.
+ * `slug` is the project to keep; `ALL_FILTER` (or null) keeps every project's
+ * pending and in-progress tasks. An absent agent supplies no fallback project.
  */
-export function filterQueueByProject<M extends QueueMission, T extends QueueTask>(
-  missions: readonly M[],
+export function filterQueueByProject<T extends QueueTask>(
   tasks: readonly T[],
   slug: string | null,
   projectByAgent: ReadonlyMap<string, string | null>,
-): { missions: M[]; tasks: T[] } {
-  if (!slug || slug === ALL_FILTER) return { missions: [...missions], tasks: [...tasks] };
+): { running: T[]; queued: T[] } {
+  const matching = tasks.filter((task) =>
+    !slug || slug === ALL_FILTER || taskProject(task, projectByAgent) === slug);
   return {
-    missions: missions.filter((m) => (projectByAgent.get(m.agent_name) ?? null) === slug),
-    tasks: tasks.filter((t) => taskProject(t, projectByAgent) === slug),
+    running: matching.filter((task) => task.status === 'IN_PROGRESS'),
+    queued: matching.filter((task) => task.status === 'PENDING'),
   };
 }
 

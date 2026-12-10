@@ -33,6 +33,13 @@ agent's project. The TO DO column follows the project and the search; the Done c
 loads only the matching tasks. The
 browser remembers your filters; **Reset filters** shows the whole board again.
 
+The **Task queue** widget in the cockpit and side rails lists only `PENDING`
+and `IN_PROGRESS` Kanban tasks, never standalone conversations. Its project
+filter follows the same rule as the board; in a chat, it follows the chat's
+project. Counts include every matching task, even when the widget limits the
+cards shown. A running task opens its linked mission in the runner's chat;
+a task without a linked mission opens the runner's chat.
+
 ### Read a card
 
 Each card opens with the agent that runs the task: its avatar, its name and the
