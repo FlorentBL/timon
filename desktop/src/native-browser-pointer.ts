@@ -59,7 +59,7 @@ export function pointerPath(from: PointerPoint, to: PointerPoint, options: Point
 
   const duration = fittsDurationMs(distance, options.targetWidth);
   const count = Math.min(MAX_POINTS, Math.max(MIN_POINTS, Math.round(duration / FRAME_MS)));
-  // A cubic Bézier bowed to one side: the bow is a few percent of the distance, as a wrist
+  // A cubic Bezier bowed to one side: the bow is a few percent of the distance, as a wrist
   // pivoting does, with its sign and the two control points varying from one trip to the next.
   const nx = -dy / distance;
   const ny = dx / distance;
