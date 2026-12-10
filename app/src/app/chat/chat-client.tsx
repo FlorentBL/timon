@@ -151,7 +151,7 @@ import {
   type PendingFile,
 } from '@/lib/attachments';
 import { ComputerCard, useMissionComputerJournal } from '@/components/chat/computer-card';
-import { groupComputerCalls } from '@/lib/computer-card';
+import { groupComputerCalls, splitStackedCalls } from '@/lib/computer-card';
 import { ToolCall, ToolCallStack, ThinkingDots, fmtElapsedShort, type RunningTool } from '@/components/chat/tool-call';
 import { ThinkingBlock } from '@/components/chat/thinking-block';
 import { mergeThinking, readThinking } from '@/lib/thinking';
@@ -7392,7 +7392,12 @@ function MessageBody({
     () => (hideToolNoise || appearance.toolCalls === 'stacked' || !msg.tools?.length ? null : groupComputerCalls(msg.tools)),
     [msg.tools, hideToolNoise, appearance.toolCalls],
   );
-  const computerCalls = computerBlocks?.some((block) => block.kind === 'computer') ?? false;
+  // Stacked: the computer calls still get their card; only the other calls stay in chip stacks.
+  const stackedSegments = useMemo(
+    () => (hideToolNoise || appearance.toolCalls !== 'stacked' || !msg.tools?.length ? null : splitStackedCalls(msg.tools)),
+    [msg.tools, hideToolNoise, appearance.toolCalls],
+  );
+  const computerCalls = (computerBlocks ?? stackedSegments)?.some((block) => block.kind === 'computer') ?? false;
   const computerJournal = useMissionComputerJournal(missionId ?? null, computerCalls,
     msg.tools?.filter((tool) => tool.result).length ?? 0);
   const drawTool = (tool: NonNullable<typeof tools>[number]) => (
@@ -7707,11 +7712,21 @@ function MessageBody({
               ever give back the column of lines the mode removes. */}
           {tools?.length ? (
             appearance.toolCalls === 'stacked' ? (
-              <ToolCallStack
-                tools={tools.map((tool) => ({ ...tool, icon: toolIconFor(tool.name, tool.detail) }))}
-                running={runningInline}
-                live={live}
-              />
+              (stackedSegments ?? []).map((segment, index, all) => {
+                if (segment.kind === 'computer') {
+                  return <ComputerCard key={segment.tools[0]!.id} tools={segment.tools} missionId={missionId ?? null} journal={computerJournal} />;
+                }
+                const ids = new Set(segment.tools.map((tool) => tool.id));
+                const stackTools = tools.filter((tool) => ids.has(tool.id));
+                return (
+                  <ToolCallStack
+                    key={`stack-${segment.tools[0]!.id}`}
+                    tools={stackTools.map((tool) => ({ ...tool, icon: toolIconFor(tool.name, tool.detail) }))}
+                    running={runningInline.filter((r) => ids.has(r.id))}
+                    live={live && index === all.length - 1}
+                  />
+                );
+              })
             ) : (
               (computerBlocks && computerCalls
                 ? computerBlocks.map((block) => block.kind === 'computer'
