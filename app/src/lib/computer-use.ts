@@ -342,6 +342,17 @@ export async function repairComputerPermissions(): Promise<boolean> {
   }
 }
 
+/** The Cua Driver gestures of the setup card; each runs only because the person clicked its button. */
+export type ComputerCuaGesture = 'cua_install' | 'cua_update' | 'cua_grant';
+
+export async function runComputerCuaGesture(command: ComputerCuaGesture): Promise<boolean> {
+  try {
+    return (await fetch(`/api/ui/computer/${command}`, { method: 'POST' })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** "Restart Timon", after Screen Recording was granted. */
 export async function restartComputerApp(): Promise<boolean> {
   try {
@@ -360,7 +371,7 @@ const UI_ALLOWED: Record<'GET' | 'POST', ReadonlySet<string>> = {
   GET: new Set(['status']),
   // The person's setup of the machine: system prompts and the restart they may need.
   // list_windows is read-only: a person fills the agent's allowed applications from it. focus_window stays the agent's.
-  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']),
+  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']),
 };
 
 export function uiComputerPath(method: 'GET' | 'POST', command: string): string | null {

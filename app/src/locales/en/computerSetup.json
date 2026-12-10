@@ -48,6 +48,7 @@
     "cuaOwner": "macOS gives the permissions to another app than Cua Driver",
     "cuaOwnerHint": "Quit Timon and open it again: Cua Driver must start by itself so that the permissions are its own.",
     "cuaGrant": "Allow Cua Driver",
+    "cuaFailed": "Cua Driver could not be set up. Try again, or run its installer yourself.",
     "cuaGrantHint": "A short guide opens System Settings. Tick Cua Driver in Accessibility, then in Screen Recording.",
     "ready": "Ready: the agent can control this computer.",
     "stateOk": "Done:",

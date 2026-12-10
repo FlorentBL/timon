@@ -13,6 +13,7 @@ import { MarkStaleError, imageMarks, markCentre, resolveMark, selectMarks, type 
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import { CuaError } from './computer-use-cua.js';
+import { summariseCuaSetup, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
 import {
   appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindowEntries, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
   type AppIdentity, type ScreenPoint, type WindowBounds, type WindowEntry,
@@ -109,6 +110,16 @@ export interface ComputerUseDeps {
    * The guard rails of this file stay in front of it either way.
    */
   cua?: CuaPort;
+  /**
+   * Install state of Cua Driver and the three gestures of the setup card. `install` and `update` are only
+   * called for a person's command (the click on the card is the agreement); an agent never reaches them.
+   */
+  cuaSetup?: {
+    read: () => Promise<CuaSetupState>;
+    install: () => Promise<unknown>;
+    update: () => Promise<unknown>;
+    grant: () => Promise<unknown>;
+  };
   /** The free-pointer lists of computer-use-virtual.ts; injected by tests. */
   virtualInputLists?: { works: readonly string[]; refuses: readonly string[] };
 }
@@ -174,6 +185,8 @@ export interface ComputerStatus {
   helper?: { name: string; version: string };
   /** `cua` when windows and inputs go through Cua Driver; absent when the scripts, xdotool or PowerShell do. */
   engine?: 'cua';
+  /** Install and grant state of Cua Driver for the setup card; absent when this build has no installer. */
+  cua?: CuaSetupSummary;
   /** An agent action was refused because the screen is locked, asleep or not this user's: the banner says it is waiting. */
   screenLocked: boolean;
   /** macOS, with the helper: the state of the session as the helper last read it. */
@@ -192,6 +205,8 @@ export interface ScreenState { locked: boolean; asleep: boolean; onConsole: bool
 interface Probe { reason: ComputerUnavailableReason | null; checks: ComputerChecks }
 
 const PROBE_TTL_MS = 3000;
+/** The setup card polls; Cua's install state is read with its CLI, so not on every poll. */
+const CUA_SETUP_TTL_MS = 15_000;
 /** One system prompt per missing grant and per minute: an agent retrying must not stack dialogs. */
 const PERMISSION_ASK_INTERVAL_MS = 60_000;
 const INPUT_TIMEOUT_NOTE = 'Input command failed.';
@@ -315,6 +330,7 @@ export class ComputerUseService {
   /** When Cua last failed to start; 0 when it has not. */
   private cuaDownAt = 0;
   private cuaStates = new Map<string, CuaState>();
+  private cuaSetupCache: { at: number; summary: CuaSetupSummary } | null = null;
 
   private readonly a11y: A11yBackend;
   /** Every system call: the injected executor, with the macOS helper beside it when there is one. */
@@ -546,6 +562,7 @@ export class ComputerUseService {
     const { reason, checks } = await this.probed();
     const helper = this.helperSeen;
     const grantMissing = checks.accessibility === 'missing' || checks.screen === 'missing';
+    const cuaSummary = await this.cuaSetupSummary();
     return {
       platform: this.deps.platform,
       available: reason === null,
@@ -559,10 +576,39 @@ export class ComputerUseService {
       ...(helper ? { helper: { name: MAC_HELPER_NAME, version: helper.version } } : {}),
       screenLocked: this.screenLocked,
       ...(this.cuaUp ? { engine: 'cua' as const } : {}),
+      ...(cuaSummary ? { cua: cuaSummary } : {}),
       ...(helper && this.screen ? { screen: this.screen } : {}),
       staleGrant: !!helper && grantMissing && this.helperAskedAt > 0
         && this.now() - this.helperAskedAt >= STALE_GRANT_AFTER_MS && this.helperRestartedAt > this.helperAskedAt,
     };
+  }
+
+  /** The setup card's view of Cua Driver, read at most every few seconds: the reads run its CLI. */
+  private async cuaSetupSummary(): Promise<CuaSetupSummary | null> {
+    const port = this.deps.cuaSetup;
+    if (!port) return null;
+    if (this.cuaSetupCache && this.now() - this.cuaSetupCache.at < CUA_SETUP_TTL_MS) return this.cuaSetupCache.summary;
+    let summary: CuaSetupSummary | null = null;
+    try { summary = summariseCuaSetup(await port.read(), this.deps.platform); } catch { /* an unreadable driver reads as absent below */ }
+    summary ??= summariseCuaSetup({ installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown', permissions: null }, this.deps.platform);
+    this.cuaSetupCache = { at: this.now(), summary };
+    return summary;
+  }
+
+  /** Install, update or grant: a person's gesture only, run once; the next status reads the result afresh. */
+  private async cuaGesture(kind: 'install' | 'update' | 'grant'): Promise<unknown> {
+    const port = this.deps.cuaSetup;
+    if (!port) throw new ComputerCommandError('Cua Driver setup is not available here.', 501, 'cua_setup_unavailable');
+    try { await port[kind](); }
+    catch (error) {
+      this.cuaSetupCache = null;
+      const hint = error instanceof CuaError && error.detail.hint ? ` ${error.detail.hint}` : '';
+      throw new ComputerCommandError(`Cua Driver ${kind} failed.${hint}`, 502, `cua_${kind}_failed`);
+    }
+    this.cuaSetupCache = null;
+    this.cuaDownAt = 0;
+    this.probe = null;
+    return { cua: kind, ...(await this.status()) };
   }
 
   /**
@@ -686,6 +732,10 @@ export class ComputerUseService {
     if (command.command === 'repair_permissions') {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can repair the computer permissions.', 403, 'forbidden');
       return this.repairPermissions();
+    }
+    if (command.command === 'cua_install' || command.command === 'cua_update' || command.command === 'cua_grant') {
+      if (actor !== 'human') throw new ComputerCommandError('Only a person can install, update or authorise Cua Driver.', 403, 'forbidden');
+      return this.cuaGesture(command.command === 'cua_install' ? 'install' : command.command === 'cua_update' ? 'update' : 'grant');
     }
     if (command.command === 'stop' || command.command === 'resume') {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can stop or resume computer use.', 403, 'forbidden');

@@ -169,7 +169,7 @@ test('only a person turns computer_use on', () => {
 });
 
 test('setting up the computer is reserved to people: an agent and an anonymous caller are refused', async () => {
-  for (const command of ['request_permissions', 'repair_permissions', 'restart_app']) {
+  for (const command of ['request_permissions', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']) {
     const agent = await post(command, {}, 'enabled');
     assert.equal(agent.status, 403);
     assert.equal(agent.json.code, 'computer_command_user_only');

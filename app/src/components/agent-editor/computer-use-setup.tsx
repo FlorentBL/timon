@@ -12,8 +12,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
-  COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, repairComputerPermissions, requestComputerPermissions, resetComputerPermission, restartComputerApp,
-  type ComputerCheck, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
+  COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, repairComputerPermissions, requestComputerPermissions, resetComputerPermission, restartComputerApp, runComputerCuaGesture,
+  type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
 
@@ -296,6 +296,14 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     setSetup(await fetchComputerSetup());
   }, []);
 
+  const cuaGesture = useCallback(async (command: ComputerCuaGesture) => {
+    setBusy(true);
+    const ok = await runComputerCuaGesture(command);
+    setBusy(false);
+    if (!ok) { toast.error(t('computerSetup.cuaFailed')); return; }
+    setSetup(await fetchComputerSetup());
+  }, []);
+
   const restart = useCallback(async () => {
     setBusy(true);
     const ok = await restartComputerApp();
@@ -303,5 +311,5 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     if (!ok) toast.error(t('computerSetup.restartFailed'));
   }, []);
 
-  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} />;
+  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} onCuaInstall={() => void cuaGesture('cua_install')} onCuaUpdate={() => void cuaGesture('cua_update')} onCuaGrant={() => void cuaGesture('cua_grant')} />;
 }

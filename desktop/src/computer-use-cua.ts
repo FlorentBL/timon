@@ -16,9 +16,9 @@
  * Nothing here imports Electron: every effect (probing files, spawning, the socket) is injectable.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
-import { homedir, userInfo } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 /** The oldest driver this module was written against (tool names and the session contract). */
@@ -180,7 +180,11 @@ export function realCuaDeps(): CuaDeps {
     launchApp: (appPath, args) => new Promise((resolve) => {
       execFile('open', ['-g', '-a', appPath, '--args', ...args], { timeout: 10_000 }, (err) => resolve(!err)); // portability: LaunchServices is how macOS attributes permissions
     }),
-    ensurePrivateDir: (dir) => { mkdirSync(dir, { recursive: true, mode: 0o700 }); },
+    ensurePrivateDir: (dir) => {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      // `mode` is ignored for a directory that already exists, and masked by the umask: tighten it.
+      if (process.platform !== 'win32') chmodSync(dir, 0o700);
+    },
     request: socketRequest,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   };
