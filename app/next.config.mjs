@@ -142,6 +142,12 @@ const nextConfig = {
   serverExternalPackages: ['better-sqlite3'],
   experimental: {
     externalDir: true,
+    // Next loads every route (455) at start by default, synchronously, before
+    // the custom server listens: about 1 400 server files. On a Windows
+    // machine just updated, Defender scans each one at its first opening, and
+    // the interface came 7 s later (measured). A route now loads on its first
+    // request.
+    preloadEntriesOnStart: false,
   },
   // No redirect on `/` any more: the root serves the cockpit ((main)/page.tsx).
   // The redirect lived here because an old `src/app/page.tsx` only did
