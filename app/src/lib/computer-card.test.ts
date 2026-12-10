@@ -1,0 +1,97 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  actionDetail, computerCommandOf, computerThumbUrl, groupComputerCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
+  type ComputerCallLike, type ComputerCardEntry,
+} from './computer-card';
+
+const T = 'mcp__timon-computer__computer_';
+const THUMB = '0b9d1d2e-3c4f-4a5b-8c6d-7e8f90a1b2c3.jpg';
+let n = 0;
+const call = (command: string, input: Record<string, unknown> = {}, result?: string, at = 1000 + n * 100): ComputerCallLike =>
+  ({ id: `c${n++}`, name: `${T}${command}`, input, startedAt: at, ...(result === undefined ? {} : { result: { text: result, isError: false } }) });
+
+test('only the timon-computer tools are computer calls', () => {
+  assert.equal(computerCommandOf(`${T}click`), 'click');
+  assert.equal(computerCommandOf('computer_screenshot'), 'screenshot');
+  assert.equal(computerCommandOf('mcp__timon-browser__click'), null);
+  assert.equal(computerCommandOf('Bash'), null);
+  assert.equal(computerCommandOf(undefined), null);
+});
+
+test('consecutive computer calls make one block; another tool splits them', () => {
+  const bash = { id: 'b', name: 'Bash' };
+  const blocks = groupComputerCalls([call('click'), call('type'), bash, call('key'), call('click')]);
+  assert.deepEqual(blocks.map((b) => (b.kind === 'computer' ? b.tools.length : 'tool')), [2, 'tool', 2]);
+});
+
+test('the title names the application and counts the actions', () => {
+  const tools = [
+    call('open_app', { app: '/Applications/Calculator.app' }, '{"name":"Calculator"}'),
+    call('click', { x: 1, y: 2 }, 'ok'), call('click', { mark: 4 }, 'ok'), call('double_click', { x: 1, y: 2 }, 'ok'), call('click', { x: 3, y: 4 }, 'ok'),
+    call('type', { text: '42' }, 'ok'),
+  ];
+  const view = summarizeComputerCalls(tools);
+  assert.equal(view.title, 'Calculator — 4 clicks, 1 entry');
+  assert.equal(view.app, 'Calculator');
+  assert.equal(view.state, 'done');
+});
+
+test('a batch counts its steps, and a call still waiting for its answer is in progress', () => {
+  const batch = call('actions', { steps: [{ action: 'click', x: 1, y: 1 }, { action: 'type', text: 'hello' }, { action: 'key', keys: 'Enter' }] });
+  const view = summarizeComputerCalls([batch]);
+  assert.equal(view.title, 'Computer — 1 click, 1 entry, 1 key press');
+  assert.equal(view.state, 'running');
+});
+
+test('typed text never appears in the title, the details or the rows', () => {
+  const secret = 'hunter2-secret';
+  const tools = [
+    call('type', { text: secret }, 'ok'),
+    call('a11y_action', { id: 'w#1', action: 'set_value', value: secret }, 'ok'),
+    call('actions', { steps: [{ action: 'type', text: secret }, { action: 'a11y_action', id: 'w#2', do: 'set_value', value: secret }] }, 'ok'),
+  ];
+  const view = summarizeComputerCalls(tools);
+  assert.equal(JSON.stringify(view).includes(secret), false);
+  assert.equal(view.actions[0]?.detail, `${secret.length} characters`);
+  assert.equal(actionDetail('a11y_action', { action: 'set_value', value: secret }), `set_value · ${secret.length} characters`);
+  assert.equal(actionDetail('type', { length: 4 }), '4 characters');
+});
+
+test('the thumbnail is the latest capture named in the results', () => {
+  const other = '1b9d1d2e-3c4f-4a5b-8c6d-7e8f90a1b2c3.jpg';
+  const tools = [call('screenshot', {}, `{"width":1,"thumb":"${other}"}`), call('click', {}, 'ok'), call('screenshot', {}, `{"width":1,"app":"Notes","thumb":"${THUMB}"}`)];
+  const view = summarizeComputerCalls(tools);
+  assert.equal(view.thumb, THUMB);
+  assert.equal(view.app, 'Notes');
+  assert.equal(thumbOfResult('{"thumb":"../../etc/passwd"}'), null);
+});
+
+test('a refusal shows its code from the journal, and only while it is the last action', () => {
+  const tools = [call('screenshot', {}, 'refused', 5000)];
+  const entry = (id: number, result: string): ComputerCardEntry => ({ id, at: 5100, command: 'screenshot', args: {}, result, duration_ms: 3, thumb: null });
+  assert.deepEqual([summarizeComputerCalls(tools, [entry(1, 'computer_app_excluded')]).state, summarizeComputerCalls(tools, [entry(1, 'computer_app_excluded')]).code], ['refused', 'computer_app_excluded']);
+  assert.equal(summarizeComputerCalls(tools, [entry(1, 'computer_app_excluded'), { ...entry(2, 'ok'), at: 5200 }]).state, 'done');
+});
+
+test('a refused screenshot of an excluded application has no thumbnail, even if the journal row carried none', () => {
+  const tools = [call('screenshot', {}, 'Refused: computer_app_excluded', 7000)];
+  const view = summarizeComputerCalls(tools, [{ id: 3, at: 7100, command: 'screenshot', args: { app: 'Vault' }, result: 'computer_app_excluded', duration_ms: 1, thumb: null }]);
+  assert.equal(view.thumb, null);
+  assert.equal(view.state, 'refused');
+});
+
+test('journal lines of other moments are not the group\'s', () => {
+  const tools = [call('click', { x: 1, y: 1 }, 'ok', 10_000)];
+  const lines: ComputerCardEntry[] = [
+    { id: 1, at: 10_050, command: 'click', args: { x: 1, y: 1 }, result: 'ok', duration_ms: 5, thumb: null },
+    { id: 2, at: 900_000, command: 'click', args: { x: 9, y: 9 }, result: 'ok', duration_ms: 5, thumb: null },
+  ];
+  assert.equal(summarizeComputerCalls(tools, lines).actions.length, 1);
+});
+
+test('thumbnail addresses accept only what the daemon writes', () => {
+  assert.equal(computerThumbUrl('abc-123', THUMB), `/api/ui/computer/thumb/abc-123/${THUMB}`);
+  assert.equal(uiComputerThumbPath('abc-123', '../x.jpg'), null);
+  assert.equal(uiComputerThumbPath('../x', THUMB), null);
+});

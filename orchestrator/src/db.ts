@@ -1715,6 +1715,11 @@ CREATE INDEX IF NOT EXISTS idx_computer_journal_agent ON computer_journal(agent,
 if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'origin')) {
   db.exec(`ALTER TABLE computer_journal ADD COLUMN origin TEXT`);
 }
+// The file name of the capture a `screenshot` command left in the conversation's folder (the card's thumbnail); NULL for every other row.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'thumb')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN thumb TEXT`);
+}
+db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_journal(mission_id, id)`);
 
 // secu-9 — who acted when it was not a person: 'daemon' (daemon-token, i.e.
 // the CLI or the dispatcher), 'api-token' (a spawned agent), NULL (a browser
@@ -5727,6 +5732,8 @@ export interface ComputerJournalInput {
   duration_ms: number;
   /** The fleet machine (its name here) the command was relayed from; absent for a local agent. */
   origin?: string | null;
+  /** File name of the capture saved for this command (computer-thumbs.ts). */
+  thumb?: string | null;
 }
 export interface ComputerJournalRow {
   id: number;
@@ -5738,6 +5745,7 @@ export interface ComputerJournalRow {
   args: Record<string, unknown>;
   result: string;
   duration_ms: number;
+  thumb: string | null;
 }
 
 export const dbApi = {
@@ -10849,19 +10857,30 @@ export const dbApi = {
   /** Append one computer-use command to the journal, then drop what exceeds the last `keep` rows. */
   recordComputerJournal(entry: ComputerJournalInput, keep = COMPUTER_JOURNAL_KEEP): void {
     db.prepare(
-      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin, thumb)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(entry.at ?? Date.now(), entry.agent, entry.mission_id ?? null, entry.command,
-      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null);
+      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null, entry.thumb ?? null);
     db.prepare(`DELETE FROM computer_journal WHERE id <= (SELECT MAX(id) FROM computer_journal) - ?`).run(keep);
   },
 
   /** The journal of one agent, most recent first. */
   listComputerJournal(agent: string, limit = 50): ComputerJournalRow[] {
     const rows = db.prepare(
-      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms
+      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb
          FROM computer_journal WHERE agent=? ORDER BY id DESC LIMIT ?`,
     ).all(agent, Math.max(1, Math.min(Math.trunc(limit) || 50, 500))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
+    return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
+  },
+
+  /** The journal of one conversation, oldest first: what its card in the thread lists. */
+  listComputerJournalOfMission(missionId: string, limit = 500): ComputerJournalRow[] {
+    const rows = db.prepare(
+      `SELECT * FROM (
+         SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb
+           FROM computer_journal WHERE mission_id=? ORDER BY id DESC LIMIT ?
+       ) ORDER BY id`,
+    ).all(missionId, Math.max(1, Math.min(Math.trunc(limit) || 500, 1000))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
     return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
   },
 

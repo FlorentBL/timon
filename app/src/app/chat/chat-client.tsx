@@ -150,6 +150,8 @@ import {
   turnAttachmentBytes,
   type PendingFile,
 } from '@/lib/attachments';
+import { ComputerCard, useMissionComputerJournal } from '@/components/chat/computer-card';
+import { groupComputerCalls } from '@/lib/computer-card';
 import { ToolCall, ToolCallStack, ThinkingDots, fmtElapsedShort, type RunningTool } from '@/components/chat/tool-call';
 import { ThinkingBlock } from '@/components/chat/thinking-block';
 import { mergeThinking, readThinking } from '@/lib/thinking';
@@ -7384,6 +7386,18 @@ function MessageBody({
     () => (hideToolNoise ? undefined : msg.tools?.map((tool) => toolView(tool, highlighter))),
     [msg.tools, hideToolNoise, highlighter],
   );
+  // The consecutive computer-use calls of this bubble become one card (not in the stacked mode, which
+  // is already one row). The journal is read once the first of them is answered, and again as they grow.
+  const computerBlocks = useMemo(
+    () => (hideToolNoise || appearance.toolCalls === 'stacked' || !msg.tools?.length ? null : groupComputerCalls(msg.tools)),
+    [msg.tools, hideToolNoise, appearance.toolCalls],
+  );
+  const computerCalls = computerBlocks?.some((block) => block.kind === 'computer') ?? false;
+  const computerJournal = useMissionComputerJournal(missionId ?? null, computerCalls,
+    msg.tools?.filter((tool) => tool.result).length ?? 0);
+  const drawTool = (tool: NonNullable<typeof tools>[number]) => (
+    <ToolCall key={tool.id} {...tool} icon={toolIconFor(tool.name, tool.detail)} mode={appearance.toolCalls} />
+  );
   // The calls of THIS bubble still in flight — only ever non-empty on the
   // live bubble of a live turn, which the page tells us (`live`). Same
   // sentence as the bar above the composer: what the agent said the call is
@@ -7699,14 +7713,11 @@ function MessageBody({
                 live={live}
               />
             ) : (
-              tools.map((tool) => (
-                <ToolCall
-                  key={tool.id}
-                  {...tool}
-                  icon={toolIconFor(tool.name, tool.detail)}
-                  mode={appearance.toolCalls}
-                />
-              ))
+              (computerBlocks && computerCalls
+                ? computerBlocks.map((block) => block.kind === 'computer'
+                  ? <ComputerCard key={block.tools[0]!.id} tools={block.tools} missionId={missionId ?? null} journal={computerJournal} />
+                  : tools.filter((tool) => tool.id === block.tool.id).map(drawTool))
+                : tools.map(drawTool))
             )
           ) : null}
         </div>

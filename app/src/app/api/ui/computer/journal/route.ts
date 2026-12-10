@@ -1,17 +1,22 @@
 import { uiComputerJournalPath } from '@/lib/computer-use';
+import { uiComputerMissionJournalPath } from '@/lib/computer-card';
 import { proxyJson } from '@/lib/ui/proxy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * The action journal of an agent's computer use, read by the signed-in person.
- * Only `agent` and `limit` are forwarded; the daemon refuses anything but a
+ * The action journal of an agent's computer use, read by the signed-in person:
+ * of one agent (`agent`, `limit`) or of one conversation (`mission`, for its card
+ * in the thread). Only those are forwarded; the daemon refuses anything but a
  * person's session, so an agent token never reads its own journal.
  */
 export async function GET(req: Request): Promise<Response> {
   const params = new URL(req.url).searchParams;
-  const path = uiComputerJournalPath(params.get('agent') ?? '', Number(params.get('limit') ?? 50));
+  const mission = params.get('mission');
+  const path = mission !== null
+    ? uiComputerMissionJournalPath(mission)
+    : uiComputerJournalPath(params.get('agent') ?? '', Number(params.get('limit') ?? 50));
   if (!path) return Response.json({ error: 'not_found' }, { status: 404, headers: { 'cache-control': 'no-store' } });
   return proxyJson('GET', path);
 }
