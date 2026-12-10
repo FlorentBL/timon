@@ -9,8 +9,10 @@ import Foundation
 
 /// The reading stops here and answers what it has: a window that big is read through a query or a smaller window.
 private let treeDeadline = 6.0
-private let defaultMaxDepth = 15, hardMaxDepth = 15
-private let defaultMaxNodes = 400, hardMaxNodes = 1500
+private let defaultMaxDepth = 15
+private let defaultMaxNodes = 400
+/// The limits of a complete reading: the one the cache keeps, and every request is a cut of.
+let hardMaxDepth = 15, hardMaxNodes = 1500
 private let maxValueLength = 2000
 private let maxPathSteps = 15
 
@@ -109,9 +111,11 @@ private func describe(_ element: AXUIElement, path: String, windowId: String) ->
   if name.isEmpty { name = axString(element, "AXDescription") }
   if name.isEmpty { name = axString(element, "AXPlaceholderValue") }
   if name.isEmpty && role != "AXStaticText" { name = axString(element, "AXLabel") }
-  let value = textualRoles.contains(role) ? axString(element, "AXValue") : ""
+  let sub = axString(element, "AXSubrole")
+  // A password field is named, never read: its value does not leave the helper, even as bullets.
+  let value = textualRoles.contains(role) && sub != "AXSecureTextField" ? axString(element, "AXValue") : ""
   var node: JSON = [
-    "id": "\(windowId)#\(path)", "path": path, "role": role, "sub": axString(element, "AXSubrole"), "name": name, "value": value,
+    "id": "\(windowId)#\(path)", "path": path, "role": role, "sub": sub, "name": name, "value": value,
     "enabled": axBool(element, "AXEnabled") ?? true, "actions": possibleActions(element, role: role),
   ]
   if axBool(element, "AXFocused") == true { node["focused"] = true }
@@ -148,7 +152,50 @@ func handleA11yTree(_ args: JSON) throws -> JSON {
   guard query.count <= 200 else { throw HelperError("invalid_args", "\"query\" is too long.") }
   // A query is applied to the whole tree: the nodes it keeps are counted against maxNodes afterwards.
   let readLimit = query.isEmpty ? maxNodes : hardMaxNodes
+  let started = Date()
 
+  var read: TreeRead
+  var source = "cache"
+  if let cached = TreeCache.shared.lookup(windowId) {
+    read = cached.cut(maxDepth: maxDepth)
+  } else {
+    source = "read"
+    let generation = TreeCache.shared.generation
+    read = try readTree(windowId: windowId, pid: pid, number: number, maxDepth: maxDepth, readLimit: readLimit)
+    // Only a complete reading is kept: a smaller one would answer a later, larger request short.
+    if maxDepth == hardMaxDepth && readLimit == hardMaxNodes { TreeCache.shared.store(windowId, pid: pid_t(pid), read, generation: generation) }
+  }
+  var nodes = read.nodes
+  var truncated = read.truncated
+  if !query.isEmpty { nodes = filtered(nodes, query: query) }
+  if nodes.count > maxNodes { nodes = Array(nodes.prefix(maxNodes)); truncated = true }
+  log("a11y_tree nodes=\(nodes.count) truncated=\(truncated) source=\(source) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
+  var result: JSON = ["windowId": windowId, "truncated": truncated, "nodes": nodes]
+  if read.timedOut { result["timedOut"] = true }
+  return result
+}
+
+/// What one reading of a window gave: the nodes parents first, and whether a limit or the deadline cut it.
+struct TreeRead {
+  var nodes: [JSON]
+  var truncated: Bool
+  var timedOut: Bool
+
+  /// The same reading with a lower depth limit, as if it had been read with it: a node of depth `d` is kept
+  /// when `d < maxDepth`, and a deeper one means the shallower reading would have been cut there.
+  func cut(maxDepth: Int) -> TreeRead {
+    var kept: [JSON] = []
+    var cutHere = truncated
+    for node in nodes {
+      let depth = ((node["path"] as? String) ?? "").split(separator: ".").count - 1
+      if depth < maxDepth { kept.append(node) } else { cutHere = true }
+    }
+    return TreeRead(nodes: kept, truncated: cutHere, timedOut: timedOut)
+  }
+}
+
+/// Reads the tree of window `<pid>:<number>`, parents first, up to `maxDepth` and `readLimit` nodes or the deadline.
+func readTree(windowId: String, pid: Int, number: Int, maxDepth: Int, readLimit: Int) throws -> TreeRead {
   guard let window = pickWindow(app: preparedApp(pid_t(pid)), pid: pid, number: number) else {
     throw HelperError("a11y_element_stale", "That window is gone.")
   }
@@ -168,14 +215,7 @@ func handleA11yTree(_ args: JSON) throws -> JSON {
   if timedOut && nodes.count < 2 {
     throw HelperError("a11y_tree_too_large", "The accessibility tree of this window is too large to read in time.")
   }
-  if !query.isEmpty {
-    nodes = filtered(nodes, query: query)
-    if nodes.count > maxNodes { nodes = Array(nodes.prefix(maxNodes)); truncated = true }
-  }
-  log("a11y_tree nodes=\(nodes.count) truncated=\(truncated)")
-  var result: JSON = ["windowId": windowId, "truncated": truncated, "nodes": nodes]
-  if timedOut { result["timedOut"] = true }
-  return result
+  return TreeRead(nodes: nodes, truncated: truncated, timedOut: timedOut)
 }
 
 /// An element id is `<window id>#<index path>`: the window as in list_windows, then at most 15 indexes.

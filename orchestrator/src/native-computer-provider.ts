@@ -117,6 +117,11 @@ function desktopRefusal(body: { error?: unknown; code?: unknown }, status: numbe
   if (code === 'a11y_element_stale') {
     return new NativeComputerError(apiError('a11y_element_stale', 'That element no longer exists: the window changed. Call computer_a11y_tree again and use the new ids.'), 409);
   }
+  if (code === 'mark_stale') {
+    // A number only holds until the next capture, and while its window stays put: the fix is a new annotated capture.
+    return new NativeComputerError(apiError('computer_mark_stale', 'That mark number no longer holds: it only lasts until the next capture, and while its window stays where it was. '
+      + 'Take a new screenshot with marks: true and use its numbers, or click by coordinates.'), 409);
+  }
   if (code === 'a11y_action_unsupported') {
     // The desktop's text lists the actions the element does accept: the agent picks one of them.
     const found = message ?? 'That element cannot do this.';

@@ -136,9 +136,21 @@ Before looking at pixels, the agent reads a window as a **tree of elements** (bu
 - `computer_a11y_action` acts on an element by its id: `press`, `focus`, `set_value` (writes a value into a field), `select`, `expand`, `collapse`, `show_menu` or `scroll_into_view`. The element lists the actions it accepts; any other is refused with the possible ones. It can also be a step of a chained call.
 - An element id lasts as long as the window does not change. After a change the agent gets `a11y_element_stale` and reads the tree again.
 - A very large window (an editor with dozens of tabs open, for example) may take too long to read whole. The agent then gets what could be read, marked as cut short, or the error `a11y_tree_too_large` (HTTP 504), and narrows its request: a `query`, a smaller window by its `id`, or a lower `maxDepth`. On Linux the elements closest to the top of the window (toolbars, visible controls) are read first, and the pages that are not on screen are skipped.
-- The agent takes a screenshot and clicks in pixels only when an element is missing from the tree.
+- When the agent needs to see the screen, it takes the screenshot with numbered elements and clicks by number (see [Click by number](#click-by-number)) rather than at guessed coordinates.
 
 The same list of allowed applications applies: the tree of a window, or an action on one of its elements, is refused with `computer_app_not_allowed` unless its application is listed. The action journal keeps the length of a value written with `set_value`, never the value.
+
+### Click by number
+
+An agent can ask for a screenshot with **numbered elements** (`marks: true`, on `computer_screenshot` or on the screenshot that ends a chained call). Timon reads the elements of the window captured (or of the window in front, for a capture of the whole screen), keeps those that accept an action and that you can see, and draws a thin frame and a small number on each, readable on a light or a dark background. The answer lists them: number, element id, role, name, and their rectangle in the screenshot's pixels.
+
+- The agent then clicks, double-clicks, moves the pointer or scrolls with `mark: 7` instead of `x` and `y`: Timon aims at the centre of the numbered element. `computer_a11y_action` also takes `mark` instead of an element `id`.
+- A number holds **until the next screenshot**. A later screenshot without numbers, or the window moved or resized since, gives `computer_mark_stale` (HTTP 409): the agent takes a new numbered screenshot.
+- At most 80 elements are numbered by default (`maxMarks`, up to 200). Above that, buttons, fields, links and other controls come first, then the elements placed higher on the screen. They are numbered top to bottom, then left to right, so the same screen keeps the same numbers.
+- A password field gets a number and its name, never its value. Nothing read from your windows is written to the logs.
+- The same checks apply as for a screenshot and a click: the application in front allowed in the foreground mode, never on a Timon window, refused on a locked screen. The agent's pointer and Timon's overlays do not appear on the picture.
+- An application without a tree (a game, a canvas) gets its screenshot with an empty list and `marksUnavailable: true`: the agent works with coordinates there. The same happens without `Timon Computer Use` on macOS, and on Windows and Linux for now, where the numbers cannot be drawn yet.
+- On macOS, `Timon Computer Use` keeps the tree of the window in front between requests and reads it again in the background after each action, so a numbered screenshot taken right after an action, and the `computer_a11y_tree` that follows, are quick. The kept copy is dropped at each action, when the application reports a change, and after 5 seconds in any case.
 
 The setup card has an optional **Accessibility tree** line. Without it, or where the system does not offer it yet, the agent works from screenshots as before. On Linux, accessibility must be turned on in the desktop session; Electron and Chromium applications build their tree only when accessibility is on, which Timon asks them for where the system allows it.
 

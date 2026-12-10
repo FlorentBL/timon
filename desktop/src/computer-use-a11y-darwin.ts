@@ -169,7 +169,8 @@ function parseNode(value: unknown): A11yRawNode | null {
     path: n.path, role: macRole(text(n.role), text(n.sub)), name: text(n.name), enabled: n.enabled !== false,
     actions: Array.isArray(n.actions) ? n.actions.filter(isAction) : [],
   };
-  if (text(n.value) !== '') node.value = text(n.value);
+  // A password field is named, never read: whatever a reader returned as its value is dropped.
+  if (text(n.value) !== '' && text(n.sub) !== 'AXSecureTextField') node.value = text(n.value);
   if (n.focused === true) node.focused = true;
   const bounds = parseBounds(n.bounds);
   if (bounds) node.bounds = bounds;

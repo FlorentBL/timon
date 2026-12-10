@@ -16,21 +16,31 @@ import { registerComputerHostRoutes } from './hosts-routes.js';
 // Logical points of the screenshot's frame: bounded so a bad value never reaches the desktop's input driver.
 const coord = z.number().finite().min(-100_000).max(100_000);
 const empty = z.object({}).strict();
-const point = z.object({ x: coord, y: coord }).strict();
+// The number of a mark of the last annotated capture: the desktop clicks its centre, or acts on its element.
+const mark = z.number().int().min(1).max(200);
+const aim = { x: coord.optional(), y: coord.optional(), mark: mark.optional() };
+// A point, or a mark instead: never both, never neither.
+const aimedOnce = (args: { x?: number; y?: number; mark?: number }): boolean =>
+  args.mark === undefined ? args.x !== undefined && args.y !== undefined : args.x === undefined && args.y === undefined;
+const AIM_MESSAGE = { message: 'give x and y, or mark' };
 
 /** The closed list of commands, each with the only arguments it accepts. */
 export const SCHEMAS = {
   status: empty,
   // `windowId`: an id from list_windows, or "front" for the window in front; only its rectangle is captured.
-  screenshot: z.object({ maxWidth: z.number().int().min(64).max(4096).optional(), windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional() }).strict(),
+  // `marks`: numbers the elements an agent can act on, on the picture and in the answer (`maxMarks`, 80 by default).
+  screenshot: z.object({
+    maxWidth: z.number().int().min(64).max(4096).optional(), windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
+    marks: z.boolean().optional(), maxMarks: z.number().int().min(1).max(200).optional(),
+  }).strict().refine((args) => args.maxMarks === undefined || args.marks === true, { message: 'maxMarks goes with marks: true' }),
   cursor_position: empty,
-  move: point,
-  click: z.object({ x: coord, y: coord, button: z.enum(['left', 'right', 'middle']).optional() }).strict(),
-  double_click: point,
+  move: z.object(aim).strict().refine(aimedOnce, AIM_MESSAGE),
+  click: z.object({ ...aim, button: z.enum(['left', 'right', 'middle']).optional() }).strict().refine(aimedOnce, AIM_MESSAGE),
+  double_click: z.object(aim).strict().refine(aimedOnce, AIM_MESSAGE),
   drag: z.object({ fromX: coord, fromY: coord, toX: coord, toY: coord }).strict(),
   type: z.object({ text: z.string().min(1).max(2000) }).strict(),
   key: z.object({ keys: z.string().min(1).max(100) }).strict(),
-  scroll: z.object({ x: coord, y: coord, deltaX: coord.optional(), deltaY: coord }).strict(),
+  scroll: z.object({ ...aim, deltaX: coord.optional(), deltaY: coord }).strict().refine(aimedOnce, AIM_MESSAGE),
   list_windows: empty,
   // An opaque id read from list_windows (a window number, `pid:index`): never a path or a title.
   focus_window: z.object({ id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/) }).strict(),
@@ -43,12 +53,16 @@ export const SCHEMAS = {
     maxNodes: z.number().int().min(1).max(1500).optional(),
     query: z.string().max(200).optional(),
   }).strict(),
-  // An element id read from a11y_tree: the window id, `#`, then the index path. `value` is for set_value only.
+  // An element id read from a11y_tree (the window id, `#`, then the index path), or the number of a mark of
+  // the last annotated capture: one of the two. `value` is for set_value only.
   a11y_action: z.object({
-    id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}#\d{1,4}(\.\d{1,4}){0,14}$/),
+    id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}#\d{1,4}(\.\d{1,4}){0,14}$/).optional(),
+    mark: mark.optional(),
     action: z.enum(['press', 'focus', 'set_value', 'select', 'expand', 'collapse', 'show_menu', 'scroll_into_view']),
     value: z.string().max(2000).optional(),
-  }).strict().refine((args) => (args.action === 'set_value') === (args.value !== undefined), { message: 'value is required by set_value and refused by every other action' }),
+  }).strict()
+    .refine((args) => (args.id === undefined) !== (args.mark === undefined), { message: 'give id or mark' })
+    .refine((args) => (args.action === 'set_value') === (args.value !== undefined), { message: 'value is required by set_value and refused by every other action' }),
   // A person's question when adding an application: is its tree rich enough for the background mode?
   a11y_probe_app: z.object({ windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/) }).strict(),
   wait: z.object({ ms: z.number().int().min(0).max(10_000) }).strict(),
@@ -157,7 +171,9 @@ function reducedArgs(command: ComputerCommand, body: unknown): Record<string, un
   const args = parsed.data as Record<string, unknown>;
   if (command === 'type') return { length: (args.text as string).length };
   // The value written into a field can be a password: only its length is kept.
-  if (command === 'a11y_action' && typeof args.value === 'string') return { id: args.id, action: args.action, valueLength: args.value.length };
+  if (command === 'a11y_action' && typeof args.value === 'string') {
+    return { ...(args.mark === undefined ? { id: args.id } : { mark: args.mark }), action: args.action, valueLength: args.value.length };
+  }
   // A path can name the user's folders: the bundle's name is enough to tell which application.
   if (command === 'open_app' && typeof args.app === 'string' && args.app.includes('/')) return { app: posix.basename(args.app), path: true };
   return args;
