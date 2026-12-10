@@ -27,6 +27,7 @@ import { dbApi } from './db.js';
 import { config } from './config/load.js';
 import { memoryPresetSettings, resourceMemoryInfo } from './resource-memory-presets.js';
 import { BROWSER_HOST_SETTING } from './host/browser-host-service.js';
+import { BRAND } from './brand.js';
 
 export type SettingType = 'bool' | 'int' | 'float' | 'string';
 
@@ -125,6 +126,23 @@ export const SETTINGS: SettingDef[] = [
     description: "Which published versions the update check offers. stable: a version once it has spent its time "
       + "on beta; beta: every version as soon as it is published; auto: the channel this build was made for. "
       + "Moving back to stable never offers an older version. A build run from the sources never checks." },
+
+  // ── Plugin catalog (filed under @timon/marketplace) ───────────────────
+  // Hidden: pointing the daemon at another host is an operator's decision,
+  // taken in `timon.config.json` or the environment, never from a toggle.
+  { key: 'TIMON_MARKETPLACE_URL', type: 'string', default: BRAND.catalogUrl, group: 'Misc', owner: '@timon/marketplace',
+    hidden: true,
+    label: 'Plugin catalog address',
+    description: "Origin of the plugin catalog the gallery reads (https, no path beyond the origin's own prefix). "
+      + "An enterprise catalog replaces the official one here. Whatever the address, only a catalog signed by a "
+      + "marketplace key this build knows is shown." },
+  // Hidden for the same reason, and because it covers the catalog alone so
+  // far: the update check and the usage statistics keep their own switches.
+  { key: 'TIMON_OFFLINE', type: 'bool', default: false, group: 'Misc',
+    hidden: true,
+    label: 'Offline',
+    description: "Keeps Timon from reaching the online plugin catalog: the gallery shows the last catalog fetched, "
+      + "and nothing is requested. The update check and the usage statistics keep their own switches." },
 
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',

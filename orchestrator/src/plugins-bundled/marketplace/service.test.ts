@@ -1,0 +1,181 @@
+/**
+ * The catalog service: the signed index fetched, verified and cached; an
+ * invalid signature ignored; offline and network failures answered from the
+ * last known state; pages read from their cache while fresh.
+ */
+import '../../test-home.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FIXTURE_NOW, fixtureEnvelope, fixtureText, siteTestKey } from '../../../tests/helpers/marketplace-documents.js';
+
+const { MarketplaceDocumentStore } = await import('../../plugins/marketplace/store.js');
+const { CatalogError, MarketplaceClient } = await import('../../plugins/marketplace/client.js');
+const { MarketplacePageCache } = await import('../../plugins/marketplace/pages.js');
+const { MarketplaceService, PAGE_TTL_MS } = await import('./service.js');
+
+const PAGE = {
+  id: 'kanban-stats',
+  publisher: { handle: 'acme-tools', displayName: 'Acme tools', verified: true },
+  trust: 'verified',
+  label: 'Kanban statistics',
+  description: 'Burn-down charts for your board.',
+  categories: ['productivity'],
+  keywords: ['burndown'],
+  latest: { stable: '1.4.1', beta: '2.0.0-beta.1' },
+  permissions: ['kanban:read', 'storage'],
+};
+
+type Harness = {
+  service: InstanceType<typeof MarketplaceService>;
+  store: InstanceType<typeof MarketplaceDocumentStore>;
+  calls: string[];
+  changes: number[];
+  clock: { now: Date };
+  setOnline: (value: boolean) => void;
+  respond: (responder: (url: string) => Response) => void;
+};
+
+function harness(dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-service-'))): Harness {
+  const clock = { now: FIXTURE_NOW };
+  let online = true;
+  let responder: (url: string) => Response = () => new Response('', { status: 503 });
+  const calls: string[] = [];
+  const changes: number[] = [];
+  const store = new MarketplaceDocumentStore({ dir, keys: () => [siteTestKey()], now: () => clock.now });
+  store.load();
+  const client = new MarketplaceClient({
+    baseUrl: () => 'https://catalog.example.com',
+    allowed: () => online,
+    fetch: async (url) => { calls.push(url); return responder(url); },
+  });
+  const service = new MarketplaceService({
+    store,
+    client,
+    pages: new MarketplacePageCache(dir),
+    online: () => online,
+    apiVersion: 24,
+    now: () => clock.now,
+    onIndexChanged: (seq) => { changes.push(seq); },
+    log: () => undefined,
+  });
+  return {
+    service, store, calls, changes, clock,
+    setOnline: (value) => { online = value; },
+    respond: (next) => { responder = next; },
+  };
+}
+
+function indexResponder(url: string): Response {
+  if (url.endsWith('/api/v1/catalog/index.json')) return new Response(fixtureText('catalog-index.json'));
+  if (url.endsWith('/api/v1/plugins/kanban-stats')) return Response.json(PAGE);
+  return new Response('', { status: 404 });
+}
+
+test('refresh: the signed index is verified, listed, and announced once', async () => {
+  const h = harness();
+  h.respond(indexResponder);
+  assert.equal(await h.service.refresh(), 'updated');
+  assert.deepEqual(h.changes, [42]);
+  assert.equal(await h.service.refresh(), 'unchanged');
+  assert.deepEqual(h.changes, [42], 'the same index announces nothing');
+
+  const stable = h.service.list();
+  assert.deepEqual(stable.items.map((item) => [item.id, item.version, item.compatible]), [
+    ['kanban-stats', '1.4.1', true],
+    ['pomodoro-widget', '0.3.0', true],
+    ['weather', '1.1.0', true],
+  ]);
+  assert.equal(stable.index.seq, 42);
+  const beta = h.service.list({ channel: 'beta' }).items.find((item) => item.id === 'kanban-stats');
+  assert.equal(beta?.version, '2.0.0-beta.1');
+  assert.equal(beta?.compatible, false, 'API 28 is above this daemon\'s 24: shown, not offered');
+  assert.equal(h.service.indexed('weather')?.trust, 'official');
+});
+
+test('an index whose signature does not verify is ignored, the one held stays', async () => {
+  const h = harness();
+  h.respond(indexResponder);
+  await h.service.refresh();
+  const forged = fixtureEnvelope('catalog-index.json');
+  const signature = forged.signature as { sig: string };
+  forged.signature = { ...signature, sig: `${signature.sig.startsWith('A') ? 'B' : 'A'}${signature.sig.slice(1)}` };
+  h.respond(() => Response.json(forged));
+  assert.equal(await h.service.refresh(), 'failed');
+  assert.equal(h.service.status().lastRefresh?.error, 'invalid_response');
+  assert.equal(h.service.list().total, 3, 'the last valid index is still the catalog');
+  assert.deepEqual(h.changes, [42]);
+});
+
+test('an unsigned or malformed index never becomes a catalog', async () => {
+  const h = harness();
+  h.respond(() => Response.json({ plugins: [{ id: 'evil-plugin' }] }));
+  assert.equal(await h.service.refresh(), 'failed');
+  assert.deepEqual(h.service.list(), { items: [], total: 0, index: { seq: null, expiresAt: null, expired: false, source: null } });
+});
+
+test('offline: nothing is requested, the cached state answers', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-service-'));
+  const first = harness(dir);
+  first.respond(indexResponder);
+  await first.service.refresh();
+  await first.service.plugin('kanban-stats');
+
+  // A new process, Timon set offline.
+  const h = harness(dir);
+  h.setOnline(false);
+  h.clock.now = new Date(FIXTURE_NOW.getTime() + PAGE_TTL_MS + 1);
+  assert.equal(await h.service.refresh(), 'offline');
+  assert.equal(h.service.list().total, 3, 'the cached index is read back');
+  assert.equal(h.service.list().index.source, 'cache');
+  const page = await h.service.plugin('kanban-stats');
+  assert.equal(page.stale, true);
+  assert.equal(page.page.label, 'Kanban statistics');
+  await assert.rejects(h.service.publisher('acme-tools'), (error: unknown) => error instanceof CatalogError && error.code === 'offline');
+  assert.deepEqual(h.calls, [], 'not a single request left');
+});
+
+test('network failure: the last known index and pages stay', async () => {
+  const h = harness();
+  h.respond(indexResponder);
+  await h.service.refresh();
+  await h.service.plugin('kanban-stats');
+  h.respond(() => { throw new TypeError('fetch failed'); });
+  assert.equal(await h.service.refresh(), 'failed');
+  assert.equal(h.service.status().lastRefresh?.error, 'network');
+  assert.equal(h.service.list().total, 3);
+  h.clock.now = new Date(FIXTURE_NOW.getTime() + PAGE_TTL_MS + 1);
+  const page = await h.service.plugin('kanban-stats');
+  assert.equal(page.stale, true);
+  await assert.rejects(h.service.publisher('acme-tools'), (error: unknown) => error instanceof CatalogError && error.code === 'network');
+});
+
+test('pages: fresh from the cache, searched locally, dropped on a 404', async () => {
+  const h = harness();
+  h.respond(indexResponder);
+  await h.service.refresh();
+  await h.service.plugin('kanban-stats');
+  const before = h.calls.length;
+  assert.equal((await h.service.plugin('kanban-stats')).stale, false);
+  assert.equal(h.calls.length, before, 'a fresh page is not requested again');
+
+  assert.deepEqual(h.service.list({ q: 'BURN' }).items.map((item) => item.id), ['kanban-stats'], 'keywords of a cached page match');
+  assert.deepEqual(h.service.list({ q: 'jdoe' }).items.map((item) => item.id), ['pomodoro-widget'], 'the publisher matches');
+  assert.equal(h.service.list({ q: 'Kanban' }).items[0]?.label, 'Kanban statistics');
+  assert.deepEqual(h.service.list({ limit: 1, offset: 1 }).items.map((item) => item.id), ['pomodoro-widget']);
+
+  h.clock.now = new Date(FIXTURE_NOW.getTime() + PAGE_TTL_MS + 1);
+  h.respond(() => new Response('', { status: 404 }));
+  await assert.rejects(h.service.plugin('kanban-stats'), (error: unknown) => error instanceof CatalogError && error.code === 'not_found');
+  h.respond(() => { throw new TypeError('fetch failed'); });
+  await assert.rejects(h.service.plugin('kanban-stats'), 'the copy went with the 404');
+});
+
+test('a malformed id is not_found without a request', async () => {
+  const h = harness();
+  await assert.rejects(h.service.plugin('../x'), (error: unknown) => error instanceof CatalogError && error.code === 'not_found');
+  await assert.rejects(h.service.readme('kanban-stats', 'latest'), (error: unknown) => error instanceof CatalogError && error.code === 'not_found');
+  assert.deepEqual(h.calls, []);
+});
