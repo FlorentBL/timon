@@ -42,6 +42,9 @@ export interface MacHelperControl extends MacHelperPort {
 /** What an agent may act in: its listed applications and, when on, "All applications" with its exclusions. */
 interface AppAccess { apps: readonly AllowedApp[]; everything: AllAppsScope | null }
 
+/** The width, in pixels, of the capture the conversation's card keeps. */
+const THUMBNAIL_WIDTH = 640;
+
 export interface ComputerUseDeps {
   platform: NodeJS.Platform;
   env: { XDG_SESSION_TYPE?: string; WAYLAND_DISPLAY?: string; DISPLAY?: string };
@@ -58,6 +61,11 @@ export interface ComputerUseDeps {
    * this size, or null when the system gave an empty frame.
    */
   capture: (size: ImageSize, region?: Region) => Promise<Buffer | null>;
+  /**
+   * A small JPEG of a capture, `maxWidth` pixels wide at most, or null when it cannot be made. Only the
+   * daemon's thumbnail for the conversation's card uses it: the agent still gets the full capture.
+   */
+  thumbnail?: (picture: Buffer, maxWidth: number) => Buffer | null;
   /** macOS Screen Recording grant. `not-determined`: never asked yet, so asking shows the system prompt. */
   screenPermission: () => 'granted' | 'denied' | 'not-determined' | 'unknown';
   /**
@@ -1375,7 +1383,21 @@ export class ComputerUseService {
         ? { marks: imageMarks(annotation.marks, display, frame), marksMs: this.now() - started }
         : { marks: [], marksUnavailable: true };
     }
-    return { mimeType, data: png.toString('base64'), width: size.width, height: size.height, ...(target ? { window: target.window } : {}), ...marks };
+    return { mimeType, data: png.toString('base64'), ...this.thumbnailField(png, size.width), width: size.width, height: size.height, ...(target ? { window: target.window } : {}), ...marks };
+  }
+
+  /**
+   * `thumbData`: the capture reduced for the card of the conversation (the daemon keeps it, then drops the
+   * field before the agent reads the answer). Nothing when the capture is already that small or no encoder is there.
+   */
+  private thumbnailField(picture: Buffer, width: number): { thumbData?: string } {
+    if (!this.deps.thumbnail || width <= THUMBNAIL_WIDTH) return {};
+    try {
+      const small = this.deps.thumbnail(picture, THUMBNAIL_WIDTH);
+      return small && small.length > 0 ? { thumbData: small.toString('base64') } : {};
+    } catch {
+      return {};
+    }
   }
 
   /**
@@ -2048,7 +2070,7 @@ export class ComputerUseService {
       } else marks = { marks: [], marksUnavailable: true };
     }
     return {
-      mimeType, data: picture.toString('base64'), width: shot.width, height: shot.height,
+      mimeType, data: picture.toString('base64'), ...this.thumbnailField(picture, shot.width), width: shot.width, height: shot.height,
       window: { id: win.id, title: win.title, app: win.app },
       ...marks,
     };
