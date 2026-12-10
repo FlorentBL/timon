@@ -1,6 +1,7 @@
 /** Commands of the computer-native service: validation of what the daemon sends, and the shared error type. */
 
 import { A11Y_ACTIONS, A11Y_DEFAULT_MAX_DEPTH, A11Y_DEFAULT_MAX_NODES, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_MAX_QUERY, A11Y_MAX_VALUE, parseElementId, type A11yAction } from './computer-use-a11y.js';
+import { MARKS_DEFAULT_MAX, MARKS_MAX } from './computer-use-marks.js';
 
 export const COMPUTER_MAX_TEXT = 2000;
 export const COMPUTER_MAX_WAIT_MS = 10_000;
@@ -40,23 +41,30 @@ export type WaitForCondition =
   | { kind: 'element'; query: string; windowId?: string }
   | { kind: 'stable'; quietMs: number; windowId?: string };
 
+/**
+ * Where a pointer action aims: a point in the pixels of the last capture, or the number of a mark of the
+ * last annotated capture (`computer-use-marks.ts`), clicked at its centre.
+ */
+export type Aim = { x: number; y: number; mark?: undefined } | { mark: number; x?: undefined; y?: undefined };
+
 export type ComputerCommand =
   | { command: 'status' }
-  | { command: 'screenshot'; maxWidth: number; windowId?: string }
+  /** `marks`: the cap on numbered elements when the capture is annotated; absent, it is not. */
+  | { command: 'screenshot'; maxWidth: number; windowId?: string; marks?: number }
   | { command: 'cursor_position' }
-  | { command: 'move'; x: number; y: number }
-  | { command: 'click'; x: number; y: number; button: MouseButton }
-  | { command: 'double_click'; x: number; y: number }
+  | ({ command: 'move' } & Aim)
+  | ({ command: 'click'; button: MouseButton } & Aim)
+  | ({ command: 'double_click' } & Aim)
   | { command: 'drag'; fromX: number; fromY: number; toX: number; toY: number }
   | { command: 'type'; text: string }
   | { command: 'key'; keys: string }
-  | { command: 'scroll'; x: number; y: number; deltaX: number; deltaY: number }
+  | ({ command: 'scroll'; deltaX: number; deltaY: number } & Aim)
   | { command: 'list_windows' }
   | { command: 'focus_window'; id: string }
   | { command: 'open_app'; app: string }
   | { command: 'wait_for'; condition: WaitForCondition; timeoutMs: number }
   | { command: 'a11y_tree'; windowId?: string; maxDepth: number; maxNodes: number; query?: string }
-  | { command: 'a11y_action'; id: string; action: A11yAction; value?: string }
+  | ({ command: 'a11y_action'; action: A11yAction; value?: string } & ({ id: string; mark?: undefined } | { mark: number; id?: undefined }))
   | { command: 'a11y_probe_app'; windowId: string }
   | { command: 'wait'; ms: number }
   | { command: 'stop' }
@@ -76,6 +84,21 @@ function coordinate(args: Record<string, unknown>, name: string): number {
     throw new ComputerCommandError(`"${name}" must be a finite number.`);
   }
   return value;
+}
+
+/** A mark's number: a positive integer of the last annotated capture. */
+function markNumber(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MARKS_MAX) {
+    throw new ComputerCommandError(`"mark" must be the number of a mark of the last annotated capture (1 to ${MARKS_MAX}).`);
+  }
+  return value;
+}
+
+/** `x` and `y`, or `mark` instead: never both. */
+function aim(args: Record<string, unknown>): Aim {
+  if (args.mark === undefined) return { x: coordinate(args, 'x'), y: coordinate(args, 'y') };
+  if (args.x !== undefined || args.y !== undefined) throw new ComputerCommandError('Give either "mark" or "x" and "y", not both.');
+  return { mark: markNumber(args.mark) };
 }
 
 function optionalDelta(args: Record<string, unknown>, name: string): number {
@@ -151,18 +174,25 @@ export function parseComputerCommand(name: unknown, rawArgs: unknown): ComputerC
         maxWidth = coordinate(args, 'maxWidth');
         if (!Number.isInteger(maxWidth) || maxWidth < 64 || maxWidth > 8192) throw new ComputerCommandError('"maxWidth" must be an integer between 64 and 8192.');
       }
-      if (args.windowId === undefined) return { command: 'screenshot', maxWidth };
+      if (args.marks !== undefined && typeof args.marks !== 'boolean') throw new ComputerCommandError('"marks" must be a boolean.');
+      let marks: { marks?: number } = {};
+      if (args.marks === true) {
+        const cap = args.maxMarks === undefined ? MARKS_DEFAULT_MAX : args.maxMarks;
+        if (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 1 || cap > MARKS_MAX) throw new ComputerCommandError(`"maxMarks" must be an integer between 1 and ${MARKS_MAX}.`);
+        marks = { marks: cap };
+      } else if (args.maxMarks !== undefined) throw new ComputerCommandError('"maxMarks" goes with "marks": true.');
+      if (args.windowId === undefined) return { command: 'screenshot', maxWidth, ...marks };
       // A window id from list_windows, or "front" for the window in front: only that rectangle is captured.
       if (typeof args.windowId !== 'string' || !WINDOW_ID.test(args.windowId)) throw new ComputerCommandError(`"windowId" must be a window id returned by list_windows, or "${FRONT_WINDOW}".`);
-      return { command: 'screenshot', maxWidth, windowId: args.windowId };
+      return { command: 'screenshot', maxWidth, windowId: args.windowId, ...marks };
     }
-    case 'move': return { command: 'move', x: coordinate(args, 'x'), y: coordinate(args, 'y') };
+    case 'move': return { command: 'move', ...aim(args) };
     case 'click': {
       const button = args.button ?? 'left';
       if (button !== 'left' && button !== 'right' && button !== 'middle') throw new ComputerCommandError('"button" must be left, right or middle.');
-      return { command: 'click', x: coordinate(args, 'x'), y: coordinate(args, 'y'), button };
+      return { command: 'click', ...aim(args), button };
     }
-    case 'double_click': return { command: 'double_click', x: coordinate(args, 'x'), y: coordinate(args, 'y') };
+    case 'double_click': return { command: 'double_click', ...aim(args) };
     case 'drag':
       return { command: 'drag', fromX: coordinate(args, 'fromX'), fromY: coordinate(args, 'fromY'), toX: coordinate(args, 'toX'), toY: coordinate(args, 'toY') };
     case 'type': {
@@ -176,7 +206,7 @@ export function parseComputerCommand(name: unknown, rawArgs: unknown): ComputerC
       return { command: 'key', keys: args.keys };
     }
     case 'scroll':
-      return { command: 'scroll', x: coordinate(args, 'x'), y: coordinate(args, 'y'), deltaX: optionalDelta(args, 'deltaX'), deltaY: optionalDelta(args, 'deltaY') };
+      return { command: 'scroll', ...aim(args), deltaX: optionalDelta(args, 'deltaX'), deltaY: optionalDelta(args, 'deltaY') };
     case 'focus_window': {
       // An opaque id from list_windows (a window number, `pid:index`).
       if (typeof args.id !== 'string' || !/^[A-Za-z0-9:_.-]{1,64}$/.test(args.id)) throw new ComputerCommandError('"id" must be a window id returned by list_windows.');
@@ -243,15 +273,23 @@ export function parseComputerCommand(name: unknown, rawArgs: unknown): ComputerC
       return { command: 'a11y_probe_app', windowId: args.windowId };
     }
     case 'a11y_action': {
-      if (typeof args.id !== 'string' || !parseElementId(args.id)) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
+      // An element id of a11y_tree, or the number of a mark of the last annotated capture: one of the two.
+      let target: { id: string } | { mark: number };
+      if (args.mark !== undefined) {
+        if (args.id !== undefined) throw new ComputerCommandError('Give either "id" or "mark", not both.');
+        target = { mark: markNumber(args.mark) };
+      } else {
+        if (typeof args.id !== 'string' || !parseElementId(args.id)) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
+        target = { id: args.id };
+      }
       if (typeof args.action !== 'string' || !(A11Y_ACTIONS as readonly string[]).includes(args.action)) throw new ComputerCommandError(`"action" must be one of ${A11Y_ACTIONS.join(', ')}.`);
       const action = args.action as A11yAction;
       if (action !== 'set_value') {
         if (args.value !== undefined) throw new ComputerCommandError('"value" is only for set_value.');
-        return { command: 'a11y_action', id: args.id, action };
+        return { command: 'a11y_action', ...target, action };
       }
       if (typeof args.value !== 'string' || args.value.length > A11Y_MAX_VALUE) throw new ComputerCommandError(`set_value needs a "value" string of at most ${A11Y_MAX_VALUE} characters.`);
-      return { command: 'a11y_action', id: args.id, action, value: args.value };
+      return { command: 'a11y_action', ...target, action, value: args.value };
     }
     case 'reset_permission': {
       // A fixed choice: the kind picks the privacy service, nothing the caller sends reaches a command line.

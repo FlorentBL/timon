@@ -8,11 +8,12 @@ import {
   COMPUTER_DEFAULT_MAX_WIDTH, ComputerCommandError, FRONT_WINDOW, type AllAppsScope, type AllowedApp, type ComputerActor, type ComputerUseMode, type ComputerCommand, type PermissionKind, type ComputerUnavailableReason,
 } from './computer-use-protocol.js';
 import { clipToDisplay, imageToPoints, pointsToImage, screenshotSize, type DisplayInfo, type Frame, type ImageSize, type Region } from './computer-use-geometry.js';
-import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds } from './computer-use-a11y.js';
+import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds } from './computer-use-a11y.js';
+import { MarkStaleError, imageMarks, markCentre, resolveMark, selectMarks, type MarkSnapshot, type ScreenMark } from './computer-use-marks.js';
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import {
-  appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
+  appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindowEntries, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
   type ScreenPoint,
 } from './computer-use-windows.js';
 import { isOwnProcess, isTimonApp, isTimonPage } from './computer-use-timon-page.js';
@@ -227,6 +228,8 @@ export class ComputerUseService {
   private agent: string | undefined;
   /** Screen bounds of the elements of the last trees read, by window then path: the frame of an a11y action. */
   private bounds = new Map<string, Map<string, A11yBounds>>();
+  /** The last capture's marks when it was annotated; null after any capture that was not (computer-use-marks.ts). */
+  private markSnapshot: MarkSnapshot | null = null;
 
   /** The helper answered at the last probe: its version, for the setup card. */
   private helperSeen: { version: string } | null = null;
@@ -748,7 +751,9 @@ export class ComputerUseService {
     display?: DisplayInfo,
   ): Promise<unknown> {
     await this.requireA11y();
-    const target = parseElementId(command.id);
+    // A mark names the element it numbered: the same checks follow as for its id.
+    const id = command.mark !== undefined ? (await this.markAt(platform, display?.scaleFactor ?? 1, command.mark)).id : command.id;
+    const target = parseElementId(id);
     if (!target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
     let entry;
     try { entry = await findWindow(platform, this.exec, target.windowId); }
@@ -1041,13 +1046,101 @@ export class ComputerUseService {
   ): Promise<unknown> {
     const target = command.windowId ? await this.captureWindow(actor, platform, display, command.windowId, access) : null;
     const size = screenshotSize(display, command.maxWidth, target?.region);
-    const png = await this.capture(size, target);
+    const started = this.now();
+    // Read before the capture, drawn on it by the helper: the numbers match what the picture shows.
+    const annotation = command.marks === undefined ? null : await this.readMarks(platform, display, target, command.marks);
+    let png: Buffer | null = null;
+    let drawn = false;
+    if (annotation && annotation.marks.length > 0) {
+      const shot = await this.captureWithMarks(size, target, annotation.marks);
+      if (shot) { png = shot.data; drawn = shot.drawn; }
+    }
+    png ??= await this.capture(size, target);
     if (!png || png.length === 0) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
     // Later coordinates are expressed in this image, and in the rectangle it shows.
-    this.frame = target ? { ...size, region: target.region } : size;
+    const frame: Frame = target ? { ...size, region: target.region } : size;
+    this.frame = frame;
+    // A number holds until the next capture: one without marks ends them.
+    this.markSnapshot = drawn && annotation ? { ...annotation, frame } : null;
     // The capture is JPEG unless the encoder fell back to PNG: the bytes say which.
     const mimeType = png[0] === 0xff && png[1] === 0xd8 ? 'image/jpeg' : 'image/png';
-    return { mimeType, data: png.toString('base64'), width: size.width, height: size.height, ...(target ? { window: target.window } : {}) };
+    let marks: Record<string, unknown> = {};
+    if (command.marks !== undefined) {
+      marks = drawn && annotation
+        ? { marks: imageMarks(annotation.marks, display, frame), marksMs: this.now() - started }
+        : { marks: [], marksUnavailable: true };
+    }
+    return { mimeType, data: png.toString('base64'), width: size.width, height: size.height, ...(target ? { window: target.window } : {}), ...marks };
+  }
+
+  /**
+   * The elements to number on a capture: those of the captured window, or of the window in front for a
+   * capture of the screen. Null when they cannot be had (no helper to draw them, no accessibility, no
+   * window, a Timon window, an unreadable tree): the capture then goes out with `marksUnavailable`.
+   * The tree is read the way a11y_tree reads it, so the helper's kept copy (TreeCache) serves it.
+   */
+  private async readMarks(
+    platform: InputPlatform, display: DisplayInfo, target: { region: Region; window: { id: string } } | null, max: number,
+  ): Promise<Omit<MarkSnapshot, 'frame'> | null> {
+    if (!this.helperSeen || !this.helper) return null;
+    if ((await this.probed()).checks.a11y !== 'ok') return null;
+    let entries;
+    try { entries = await listWindowEntries(platform, this.exec); } catch { return null; }
+    const index = target ? entries.findIndex((entry) => entry.id === target.window.id) : entries.findIndex((entry) => entry.focused);
+    if (index < 0) return null;
+    const entry = entries[index]!;
+    // Never a number on a Timon window: an agent does not act there.
+    try { this.refuseTimonPage(entry, 'That window'); } catch { return null; }
+    let raw;
+    try { raw = await this.a11y.tree({ windowId: entry.id, maxDepth: A11Y_MAX_DEPTH, maxNodes: A11Y_MAX_NODES }); } catch { return null; }
+    const region = target?.region ?? { x: 0, y: 0, width: display.width, height: display.height };
+    const area = { x: (display.originX ?? 0) + region.x, y: (display.originY ?? 0) + region.y, width: region.width, height: region.height };
+    // The list runs front to back: the windows before this one are in front of it.
+    const occluders = entries.slice(0, index).flatMap((other) => (other.bounds ? [other.bounds] : []));
+    const marks = selectMarks(raw.nodes, { windowId: entry.id, area, occluders, max });
+    return { windowId: entry.id, windowBounds: entry.bounds ?? null, marks };
+  }
+
+  /**
+   * The helper's capture with the marks drawn on it; `drawn` false when the helper is too old to draw them
+   * (it answers without `marksDrawn`). Null when the helper did not answer: the plain capture is taken instead.
+   */
+  private async captureWithMarks(
+    size: ImageSize, target: { region: Region; window: { id: string } } | null, marks: readonly ScreenMark[],
+  ): Promise<{ data: Buffer; drawn: boolean } | null> {
+    const helper = this.helperSeen ? this.helper : null;
+    if (!helper) return null;
+    let answer;
+    try {
+      answer = await helper.call('screenshot', {
+        maxWidth: size.width, ...(target ? { windowId: target.window.id } : {}), ...this.captureExclusions(),
+        marks: marks.map((mark) => ({ n: mark.n, x: mark.bounds.x, y: mark.bounds.y, w: mark.bounds.width, h: mark.bounds.height })),
+      }, 30_000);
+    } catch { return null; }
+    const data = answer && typeof answer.data === 'string' ? Buffer.from(answer.data, 'base64') : null;
+    if (!data || data.length === 0) return null;
+    return { data, drawn: answer?.marksDrawn === marks.length };
+  }
+
+  /**
+   * Mark `n` of the last annotated capture, or `mark_stale`: no annotated capture is current, it has no
+   * such number, or its window is gone, moved or resized since.
+   */
+  private async markAt(platform: InputPlatform, scaleFactor: number, n: number): Promise<ScreenMark> {
+    const snapshot = this.markSnapshot;
+    let current: A11yBounds | null | undefined;
+    if (snapshot) {
+      let entry;
+      try { entry = await findWindow(platform, this.exec, snapshot.windowId); }
+      catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
+      try { current = entry ? (await windowBounds(platform, this.exec, entry, scaleFactor)) ?? undefined : null; }
+      catch { current = undefined; }
+    }
+    try { return resolveMark(snapshot, n, current); }
+    catch (error) {
+      if (error instanceof MarkStaleError) throw new ComputerCommandError(error.message, 409, 'mark_stale');
+      throw error;
+    }
   }
 
   /**
@@ -1148,11 +1241,15 @@ export class ComputerUseService {
   private async input(actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: ComputerCommand): Promise<unknown> {
     const frame = this.currentFrame(display);
     const point = (x: number, y: number) => imageToPoints(display, frame, x, y);
+    // A mark is clicked at its centre, as the last annotated capture showed it.
+    const aimed = async (aim: { x?: number; y?: number; mark?: number }) => (aim.mark !== undefined
+      ? markCentre(await this.markAt(platform, display.scaleFactor, aim.mark), display)
+      : point(aim.x ?? 0, aim.y ?? 0));
     let action: InputAction;
     switch (command.command) {
-      case 'move': action = { kind: 'move', ...point(command.x, command.y) }; break;
-      case 'click': action = { kind: 'click', ...point(command.x, command.y), button: command.button, count: 1 }; break;
-      case 'double_click': action = { kind: 'click', ...point(command.x, command.y), button: 'left', count: 2 }; break;
+      case 'move': action = { kind: 'move', ...await aimed(command) }; break;
+      case 'click': action = { kind: 'click', ...await aimed(command), button: command.button, count: 1 }; break;
+      case 'double_click': action = { kind: 'click', ...await aimed(command), button: 'left', count: 2 }; break;
       case 'drag': {
         const from = point(command.fromX, command.fromY);
         const to = point(command.toX, command.toY);
@@ -1161,7 +1258,7 @@ export class ComputerUseService {
       }
       case 'type': action = { kind: 'type', text: command.text }; break;
       case 'key': action = { kind: 'key', keys: command.keys }; break;
-      case 'scroll': action = { kind: 'scroll', ...point(command.x, command.y), deltaX: command.deltaX, deltaY: command.deltaY }; break;
+      case 'scroll': action = { kind: 'scroll', ...await aimed(command), deltaX: command.deltaX, deltaY: command.deltaY }; break;
       default: throw new ComputerCommandError('Unknown computer command.', 404, 'unknown_command');
     }
     if (actor === 'agent') await this.refuseTimonUnder(platform, display, action);
