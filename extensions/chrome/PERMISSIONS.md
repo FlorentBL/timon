@@ -94,7 +94,7 @@ never the person's others; never typing in a password field; blocked sites and t
 and the page cannot see it). It is NOT stopped at password fields, which is why it is off by default. Attached on demand,
 detached after 30 s without a command.
 
-It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, the position of an element
+It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, `upload_file`, the position of an element
 for a click): the extension's own page functions (`src/agents/page-scripts.js`) run in the same isolated world, through
 `Runtime.evaluate`. That is deliberate. `chrome.scripting` would need a host permission for each site, and the extension holds
 none beyond the loopback daemon and never asks for `<all_urls>`; the debugger needs none, and is limited by the same rules (the

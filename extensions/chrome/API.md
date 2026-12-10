@@ -472,7 +472,10 @@ is in memory on the daemon, except the last label of each profile and the profil
 - **Tools** (same names and schemas as the separate "Timon in Chrome" extension, so existing instructions stay valid):
   `list_profiles`, `switch_profile` (answered by the daemon from the paired profiles; the choice is remembered per agent and
   account), then `tabs_context`, `tabs_create`, `tabs_close`, `navigate`, `get_page_text`, `read_page`, `find`, `computer`,
-  `form_input`, `javascript_exec` (run by the extension). The extension reads and acts through `chrome.debugger` only
+  `form_input`, `upload_file`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
+  `paths` already validated by the daemon (real paths, plus `sizes`): a file input gets `DOM.setFileInputFiles`; any other element is clicked
+  with `Page.setInterceptFileChooserDialog` on, and the files go to the `backendNodeId` of `Page.fileChooserOpened` (10 s wait, interception
+  released in a `finally`). The daemon refuses a bad path with `422 chrome_upload_refused`, and a Chrome on another computer with `409 upload_remote`. The extension reads and acts through `chrome.debugger` only
   (`src/agents/cdp.js`: `inPage` runs a page function in an isolated world made with `Page.createIsolatedWorld`, `Input.*` for
   events, `Page.captureScreenshot`), never `chrome.scripting`, so a site needs no host permission. `navigate` with a `url` and no
   tab yet opens the agent's window and tab group first (as `tabs_create` would); the other tools say `No tab yet` and point at
