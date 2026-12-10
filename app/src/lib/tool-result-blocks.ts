@@ -12,9 +12,11 @@ export function textOfBlocksString(content: string): string {
   try { parsed = JSON.parse(trimmed); } catch { return content; }
   if (!Array.isArray(parsed) || parsed.length === 0) return content;
   if (!parsed.every((b) => b && typeof b === 'object' && typeof (b as { type?: unknown }).type === 'string')) return content;
-  let text = '';
+  const texts: string[] = [];
   for (const b of parsed as Array<{ type: string; text?: unknown }>) {
-    if (b.type === 'text' && typeof b.text === 'string') text += (text ? '\n' : '') + b.text;
+    if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
   }
-  return text;
+  // No text block: not (or not only) MCP content (a file listing, GitHub events, an image alone). Keep the
+  // string so the chat still shows it instead of '(empty)'.
+  return texts.length ? texts.join('\n') : content;
 }

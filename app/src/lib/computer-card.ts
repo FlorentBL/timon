@@ -251,7 +251,8 @@ export function entriesOfGroup(tools: readonly ComputerCallLike[], entries: read
   const ranges = new Map<string, { min: number; max: number }>();
   // The calls before the first and after the last numbered one: an image answer (Codex's screenshot) or a
   // tree carries no number, yet its journal line is numbered. Such a line is claimed only when its number
-  // is within reach of the range AND its command is one of those calls' own.
+  // is within reach of the range AND its command is one of those calls' own. Kept on purpose after the
+  // multi-block fix: results stored before it, or a failed/interrupted call, still lack their number.
   const numbered = tools.map((tool) => parsedCall(callOfResult(tool.result?.text)));
   const first = numbered.findIndex((c) => c !== null);
   const last = numbered.length - 1 - [...numbered].reverse().findIndex((c) => c !== null);

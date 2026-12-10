@@ -241,4 +241,8 @@ test('textOfBlocksString keeps every text block, drops images, leaves other stri
   assert.equal(textOfBlocksString('plain'), 'plain');
   assert.equal(textOfBlocksString('[1,2]'), '[1,2]');
   assert.equal(textOfBlocksString('[{"type":"text"'), '[{"type":"text"');
+  // Typed records that are not MCP content must reach the chat untouched, never '(empty)'.
+  for (const s of ['[{"type":"file","name":"a"}]', '[{"type":"PushEvent","id":"1"}]', '[{"type":"image","data":"x"}]']) {
+    assert.equal(textOfBlocksString(s), s);
+  }
 });
