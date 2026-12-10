@@ -140,6 +140,16 @@ export function refCenter(ref) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
+// The address behind a ref, for download_file: the link the element is in (its href, already absolute), else the source of a
+// file-like element (an image, a video, an audio, an embedded document).
+export function refLink(ref) {
+  const el = window.__timonRefs?.get(ref)?.deref();
+  if (!el || !el.isConnected) return { error: `Reference ${ref} not found: read the page again with read_page or find.` };
+  const href = el.closest?.('a[href], area[href]')?.href || el.currentSrc || el.src || el.data || '';
+  if (!href) return { error: `${ref} is not a link and has no address to download: give the ref of a link, or the url itself.` };
+  return { href };
+}
+
 export function setValue(ref, value) {
   const el = window.__timonRefs?.get(ref)?.deref();
   if (!el || !el.isConnected) return { error: `Reference ${ref} not found: read the page again with read_page or find.` };

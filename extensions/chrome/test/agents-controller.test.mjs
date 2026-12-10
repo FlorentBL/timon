@@ -17,6 +17,16 @@ function fakeChrome({ passwordFocused = false } = {}) {
   const removed = listeners();
   const debuggerEvents = listeners();
   const winRemoved = listeners();
+  const downloadCreated = listeners();
+  const downloadChanged = listeners();
+  const downloadItems = new Map();
+  const downloadCalls = [];
+  const downloadRemoved = [];
+  const downloadScript = { redirectTo: null, endsAs: 'complete', error: 'NETWORK_FAILED', danger: 'safe' };
+  const downloadItem = ({ url, referrer }) => {
+    const id = 900 + downloadItems.size;
+    return { id, url, finalUrl: downloadScript.redirectTo ?? url, referrer, startTime: new Date().toISOString(), state: 'in_progress', bytesReceived: 0, totalBytes: 2048, filename: '', danger: downloadScript.danger, paused: false, mime: 'application/pdf' };
+  };
   const sent = [];
   const sentTo = []; // the target (tab, and session for a frame of another process) of each entry of `sent`
   const groups = new Map();
@@ -49,6 +59,21 @@ function fakeChrome({ passwordFocused = false } = {}) {
       remove: async (id) => { wins.delete(id); for (const [tid, t] of tabs) if (t.windowId === id) tabs.delete(tid); winRemoved.fire(id); },
     },
     tabGroups: { update: async (id, props) => { Object.assign(groups.get(id), props); } },
+    // chrome.downloads: `items` is what the browser holds; `begin` is a download starting (the page, the person or another agent); `script` says how the next one proceeds.
+    downloads: {
+      onCreated: downloadCreated, onChanged: downloadChanged, items: downloadItems, calls: downloadCalls,
+      download: async (options) => {
+        downloadCalls.push(options);
+        const item = downloadItem({ url: options.url, referrer: '' });
+        downloadItems.set(item.id, item);
+        downloadCreated.fire({ ...item });
+        return item.id;
+      },
+      search: async ({ id }) => (downloadItems.has(id) ? [{ ...downloadItems.get(id) }] : []),
+      cancel: async (id) => { Object.assign(downloadItems.get(id), { state: 'interrupted', error: 'USER_CANCELED' }); },
+      removeFile: async (id) => { downloadRemoved.push(id); },
+      erase: async ({ id }) => { downloadItems.delete(id); },
+    },
     // No `scripting` here on purpose: the agents must not need it (it needs a host permission for the site).
     debugger: {
       onDetach: listeners(), onEvent: debuggerEvents,
@@ -120,6 +145,25 @@ function fakeChrome({ passwordFocused = false } = {}) {
         return {};
       },
     },
+  };
+  api.downloadRemoved = downloadRemoved;
+  api.downloadScript = downloadScript;
+  /** A download the browser starts on its own (a click on a page, the person): it is reported to the extension, which must decide whose it is. */
+  api.beginDownload = async (url, referrer = '') => {
+    const item = downloadItem({ url, referrer });
+    downloadItems.set(item.id, item);
+    downloadCreated.fire({ ...item });
+    await new Promise((r) => setTimeout(r, 5));
+    return item.id;
+  };
+  /** The browser moves a download on, and says so. */
+  api.moveDownload = async (id, patch) => {
+    const before = { ...downloadItems.get(id) };
+    Object.assign(downloadItems.get(id), patch);
+    const delta = { id };
+    for (const [k, v] of Object.entries(patch)) delta[k] = { previous: before[k], current: v };
+    downloadChanged.fire(delta);
+    await new Promise((r) => setTimeout(r, 5));
   };
   api.fileTarget = fileTarget;
   api.dialogState = dialogState;
@@ -974,4 +1018,173 @@ test('get_page_text: a plain page is read once, with no waiting', async () => {
   await run('ada', 'tabs_create', { url: 'https://a.test/' });
   await run('ada', 'get_page_text');
   assert.equal(chromeApi.sent.filter(([m, p]) => m === 'Runtime.evaluate' && /^\(function pageText/.test(p.expression)).length, 1);
+});
+
+// ── downloads: which ones are an agent's, and the two tools ──
+
+/** A site where the agent is on a page, has just clicked, and the browser starts a download from it. */
+async function shopWithDownload(agent = 'ada', extra = {}) {
+  const t = setup(settingsOn, {}, extra);
+  await t.run(agent, 'tabs_create', { url: 'https://shop.test/orders' });
+  await t.run(agent, 'computer', { action: 'left_click', ref: 'ref_1' });
+  return t;
+}
+
+test('downloads_list: a download a page of the agent starts after its click is the agent\'s, with its name, state, size and final path', async () => {
+  const { run, chromeApi } = await shopWithDownload();
+  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started from your tabs/);
+  const id = await chromeApi.beginDownload('https://shop.test/invoice.pdf?token=SECRET', 'https://shop.test/orders');
+  let listed = textOf(await run('ada', 'downloads_list'));
+  assert.match(listed, /1 download from your tabs in this session:\n- id \d+ · invoice\.pdf · in progress · 0 B of 2\.0 KB · started by the page on tab \d+ \(https:\/\/shop\.test\/invoice\.pdf\)/);
+  assert.doesNotMatch(listed, /SECRET/, 'a signed link is not read back to the agent');
+  await chromeApi.moveDownload(id, { filename: '/Users/me/Downloads/invoice.pdf', state: 'complete', bytesReceived: 2048 });
+  listed = textOf(await run('ada', 'downloads_list'));
+  assert.match(listed, /invoice\.pdf · complete · 2\.0 KB · \/Users\/me\/Downloads\/invoice\.pdf · started by the page/);
+});
+
+test('downloads_list: an interrupted download says why', async () => {
+  const { run, chromeApi } = await shopWithDownload();
+  const id = await chromeApi.beginDownload('https://shop.test/export.csv', 'https://shop.test/orders');
+  await chromeApi.moveDownload(id, { state: 'interrupted', error: 'SERVER_FORBIDDEN' });
+  assert.match(textOf(await run('ada', 'downloads_list')), /export\.csv · interrupted: SERVER_FORBIDDEN \(the server refused access \(sign in first\?\)\)/);
+});
+
+test('downloads_list: the person\'s downloads, and those of another site or of an agent that did nothing, are never listed', async () => {
+  const { run, chromeApi } = await shopWithDownload();
+  await chromeApi.beginDownload('https://elsewhere.test/song.mp3', 'https://elsewhere.test/'); // the person, on another site
+  await run('bob', 'tabs_create', { url: 'https://shop.test/orders' }); // Bob is on the same site, but has done nothing but open it
+  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/);
+  assert.match(textOf(await run('bob', 'downloads_list')), /No download has started/);
+});
+
+test('downloads_list: a download that two agents could both have started belongs to neither; the closer match wins otherwise', async () => {
+  const { run, chromeApi } = await shopWithDownload();
+  await run('bob', 'tabs_create', { url: 'https://shop.test/orders' });
+  await run('bob', 'computer', { action: 'left_click', ref: 'ref_1' });
+  await chromeApi.beginDownload('https://shop.test/a.pdf', 'https://shop.test/orders');
+  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/, 'same page, same referrer: not sure whose it is');
+  assert.match(textOf(await run('bob', 'downloads_list')), /No download has started/);
+  // Bob moves on to another page of the shop: a referrer that is Ada's page is Ada's.
+  [...chromeApi.tabMap.values()].find((t) => t.windowId !== [...chromeApi.tabMap.values()][0].windowId).url = 'https://shop.test/cart';
+  await run('bob', 'computer', { action: 'left_click', ref: 'ref_1' });
+  await chromeApi.beginDownload('https://shop.test/b.pdf', 'https://shop.test/orders');
+  assert.match(textOf(await run('ada', 'downloads_list')), /b\.pdf/);
+  assert.doesNotMatch(textOf(await run('bob', 'downloads_list')), /b\.pdf/);
+});
+
+test('downloads_list: a download that starts long after the last action is not the agent\'s, and the other tools do not count as an action', async () => {
+  let t = 1_000_000;
+  const { run, chromeApi } = setup(settingsOn, {}, { now: () => t });
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  await run('ada', 'computer', { action: 'left_click', ref: 'ref_1' });
+  t += 31_000;
+  await run('ada', 'get_page_text'); // reading is not acting
+  await run('ada', 'computer', { action: 'screenshot' }); // nor is a picture
+  await chromeApi.beginDownload('https://shop.test/late.zip', 'https://shop.test/orders');
+  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/);
+});
+
+test('downloads_list: tabId limits the list to one tab, and another agent\'s tab is refused', async () => {
+  const { run, chromeApi } = await shopWithDownload();
+  await chromeApi.beginDownload('https://shop.test/a.pdf', 'https://shop.test/orders');
+  const adaTab = Number(textOf(await run('ada', 'tabs_context')).match(/tabId=(\d+)/)[1]);
+  assert.match(textOf(await run('ada', 'downloads_list', { tabId: adaTab })), new RegExp(`from tab ${adaTab} in this session:\\n- id .* a\\.pdf`));
+  await run('ada', 'tabs_create', { url: 'https://other.test/' });
+  const other = Number(textOf(await run('ada', 'tabs_context')).match(/tabId=(\d+) .*other\.test/)[1]);
+  assert.match(textOf(await run('ada', 'downloads_list', { tabId: other })), /No download has started from tab/);
+  await run('bob', 'tabs_create', { url: 'https://b.test/' });
+  const bobTab = Number(textOf(await run('bob', 'tabs_context')).match(/tabId=(\d+)/)[1]);
+  assert.match((await run('ada', 'downloads_list', { tabId: bobTab })).error, /does not belong to ada/);
+});
+
+test('downloads_list: it survives the service worker sleeping, and ends with the agent\'s session', async () => {
+  const { run, chromeApi, agents } = await shopWithDownload();
+  await chromeApi.beginDownload('https://shop.test/a.pdf', 'https://shop.test/orders');
+  assert.ok(JSON.stringify(chromeApi.session.data).includes('a.pdf'), 'kept in the session storage');
+  await agents.stop('ada');
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/, 'a new session starts with an empty list');
+});
+
+/** download_file ends the way the script says, one poll after it began. */
+const finishing = (chromeApiRef, patch) => ({ sleep: async () => { const api = chromeApiRef(); const id = [...api.downloads.items.keys()].at(-1); if (id !== undefined && api.downloads.items.get(id).state === 'in_progress') await api.moveDownload(id, patch); } });
+
+test('download_file: an address is downloaded without a dialog, waited for, and its final path is given', async () => {
+  let api;
+  const t = setup(settingsOn, {}, finishing(() => api, { state: 'complete', filename: '/Users/me/Downloads/report.pdf', bytesReceived: 2048 }));
+  api = t.chromeApi;
+  await t.run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  const r = await t.run('ada', 'download_file', { url: 'https://shop.test/files/report.pdf' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /^Downloaded: id \d+ · report\.pdf · complete · 2\.0 KB · \/Users\/me\/Downloads\/report\.pdf · by download_file on tab \d+/);
+  assert.deepEqual(api.downloads.calls, [{ url: 'https://shop.test/files/report.pdf', saveAs: false, conflictAction: 'uniquify' }]);
+  assert.match(textOf(await t.run('ada', 'downloads_list')), /report\.pdf · complete/, 'and it is in the list');
+});
+
+test('download_file: a ref stands for the link it is in, and a relative address is read against the page', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, { sleep: async () => { const id = [...chromeApi.downloads.items.keys()].at(-1); await chromeApi.moveDownload(id, { state: 'complete', filename: '/d/x' }); } });
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  chromeApi.page.refLink = (ref) => ({ href: ref === 'ref_4' ? 'https://cdn.shop.test/invoice-4.pdf' : '' });
+  assert.equal((await run('ada', 'download_file', { ref: 'ref_4' })).ok, true);
+  assert.equal((await run('ada', 'download_file', { url: '/export.csv' })).ok, true);
+  assert.deepEqual(chromeApi.downloads.calls.map((c) => c.url), ['https://cdn.shop.test/invoice-4.pdf', 'https://shop.test/export.csv']);
+  chromeApi.page.refLink = () => ({ error: 'Reference ref_9 not found: read the page again with read_page or find.' });
+  assert.match((await run('ada', 'download_file', { ref: 'ref_9' })).error, /ref_9 not found/);
+});
+
+test('download_file: only http(s) from the agent, and nothing that only exists inside the page, nor both url and ref, nor neither', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  for (const [url, why] of [['blob:https://shop.test/3f2a', /blob: addresses are refused: they only exist inside the page/], ['data:text/plain;base64,aGk=', /data: addresses are refused/], ['file:///etc/passwd', /Only http\(s\) addresses can be downloaded, not file:/], ['ftp://x.test/a', /not ftp:/], ['http://[', /Invalid address/]]) {
+    assert.match((await run('ada', 'download_file', { url })).error, why, url);
+  }
+  chromeApi.page.refLink = () => ({ href: 'blob:https://shop.test/zzz' });
+  assert.match((await run('ada', 'download_file', { ref: 'ref_1' })).error, /blob: addresses are refused/, 'a link whose address is a blob too');
+  assert.match((await run('ada', 'download_file', {})).error, /Give the url to download, or the ref/);
+  assert.match((await run('ada', 'download_file', { url: 'https://a.test/x', ref: 'ref_1' })).error, /url or ref, not both/);
+  assert.equal(chromeApi.downloads.calls.length, 0, 'nothing refused reached Chrome');
+});
+
+test('download_file: a site the person blocked is refused before anything is fetched, and so is a redirect to one', async () => {
+  const { run, chromeApi } = setup({ ...settingsOn, [KEYS.blocked]: { 'bank.test': { agent: 'user' } } });
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  assert.match((await run('ada', 'download_file', { url: 'https://bank.test/statement.pdf' })).error, /blocked bank\.test/);
+  assert.equal(chromeApi.downloads.calls.length, 0);
+  chromeApi.downloadScript.redirectTo = 'https://bank.test/secret.pdf';
+  const r = await run('ada', 'download_file', { url: 'https://shop.test/go' });
+  assert.match(r.error, /blocked bank\.test/);
+  assert.equal(chromeApi.downloads.items.size, 0, 'the file the redirect led to is cancelled, removed and forgotten');
+  assert.equal(chromeApi.downloadRemoved.length, 1);
+  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/);
+});
+
+test('download_file: a failure is an error with its reason, a slow download an answer that says it goes on, a flagged one that the person must confirm', async () => {
+  let api;
+  const t = setup(settingsOn, {}, finishing(() => api, { state: 'interrupted', error: 'NETWORK_FAILED' }));
+  api = t.chromeApi;
+  await t.run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  assert.match((await t.run('ada', 'download_file', { url: 'https://shop.test/a.zip' })).error, /The download failed: id \d+ · a\.zip · interrupted: NETWORK_FAILED \(the connection failed or dropped\)/);
+
+  const clock = fakeClock();
+  const slow = setup(settingsOn, {}, { now: clock.now, sleep: clock.sleep });
+  await slow.run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  const r = await slow.run('ada', 'download_file', { url: 'https://shop.test/big.iso', timeout_s: 2 });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /^Still downloading after 2\.\d s: id \d+ · big\.iso · in progress · 0 B of 2\.0 KB .* It goes on in Chrome; read downloads_list later/);
+  const capped = await slow.run('ada', 'download_file', { url: 'https://shop.test/huge.iso', timeout_s: 100000 });
+  assert.match(textOf(capped), /after 90\.\d s/, 'the wait ends before the daemon gives up');
+
+  slow.chromeApi.downloadScript.danger = 'file';
+  const flagged = await slow.run('ada', 'download_file', { url: 'https://shop.test/run.exe' });
+  assert.match(textOf(flagged), /^Not finished: .* waiting for the person to confirm in Chrome \(flagged: file\)/);
+});
+
+test('download_file: another agent\'s tab, and a dialog that blocks the tab, are refused as for the other tools', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  await run('bob', 'tabs_create', { url: 'https://b.test/' });
+  const bobTab = [...chromeApi.tabMap.values()].find((t) => t.url === 'https://b.test/').id;
+  assert.match((await run('ada', 'download_file', { url: 'https://shop.test/a.pdf', tabId: bobTab })).error, /does not belong to ada/);
+  chromeApi.openDialog([...chromeApi.tabMap.keys()][0], confirm);
+  assert.match((await run('ada', 'download_file', { url: 'https://shop.test/a.pdf' })).error, /dialog is open on this tab/);
 });
