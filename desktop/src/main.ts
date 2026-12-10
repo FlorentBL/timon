@@ -10,7 +10,7 @@
  * replace Timon.app during an update. In embedded mode (§5.2) the daemon is our child and dies with us,
  * which is why the window says so.
  */
-import { checkWithWindow, verifyReleaseInWorker } from './release-check.js';
+import { checkWithWindow, describeCheck, verifyReleaseInWorker, type CheckedRelease } from './release-check.js';
 import { assignBootstrapPorts } from './bootstrap.js';
 import { spawn } from 'node:child_process';
 import { accessSync, constants, createReadStream, mkdirSync, realpathSync, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
@@ -1513,14 +1513,15 @@ async function verifyInstalledRelease(): Promise<void> {
   const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
   const started = Date.now();
   releasePending = true;
+  let stats: CheckedRelease['stats'] | null = null;
   try {
-    await checkWithWindow({
+    ({ stats } = await checkWithWindow({
       verify: () => verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey),
       show: showReleaseCheckWindow,
-    });
+    }));
   } finally {
     releasePending = false;
-    console.log(`[desktop] release check: ${Date.now() - started} ms`);
+    console.log(`[desktop] ${describeCheck(Date.now() - started, stats)}`);
   }
 }
 
