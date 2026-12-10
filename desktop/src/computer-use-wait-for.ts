@@ -1,13 +1,12 @@
 /**
- * `wait_for`, the part that needs no system: the matching rules and the polling loop. They are what the
- * service runs when the macOS helper is absent (and on Windows and Linux), and what the helper's Swift
- * code mirrors, so both answer the same way. Pure: the clock and the sleep are injected.
+ * `wait_for`, the part that needs no system: the matching rules and the polling loop the service runs.
+ * Pure: the clock and the sleep are injected.
  */
 import { createHash } from 'node:crypto';
 import type { A11yRawNode } from './computer-use-a11y.js';
 import type { AppIdentity } from './computer-use-windows.js';
 
-/** How often the fallback looks. The helper polls faster inside: each look here is a system call. */
+/** How often a wait looks: each look is a system call. */
 export const WAIT_FOR_POLL_MS = 150;
 /** A tree read is slower than a window list: it is not repeated faster than this. */
 export const WAIT_FOR_ELEMENT_POLL_MS = 300;

@@ -104,9 +104,6 @@ class Indicator {
     this.window = null;
   }
 
-  /** The open bar, to leave it out of captures; null when hidden. */
-  get current(): BrowserWindow | null { return this.window && !this.window.isDestroyed() ? this.window : null; }
-
   /** Back over the ghost pointer's sheet, which covers the display at the same level. */
   raise(): void {
     if (this.window && !this.window.isDestroyed()) this.window.moveTop();
@@ -159,19 +156,6 @@ function readOwnBundleId(): string | null {
   try { return parseBundleId(readFileSync(join(dirname(process.execPath), '..', 'Info.plist'), 'utf8')); } catch { return null; }
 }
 
-async function openSettingsPane(reason: 'permission-screen' | 'permission-accessibility'): Promise<void> {
-  await shell.openExternal(SETTINGS_PANES[reason]);
-}
-
-/** The macOS window number (CGWindowID) of one of this app's windows, from its media source id `window:<n>:0`. */
-function windowNumber(window: BrowserWindow | null): number | null {
-  if (!window) return null;
-  try {
-    const match = /^window:(\d+):/.exec(window.getMediaSourceId());
-    return match ? Number(match[1]) : null;
-  } catch { return null; }
-}
-
 export interface ComputerUseDesktop { close: () => Promise<void>; service: ComputerUseService }
 
 /** What a caller may replace in the service. The app passes none: only a test harness has a reason to. */
@@ -208,8 +192,6 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     },
     // Settings → Computer use: the agent's cursor and virtual screen, read at each session start.
     cursorSettings: { read: () => readAgentCursorSettings(home), write: (patch) => writeAgentCursorSettings(home, patch) },
-    openSettings: openSettingsPane,
-    overlayWindows: () => [windowNumber(ghost.current), windowNumber(indicator?.current ?? null)].filter((n): n is number => n !== null),
     platform: process.platform,
     env: process.env,
     exec: (command) => executor.run(command),
@@ -239,8 +221,6 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     requestPermission: requestMacPermission,
     bundleId: readOwnBundleId,
     restart,
-    // Read at each action: turning it off applies to the next one.
-    keepAwake: () => readPointerSettings(home).keepAwake,
     onState: ({ active, screenLocked }) => {
       if (active) { indicator?.show(screenLocked); return; }
       indicator?.hide();

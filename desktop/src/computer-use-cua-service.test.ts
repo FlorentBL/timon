@@ -243,19 +243,8 @@ test('wait_for window and element poll through Cua', async () => {
 
 test('without Cua (absent, or too old) the usual path answers and the status shows no engine', async () => {
   const absent: CuaPort = { ready: async () => { throw new CuaError('absent', 'none'); }, session: () => { throw new Error('never'); } };
-  const helper = {
-    bundleId: 'x', async restart() { return true; },
-    async call(cmd: string) {
-      switch (cmd) {
-        case 'status': return { accessibility: true, screenRecording: true, version: '1', protocol: 1, pid: 1 };
-        case 'list_windows': return { windows: [{ id: '100:1', title: 'Untitled', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, pid: 100 }] };
-        default: return {};
-      }
-    },
-  };
-  const { run, svc } = setup(absent, { macHelper: helper });
-  const windows = await run('list_windows') as Array<{ id: string }>;
-  assert.equal(windows[0]!.id, '100:1');
+  const { run, svc } = setup(absent);
+  assert.deepEqual(await run('list_windows'), []);
   assert.equal((await svc.status()).engine, undefined);
 });
 
