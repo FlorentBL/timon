@@ -23,7 +23,7 @@ const FRONT_SAFARI = { bundle: 'com.apple.Safari', name: 'Safari', exe: 'Safari'
 type Call = { cmd: string; args: Record<string, unknown> };
 
 /** A helper with the `virtual_input` feature unless told otherwise; Safari is in front, TextEdit behind it. */
-function fakeHelper(options: { features?: string[]; effect?: string; windows?: object[] } = {}) {
+function fakeHelper(options: { features?: string[]; effect?: string; windows?: object[]; failInput?: boolean } = {}) {
   const calls: Call[] = [];
   const helper: MacHelperControl & { calls: Call[] } = {
     bundleId: MAC_HELPER_BUNDLE_ID, calls,
@@ -40,7 +40,9 @@ function fakeHelper(options: { features?: string[]; effect?: string; windows?: o
         case 'a11y_tree': return { windowId: args?.windowId, truncated: false, nodes: [{ id: `${String(args?.windowId)}#0`, path: '0', role: 'AXWindow', name: 'Untitled', value: '', enabled: true, actions: [] }] };
         case 'keep_awake': return { held: true };
         case 'window_at': return { title: 'Docs', pid: 200 };
-        case 'input': return { steps: 1, ...(args?.verify ? { effect: options.effect ?? 'changed' } : {}) };
+        case 'input':
+          if (options.failInput) throw new Error('helper failed');
+          return { steps: 1, ...(args?.verify ? { effect: options.effect ?? 'changed' } : {}) };
         case 'screenshot': return { mimeType: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 1]).toString('base64'), width: 800, height: 600 };
         case 'focus_window': return { state: 'raised' };
         case 'resolve_app': return { name: 'TextEdit', bundleId: 'com.apple.TextEdit', exe: 'TextEdit', running: true, pid: 100 };
@@ -173,6 +175,16 @@ test('an application known to ignore posted events is refused up front, with the
   const { run } = setup(helper, [{ app: 'TextEdit', mode: 'virtual' }], { lists: { works: [], refuses: ['com.apple.TextEdit'] } });
   await assert.rejects(run('focus_window', { id: '100:1' }), (e: unknown) => unsupported(e) && (e as ComputerCommandError).app?.needs === 'foreground');
   assert.equal(inputs(helper).length, 0);
+});
+
+test('a send that fails leaves no free pointer drawn where it aimed', async () => {
+  const helper = fakeHelper({ failInput: true });
+  const { run, pointer } = setup(helper, [{ app: 'TextEdit', mode: 'virtual' }]);
+  await run('focus_window', { id: '100:1' });
+  await run('screenshot');
+  await assert.rejects(run('click', { x: 10, y: 10 }));
+  assert.equal(inputs(helper).length, 1, 'the send was attempted');
+  assert.equal(pointer.length, 0, 'no pointer, no click halo');
 });
 
 test('a helper without virtual_input refuses the mode: it would have used the real pointer', async () => {
