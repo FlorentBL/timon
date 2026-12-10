@@ -193,7 +193,8 @@ export class AgentCursor {
 
   /**
    * Turns the overlay on with its motion. The badge under it is the session label, which Timon
-   * builds from the agent's name (see `cuaSessionLabel`). Returns false, without throwing, when the
+   * builds from the agent's name alone, numbered only when another live session uses it (see
+   * `cuaSessionLabel` and `CuaClient.session`). Returns false, without throwing, when the
    * settings turn it off or the driver refuses: a missing cursor must not stop the work.
    */
   async start(): Promise<boolean> {

@@ -101,11 +101,11 @@ test('a fixed glide is passed to the motion', () => {
   assert.deepEqual(cursorMotionArgs({ style: 'signature_arc', timing: 'fixed', glideMs: 800 }), { style: 'signature_arc', timing: 'fixed', glide_duration_ms: 800 });
 });
 
-test('the session label carries the agent name, kept apart per mission', () => {
-  assert.equal(cuaSessionLabel('mission-1234', 'timon-src.coder'), 'timon-src.coder-miss');
-  assert.notEqual(cuaSessionLabel('aaaa1', 'bot'), cuaSessionLabel('bbbb1', 'bot'));
-  assert.equal(cuaSessionLabel('m1'), 'timon-m1');
-  assert.equal(cuaSessionLabel('m1', '  !! '), 'timon-m1');
+test('the session label is the agent name alone', () => {
+  assert.equal(cuaSessionLabel('mission-1234', 'timon-src.coder'), 'timon-src.coder');
+  assert.equal(cuaSessionLabel('m1', 'a'.repeat(30)), 'a'.repeat(20));
+  assert.equal(cuaSessionLabel('m1'), 'Timon');
+  assert.equal(cuaSessionLabel('m1', '  !! '), 'Timon');
 });
 
 const DISPLAY = { display_id: 6, x: -1024, y: 0, width: 1024, height: 768 };
