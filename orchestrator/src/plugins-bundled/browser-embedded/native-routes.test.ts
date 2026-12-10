@@ -94,9 +94,9 @@ test('a superadmin who reads a plugin\'s mission gets their own profile for its 
     const res = await fetch(`${origin}/${path}`, { headers: { cookie: `${SESSION_COOKIE}=${adminCookie}` } });
     return { status: res.status, json: await res.json() as any };
   };
-  const pluginProfile = createBrowserProfile({ name: 'General', owner_user_id: 'plugin:growth-studio' });
+  const pluginProfile = createBrowserProfile({ name: 'General', owner_user_id: 'plugin:acme-scraper' });
   const pluginMission = randomUUID();
-  dbApi.createMission(pluginMission, 'native-growth', 'test', undefined, 'plugin:growth-studio');
+  dbApi.createMission(pluginMission, 'native-growth', 'test', undefined, 'plugin:acme-scraper');
   dbApi.setMissionBrowserProfile(pluginMission, pluginProfile.id);
   const own = await asAdmin(`resolve?agent=native-growth&mission=${pluginMission}`);
   assert.equal(own.status, 200);
@@ -108,7 +108,7 @@ test('a superadmin who reads a plugin\'s mission gets their own profile for its 
   // Another account's mission too: Alice's sign-ins stay hers.
   assert.equal((await asAdmin(`resolve?mission=${mission}`)).json.profile.owner_user_id, admin.id);
   const listed = (await asAdmin('profiles')).json.profiles as Array<{ id: string; owner: unknown }>;
-  assert.deepEqual(listed.find((p) => p.id === pluginProfile.id)?.owner, { kind: 'plugin', name: 'growth-studio' });
+  assert.deepEqual(listed.find((p) => p.id === pluginProfile.id)?.owner, { kind: 'plugin', name: 'acme-scraper' });
   assert.deepEqual(listed.find((p) => p.id === profile.id)?.owner, { kind: 'user', name: 'Alice' });
 });
 

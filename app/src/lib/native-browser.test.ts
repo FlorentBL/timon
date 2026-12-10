@@ -342,10 +342,10 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
 test('a profile is named with its owner; one\'s own profile stays bare in the list', () => {
   const base = { id: 'bp-1', name: 'General', scope_kind: 'general', scope_ref: null };
   assert.equal(profileOwnerLabel({ kind: 'you', name: null }), 'you');
-  assert.equal(profileOwnerLabel({ kind: 'plugin', name: 'growth-studio' }), 'plugin growth-studio');
+  assert.equal(profileOwnerLabel({ kind: 'plugin', name: 'acme-scraper' }), 'plugin acme-scraper');
   assert.equal(profileOwnerLabel({ kind: 'user', name: 'Alice' }), 'Alice');
   assert.equal(profileOwnerLabel({ kind: 'user', name: null }), 'another account');
   assert.equal(profileOwnerLabel({ kind: 'system', name: null }), 'system');
   assert.equal(profileOptionLabel({ ...base, owner: { kind: 'you', name: null } }), 'General');
-  assert.equal(profileOptionLabel({ ...base, owner: { kind: 'plugin', name: 'growth-studio' } }), 'General · plugin growth-studio');
+  assert.equal(profileOptionLabel({ ...base, owner: { kind: 'plugin', name: 'acme-scraper' } }), 'General · plugin acme-scraper');
 });
