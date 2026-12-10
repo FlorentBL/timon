@@ -21,7 +21,22 @@ export type ComputerUseProposal = {
   machine?: ProposalMachine;
   before: { enabled: boolean; apps: AllowedApp[]; defaultMode: AllowedApp['mode']; machine?: ProposalMachine };
   expiresAt: number;
+  /** Raised by Timon after a refused action: the application as the desktop read it. Such a card offers two scopes. */
+  auto?: RefusedApp;
+  /** How it was allowed, once allowed from such a card. */
+  scope?: ComputerUseScope;
 };
+
+export type RefusedApp = { app: string; bundle: string | null; exe: string | null };
+export const COMPUTER_USE_SCOPES = ['conversation', 'always'] as const;
+export type ComputerUseScope = (typeof COMPUTER_USE_SCOPES)[number];
+
+function parseAuto(value: unknown): RefusedApp | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const a = value as Record<string, unknown>;
+  if (typeof a.app !== 'string' || !a.app) return undefined;
+  return { app: a.app, bundle: typeof a.bundle === 'string' ? a.bundle : null, exe: typeof a.exe === 'string' ? a.exe : null };
+}
 
 function parseMachine(value: unknown): ProposalMachine | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
@@ -47,6 +62,8 @@ export function parseComputerUseProposal(payload: unknown): ComputerUseProposal 
     ...(typeof p.enable === 'boolean' ? { enable: p.enable } : {}),
     ...(parseMachine(p.machine) ? { machine: parseMachine(p.machine)! } : {}),
     expiresAt: typeof p.expiresAt === 'number' ? p.expiresAt : 0,
+    ...(parseAuto(p.auto) ? { auto: parseAuto(p.auto)! } : {}),
+    ...(p.scope === 'conversation' || p.scope === 'always' ? { scope: p.scope } : {}),
   };
 }
 

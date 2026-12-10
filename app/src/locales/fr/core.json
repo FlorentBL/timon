@@ -4255,7 +4255,14 @@
     "applied": "Computer use mis à jour",
     "stateApplied": "Autorisé — accès mis à jour",
     "stale": "Cette demande ne peut pas être appliquée : {reasons}",
-    "expired": "Cette demande a expiré : demandez à l'agent de la proposer de nouveau."
+    "expired": "Cette demande a expiré : demandez à l'agent de la proposer de nouveau.",
+    "refused": "Une action sur {app} a été refusée, car l'agent ne peut pas la piloter dans ce mode. Autorisez-la, et l'agent reprend là où il s'est arrêté.",
+    "identifier": "Identifiant : {id}",
+    "allowConversation": "Pour cette conversation",
+    "allowAlways": "Toujours",
+    "scopes": "Pour cette conversation : jusqu'à la fin de cette conversation, sans changer les réglages de l'agent. Toujours : ajoutée aux applications autorisées de l'agent.",
+    "stateConversation": "Autorisée pour cette conversation",
+    "stateAlways": "Autorisée pour toujours — accès mis à jour"
   },
   "triggerProposal": {
     "badge": "script",

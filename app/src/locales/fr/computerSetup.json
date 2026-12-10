@@ -51,7 +51,8 @@
     "remoteHint": "Voici ce que {name} a signalé en dernier. Les autorisations se donnent sur cet ordinateur, dans l'application Timon desktop.",
     "desktopHintRemote": "Ouvrez l'application Timon desktop sur cet ordinateur et activez le partage avec cette machine.",
     "journalAllAppsOn": "Toutes les applications activées",
-    "journalAllAppsOff": "Toutes les applications désactivées"
+    "journalAllAppsOff": "Toutes les applications désactivées",
+    "journalAllowedConversation": "{app} autorisée pour cette conversation ({mode})"
   },
   "computerTarget": {
     "title": "Contrôler",

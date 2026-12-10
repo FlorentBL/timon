@@ -51,7 +51,8 @@
     "remoteHint": "This is what {name} last reported. Grants are given on that computer, in the Timon desktop app.",
     "desktopHintRemote": "Open the Timon desktop app on that computer and turn on sharing with this machine.",
     "journalAllAppsOn": "All applications turned on",
-    "journalAllAppsOff": "All applications turned off"
+    "journalAllAppsOff": "All applications turned off",
+    "journalAllowedConversation": "{app} allowed for this conversation ({mode})"
   },
   "computerTarget": {
     "title": "Control",

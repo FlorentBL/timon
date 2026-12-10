@@ -92,7 +92,7 @@ export function LayoutProposalCard({
     return false;
   }, [shown, reload, kind]);
 
-  const decide = useCallback(async (decision: ProposalDecision) => {
+  const decide = useCallback(async (decision: ProposalDecision, choice?: string) => {
     // No claim the browser could not honour: without a resolved account it would
     // tell the agent "applied" and write nothing.
     if (busy || !pending || (decision === 'applied' && (!kind || !owner))) return;
@@ -103,10 +103,11 @@ export function LayoutProposalCard({
       if (reason) { toast.error(t('layoutProposal.cannotApply', { reason })); return; }
       const releases = decision === 'applied' && kind?.prepare ? await kind.prepare(shown.payload, context) : undefined;
       if (typeof releases === 'string') { toast.error(t('layoutProposal.cannotApply', { reason: releases })); return; }
-      if (!settled(await resolveLayoutProposal(shown.id, decision), decision) || decision !== 'applied' || !kind) return;
+      const outcome = await resolveLayoutProposal(shown.id, decision, choice);
+      if (!settled(outcome, decision) || decision !== 'applied' || !kind) return;
       const result = await kind.apply(shown.payload, { ...context, navigate: requestNavigation, ...(releases ? { releases } : {}) });
       if (!result.ok) toast.error(t('layoutProposal.writeFailed'));
-      else toast.success(t(kind.labels?.applied ?? 'layoutProposal.applied'));
+      else toast.success((outcome.ok && outcome.proposal ? kind.appliedStateOf?.(outcome.proposal.payload) : null) ?? t(kind.labels?.applied ?? 'layoutProposal.applied'));
       if (result.missing.length) toast.warning(t('layoutProposal.missing', { titles: result.missing.map(titleOf).join(', ') }));
     } finally {
       setBusy(false);
@@ -129,6 +130,7 @@ export function LayoutProposalCard({
   }, [busy, shown.missionId, decide]);
 
   const Preview = kind?.Preview;
+  const choices = kind?.choicesOf?.(shown.payload) ?? null;
   const title = useMemo(() => kind?.titleOf?.(shown.payload) ?? (shown.project
     ? t(kind?.labels?.titleFrom ?? 'layoutProposal.titleFrom', { agent: shown.agent, project: shown.project })
     : t(kind?.labels?.title ?? 'layoutProposal.title', { agent: shown.agent })), [shown.agent, shown.project, shown.payload, kind]);
@@ -171,16 +173,32 @@ export function LayoutProposalCard({
             : <p className="text-[12.5px] text-muted-foreground">{t('layoutProposal.unknownKind')}</p>}
           {pending ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                className="h-7 gap-1.5"
-                disabled={busy || !kind || !owner}
-                onClick={() => void decide('applied')}
-                data-decision="applied"
-              >
-                <Check className="size-3" />
-                {t(kind?.applyLabel ?? 'layoutProposal.apply')}
-              </Button>
+              {choices ? choices.map((option, index) => (
+                <Button
+                  key={option.choice}
+                  size="sm"
+                  variant={index === 0 ? 'default' : 'outline'}
+                  className="h-7 gap-1.5"
+                  disabled={busy || !kind || !owner}
+                  onClick={() => void decide('applied', option.choice)}
+                  data-decision="applied"
+                  data-choice={option.choice}
+                >
+                  <Check className="size-3" />
+                  {t(option.label)}
+                </Button>
+              )) : (
+                <Button
+                  size="sm"
+                  className="h-7 gap-1.5"
+                  disabled={busy || !kind || !owner}
+                  onClick={() => void decide('applied')}
+                  data-decision="applied"
+                >
+                  <Check className="size-3" />
+                  {t(kind?.applyLabel ?? 'layoutProposal.apply')}
+                </Button>
+              )}
               {shown.kind === NAVIGATE_PROPOSAL_KIND && (
                 <Button
                   size="sm"
@@ -215,9 +233,11 @@ export function LayoutProposalCard({
               )}
             >
               {shown.status === 'dismissed' ? <X className="size-3" /> : <Check className="size-3" />}
-              {shown.status === 'applied' && kind?.labels?.stateApplied
-                ? t(kind.labels.stateApplied)
-                : t(`layoutProposal.state.${shown.status}`)}
+              {shown.status === 'applied' && kind?.appliedStateOf?.(shown.payload)
+                ? kind.appliedStateOf(shown.payload)
+                : shown.status === 'applied' && kind?.labels?.stateApplied
+                  ? t(kind.labels.stateApplied)
+                  : t(`layoutProposal.state.${shown.status}`)}
             </span>
           )}
         </div>

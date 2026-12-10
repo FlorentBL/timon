@@ -4255,7 +4255,14 @@
     "applied": "Computer use updated",
     "stateApplied": "Allowed — access updated",
     "stale": "This request cannot be applied: {reasons}",
-    "expired": "This request has expired: ask the agent to propose it again."
+    "expired": "This request has expired: ask the agent to propose it again.",
+    "refused": "An action on {app} was refused because the agent may not control it in this mode. Allow it, and the agent carries on where it stopped.",
+    "identifier": "Identifier: {id}",
+    "allowConversation": "For this conversation",
+    "allowAlways": "Always",
+    "scopes": "For this conversation: until this conversation ends, without changing the agent's settings. Always: added to the agent's allowed applications.",
+    "stateConversation": "Allowed for this conversation",
+    "stateAlways": "Allowed always — access updated"
   },
   "triggerProposal": {
     "badge": "script",
