@@ -9,6 +9,7 @@ import { CuaError, type CuaToolResult } from './computer-use-cua.js';
 import type { CuaPort, CuaSessionPort } from './computer-use-cua-engine.js';
 import type { AllowedApp } from './computer-use-protocol.js';
 import type { SystemCommand } from './computer-use-input.js';
+import { decodePng, drawMarks, encodePng } from './computer-use-marks-draw.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
 const CALC = { window_id: 1726, pid: 9883, app_name: 'Calculatrice', title: 'Calculatrice', bounds: { x: 100, y: 200, width: 230, height: 408 }, is_on_screen: true, on_current_space: true, layer: 0, z_index: 5 };
@@ -164,7 +165,6 @@ test('a window capture is Cua\'s picture, and the pixels that follow are sent to
   const shot = await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true }) as { data: string; width: number; height: number; marksUnavailable?: boolean; window: { id: string } };
   assert.equal(shot.data, PNG);
   assert.deepEqual([shot.width, shot.height, shot.window.id, shot.marksUnavailable], [460, 816, '1726', true]);
-  assert.equal(cua.of('get_window_state')[0]!.args.include_accessibility_tree, false);
 
   await run('click', { x: 120, y: 300 });
   await run('double_click', { x: 10, y: 20 });
@@ -266,4 +266,102 @@ test('dispose ends the Cua sessions once', async () => {
   svc.dispose();
   svc.dispose();
   assert.equal(cua.ended(), 1);
+});
+
+// ── Marks through Cua ───────────────────────────────────────────────────────
+
+const white = (width: number, height: number): Buffer => encodePng({ width, height, rgba: new Uint8Array(width * height * 4).fill(255) });
+
+/** A Cua whose window reads number their snapshots (s1, s2…) and whose captures are real, white pictures. */
+function markedCua(windows: unknown[] = [CALC]) {
+  let n = 0;
+  const picture = white(460, 816).toString('base64');
+  return fakeCua({
+    get_window_state: (args) => {
+      n += 1;
+      const base = { ...ELEMENTS, snapshot_id: `s${n}` };
+      return args.include_screenshot === false ? ok(base)
+        : ok({ ...base, screenshot_png_b64: picture, screenshot_width: 460, screenshot_height: 816, screenshot_mime_type: 'image/png', capture_id: `c${n}` });
+    },
+  }, windows);
+}
+
+type Shot = { data: string; mimeType: string; marks: Array<{ n: number; id: string; role: string; name: string; x: number; y: number; w: number; h: number }>; marksUnavailable?: boolean };
+
+test('a capture with marks numbers the actionable elements, in the capture\'s pixels, and draws them on the picture', async () => {
+  const cua = markedCua();
+  const { run } = setup(cua.port);
+  const shot = await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true }) as Shot;
+  assert.equal(shot.marksUnavailable, undefined);
+  // The window is 230×408 points and the capture 460×816 pixels: ×2, from the window's own corner.
+  assert.deepEqual(shot.marks, [
+    { n: 1, id: '1726#4', role: 'textfield', name: 'Search', x: 20, y: 100, w: 200, h: 40 },
+    { n: 2, id: '1726#3', role: 'button', name: '7', x: 20, y: 200, w: 80, h: 80 },
+  ]);
+  const read = cua.of('get_window_state')[0]!.args;
+  assert.deepEqual([read.tree_format, read.include_accessibility_tree], ['elements', undefined]);
+  const image = decodePng(Buffer.from(shot.data, 'base64'))!;
+  const at = (x: number, y: number) => [...image.rgba.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)];
+  assert.deepEqual(at(20, 200), [230, 40, 40]);
+  assert.deepEqual(at(300, 700), [255, 255, 255]);
+});
+
+test('a number acts through the element\'s token, a right click or a scroll through the centre of its rectangle', async () => {
+  const cua = markedCua();
+  const { run } = setup(cua.port);
+  await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true });
+  const token = 's1:3';
+  await run('a11y_action', { mark: 2, action: 'press' });
+  await run('click', { mark: 2 });
+  await run('double_click', { mark: 2 });
+  await run('click', { mark: 2, button: 'right' });
+  await run('scroll', { mark: 1, deltaY: 100 });
+  const sent = cua.calls.filter((c) => ['click', 'double_click', 'scroll'].includes(c.tool)).map((c) => [c.tool, c.args]);
+  assert.deepEqual(sent, [
+    ['click', { pid: 9883, window_id: 1726, element_token: token }],
+    ['click', { pid: 9883, window_id: 1726, element_token: token }],
+    ['double_click', { pid: 9883, window_id: 1726, element_token: token }],
+    ['click', { pid: 9883, window_id: 1726, x: 60, y: 240, button: 'right' }],
+    ['scroll', { pid: 9883, window_id: 1726, x: 120, y: 120, direction: 'down', amount: 1 }],
+  ]);
+});
+
+test('a number refuses when no annotated capture holds it, the window was read again, or the window moved', async () => {
+  const stale = (e: unknown) => e instanceof ComputerCommandError && e.code === 'mark_stale';
+  const cua = markedCua();
+  const { run } = setup(cua.port);
+  await assert.rejects(run('click', { mark: 1 }), stale);
+  await assert.rejects(run('a11y_action', { mark: 1, action: 'press' }), stale);
+  await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true });
+  await assert.rejects(run('a11y_action', { mark: 9, action: 'press' }), stale);
+  // A read of the same window (by anyone) replaces the snapshot Cua's tokens stand on.
+  await run('a11y_tree', { windowId: '1726' });
+  await assert.rejects(run('click', { mark: 2 }), stale);
+  assert.equal(cua.of('click').length, 0);
+  // A capture without marks ends the numbers.
+  await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true });
+  await run('screenshot', { windowId: '1726', maxWidth: 800 });
+  await assert.rejects(run('click', { mark: 2 }), stale);
+
+  const moving = [CALC];
+  const second = markedCua(moving);
+  const { run: runMoving } = setup(second.port);
+  await runMoving('screenshot', { windowId: '1726', maxWidth: 800, marks: true });
+  moving[0] = { ...CALC, bounds: { ...CALC.bounds, x: 400 } };
+  await assert.rejects(runMoving('click', { mark: 2 }), stale);
+});
+
+test('a capture with marks and no window numbers the window in front; the ids of its elements stay good', async () => {
+  const cua = markedCua();
+  const { run } = setup(cua.port);
+  const shot = await run('screenshot', { maxWidth: 800, marks: true }) as Shot;
+  assert.equal(shot.marks.length, 2);
+  await run('a11y_action', { id: '1726#3', action: 'press' });
+  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, element_token: 's1:3' });
+});
+
+test('drawMarks gives null for a picture it cannot read, so the capture goes out without marks', () => {
+  assert.equal(drawMarks(Buffer.from('not a png'), [{ n: 1, x: 0, y: 0, w: 5, h: 5 }]), null);
+  const out = drawMarks(white(40, 40), [{ n: 12, x: 2, y: 2, w: 30, h: 30 }])!;
+  assert.deepEqual([decodePng(out)!.width, decodePng(out)!.height], [40, 40]);
 });
