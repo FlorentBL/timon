@@ -467,7 +467,7 @@ A backend or account that is out of quota is refused at once, with the time it r
 
 ## Compacting a conversation
 
-The ring beside the send button, under the message box, shows how full the model's context window is, its size in the centre; it turns red from 40 %. Click it to open its panel: the window used (`132k / 200k (66 %)`) with a bar, the model, the backend or account, the window's size and the tokens the conversation has used so far. Near the limit (80 %) the panel advises compacting, and a notice offers it once.
+The ring right after the model pill, under the message box, shows how full the model's context window is, its size in the centre; it turns red from 40 %. Click it to open its panel: the window used (`132k / 200k (66 %)`) with a bar, the model, the backend or account, the window's size and the tokens the conversation has used so far. Near the limit (80 %) the panel advises compacting, and a notice offers it once.
 
 **Compact** works in one click, on the same model:
 
@@ -490,7 +490,7 @@ A mission that belongs to a Kanban task which is no longer in progress is not re
 
 ## Permission mode of a conversation
 
-Under the message box, at the left, three pills show the model, its thinking level behind a brain icon, and a shield with the conversation's permission mode. Click the model pill to switch model, the brain pill to pick another thinking level, and the shield to pick another mode:
+Under the message box, at the left, the model pill, the context ring and a shield with the conversation's permission mode. Click the model pill to switch model or pick another thinking level, and the shield to pick another mode. On a narrow screen the shield shows its icon alone:
 
 | Mode | What the agent does |
 |---|---|

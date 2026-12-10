@@ -67,7 +67,6 @@ import { openChat } from '@/lib/chat-navigation';
 import { chatHref } from '@/lib/chat-island-params';
 import { ContextRing } from './context-ring';
 import { PermissionModeMenu } from './permission-mode-menu';
-import { ThinkingLevelMenu } from './thinking-level-menu';
 import { useComposerReply } from './message-actions';
 import { QuoteSelection } from './quote-selection';
 import { ReplyStrip } from './reply-quote';
@@ -77,7 +76,6 @@ import { isModuleOn, isWidgetSurfaceAllowed, isZoneVisible, useCapabilities, typ
 import { fetchTerminalStatus, openConversationTerminal } from '@/lib/terminal-web';
 import { backendLabel, capabilitiesFor, isAccountInstance, nativeCompactFor, useBackendCatalog, type BackendName } from '@/lib/backends';
 import { AccountStateBadge } from '@/components/account-state-badge';
-import { thinkingBarFor, thinkingLabel } from '@/lib/thinking-bar';
 import { Slot, SlotSingle } from '@/lib/plugin-host/render';
 import { declareSlot, register, slotKind } from '@/lib/plugin-host/slots';
 import { contextLimitFor, nextStandardLimit } from './chat-format';
@@ -589,6 +587,7 @@ function ChatComposer() {
         thinking={thinking}
         reasoningEffort={pendingReasoningEffort ?? missionReasoningEffort}
         onReasoningEffort={applyReasoningEffort}
+        onOpenLlm={() => setLlmOpen(true)}
       />
       <div className="flex shrink-0 items-center gap-0.5">
         {recording && (
@@ -642,18 +641,6 @@ function ChatComposer() {
           >
             <Square className="size-3.5 fill-current" />
           </button>
-        )}
-        {appearance.showContext && currentMissionId && (
-          <ComposerContextGauge
-            agent={agent}
-            liveStats={liveStats}
-            currentMissionId={currentMissionId}
-            effBackend={effBackend}
-            effModel={effModel}
-            onOpenLlm={() => setLlmOpen(true)}
-            thinking={thinking}
-            compact={dense}
-          />
         )}
         {/* The explanation sits on a wrapper: a disabled button gets no hover
           * in every browser, so its own title may never show. */}
@@ -1108,6 +1095,7 @@ function ComposerSettingsPills({
   thinking = false,
   reasoningEffort,
   onReasoningEffort,
+  onOpenLlm,
 }: {
   agent: Agent;
   liveStats: LiveStats;
@@ -1130,6 +1118,8 @@ function ComposerSettingsPills({
   reasoningEffort?: string | null;
   /** Applies a level to the next turn. */
   onReasoningEffort: (effort: string | null) => Promise<void>;
+  /** Opens the LLM modal, where the gauge's "compact elsewhere" leads. */
+  onOpenLlm: () => void;
 }) {
   // Runtime catalog (empty on first paint): presets, per-backend models
   // and context windows are derived from it, nothing is hard-coded here.
@@ -1156,16 +1146,10 @@ function ComposerSettingsPills({
   const hasOverride =
     !!pendingBackendOverride
     || (!!pendingModelOverride && pendingModelOverride !== agent.model);
-  // A model outside the catalog (versioned slug, provider with no list)
-  // announces no level: the pill disappears rather than offering values
-  // the CLI would refuse.
-  const thinkingBar = thinkingBarFor(catalog, effBackend, effModel);
-  const showEffort = appearance.showEffort && thinkingBar !== null;
   const pill = composerPillClass(compact);
-  // Under 30rem the reasoning and permission pills keep their icon only:
-  // they cannot shrink (each word matters whole), and on a phone they slid
-  // under the gauge, the paperclip and the microphone. The word stays for
-  // screen readers.
+  // Under 30rem the permission pill keeps its icon only: it cannot shrink
+  // (its word matters whole), and on a phone it slid under the buttons on
+  // the right. The word stays for screen readers.
   const foldedLabel = '[@container_(max-width:30rem)]:sr-only';
   const foldedPill = '[@container_(max-width:30rem)]:px-1.5';
 
@@ -1221,14 +1205,17 @@ function ComposerSettingsPills({
           </button>
         </LlmMenu>
       )}
-      {showEffort && (
-        <ThinkingLevelMenu
-          bar={thinkingBar}
-          value={reasoningEffort ?? null}
-          busy={effortBusy}
-          onPick={(level) => void setEffort(level)}
-          className={cn(pill, 'shrink-0', foldedPill)}
-          labelClassName={foldedLabel}
+      {/* Right after the model it measures. The reasoning level has no pill
+        * of its own: the model's menu already sets it. */}
+      {appearance.showContext && currentMissionId && (
+        <ComposerContextGauge
+          agent={agent}
+          liveStats={liveStats}
+          currentMissionId={currentMissionId}
+          effBackend={effBackend}
+          effModel={effModel}
+          onOpenLlm={onOpenLlm}
+          thinking={thinking}
           compact={compact}
         />
       )}
