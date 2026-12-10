@@ -155,6 +155,24 @@ test('TODO #1273: pruning removes the files and the folders it emptied, never a 
   assert.deepEqual(planPrune(root), [], 'a second pass finds nothing');
 });
 
+test('a pruned folder whose pruned subfolder already removed it is skipped, not read', (t) => {
+  // The Windows build of 0.1.15-rc.1 died on ENOENT here: `lib/types/sub` climbed and removed `lib/types`, then `lib/types` was read.
+  const root = tree(t, {
+    'node_modules/pkg/package.json': { name: 'pkg', main: 'lib/index.js' },
+    'node_modules/pkg/LICENSE': '',
+    'node_modules/pkg/lib/index.js': '',
+    'node_modules/pkg/lib/types/a.d.ts': '',
+    'node_modules/pkg/lib/types/sub/b.d.ts': '',
+  });
+  const removed = pruneStagedTree(root);
+  assert.deepEqual(removed.map(({ file }) => file), [
+    'node_modules/pkg/lib/types/a.d.ts',
+    'node_modules/pkg/lib/types/sub/b.d.ts',
+  ]);
+  assert.ok(!existsSync(join(root, 'node_modules', 'pkg', 'lib', 'types')));
+  assert.ok(existsSync(join(root, 'node_modules', 'pkg', 'lib', 'index.js')));
+});
+
 test('TODO #1273: a package built from an unpruned build-resources stops the pack, by name', (t) => {
   const resources = tree(t, {
     'app/node_modules/next/package.json': { name: 'next' },
