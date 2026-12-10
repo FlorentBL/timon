@@ -32,6 +32,9 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
       attached.set(tabId, null);
       // Page events (dialogs) only flow once the page domain is on. A dialog already open is reported again by Chrome.
       await api.sendCommand({ tabId }, 'Page.enable', {}).catch(() => {});
+      // A window behind the person's own is occluded: Chrome then holds every input event until its 5 s timer fires
+      // (a click took 5 s, a ten-step drag a minute). With focus emulation the page behaves as the focused one.
+      await api.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     }
     idle(tabId);
   }

@@ -132,8 +132,10 @@ async function command(agent, tool, args = {}, panelWindowId) {
   });
   for (const s of streams) s.write(`event: autonomous-command\ndata: ${JSON.stringify({ id, agent, tool, args, deadline: Date.now() + 120_000, ...(panelWindowId !== undefined ? { panel_window_id: panelWindowId } : {}) })}\n\n`);
   const t0 = Date.now();
-  return answer.then((a) => { if (Date.now() - t0 > 3000) console.error(`slow: ${tool} ${args.action ?? ''} took ${Date.now() - t0} ms`); return a; });
+  return answer.then((a) => { command.lastMs = Date.now() - t0; if (command.lastMs > 3000) console.error(`slow: ${tool} ${args.action ?? ''} took ${command.lastMs} ms`); return a; });
 }
+/** Input into the window of an agent that sits behind the person's own must not wait for Chrome's own timer (it did: 5 s a click). */
+const fast = (limitMs, what) => check(command.lastMs < limitMs, `${what} took ${command.lastMs} ms (limit ${limitMs} ms): the window behind another one is held back`);
 const textOf = (r) => (r.data?.content ?? []).map((c) => c.text ?? `[${c.type}]`).join("\n");
 
 // A page with a button that changes its own title, a text field and a password field.
@@ -346,6 +348,7 @@ try {
     check(!r.ok && /No dialog is open/.test(r.error), `no dialog yet: ${JSON.stringify(r)}`);
     r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Delete item") });
     check(r.ok && /confirm dialog opened on this tab: "Delete this\?"/.test(textOf(r)), `a click that opens a confirm must say so: ${JSON.stringify(r)}`);
+    fast(1000, "a click in the window behind Ada's");
     const t0 = Date.now();
     for (const [tool, args] of [["get_page_text", {}], ["read_page", {}], ["computer", { action: "screenshot" }], ["navigate", { url: `${site}/upload` }]]) {
       r = await command("Bob", tool, args);
@@ -394,10 +397,12 @@ try {
     const refOf = async (query) => textOf(await command("Bob", "find", { query })).match(/\[(ref_\d+)\]/)[1];
     r = await command("Bob", "computer", { action: "left_click_drag", start_ref: await refOf("Alpha"), ref: await refOf("Gamma") });
     check(r.ok && /native drag/.test(textOf(r)), `native drag by ref: ${JSON.stringify(r)}`);
+    fast(5000, "a native drag of ten steps in the window behind Ada's");
     check((await titleOf()).includes("order:BetaAlphaGamma"), `Alpha must move before Gamma: ${await titleOf()}`);
     const pad = await refOf("Pad");
     r = await command("Bob", "computer", { action: "left_click_drag", start_ref: pad, ref: pad });
     check(r.ok, `drag on the pad: ${JSON.stringify(r)}`);
+    fast(5000, "a drag of ten mouse moves in the window behind Ada's");
     r = await command("Bob", "upload_file", { ref: await refOf("Drop zone"), paths: [a, b], sizes: [5, 11], method: "drop" });
     check(r.ok && /Dropped 2 files/.test(textOf(r)), `drop: ${JSON.stringify(r)}`);
     check((await titleOf()).includes("files:clip.txt=5,notes.txt=11"), `the zone must list the files: ${await titleOf()}`);
