@@ -13,6 +13,7 @@ import { callNativeComputer, computerErrorBody, isDesktopMissing, NativeComputer
 import { getDevice } from '../../users/devices.js';
 import { dispatchToHost, getHost, listHosts } from './hosts.js';
 import { registerComputerHostRoutes } from './hosts-routes.js';
+import { appOfResult, readThumbnail, saveThumbnail } from './thumbs.js';
 
 // Logical points of the screenshot's frame: bounded so a bad value never reaches the desktop's input driver.
 const coord = z.number().finite().min(-100_000).max(100_000);
@@ -198,11 +199,17 @@ function reducedArgs(command: ComputerCommand, body: unknown): Record<string, un
   return args;
 }
 
-function record(ctx: { agent: string; missionId: string } | null, command: ComputerCommand, body: unknown, started: number, result: string, machine?: string): void {
+/** What the card in the thread learns of an answer: the application it acted on, and the capture it carried. */
+type Outcome = { app: string | null; thumb: string | null };
+
+function record(ctx: { agent: string; missionId: string } | null, command: ComputerCommand, body: unknown, started: number, result: string, machine?: string, outcome?: Outcome): void {
   if (!ctx) return;
   // A failing journal never blocks the command it describes.
   try {
-    dbApi.recordComputerJournal({ agent: ctx.agent, mission_id: ctx.missionId, command, args: journalArgs(command, body, machine), result, duration_ms: Date.now() - started });
+    const args = journalArgs(command, body, machine);
+    // The application is a name the desktop reported, never text the agent typed.
+    if (outcome?.app && command !== 'type') args.app = outcome.app;
+    dbApi.recordComputerJournal({ agent: ctx.agent, mission_id: ctx.missionId, command, args, result, duration_ms: Date.now() - started, thumb: outcome?.thumb ?? null });
   } catch { /* nothing to do: the journal is best effort */ }
 }
 
@@ -274,6 +281,16 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       res.status(403).json(apiError('computer_journal_people_only', 'The computer-use journal is reserved to people.'));
       return;
     }
+    const missionId = typeof req.query.mission === 'string' ? req.query.mission : '';
+    if (missionId) {
+      // A conversation's own journal, for its card in the thread: only for someone who can see that conversation.
+      if (!scopedDb(viewerFromRequest(req)).getMission(missionId)) {
+        res.status(404).json(apiError('computer_journal_not_found', 'No such conversation.'));
+        return;
+      }
+      res.json({ ok: true, entries: dbApi.listComputerJournalOfMission(missionId) });
+      return;
+    }
     const agent = typeof req.query.agent === 'string' ? req.query.agent : '';
     if (!agent || agent.length > 200) {
       res.status(400).json(apiError('computer_args_invalid', 'An agent name is required.'));
@@ -281,6 +298,23 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
     }
     const limit = Number(req.query.limit ?? 50);
     res.json({ ok: true, entries: dbApi.listComputerJournal(agent, Number.isFinite(limit) ? limit : 50) });
+  });
+  // The capture behind a card's thumbnail, for people who can see its conversation.
+  app.get('/api/computer/thumb/:mission/:name', (req: Request, res: Response) => {
+    if (!requireAuth(req, res)) return;
+    if (!isPersonAuth(req.auth)) {
+      res.status(403).json(apiError('computer_journal_people_only', 'The computer-use journal is reserved to people.'));
+      return;
+    }
+    const missionId = String(req.params.mission);
+    const picture = scopedDb(viewerFromRequest(req)).getMission(missionId) ? readThumbnail(missionId, String(req.params.name)) : null;
+    if (!picture) {
+      res.status(404).json(apiError('computer_journal_not_found', 'No such capture.'));
+      return;
+    }
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type(picture.mimeType).send(picture.bytes);
   });
   app.post('/api/computer/:command', async (req: Request, res: Response) => {
     if (!requireAuth(req, res)) return;
@@ -290,6 +324,13 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
     let known: ComputerCommand | null = null;
     let result = 'ok';
     let machineName: string | undefined;
+    let outcome: Outcome | undefined;
+    // Only an answer the desktop gave is kept: a refusal throws before, so an excluded or refused window leaves no capture.
+    const answered = (answer: unknown): unknown => {
+      if (ctx) outcome = { app: appOfResult(known ?? '', answer), thumb: known === 'screenshot' ? saveThumbnail(ctx.missionId, answer) : null };
+      // The card finds its capture by this name, in the text beside the picture the agent reads.
+      return outcome?.thumb && answer && typeof answer === 'object' ? { ...answer, thumb: outcome.thumb } : answer;
+    };
     try {
       const command = String(req.params.command);
       if (!isComputerCommand(command)) refuse(apiError('computer_command_unknown', 'Unknown computer command.'), 400);
@@ -307,11 +348,11 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       }
       if (machine && ctx) {
         machineName = hostLabel(machine);
-        res.json({ ok: true, result: await callHost(machine, machineName, command, args, ctx, scope ?? { allowedApps: [], mode: 'foreground' }) });
+        res.json({ ok: true, result: answered(await callHost(machine, machineName, command, args, ctx, scope ?? { allowedApps: [], mode: 'foreground' })) });
         return;
       }
       try {
-        res.json({ ok: true, result: await call(command, args, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) }) });
+        res.json({ ok: true, result: answered(await call(command, args, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) })) });
       } catch (error) {
         // An agent with no desktop to reach is told where it runs, which computers already share, and the two settings that aim it at one.
         if (actor === 'agent' && isDesktopMissing(error)) {
@@ -331,7 +372,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       result = computerErrorBody(error).code;
       res.status(error instanceof NativeComputerError ? error.status : 400).json(computerErrorBody(error));
     } finally {
-      if (known) record(ctx, known, req.body, started, result, machineName);
+      if (known) record(ctx, known, req.body, started, result, machineName, outcome);
     }
   });
 }
