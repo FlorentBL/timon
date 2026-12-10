@@ -245,6 +245,24 @@ setTimeout(() => {
 <button id="pick" onclick="document.getElementById('hidden').click()">Choose a photo</button><input type="file" id="hidden" hidden>
 <script>for (const id of ['direct','hidden']) document.getElementById(id).addEventListener('change', (e) => { document.title = id + ':' + [...e.target.files].map((f) => f.name + '=' + f.size).join(','); });</script>`);
   }
+  // upload_file on a zone with no role, as dropzone.js builds it: a clickable div, and a hidden input of its own next to the page's visible one.
+  if (req.url.startsWith("/dropzone")) {
+    return res.end(`<!doctype html><title>Dropzone</title><style>#drag-drop-upload{position:absolute;left:50px;top:150px;width:300px;height:100px;border:2px dashed #888;cursor:pointer}.dz-hidden-input{visibility:hidden;position:absolute;top:0;left:0;height:0;width:0}</style>
+<input type="file" id="file-upload"><div id="drag-drop-upload" class="dropzone"><div class="dz-message"><span>Drop files here to upload</span></div></div>
+<script>
+const note = (id, files) => { document.title = id + ':' + [...files].map((f) => f.name + '=' + f.size).join(','); };
+const zone = document.getElementById('drag-drop-upload');
+const hidden = document.createElement('input'); hidden.type = 'file'; hidden.className = 'dz-hidden-input'; hidden.multiple = true; document.body.appendChild(hidden);
+hidden.addEventListener('change', () => note('zone-input', hidden.files));
+zone.addEventListener('click', () => hidden.click());
+zone.addEventListener('dragover', (e) => e.preventDefault());
+zone.addEventListener('drop', (e) => { e.preventDefault(); note('zone-drop', e.dataTransfer.files); });
+</script>`);
+  }
+  // An editor in an iframe with no address, as TinyMCE builds it.
+  if (req.url.startsWith("/srcdoc")) {
+    return res.end(`<!doctype html><title>Editor</title><iframe id="ed" srcdoc="&lt;body&gt;&lt;p&gt;Your content goes here.&lt;/p&gt;&lt;/body&gt;"></iframe>`);
+  }
   // handle_dialog: a confirm, two prompts (one asks for a password) and a "Leave site?" once the page holds unsaved work.
   if (req.url.startsWith("/dialogs")) {
     return res.end(`<!doctype html><title>Dialogs</title>
@@ -439,6 +457,47 @@ try {
     check(r.ok, `upload through a button: ${JSON.stringify(r)}`);
     check((await titleOf()).includes("hidden:b.txt=11"), `the page did not receive the file through the button: ${await titleOf()}`);
     step("upload_file fills a file input and the picker of a button, with no system window");
+
+    // A drop zone made of a plain div: no ref for it, two file inputs on the page. Aimed at by selector, then by point.
+    r = await command("Bob", "navigate", { url: `${site}/dropzone` });
+    check(r.ok, `navigate to the dropzone page: ${JSON.stringify(r)}`);
+    r = await command("Bob", "upload_file", { paths: [a], sizes: [5] });
+    check(!r.ok && /2 file inputs/.test(r.error), `two inputs and no target: ${JSON.stringify(r)}`);
+    const outline = textOf(await command("Bob", "read_page", { filter: "interactive" }));
+    check(/Drop files here to upload" \[ref_\d+\]/.test(outline), `read_page must give the drop zone a ref: ${outline}`);
+    r = await command("Bob", "upload_file", { selector: "#drag-drop-upload", paths: [a, b], sizes: [5, 11] });
+    check(r.ok && /Attached 2 files/.test(textOf(r)), `upload on the zone by selector: ${JSON.stringify(r)}`);
+    fast(5000, "upload_file by selector in the window behind Ada's");
+    check((await titleOf()).includes("zone-input:a.txt=5,b.txt=11"), `the zone's own input must receive the files: ${await titleOf()}`);
+    r = await command("Bob", "upload_file", { selector: "#drag-drop-upload", paths: [b], sizes: [11], method: "drop" });
+    check(r.ok && /^Dropped 1 file/.test(textOf(r)), `drop by selector: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("zone-drop:b.txt=11"), `the zone must receive the drop: ${await titleOf()}`);
+    r = await command("Bob", "upload_file", { selector: "#nothing-here", paths: [a], sizes: [5] });
+    check(!r.ok && /No element matches #nothing-here/.test(r.error), `a selector with no match: ${JSON.stringify(r)}`);
+    r = await command("Bob", "upload_file", { selector: "#drag-drop-upload", coordinate: [200, 200], paths: [a], sizes: [5] });
+    check(!r.ok && /only one of/i.test(r.error), `selector and coordinate together: ${JSON.stringify(r)}`);
+    r = await command("Bob", "navigate", { url: `${site}/dropzone` });
+    r = await command("Bob", "computer", { action: "screenshot" });
+    check(r.ok, `screenshot before aiming by point: ${JSON.stringify(r)}`);
+    r = await command("Bob", "upload_file", { coordinate: [200, 200], paths: [b], sizes: [11], method: "drop" });
+    check(r.ok && /^Dropped 1 file/.test(textOf(r)), `drop by point: ${JSON.stringify(r)}`);
+    fast(5000, "upload_file by point in the window behind Ada's");
+    check((await titleOf()).includes("zone-drop:b.txt=11"), `the point must reach the zone: ${await titleOf()}`);
+    r = await command("Bob", "upload_file", { coordinate: [200, 200], paths: [a], sizes: [5] });
+    check(r.ok && /Attached 1 file/.test(textOf(r)), `picker by point: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("zone-input:a.txt=5"), `the picker must be filled through the point: ${await titleOf()}`);
+    step("upload_file reaches a drop zone with no ref by selector and by point, and read_page lists it");
+
+    // An iframe with no address gets a readable label.
+    // In a tab of its own: the frames of a tab are numbered for its whole life, and the iframes section below counts on its own.
+    r = await command("Bob", "tabs_create", { url: `${site}/srcdoc` });
+    check(r.ok, `open the srcdoc page: ${JSON.stringify(r)}`);
+    const editorTab = Number(/tabId=(\d+)/.exec(textOf(r))[1]);
+    const frameText = textOf(await command("Bob", "get_page_text", { tabId: editorTab }));
+    await command("Bob", "tabs_close", { tabId: editorTab });
+    check(/\[frame: same-origin \(about:srcdoc\)\]\nYour content goes here\./.test(frameText), `srcdoc frame label: ${frameText}`);
+    check(!frameText.includes("[frame: ://]"), `the label must not be "://": ${frameText}`);
+    step("an iframe with no address is labelled same-origin (about:srcdoc)");
   }
 
   // 7c. handle_dialog: a page dialog is reported at once, blocks only its own tab, and is answered by the agent
