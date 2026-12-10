@@ -1010,7 +1010,7 @@ test('get_page_text: a feed that has not drawn its posts yet is read again until
   await stuck.run('ada', 'tabs_create', { url: 'https://x.test/home' });
   stuck.chromeApi.page.pageText = () => ({ title: 'Home', url: 'https://x.test/home', text: 'Home', total: 4, posts: 0, omitted: 0, pending: true });
   const empty = await stuck.run('ada', 'get_page_text');
-  assert.match(textOf(empty), /looks like a feed that had not drawn its posts after 5 s/);
+  assert.match(textOf(empty), /still looked empty or unfinished after 5 s/);
 });
 
 test('get_page_text: a plain page is read once, with no waiting', async () => {
@@ -1177,6 +1177,20 @@ test('download_file: a failure is an error with its reason, a slow download an a
   slow.chromeApi.downloadScript.danger = 'file';
   const flagged = await slow.run('ada', 'download_file', { url: 'https://shop.test/run.exe' });
   assert.match(textOf(flagged), /^Not finished: .* waiting for the person to confirm in Chrome \(flagged: file\)/);
+});
+
+test('download_file: a download Chrome is slow to begin ends the wait with an answer, and is still the agent\'s when it begins', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
+  const real = chromeApi.downloads.download;
+  let begin;
+  chromeApi.downloads.download = (options) => new Promise((resolve) => { begin = () => resolve(real(options)); });
+  const r = await run('ada', 'download_file', { url: 'https://shop.test/slow.zip', timeout_s: 0 });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /^Not started after 0 s: Chrome has not begun the download .* read downloads_list later/);
+  begin();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(textOf(await run('ada', 'downloads_list')), /slow\.zip · in progress .* by download_file/);
 });
 
 test('download_file: another agent\'s tab, and a dialog that blocks the tab, are refused as for the other tools', async () => {
