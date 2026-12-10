@@ -263,8 +263,8 @@ error**: it answers `met: false`. The caller's socket timeout must exceed `timeo
 
 ### `screenshot`
 
-`args: {"maxWidth"?, "windowId"?, "excludePids"?, "excludeWindows"?}` →
-`result: {"mimeType": "image/jpeg", "data": "<base64>", "width", "height", "region"?, "window"?}`.
+`args: {"maxWidth"?, "windowId"?, "excludePids"?, "excludeWindows"?, "marks"?}` →
+`result: {"mimeType": "image/jpeg", "data": "<base64>", "width", "height", "region"?, "window"?, "marksDrawn"?}`.
 Needs Screen Recording (`screen_recording_denied`).
 
 - Without `windowId`: the main display. With `windowId` (an id of `list_windows`): the part of the main
@@ -283,6 +283,15 @@ Needs Screen Recording (`screen_recording_denied`).
   screen-saver level 1000, owned by `com.timon.desktop`), any titleless window above the normal level
   of a process in `excludePids`, and any window number in `excludeWindows`. The menu bar, the Dock and
   system dialogs stay. A development Electron has another bundle id: pass its pid in `excludePids`.
+- `marks` (at most 200 `{"n", "x", "y", "w", "h"}`, `n` from 1 to 999, a non-empty rectangle in screen points of
+  the global display space, as the tree's bounds) are drawn on the picture after it is resized: a thin frame
+  (dark and 3 px wide, then yellow and 1.5 px wide) and the number in white on a dark tag at the frame's top-left
+  corner, kept inside the picture, so both read on a light and a dark background. The answer then has
+  `marksDrawn` (their count): a caller that gets no `marksDrawn` talks to an older helper and must not list
+  numbers that are not on the picture. One bad mark refuses the whole request with `invalid_args`, before
+  anything is captured. Which elements to number is the caller's choice (`computer-use-marks.ts`); the helper
+  only draws rectangles and numbers, never a name. The log line gives the count and the drawing time
+  (`marks=<n> drawMs=<ms>`).
 
 ### `a11y_tree`
 
@@ -299,7 +308,18 @@ Same reading as `MAC_A11Y_SCRIPT` of `computer-use-a11y-darwin.ts`, through the 
   `id` is the window id, `#`, the path: the element id of `a11y_action`. `role` and `sub` are the raw AX
   role and subrole; the contract's roles are mapped on the Node side (`macRole`). `bounds` are screen
   points. `name` is the first of `AXTitle`, `AXDescription`, `AXPlaceholderValue`, `AXLabel`; `value` is
-  read for text-like roles only (empty otherwise).
+  read for text-like roles only (empty otherwise), and never for a password field (subrole `AXSecureTextField`):
+  it is named, its value stays empty.
+- **Kept reading** (`TreeCache.swift`): a complete reading (depth 15, up to 1500 nodes, not cut by the deadline:
+  the reading of a request with `maxNodes: 1500` and no tighter `maxDepth`, or of a `query`) is kept for one
+  window. A later `a11y_tree` of that window is answered from it, cut to its own `maxDepth`, `query` and
+  `maxNodes`, as long as it is at most 5 s old. It is dropped by every `input`, `a11y_action`, `focus_window` and
+  `open_app` (even a failed one), and by any accessibility notification of its application (an element created,
+  destroyed, moved, resized, its value, title, focus, selection or rows changed, a menu opened or closed), which
+  an `AXObserver` on the main run loop delivers. 250 ms after such an action the window then in front is read
+  again on a background queue, unless the screen cannot be used, so the next request finds it ready. A reading
+  that started before a drop is not kept. The log line says `source=cache` or `source=read` and how long it
+  took; the prefetch logs `tree prefetch nodes=<n> ms=<ms>`.
 - `maxDepth` defaults to and is capped at 15, `maxNodes` defaults to 400 and is capped at 1500; values
   beyond are brought back, not refused. `query` (at most 200 characters, case-insensitive) keeps the nodes
   whose name, value or role contains it, and their ancestors; `maxNodes` then counts the nodes kept (the

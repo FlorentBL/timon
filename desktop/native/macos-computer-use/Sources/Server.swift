@@ -188,6 +188,11 @@ final class Server {
 
   private func dispatch(_ command: String, _ args: JSON) throws -> Any {
     if requiresScreen(command, args) { try ScreenGuard.requireUsable() }
+    // What changes the interface drops the kept tree, then reads the window in front again (TreeCache).
+    // Even after a failure: part of an input may have run.
+    let changesInterface = ["input", "a11y_action", "focus_window", "open_app"].contains(command)
+    if changesInterface { TreeCache.shared.invalidate() }
+    defer { if changesInterface { TreeCache.shared.actionDone() } }
     switch command {
     case "status": return Permissions.status()
     case "keep_awake": return try handleKeepAwake(args)

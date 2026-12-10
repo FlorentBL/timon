@@ -225,9 +225,17 @@ test('macOS helper: a number out of range is refused with bad_request and never 
 
 test('macOS helper: screenshot answers a JPEG whose size matches its declaration', { skip, timeout: 240_000 }, async () => {
   await withHelper(async (client, status) => {
+    // Marks are read before the capture: a bad one is refused whatever the grants, while the screen can be used.
+    const screen = status.screen as { locked?: boolean; asleep?: boolean; onConsole?: boolean } | undefined;
+    if (screen && !screen.locked && !screen.asleep && screen.onConsole !== false) {
+      for (const marks of [[{ n: 0, x: 1, y: 1, w: 5, h: 5 }], [{ n: 1, x: 1, y: 1, w: 0, h: 5 }], 'all', Array.from({ length: 201 }, (_, i) => ({ n: i + 1, x: 1, y: 1, w: 5, h: 5 }))]) {
+        assert.equal((await client.call({ id: 20, cmd: 'screenshot', args: { marks } })).error?.code, 'invalid_args', JSON.stringify(marks).slice(0, 60));
+      }
+    }
     if (status.screenRecording !== true) {
       const reply = await client.call({ id: 2, cmd: 'screenshot', args: {} });
-      assert.equal(reply.error?.code, 'screen_recording_denied');
+      // A screen that cannot be used is refused first, whatever the grant (a locked session, a run without a console).
+      assert.ok(['screen_recording_denied', 'screen_locked'].includes(reply.error?.code ?? ''), reply.error?.code);
       return;
     }
     const full = await client.call({ id: 3, cmd: 'screenshot', args: { maxWidth: 400 } });
@@ -236,6 +244,11 @@ test('macOS helper: screenshot answers a JPEG whose size matches its declaration
     const width = full.result?.width as number, height = full.result?.height as number;
     assert.ok(width >= 1 && width <= 400 && height >= 1);
     assert.deepEqual(jpegSize(Buffer.from(full.result?.data as string, 'base64')), { width, height });
+    // An annotated capture: the same size, and the helper says it drew every mark.
+    const annotated = await client.call({ id: 8, cmd: 'screenshot', args: { maxWidth: 400, marks: [{ n: 1, x: 10, y: 10, w: 80, h: 30 }, { n: 12, x: 200, y: 100, w: 40, h: 40 }] } });
+    assert.equal(annotated.ok, true, JSON.stringify(annotated.error));
+    assert.equal(annotated.result?.marksDrawn, 2);
+    assert.deepEqual(jpegSize(Buffer.from(annotated.result?.data as string, 'base64')), { width, height });
 
     // A window: its part of the main display, or the refusal when it has none there.
     const windows = (await client.call({ id: 4, cmd: 'list_windows' })).result?.windows as Array<{ id: string; bounds: { width: number } | null }>;

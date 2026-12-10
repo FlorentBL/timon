@@ -4,6 +4,7 @@
 // agent's coordinates with the same rules. Timon's ghost-pointer sheet is left out of the picture.
 import AppKit
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import ScreenCaptureKit
@@ -211,13 +212,96 @@ func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions) t
 func handleScreenshot(_ args: JSON) throws -> JSON {
   let maxWidth = try args.clampedInteger("maxWidth", default: defaultMaxWidth, 1...hardMaxWidth)
   let hidden = try exclusions(args)
+  let marks = try parseMarks(args["marks"])
   let (raw, size, region, window) = try captureRaw(maxWidth: maxWidth, windowId: args["windowId"], hidden: hidden)
-  guard let image = resized(raw, to: size), let data = jpeg(image, quality: jpegQuality) else { throw HelperError("capture_failed", "The capture could not be encoded.") }
-  log("screenshot \(size.width)x\(size.height) bytes=\(data.count)")
+  guard var image = resized(raw, to: size) else { throw HelperError("capture_failed", "The capture could not be encoded.") }
+  var drawMs = 0
+  if let marks {
+    let started = Date()
+    let display = primaryDisplay()
+    let area = region ?? Region(x: 0, y: 0, width: display.width, height: display.height)
+    guard let drawn = annotated(image, marks: marks, area: area) else { throw HelperError("capture_failed", "The capture could not be annotated.") }
+    image = drawn
+    drawMs = Int(Date().timeIntervalSince(started) * 1000)
+  }
+  guard let data = jpeg(image, quality: jpegQuality) else { throw HelperError("capture_failed", "The capture could not be encoded.") }
+  log("screenshot \(size.width)x\(size.height) bytes=\(data.count)" + (marks.map { " marks=\($0.count) drawMs=\(drawMs)" } ?? ""))
   var result: JSON = ["mimeType": "image/jpeg", "data": data.base64EncodedString(), "width": size.width, "height": size.height]
   if let region { result["region"] = ["x": region.x, "y": region.y, "width": region.width, "height": region.height] }
   if let window { result["window"] = window }
+  // Tells the caller the numbers are on the picture: an older helper ignores `marks` and answers without it.
+  if let marks { result["marksDrawn"] = marks.count }
   return result
+}
+
+// ── Numbered marks ─────────────────────────────────────────────────────────
+
+/// The most marks one capture carries: the caller's cap is 200.
+private let maxMarks = 200
+
+/// A rectangle to number on the capture, in screen points of the global display space (as the tree's bounds).
+struct Mark {
+  var n: Int
+  var x: Double, y: Double, w: Double, h: Double
+}
+
+/// `marks`: absent, or an array of at most 200 `{n, x, y, w, h}`; `n` from 1 to 999. Refused as a whole when one is bad.
+func parseMarks(_ value: Any?) throws -> [Mark]? {
+  guard let value else { return nil }
+  guard let list = value as? [Any], list.count <= maxMarks else { throw HelperError("invalid_args", "\"marks\" must be an array of at most \(maxMarks) marks.") }
+  return try list.map { entry in
+    guard let mark = entry as? JSON else { throw HelperError("invalid_args", "A mark is an object {n, x, y, w, h}.") }
+    let n = try mark.integer("n")
+    let x = try mark.number("x"), y = try mark.number("y"), w = try mark.number("w"), h = try mark.number("h")
+    guard (1...999).contains(n), w > 0, h > 0, [x, y, w, h].allSatisfy({ abs($0) <= 100_000 }) else {
+      throw HelperError("invalid_args", "A mark has a number from 1 to 999 and a non-empty rectangle on the screen.")
+    }
+    return Mark(n: n, x: x, y: y, w: w, h: h)
+  }
+}
+
+/// The capture with a thin frame and a small number on each mark. The frame is drawn twice (dark and wide,
+/// then bright and narrow) and the number is white on a dark tag: both read on a light and a dark background.
+/// `area` is the rectangle of the display the image shows, in points.
+func annotated(_ image: CGImage, marks: [Mark], area: Region) -> CGImage? {
+  let width = image.width, height = image.height
+  guard area.width > 0, area.height > 0, let context = CGContext(
+    data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+    space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+  context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+  let sx = Double(width) / area.width, sy = Double(height) / area.height
+  // Sizes follow the image a little: a 1024 px capture gets an 11 px number, a 2048 px one a 15 px number.
+  let fontSize = CGFloat(min(16, max(10, Double(width) / 1024 * 11)))
+  let font = CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
+  let dark = CGColor(srgbRed: 0.05, green: 0.05, blue: 0.08, alpha: 0.9)
+  let bright = CGColor(srgbRed: 1.0, green: 0.82, blue: 0.0, alpha: 1)
+  let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+  for mark in marks {
+    // Image pixels, top-left origin, then flipped: Core Graphics counts from the bottom.
+    let left = (mark.x - area.x) * sx, top = (mark.y - area.y) * sy
+    let box = CGRect(x: left, y: Double(height) - top - mark.h * sy, width: mark.w * sx, height: mark.h * sy).insetBy(dx: 0.5, dy: 0.5)
+    context.setStrokeColor(dark)
+    context.setLineWidth(3)
+    context.stroke(box)
+    context.setStrokeColor(bright)
+    context.setLineWidth(1.5)
+    context.stroke(box)
+
+    let text = NSAttributedString(string: String(mark.n), attributes: [
+      NSAttributedString.Key(kCTFontAttributeName as String): font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): white,
+    ])
+    let line = CTLineCreateWithAttributedString(text)
+    let bounds = CTLineGetImageBounds(line, context)
+    let tagWidth = max(bounds.width + 6, fontSize), tagHeight = fontSize + 3
+    // At the top-left corner, inside the frame; kept inside the picture.
+    let tagX = min(max(0, box.minX), Double(width) - tagWidth)
+    let tagY = min(max(0, box.maxY - tagHeight), Double(height) - tagHeight)
+    context.setFillColor(dark)
+    context.fill(CGRect(x: tagX, y: tagY, width: tagWidth, height: tagHeight))
+    context.textPosition = CGPoint(x: tagX + (tagWidth - bounds.width) / 2 - bounds.minX, y: tagY + (tagHeight - bounds.height) / 2 - bounds.minY)
+    CTLineDraw(line, context)
+  }
+  return context.makeImage()
 }
 
 /// A coarse picture of the screen (or of one window) for `wait_for` `stable`: 32 columns of at most 18 rows
