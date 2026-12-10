@@ -19,6 +19,7 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { RunStatusBadge } from './trace-panel';
 import { EMPTY_DEFINITION, formatRelative, type Workflow } from './types';
+import { sharedGet } from '@/lib/shared-read';
 
 export { WorkflowBuilder } from './builder';
 
@@ -93,7 +94,7 @@ export function WorkflowsPage() {
   useEffect(() => {
     if (!open) return;
     void (async () => {
-      const response = await fetch('/api/ui/agents', { cache: 'no-store' });
+      const response = await sharedGet('/api/ui/agents');
       const value = await readJson(response);
       const list = Array.isArray(value.agents) ? (value.agents as { name: string }[]).filter((item) => typeof item.name === 'string') : [];
       setAgents(list);

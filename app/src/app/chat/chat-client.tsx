@@ -233,8 +233,8 @@ import {
   belowHistoryFloor, contextWindowsWithShortKeys, cursorAfterPage, historyPageUrl, mergeOlderMessages, NO_HISTORY,
   OLDER_PAGES_MAX, parseHistoryEvents, parseHistoryPrelude, type HistoryCursor, type HistoryEvent,
 } from '@/lib/chat-history-page';
-import { spokenAnswer, turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
-import { answerSince, relayStep, type UndelegatedWatch } from '@/lib/gpt-live/relay';
+import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
+import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
 import { GptLiveStage } from '@/components/chat/gpt-live-stage';
@@ -635,6 +635,14 @@ type Msg = {
  *  startup context. */
 const LIVE_HISTORY_MESSAGES = 20;
 const LIVE_HISTORY_CHARS = 1500;
+
+/** A streamed agent bubble holds its prose as markdown in `text`, not in
+ *  `content`: the relay and the session history both render it before
+ *  reading it, or the voice hears nothing until a reload fills `content`. */
+const LIVE_RELAY_READER: RelayReader = {
+  markdown: (text) => agentTextHtml(text, currentHighlighterVersion()),
+  plain: (html) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '',
+};
 
 function voiceBubbleHtml(text: string): string {
   return `<p>${escapeHtml(text.replace(/\s+/g, ' ').trim())}</p>`;
@@ -5824,7 +5832,6 @@ export function ChatClient({
   useEffect(() => { if (currentMissionId) void flushJournal(); }, [currentMissionId, flushJournal]);
 
   const liveHistory = useCallback((): LiveHistoryMessage[] => {
-    const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
     const out: LiveHistoryMessage[] = [];
     const thread = messagesRef.current;
     // From the end: only the last messages are sent, and the agent's ones
@@ -5834,8 +5841,8 @@ export function ChatClient({
       if (message.role !== 'user' && message.role !== 'agent') continue;
       // A peer agent's injected turn is not the user speaking.
       if (message.role === 'user' && message.origin) continue;
-      const html = message.content + (message.text ? agentTextHtml(message.text, currentHighlighterVersion()) : '');
-      const text = plain(html).replace(/\s+/g, ' ').trim().slice(0, LIVE_HISTORY_CHARS);
+      const html = message.content + (message.text ? LIVE_RELAY_READER.markdown(message.text) : '');
+      const text = LIVE_RELAY_READER.plain(html).replace(/\s+/g, ' ').trim().slice(0, LIVE_HISTORY_CHARS);
       if (text) out.push({ role: message.role === 'user' ? 'user' : 'assistant', text });
     }
     return out.reverse();
@@ -5904,7 +5911,7 @@ export function ChatClient({
     if (!head.started) return;
     liveDelegations.current.shift();
     undelegatedTurn.current = null;
-    const text = spokenAnswer(answerSince(messages, head.before), (fragment) => new DOMParser().parseFromString(fragment, 'text/html').body.textContent ?? '');
+    const text = delegationAnswer(messages, head.before, LIVE_RELAY_READER);
     gptLiveReply(head.id, text || i18n('chatSurface.noWrittenAnswer'), !!text);
   }, [thinking, messages, gptLiveReply]);
 
@@ -5914,7 +5921,7 @@ export function ChatClient({
       thinking,
       delegationPending: liveDelegations.current.length > 0,
       messages,
-    }, (fragment) => new DOMParser().parseFromString(fragment, 'text/html').body.textContent ?? '');
+    }, LIVE_RELAY_READER);
     undelegatedTurn.current = step.watch;
     if (step.relay) gptLiveInform(step.relay);
   }, [thinking, messages, gptLiveState, gptLiveInform]);

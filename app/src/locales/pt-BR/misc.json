@@ -261,6 +261,7 @@
       "stopped": "parada manualmente",
       "timeout": "turno em silêncio por tempo demais",
       "turn_budget": "orçamento do turno atingido",
+      "tool_loop": "mesma chamada de ferramenta repetida",
       "crash": "parada inesperada",
       "unknown": "causa desconhecida"
     },

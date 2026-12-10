@@ -72,6 +72,7 @@ import {
   permissionHintKey,
   managesOwnPermissions,
   supportedPermissionModesFor,
+  unavailableModesFor,
   effectivePermissionMode,
   type BackendCatalog,
   type BackendName,
@@ -82,6 +83,7 @@ import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { RoleSvg } from '@/components/role-svg';
 import { useCapabilities } from '@/lib/capabilities';
 import { builtinMcpServers } from './builtin-mcp';
+import { sharedGet } from '@/lib/shared-read';
 
 type AgentSummary = {
   name: string;
@@ -481,7 +483,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   const fetchAll = useCallback(async () => {
     try {
       const [ar, sr, mr, rr, pr, tr, wr] = await Promise.all([
-        fetch('/api/ui/agents', { cache: 'no-store' }).then((r) =>
+        sharedGet('/api/ui/agents').then((r) =>
           r.ok ? r.json() : { agents: [] },
         ),
         fetch('/api/ui/skills', { cache: 'no-store' }).then((r) =>
@@ -1594,6 +1596,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                   onChange={(m) => updateDraft('mode', m)}
                   ignored={ownPermissions}
                   supported={supportedPermissionModesFor(catalog, draftBackend)}
+                  unavailable={unavailableModesFor(catalog, draftBackend)}
+                  backendLabel={catalog.backends.find((b) => b.id === draftBackend)?.label ?? ''}
                 />
               </FormRow>
               <FormRow label={t('editPage.allowedTools')} hint={t('editPage.allowedToolsHint')}>

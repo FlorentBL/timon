@@ -617,6 +617,14 @@ export class AcpSessionDriver implements SessionDriver {
       return { stopReason: won.stopReason };
     } catch (err) {
       const message = describe(err);
+      if (this.closed) {
+        // The runner let go of the session on purpose (a stop, a closed task):
+        // the turn was cut, it did not fail. The rejection stays, per the
+        // `close` contract; the thread shows a cut turn, as for the agents
+        // whose process is simply killed, not an error.
+        this.emit(this.mapper.finishTurn({ stopReason: 'cancelled' }));
+        throw new Error(message);
+      }
       this.emit(this.mapper.finishTurn({ error: message }));
       // The agent answered with an error but is still there: the turn failed,
       // the session did not. A dead one is the runner's to handle.

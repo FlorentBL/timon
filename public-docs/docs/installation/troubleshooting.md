@@ -341,6 +341,16 @@ environment. A variable set only in your terminal may not reach a service or
 desktop application. Setup and the diagnostic check the main agent's access. The diagnostic checks local credential availability; it
 does not contact the provider or verify whether a session has expired.
 
+## Windows: `codex login` fails with `persist_failed`
+
+Earlier versions of Timon exposed your Codex sign-in to missions through
+hard links when Windows refused a symbolic link (Developer Mode off), and Codex
+refuses to save a sign-in file that has more than one link. Run one Codex
+mission after updating: Timon gives `%USERPROFILE%\.codex\auth.json` a file of its
+own again, then `codex login` works. Missions now run on a copy of your sign-in,
+and when Codex renews the sign-in during a mission, Timon copies it back to
+`auth.json` at the end of the turn.
+
 ## Codex fails with "env: node: No such file or directory"
 
 Codex installed with npm is a small Node.js launcher that only starts the native

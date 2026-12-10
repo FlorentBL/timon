@@ -50,7 +50,11 @@ The CLI automatically finds the local daemon from `timon.config.json`, then the 
 timon --daemon https://your-daemon.example list
 ```
 
-Named daemon profiles are also supported. The generated CLI reference documents the source command syntax; avoid assuming that appending `--help` to every subcommand is harmless, because not every command has a dedicated help handler.
+Named daemon profiles are also supported. The generated CLI reference documents the source command syntax.
+
+## Help on one command
+
+`--help` or `-h` after any command or subcommand prints its usage and runs nothing: `timon project-todo add --help` shows how to add an idea, and adds none. Text that must start with a dash goes after `--`, which ends the options: `timon project-todo add -- --help` records the idea "--help".
 
 ## Durable text inputs
 

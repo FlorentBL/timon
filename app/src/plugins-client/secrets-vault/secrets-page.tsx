@@ -72,6 +72,7 @@ import {
   type SecretSummary,
 } from '@/lib/secrets';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
+import { sharedGet } from '@/lib/shared-read';
 
 type Project = { slug: string; name?: string };
 type Agent = { name: string };
@@ -134,7 +135,7 @@ export function SecretsClient() {
     void (async () => {
       const [rp, ra, rg, rm, rc] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
         fetch('/api/ui/plugins', { cache: 'no-store' }),
         // Superadmin only, and the one list with a provider that still waits for its key.
         fetch('/api/ui/backends/manage', { cache: 'no-store' }),

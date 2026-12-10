@@ -10,7 +10,8 @@
  *
  * A file owned by another program, read on every catalogue read:
  *   - the schema is loose — codex adds keys between versions, and a strict
- *     parse would reject the cache at the next CLI update;
+ *     parse would reject the cache at the next CLI update; an entry that does
+ *     not fit is skipped, the others still count;
  *   - absent, unreadable or invalid means no cache, never an error;
  *   - the parse is kept until the file's mtime changes.
  *
@@ -27,40 +28,47 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 /** `null` is how the CLI writes a key it has no value for: the same as an absent key. */
 const isAbsent = (value) => value === undefined || value === null;
 /**
- * What the cache must look like to be read at all: the schema the core validated with a library the
- * plugin does not carry. Loose on purpose — keys it does not know are ignored — and strict on what
- * becomes a slug or a CLI argument: one entry that does not fit and the whole cache is unusable
- * (the profile's own list serves), as before.
+ * The levels of one entry, or undefined when the entry gives none the reader can use (the profile's
+ * own then apply). A level that is not a plain name never reaches a CLI argument: it is left out.
+ * Codex accepts efforts it does not know yet (`ReasoningEffort::Custom`), so an odd name is a
+ * level to skip, not a reason to doubt the rest of the entry.
  */
-function parseCache(value) {
+function parseLevels(raw) {
+    if (isAbsent(raw) || !Array.isArray(raw) || raw.length > 12)
+        return undefined;
+    const levels = [];
+    for (const level of raw) {
+        if (isRecord(level) && typeof level.effort === 'string' && LEVEL_NAME.test(level.effort))
+            levels.push(level.effort);
+    }
+    return levels;
+}
+/**
+ * The models of the CLI's catalogue (`models_cache.json`, or what `codex debug models` prints: the
+ * same schema), or null when the document is not a catalogue at all. Loose on purpose — keys it does
+ * not know are ignored — and strict on what becomes a slug or a CLI argument: an entry that does not
+ * fit is skipped, never the whole list. Rejecting the document for one entry (as this reader did
+ * until 0.1.14) put the frozen list of the profile in place of the account's whenever the CLI
+ * shipped a field this reader had not seen yet.
+ */
+export function parseCodexModels(value) {
     if (!isRecord(value) || !Array.isArray(value.models) || value.models.length > 500)
         return null;
     const models = [];
     for (const model of value.models) {
         if (!isRecord(model) || typeof model.slug !== 'string' || model.slug.length < 1 || model.slug.length > 200)
-            return null;
-        if (model.visibility !== undefined && typeof model.visibility !== 'string')
-            return null;
-        let levels;
-        if (model.supported_reasoning_levels !== undefined) {
-            const raw = model.supported_reasoning_levels;
-            if (!Array.isArray(raw) || raw.length > 12)
-                return null;
-            levels = [];
-            for (const level of raw) {
-                if (!isRecord(level) || typeof level.effort !== 'string' || !LEVEL_NAME.test(level.effort))
-                    return null;
-                levels.push(level.effort);
-            }
-        }
+            continue;
+        if (!isAbsent(model.visibility) && typeof model.visibility !== 'string')
+            continue;
+        const levels = parseLevels(model.supported_reasoning_levels);
         // What becomes a rank, a label or a window is typed: a value of another type means a schema
-        // this reader does not know, and guessing its meaning would show the wrong list.
+        // this reader does not know, and guessing its meaning would show the wrong entry.
         if (!isAbsent(model.priority) && !(typeof model.priority === 'number' && Number.isFinite(model.priority)))
-            return null;
+            continue;
         if (!isAbsent(model.display_name) && !(typeof model.display_name === 'string' && model.display_name.length <= 200))
-            return null;
+            continue;
         if (!isAbsent(model.context_window) && !(typeof model.context_window === 'number' && Number.isFinite(model.context_window)))
-            return null;
+            continue;
         const label = typeof model.display_name === 'string' && model.display_name.trim() !== '' ? model.display_name : undefined;
         // Zero or a fraction is a placeholder, not a window: the profile's figure, or none, serves.
         const contextWindow = Number.isInteger(model.context_window) && model.context_window > 0 ? model.context_window : undefined;
@@ -95,7 +103,7 @@ function readCache() {
         return memo.read;
     let read = NO_CACHE;
     try {
-        const parsed = parseCache(JSON.parse(readFileSync(path, 'utf8')));
+        const parsed = parseCodexModels(JSON.parse(readFileSync(path, 'utf8')));
         if (parsed) {
             const levels = new Map();
             const slugs = [];

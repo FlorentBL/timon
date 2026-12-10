@@ -214,6 +214,16 @@ model, read from the model's resolved `reasoning`. Absent = levels only:
 `reasoningEffort` goes to the CLI as a level, so a budget or a switch must
 not be offered for it.
 
+***
+
+### unfencedOnlyModes?
+
+> `readonly` `optional` **unfencedOnlyModes?**: readonly `string`[]
+
+Modes honoured only outside Timon's mission fence
+(`PermissionStrategy.unfencedOnlyModes`): where the fence applies, they
+leave the supported list. Absent = none.
+
 ## Methods
 
 ### accountUsage()?

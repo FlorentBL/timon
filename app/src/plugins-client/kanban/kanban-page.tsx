@@ -48,6 +48,7 @@ import type { ProjectTodo } from './project-todo-types';
 import { movesTodoLanding, useLandingChanges } from './landing-events';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 import { subscribeMissionsPermissionChanges } from '@/lib/pending-permission-events';
+import { sharedGet } from '@/lib/shared-read';
 
 /** `tint`: the theme token (an HSL triple) the column's corner wash is drawn with. */
 type ColumnDef = { key: TaskStatus; labelKey: string; emptyKey: string; dot: string; tint: string };
@@ -132,7 +133,7 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
         fetch(`/api/ui/tasks?${taskQuery}`, { cache: 'no-store' }).then((r) =>
           r.ok ? r.json() : { tasks: [] },
         ),
-        fetch('/api/ui/agents', { cache: 'no-store' }).then((r) =>
+        sharedGet('/api/ui/agents').then((r) =>
           r.ok ? r.json() : { agents: [] },
         ),
         fetch('/api/ui/agents/active', { cache: 'no-store' }).then((r) =>

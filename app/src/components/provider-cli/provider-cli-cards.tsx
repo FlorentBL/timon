@@ -30,7 +30,7 @@ import {
 } from '@/lib/provider-clis';
 import { copyToClipboard } from '@/lib/clipboard';
 import { t } from '@/lib/i18n';
-import { openTerminalWindow } from '@/lib/terminal-web';
+import { openTerminalWindowSettled } from '@/lib/terminal-web';
 import { cn } from '@/lib/utils';
 import { ProviderSettingMenu } from '@/components/provider-page/provider-section';
 import { HostSignInDialog } from './host-sign-in-dialog';
@@ -213,9 +213,10 @@ function ProviderCliCard({ cli, job }: { cli: ProviderCli; job: InstallJob | nul
   const menuPath = Boolean(cli.path) && !pathShown;
   const menu = menuInstall || menuUpdate || menuCommand || menuPath;
 
+  const signInSend = useSignInSend();
   const terminalSignIn = (): void => {
     if (!host) return;
-    void host.signIn(cli.name).then(setOutcome);
+    void signInSend.send(() => host.signIn(cli.name)).then((next) => { if (next !== null) setOutcome(next); });
   };
 
   return (
@@ -245,7 +246,7 @@ function ProviderCliCard({ cli, job }: { cli: ProviderCli; job: InstallJob | nul
             )}
             {primary === 'signIn' && (
               <Button
-                type="button" size="sm" className="gap-1.5" disabled={blocked}
+                type="button" size="sm" className="gap-1.5" disabled={blocked || signInSend.sending}
                 onClick={inApp ? () => setDialog(true) : terminalSignIn}
                 data-host-sign-in-offer={inApp ? 'login' : undefined}
               >
@@ -331,8 +332,31 @@ function ProviderCliCard({ cli, job }: { cli: ProviderCli; job: InstallJob | nul
  * copied for a terminal of the person's choice.
  */
 export async function runSignInCommand(command: string): Promise<ProviderCliSignInOutcome> {
-  if (openTerminalWindow({ insert: command })) return 'terminal';
+  // Resolved once the terminal shows the line: the caller's button stays disabled until then.
+  if (await openTerminalWindowSettled({ insert: command })) return 'terminal';
   return (await copyToClipboard(command)) ? 'copied' : 'failed';
+}
+
+/**
+ * One sign-in line on its way at a time. `sending` disables the button until
+ * the terminal shows the line; a click that slips through anyway (the second
+ * half of a double click, the menu's item) returns null and types nothing.
+ */
+export function useSignInSend(): { sending: boolean; send: <T>(run: () => Promise<T>) => Promise<T | null> } {
+  const inFlight = useRef(false);
+  const [sending, setSending] = useState(false);
+  const send = useCallback(async <T,>(run: () => Promise<T>): Promise<T | null> => {
+    if (inFlight.current) return null;
+    inFlight.current = true;
+    setSending(true);
+    try {
+      return await run();
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  }, []);
+  return { sending, send };
 }
 
 /** The installer's own lines while it runs, newest at the bottom and kept in view. */

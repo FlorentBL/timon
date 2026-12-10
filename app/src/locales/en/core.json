@@ -1578,6 +1578,7 @@
     "interruptionStopped": "turn stopped by hand from the chat (the conversation stays resumable)",
     "interruptionTimeout": "mission killed: turn silent too long",
     "interruptionTurnBudget": "mission stopped: turn budget reached while still working",
+    "interruptionToolLoop": "mission stopped: the agent kept repeating the same tool call",
     "interruptionCrash": "mission killed: unexpected stop",
     "interruptionUnknown": "mission killed: undetermined cause (no usable signal)",
     "interruptionDefault": "mission interrupted",
@@ -2412,7 +2413,9 @@
     "permissionModeLabel": "Permission mode",
     "permissionModeIgnored": "This mode is ignored: the backend applies its own permission configuration. For opencode, edit the permission key of its opencode.json file.",
     "permissionModeRunsAsPlan": "This backend cannot run {mode}: the agent runs as plan (read-only). Choose one of the modes it supports.",
-    "permissionModeRunsAsAcceptEdits": "This backend has no judge of its own: the agent runs in Accept edits."
+    "permissionModeRunsAsAcceptEdits": "This backend has no judge of its own: the agent runs in Accept edits.",
+    "permissionModeFencedAuto": "Auto runs as Accept edits: under Timon's isolation, {backend}'s reviewer is never consulted.",
+    "permissionModeFencedBackend": "the CLI"
   },
   "route": {
     "unknown": "No page is registered for {path}.",

@@ -86,6 +86,12 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Ask you for a password, a code or an API key it must never see | `secret_request` |
 | Set up itself during the setup conversation: write its character, recruit its two teammates, create another TIM, finish (and ask for a picture) | `setup_set_soul`, `setup_recruit_team`, `setup_create_tim`, `setup_finish`, `setup_request_avatar` |
 
+### The explanation above a card
+
+Every tool that shows you a card takes an optional `message`, like the two forms of the [`timon_ask` server](#the-explanation-before-the-form): `terminal_propose`, `ui_render`, `secret_request`, `computer_use_propose`, `widgets_propose`, `islands_propose`, `nav_propose`, `ui_navigate`, `workflow_propose`, and `trigger_create` when the trigger runs a script. Timon posts it as an ordinary agent message, in markdown, right above the card and before you decide: why the agent asks, what the command or the change does, what to check. A card that does not open (a refused call, a secret already asked for, a page opened at once during a guided tour) posts no message, and a message is never posted twice.
+
+Agents are told to put every explanation there rather than in their reply: text an agent writes just before a card can stay in its reasoning, and text written after a card that waits for you only arrives once you answered. A card a plugin raises has no such message: it is not the agent speaking.
+
 `kanban_list` returns short rows (id, title, status, type, agent, project,
 priority, dependencies) of the agent's own project, unfinished tasks first, at
 most 100. It leaves out descriptions and closing comments: the agent reads one
@@ -300,6 +306,10 @@ project's agents then report to it, and it to your main agent.
 changes only the fields you pass and never moves the `cwd` of a project that
 already has one. All three need `projects:manage` on the account that launched
 the mission.
+`project_set_role` pins the agent that runs a task type on a project, with the
+same permission. It refuses an agent whose working directory is not the
+project's; pass `force: true` when the agent is meant to serve several projects
+(a researcher or an ops agent, for example).
 
 What a message does depends on its `kind`. A `request` wakes the agent it is
 addressed to and expects an answer; a `response` that answers a request goes

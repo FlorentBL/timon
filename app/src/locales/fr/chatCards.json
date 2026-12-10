@@ -55,6 +55,7 @@
       "cancelled": "Annulée",
       "expired": "Expirée, personne n'a répondu",
       "closed": "Close, le tour s'est arrêté",
+      "withdrawn": "Retirée, l'agent n'attend plus",
       "gone": "N'attend plus de réponse"
     },
     "fieldErrors": {
@@ -73,6 +74,7 @@
     },
     "errors": {
       "gone": "Cette demande n'attend plus de réponse.",
+      "withdrawn": "L'agent n'attendait plus cette réponse : elle n'a pas été envoyée.",
       "forbidden": "Vous seul pouvez accepter cette demande, depuis votre session.",
       "invalid": "Le formulaire du serveur a refusé ces valeurs.",
       "invalidWith": "Le formulaire du serveur a refusé ces valeurs : {message}",

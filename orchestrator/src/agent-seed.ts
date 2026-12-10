@@ -23,6 +23,7 @@ import { getAgent, listAgents } from './agent.js';
 import { loadConfig, missionModel } from './agent-config.js';
 import { canonicalAgentRoleId } from './agent-roles.js';
 import { dbApi } from './db.js';
+import { projectFromCwd } from './task-project.js';
 import { mainAgentName, projectOrchestratorName } from './main-agent.js';
 import { asBackendName, backendForModel, implicitBackendName } from './backends/index.js';
 import { oneShotProviderIds } from './backends/registry.js';
@@ -314,6 +315,45 @@ export function agentHoldingRole(slug: string, role: string): string | null {
 function conventionAgentName(slug: string, role: string): string {
   // Keep the historical name used in pinned roles, queued tasks and triggers.
   return `${slug}.${role === 'research' ? 'researcher' : role}`;
+}
+
+/**
+ * The folder a role agent seeded for project `slug` works in: the project's
+ * registered root. The named agent's own folder only stands in when that agent
+ * belongs to the project (the task carries no project, so its slug came from
+ * that agent, or the agent is stamped with it) and the project has no root.
+ *
+ * A lead with no project that names itself on another project's task is
+ * rerouted to the project's role agent: seeding that agent in the lead's folder
+ * left it outside the repository for good, so its tasks got no worktree and
+ * their review and merge were skipped. `null` when no folder can be trusted:
+ * the role agent is then not seeded at all.
+ */
+export function roleSeedCwd(
+  slug: string,
+  taskProject: string | null | undefined,
+  named: { project?: string | null; cwd?: string | null } | null | undefined,
+): string | null {
+  const projectCwd = dbApi.getProjectRow(slug.toLowerCase())?.cwd;
+  if (projectCwd) return projectCwd;
+  return named?.cwd && namedAgentBelongs(slug, taskProject, named) ? named.cwd : null;
+}
+
+/**
+ * Whether the agent a task names works in project `slug`: the task carries no
+ * project (its slug was read from that agent), or the agent is stamped with
+ * it, or its folder sits under `…/projects/<slug>`.
+ */
+export function namedAgentBelongs(
+  slug: string,
+  taskProject: string | null | undefined,
+  named: { project?: string | null; cwd?: string | null } | null | undefined,
+): boolean {
+  if (!taskProject) return true;
+  if (!named) return false;
+  const lowered = slug.toLowerCase();
+  return (named.project ?? '').toLowerCase() === lowered
+    || (projectFromCwd(named.cwd) ?? '').toLowerCase() === lowered;
 }
 
 /** Inputs shared by `previewRoleAgent` and `resolveRoleAgent`. */

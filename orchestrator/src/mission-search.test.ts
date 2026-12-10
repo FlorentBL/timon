@@ -184,10 +184,34 @@ test('the backfill is idempotent: replaying it duplicates no result', () => {
   assert.equal(before, 2);
   // cursor reset to zero = the whole history passed through the indexer again
   db.prepare(`UPDATE mission_search_state SET v = 0 WHERE k = 'event_cursor'`).run();
+  db.prepare(`DELETE FROM mission_search_state WHERE k = 'live'`).run();
   let guard = 0;
   while (!dbApi.reindexMissionSearch(50).done && guard++ < 100) { /* boucle de rattrapage */ }
   assert.equal(dbApi.searchMissions({ q: 'worktree' }).length, before);
   assert.equal(dbApi.missionSearchProgress().done, true);
+});
+
+test('events written after the catch-up keep the index reported as up to date', () => {
+  db.prepare(`UPDATE mission_search_state SET v = 0 WHERE k = 'event_cursor'`).run();
+  db.prepare(`DELETE FROM mission_search_state WHERE k = 'live'`).run();
+  assert.equal(dbApi.missionSearchProgress().done, false, 'a rewound cursor is still catching up');
+  let guard = 0;
+  while (!dbApi.reindexMissionSearch(1).done && guard++ < 100) { /* catch-up loop */ }
+  assert.equal(dbApi.missionSearchProgress().done, true);
+
+  // A busy daemon: new events land after the boot catch-up has stopped.
+  const id = seed('delta.main', 'mission vivante', ['un sujet écrit après le rattrapage']);
+  dbApi.insertEvent(id, 'system', { type: 'system', subtype: 'init' });
+  const p = dbApi.missionSearchProgress();
+  assert.equal(p.done, true, 'the head moved, the index did not fall behind');
+  assert.equal(p.cursor, p.maxEventId);
+  assert.equal(dbApi.searchMissions({ q: 'rattrapage' })[0]?.mission_id, id, 'the new event is searchable');
+
+  // A later catch-up (next boot, `timon mission reindex`) has nothing to rescan.
+  const r = dbApi.reindexMissionSearch(1);
+  assert.equal(r.done, true);
+  assert.equal(r.scanned, 0);
+  assert.equal(r.cursor, r.maxEventId);
 });
 
 test('an event deleted from the index leaves no orphan fragment', () => {

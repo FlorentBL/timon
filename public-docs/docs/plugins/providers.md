@@ -18,7 +18,7 @@ row that fits.
 | An endpoint that speaks the Anthropic API or OpenAI Responses, for your own installation | Nothing: a form or a JSON file | [Add a provider](../usage/add-a-provider.md) |
 | The same endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
 | An agent that is in the official ACP registry | Nothing: install it from Settings | [Agents from the ACP registry](#agents-from-the-acp-registry) |
-| An endpoint whose key must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
+| An OpenAI Responses endpoint whose token must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
 | An agent that speaks ACP and is not in the registry | One row of data on the daemon's ACP engine | [Write it with the SDK's provider kit](#write-it-with-the-sdks-provider-kit) |
 | A CLI that prints one JSON object per line | A provider definition: launch line and line parser | [Build a provider on the engine](#build-a-provider-on-the-engine) |
 | An agent reached over HTTP or WebSocket, no local process | A remote provider | [Drive a remote agent](#drive-a-remote-agent-with-no-local-process) |
@@ -494,33 +494,67 @@ published checksum · verified 1.5.0 available to replace it*.
 
 ## Add code for dynamic credentials
 
-Use a host entry point when a token must be refreshed. Declare `main` in the
-package, omit `timon.backends`, and keep `backends:register`, a secret setting,
-and the `settings` permission. For example, `lib/index.ts`:
+Use a host entry point when a token must be refreshed, for an endpoint that
+speaks the **OpenAI Responses API**: Timon's Codex provider runs it, and your
+code only supplies the token. Declare `main` in the package, omit
+`timon.backends`, require API 28 (`"apiVersion": 28`), and keep
+`backends:register`, a secret setting, and the `settings` permission. For
+example, `lib/index.ts`:
 
 ```ts
 import type { PluginContext, RegisteredProfile, EnvResolver } from '@timon-ai/sdk';
 
+const TOKEN_VARIABLE = 'BACKEND_ACME_GATEWAY_TOKEN';
+
 export function apply(ctx: PluginContext) {
-  const env: EnvResolver = () => {
-    const apiKey = ctx.settings.get('apiKey');
-    if (typeof apiKey !== 'string' || !apiKey) throw new Error('Missing provider key');
-    return { ANTHROPIC_AUTH_TOKEN: apiKey };
+  const env: EnvResolver = async () => {
+    const clientSecret = ctx.settings.get('clientSecret');
+    if (typeof clientSecret !== 'string' || !clientSecret) throw new Error('Missing client secret');
+    const token = await exchangeForAccessToken(clientSecret); // your OIDC or OAuth exchange
+    return { [TOKEN_VARIABLE]: token };
   };
   const profile: RegisteredProfile = {
-    id: 'acme-dynamic',
-    dialect: 'claude',
-    label: 'Acme dynamic credentials',
-    env: async () => ({
-      ...await env(),
-      ANTHROPIC_BASE_URL: 'https://anthropic.example.test',
-    }),
+    id: 'acme-gateway',
+    dialect: 'codex',
+    label: 'Acme gateway',
+    providerConfig: {
+      id: 'acme-gateway',
+      name: 'Acme gateway',
+      baseUrl: 'https://gateway.example.com/v1',
+      envKey: TOKEN_VARIABLE,
+      wireApi: 'responses',
+    },
+    env,
     defaultModel: 'example-model',
     models: [{ slug: 'example-model', label: 'Example model' }],
   };
   ctx.backends.registerProfile(profile);
 }
 ```
+
+The rules of such a profile:
+
+- **`env` returns the token and nothing else.** The object must hold exactly
+  one entry, named by `providerConfig.envKey`, with a non-empty value. Any
+  other key refuses the launch. The name must start with `OPENAI_` or
+  `BACKEND_`: the Codex CLI reads it, and other names are refused.
+- **`env` is a function.** It is called at every launch, so a token that lives
+  a few minutes is fresh for each mission. A literal value is refused.
+- **No `cmd`, no `credentialDirs`.** Timon's Codex provider chooses, checks and
+  launches its own program; your profile cannot replace it.
+- **`providerConfig.wireApi` is `'responses'`**, `providerConfig.id` is 1 to 40
+  letters, digits, `-` or `_`, and `baseUrl` is an http(s) URL.
+- **What your profile does not get.** Its missions receive no Timon token, no
+  secrets-vault entry, no subscription sign-in and no sign-in folder. Your
+  plugin's own `ctx.host.exec` still cannot run `codex`.
+
+A profile on Claude's or Codex's provider that breaks one of these rules can
+never launch. From API 28 `registerProfile` throws and names every rule it
+breaks. A plugin that declares an older API registers it, but the profile is
+never offered: the reason appears in the daemon's log and in Settings ›
+AI models. For an Anthropic-compatible endpoint, use the form or a backend file
+in [Add a provider](../usage/add-a-provider.md) instead, or write a provider of
+your own.
 
 Compile TypeScript to JavaScript and point `main` at that output before
 packaging. The file only imports types, so `@timon-ai/sdk` is a development
@@ -572,6 +606,10 @@ const env: EnvResolver = async (launch) => {
 };
 ```
 
+This example is for a provider of your own. On Timon's Codex provider, return
+only the variable `providerConfig.envKey` names: the endpoint is fixed in
+`providerConfig`, so it cannot change per user.
+
 What the function returns on a probe is not always thrown away: the profile's
 usage probe and the daemon's one-shot prompts (summaries, dreaming) start the
 CLI with it. A **local** per-user profile that returns `{}` there will see those
@@ -595,27 +633,23 @@ inside the function instead.
 
 ### Put a profile on a provider Timon ships
 
-Kimi is a profile on the Claude provider and Ollama Cloud a profile on Codex's:
-they bring an endpoint, a key and a model list, and inherit everything else. You
-can do the same. Register a profile whose `dialect` is `claude` or `codex` (the
-IDs of those providers) and your endpoint gets the launch line, the event
-decoding, the permission cards, session resume, usage-limit detection and the
-thinking controls of the provider it rides on, with no protocol code of yours.
+Ollama Cloud is a profile on the Codex provider: it brings an endpoint, a key
+and a model list, and inherits everything else. A plugin can do the same for an
+endpoint that speaks the OpenAI Responses API. Register a profile whose
+`dialect` is `codex`, following the rules of
+[Add code for dynamic credentials](#add-code-for-dynamic-credentials), and your
+endpoint gets the launch line, the event decoding, the permission cards,
+session resume and the thinking controls of the Codex provider, with no
+protocol code of yours.
 
-```ts
-ctx.backends.registerProfile({
-  id: 'acme-claude',
-  dialect: 'claude',
-  label: 'Acme (Anthropic API)',
-  env: async () => ({ ANTHROPIC_BASE_URL: 'https://anthropic.example.test', ANTHROPIC_AUTH_TOKEN: await freshToken() }),
-  defaultModel: 'example-model',
-  models: [{ slug: 'example-model', label: 'Example model' }],
-})
-```
+The Claude provider runs Claude Code, which a plugin's profile never launches:
+Kimi and GLM (Z.ai) are profiles shipped with Timon, not a recipe for plugins.
+For an endpoint that speaks the Anthropic API, use the form or a backend file in
+[Add a provider](../usage/add-a-provider.md).
 
 What to expect:
 
-- **Your profile waits for its provider.** If the Claude or Codex provider is not
+- **Your profile waits for its provider.** If the Codex provider is not
   loaded yet, or is switched off, your profile registers and stays inactive until
   it is back. A dialect that no provider supplies is refused with a reason, so a
   typo is not mistaken for a wait.
@@ -626,8 +660,8 @@ What to expect:
   and cannot choose the program to run: the provider you ride on launches its
   own CLI, and a provider you write yourself is refused if it launches `claude`,
   `codex`, `timon`, a shell or an interpreter. The subscription login of the underlying
-  provider is not yours either: your profile authenticates with the credentials
-  its `env` returns.
+  provider is not yours either: your profile authenticates with the token
+  its `env` returns, and its missions get no Timon token and no vault entry.
 - **Fallback.** Give a profile a `fallbackRank` only if you want Timon to pick it
   automatically when a quota runs out; leave it out for a provider of unknown
   quality.
@@ -697,12 +731,12 @@ Decide in this order:
 | Strategy | Required | Says |
 | --- | --- | --- |
 | `session` | yes | `store` (`global`: the CLI keeps the conversation in its own home; `per-mission`: Timon gives it a private folder), `resumable`, and optionally `notFound(stderr)` (this error means the session to resume is gone: Timon replays the turn on a new conversation and does not count it against the backend; declare it even when `resumable` is `false`, since the next turn of a mission still resumes), `maxPromptBytes`, `setModel` (switch the model of a live process) and `compact: { command }` (see below). A provider that reports no session id keeps no conversation: once a turn has ended without one, Timon starts each following turn from the user's message alone, whatever `resumable` says, and a single line in the chat tells the user. |
-| `permission` | yes | `model`: `mcp-bridge` (the CLI asks an injected tool before each tool use), `sandbox` (privileges are frozen at launch from `permission_mode`; there is no card) or `protocol` (the agent asks through its protocol and the driver forwards it). `none` is an admission that the CLI runs everything unguarded; the interface says so. `byAgent` for an agent that decides alone; `appliesMode` for a `protocol` provider that enforces the agent's permission mode itself before it asks (the agent editor then says the mode applies). `supportedModes` lists the only permission modes the CLI can honour, `plan` among them: every mode left out runs in `plan`, except `auto`, which runs in `acceptEdits` when you list it. An agent with no mode set runs as if set to `auto`. List `auto` only when the CLI has a judge of its own (a classifier or a reviewing model that decides each action and only sends up the doubtful ones), and turn that judge on at launch when the agent's mode is `auto`. A CLI without one leaves `auto` out and lists `acceptEdits`: Timon then offers no Auto mode for it, and agents it creates on it start in `acceptEdits`. |
+| `permission` | yes | `model`: `mcp-bridge` (the CLI asks an injected tool before each tool use), `sandbox` (privileges are frozen at launch from `permission_mode`; there is no card) or `protocol` (the agent asks through its protocol and the driver forwards it). `none` is an admission that the CLI runs everything unguarded; the interface says so. `byAgent` for an agent that decides alone; `appliesMode` for a `protocol` provider that enforces the agent's permission mode itself before it asks (the agent editor then says the mode applies). `supportedModes` lists the only permission modes the CLI can honour, `plan` among them: every mode left out runs in `plan`, except `auto`, which runs in `acceptEdits` when you list it. An agent with no mode set runs as if set to `auto`. List `auto` only when the CLI has a judge of its own (a classifier or a reviewing model that decides each action and only sends up the doubtful ones), and turn that judge on at launch when the agent's mode is `auto`. A CLI without one leaves `auto` out and lists `acceptEdits`: Timon then offers no Auto mode for it, and agents it creates on it start in `acceptEdits`. `unfencedOnlyModes` lists the modes whose judge lives in the CLI's own sandbox, which Timon's isolation turns off (it requires `nestedSandbox`): where the isolation applies (Linux and macOS, isolation not off), Timon withdraws them as if `supportedModes` left them out, so `auto` runs in `acceptEdits`. Each must be one the provider supports, never `plan`. |
 | `limits` | yes | `reporting`: `structured` (a typed rate-limit event), `textual` (a message to read) or `none`. It tells "no limit hit" from "we have no idea". |
 | `mcp` | yes | `timon: true` if Timon's own MCP servers can be handed to the provider. |
 | `launch(spawn, profile)` | when you own a process | Returns `cmd`, `args`, `initialStdin`, and optionally `env` and `cwd`. The daemon spawns it. |
 | `usage` | no | The account's consumption gauge: [see below](#report-the-accounts-usage). Absent means "no gauge", never zero. |
-| `models` | no | `discover(profile)`: the model IDs the CLI offers to the signed-in account. It rejects when the CLI cannot tell. |
+| `models` | no | `discover(profile)`: the model IDs the CLI offers to the signed-in account, or [`DiscoveredModel`](api-reference/provider/type-aliases/DiscoveredModel.md) objects that add a model's thinking levels and its `contextWindow` in tokens (API 27). A window fills the context gauge of a model the profile gives none; the profile's figure and the one the user typed in Settings win over it, and a value that is not a positive integer is dropped. It rejects when the CLI cannot tell. |
 | `reasoning` | no | `controls`: which thinking controls you can send for a custom model (`levels`, `budget`, `toggle`). |
 | `lifecycle` | no | `dispose(missionId)` and `enrich(event, missionId)`. |
 | `declares` | no | What the rest of Timon reads about the provider: [the table below](#register-a-provider-not-just-a-dialect). |
@@ -795,6 +829,20 @@ when the mission runs unattended (a task, a routine) or when your codec has no
 `answerHostRequest`. It answers `cancel` when nobody answers in time, when the
 turn is stopped and when the process exits. A request of a kind Timon does not
 know is declined. `answerHostRequest` must never throw.
+
+When your CLI gives a request up itself (the tool call that raised it was
+aborted, or timed out on the CLI's side), say so with a
+`host_request_cancelled` event (`HOST_REQUEST_CANCELLED`) carrying the same
+`requestId`. Timon closes the request in the conversation and sends no answer
+for it; a person who answers it afterwards is told the agent stopped waiting.
+
+```js
+// in parseLine, for the CLI's own "request withdrawn" frame
+return [{ type: HOST_REQUEST_CANCELLED, payload: { type: HOST_REQUEST_CANCELLED, requestId } }];
+```
+
+Without that event, the request stays open in the conversation until its delay
+runs out.
 
 
 ## Write it with the SDK's provider kit
@@ -1266,13 +1314,14 @@ see [Answer a request your CLI makes to Timon](#answer-a-request-your-cli-makes-
 session error detection and disposal; see
 [Dialect](api-reference/interfaces/Dialect.md). `discoverModels(profile)`
 returns the model IDs the CLI itself offers for the signed-in account (or
-`{ slug, supportedReasoningLevels }` objects, when the CLI declares thinking
-levels per model), when the
+`{ slug, supportedReasoningLevels, contextWindow }` objects, when the CLI
+declares thinking levels or a context window per model), when the
 provider has no public model listing to put in `modelsEndpoint`; it rejects
 when the CLI cannot tell, and Timon keeps the profile's `models` meanwhile.
 Returning objects requires `"apiVersion": 6` in the manifest: an older Timon
 reads every entry as a model ID, so a plugin that must also run there returns
-plain strings.
+plain strings. A Timon older than API 27 drops `contextWindow` and keeps the
+rest of the entry.
 Each model of the catalogue Timon serves also carries `reasoning`
 ([ModelReasoning](api-reference/type-aliases/ModelReasoning.md)): how its
 thinking is set (`levels`, `budget` or `toggle`) and where that comes from —
@@ -1548,10 +1597,16 @@ applies to any provider; the sections after it are what each CLI taught.
 - **On Windows, an npm-installed CLI is a `.cmd` shim.** Resolve and start it
   through `ctx.provider.binary`, never with a hand-written `spawn`. The bench's
   fake CLI writes a shim on Windows so you can test this.
-- **A copy of a credential file does not follow a token refresh.** If you give a
-  CLI a copy of its `auth.json` in a private folder, the CLI may refresh the token
-  in the copy only. Prefer `scratch.link` (symlink, then hard link, then copy; a
-  symlink needs a privilege on Windows) and re-link when the account changes.
+- **A copy of a credential file does not follow a token refresh, and a hard link
+  can break one.** If you give a CLI a copy of its `auth.json` in a private folder,
+  the CLI may refresh the token in the copy only. Prefer `scratch.link` (symlink,
+  then hard link, then copy; a symlink needs a privilege on Windows) and re-link
+  when the account changes. A CLI usually saves a refresh by renaming a temporary
+  file over the original, which replaces the link with a plain file, and some
+  (Codex) refuse to save a credential file that has more than one link: turn a
+  hard link into a copy, and when the sign-in rotates its refresh token, copy a
+  credential the CLI refreshed in the mission back to its source at the end of the
+  turn. The Codex provider does both (`provider-codex/lib/auth-link.js`).
 
 ### Claude Code
 

@@ -191,8 +191,32 @@ import { parseIntegrationId } from './integration-primitives.js';
  * problems a line reports for the project's health, its main action and the
  * Projects view's "To do" band. A manifest naming the slot must declare 24:
  * a host 23 has neither the slot nor the hook (docs/SDK-COMPAT.md §148).
+ *
+ * 27 — a model's context window in what a provider discovers. An entry of
+ * `ModelsStrategy.discover` / `Dialect.discoverModels` may carry
+ * `contextWindow` (tokens): a positive integer reaches the catalogue for a
+ * model the profile gives no window, below the profile's own figure and the
+ * one the user typed. Additive and not gated: an older Timon drops the field,
+ * so a provider that needs the gauge filled declares 27. 25 and 26 are taken
+ * by two waves not on `main` yet (docs/SDK-COMPAT.md §156, §157, §158).
+ *
+ * 28 — a plugin's profile on the official Responses provider. A profile
+ * registered with `ctx.backends.registerProfile` on a provider the release
+ * ships that serves the OpenAI Responses API (`codex`), with no command of its
+ * own, a `providerConfig` whose `wireApi` is `'responses'` and an `env`
+ * function that returns only the variable `providerConfig.envKey` names,
+ * launches as that provider's own profile: the provider keeps the launch line,
+ * the program and its identity check; the plugin only supplies the token, at
+ * every launch. Everything else stays third party (no mission token, no vault,
+ * no sign-in folder, `host:exec` unchanged). A profile that would run a program
+ * no plugin may run (`claude`, `codex`) and does not qualify is refused at
+ * registration from 28 on, and kept inactive with its reason before
+ * (docs/SDK-COMPAT.md §160).
  */
-export const PLUGIN_API_VERSION = 24;
+export const PLUGIN_API_VERSION = 28;
+
+/** First contract whose `registerProfile` refuses, rather than keeps inactive, a profile that could never launch. */
+export const PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION = 28;
 
 /** First contract that knows `ctx.fetchPublicImage` and the `http:public-images` permission. */
 export const PUBLIC_IMAGES_API_VERSION = 20;
