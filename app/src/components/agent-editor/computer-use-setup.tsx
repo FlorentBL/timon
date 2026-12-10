@@ -25,11 +25,6 @@ const MAC_PATHS: Partial<Record<ComputerCheckKey, string>> = {
   accessibility: 'computerSetup.pathAccessibility',
   screen: 'computerSetup.pathScreen',
 };
-/** The same paths when the grants belong to the "Timon Computer Use" helper rather than to Timon. */
-const HELPER_PATHS: Partial<Record<ComputerCheckKey, string>> = {
-  accessibility: 'computerSetup.pathAccessibilityHelper',
-  screen: 'computerSetup.pathScreenHelper',
-};
 
 /** Whether anything still needs the person: drives the polling. */
 export function setupIncomplete(setup: ComputerSetup): boolean {
@@ -117,8 +112,6 @@ export function ComputerUseSetupView({
   remoteName?: string;
 }): React.ReactElement {
   const mac = setup.platform === 'darwin';
-  // The grants belong to the helper app when the desktop runs it: every hint names it rather than Timon.
-  const helper = mac && !!setup.helper;
   // With Cua Driver the grants are Cua's, shown in its own block: the generic Timon lines would name the wrong app.
   const cua = setup.cua ?? null;
   const rows = COMPUTER_CHECK_KEYS.filter((key) => setup.checks[key] !== undefined && !(cua && (key === 'accessibility' || key === 'screen' || key === 'inputTool' || key === 'a11y')));
@@ -131,9 +124,9 @@ export function ComputerUseSetupView({
       <ul className="mt-1.5">
         {rows.map((key) => {
           const state = setup.checks[key]!;
-          const path = mac ? (helper ? HELPER_PATHS : MAC_PATHS)[key] : undefined;
+          const path = mac ? MAC_PATHS[key] : undefined;
           const label = key === 'inputTool'
-            ? t(!mac ? 'computerSetup.inputToolLinux' : helper ? 'computerSetup.inputToolHelper' : 'computerSetup.inputToolMac')
+            ? t(!mac ? 'computerSetup.inputToolLinux' : 'computerSetup.inputToolMac')
             : t(`computerSetup.${key}`);
           return (
             <Line key={key} label={label} state={state}>
@@ -141,7 +134,7 @@ export function ComputerUseSetupView({
               {path && <p className="text-[11.5px] text-muted-foreground">{t('computerSetup.pathLead')} {t(path)}</p>}
               {path && (key === 'accessibility' || key === 'screen') && (
                 // Seen by the agent's side too: the hint explains why a ticked entry can still be refused.
-                <p className="text-[11.5px] text-muted-foreground" data-computer-stale-hint={key}>{t(helper ? 'computerSetup.staleHintHelper' : 'computerSetup.staleHint')}</p>
+                <p className="text-[11.5px] text-muted-foreground" data-computer-stale-hint={key}>{t('computerSetup.staleHint')}</p>
               )}
               {path && (key === 'accessibility' || key === 'screen') && !remoteName && onReset && (
                 <div className="mt-1">
@@ -164,7 +157,7 @@ export function ComputerUseSetupView({
               {key === 'a11y' && (
                 <div className="text-[11.5px] text-muted-foreground">
                   <p>{t(state === 'unsupported' ? 'computerSetup.a11yUnsupported' : 'computerSetup.a11yOptional')}</p>
-                  {state === 'missing' && mac && <p>{t('computerSetup.pathLead')} {t(helper ? 'computerSetup.pathAccessibilityHelper' : 'computerSetup.pathAccessibility')}</p>}
+                  {state === 'missing' && mac && <p>{t('computerSetup.pathLead')} {t('computerSetup.pathAccessibility')}</p>}
                   {state === 'missing' && setup.platform === 'linux' && <p>{t('computerSetup.a11yLinux')}</p>}
                 </div>
               )}

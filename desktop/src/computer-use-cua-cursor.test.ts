@@ -73,20 +73,6 @@ test('moveTo only moves the overlay: window scope, never the real pointer', asyn
   assert.deepEqual(f.calls, [{ tool: 'move_cursor', args: { scope: 'window', target: { kind: 'window', pid: 10, window_id: 20 }, x: 5, y: 6 } }]);
 });
 
-test('the real pointer and the foreground delivery need the person\'s agreement, checked before any call', async () => {
-  const f = fakeSession();
-  const cursor = new AgentCursor(f.session);
-  await assert.rejects(cursor.moveRealPointer(1, 2, undefined), (e: unknown) => e instanceof CuaError && e.detail.refusal === 'consent_required');
-  await assert.rejects(cursor.moveRealPointer(1, 2, { realPointer: false }), CuaError);
-  await assert.rejects(cursor.moveRealPointer(1, 2, { realPointer: true }, true), CuaError);
-  assert.equal(f.calls.length, 0);
-  await cursor.moveRealPointer(1, 2, { realPointer: true });
-  await cursor.moveRealPointer(3, 4, { realPointer: true, foreground: true }, true);
-  assert.equal(f.calls[0]?.args.scope, 'desktop');
-  assert.equal(f.calls[0]?.args.delivery_mode, 'background');
-  assert.equal(f.calls[1]?.args.delivery_mode, 'foreground');
-});
-
 test('stop hides the cursor once', async () => {
   const f = fakeSession();
   const cursor = new AgentCursor(f.session);

@@ -52,13 +52,13 @@ Rather than listing applications one by one, you can let the agent use the whole
 
 Each allowed application carries its own mode, so one agent can work in the background in TextEdit and Notes and in the foreground in Discord. The setting **Default mode of new applications** (under **Allowed applications**) is only what a newly added application starts with; each line of the list has its own **Foreground / Free pointer / Background** choice.
 
-| | Foreground | Free pointer (macOS) | Background |
+| | Foreground | Free pointer | Background |
 |---|---|---|---|
-| What the agent uses | Screenshots, mouse, keyboard, and accessibility | Captures of the application's window alone, clicks and keys sent to that window, and accessibility | Accessibility only (`computer_a11y_tree`, `computer_a11y_action`) |
+| What the agent uses | Screenshots, mouse, keyboard, and accessibility | Captures of the application's window, clicks and keys sent to that window, and accessibility | Accessibility only (`computer_a11y_tree`, `computer_a11y_action`) |
 | Your screen, mouse and keyboard | The agent takes them | Stay yours: the agent has its own pointer, drawn hollow on your screen | Stay yours: you can keep working |
 | `focus_window`, `open_app`, the `focus` action, the keyboard fallback of `set_value` | Allowed | Allowed without bringing the window to the front | Refused (`computer_background_only`) |
-| Needs from the application | Nothing | That it takes clicks and keys sent to its window without the real pointer | A **rich accessibility tree** |
-| Examples | Games, canvas applications, a remote-desktop window, applications that draw their own controls | TextEdit, Notes | Native applications: TextEdit, Notes, Finder, Notepad, Calculator, many settings windows |
+| Needs | Nothing | [Cua Driver](#use-cua-driver-as-the-engine), and an application that takes clicks and keys sent to its window | A **rich accessibility tree** |
+| Examples | Games, canvas applications, a remote-desktop window, applications that draw their own controls | TextEdit, Notes (needs Cua Driver) | Native applications: TextEdit, Notes, Finder, Notepad, Calculator, many settings windows |
 
 Which applications are eligible for the background? Those whose controls the system describes: buttons, fields and menus with names and actions. A game or an application that draws everything on a canvas shows an **empty tree**, so only pixels work: allow it in the foreground. Applications built on a web engine sit in between: the tree of a browser page is usually rich once accessibility is on, but check it.
 
@@ -67,7 +67,6 @@ When you add an application from the open windows, Timon reads the tree of one o
 - **Rich accessibility: background possible**: at least three elements accept an action. The mode is pre-filled with Background.
 - **Limited accessibility: foreground advised**: a few elements only. The mode is pre-filled with Foreground.
 - **Empty tree: foreground only**: nothing but the window itself. The mode is pre-filled with Foreground.
-- **Known to work with a free pointer**: shown, on macOS, for an application Timon knows takes clicks and keys sent to its window. Unless its tree is rich, the mode is pre-filled with Free pointer instead of Foreground.
 - **Not checked**: an application added by name, or not open. It starts with the default mode, and you can open it and add it from the open windows to check it.
 
 You can always change the pre-filled mode. Only a person can set modes: an agent can narrow an application (from Foreground to Free pointer or Background, from Free pointer to Background) but never widen it, and cannot add one.
@@ -116,7 +115,7 @@ An agent starts an application itself with `computer_open_app`, or brings it to 
 - Timon finds which application that is **before** opening anything, and judges it as `focus_window` judges a window: it must be on the agent's list in the foreground mode (`computer_app_not_allowed`, `computer_background_only`), and with **All applications** on, an excluded application stays refused (`computer_app_excluded`), whatever name the agent used for it. Timon itself is never opened (`computer_timon_page`).
 - An application nobody has answers `computer_app_not_found`; one that fails to start, `computer_app_launch_failed`.
 - The agent does not use the shell, Spotlight or the Finder for this: an agent's commands run isolated from your session, so `open -a` fails there, and the desktop app opens the application on its behalf.
-- On macOS, `Timon Computer Use` opens it (see [Allow Timon on your system](#allow-timon-on-your-system)); without it, the desktop app does. Each opening appears in the agent's journal; for a path, only the application's name is kept.
+- On macOS, Cua Driver opens it when it drives (see [Use Cua Driver as the engine](#use-cua-driver-as-the-engine)); otherwise the desktop app does. Each opening appears in the agent's journal; for a path, only the application's name is kept.
 - Windows and Linux: not available yet (`computer_open_app_unsupported`). Open the application for the agent.
 
 `open_app` can also be a step of a chained call, for example open TextEdit, then type.
@@ -134,8 +133,8 @@ Instead of pausing for a fixed time after each action, an agent calls `computer_
 
 - `timeoutMs` is the longest wait: 10 seconds by default, 15 at most. The answer is `{ met, waitedMs, … }`. **A delay that runs out is not an error**: the answer is `met: false`, and the agent decides what to do. In a chained call, a `wait_for` step that times out does not stop the next steps: it is listed under `waits`.
 - The same list of allowed applications applies as for the reads it replaces. `window` and `foreground` can always be waited on, like `computer_list_windows`. `element` needs the window's application on the list, in any mode, like `computer_a11y_tree`, so an agent in the background mode can wait for a button without touching your screen. `stable` looks at the screen, like a screenshot, so it needs the application in front (or the window's) allowed in the foreground mode (`computer_app_not_allowed`, `computer_background_only`). It is checked when the wait starts.
-- `stable` compares a coarse fingerprint of the screen: a blinking cursor does not count as a change, a menu opening or a page loading does. The picture itself is never sent to the model, and not kept.
-- On macOS, `Timon Computer Use` waits and polls on its own, then answers once. Without it, and on Windows and Linux, the desktop app polls the same reads about every 150 ms (300 ms for an element), which is slower to notice a change, and for `stable` compares the exact bytes of a small capture, so a blinking cursor can keep it from settling. Turning computer use off with the stop switch ends a wait that the desktop app polls; one that `Timon Computer Use` holds ends at its own deadline.
+- `stable` compares a fingerprint of the screen: a menu opening or a page loading is a change. The picture itself is never sent to the model, and not kept.
+- The desktop app polls the same reads about every 150 ms (300 ms for an element), and for `stable` compares the exact bytes of a small capture, so a blinking cursor can keep it from settling. Pressing **Stop** ends a wait at once.
 - Each wait appears in the agent's journal with its condition, its arguments and how long it took. `computer_wait` stays for a fixed pause when there is nothing to watch for.
 
 ## Read a window by its elements
@@ -159,22 +158,19 @@ An agent can ask for a screenshot with **numbered elements** (`marks: true`, on 
 - At most 80 elements are numbered by default (`maxMarks`, up to 200). Above that, buttons, fields, links and other controls come first, then the elements placed higher on the screen. They are numbered top to bottom, then left to right, so the same screen keeps the same numbers.
 - A password field gets a number and its name, never its value. Nothing read from your windows is written to the logs.
 - The same checks apply as for a screenshot and a click: the application in front allowed in the foreground mode, never on a Timon window, refused on a locked screen. The agent's pointer and Timon's overlays do not appear on the picture.
-- An application without a tree (a game, a canvas) gets its screenshot with an empty list and `marksUnavailable: true`: the agent works with coordinates there. The same happens without `Timon Computer Use` on macOS, and on Windows and Linux for now, where the numbers cannot be drawn yet.
-- On macOS, `Timon Computer Use` keeps the tree of the window in front between requests and reads it again in the background after each action, so a numbered screenshot taken right after an action, and the `computer_a11y_tree` that follows, are quick. The kept copy is dropped at each action, when the application reports a change, and after 5 seconds in any case.
+- An application without a tree (a game, a canvas) gets its screenshot with an empty list and `marksUnavailable: true`: the agent works with coordinates there. The same happens when Cua Driver is not driving the window: the numbers are drawn on its captures only.
 
 The setup card has an optional **Accessibility tree** line. Without it, or where the system does not offer it yet, the agent works from screenshots as before. On Linux, accessibility must be turned on in the desktop session; Electron and Chromium applications build their tree only when accessibility is on, which Timon asks them for where the system allows it.
 
 ## Keep your mouse with the free pointer
 
-On macOS, an application set to **Foreground, free pointer** is driven in its own window while you keep working elsewhere:
+An application set to **Foreground, free pointer** is driven in its own window while you keep working elsewhere. It needs [Cua Driver](#use-cua-driver-as-the-engine):
 
-- The agent names the window (`computer_focus_window`, or a screenshot with its `windowId`). The window is not brought to the front, and a screenshot shows that window alone, even when other windows cover it.
-- Clicks, typing, keys and scrolling are sent to that window's application. Your pointer does not move and your keyboard focus stays where it is. The overlay draws the agent's pointer, hollow and dashed, where it acts, without the glide of the foreground pointer.
-- A point outside the window is refused (`point_outside_window`). Using the real screen, pointer or keyboard for that application is refused (`computer_virtual_only`).
-- Some applications ignore clicks or keys that do not come from the real pointer. Timon checks that a typed text changed something; when it did not, or the application is known to ignore such events, or the macOS helper on that computer is too old, the agent gets `computer_virtual_input_unsupported` (HTTP 422) and stops. It never falls back to your real pointer on its own: set the application to Foreground if you want it driven that way.
+- The agent names the window (`computer_focus_window`, or a screenshot with its `windowId`). The window is not brought to the front.
+- Clicks, typing, keys and scrolling are sent to that window's application. Your pointer does not move and your keyboard focus stays where it is. The agent has its own cursor, labelled with its name (see [The agent's own cursor and virtual screen](#the-agents-own-cursor-and-virtual-screen)).
+- Using the real screen, pointer or keyboard for that application is refused (`computer_virtual_only`).
+- Without Cua Driver, the agent gets `computer_virtual_input_unsupported` (HTTP 422) and stops. It never falls back to your real pointer on its own: set the application to Foreground if you want it driven that way.
 - Allowed applications, the Timon pages, a locked screen and Stop work as in the foreground.
-
-On Windows and Linux the mode is not available yet: the agent gets `computer_virtual_input_unsupported`.
 
 ## Work in the background
 
@@ -208,7 +204,7 @@ Only a computer that belongs to your own account can be chosen as an agent's tar
 
 | System | What to do |
 |---|---|
-| macOS | Allow **Timon Computer Use** (not Timon itself) under **Accessibility** (mouse and keyboard) and **Screen Recording** (screenshots), from the setup card or in **System Settings › Privacy & Security**. Timon Computer Use is a small helper app that Timon installs in its own folder and starts by itself; it is the one that holds the permissions, so they stay valid when Timon updates. If the first agent action happens before, macOS asks then. Screen Recording only applies to the helper once it has restarted: if screenshots still fail after granting it, restart Timon. If a permission looks ticked but is refused, press **Repair permissions** on the setup card of this computer: it clears both entries, restarts the helper and asks again (you can also remove the entry with **−** and add it again). The button is only on the computer itself; an agent's computer card shows the hint but not the button. If the helper cannot start, Timon uses its built-in scripts instead and asks for the permission for Timon itself, as before. |
+| macOS | Allow **Timon** under **Accessibility** (mouse and keyboard) and **Screen Recording** (screenshots), from the setup card or in **System Settings › Privacy & Security**. If the first agent action happens before, macOS asks then. Screen Recording only applies once Timon has restarted: if screenshots still fail after granting it, press **Restart Timon** on the setup card. If a permission looks ticked but is refused, press **Repair permissions** on the setup card of this computer: it clears both entries and asks again (you can also remove the entry with **−** and add it again). The button is only on the computer itself; an agent's computer card shows the hint but not the button. With Cua Driver, the permissions to give are [Cua Driver's](#allow-cua-driver) instead. |
 | Windows | Nothing to grant. Windows does not let Timon type into an application running as administrator unless Timon runs as administrator too. |
 | Linux | An **X11** session with the `xdotool` tool installed (`sudo apt install xdotool`, `sudo dnf install xdotool` or `sudo pacman -S xdotool`). |
 
@@ -216,7 +212,7 @@ Only a computer that belongs to your own account can be chosen as an agent's tar
 
 ## Use Cua Driver as the engine
 
-[Cua Driver](https://github.com/trycua/cua) (MIT licence) is a free tool that reads and drives the windows of other applications **in the background**: it presses a button through accessibility instead of moving your mouse, so you keep your pointer, your keyboard focus and the window in front. When Cua Driver is installed on the computer, Timon uses it for windows, accessibility trees, screenshots and input. When it is not, Timon keeps using its own helper, scripts or `xdotool`, as described above: nothing stops working.
+[Cua Driver](https://github.com/trycua/cua) (MIT licence) is a free tool that reads and drives the windows of other applications **in the background**: it presses a button through accessibility instead of moving your mouse, so you keep your pointer, your keyboard focus and the window in front. When Cua Driver is installed on the computer, Timon uses it for windows, accessibility trees, screenshots and input. When it is not, Timon keeps using its own scripts or `xdotool`, as described above: nothing stops working.
 
 Cua Driver only does the work. Everything that decides what an agent may do stays in Timon, in front of it: the [allowed applications and their mode](#choose-the-applications-it-may-use), the Timon pages that are always refused, the locked screen, **Stop** and the action journal. Timon never runs `cua-driver connect` and never gives Cua's own tool server to an agent. It also switches Cua's usage statistics off the first time it uses it (`cua-driver telemetry disable`) and refuses to use the driver if they cannot be switched off.
 
@@ -230,7 +226,7 @@ Version **0.73.7 or newer** is required. Timon looks for the program in the fold
 | Windows | Follow the Windows instructions in the [Cua repository](https://github.com/trycua/cua) | `%LOCALAPPDATA%\Programs\cua-driver`, `%LOCALAPPDATA%\cua-driver`, `%USERPROFILE%\.local\bin` |
 | Linux | Follow the Linux instructions in the [Cua repository](https://github.com/trycua/cua) | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
 
-To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own engine.
+To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
 
 ### Allow Cua Driver
 
@@ -252,7 +248,7 @@ Tried on Ubuntu 24.04 with GNOME on X11 and Cua Driver 0.73.7: windows are read,
 
 ### The agent's pointer
 
-When an agent acts in the background, your real pointer does not move. Timon draws the agent's own pointer where it acts, as described in [Watch the agent's pointer](#watch-the-agents-pointer). The cursor overlay of Cua Driver itself is not used.
+When an agent acts in the background, your real pointer does not move. the agent has its own cursor, as described in [The agent's own cursor and virtual screen](#the-agents-own-cursor-and-virtual-screen). With Cua Driver the agent never takes your real mouse or your keyboard.
 
 ### Virtual screen
 
@@ -299,18 +295,17 @@ This drawing lets your clicks through, never takes the keyboard and is left out 
 To change it, create `computer-pointer.json` in Timon's folder (`~/.timon` on macOS and Linux, `%USERPROFILE%\.timon` on Windows):
 
 ```json
-{ "motionMs": 200, "ghost": true, "keepAwake": true }
+{ "motionMs": 200, "ghost": true }
 ```
 
 - `motionMs`: how long the pointer glides, in milliseconds, up to 2000. `0` makes it jump as before.
 - `ghost`: `false` hides the pointer Timon draws over the screen.
-- `keepAwake`: `false` lets the display go to sleep while an agent works (macOS, see [Locked screen and sleep](#locked-screen-and-sleep)). The environment variable `TIMON_COMPUTER_KEEP_AWAKE` (`1` or `0`) overrides the file.
 
 Changes apply to the next action, without restarting Timon. On Linux, the drawing needs a desktop with compositing (GNOME, KDE Plasma, Cinnamon and most desktops have it); on a window manager without it, set `"ghost": false`.
 
 ## The agent's own cursor and virtual screen
 
-When Timon drives a window through Cua Driver, the agent gets a cursor of its own: an arrow labelled with the agent's name, drawn over the app, that glides to each target before the action. It never moves your real mouse, and it replaces the pointer Timon draws itself in the free-pointer mode.
+When Timon drives a window through Cua Driver, the agent gets a cursor of its own: an arrow labelled with the agent's name, drawn over the app, that glides to each target before the action. It never moves your real mouse.
 
 In **Settings → Computer use**, under **Agent cursor**, you can:
 
@@ -321,15 +316,11 @@ In **Settings → Computer use**, under **Agent cursor**, you can:
 
 Changes apply from the agent's next session. They are saved in `computer-pointer.json`, next to the settings above.
 
-## Locked screen and sleep
+## Locked screen
 
-On macOS, the Timon Computer Use helper checks that your screen can be used before an agent acts. When the session is **locked**, the **screen saver** is running, the **display is asleep**, or **another user's session** is in front (fast user switching), anything that needs the screen is refused with `computer_screen_locked` (HTTP 409): screenshots, click, double-click, move, drag, type, key, scroll, `computer_focus_window`, `computer_open_app` and `computer_wait_for` on a still screen. The message tells the agent to stop and warn you. Reading windows through accessibility (`computer_a11y_tree`, `computer_list_windows`, the other waits) is still allowed when macOS serves it.
+When the session is **locked**, the screen saver is running, the display is **asleep**, or **another user's session** is in front, Cua Driver cannot read or drive windows. The agent's action is then refused with `computer_screen_locked` (HTTP 409), and the message tells the agent to stop and warn you. While an agent waits like this, the banner and the bar on the screen read **Screen locked: the agent is waiting**, and the refusal appears in the action journal.
 
-While an agent waits like this, the banner and the bar on the screen read **Screen locked: the agent is waiting**, and the refusal appears in the action journal.
-
-Timon **never unlocks your Mac and never types a password**: you unlock it yourself, then tell the agent to carry on. Without the helper (when it is not installed or cannot start), nothing is read or refused, and a locked screen only makes the actions fail on their own.
-
-To keep the display from falling asleep in the middle of a task, Timon holds a macOS "prevent display sleep" assertion from the agent's first action. It lets go after the same quiet delay as the "agent active" banner (a few seconds without an action), and the moment you press **Stop**. The helper also drops it by itself after a minute if Timon disappeared. Set `keepAwake` to `false` in `computer-pointer.json` to turn it off. It cannot wake a screen that is already asleep or unlock a locked one.
+Timon **never unlocks your computer and never types a password**: you unlock it yourself, then tell the agent to carry on. Timon does not keep the display awake: if the screen goes to sleep in the middle of a task, wake it yourself.
 
 ## Stop it at any time
 

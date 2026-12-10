@@ -237,9 +237,7 @@ Coordinates are in the pixels of the last screenshot; the shell converts them to
 - Setup: `status` also returns `checks` (`desktop`, and per platform `accessibility`, `screen`, `inputTool`, `session`, plus `a11y`, each
   `ok` | `missing` | `unsupported`) and `needsRestart` (Screen Recording granted while the app ran). Two commands are
   reserved to people (`actor: "human"`, 403 otherwise): `request_permissions` (macOS: shows the Accessibility prompt and the
-  Screen Recording prompt, or opens Settings once already asked; elsewhere it only returns the status) and `restart_app`. `reset_permission { kind: "accessibility" | "screen" }` (macOS) runs `tccutil reset` for the bundle id that holds the grants (the helper's, `com.timon.desktop.computer-use`, when it answers, else this app's own read from its Info.plist; no shell, no caller-supplied argument), then asks again; `repair_permissions` does it for both lists, starts the helper again, then asks; both `501` elsewhere, and never forwarded from a remote agent daemon.
-  With the helper, a grant still missing after it was asked restarts the helper now and then (Screen Recording only reaches a new
-  process, so `needsRestart` stays false), and `staleGrant` turns true 20 s after the ask: the card then offers the repair.
+  Screen Recording prompt, or opens Settings once already asked; elsewhere it only returns the status) and `restart_app`. `reset_permission { kind: "accessibility" | "screen" }` (macOS) runs `tccutil reset` for this app's own bundle id, read from its Info.plist (no shell, no caller-supplied argument), then asks again; `repair_permissions` does it for both lists, then asks; both `501` elsewhere, and never forwarded from a remote agent daemon.
   The agent editor's setup card calls them through `/api/ui/computer/<command>`. On macOS 26 the Settings link may open
   "General" instead of the right pane, which cannot be detected: the card always prints the path.
   An agent's refused action answers `computer_unavailable` with what to ask the user (allow Timon under Privacy & Security,

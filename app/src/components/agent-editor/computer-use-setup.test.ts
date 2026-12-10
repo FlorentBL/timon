@@ -100,7 +100,7 @@ test('a missing macOS grant explains the stale entry; the reset button is local 
   });
 });
 
-test('macOS with the helper: the hints name Timon Computer Use, Repair permissions is local and flags a stale grant', async () => {
+test('macOS: Repair permissions is offered while a grant is missing, and only on this computer', async () => {
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseSetupView } = await import('./computer-use-setup');
     const repairs: string[] = [];
@@ -109,11 +109,10 @@ test('macOS with the helper: the hints name Timon Computer Use, Repair permissio
         setup, busy: false, onAllow: () => {}, onRestart: () => {}, onReset: () => {}, onRepair: () => repairs.push('repair'), ...(remoteName ? { remoteName } : {}),
       }));
     });
-    const missing = mac({ desktop: 'ok', accessibility: 'missing', screen: 'ok', inputTool: 'ok' }, { helper: 'Timon Computer Use' });
+    const missing = mac({ desktop: 'ok', accessibility: 'missing', screen: 'ok', inputTool: 'ok' });
     await render(missing);
     const text = doc.body.textContent ?? '';
-    assert.match(text, /Accessibility, then turn Timon Computer Use on/);
-    assert.match(text, /Input control \(Timon Computer Use\)/);
+    assert.match(text, /Accessibility/);
     assert.doesNotMatch(text, /osascript/);
     await React.act(async () => { (doc.querySelector('[data-computer-use-repair]') as HTMLElement).click(); });
     assert.deepEqual(repairs, ['repair']);
@@ -121,7 +120,7 @@ test('macOS with the helper: the hints name Timon Computer Use, Repair permissio
     await render(missing, 'MacBook');
     assert.ok(!doc.querySelector('[data-computer-use-repair]'));
     // Every grant given: no repair offered.
-    await render(mac({ desktop: 'ok', accessibility: 'ok', screen: 'ok', inputTool: 'ok' }, { helper: 'Timon Computer Use', available: true }));
+    await render(mac({ desktop: 'ok', accessibility: 'ok', screen: 'ok', inputTool: 'ok' }, { available: true }));
     assert.ok(!doc.querySelector('[data-computer-use-repair]'));
   });
 });

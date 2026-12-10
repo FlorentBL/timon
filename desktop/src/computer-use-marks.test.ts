@@ -1,14 +1,13 @@
 // Click by number: which elements get a number, in what order, and what a number means afterwards. The
-// macOS helper is scripted and the accessibility tree held in memory: no window is opened, nothing is clicked.
+// accessibility tree is held in memory: no window is opened, nothing is clicked.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { A11yRawNode } from './computer-use-a11y.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import { MAC_TRUST_SCRIPT } from './computer-use-input.js';
-import { MAC_HELPER_BUNDLE_ID } from './computer-use-mac-port.js';
-import { MARKS_DEFAULT_MAX, MarkStaleError, imageMarks, markCentre, resolveMark, selectMarks, type MarkSnapshot } from './computer-use-marks.js';
+import { MARKS_DEFAULT_MAX, MarkStaleError, resolveMark, selectMarks, type MarkSnapshot } from './computer-use-marks.js';
 import { ComputerCommandError, parseComputerCommand, type ComputerCommand } from './computer-use-protocol.js';
-import { ComputerUseService, type ComputerUseDeps, type MacHelperControl } from './computer-use-service.js';
+import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 
 const WINDOW = '100:1';
 const AREA = { x: 0, y: 0, width: 1440, height: 900 };
@@ -78,16 +77,6 @@ test('the cap keeps the controls first, then the higher placed', () => {
   assert.equal(selectMarks(many, { windowId: WINDOW, area: AREA, max: 5 }).length, 5);
 });
 
-test('marks are given in the pixels of the capture, as the clicks take them', () => {
-  const [mark] = selectMarks([node('0', 'window', 'W', 0, 0, 800, 600, []), node('0.0', 'button', 'OK', 100, 200, 50, 20)], { windowId: WINDOW, area: AREA });
-  // A 1440-point display captured at 720 px: half the size. A window capture starts at its region.
-  assert.deepEqual(imageMarks([mark!], { width: 1440, height: 900, scaleFactor: 2 }, { width: 720, height: 450 }),
-    [{ n: 1, id: `${WINDOW}#0.0`, role: 'button', name: 'OK', x: 50, y: 100, w: 25, h: 10 }]);
-  assert.deepEqual(imageMarks([mark!], { width: 1440, height: 900, scaleFactor: 1 }, { width: 400, height: 300, region: { x: 50, y: 100, width: 400, height: 300 } })[0],
-    { n: 1, id: `${WINDOW}#0.0`, role: 'button', name: 'OK', x: 50, y: 100, w: 50, h: 20 });
-  assert.deepEqual(markCentre(mark!, { width: 1440, height: 900, scaleFactor: 1, originX: 0, originY: 0 }), { x: 125, y: 210 });
-});
-
 test('a number holds only on the last annotated capture, and while its window stays where it was', () => {
   const marks = selectMarks(TREE, { windowId: WINDOW, area: AREA });
   const snapshot: MarkSnapshot = { windowId: WINDOW, windowBounds: { x: 0, y: 30, width: 800, height: 600 }, frame: { width: 1024, height: 640 }, marks };
@@ -118,89 +107,25 @@ test('the protocol takes marks on a capture, and a mark instead of x and y', () 
 // ── Through the service ─────────────────────────────────────────────────────
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
-const EDITOR = { id: WINDOW, title: 'Editor', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, bounds: { x: 0, y: 30, width: 800, height: 600 }, pid: 100 };
 
-function setup(options: { helper?: boolean; drawn?: boolean; a11y?: 'ok' | 'missing' } = {}) {
-  const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
-  const windows = { list: [EDITOR] as Array<typeof EDITOR> };
-  const port: MacHelperControl = {
-    bundleId: MAC_HELPER_BUNDLE_ID,
-    async call(cmd, args) {
-      calls.push({ cmd, args: args ?? {} });
-      switch (cmd) {
-        case 'status': return { accessibility: true, screenRecording: true, version: '0.1.14', protocol: 1, pid: 1, screen: { locked: false, asleep: false, onConsole: true } };
-        case 'a11y_probe': return { check: options.a11y ?? 'ok' };
-        case 'foreground': return { bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit', title: 'Editor', pid: 100 };
-        case 'list_windows': return { windows: windows.list };
-        case 'window_at': return { title: 'Editor', pid: 100 };
-        case 'keep_awake': return { held: true };
-        case 'input': return { steps: 1 };
-        case 'screenshot': {
-          const marks = Array.isArray(args?.marks) ? args.marks : null;
-          return { mimeType: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 1]).toString('base64'), width: 1024, height: 640, ...(marks && options.drawn !== false ? { marksDrawn: marks.length } : {}) };
-        }
-        default: throw new Error(`unexpected ${cmd}`);
-      }
-    },
-    async restart() { return true; },
-  };
+function setup(options: { a11y?: 'ok' | 'missing' } = {}) {
   const a11y = createFakeA11yBackend({ [WINDOW]: TREE }, options.a11y ?? 'ok');
   const deps: ComputerUseDeps = {
     platform: 'darwin', env: {}, display: () => display, cursor: () => ({ x: 0, y: 0 }),
     capture: async () => Buffer.from([0xff, 0xd8, 2]), screenPermission: () => 'granted',
-    // Without the helper, the scripts answer: the grant, and the application in front.
+    // The scripts answer: the grant, and the application in front.
     exec: async (command) => ({ stdout: command.args.includes(MAC_TRUST_SCRIPT) ? 'true' : JSON.stringify({ bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit', title: 'Editor', pid: 100 }) }),
     sleep: async () => undefined, activeMs: 30, a11y,
-    ...(options.helper === false ? {} : { macHelper: port }),
   };
   const svc = new ComputerUseService(deps);
   const run = (command: ComputerCommand) => svc.handle('agent', command, [{ app: 'TextEdit', mode: 'foreground' }]) as Promise<Record<string, unknown>>;
-  return { svc, run, calls, a11y, windows };
+  return { svc, run, a11y };
 }
 
 const stale = (error: unknown) => error instanceof ComputerCommandError && error.code === 'mark_stale' && error.statusCode === 409;
 
-test('an annotated capture draws the marks through the helper and lists them in the capture\'s pixels', async () => {
-  const { run, calls } = setup();
-  const shot = await run(parseComputerCommand('screenshot', { marks: true }));
-  const marks = shot.marks as Array<Record<string, unknown>>;
-  assert.equal(marks.length, 8);
-  assert.deepEqual(marks[1], { n: 2, id: `${WINDOW}#0.0.0`, role: 'button', name: 'Save', x: 284, y: 25, w: 43, h: 21 });
-  assert.equal(shot.marksUnavailable, undefined);
-  const drawn = calls.find((call) => call.cmd === 'screenshot')!;
-  // The helper gets the rectangles in screen points, with their numbers, and nothing else of the elements.
-  assert.deepEqual((drawn.args.marks as unknown[])[1], { n: 2, x: 400, y: 35, w: 60, h: 30 });
-  assert.ok(!JSON.stringify(drawn.args).includes('Save'));
-});
-
-test('a click by number lands on the centre of the mark; a capture without marks ends the numbers', async () => {
-  const { run, calls } = setup();
-  await run(parseComputerCommand('screenshot', { marks: true }));
-  await run(parseComputerCommand('click', { mark: 2 }));
-  const input = calls.filter((call) => call.cmd === 'input').at(-1)!;
-  assert.deepEqual((input.args.action as Record<string, unknown>), { kind: 'click', x: 430, y: 50, button: 'left', count: 1 });
-  await run(parseComputerCommand('double_click', { mark: 2 }));
-  await run(parseComputerCommand('screenshot', {}));
-  await assert.rejects(run(parseComputerCommand('click', { mark: 2 })), stale);
-});
-
-test('a number goes stale when its window moves, and does not exist without an annotated capture', async () => {
-  const { run, windows } = setup();
-  await assert.rejects(run(parseComputerCommand('click', { mark: 1 })), stale);
-  await run(parseComputerCommand('screenshot', { marks: true }));
-  windows.list = [{ ...EDITOR, bounds: { x: 50, y: 30, width: 800, height: 600 } }];
-  await assert.rejects(run(parseComputerCommand('scroll', { mark: 1, deltaY: 2 })), stale);
-});
-
-test('a11y_action by number acts on the element the mark numbered', async () => {
-  const { run, a11y } = setup();
-  await run(parseComputerCommand('screenshot', { marks: true }));
-  await run(parseComputerCommand('a11y_action', { mark: 6, action: 'select' }));
-  assert.deepEqual(a11y.acts.at(-1), { windowId: WINDOW, path: '0.3.0', action: 'select' });
-});
-
-test('without the helper, without accessibility, or with a helper that cannot draw: the capture comes back with marksUnavailable', async () => {
-  for (const options of [{ helper: false }, { a11y: 'missing' as const }, { drawn: false }]) {
+test('on the usual path (no Cua Driver) nothing is drawn: the capture comes back with marksUnavailable and no number holds', async () => {
+  for (const options of [{}, { a11y: 'missing' as const }]) {
     const { run } = setup(options);
     let shot: Record<string, unknown>;
     try { shot = await run(parseComputerCommand('screenshot', { marks: true })); }

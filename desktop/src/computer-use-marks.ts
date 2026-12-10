@@ -3,10 +3,10 @@
  * move, scroll or accessibility action names a number instead of guessing coordinates.
  *
  * The choice of the elements, their numbering and the check that a number still holds live here, pure
- * and tested. The service reads the tree and the windows, the macOS helper draws the numbers.
+ * and tested. The service reads the tree and the windows, Cua Driver captures the window and the numbers are drawn on it.
  */
 import { elementId, type A11yBounds, type A11yRawNode } from './computer-use-a11y.js';
-import { frameTransform, type DisplayInfo, type Frame } from './computer-use-geometry.js';
+import type { Frame } from './computer-use-geometry.js';
 
 /** How many marks a capture carries when the caller names no cap, and the most it may ask for. */
 export const MARKS_DEFAULT_MAX = 80;
@@ -38,9 +38,6 @@ export interface ScreenMark {
   /** The part of the element that shows on the capture. */
   bounds: A11yBounds;
 }
-
-/** A mark as the agent reads it: `x, y, w, h` in the pixels of the capture, as the clicks take them. */
-export interface ImageMark { n: number; id: string; role: string; name: string; x: number; y: number; w: number; h: number }
 
 /** The last annotated capture: what a number means until the next capture. */
 export interface MarkSnapshot {
@@ -152,16 +149,6 @@ export function selectMarks(nodes: readonly A11yRawNode[], options: SelectOption
   }));
 }
 
-/** The marks in the pixels of the capture, the frame the agent's coordinates are read in. */
-export function imageMarks(marks: readonly ScreenMark[], display: DisplayInfo, frame: Frame): ImageMark[] {
-  const { x, y, sx, sy } = frameTransform(display, frame);
-  return marks.map((mark) => ({
-    n: mark.n, id: mark.id, role: mark.role, name: mark.name,
-    x: Math.round((mark.bounds.x - x) * sx), y: Math.round((mark.bounds.y - y) * sy),
-    w: Math.max(1, Math.round(mark.bounds.width * sx)), h: Math.max(1, Math.round(mark.bounds.height * sy)),
-  }));
-}
-
 /** A number that no longer holds: the agent takes a new annotated capture. */
 export class MarkStaleError extends Error {}
 
@@ -182,12 +169,4 @@ export function resolveMark(snapshot: MarkSnapshot | null, n: number, current: A
     if (moved) throw new MarkStaleError('The window moved or changed size since the annotated capture. Take a new screenshot with marks.');
   }
   return mark;
-}
-
-/** The centre of a mark, in points of the display (what an input action takes). */
-export function markCentre(mark: ScreenMark, display: DisplayInfo): { x: number; y: number } {
-  return {
-    x: mark.bounds.x + mark.bounds.width / 2 - (display.originX ?? 0),
-    y: mark.bounds.y + mark.bounds.height / 2 - (display.originY ?? 0),
-  };
 }
