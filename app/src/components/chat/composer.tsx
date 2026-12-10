@@ -572,7 +572,9 @@ function ChatComposer() {
       * with the buttons. Left: how the next turn runs (model, reasoning,
       * permissions) as pills. Right: what acts on the message, gathered
       * around the send button. */}
-    <div className="flex items-center justify-between gap-2 pt-1">
+    {/* Measured as a container: the pills fold on the bar's own width,
+      * so a phone and a narrow island on a desktop both get it. */}
+    <div className="flex items-center justify-between gap-2 pt-1 [container-type:inline-size]">
       <ComposerSettingsPills
         agent={agent}
         liveStats={liveStats}
@@ -1160,6 +1162,12 @@ function ComposerSettingsPills({
   const thinkingBar = thinkingBarFor(catalog, effBackend, effModel);
   const showEffort = appearance.showEffort && thinkingBar !== null;
   const pill = composerPillClass(compact);
+  // Under 30rem the reasoning and permission pills keep their icon only:
+  // they cannot shrink (each word matters whole), and on a phone they slid
+  // under the gauge, the paperclip and the microphone. The word stays for
+  // screen readers.
+  const foldedLabel = '[@container_(max-width:30rem)]:sr-only';
+  const foldedPill = '[@container_(max-width:30rem)]:px-1.5';
 
   async function setEffort(level: string | null): Promise<void> {
     if (effortBusy || level === (reasoningEffort ?? null)) return;
@@ -1219,7 +1227,8 @@ function ComposerSettingsPills({
           value={reasoningEffort ?? null}
           busy={effortBusy}
           onPick={(level) => void setEffort(level)}
-          className={cn(pill, 'shrink-0')}
+          className={cn(pill, 'shrink-0', foldedPill)}
+          labelClassName={foldedLabel}
           compact={compact}
         />
       )}
@@ -1229,7 +1238,8 @@ function ComposerSettingsPills({
         <PermissionModeMenu
           missionId={currentMissionId}
           compact={compact}
-          className={cn(pill, 'shrink-0')}
+          className={cn(pill, 'shrink-0', foldedPill)}
+          labelClassName={foldedLabel}
           refreshKey={`${effBackend}:${thinking ? 'turn' : 'idle'}`}
         />
       )}

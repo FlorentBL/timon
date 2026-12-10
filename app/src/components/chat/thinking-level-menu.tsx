@@ -26,6 +26,7 @@ export function ThinkingLevelMenu({
   onPick,
   className,
   compact = false,
+  labelClassName,
 }: {
   bar: ThinkingBar;
   /** Effective level for the next turn, `null` = model default. */
@@ -34,6 +35,8 @@ export function ThinkingLevelMenu({
   onPick: (level: string | null) => void;
   className?: string;
   compact?: boolean;
+  /** Passed to the level's word, so a narrow host can show the icon alone. */
+  labelClassName?: string;
 }) {
   // A level the model doesn't know (inherited from another one) has no row:
   // the pill then reads as the default, like the picker's slider.
@@ -54,7 +57,7 @@ export function ThinkingLevelMenu({
           title={i18n('chatPage.reasoningLevelTitle')}
           className={className}
         >
-          <ThinkingLevelLabel label={label} explicit={!!known} afterModel={false} compact={compact} />
+          <ThinkingLevelLabel label={label} explicit={!!known} afterModel={false} compact={compact} labelClassName={labelClassName} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="min-w-44">
