@@ -1,31 +1,23 @@
 /**
- * `timon plugin check <dir>`: what a plugin author runs before sending a
- * package to someone else (TODO #643). It turns the mechanical part of the
- * "Pre-ship check" of `public-docs/docs/plugins/distribution.md` into findings
- * with a file and a line, and lists what only a person can judge.
+ * The checks a Timon plugin package goes through before it reaches someone
+ * else: `timon plugin check` on the author's machine, and the verification of
+ * an upload on the marketplace. They turn the mechanical part of the "Pre-ship
+ * check" of the distribution guide (docs.timon-ai.com/plugins/distribution)
+ * into findings with a file and a line, and list what only a person can judge.
  *
- * Read-only and local on purpose: no daemon route, no MCP tool (a folder
- * reader reachable from the network is a file reader), and the plugin's code
- * is never run — npm lists the files of a copy stripped of its `scripts`
- * (`npmPackLister`). Checks that need the code to run
- * (`inject`) stay with admission, at install time.
- *
- * The manifest, models-pack and signature verdicts are the ones the install
- * sheet (`PluginInstallSources.preview`) and admission give, through the same
- * functions: what passes here is what the recipient sees.
+ * Read-only, offline, and confined to the folder it is given: a file whose
+ * real path leaves the folder (a link, a `..`) is reported, never read. The
+ * plugin's code is never run. Nothing here knows the daemon or a Timon home:
+ * what only Timon can judge (the manifest, the signature, the Node the daemon
+ * runs) and the listing of files by npm are handed in by the caller
+ * (`CheckOptions`), so that the daemon and the marketplace give one verdict.
+ * Without them, the check says what it left aside.
  */
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
-import { getHost } from '../host/index.js';
-import type { ExecResult } from '../host/types.js';
-import { dictationModelsProblem, hasHostHalf, isPureTeamPack, teamDocumentProblem } from './loader.js';
-import { currentNodeRuntime, nodeEngineProblem, nodeEngineRange, nodeRangeSatisfied, type NodeRuntimeFacts } from './node-engine.js';
-import { dictationEgressLines, manifestField, readManifest, SENSITIVE_PLUGIN_PERMISSIONS, type PluginManifest } from './manifest.js';
-import { PLUGIN_PUBLIC_KEYS, type PluginPublicKey } from './pubkey.js';
-import { verifyPluginDirectory } from './signature.js';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-export type CheckLevel = 'error' | 'warn';
+export type CheckLevel = 'error' | 'warn' | 'info';
 
 export type CheckFinding = {
   level: CheckLevel;
@@ -42,24 +34,75 @@ export type JustifiedFinding = CheckFinding & { reason: string };
 
 /**
  * Where the list of shipped files came from: npm itself, the `files` field
- * read without npm, or the whole folder (no npm and no `files`).
+ * read without npm, the whole folder (no npm and no `files`), or an unpacked
+ * archive, every file of which ships.
  */
-export type PackSource = 'npm' | 'files' | 'folder';
+export type PackSource = 'npm' | 'files' | 'folder' | 'archive';
 
 /** Lists what `npm pack` would put in the archive; `null` when npm cannot be run. */
 export type PackLister = (dir: string) => Promise<{ files: string[] } | { error: string } | null>;
 
+/**
+ * What the checks need to know of a valid manifest. The caller reads the
+ * manifest with Timon's own reader, so what passes here is what admission
+ * admits.
+ */
+export type ManifestFacts = {
+  id: string;
+  label: string | null;
+  kind: readonly string[];
+  permissions: readonly string[];
+  /** Of the permissions, those the install sheet flags as sensitive. */
+  sensitive: readonly string[];
+  secrets: ReadonlyArray<{ name: string; mode: string }>;
+  /** `http.hosts`. */
+  hosts: readonly string[];
+  /** `provider.binaries`, whatever the kind. */
+  binaries: readonly string[];
+  /** `icon`, `cover` and `screenshots`: files the manifest names. */
+  assets: readonly string[];
+  /** `team.manifest`. */
+  team: string | null;
+  /** What the install sheet says about where a dictation plugin sends the voice. */
+  dictation: readonly string[];
+  licenseRequired: boolean;
+  /** A `kind: team` pack and nothing else: data only. */
+  pureTeamPack: boolean;
+  /** The package has a half that runs in the daemon's Node. */
+  hostHalf: boolean;
+};
+
+/** A refused manifest names the package.json key to point at (`null`: the top of the file). */
+export type ManifestVerdict =
+  | { ok: true; manifest: ManifestFacts }
+  | { ok: false; rule: 'manifest' | 'team'; key: string | null; message: string };
+
+export type ManifestReader = (json: Record<string, unknown>, dir: string) => ManifestVerdict;
+
+/** `signedFiles`: the files the signature covers, when the shipped list is known. */
+export type SignatureVerifier = (dir: string, signedFiles: readonly string[] | undefined) => { ok: true } | { ok: false; message: string };
+
+/** Judges `engines.node` against the Node the plugin's host half will run on. */
+export type EngineJudge = (json: Record<string, unknown>, manifest: ManifestFacts) => { level: 'error' | 'warn'; message: string } | null;
+
 export type CheckOptions = {
+  /** Every warning becomes an error. */
   strict?: boolean;
   /** The author's own words (name, handle, domain, project): each hit is an error. */
   deny?: readonly string[];
-  keys?: readonly PluginPublicKey[];
-  pack?: PackLister;
   /**
-   * The Node `engines.node` is read against: the daemon's, which the CLI asks
-   * for, otherwise this process's own (an estimate the message admits).
+   * The folder is an unpacked archive (the `package/` folder of a `.tgz`):
+   * every file in it ships, and nothing is listed with npm.
    */
-  runtime?: NodeRuntimeFacts;
+  archive?: boolean;
+  /** Lists the shipped files of a working folder; without it, `files` is read. */
+  pack?: PackLister;
+  /** Without it, the manifest is not validated and the rules that read it are skipped. */
+  manifest?: ManifestReader;
+  /** Without it, a `SIGNATURE` file is reported as not verified. */
+  signature?: SignatureVerifier;
+  /** Without it, `engines.node` is not read. */
+  engine?: EngineJudge;
 };
 
 export type InstallSheet = {
@@ -84,13 +127,17 @@ export type CheckReport = {
   warnings: number;
   findings: CheckFinding[];
   justified: JustifiedFinding[];
-  signature: 'signed' | 'unsigned' | 'invalid';
+  /** `unchecked`: a `SIGNATURE` is present, and no verifier was given. */
+  signature: 'signed' | 'unsigned' | 'invalid' | 'unchecked';
   packed: { source: PackSource; files: string[] };
-  /** What the recipient's install sheet will show; `null` when the manifest is refused. */
+  /** What the recipient's install sheet will show; `null` when the manifest is refused or not read. */
   sheet: InstallSheet | null;
   /** Rules no regex can decide: the author answers them. */
   manual: string[];
 };
+
+/** The key of `package.json` that holds a Timon manifest. */
+const MANIFEST_KEY = 'timon';
 
 /** A justification needs a reason: `timon-check:` alone explains nothing. */
 const JUSTIFICATION = /timon-check:\s*(\S.*?)\s*(?:\*\/|-->)?\s*$/;
@@ -123,7 +170,7 @@ const PACKED_RULES: readonly PackedRule[] = [
 
 type TextRule = {
   rule: string;
-  level: CheckLevel;
+  level: 'error' | 'warn';
   re: RegExp;
   message: (hit: string) => string;
   /** Lines of `package.json` metadata (author, repository…) say who publishes: not a leak. */
@@ -176,15 +223,34 @@ const BUNDLED_REACT = /__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED|__CLIE
 
 const METADATA_KEYS = ['name', 'author', 'contributors', 'maintainers', 'repository', 'bugs', 'homepage', 'funding', 'publisher'] as const;
 
+const LEVEL_RANK: Record<CheckLevel, number> = { error: 0, warn: 1, info: 2 };
+
 export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {}): Promise<CheckReport> {
   const dir = resolve(dirArg);
+  const root = realFolder(dir);
   const strict = opts.strict === true;
   const raw: CheckFinding[] = [];
   const add = (level: CheckLevel, rule: string, file: string, line: number, message: string) => {
     raw.push({ level, rule, file, line, message });
   };
 
-  const pkgText = readText(join(dir, 'package.json'));
+  // Nothing outside the folder is read: a link there would make the check a
+  // reader of the machine's files, and its findings would quote them.
+  const outside = new Set<string>();
+  const reportOutside = (path: string) => {
+    if (outside.has(path)) return;
+    outside.add(path);
+    add('error', 'outside-folder', path, 0, `\`${path}\` leads outside the plugin folder (a link or \`..\`): it was not read`);
+  };
+  const readInside = (path: string, maxBytes = Infinity): string | null => {
+    const at = insideFile(root, path);
+    if (at === 'outside') { reportOutside(path); return null; }
+    if (at === null) return null;
+    try { if (statSync(at.file).size > maxBytes) return null; } catch { return null; }
+    return readText(at.file);
+  };
+
+  const pkgText = readInside('package.json');
   let json: Record<string, unknown> | null = null;
   if (pkgText === null) add('error', 'package-json', 'package.json', 0, 'no readable package.json in this folder');
   else {
@@ -200,34 +266,21 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
   if (json && (typeof json.name !== 'string' || !json.name)) add('error', 'package-json', 'package.json', 1, 'package.json has no `name`');
   if (json && typeof json.version !== 'string') add('warn', 'package-json', 'package.json', 1, 'package.json has no `version`; the install sheet shows 0.0.0');
 
-  // Manifest: the very reader admission and the install sheet use.
-  let manifest: PluginManifest | null = null;
-  if (json) {
-    const res = readManifest(json);
-    if (!res.ok) {
-      const at = manifestField(json) === undefined ? 1 : lineOfKey('timon');
-      add('error', 'manifest', 'package.json', at, res.message);
-    } else {
-      const models = dictationModelsProblem(dir, res.manifest);
-      // The team document is checked by the reader admission uses, pack rules included.
-      const team = models ? null : teamDocumentProblem(dir, res.manifest);
-      if (models) add('error', 'manifest', 'package.json', lineOfKey('models'), models);
-      else if (team) add('error', 'team', 'package.json', lineOfKey('team'), team);
-      else manifest = res.manifest;
-    }
+  // Manifest: read by the caller with the reader admission and the install sheet use.
+  let manifest: ManifestFacts | null = null;
+  if (json && opts.manifest) {
+    const res = opts.manifest(json, dir);
+    if (res.ok) manifest = res.manifest;
+    else add('error', res.rule, 'package.json', res.key === null ? 1 : lineOfKey(res.key), res.message);
+  } else if (json) {
+    add('info', 'manifest-unchecked', 'package.json', lineOfKey(MANIFEST_KEY) || 1, 'the manifest was not validated by this check: Timon validates it when the plugin is installed');
   }
 
-  // engines.node: what the daemon refuses at install, and at load (TODO #763).
-  // Only a host half runs on the daemon's Node.
-  const range = json ? nodeEngineRange(json) : null;
-  if (json && manifest && range && hasHostHalf(dir, json, manifest)) {
-    const runtime = opts.runtime ?? currentNodeRuntime('local');
-    const fits = nodeRangeSatisfied(range, runtime.node);
-    if (fits === null) {
-      add('warn', 'node-engine', 'package.json', lineOfKey('engines'), `engines.node \`${range}\` is not a range Timon can read: it is not checked at install, so a daemon whose Node is too old loads the plugin anyway`);
-    } else if (!fits) {
-      add('error', 'node-engine', 'package.json', lineOfKey('engines'), nodeEngineProblem(json, manifest.id, runtime) ?? `engines.node \`${range}\` excludes Node ${runtime.node}`);
-    }
+  // engines.node: what the daemon refuses at install, and at load. Only a
+  // host half runs on the daemon's Node.
+  if (json && manifest && manifest.hostHalf && opts.engine) {
+    const problem = opts.engine(json, manifest);
+    if (problem) add(problem.level, 'node-engine', 'package.json', lineOfKey('engines'), problem.message);
   }
 
   // What will ship.
@@ -239,42 +292,51 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
     add('error', 'files', 'package.json', lineOfKey('files'), '`files` must be a list of paths');
   }
 
-  const lister = opts.pack ?? npmPackLister;
   let packed: { source: PackSource; files: string[] };
-  const listed = json ? await lister(dir) : null;
-  if (listed && 'files' in listed) packed = { source: 'npm', files: listed.files.map(toSlash).sort() };
+  if (opts.archive) packed = { source: 'archive', files: walk(dir, dir, true) };
   else {
-    if (listed && 'error' in listed) {
-      add('error', 'pack', 'package.json', 0, `npm pack refused this package: ${listed.error}`);
-    } else if (json) {
-      add('warn', 'npm-missing', 'package.json', 0, filesList
-        ? 'npm could not be run: the shipped files were read from `files`, which only approximates npm\'s own rules'
-        : 'npm could not be run and there is no `files`: every file of the folder was read as shipped');
+    const listed = json && opts.pack ? await opts.pack(dir) : null;
+    if (listed && 'files' in listed) packed = { source: 'npm', files: listed.files.map(toSlash).sort() };
+    else {
+      if (listed && 'error' in listed) {
+        add('error', 'pack', 'package.json', 0, `npm pack refused this package: ${listed.error}`);
+      } else if (json) {
+        add('warn', 'npm-missing', 'package.json', 0, filesList
+          ? 'npm could not be run: the shipped files were read from `files`, which only approximates npm\'s own rules'
+          : 'npm could not be run and there is no `files`: every file of the folder was read as shipped');
+      }
+      packed = { source: filesList ? 'files' : 'folder', files: filesFromFolder(dir, filesList, json) };
     }
-    packed = { source: filesList ? 'files' : 'folder', files: filesFromFolder(dir, filesList, json) };
   }
   const shipped = new Set(packed.files);
+  for (const path of packed.files) {
+    if (insideFile(root, path) === 'outside') reportOutside(path);
+  }
 
   // Signature: absent is the author's state before the distributor signs;
   // present and wrong is what the recipient's Timon refuses outright. It
-  // covers what npm ships (`timon plugin sign`), so a working folder is read
-  // through that list; without npm, through the whole folder as before.
+  // covers what ships (`timon plugin sign`), so a working folder is read
+  // through npm's list; without npm, through the whole folder.
   const hasSignature = existsSync(join(dir, 'SIGNATURE'));
-  const signedFiles = packed.source === 'npm' ? packed.files.filter((f) => f !== 'SIGNATURE') : undefined;
-  const verdict = verifyPluginDirectory(dir, opts.keys ?? PLUGIN_PUBLIC_KEYS, new Date(), signedFiles);
-  let signature: CheckReport['signature'] = 'signed';
-  if (!verdict.ok) {
-    if (!hasSignature) {
-      signature = 'unsigned';
-      add('warn', 'unsigned', 'package.json', 0, manifest && isPureTeamPack(manifest)
-        ? 'the team pack is not signed: it loads with an Unsigned badge and warning (signing goes through the distributor)'
-        : 'the package is not signed: it only loads where developer mode is open (signing goes through the distributor)');
-    } else {
+  const signedFiles = packed.source === 'npm' || packed.source === 'archive' ? packed.files.filter((f) => f !== 'SIGNATURE') : undefined;
+  let signature: CheckReport['signature'];
+  if (!hasSignature) {
+    signature = 'unsigned';
+    add('warn', 'unsigned', 'package.json', 0, manifest?.pureTeamPack
+      ? 'the team pack is not signed: it loads with an Unsigned badge and warning (signing goes through the distributor)'
+      : 'the package is not signed: it only loads where developer mode is open (signing goes through the distributor)');
+  } else {
+    const verdict = opts.signature ? opts.signature(dir, signedFiles) : null;
+    if (verdict && !verdict.ok) {
       signature = 'invalid';
       add('error', 'signature', 'SIGNATURE', 0, `the signature does not match this package (${verdict.message}); the recipient's Timon refuses it`);
+    } else {
+      signature = verdict ? 'signed' : 'unchecked';
+      if (!verdict) add('info', 'signature-unchecked', 'SIGNATURE', 0, 'the signature was not verified by this check: Timon verifies it when the plugin is installed');
+      if (packed.source === 'npm' && !shipped.has('SIGNATURE')) {
+        add('error', 'signature', 'package.json', lineOfKey('files'), '`SIGNATURE` is not among the shipped files: the archive reaches the recipient unsigned (add "SIGNATURE" to `files`, then sign again)');
+      }
     }
-  } else if (packed.source === 'npm' && !shipped.has('SIGNATURE')) {
-    add('error', 'signature', 'package.json', lineOfKey('files'), '`SIGNATURE` is not among the shipped files: the archive reaches the recipient unsigned (add "SIGNATURE" to `files`, then sign again)');
   }
 
   for (const path of packed.files) {
@@ -294,11 +356,11 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
     }
   }
   if (manifest) {
-    for (const asset of [manifest.icon, manifest.cover, ...manifest.screenshots]) {
+    for (const asset of manifest.assets) {
       if (asset && !shipped.has(normalizeRel(asset))) add('warn', 'asset', 'package.json', lineOf(pkgText ?? '', asset), `\`${asset}\` is named by the manifest but not shipped`);
     }
     // A team pack without its document installs no agent: the recipient's Timon refuses it.
-    const team = manifest.team?.manifest;
+    const team = manifest.team;
     if (team && !shipped.has(normalizeRel(team))) add('error', 'team', 'package.json', lineOf(pkgText ?? '', team), `\`team.manifest\` points at \`${team}\`, which is not in the package`);
   }
 
@@ -308,11 +370,7 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
   for (const path of packed.files) {
     if (path === 'SIGNATURE' || path.split('/').includes('node_modules')) continue;
     if (!TEXT_EXTENSIONS.has(extname(path).toLowerCase())) continue;
-    const abs = join(dir, ...path.split('/'));
-    let size = 0;
-    try { size = statSync(abs).size; } catch { continue; }
-    if (size > MAX_SCANNED_BYTES) continue;
-    const text = readText(abs);
+    const text = readInside(path, MAX_SCANNED_BYTES);
     if (text === null) continue;
     texts.set(path, text);
     const isPackageJson = path === 'package.json';
@@ -350,18 +408,18 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
   const readme = packed.files.find((p) => /^readme(?:\.|$)/i.test(p));
   if (!readme) add('warn', 'readme', 'package.json', 0, 'no README ships: the recipient has nowhere to read permissions, settings and prerequisites');
   if (manifest && readme) {
-    const text = (texts.get(readme) ?? readText(join(dir, readme)) ?? '').toLowerCase();
-    for (const decl of manifest.http?.hosts ?? []) {
-      if (!text.includes(decl.host.toLowerCase())) add('warn', 'readme-hosts', readme, 0, `the README does not name \`${decl.host}\`, a host the plugin reaches (http:outbound)`);
+    const text = (texts.get(readme) ?? readInside(readme) ?? '').toLowerCase();
+    for (const host of manifest.hosts) {
+      if (!text.includes(host.toLowerCase())) add('warn', 'readme-hosts', readme, 0, `the README does not name \`${host}\`, a host the plugin reaches (http:outbound)`);
     }
-    for (const bin of manifest.provider?.binaries ?? []) {
-      if (!text.includes(bin.name.toLowerCase())) add('warn', 'readme-binaries', readme, 0, `the README does not name \`${bin.name}\`, a program the plugin runs (host:exec)`);
+    for (const bin of manifest.binaries) {
+      if (!text.includes(bin.toLowerCase())) add('warn', 'readme-binaries', readme, 0, `the README does not name \`${bin}\`, a program the plugin runs (host:exec)`);
     }
   }
   // A plugin that declares connection types reaches the address of each
   // connection once an administrator approved it: those destinations are
   // chosen and reviewed per connection, not named in advance.
-  if (manifest?.permissions.includes('http:outbound') && !(manifest.http?.hosts ?? []).length
+  if (manifest?.permissions.includes('http:outbound') && !manifest.hosts.length
     && !manifest.permissions.includes('connections:register')) {
     add('warn', 'http-hosts', 'package.json', lineOfKey('permissions'), '`http:outbound` without `http.hosts`: the install sheet cannot show which domains the plugin reaches');
   }
@@ -371,14 +429,14 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
   const justified: JustifiedFinding[] = [];
   for (const f of raw) {
     const reason = f.line > 0 ? justificationAt(texts.get(f.file) ?? null, f.line) : null;
-    const level: CheckLevel = strict ? 'error' : f.level;
+    const level: CheckLevel = strict && f.level !== 'info' ? 'error' : f.level;
     if (reason) justified.push({ ...f, level, reason });
     else findings.push({ ...f, level });
   }
-  findings.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1)
+  findings.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level])
     || a.file.localeCompare(b.file) || a.line - b.line);
   const errors = findings.filter((f) => f.level === 'error').length;
-  const warnings = findings.length - errors;
+  const warnings = findings.filter((f) => f.level === 'warn').length;
 
   return {
     dir,
@@ -394,6 +452,13 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
     manual: manualChecks(manifest),
   };
 }
+
+const SOURCE_LABEL: Record<PackSource, string> = {
+  npm: 'npm pack',
+  files: '`files`, without npm',
+  folder: 'whole folder, without npm',
+  archive: 'unpacked archive',
+};
 
 /** One line per finding, `level  rule  file:line  message`, then what is left to a person. */
 export function formatCheckReport(report: CheckReport): string {
@@ -411,7 +476,7 @@ export function formatCheckReport(report: CheckReport): string {
     if (s.binaries.length) out.push(`  programs: ${s.binaries.join(', ')}`);
     for (const line of s.dictation) out.push(`  dictation: ${line}`);
   }
-  out.push(`Shipped files (${report.packed.source === 'npm' ? 'npm pack' : report.packed.source === 'files' ? '`files`, without npm' : 'whole folder, without npm'}): ${report.packed.files.length}`);
+  out.push(`Shipped files (${SOURCE_LABEL[report.packed.source]}): ${report.packed.files.length}`);
   if (report.justified.length) out.push(`Justified with timon-check: ${report.justified.length}`);
   out.push('', 'To check by hand:');
   for (const item of report.manual) out.push(`  - ${item}`);
@@ -419,59 +484,74 @@ export function formatCheckReport(report: CheckReport): string {
   return out.join('\n');
 }
 
-/** Exit code of the command: 0 nothing blocks, 1 something does. Usage errors (64) are the CLI's. */
+/** Exit code of the command: 0 nothing blocks, 1 something does. Usage errors (64) are the caller's. */
 export function checkExitCode(report: CheckReport): 0 | 1 {
   return report.ok ? 0 : 1;
 }
+
+export type PackExecResult = { code: number; stdout: string; stderr: string };
+
+/**
+ * Runs a program by name, without a shell, and resolves with its exit code
+ * and output; rejects when the program cannot be found.
+ */
+export type PackExec = (
+  command: string,
+  args: string[],
+  opts: { cwd: string; timeout: number; maxBuffer: number },
+) => Promise<PackExecResult>;
 
 /**
  * The real lister: `npm pack --dry-run --json` on a copy of the folder whose
  * package.json has no `scripts`. Not on the folder itself: npm 10 runs
  * `prepare` on a local pack even under `--ignore-scripts`, which would run the
  * plugin's code. The copy leaves out what npm never ships (`.git`, `.npmrc`,
- * and `node_modules` unless the package bundles dependencies).
+ * and `node_modules` unless the package bundles dependencies). How npm is
+ * started is the caller's (`exec`): this package runs no program itself.
  */
-export const npmPackLister: PackLister = async (dir) => {
-  const json = readJsonObject(join(dir, 'package.json'));
-  if (!json) return { error: 'no readable package.json' };
-  const bundles = Boolean(json.bundleDependencies ?? json.bundledDependencies);
-  const stage = mkdtempSync(join(tmpdir(), 'timon-plugin-check-'));
-  try {
-    cpSync(dir, stage, {
-      recursive: true,
-      filter: (src) => {
-        const name = basename(src);
-        return name !== '.git' && name !== '.npmrc' && (bundles || name !== 'node_modules');
-      },
-    });
-    const { scripts: _scripts, ...rest } = json;
-    writeFileSync(join(stage, 'package.json'), JSON.stringify(rest, null, 2));
-    let r: ExecResult;
+export function createNpmPackLister(exec: PackExec): PackLister {
+  return async (dir) => {
+    const json = readJsonObject(join(dir, 'package.json'));
+    if (!json) return { error: 'no readable package.json' };
+    const bundles = Boolean(json.bundleDependencies ?? json.bundledDependencies);
+    const stage = mkdtempSync(join(tmpdir(), 'timon-plugin-check-'));
     try {
-      r = await getHost().execAsync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-        cwd: stage, timeout: 120_000, maxBuffer: 32 * 1024 * 1024,
+      cpSync(dir, stage, {
+        recursive: true,
+        filter: (src) => {
+          const name = basename(src);
+          return name !== '.git' && name !== '.npmrc' && (bundles || name !== 'node_modules');
+        },
       });
-    } catch {
-      return null; // npm not on PATH: the adapter could not resolve it
+      const { scripts: _scripts, ...rest } = json;
+      writeFileSync(join(stage, 'package.json'), JSON.stringify(rest, null, 2));
+      let r: PackExecResult;
+      try {
+        r = await exec('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+          cwd: stage, timeout: 120_000, maxBuffer: 32 * 1024 * 1024,
+        });
+      } catch {
+        return null; // npm not on PATH: the caller could not resolve it
+      }
+      if (r.code !== 0) {
+        if (npmCouldNotStart(r)) return null;
+        return { error: firstLine(r.stderr) || `exit code ${r.code}` };
+      }
+      return packListOf(r.stdout);
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
     }
-    if (r.code !== 0) {
-      if (npmCouldNotStart(r)) return null;
-      return { error: firstLine(r.stderr) || `exit code ${r.code}` };
-    }
-    return packListOf(r.stdout);
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
-};
+  };
+}
 
 /**
  * npm resolved, yet never ran: its `#!/usr/bin/env node` finds no `node` on
- * the PATH (exit 127), or the shell cannot find it. The adapter also looks in
+ * the PATH (exit 127), or the shell cannot find it. A caller may also look in
  * known folders (`/usr/local/bin`…), so an npm outside the PATH is found and
  * then fails to start; and `env` words its message in the user's language, so
  * 127 is read before any text. npm itself never exits 127 for a package.
  */
-export function npmCouldNotStart(r: Pick<ExecResult, 'code' | 'stdout' | 'stderr'>): boolean {
+export function npmCouldNotStart(r: Pick<PackExecResult, 'code' | 'stdout' | 'stderr'>): boolean {
   if (r.stdout.trim()) return false;
   return r.code === 127 || /ENOENT|not found|not recognized/i.test(r.stderr);
 }
@@ -495,7 +575,7 @@ function readJsonObject(path: string): Record<string, unknown> | null {
   } catch { return null; }
 }
 
-function manualChecks(manifest: PluginManifest | null): string[] {
+function manualChecks(manifest: ManifestFacts | null): string[] {
   const items = [
     'every string, label, comment and mission brief is in English; other languages go through createTranslator',
     'defaults are empty, generic or computed at run time; content (prompts, tone, templates) lives in settings',
@@ -512,20 +592,20 @@ function manualChecks(manifest: PluginManifest | null): string[] {
   return items;
 }
 
-function sheetOf(manifest: PluginManifest, json: Record<string, unknown> | null): InstallSheet {
-  const sensitive = new Set<string>(SENSITIVE_PLUGIN_PERMISSIONS);
+function sheetOf(manifest: ManifestFacts, json: Record<string, unknown> | null): InstallSheet {
+  const sensitive = new Set<string>(manifest.sensitive);
   return {
     id: manifest.id,
     pkg: typeof json?.name === 'string' ? json.name : null,
     version: typeof json?.version === 'string' ? json.version : null,
-    label: manifest.label ?? null,
+    label: manifest.label,
     kind: [...manifest.kind],
     permissions: manifest.permissions.map((name) => ({ name, sensitive: sensitive.has(name) })),
-    secrets: (manifest.secrets ?? []).map((s) => ({ name: s.name, mode: s.mode })),
-    hosts: (manifest.http?.hosts ?? []).map((h) => h.host),
-    binaries: manifest.kind.includes('provider') ? (manifest.provider?.binaries ?? []).map((b) => b.name) : [],
-    dictation: dictationEgressLines(manifest),
-    licenseRequired: manifest.license.required,
+    secrets: manifest.secrets.map((s) => ({ name: s.name, mode: s.mode })),
+    hosts: [...manifest.hosts],
+    binaries: manifest.kind.includes('provider') ? [...manifest.binaries] : [],
+    dictation: [...manifest.dictation],
+    licenseRequired: manifest.licenseRequired,
   };
 }
 
@@ -533,11 +613,11 @@ function sheetOf(manifest: PluginManifest, json: Record<string, unknown> | null)
 function entryTargets(json: Record<string, unknown>): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   if (typeof json.main === 'string') out.push(['main', json.main]);
-  const walk = (value: unknown) => {
+  const walkExports = (value: unknown) => {
     if (typeof value === 'string') { if (value.startsWith('./') && !value.includes('*')) out.push(['exports', value]); }
-    else if (value && typeof value === 'object') for (const v of Object.values(value)) walk(v);
+    else if (value && typeof value === 'object') for (const v of Object.values(value)) walkExports(v);
   };
-  walk(json.exports);
+  walkExports(json.exports);
   return out;
 }
 
@@ -559,17 +639,41 @@ function filesFromFolder(dir: string, files: readonly string[] | null, json: Rec
   });
 }
 
-function walk(root: string, dir = root): string[] {
+/**
+ * Every file under `dir`, links not followed. `links`: an unpacked archive
+ * lists its links as files, so that one leading outside is reported.
+ */
+function walk(root: string, dir = root, links = false): string[] {
   const out: string[] = [];
   let entries;
   try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return out; }
   for (const entry of entries) {
     if (ALWAYS_IGNORED.test(entry.name)) continue;
     const abs = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walk(root, abs));
-    else if (entry.isFile()) out.push(toSlash(relative(root, abs)));
+    if (entry.isDirectory()) out.push(...walk(root, abs, links));
+    else if (entry.isFile() || (links && entry.isSymbolicLink())) out.push(toSlash(relative(root, abs)));
   }
   return out.sort();
+}
+
+/** The folder's real path, links resolved; `null` when it cannot be read. */
+function realFolder(dir: string): string | null {
+  try { return realpathSync(dir); } catch { return null; }
+}
+
+/**
+ * The real path of a file of the folder: `outside` when the relative path or
+ * the links on its way lead out of it, `null` when it is not a readable file.
+ */
+function insideFile(root: string | null, path: string): { file: string } | 'outside' | null {
+  const parts = toSlash(path).split('/');
+  if (isAbsolute(path) || /^[A-Za-z]:/.test(path) || parts.includes('..')) return 'outside';
+  if (root === null) return null;
+  let real: string;
+  try { real = realpathSync(join(root, ...parts)); } catch { return null; }
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  if (real !== root && !real.startsWith(prefix)) return 'outside';
+  try { return statSync(real).isFile() ? { file: real } : null; } catch { return null; }
 }
 
 /** `lib/a/b.js` → `lib`, `lib/a`, `lib/a/b.js`: a `files` entry naming a folder covers what is below. */
@@ -611,7 +715,7 @@ function packageValues(json: Record<string, unknown>): string[] {
   };
   for (const [key, value] of Object.entries(json)) {
     if ((METADATA_KEYS as readonly string[]).includes(key)) continue;
-    collect(value, key === 'timon' ? ['author'] : []);
+    collect(value, key === MANIFEST_KEY ? ['author'] : []);
   }
   return out;
 }

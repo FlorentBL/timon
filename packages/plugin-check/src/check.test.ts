@@ -1,44 +1,38 @@
 /**
- * `timon plugin check` (TODO #643): each rule fires on the package that breaks
- * it and stays quiet on one that does not. npm is injected so the cases do not
- * depend on the machine; one case runs the real `npm pack --dry-run` on every
- * template of the repository, each of which must pass with no error.
+ * The rules of `@timon-ai/plugin-check`, on their own: each fires on the
+ * package that breaks it and stays quiet on one that does not. What only Timon
+ * judges (manifest, signature, Node range) and npm are stand-ins here; the
+ * daemon runs the same rules with its own judges and the real npm in
+ * `orchestrator/src/plugins/preship-check.test.ts`.
  */
-import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign as signCrypto } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  checkExitCode, checkPlugin, checkPluginFolder, createNpmPackLister, formatCheckReport, npmCouldNotStart,
+  type CheckOptions, type ManifestFacts, type ManifestReader, type PackExec, type PackLister, type SignatureVerifier,
+} from './index.js';
 
-const { checkPluginFolder, checkExitCode, formatCheckReport, npmPackLister, npmCouldNotStart } = await import('./preship-check.js');
-const { hashPluginDirectory, hashPluginFiles } = await import('./signature.js');
-const { PLUGIN_API_VERSION } = await import('./manifest.js');
-const { getHost } = await import('../host/index.js');
-type PackLister = import('./preship-check.js').PackLister;
-
-const pair = generateKeyPairSync('ed25519');
-const KEYS = [{ keyId: 'test-check', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString() }];
-const WORK = mkdtempSync(join(tmpdir(), 'timon-check-'));
+const WORK = mkdtempSync(join(tmpdir(), 'timon-plugin-check-'));
 let serial = 0;
 
 type Files = Record<string, string>;
-const MANIFEST = { id: 'acme-check', apiVersion: 1, kind: 'behavior', label: 'Check', permissions: [] as string[] };
 
-function pkg(opts: { json?: Record<string, unknown>; manifest?: Record<string, unknown>; files?: Files; signed?: boolean } = {}): string {
+function pkg(opts: { json?: Record<string, unknown>; files?: Files; signed?: boolean } = {}): string {
   const dir = join(WORK, `p-${++serial}`);
   mkdirSync(dir, { recursive: true });
   const json = {
     name: '@acme/check', version: '1.0.0', type: 'module', main: 'lib/index.js', files: ['lib', 'README.md'],
-    timon: { ...MANIFEST, ...(opts.manifest ?? {}) },
+    timon: { id: 'acme-check', apiVersion: 1, kind: 'behavior', label: 'Check', permissions: [] },
     ...(opts.json ?? {}),
   };
   const files: Files = {
     'package.json': JSON.stringify(json, null, 2),
     'lib/index.js': 'export function apply() {}\n',
     'README.md': '# Check\n\nA plugin.\n',
+    ...(opts.signed ? { SIGNATURE: '{}' } : {}),
     ...(opts.files ?? {}),
   };
   for (const [path, content] of Object.entries(files)) {
@@ -46,151 +40,128 @@ function pkg(opts: { json?: Record<string, unknown>; manifest?: Record<string, u
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content);
   }
-  if (opts.signed) {
-    const hash = hashPluginDirectory(dir);
-    writeFileSync(join(dir, 'SIGNATURE'), JSON.stringify({
-      alg: 'ed25519', keyId: 'test-check', hash, sig: signCrypto(null, Buffer.from(hash, 'hex'), pair.privateKey).toString('base64'),
-    }));
-  }
   return dir;
 }
 
-/** What npm would answer: the folder through `files` here, without npm itself. */
-const noNpm: PackLister = async () => null;
+/** A file outside every plugin folder, whose content a check must never quote. */
+const SECRET = join(WORK, 'secret.js');
+writeFileSync(SECRET, "const home = '/home/jane/private';\n");
+
+function link(target: string, path: string): boolean {
+  try { symlinkSync(target, path, 'file'); return true; } catch { return false; }
+}
+
+const facts = (over: Partial<ManifestFacts> = {}): ManifestFacts => ({
+  id: 'acme-check', label: 'Check', kind: ['behavior'], permissions: [], sensitive: [], secrets: [], hosts: [],
+  binaries: [], assets: [], team: null, dictation: [], licenseRequired: false, pureTeamPack: false, hostHalf: true,
+  ...over,
+});
+const reader = (over: Partial<ManifestFacts> = {}): ManifestReader => () => ({ ok: true, manifest: facts(over) });
+const verified: SignatureVerifier = () => ({ ok: true });
+
 const packed = (files: string[]): PackLister => async () => ({ files });
 const DEFAULT_PACK = packed(['README.md', 'lib/index.js', 'package.json']);
+const BASE: CheckOptions = { manifest: reader(), pack: DEFAULT_PACK };
 
 const rules = (r: { findings: Array<{ rule: string }> }) => r.findings.map((f) => f.rule);
 
-test('a clean signed package passes with no finding, and its install sheet is what the manifest says', async () => {
-  const dir = pkg({ signed: true, manifest: { permissions: ['storage', 'missions:control'] } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: async () => ({ files: ['README.md', 'SIGNATURE', 'lib/index.js', 'package.json'] }) });
+test('a clean package passes with no finding; its install sheet is what the manifest reader says', async () => {
+  const dir = pkg({ signed: true });
+  const report = await checkPluginFolder(dir, {
+    manifest: reader({ permissions: ['storage', 'missions:control'], sensitive: ['missions:control'] }),
+    signature: verified,
+    pack: packed(['README.md', 'SIGNATURE', 'lib/index.js', 'package.json']),
+  });
   assert.deepEqual(report.findings, []);
-  assert.equal(report.ok, true);
   assert.equal(report.signature, 'signed');
   assert.equal(checkExitCode(report), 0);
-  assert.equal(report.sheet?.id, 'acme-check');
-  assert.deepEqual(report.sheet?.permissions.find((p) => p.name === 'missions:control'), { name: 'missions:control', sensitive: true });
+  assert.deepEqual(report.sheet?.permissions, [{ name: 'storage', sensitive: false }, { name: 'missions:control', sensitive: true }]);
   assert.match(formatCheckReport(report), /0 error\(s\), 0 warning\(s\)/);
   assert.ok(report.manual.length >= 4, 'the rules no regex decides are listed');
 });
 
-test('an invalid manifest is an error pointing at the `timon` field', async () => {
-  const dir = pkg({ manifest: { id: 'Bad Id' } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
-  const finding = report.findings.find((f) => f.rule === 'manifest');
-  assert.ok(finding);
-  assert.equal(finding.level, 'error');
-  assert.equal(finding.file, 'package.json');
-  assert.ok(finding.line > 1, 'the line of `"timon"`');
-  assert.equal(report.sheet, null);
-  assert.equal(checkExitCode(report), 1);
-});
-
-test('a manifest asking a newer contract than this daemon is refused the way admission refuses it', async () => {
-  const dir = pkg({ manifest: { apiVersion: PLUGIN_API_VERSION + 1 } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.match(report.findings.find((f) => f.rule === 'manifest')?.message ?? '', /apiVersion/);
-});
-
-test('engines.node the daemon\'s Node does not satisfy is an error naming both versions (TODO #763)', async () => {
-  const runtime = { node: '20.18.3', electron: '33.4.11', packaged: true, source: 'daemon' as const };
-  const dir = pkg({ json: { engines: { node: '>=22.5' } } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK, runtime });
-  const finding = report.findings.find((f) => f.rule === 'node-engine');
-  assert.equal(finding?.level, 'error');
-  assert.ok((finding?.line ?? 0) > 0, 'points at the engines key');
-  assert.match(finding?.message ?? '', /requires Node >=22\.5.*runs Node 20\.18\.3/);
-  assert.equal(report.ok, false);
-
-  const fits = await checkPluginFolder(pkg({ json: { engines: { node: '>=20' } } }), { keys: KEYS, pack: DEFAULT_PACK, runtime });
-  assert.ok(!rules(fits).includes('node-engine'));
-  const unreadable = await checkPluginFolder(pkg({ json: { engines: { node: 'lts' } } }), { keys: KEYS, pack: DEFAULT_PACK, runtime });
-  assert.equal(unreadable.findings.find((f) => f.rule === 'node-engine')?.level, 'warn');
-});
-
-test('a signature that no longer matches is an error, even without --strict', async () => {
-  const dir = pkg({ signed: true });
-  writeFileSync(join(dir, 'lib', 'index.js'), 'export function apply() { /* edited after signing */ }\n');
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.equal(report.signature, 'invalid');
-  assert.deepEqual(report.findings.map((f) => [f.level, f.rule, f.file]), [['error', 'signature', 'SIGNATURE']]);
-  assert.equal(checkExitCode(report), 1);
-});
-
-test('a signature by a key this Timon does not know is invalid too, not "unsigned"', async () => {
-  const dir = pkg({ signed: true });
-  const report = await checkPluginFolder(dir, { keys: [], pack: DEFAULT_PACK });
-  assert.equal(report.signature, 'invalid');
-  assert.equal(report.findings[0]?.level, 'error');
-});
-
-test('a working folder signed over what npm ships passes, its tests and links aside (TODO #922)', async (t) => {
-  const dir = pkg({ files: { 'tests/index.test.js': 'export {};\n', 'node_modules/dep/index.js': 'module.exports = 1;\n' } });
-  try {
-    mkdirSync(join(dir, 'node_modules', '.bin'));
-    symlinkSync(join(dir, 'node_modules', 'dep'), join(dir, 'node_modules', '.bin', 'dep'), 'junction');
-  } catch {
-    t.diagnostic('no link could be created here: the .bin case is not exercised');
-  }
-  const shipping = async (d: string) => ({ files: ['README.md', 'lib/index.js', 'package.json', ...(existsSync(join(d, 'SIGNATURE')) ? ['SIGNATURE'] : [])] });
-  const hash = hashPluginFiles(dir, ['README.md', 'lib/index.js', 'package.json']);
-  writeFileSync(join(dir, 'SIGNATURE'), JSON.stringify({
-    alg: 'ed25519', keyId: 'test-check', hash, sig: signCrypto(null, Buffer.from(hash, 'hex'), pair.privateKey).toString('base64'),
-  }));
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: shipping });
-  assert.equal(report.signature, 'signed');
-  assert.deepEqual(report.findings, []);
-
-  // Signed, yet left out of the archive by `files`: the recipient gets it unsigned.
-  const unshipped = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.deepEqual(unshipped.findings.map((f) => [f.level, f.rule, f.file]), [['error', 'signature', 'package.json']]);
-  assert.match(unshipped.findings[0]!.message, /not among the shipped files/);
-});
-
-test('an unsigned package is a warning; --strict makes every warning an error', async () => {
+test('a manifest the reader refuses is an error at the key it names, or at the top of the file', async () => {
   const dir = pkg();
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.equal(report.signature, 'unsigned');
-  assert.deepEqual(report.findings.map((f) => [f.level, f.rule]), [['warn', 'unsigned']]);
-  assert.equal(checkExitCode(report), 0);
+  const at = await checkPluginFolder(dir, { ...BASE, manifest: () => ({ ok: false, rule: 'manifest', key: 'timon', message: 'id: invalid' }) });
+  const finding = at.findings.find((f) => f.rule === 'manifest');
+  assert.equal(finding?.level, 'error');
+  assert.ok((finding?.line ?? 0) > 1, 'the line of `"timon"`');
+  assert.equal(at.sheet, null);
 
-  const strict = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK, strict: true });
-  assert.deepEqual(strict.findings.map((f) => [f.level, f.rule]), [['error', 'unsigned']]);
-  assert.equal(strict.strict, true);
-  assert.equal(checkExitCode(strict), 1);
+  const top = await checkPluginFolder(dir, { ...BASE, manifest: () => ({ ok: false, rule: 'team', key: null, message: 'no team' }) });
+  assert.deepEqual(top.findings.filter((f) => f.rule === 'team').map((f) => [f.level, f.line]), [['error', 1]]);
+});
+
+test('without a manifest reader, the check says so and skips the rules that read it', async () => {
+  const dir = pkg({ files: { 'README.md': '# Check\n' } });
+  const report = await checkPluginFolder(dir, { pack: DEFAULT_PACK });
+  assert.deepEqual(report.findings.map((f) => [f.level, f.rule]), [['warn', 'unsigned'], ['info', 'manifest-unchecked']]);
+  assert.equal(report.ok, true);
+  assert.equal(report.sheet, null);
+});
+
+test('engines.node is judged only for a host half, at the line of `engines`', async () => {
+  const dir = pkg({ json: { engines: { node: '>=99' } } });
+  const engine = () => ({ level: 'error' as const, message: 'requires Node >=99' });
+  const host = await checkPluginFolder(dir, { ...BASE, engine });
+  const finding = host.findings.find((f) => f.rule === 'node-engine');
+  assert.equal(finding?.level, 'error');
+  assert.ok((finding?.line ?? 0) > 0);
+
+  const browserOnly = await checkPluginFolder(dir, { ...BASE, manifest: reader({ hostHalf: false }), engine });
+  assert.ok(!rules(browserOnly).includes('node-engine'));
+});
+
+test('signature: refused is an error, absent a warning, present and unverified an info', async () => {
+  const refused = await checkPluginFolder(pkg({ signed: true }), { ...BASE, signature: () => ({ ok: false, message: 'hash mismatch' }) });
+  assert.equal(refused.signature, 'invalid');
+  assert.deepEqual(refused.findings.map((f) => [f.level, f.rule, f.file]), [['error', 'signature', 'SIGNATURE']]);
+
+  const unsigned = await checkPluginFolder(pkg(), { ...BASE, signature: verified });
+  assert.equal(unsigned.signature, 'unsigned');
+  assert.deepEqual(unsigned.findings.map((f) => [f.level, f.rule]), [['warn', 'unsigned']]);
+
+  const unchecked = await checkPluginFolder(pkg({ signed: true }), { ...BASE, pack: packed(['README.md', 'SIGNATURE', 'lib/index.js', 'package.json']) });
+  assert.equal(unchecked.signature, 'unchecked');
+  assert.deepEqual(unchecked.findings.map((f) => [f.level, f.rule]), [['info', 'signature-unchecked']]);
+});
+
+test('a signature npm leaves out of the archive is an error', async () => {
+  const report = await checkPluginFolder(pkg({ signed: true }), { ...BASE, signature: verified });
+  assert.deepEqual(report.findings.map((f) => [f.level, f.rule, f.file]), [['error', 'signature', 'package.json']]);
+  assert.match(report.findings[0]!.message, /not among the shipped files/);
+});
+
+test('--strict makes every warning an error, and leaves an info an info', async () => {
+  const report = await checkPluginFolder(pkg(), { pack: DEFAULT_PACK, strict: true });
+  assert.deepEqual(report.findings.map((f) => [f.level, f.rule]), [['error', 'unsigned'], ['info', 'manifest-unchecked']]);
+  assert.equal(checkExitCode(report), 1);
 });
 
 test('npm absent: the shipped files come from `files`, with a warning that says so', async () => {
-  const dir = pkg({ signed: true, files: { 'notes/todo.md': 'private notes\n', 'lib/extra.js': 'export {};\n' } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: noNpm });
-  assert.deepEqual(rules(report), ['npm-missing']);
-  assert.equal(report.findings[0]?.level, 'warn');
+  const dir = pkg({ files: { 'notes/todo.md': 'private notes\n', 'lib/extra.js': 'export {};\n' } });
+  const report = await checkPluginFolder(dir, { manifest: reader(), signature: verified, pack: async () => null });
+  assert.deepEqual(rules(report), ['npm-missing', 'unsigned']);
   assert.equal(report.packed.source, 'files');
   assert.deepEqual(report.packed.files, ['README.md', 'lib/extra.js', 'lib/index.js', 'package.json']);
-  assert.equal(checkExitCode(report), 0);
 });
 
-test('npm absent and no `files`: the whole folder is read as shipped, and the missing allow-list is an error', async () => {
+test('no lister and no `files`: the whole folder is read as shipped, and the missing allow-list is an error', async () => {
   const dir = pkg({ json: { files: undefined }, files: { '.env': 'TOKEN=x\n' } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: noNpm });
+  const report = await checkPluginFolder(dir, { manifest: reader() });
   assert.equal(report.packed.source, 'folder');
-  assert.ok(rules(report).includes('files'));
-  assert.ok(rules(report).includes('packed-env'));
-  assert.ok(rules(report).includes('npm-missing'));
+  for (const rule of ['files', 'packed-env', 'npm-missing']) assert.ok(rules(report).includes(rule), rule);
 });
 
 test('npm refusing the package is an error, and the check still reads the folder', async () => {
-  const dir = pkg();
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: async () => ({ error: 'Invalid name' }) });
+  const report = await checkPluginFolder(pkg(), { ...BASE, pack: async () => ({ error: 'Invalid name' }) });
   assert.match(report.findings.find((f) => f.rule === 'pack')?.message ?? '', /Invalid name/);
   assert.equal(report.packed.source, 'files');
 });
 
 test('development leftovers in what ships are errors; an `.env.example` is not', async () => {
-  const dir = pkg();
-  const report = await checkPluginFolder(dir, {
-    keys: KEYS,
+  const report = await checkPluginFolder(pkg(), {
+    ...BASE,
     pack: packed(['package.json', 'README.md', 'lib/index.js', '.env', '.env.example', 'data/app.db', 'debug.log', 'tests/a.test.js', 'lib/x.spec.ts', 'state/cache.json', 'lib/state/store.js', 'key.pem']),
   });
   const byFile = Object.fromEntries(report.findings.map((f) => [f.file, f.rule]));
@@ -206,8 +177,7 @@ test('development leftovers in what ships are errors; an `.env.example` is not',
 });
 
 test('an entry point the package does not ship is an error', async () => {
-  const dir = pkg({ json: { exports: { './client': './lib/client.js' } } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
+  const report = await checkPluginFolder(pkg({ json: { exports: { './client': './lib/client.js' } } }), BASE);
   const entry = report.findings.find((f) => f.rule === 'entry');
   assert.match(entry?.message ?? '', /lib\/client\.js/);
   assert.equal(entry?.level, 'error');
@@ -226,7 +196,7 @@ test('machine paths, repository files, personal emails and literal secret names 
       ].join('\n'),
     },
   });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
+  const report = await checkPluginFolder(dir, BASE);
   const at = (rule: string) => report.findings.find((f) => f.rule === rule);
   assert.deepEqual([at('machine-path')?.line, at('author-file')?.line, at('personal-email')?.line, at('secret-literal')?.line], [2, 3, 4, 5]);
   for (const rule of ['machine-path', 'author-file', 'personal-email', 'secret-literal']) assert.equal(at(rule)?.level, 'error');
@@ -239,7 +209,7 @@ test('localhost, a hard-coded zone or locale and a dev hook are warnings', async
       'lib/index.js': "const a = 'http://localhost:8080';\nconst z = 'Europe/Paris';\nconst l = d.toLocaleString('fr-FR');\nwindow.__demoBoot = 1;\nconst t = createTranslator({ 'zh-CN': { title: 'x' } });\n",
     },
   });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
+  const report = await checkPluginFolder(dir, BASE);
   const got = report.findings.filter((f) => f.rule !== 'unsigned').map((f) => [f.level, f.rule, f.line]);
   assert.deepEqual(got, [['warn', 'localhost', 1], ['warn', 'locale', 2], ['warn', 'locale', 3], ['warn', 'dev-hook', 4]]);
 });
@@ -249,17 +219,12 @@ test('--deny words are errors in code, but not in the publisher metadata of pack
     json: { name: '@janedoe/check', author: 'Jane Doe <jane@gmail.com>', repository: 'github:janedoe/check' },
     files: { 'lib/index.js': "// written for JaneDoe's setup\n", LICENSE: 'Copyright Jane Doe <jane@gmail.com>\n' },
   });
-  const report = await checkPluginFolder(dir, { keys: KEYS, deny: ['janedoe'], pack: packed(['LICENSE', 'README.md', 'lib/index.js', 'package.json']) });
+  const report = await checkPluginFolder(dir, { ...BASE, deny: ['janedoe'], pack: packed(['LICENSE', 'README.md', 'lib/index.js', 'package.json']) });
   const deny = report.findings.filter((f) => f.rule === 'deny' || f.rule === 'personal-email');
   assert.deepEqual(deny.map((f) => [f.rule, f.file, f.line]), [['deny', 'lib/index.js', 1]]);
-});
 
-test('--deny still catches the word in a manifest string that is not metadata', async () => {
-  const dir = pkg({ manifest: { description: 'Sync for janedoe only' } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, deny: ['JaneDoe'], pack: DEFAULT_PACK });
-  const hit = report.findings.find((f) => f.rule === 'deny');
-  assert.equal(hit?.file, 'package.json');
-  assert.ok((hit?.line ?? 0) > 0);
+  const manifest = await checkPluginFolder(pkg({ json: { description: 'Sync for janedoe only' } }), { ...BASE, deny: ['JaneDoe'] });
+  assert.ok((manifest.findings.find((f) => f.rule === 'deny')?.line ?? 0) > 0);
 });
 
 test('`timon-check: <reason>` on the line or the one above justifies a finding; an empty one does not', async () => {
@@ -273,7 +238,7 @@ test('`timon-check: <reason>` on the line or the one above justifies a finding; 
       ].join('\n'),
     },
   });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
+  const report = await checkPluginFolder(dir, BASE);
   assert.deepEqual(report.justified.map((f) => [f.rule, f.line, f.reason]), [
     ['localhost', 1, "Ollama's documented default, editable in settings"],
     ['locale', 3, 'example shown in the setup screen'],
@@ -281,45 +246,31 @@ test('`timon-check: <reason>` on the line or the one above justifies a finding; 
   assert.deepEqual(report.findings.filter((f) => f.rule !== 'unsigned').map((f) => [f.rule, f.line]), [['locale', 4]]);
 });
 
-test('hosts and programs the manifest declares must be named in the README', async () => {
-  const dir = pkg({
-    manifest: {
-      permissions: ['http:outbound', 'secrets:read'],
-      secrets: [{ name: 'API_TOKEN', mode: 'read' }],
-      http: { hosts: [{ host: 'api.example.com' }, { host: 'cdn.example.org' }] },
-    },
-    files: { 'README.md': '# Check\n\nCalls api.example.com.\n' },
+test('hosts and programs the manifest declares must be named in the README; `http:outbound` needs hosts', async () => {
+  const dir = pkg({ files: { 'README.md': '# Check\n\nCalls api.example.com and runs ffmpeg.\n' } });
+  const report = await checkPluginFolder(dir, {
+    ...BASE,
+    manifest: reader({ permissions: ['http:outbound'], hosts: ['api.example.com', 'cdn.example.org'], binaries: ['ffmpeg', 'sox'] }),
   });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.deepEqual(report.findings.filter((f) => f.rule === 'readme-hosts').map((f) => f.message.includes('cdn.example.org')), [true]);
-  assert.deepEqual(report.sheet?.hosts, ['api.example.com', 'cdn.example.org']);
-  assert.deepEqual(report.sheet?.secrets, [{ name: 'API_TOKEN', mode: 'read' }]);
+  assert.deepEqual(report.findings.filter((f) => f.rule.startsWith('readme-')).map((f) => [f.rule, f.message.includes('cdn.example.org') || f.message.includes('sox')]), [
+    ['readme-hosts', true], ['readme-binaries', true],
+  ]);
+  assert.deepEqual(report.sheet?.binaries, [], 'programs show on the sheet of a provider only');
+
+  const bare = await checkPluginFolder(dir, { ...BASE, manifest: reader({ permissions: ['http:outbound'] }) });
+  assert.ok(rules(bare).includes('http-hosts'));
+  const connections = await checkPluginFolder(dir, { ...BASE, manifest: reader({ permissions: ['http:outbound', 'connections:register'] }) });
+  assert.ok(!rules(connections).includes('http-hosts'));
 });
 
-test('`http:outbound` without `http.hosts` is a warning, unless the destinations are approved connections', async () => {
-  const bare = pkg({ manifest: { permissions: ['http:outbound'] } });
-  const warned = await checkPluginFolder(bare, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.deepEqual(warned.findings.filter((f) => f.rule === 'http-hosts').map((f) => f.level), ['warn']);
-
-  const named = pkg({ manifest: { permissions: ['http:outbound'], http: { hosts: [{ host: 'api.example.com' }] } }, files: { 'README.md': '# Check\n\nCalls api.example.com.\n' } });
-  assert.ok(!rules(await checkPluginFolder(named, { keys: KEYS, pack: DEFAULT_PACK })).includes('http-hosts'));
-
-  // Each connection's address is approved by an administrator, one by one.
-  const connections = pkg({ manifest: { apiVersion: 7, permissions: ['connections:register', 'connections:users:read', 'http:outbound'] } });
-  const report = await checkPluginFolder(connections, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.ok(report.sheet, formatCheckReport(report));
-  assert.ok(!rules(report).includes('http-hosts'), formatCheckReport(report));
-
-  // Reading connections is not declaring them: the exemption stays narrow.
-  const reader = pkg({ manifest: { apiVersion: 3, permissions: ['connections:read', 'http:outbound'] } });
-  const readerReport = await checkPluginFolder(reader, { keys: KEYS, pack: DEFAULT_PACK });
-  assert.ok(readerReport.sheet, formatCheckReport(readerReport));
-  assert.ok(rules(readerReport).includes('http-hosts'));
+test('an asset or a team document the manifest names must ship', async () => {
+  const report = await checkPluginFolder(pkg(), { ...BASE, manifest: reader({ assets: ['assets/icon.png'], team: 'team.json' }) });
+  assert.deepEqual(report.findings.filter((f) => f.rule !== 'unsigned').map((f) => [f.level, f.rule]), [['error', 'team'], ['warn', 'asset']]);
 });
 
 test('no README shipped is a warning; a bundled React in the browser half is a warning', async () => {
   const dir = pkg({ files: { 'lib/client.js': 'var x = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;\n' } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: packed(['lib/client.js', 'lib/index.js', 'package.json']) });
+  const report = await checkPluginFolder(dir, { ...BASE, pack: packed(['lib/client.js', 'lib/index.js', 'package.json']) });
   assert.ok(rules(report).includes('readme'));
   assert.equal(report.findings.find((f) => f.rule === 'bundled-react')?.file, 'lib/client.js');
 });
@@ -327,42 +278,96 @@ test('no README shipped is a warning; a bundled React in the browser half is a w
 test('no package.json: an error, and nothing else is guessed', async () => {
   const dir = join(WORK, `empty-${++serial}`);
   mkdirSync(dir);
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: DEFAULT_PACK });
+  const report = await checkPluginFolder(dir, BASE);
   assert.equal(report.findings[0]?.rule, 'package-json');
   assert.equal(checkExitCode(report), 1);
 });
 
-test('every repository template passes the check with the real npm: no error, no warning but the signature (TODO #694)', async (t) => {
-  const probe = await getHost().execAsync('npm', ['--version']).catch(() => null);
-  if (!probe || probe.code !== 0) { t.skip('npm is not available here'); return; }
-  // A third-party developer starts from these folders: what they ship is
-  // what the recipient installs, so a template must already pass.
-  const root = fileURLToPath(new URL('../../../examples/', import.meta.url));
-  const templates = readdirSync(root, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && existsSync(join(root, e.name, 'package.json')))
-    .map((e) => e.name);
-  assert.ok(templates.length >= 24, `only ${templates.length} templates found`);
-  const reports = await Promise.all(templates.map(async (name) => {
-    const report = await checkPluginFolder(join(root, name), { pack: npmPackLister });
-    return { name, report };
-  }));
-  // Every template at once: one failing folder must not hide the others.
-  const failing = reports.filter(({ report }) => report.packed.source !== 'npm'
-    || !report.packed.files.includes('package.json')
-    || report.findings.some((f) => f.rule !== 'unsigned'));
-  assert.deepEqual(failing.map((r) => r.name), [], failing.map((r) => `── ${r.name}\n${formatCheckReport(r.report)}`).join('\n\n'));
+test('a path that leads outside the folder is refused and never read', async (t) => {
+  const dir = pkg();
+  if (!link(SECRET, join(dir, 'lib', 'leak.js'))) { t.skip('no link can be created here'); return; }
+  const report = await checkPluginFolder(dir, { ...BASE, pack: packed(['README.md', 'lib/index.js', 'lib/leak.js', 'package.json', '../escape.js']) });
+  const outside = report.findings.filter((f) => f.rule === 'outside-folder');
+  assert.deepEqual(outside.map((f) => [f.level, f.file]), [['error', '../escape.js'], ['error', 'lib/leak.js']]);
+  assert.ok(!rules(report).includes('machine-path'), 'the linked file was read');
+  assert.ok(!formatCheckReport(report).includes('/home/jane'), 'the report quotes a file outside the folder');
+  assert.equal(report.ok, false);
 });
 
-test('listing with the real npm never runs a script of the plugin (`prepack`, `prepare`)', async (t) => {
-  const probe = await getHost().execAsync('npm', ['--version']).catch(() => null);
-  if (!probe || probe.code !== 0) { t.skip('npm is not available here'); return; }
-  // An absolute target: the script would run in whatever folder npm is given.
-  const ran = join(WORK, `ran-${++serial}`);
-  const marker = `node -e "require('fs').writeFileSync(${JSON.stringify(ran).replace(/"/g, "'")}, 'x')"`;
-  const dir = pkg({ json: { scripts: { prepack: marker, prepare: marker, postpack: marker } } });
-  const report = await checkPluginFolder(dir, { keys: KEYS, pack: npmPackLister });
-  assert.equal(report.packed.source, 'npm');
-  assert.equal(existsSync(ran), false, 'a lifecycle script ran');
+test('a package.json that is a link out of the folder is not read', async (t) => {
+  const dir = join(WORK, `linked-${++serial}`);
+  mkdirSync(dir);
+  const outsideJson = join(WORK, `outside-${serial}.json`);
+  writeFileSync(outsideJson, JSON.stringify({ name: 'elsewhere', version: '1.0.0', files: ['lib'] }));
+  if (!link(outsideJson, join(dir, 'package.json'))) { t.skip('no link can be created here'); return; }
+  const report = await checkPluginFolder(dir, BASE);
+  assert.deepEqual(report.findings.filter((f) => f.level === 'error').map((f) => f.rule).sort(), ['outside-folder', 'package-json']);
+});
+
+test('an unpacked archive: every file ships, links included, and npm is not asked', async (t) => {
+  const dir = pkg({ signed: true, files: { 'notes.md': 'notes\n' } });
+  const linked = link(SECRET, join(dir, 'lib', 'leak.js'));
+  let signed: readonly string[] | undefined;
+  let listed = false;
+  const report = await checkPluginFolder(dir, {
+    manifest: reader(),
+    archive: true,
+    pack: async () => { listed = true; return null; },
+    signature: (_dir, files) => { signed = files; return { ok: true }; },
+  });
+  assert.equal(listed, false);
+  assert.equal(report.packed.source, 'archive');
+  assert.ok(report.packed.files.includes('notes.md'));
+  assert.ok(!rules(report).includes('npm-missing'));
+  assert.ok(signed && !signed.includes('SIGNATURE') && signed.includes('package.json'), 'the signature covers the archive');
+  assert.match(formatCheckReport(report), /unpacked archive/);
+  if (!linked) { t.diagnostic('no link could be created here: the link case is not exercised'); return; }
+  assert.deepEqual(report.findings.filter((f) => f.rule === 'outside-folder').map((f) => f.file), ['lib/leak.js']);
+});
+
+test('checkPlugin: a flat list, errors first, the manual checks and justifications as info', async () => {
+  const dir = pkg({ files: { 'lib/index.js': "const a = '/home/jane/x';\nconst b = 'Europe/Paris'; // timon-check: an example\n" } });
+  const result = await checkPlugin(dir, BASE);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.findings[0], {
+    level: 'error', code: 'machine-path', file: 'lib/index.js', line: 1,
+    message: 'absolute path of a machine `/home/jane`: files go under `ctx.storage.dir`, a user-chosen path is a setting',
+  });
+  assert.deepEqual(result.findings.find((f) => f.code === 'unsigned'), {
+    level: 'warning', code: 'unsigned', file: 'package.json',
+    message: 'the package is not signed: it only loads where developer mode is open (signing goes through the distributor)',
+  });
+  assert.match(result.findings.find((f) => f.code === 'locale')?.message ?? '', /\(justified: an example\)$/);
+  assert.equal(result.findings.find((f) => f.code === 'locale')?.level, 'info');
+  assert.ok(result.findings.filter((f) => f.code === 'manual').every((f) => f.level === 'info' && f.file === undefined));
+  const levels = result.findings.map((f) => f.level);
+  assert.deepEqual(levels, [...levels].sort((a, b) => ['error', 'warning', 'info'].indexOf(a) - ['error', 'warning', 'info'].indexOf(b)));
+});
+
+test('the npm lister runs npm on a copy stripped of scripts, `.git` and `node_modules`', async () => {
+  const dir = pkg({ json: { scripts: { prepare: 'node build.js' } }, files: { '.git/HEAD': 'ref\n', 'node_modules/dep/index.js': '' } });
+  const calls: Array<{ cwd: string; args: string[]; json: Record<string, unknown>; git: boolean; modules: boolean }> = [];
+  const exec: PackExec = async (command, args, opts) => {
+    assert.equal(command, 'npm');
+    calls.push({
+      cwd: opts.cwd, args,
+      json: JSON.parse(readFileSync(join(opts.cwd, 'package.json'), 'utf8')) as Record<string, unknown>,
+      git: existsSync(join(opts.cwd, '.git')), modules: existsSync(join(opts.cwd, 'node_modules')),
+    });
+    return { code: 0, stdout: JSON.stringify([{ files: [{ path: 'package.json' }, { path: 'lib/index.js' }] }]), stderr: '' };
+  };
+  assert.deepEqual(await createNpmPackLister(exec)(dir), { files: ['package.json', 'lib/index.js'] });
+  const got = calls[0]!;
+  assert.notEqual(got.cwd, dir);
+  assert.ok(got.args.includes('--ignore-scripts') && got.args.includes('--dry-run'));
+  assert.equal(got.json.scripts, undefined);
+  assert.equal(got.git, false);
+  assert.equal(got.modules, false);
+  assert.equal(existsSync(got.cwd), false, 'the copy is removed');
+
+  assert.equal(await createNpmPackLister(async () => { throw new Error('ENOENT'); })(dir), null);
+  assert.equal(await createNpmPackLister(async () => ({ code: 127, stdout: '', stderr: '' }))(dir), null);
+  assert.deepEqual(await createNpmPackLister(async () => ({ code: 1, stdout: '', stderr: 'npm error code EJSONPARSE\n' }))(dir), { error: 'code EJSONPARSE' });
 });
 
 test('npm that could not start is told apart from npm refusing the package, in any language', () => {
@@ -371,49 +376,6 @@ test('npm that could not start is told apart from npm refusing the package, in a
   assert.equal(npmCouldNotStart({ code: 127, stdout: '', stderr: '' }), true);
   assert.equal(npmCouldNotStart({ code: 1, stdout: '', stderr: "'npm' is not recognized as an internal or external command" }), true);
   assert.equal(npmCouldNotStart({ code: 1, stdout: '', stderr: 'spawn npm ENOENT' }), true);
-  // npm ran and said no: a real `pack` error.
   assert.equal(npmCouldNotStart({ code: 1, stdout: '', stderr: 'npm error code EJSONPARSE' }), false);
   assert.equal(npmCouldNotStart({ code: 127, stdout: '[]', stderr: '' }), false);
-});
-
-/** A valid `timon-agent-import` v1 document of one agent. */
-const TEAM_DOCUMENT = {
-  format: 'timon-agent-import',
-  version: 1,
-  source: { app: 'timon' },
-  agents: [{ key: 'editor', displayName: 'Editor', sourceRef: 'editor' }],
-};
-
-test('a team pack: the admission rules and its shipped document, before the author shares it', async () => {
-  const team = { apiVersion: 21, kind: 'team', team: { manifest: 'team.json' } };
-  const json = { main: undefined, files: ['team.json', 'README.md'] };
-  const files = { 'team.json': JSON.stringify(TEAM_DOCUMENT) };
-
-  const shipped = await checkPluginFolder(pkg({ manifest: team, json, files }), { keys: KEYS, pack: packed(['README.md', 'package.json', 'team.json']) });
-  assert.deepEqual(rules(shipped).filter((r) => r !== 'unsigned'), []);
-
-  const missing = await checkPluginFolder(pkg({ manifest: team, json, files }), { keys: KEYS, pack: packed(['README.md', 'package.json']) });
-  assert.ok(rules(missing).includes('team'));
-  assert.equal(missing.ok, false);
-
-  const withCode = await checkPluginFolder(pkg({ manifest: team, files }), { keys: KEYS, pack: DEFAULT_PACK });
-  const finding = withCode.findings.find((f) => f.rule === 'manifest');
-  assert.match(finding?.message ?? '', /pure `kind: team` pack has no `main`/);
-});
-
-test('a team pack: its document is held to the pack rules, the problem named by its path', async () => {
-  const team = { apiVersion: 21, kind: 'team', team: { manifest: 'team.json' } };
-  const json = { main: undefined, files: ['team.json'] };
-  const agent = { ...TEAM_DOCUMENT.agents[0], hints: { cwd: '/home/author/project' } };
-  const files = { 'team.json': JSON.stringify({ ...TEAM_DOCUMENT, agents: [agent] }) };
-  const pack = packed(['package.json', 'team.json']);
-
-  const res = await checkPluginFolder(pkg({ manifest: team, json, files }), { keys: KEYS, pack });
-  const finding = res.findings.find((f) => f.rule === 'team');
-  assert.equal(res.ok, false);
-  assert.match(finding?.message ?? '', /agents\.0\.hints\.cwd: a team pack carries no working folder/);
-  assert.ok(!finding?.message.includes('/home/author'), 'never the value');
-
-  const invalid = await checkPluginFolder(pkg({ manifest: team, json, files: { 'team.json': '{}' } }), { keys: KEYS, pack });
-  assert.match(invalid.findings.find((f) => f.rule === 'team')?.message ?? '', /`team\.manifest` \(`team\.json`\): Not a valid/);
 });
