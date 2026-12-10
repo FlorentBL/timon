@@ -242,6 +242,14 @@ To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, r
 
 Timon does not install Cua Driver and does not approve its prompts for you.
 
+### Limits on Linux (GNOME, X11)
+
+Tried on Ubuntu 24.04 with GNOME on X11 and Cua Driver 0.73.7: windows are read, elements are pressed in the background and your pointer does not move. Three limits to know:
+
+- **Clicks by position and client-side decorations.** GNOME applications draw their own title bar, and the driver's position mapping is then off by the size of those decorations. When the agent clicks a position that falls on a button or other actionable element of the last read of the window, Timon presses that element instead (the same as `a11y_action`), which is exact. Numbered marks always act on their element. A position that falls on no known element is sent as it is.
+- **Typing in the background needs `/dev/uinput`.** Under X11 the driver can only type into a window that is not in front through a virtual keyboard fed by `/dev/uinput`. Without access to it, `type` and `key` fail with the error `computer_background_keyboard_unavailable`; Timon does not bring the window forward to type, and the agent is told to press elements or set a field's text with `a11y_action` instead. To allow it once and for all, from a terminal of your own: add your account to the `input` group (`sudo usermod -aG input $USER`) or give your user access to `/dev/uinput` with a udev rule, log out and in again, then restart the Cua Driver daemon. The setup card repeats this. Timon never runs `sudo`.
+- **A launched application comes to the front.** GNOME puts the window of a newly launched application in front, even when Timon asks for it to open in the background. There is no workaround: the agent should open the application first, then keep working in the background.
+
 ### The agent's pointer
 
 When an agent acts in the background, your real pointer does not move. Timon draws the agent's own pointer where it acts, as described in [Watch the agent's pointer](#watch-the-agents-pointer). The cursor overlay of Cua Driver itself is not used.
@@ -276,7 +284,9 @@ node desktop/scripts/computer-use-cua-trial.mjs
 Run it in a **real, unlocked graphical session** of the computer to test: in the window of a virtual machine for Linux or Windows, not through a text-only remote shell. The checks are `PASS`, `FAIL`, or `SKIP` when the system cannot tell (for example a desktop that does not report which window is in front); a `SKIP` is never a pass. The exit code is `0` when no check failed, `1` when one failed, and `2` when the trial could not run (driver missing, permission missing, calculator not found).
 
 - **macOS**: nothing else to do; the calculator opens behind your windows.
-- **Windows and Linux**: the calculator opens in front. The script then waits up to 20 seconds for you to click another window, which becomes the application that must stay in front. Linux needs a calculator Cua Driver can read (`gnome-calculator`). The keys are found by their accessibility id or label: if a calculator uses other names, adjust the `PROFILES` table at the top of the script.
+- **Windows**: the calculator opens in front. The script then waits up to 20 seconds for you to click another window, which becomes the application that must stay in front.
+- **Linux**: needs a calculator Cua Driver can read (`gnome-calculator`). GNOME also opens it in front: the script does not wait, reports it as a `SKIP` for the background check, and goes on. GNOME does not put the result in the accessibility tree, so the script reads it from the history row (`12 × 7 = 84`) when the calculator exposes one and otherwise marks the result check `SKIP` with the reason, never `PASS` or `FAIL`. It waits half a second after `=` before reading.
+- On both, if keys are found by other names, adjust the `PROFILES` table at the top of the script.
 
 On 10 December 2026, on macOS with Cua Driver 0.73.7, the script passed: 12 × 7 gave 84, the pointer and the front application did not change, and each key press took 0.7 to 0.95 s. The Windows and Linux profiles have not been run yet.
 
