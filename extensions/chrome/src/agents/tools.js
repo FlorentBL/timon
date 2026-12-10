@@ -358,7 +358,7 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
       while (r.pending && now() - started < FEED_WAIT_MS) { await sleep(FEED_POLL_MS); r = await inPage(tab, pageText, limit, items); }
       const notes = [
         r.omitted ? `… ${r.omitted} more post${r.omitted > 1 ? 's' : ''} not shown (max_items is ${items}): ask for more, or scroll for the ones the page has not drawn.` : null,
-        r.pending ? `… this page looks like a feed that had not drawn its posts after ${FEED_WAIT_MS / 1000} s: read it again, or wait_for a post.` : null,
+        r.pending ? `… this page still looked empty or unfinished after ${FEED_WAIT_MS / 1000} s (a feed that has not drawn its posts?): read it again, or wait_for what you expect.` : null,
       ].filter(Boolean);
       const parts = [`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}${notes.map((n) => `\n${n}`).join('')}`];
       const { rows, omitted } = await inChildFrames(agent, tab, pageText, limit, items);
@@ -590,9 +590,16 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
       if (wanted.protocol !== 'https:' && wanted.protocol !== 'http:') throw new Error(`Only http(s) addresses can be downloaded, not ${wanted.protocol}`);
       await access.check(agent, wanted.href);
       const seconds = timeoutS === undefined ? DOWNLOAD_DEFAULT_S : Math.min(Math.max(Number(timeoutS) || 0, 0), DOWNLOAD_MAX_S);
-      const id = await downloads.start(agent, tab.id, wanted.href);
-      const checked = new Set([wanted.href]);
       const started = now();
+      // Chrome answers only once the download has begun, which a server that is slow to reply holds back: that wait is bounded too. The
+      // download is recorded as the agent's whenever it does begin, so downloads_list finds it later.
+      const begun = downloads.start(agent, tab.id, wanted.href);
+      begun.catch(() => {});
+      let timer;
+      const id = await Promise.race([begun, new Promise((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); })]);
+      clearTimeout(timer);
+      if (id === null) return text(`Not started after ${seconds} s: Chrome has not begun the download (the server is slow to answer). It goes on in Chrome; read downloads_list later for its final path.`);
+      const checked = new Set([wanted.href]);
       for (;;) {
         const d = await downloads.current(agent, id);
         if (!d || d.gone) throw new Error('The download disappeared before it ended: it was removed from Chrome.');

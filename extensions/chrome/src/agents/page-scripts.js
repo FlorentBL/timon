@@ -35,7 +35,16 @@ export function pageText(maxChars, maxItems) {
       const link = time?.closest('a[href]')?.href || '';
       let who = '';
       const named = p.el.querySelector('[data-testid=User-Name]');
-      if (named) who = one((named.innerText || '').split('\n').filter((l) => l.trim() && l.trim() !== '·' && l.trim() !== one(time?.innerText)).join(' '));
+      if (named) {
+        // The name, the handle, a dot and the time sit in nested blocks and inline spans alike: read the text pieces, not the lines.
+        const bits = [];
+        const walker = document.createTreeWalker(named, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const piece = one(n.textContent);
+          if (piece && piece !== '·' && !n.parentElement?.closest('time')) bits.push(piece);
+        }
+        who = bits.join(' ');
+      }
       else who = one(p.el.querySelector('[rel=author], [itemprop=author], .author')?.innerText) || one(p.el.querySelector('[data-author]')?.getAttribute('data-author'));
       const head = [who, when].filter(Boolean).join(' · ');
       return `[${n}]${head ? ` ${head}` : ''}${link ? `\n${link}` : ''}\n${body.length ? body.join('\n↳ ') : p.raw}`;
@@ -54,7 +63,9 @@ export function pageText(maxChars, maxItems) {
     parts.push(text.slice(cursor));
     text = tidy([...parts, ...(extras.length ? ['\n\n', extras.join('\n\n')] : [])].join(''));
   }
-  const pending = posts.length === 0 && !!document.querySelector('[role=feed], [aria-label^=Timeline], [aria-busy=true], [role=progressbar], [data-testid=primaryColumn]');
+  // Not drawn yet: a feed's own markers with no post in them, or the empty root of a script-built page (React, Vue…).
+  const pending = posts.length === 0 && (!!document.querySelector('[role=feed], [aria-label^=Timeline], [aria-busy=true], [role=progressbar], [data-testid=primaryColumn]')
+    || (!text && [...document.querySelectorAll('#react-root, #root, #app, #__next')].some((el) => !tidy(el.innerText))));
   return { title: document.title, url: location.href, text: text.slice(0, maxChars), total: text.length, posts: feed ? posts.length : 0, omitted, pending };
 }
 
