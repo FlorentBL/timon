@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clickHoldMs, fittsDurationMs, minimumJerk, naturalPointerEnabled, pointerPath } from './native-browser-pointer.js';
+import { clickHoldMs, fittsDurationMs, glideParams, minimumJerk, naturalPointerEnabled, pointerPath } from './native-browser-pointer.js';
 
 /** A small deterministic generator (mulberry32). */
 function seeded(seed: number): () => number {
@@ -70,4 +70,12 @@ test('can be turned off from the environment', () => {
   assert.equal(naturalPointerEnabled({ TIMON_BROWSER_NATURAL_POINTER: '0' }), false);
   assert.equal(naturalPointerEnabled({ TIMON_BROWSER_NATURAL_POINTER: 'off' }), false);
   assert.equal(naturalPointerEnabled({ TIMON_BROWSER_NATURAL_POINTER: '1' }), true);
+});
+
+test('a glide never announces a button before the press', () => {
+  const base = { x: 1, y: 2, modifiers: 8 };
+  assert.deepEqual(glideParams({ type: 'click', button: 'left', buttons: 0 }, base), { ...base, button: 'none', buttons: 0 });
+  assert.deepEqual(glideParams({ type: 'down', button: 'left', buttons: 1 }, base), { ...base, button: 'none', buttons: 0 });
+  assert.deepEqual(glideParams({ type: 'move', button: 'none', buttons: 0 }, base), { ...base, button: 'none', buttons: 0 });
+  assert.deepEqual(glideParams({ type: 'move', button: 'left', buttons: 1 }, base), { ...base, button: 'left', buttons: 1 });
 });

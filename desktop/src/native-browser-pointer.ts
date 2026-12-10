@@ -107,3 +107,15 @@ export function naturalPointerEnabled(env: Record<string, string | undefined> = 
   const value = env.TIMON_BROWSER_NATURAL_POINTER?.trim().toLowerCase();
   return !(value === '0' || value === 'false' || value === 'off');
 }
+
+/**
+ * Parameters of the `mouseMoved` events that precede an input. A press that has not happened yet
+ * must never be announced: only a move that already carries buttons (a drag in progress) keeps them.
+ */
+export function glideParams(
+  event: { type: string; button: unknown; buttons: number },
+  base: { x: number; y: number; modifiers: number },
+): { x: number; y: number; modifiers: number; button: unknown; buttons: number } {
+  const dragging = event.type === 'move' && event.buttons > 0;
+  return { x: base.x, y: base.y, modifiers: base.modifiers, button: dragging ? event.button : 'none', buttons: dragging ? event.buttons : 0 };
+}

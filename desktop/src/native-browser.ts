@@ -38,7 +38,7 @@ import {
   bubbleLabel, bubbleMessageOf, type AnnotationRoutes, type BubbleConversation, type BubbleHost, type BubbleScheme, type QueuedCapture,
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
-import { clickHoldMs, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
+import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
 
@@ -2162,7 +2162,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     const opensMenu = event.type === 'click' || event.type === (process.platform === 'win32' ? 'up' : 'down');
     // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
     if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
-      await this.glidePointer(profile, tab, { x, y }, params, typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
+      await this.glidePointer(profile, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
