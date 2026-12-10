@@ -1,16 +1,19 @@
 'use client';
 
 /**
- * How the agent drives the screen: in the foreground (pixels, mouse and keyboard) or in the
- * background (accessibility only, the person's screen, mouse and keyboard stay theirs).
+ * How the agent drives the screen: in the foreground (pixels, mouse and keyboard), with a free pointer
+ * (the application's own window, the person keeps their mouse and keyboard; macOS) or in the background
+ * (accessibility only, the person's screen, mouse and keyboard stay theirs).
  */
 import React from 'react';
 import { t } from '@/lib/i18n';
+import type { ComputerAppMode } from '@/lib/computer-use';
 
-export type ComputerUseModeValue = 'foreground' | 'background';
+export type ComputerUseModeValue = ComputerAppMode;
 
 const OPTIONS: { value: ComputerUseModeValue; label: string; hint: string }[] = [
   { value: 'foreground', label: 'editPage.computerModeForeground', hint: 'editPage.computerModeForegroundHint' },
+  { value: 'virtual', label: 'editPage.computerModeVirtual', hint: 'editPage.computerModeVirtualHint' },
   { value: 'background', label: 'editPage.computerModeBackground', hint: 'editPage.computerModeBackgroundHint' },
 ];
 

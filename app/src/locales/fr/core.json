@@ -4246,6 +4246,7 @@
     "apps": "Applications autorisées : {apps}",
     "noApps": "aucune",
     "modeForeground": "premier plan",
+    "modeVirtual": "pointeur libre",
     "modeBackground": "arrière-plan",
     "removed": "retirée : {apps}",
     "openAs": "« {typed} » est ouverte sous le nom « {name} » sur cet ordinateur.",

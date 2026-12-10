@@ -19,7 +19,10 @@ import type { ApplyResult, ProposalKindRenderer } from './layout-proposal-kinds'
 
 export { COMPUTER_USE_PROPOSAL_KIND };
 
-const modeLabel = (mode: AllowedApp['mode']): string => t(mode === 'background' ? 'computerProposal.modeBackground' : 'computerProposal.modeForeground');
+const MODE_LABELS: Record<AllowedApp['mode'], string> = {
+  foreground: 'computerProposal.modeForeground', virtual: 'computerProposal.modeVirtual', background: 'computerProposal.modeBackground',
+};
+const modeLabel = (mode: AllowedApp['mode']): string => t(MODE_LABELS[mode] ?? MODE_LABELS.foreground);
 /** Each application with the mode it is driven in: the mode is what the person is deciding on. */
 const withModes = (apps: readonly AllowedApp[]): string => apps.map((entry) => `${entry.app} (${modeLabel(entry.mode)})`).join(', ');
 const list = (apps: readonly AllowedApp[]): string => (apps.length ? withModes(apps) : t('computerProposal.noApps'));

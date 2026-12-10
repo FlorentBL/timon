@@ -4246,6 +4246,7 @@
     "apps": "Allowed applications: {apps}",
     "noApps": "none",
     "modeForeground": "foreground",
+    "modeVirtual": "free pointer",
     "modeBackground": "background",
     "removed": "removed: {apps}",
     "openAs": "\"{typed}\" is open as \"{name}\" on this computer.",

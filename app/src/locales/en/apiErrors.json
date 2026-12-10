@@ -513,6 +513,8 @@
     "computer_app_not_found": "{detail}",
     "computer_app_launch_failed": "{detail}",
     "computer_open_app_unsupported": "Opening an application is only available on macOS for now.",
+    "computer_virtual_input_unsupported": "{detail}",
+    "computer_virtual_only": "This application is allowed with a free pointer only: the agent works in its own window and leaves your pointer and keyboard alone.",
     "computer_remote_not_allowed": "This computer does not let the agent {agent} from {machine} control it. A request to allow it has appeared on this computer: approve it in the Machines settings.",
     "computer_host_offline": "The computer {machine} is not connected: open Timon on it and turn on sharing with this machine.",
     "computer_machine_not_yours": "This computer is not one of your paired devices: pick a machine of your own account.",
