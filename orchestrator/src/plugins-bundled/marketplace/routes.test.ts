@@ -1,0 +1,183 @@
+/**
+ * Who may read the plugin catalog: a signed-in person, never anonymous, never
+ * the daemon token, never a mission token. The auth middleware runs in its
+ * permissive mode (`required: false`) and the first test runs before any
+ * account exists, so its refusals are the routes' own. The service behind is
+ * the real one, its network a stub that counts the requests.
+ */
+import { createTestAccount } from '../../../tests/helpers/accounts.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { FIXTURE_NOW, fixtureText, siteTestKey } from '../../../tests/helpers/marketplace-documents.js';
+
+process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-marketplace-routes-'));
+await import('../../../tests/helpers/paid-license.js');
+process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
+
+const { dbApi } = await import('../../db.js');
+const { hashPassword } = await import('../../users/password.js');
+const { createDaemonAuthMiddleware } = await import('../http/auth.js');
+const { registerRoutes: registerUserRoutes } = await import('../users/routes.js');
+const { issueMissionApiToken } = await import('../../users/api-tokens.js');
+const { SESSION_COOKIE } = await import('../../users/session.js');
+const { MarketplaceDocumentStore } = await import('../../plugins/marketplace/store.js');
+const { MarketplaceClient } = await import('../../plugins/marketplace/client.js');
+const { MarketplacePageCache } = await import('../../plugins/marketplace/pages.js');
+const { MarketplaceService } = await import('./service.js');
+const { registerRoutes } = await import('./routes.js');
+
+const DAEMON_TOKEN = 'marketplace-daemon-token';
+const PAGE = {
+  id: 'kanban-stats',
+  publisher: { handle: 'acme-tools', displayName: 'Acme tools', verified: true },
+  trust: 'verified',
+  label: 'Kanban statistics',
+  latest: { stable: '1.4.1', beta: '2.0.0-beta.1' },
+};
+
+const requested: string[] = [];
+let online = true;
+const cacheDir = mkdtempSync(join(tmpdir(), 'timon-marketplace-routes-cache-'));
+const store = new MarketplaceDocumentStore({ dir: cacheDir, keys: () => [siteTestKey()], now: () => FIXTURE_NOW });
+const service = new MarketplaceService({
+  store,
+  client: new MarketplaceClient({
+    baseUrl: () => 'https://catalog.example.com',
+    allowed: () => online,
+    fetch: async (url) => {
+      requested.push(url);
+      if (url.endsWith('/api/v1/catalog/index.json')) return new Response(fixtureText('catalog-index.json'));
+      if (url.endsWith('/api/v1/plugins/kanban-stats')) return Response.json(PAGE);
+      if (url.endsWith('/api/v1/plugins/broken-page')) return Response.json({ ...PAGE, id: 'broken-page', trust: 'gold' });
+      return new Response('', { status: 404 });
+    },
+  }),
+  pages: new MarketplacePageCache(cacheDir),
+  online: () => online,
+  apiVersion: 29,
+  now: () => FIXTURE_NOW,
+  log: () => undefined,
+});
+
+const app = express();
+app.use(createDaemonAuthMiddleware({ token: DAEMON_TOKEN, required: false }));
+app.use(express.json());
+registerUserRoutes(app, { setupPolicy: 'free' });
+registerRoutes(app, service);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+test.after(() => { server.close(); });
+
+const ROUTES = [
+  '/api/marketplace',
+  '/api/marketplace/plugins',
+  '/api/marketplace/plugins/kanban-stats',
+  '/api/marketplace/plugins/kanban-stats/versions',
+  '/api/marketplace/plugins/kanban-stats/readme',
+  '/api/marketplace/publishers/acme-tools',
+];
+
+async function login(email = 'admin@example.com', password = 'admin-secret'): Promise<string> {
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(res.status, 200);
+  for (const line of res.headers.getSetCookie()) {
+    const match = new RegExp(`(?:^|,\\s*)${SESSION_COOKIE}=([^;]+)`).exec(line);
+    if (match?.[1]) return `${SESSION_COOKIE}=${match[1]}`;
+  }
+  throw new Error('no session cookie');
+}
+
+async function get(path: string, headers: Record<string, string> = {}) {
+  const res = await fetch(base + path, { headers });
+  return { status: res.status, body: await res.json() as Record<string, unknown> };
+}
+
+test('first run, anonymous: every route refuses, nothing is requested', async () => {
+  assert.equal(dbApi.countUsers(), 0);
+  for (const path of ROUTES) assert.equal((await get(path)).status, 401, path);
+  assert.deepEqual(requested, []);
+});
+
+let missionToken = '';
+test('accounts exist from here on', async () => {
+  createTestAccount(dbApi, { email: 'admin@example.com', name: 'Admin', passwordHash: await hashPassword('admin-secret'), isSuperadmin: true });
+  createTestAccount(dbApi, { email: 'member@example.com', name: 'Member', passwordHash: await hashPassword('member-secret') });
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'acme.coder', 'work');
+  missionToken = issueMissionApiToken(missionId);
+});
+
+test('anonymous or a forged cookie: 401 on every route', async () => {
+  for (const headers of [{}, { cookie: `${SESSION_COOKIE}=forged` }] as Record<string, string>[]) {
+    for (const path of ROUTES) {
+      const res = await get(path, headers);
+      assert.equal(res.status, 401, path);
+      assert.equal(res.body.items, undefined);
+    }
+  }
+  assert.deepEqual(requested, []);
+});
+
+test('the daemon token and a mission token are not a person: 403', async () => {
+  for (const headers of [{ authorization: `Bearer ${DAEMON_TOKEN}` }, { authorization: `Bearer ${missionToken}` }]) {
+    for (const path of ROUTES) {
+      const res = await get(path, headers);
+      assert.equal(res.status, 403, path);
+      assert.equal(res.body.code, 'person_required');
+    }
+  }
+  assert.deepEqual(requested, []);
+});
+
+test('a signed-in member reads the catalog, a plugin page and its signed entry', async () => {
+  await service.refresh();
+  const cookie = await login('member@example.com', 'member-secret');
+  const list = await get('/api/marketplace/plugins?q=acme&channel=stable&limit=10', { cookie });
+  assert.equal(list.status, 200);
+  assert.deepEqual((list.body.items as { id: string }[]).map((item) => item.id), ['kanban-stats']);
+  const page = await get('/api/marketplace/plugins/kanban-stats', { cookie });
+  assert.equal(page.status, 200);
+  assert.equal((page.body.page as { label: string }).label, 'Kanban statistics');
+  assert.equal((page.body.indexed as { latest: { stable: string } }).latest.stable, '1.4.1');
+  const status = await get('/api/marketplace', { cookie });
+  assert.equal((status.body.index as { seq: number }).seq, 42);
+  assert.equal(status.body.origin, 'https://catalog.example.com');
+});
+
+test('queries are strict, failures map to statuses without a cause', async () => {
+  const cookie = await login();
+  assert.equal((await get('/api/marketplace/plugins?url=https://evil.example/', { cookie })).status, 400);
+  assert.equal((await get('/api/marketplace/plugins?limit=1000', { cookie })).status, 400);
+  assert.equal((await get('/api/marketplace?x=1', { cookie })).status, 400);
+  const missing = await get('/api/marketplace/plugins/unknown-plugin', { cookie });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, 'marketplace_not_found');
+  assert.equal((await get('/api/marketplace/plugins/..%2Fadmin', { cookie })).status, 404);
+  const broken = await get('/api/marketplace/plugins/broken-page', { cookie });
+  assert.equal(broken.status, 502, 'a page out of schema is never shown');
+  assert.equal(broken.body.code, 'marketplace_unavailable');
+  assert.doesNotMatch(JSON.stringify(broken.body), /catalog\.example\.com|trust/);
+});
+
+test('offline: the cached state answers, an uncached page is 503, nothing is requested', async () => {
+  const cookie = await login();
+  online = false;
+  const before = requested.length;
+  assert.equal((await get('/api/marketplace/plugins', { cookie })).status, 200);
+  const unknown = await get('/api/marketplace/publishers/acme-tools', { cookie });
+  assert.equal(unknown.status, 503);
+  assert.equal(unknown.body.code, 'marketplace_offline');
+  assert.equal(requested.length, before);
+  online = true;
+});

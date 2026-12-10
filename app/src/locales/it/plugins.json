@@ -209,6 +209,10 @@
         "label": "Fabbrica di video",
         "description": "Genera video da un’immagine fissa e un prompt."
       },
+      "@timon/marketplace": {
+        "label": "Catalogo dei plugin",
+        "description": "Sfoglia il catalogo online dei plugin su timon-ai.com, firmato da Timon, e lo conserva per l'uso offline. Disattivato, nulla contatta il sito e la galleria elenca solo i plugin installati."
+      },
       "@timon/telemetry": {
         "label": "Statistiche d’uso",
         "description": "Invia statistiche d’uso anonime al team di Timon: quali funzioni si usano, come vanno i turni, dove si ferma la configurazione. Mai i tuoi contenuti, nomi o percorsi. Si può disattivare nelle impostazioni Privacy."

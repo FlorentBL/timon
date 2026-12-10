@@ -118,6 +118,9 @@ export const BUNDLED_ICONS: Readonly<Record<string, string>> = Object.freeze({
   // An arrow rising out of a tray: a newer version to fetch.
   '@timon/updates':
     '<path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/>',
+  // A shop front with its awning: the catalog of plugins to add.
+  '@timon/marketplace':
+    '<path d="M4 9.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9.5"/><path d="M3 9.5L5 4h14l2 5.5a2.5 2.5 0 0 1-4.5 1.5 2.5 2.5 0 0 1-4.5 0 2.5 2.5 0 0 1-4.5 0A2.5 2.5 0 0 1 3 9.5z"/><path d="M10 20v-5h4v5"/>',
   // A bar chart under an eye-less pulse: usage counted, nothing read.
   '@timon/telemetry':
     '<path d="M4 20h16"/><path d="M6.5 20v-5M11 20v-9M15.5 20v-6.5M20 20V7"/><path d="M4 9l4.5-4 4 3 5-4.5"/>',
