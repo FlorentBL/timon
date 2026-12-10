@@ -279,7 +279,7 @@ function cursorStore(initial: Partial<AgentCursorSettings> = {}) {
   return { read: () => current, write: (patch: Partial<AgentCursorSettings>) => { current = { ...current, ...patch }; } };
 }
 
-test('a session starts the cursor under the agent\'s name, aims it before a click, and stops it on Stop', async () => {
+test('a session starts the cursor under the agent\'s name, leaves the glide to the click, and stops it on Stop', async () => {
   const cua = fakeCua({ get_window_state: SHOT });
   const names: Array<string | undefined> = [];
   const port: CuaPort = { ready: cua.port.ready, session: (id, name) => { names.push(name); return cua.port.session(id, name); } };
@@ -290,8 +290,9 @@ test('a session starts the cursor under the agent\'s name, aims it before a clic
   assert.equal(cua.of('set_agent_cursor_badge').length, 1);
   assert.equal(cua.of('set_agent_cursor_motion')[0]?.args.style, 'adaptive');
   await run('click', { x: 30, y: 40 });
-  const order = cua.calls.map((c) => c.tool);
-  assert.ok(order.indexOf('move_cursor') < order.lastIndexOf('click'), 'the cursor glides before the click');
+  // The driver glides the cursor by itself inside a click: a move first would play the animation twice.
+  assert.equal(cua.of('move_cursor').length, 0);
+  await run('move', { x: 50, y: 60 });
   assert.equal(cua.of('move_cursor')[0]?.args.scope, 'window');
   svc.stop();
   await new Promise((r) => setImmediate(r));
