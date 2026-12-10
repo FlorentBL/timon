@@ -55,9 +55,10 @@ function Line({ label, state, children }: { label: string; state: ComputerCheck;
 }
 
 /** The Cua Driver block: install or update with the person's agreement, and its own macOS grants (named "Cua Driver"). */
-function CuaLines({ cua, mac, busy, onInstall, onUpdate, onGrant }: {
+function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
   cua: NonNullable<ComputerSetup['cua']>;
   mac: boolean;
+  linux: boolean;
   busy: boolean;
   onInstall?: () => void;
   onUpdate?: () => void;
@@ -85,6 +86,12 @@ function CuaLines({ cua, mac, busy, onInstall, onUpdate, onGrant }: {
         <li className="mt-1 flex flex-wrap items-center gap-2">
           {onGrant && <Button size="sm" disabled={busy} onClick={onGrant} data-computer-cua-grant>{t('computerSetup.cuaGrant')}</Button>}
           <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.cuaGrantHint')}</span>
+        </li>
+      )}
+      {linux && cua.installed && (
+        <li data-computer-cua-uinput className="mt-1 text-[11.5px] text-muted-foreground">
+          <p className="font-medium">{t('computerSetup.cuaUinputTitle')}</p>
+          <p>{t('computerSetup.cuaUinputHint')}</p>
         </li>
       )}
     </ul>
@@ -166,7 +173,7 @@ export function ComputerUseSetupView({
           );
         })}
       </ul>
-      {cua && <CuaLines cua={cua} mac={mac} busy={busy} onInstall={remoteName ? undefined : onCuaInstall} onUpdate={remoteName ? undefined : onCuaUpdate} onGrant={remoteName ? undefined : onCuaGrant} />}
+      {cua && <CuaLines cua={cua} mac={mac} linux={setup.platform === 'linux'} busy={busy} onInstall={remoteName ? undefined : onCuaInstall} onUpdate={remoteName ? undefined : onCuaUpdate} onGrant={remoteName ? undefined : onCuaGrant} />}
       {grantMissing && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={onAllow} data-computer-use-allow>{t('computerSetup.allow')}</Button>

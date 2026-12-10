@@ -49,6 +49,8 @@
     "cuaGrant": "Allow Cua Driver",
     "cuaFailed": "Cua Driver could not be set up. Try again, or run its installer yourself.",
     "cuaGrantHint": "A short guide opens System Settings. Tick Cua Driver in Accessibility, then in Screen Recording.",
+    "cuaUinputTitle": "Linux: keyboard in the background (X11)",
+    "cuaUinputHint": "Typing in a window that is not in front needs a virtual keyboard fed by /dev/uinput. Once, from a terminal of yours: add your account to the input group (sudo usermod -aG input $USER) or give your user access to /dev/uinput with a udev rule, then log out and in again and restart the Cua Driver daemon. Timon never runs sudo. Until then, the agent presses elements or sets text through accessibility.",
     "ready": "Ready: the agent can control this computer.",
     "stateOk": "Done:",
     "stateMissing": "To do:",
