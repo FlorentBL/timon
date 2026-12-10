@@ -11,7 +11,8 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { t } from '@/lib/i18n';
 import {
-  appsAfter, COMPUTER_USE_PROPOSAL_KIND, enabledAfter, machineAfter, openAppName, parseComputerUseProposal, type ComputerUseProposal, type ProposalMachine,
+  appsAfter, COMPUTER_USE_PROPOSAL_KIND, enabledAfter, machineAfter, openAppName, parseComputerUseProposal,
+  type ComputerUseProposal, type ComputerUseScope, type ProposalMachine, type RefusedApp,
 } from '@/lib/computer-use-proposals';
 import { fetchComputerWindows, type AllowedApp } from '@/lib/computer-use';
 import type { ApplyResult, ProposalKindRenderer } from './layout-proposal-kinds';
@@ -71,11 +72,43 @@ function ComputerUsePreview({ payload }: { payload: unknown; titleOf: (id: strin
         <State label={t('computerProposal.now')} enabled={proposal.before.enabled} apps={proposal.before.apps} machine={proposal.machine ? (proposal.before.machine ?? { id: null, name: null }) : undefined} />
         <State label={t('computerProposal.after')} enabled={enabledAfter(proposal)} apps={appsAfter(proposal)} machine={proposal.machine ? machineAfter(proposal) : undefined} removed={proposal.removeApps} />
       </div>
+      {proposal.auto && (
+        <div className="flex flex-col gap-0.5" data-computer-proposal-refused>
+          <p className="[overflow-wrap:anywhere]">{t('computerProposal.refused', { app: proposal.auto.app })}</p>
+          {identifiers(proposal.auto).map((id) => (
+            <p key={id} className="text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{t('computerProposal.identifier', { id })}</p>
+          ))}
+        </div>
+      )}
       {hints.map((hint) => <p key={hint} className="text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{hint}</p>)}
+      {proposal.auto && !proposal.scope && <p className="text-[11.5px] text-muted-foreground" data-computer-proposal-scopes>{t('computerProposal.scopes')}</p>}
       <p className="text-[11.5px] text-muted-foreground">{t('computerProposal.reminder')}</p>
       {expired && <p className="text-[11.5px] text-muted-foreground">{t('computerProposal.expired')}</p>}
     </div>
   );
+}
+
+/** The application's other names, as the system knows them: the card shows them so the person knows which one it is. */
+function identifiers(app: RefusedApp): string[] {
+  return [...new Set([app.bundle, app.exe].filter((id): id is string => !!id && id !== app.app))];
+}
+
+/** A card Timon raised after a refusal offers two scopes; one the agent asked for, the single Allow. */
+export function computerUseChoices(payload: unknown): { choice: ComputerUseScope; label: string }[] | null {
+  const p = parseComputerUseProposal(payload);
+  if (!p?.auto) return null;
+  return [
+    { choice: 'conversation', label: 'computerProposal.allowConversation' },
+    { choice: 'always', label: 'computerProposal.allowAlways' },
+  ];
+}
+
+/** Once allowed from such a card: the scope it was allowed with. */
+export function computerUseAppliedState(payload: unknown): string | null {
+  const scope = parseComputerUseProposal(payload)?.scope;
+  if (scope === 'conversation') return t('computerProposal.stateConversation');
+  if (scope === 'always') return t('computerProposal.stateAlways');
+  return null;
 }
 
 /** The daemon wrote the config while claiming the proposal: nothing left to write. */
@@ -89,6 +122,8 @@ export const COMPUTER_USE_PROPOSAL_RENDERER: ProposalKindRenderer = {
   Preview: ComputerUsePreview,
   apply: applyComputerUse,
   applyLabel: 'computerProposal.allow',
+  choicesOf: computerUseChoices,
+  appliedStateOf: computerUseAppliedState,
   titleOf: computerUseTitle,
   labels: {
     badge: 'computerProposal.badge',

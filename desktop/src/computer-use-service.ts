@@ -5,7 +5,7 @@
  * so the whole decision logic runs under test with simulated ones. This file imports no Electron.
  */
 import {
-  COMPUTER_DEFAULT_MAX_WIDTH, ComputerCommandError, FRONT_WINDOW, type AllAppsScope, type AllowedApp, type ComputerActor, type ComputerUseMode, type ComputerCommand, type PermissionKind, type ComputerUnavailableReason,
+  COMPUTER_DEFAULT_MAX_WIDTH, ComputerCommandError, FRONT_WINDOW, type AllAppsScope, type RefusedApp, type AllowedApp, type ComputerActor, type ComputerUseMode, type ComputerCommand, type PermissionKind, type ComputerUnavailableReason,
 } from './computer-use-protocol.js';
 import { clipToDisplay, imageToPoints, pointsToImage, screenshotSize, type DisplayInfo, type Frame, type ImageSize, type Region } from './computer-use-geometry.js';
 import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds } from './computer-use-a11y.js';
@@ -654,13 +654,25 @@ export class ComputerUseService {
     }
   }
 
-  private notAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject = 'The foreground application'): ComputerCommandError {
+  private notAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject = 'The foreground application', needs: RefusedApp['needs'] = 'any'): ComputerCommandError {
     const where = app ? `${subject} is ${describeApp(app)}` : 'The foreground application could not be read';
     if (app && access.everything && isAppExcluded(app, access.everything.excluded)) {
       return new ComputerCommandError(`${where}, which this agent's excluded applications name, so this action is refused even with all applications allowed. Only the user can lift the exclusion.`, 403, 'computer_app_excluded');
     }
     const why = access.apps.length === 0 ? 'this agent has no allowed applications' : 'it is not in this agent\'s allowed applications';
-    return new ComputerCommandError(`${where}, and ${why}, so this action is refused.`, 403, 'computer_app_not_allowed');
+    return new ComputerCommandError(`${where}, and ${why}, so this action is refused.`, 403, 'computer_app_not_allowed', this.refusedApp(app, needs));
+  }
+
+  /**
+   * What the daemon may offer the person to allow from the conversation: the application's names.
+   * Nothing for an unreadable application, nor for Timon itself, which no card ever offers.
+   */
+  private refusedApp(app: Parameters<typeof describeApp>[0], needs: RefusedApp['needs']): RefusedApp | undefined {
+    if (!app) return undefined;
+    let ownBundle: string | null = null;
+    try { ownBundle = this.deps.bundleId?.() ?? null; } catch { /* the names still decide */ }
+    if (isTimonApp(app, undefined, [], ownBundle)) return undefined;
+    return { ...(app.name ? { name: app.name } : {}), ...(app.bundle ? { bundle: app.bundle } : {}), ...(app.exe ? { exe: app.exe } : {}), needs };
   }
 
   /**
@@ -681,18 +693,18 @@ export class ComputerUseService {
   }
 
   /** The application must be allowed in any mode (reading and acting through accessibility). */
-  private requireAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string): 'foreground' | 'background' {
+  private requireAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string, needs: RefusedApp['needs'] = 'any'): 'foreground' | 'background' {
     const mode = appMode(app, access.apps, 'foreground', access.everything);
-    if (!mode) throw this.notAllowed(app, access, subject);
+    if (!mode) throw this.notAllowed(app, access, subject, needs);
     return mode;
   }
 
   /** The application must be allowed in the foreground mode: a background one is told to use accessibility. */
   private async requireForeground(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string): Promise<void> {
-    const mode = this.requireAllowed(app, access, subject);
+    const mode = this.requireAllowed(app, access, subject, 'foreground');
     if (mode === 'background') {
       const name = app?.name || app?.exe || app?.bundle || 'This application';
-      throw new ComputerCommandError(`${name} is allowed in the background only: use a11y_tree / a11y_action. Screenshots, the mouse and the keyboard are refused for it.`, 403, 'computer_background_only');
+      throw new ComputerCommandError(`${name} is allowed in the background only: use a11y_tree / a11y_action. Screenshots, the mouse and the keyboard are refused for it.`, 403, 'computer_background_only', this.refusedApp(app, 'foreground'));
     }
   }
 
@@ -770,7 +782,7 @@ export class ComputerUseService {
     // An application driven in the background never gets the user's focus, mouse or keyboard.
     const background = actor === 'agent' && this.requireAllowed(app, access, 'The application of that element') === 'background';
     if (background && command.action === 'focus') {
-      throw new ComputerCommandError('This application is allowed in the background only: use a11y_tree and a11y_action. Focusing an element would take the user\'s focus.', 403, 'computer_background_only');
+      throw new ComputerCommandError('This application is allowed in the background only: use a11y_tree and a11y_action. Focusing an element would take the user\'s focus.', 403, 'computer_background_only', this.refusedApp(app, 'foreground'));
     }
     if (display) this.frameElement(display, target.windowId, target.path);
     try {

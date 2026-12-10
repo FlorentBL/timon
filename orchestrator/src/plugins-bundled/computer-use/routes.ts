@@ -7,7 +7,8 @@ import { apiError } from '../../api-error.js';
 import { dbApi } from '../../db.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { isPersonAuth, requireAuth, viewerFromRequest } from '../../users/identity.js';
-import { proposeComputerUse, registerComputerUseProposalKind } from './proposals.js';
+import { offerAfterRefusal, proposeComputerUse, refusalOfferMessage, registerComputerUseProposalKind } from './proposals.js';
+import { conversationGrants, forgetGrantsWhenMissionsEnd, withConversationGrants } from './conversation-grants.js';
 import { callNativeComputer, computerErrorBody, isDesktopMissing, NativeComputerError, type ComputerActor } from '../../native-computer-provider.js';
 import { getDevice } from '../../users/devices.js';
 import { dispatchToHost, getHost, listHosts } from './hosts.js';
@@ -142,6 +143,9 @@ function actorOf(req: Request, command: ComputerCommand): { actor: ComputerActor
       // The exclusions always travel with the switch: the desktop refuses "All applications" without them.
       if (storedComputerUseAllApps(config)) Object.assign(scope, { allApps: true, excludedApps: storedComputerUseExcludedApps(config) });
       machine = storedComputerUseMachine(config);
+      // What a person allowed for this conversation only, on top of the agent's list while it runs.
+      // A shared computer still applies its own filter to the whole list (machines/computer-host.ts).
+      if (mission) scope.allowedApps = withConversationGrants(scope.allowedApps, conversationGrants(mission.id, mission.agent_name));
     }
   } catch { /* an unreadable config grants nothing */ }
   if (!enabled) refuse(apiError('computer_use_disabled', 'Computer use is turned off for this agent.'), 403);
@@ -238,6 +242,7 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
 export function registerComputerRoutes(app: Router, deps: { call?: typeof callNativeComputer } = {}): void {
   const call = deps.call ?? callNativeComputer;
   registerComputerUseProposalKind();
+  forgetGrantsWhenMissionsEnd();
   registerComputerHostRoutes(app);
   // Before `/:command`, which would read "proposals" as an unknown command.
   app.post('/api/computer/proposals', (req: Request, res: Response) => {
@@ -297,6 +302,13 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
         if (actor === 'agent' && isDesktopMissing(error)) {
           const known = listHosts({ userId: req.auth?.user?.id ?? null, isSuperadmin: req.auth?.isSuperadmin === true }).map((host) => `${host.name} (${host.online ? 'online' : 'offline'})`);
           throw new NativeComputerError(apiError('computer_unavailable', noScreenMessage((error as NativeComputerError).body.error, hostname(), known)), 503);
+        }
+        // An application the person could allow: the card goes in the conversation, the agent is told to wait for it.
+        if (actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
+          && (error.body.code === 'computer_app_not_allowed' || error.body.code === 'computer_background_only')) {
+          let offer: ReturnType<typeof offerAfterRefusal> = null;
+          try { offer = offerAfterRefusal(ctx.missionId, error.refusedApp); } catch { /* the refusal itself still reaches the agent */ }
+          if (offer) throw new NativeComputerError({ ...error.body, error: `${error.body.error} ${refusalOfferMessage(offer)}` }, error.status);
         }
         throw error;
       }

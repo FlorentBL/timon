@@ -287,6 +287,16 @@ test('pixel and keyboard actions need the application in front allowed in the fo
   await none.run('list_windows');
 });
 
+test('a refusal names the application and the mode it needed, so the person can allow it from the conversation', async () => {
+  await assert.rejects(setup({}, ['Notes']).run('click', { x: 1, y: 1 }), (e: ComputerCommandError) =>
+    e.code === 'computer_app_not_allowed' && e.app?.name === 'TextEdit' && e.app.bundle === 'com.apple.TextEdit' && e.app.needs === 'foreground');
+  await assert.rejects(setup({}, [{ app: 'TextEdit', mode: 'background' }]).run('screenshot'), (e: ComputerCommandError) =>
+    e.code === 'computer_background_only' && e.app?.name === 'TextEdit' && e.app.needs === 'foreground');
+  // Timon itself is never offered: its own bundle names it.
+  await assert.rejects(setup({ bundleId: () => 'com.apple.TextEdit' }, ['Notes']).run('click', { x: 1, y: 1 }), (e: ComputerCommandError) =>
+    e.code === 'computer_app_not_allowed' && e.app === undefined);
+});
+
 test('focus_window is judged on the application of the window it targets', async () => {
   const windows = [
     { id: '10:1', title: 'Notes', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true },

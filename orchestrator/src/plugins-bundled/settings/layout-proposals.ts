@@ -52,9 +52,10 @@ export type ProposalKind = {
    * A kind the DAEMON applies (a trigger), not the browser. Runs inside the
    * transaction that claims the proposal: a problem returned, or a throw, rolls
    * the claim back and the proposal stays pending. `after` runs once committed
-   * (events), `detail` goes to the agent with the decision.
+   * (events), `detail` goes to the agent with the decision. `choice`: the option the person
+   * picked on a card that offers several ways to apply (a computer-use card's scope), else null.
    */
-  applyOnServer?: (row: LayoutProposalRow, payload: unknown, req: Request)
+  applyOnServer?: (row: LayoutProposalRow, payload: unknown, req: Request, choice: string | null)
     => { problems: ProposalProblem[] } | { detail: string; after?: () => void };
   /** What the agent reads once decided; the screen wording otherwise. */
   reply?: (status: LayoutProposalStatus, detail: string | null) => string;
@@ -240,6 +241,7 @@ export function decideLayoutProposal(
   req: Request,
   origin: string,
   deliver: (missionId: string, text: string) => void = deliverLate,
+  choice: string | null = null,
 ): ProposalDecideOutcome {
   const kind = KINDS.get(row.kind);
   if (decision !== 'applied' || !kind?.applyOnServer) return resolveLayoutProposal(row.id, decision, origin, deliver);
@@ -248,7 +250,7 @@ export function decideLayoutProposal(
   try {
     applied = db.transaction(() => {
       if (!dbApi.settleLayoutProposal(row.id, 'applied')) throw new ApplyRefused([]);
-      const result = apply(row, layoutProposalView(row).payload, req);
+      const result = apply(row, layoutProposalView(row).payload, req, choice);
       if ('problems' in result) throw new ApplyRefused(result.problems);
       return result;
     })();
@@ -267,6 +269,8 @@ const ResolveBody = z.object({
   decision: z.enum(PROPOSAL_DECISIONS),
   /** Which button, in which view: kept in the event for a later diagnosis. */
   origin: z.string().regex(/^[a-z_]{1,40}$/).optional(),
+  /** The option picked on a card that offers several ways to apply; the kind decides what it means. */
+  choice: z.string().regex(/^[a-z_]{1,40}$/).optional(),
 }).strict();
 
 const ListQuery = z.object({
@@ -315,7 +319,7 @@ export function registerLayoutProposalRoutes(app: Router, opts: ProposalRouteOpt
     const id = ProposalId.safeParse(req.params.id);
     const body = ResolveBody.safeParse(req.body ?? {});
     if (!id.success || !body.success) {
-      res.status(400).json({ error: 'invalid_request', message: 'expected { decision: "applied" | "dismissed", origin? }' });
+      res.status(400).json({ error: 'invalid_request', message: 'expected { decision: "applied" | "dismissed", origin?, choice? }' });
       return;
     }
     const row = dbApi.getLayoutProposal(id.data.toLowerCase());
@@ -331,7 +335,7 @@ export function registerLayoutProposalRoutes(app: Router, opts: ProposalRouteOpt
         return;
       }
     }
-    const outcome = decideLayoutProposal(row, body.data.decision, req, body.data.origin ?? 'unknown', opts.deliver);
+    const outcome = decideLayoutProposal(row, body.data.decision, req, body.data.origin ?? 'unknown', opts.deliver, body.data.choice ?? null);
     if (!outcome.ok) {
       if (outcome.error === 'stale') { res.status(409).json({ error: 'stale', problems: outcome.problems }); return; }
       res.status(outcome.error === 'already_decided' ? 409 : 404).json({ error: outcome.error });

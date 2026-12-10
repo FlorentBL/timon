@@ -152,9 +152,13 @@ export function ComputerUseSetupView({
 }
 
 /** A command as the journal names it; the switch of "All applications" reads as a sentence. */
-function journalCommand(command: string): string {
+export function journalCommand(command: string, args: Record<string, unknown> = {}): string {
   if (command === 'all_apps_on') return t('computerSetup.journalAllAppsOn');
   if (command === 'all_apps_off') return t('computerSetup.journalAllAppsOff');
+  // An application a person allowed from a card, for one conversation only.
+  if (command === 'app_allowed_conversation' && typeof args.app === 'string') {
+    return t('computerSetup.journalAllowedConversation', { app: args.app, mode: t(args.mode === 'background' ? 'computerProposal.modeBackground' : 'computerProposal.modeForeground') });
+  }
   return command;
 }
 
@@ -179,7 +183,7 @@ export function ComputerJournalView({
           {entries.map((entry) => (
             <li key={entry.id} data-computer-journal-row className="flex items-baseline gap-2 text-[12px]">
               <span className="shrink-0 text-muted-foreground">{formatTime(entry.at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-              <span className="min-w-0 flex-1 truncate">{journalCommand(entry.command)}</span>
+              <span className="min-w-0 flex-1 truncate">{journalCommand(entry.command, entry.args)}</span>
               <span className={entry.result === 'ok' ? 'shrink-0 text-emerald-700 dark:text-emerald-400' : 'shrink-0 text-amber-700 dark:text-amber-400'}>
                 {entry.result === 'ok' ? t('computerSetup.journalResultOk') : t('computerSetup.journalResultRefused', { code: entry.result })}
               </span>
