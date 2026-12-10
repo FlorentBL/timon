@@ -14,6 +14,7 @@ import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import { CuaError } from './computer-use-cua.js';
 import { summariseCuaSetup, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
+import { AgentCursor, AgentDisplay, DEFAULT_CURSOR_SETTINGS, type AgentCursorSettings } from './computer-use-cua-cursor.js';
 import {
   appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindowEntries, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
   type AppIdentity, type ScreenPoint, type WindowBounds, type WindowEntry,
@@ -120,6 +121,11 @@ export interface ComputerUseDeps {
     update: () => Promise<unknown>;
     grant: () => Promise<unknown>;
   };
+  /**
+   * The agent's cursor and virtual screen settings (Settings → Computer use). Read at each session start, so a
+   * change applies to the next session; `write` stores a person's change. Absent: the defaults, unchangeable.
+   */
+  cursorSettings?: { read: () => AgentCursorSettings; write: (patch: Partial<AgentCursorSettings>) => void };
   /** The free-pointer lists of computer-use-virtual.ts; injected by tests. */
   virtualInputLists?: { works: readonly string[]; refuses: readonly string[] };
 }
@@ -139,6 +145,15 @@ const CUA_APPS_TTL_MS = 30_000;
 /** What the Cua branch takes: the commands that read or act on another application's window. */
 const CUA_ROUTED = new Set(['list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'screenshot', 'move', 'click', 'double_click', 'drag', 'type', 'key', 'scroll']);
 
+/** The window pixel an input command aims at, for the agent's cursor; null for a key or a text. */
+function cuaAim(command: ComputerCommand): { x: number; y: number } | null {
+  switch (command.command) {
+    case 'move': case 'click': case 'double_click': case 'scroll': return { x: command.x ?? 0, y: command.y ?? 0 };
+    case 'drag': return { x: command.fromX, y: command.fromY };
+    default: return null;
+  }
+}
+
 /** What one agent has with Cua: its session, the window it works in and the last capture it can aim at. */
 interface CuaState {
   session: CuaSessionPort;
@@ -149,6 +164,15 @@ interface CuaState {
   /** Per window, the last tree read: the snapshot that Cua tokens are built on, and the answer to give when nothing changed. */
   reads: Map<string, { snapshotId: string; key: string; tree: A11yTree }>;
   apps: { at: number; byPid: Map<number, CuaAppInfo> } | null;
+  /** The agent's cursor drawn by Cua, started with the session and stopped with it (never null once started). */
+  cursor: AgentCursor | null;
+  /** The virtual screen of the session, when the settings ask for one; released with the session. */
+  display: AgentDisplay | null;
+  /** Windows already moved onto the virtual screen: each is placed once. */
+  placed: Set<string>;
+  /** The overlay was set up for this session (it is set up again after a Stop and a resume). */
+  begun: boolean;
+  settings: AgentCursorSettings;
 }
 
 /** A typed text worth checking: one that would show in a field (whitespace alone may change nothing). */
@@ -367,7 +391,7 @@ export class ComputerUseService {
   /** After the same quiet delay as the "agent active" banner, the display may sleep again and the waiting banner goes. */
   private armIdleTimer(): void {
     if (this.activeTimer) clearTimeout(this.activeTimer);
-    this.activeTimer = setTimeout(() => { this.activeTimer = null; this.screenLocked = false; this.setAwake(false); this.publish(); }, this.activeMs + 50);
+    this.activeTimer = setTimeout(() => { this.activeTimer = null; this.screenLocked = false; this.setAwake(false); this.cuaEndOverlays(); this.publish(); }, this.activeMs + 50);
     this.activeTimer.unref();
   }
 
@@ -419,6 +443,7 @@ export class ComputerUseService {
   /** Called by the global shortcut and the indicator's button: same effect as the `stop` command. */
   stop(): void {
     this.stopped = true;
+    this.cuaEndOverlays();
     if (this.activeTimer) { clearTimeout(this.activeTimer); this.activeTimer = null; }
     this.screenLocked = false;
     this.setAwake(false);
@@ -436,6 +461,7 @@ export class ComputerUseService {
     this.activeTimer = null;
     this.setAwake(false);
     // Cua's cursor overlay and recording are cleaned once per session.
+    this.cuaEndOverlays();
     for (const state of this.cuaStates.values()) void state.session.end();
     this.cuaStates.clear();
   }
@@ -728,6 +754,10 @@ export class ComputerUseService {
     if (command.command === 'reset_permission') {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can reset a computer permission.', 403, 'forbidden');
       return this.resetPermission(command.kind);
+    }
+    if (command.command === 'cursor_settings') {
+      if (actor !== 'human') throw new ComputerCommandError('Only a person can change how the agent\'s cursor looks.', 403, 'forbidden');
+      return this.cursorSettings(command.patch);
     }
     if (command.command === 'repair_permissions') {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can repair the computer permissions.', 403, 'forbidden');
@@ -1661,10 +1691,60 @@ export class ComputerUseService {
     const key = this.agent ?? 'timon';
     let state = this.cuaStates.get(key);
     if (!state) {
-      state = { session: this.deps.cua!.session(key), current: null, frame: null, reads: new Map(), apps: null };
+      state = {
+        // The agent's name labels the session, hence the badge under its cursor.
+        session: this.deps.cua!.session(key, this.agent), current: null, frame: null, reads: new Map(), apps: null,
+        cursor: null, display: null, placed: new Set(), begun: false, settings: DEFAULT_CURSOR_SETTINGS,
+      };
       this.cuaStates.set(key, state);
     }
     return state;
+  }
+
+  /** The agent's cursor settings now (the defaults when nothing stores them). */
+  private readCursorSettings(): AgentCursorSettings {
+    try { return this.deps.cursorSettings?.read() ?? DEFAULT_CURSOR_SETTINGS; } catch { return DEFAULT_CURSOR_SETTINGS; }
+  }
+
+  /** A person's change of the cursor settings, or a plain read when the patch is empty. Applies from the next session. */
+  private cursorSettings(patch: Partial<AgentCursorSettings>): AgentCursorSettings & { engine: boolean } {
+    const store = this.deps.cursorSettings;
+    if (Object.keys(patch).length > 0) {
+      if (!store) throw new ComputerCommandError('Cursor settings are not available here.', 501, 'cursor_settings_unavailable');
+      store.write(patch);
+    }
+    return { ...this.readCursorSettings(), engine: !!this.deps.cua };
+  }
+
+  /**
+   * Sets the session's overlay up once: the cursor drawn by Cua under the agent's name, and the settings of the
+   * virtual screen. Settings are read here, so a change applies from the next session. Never fails a command.
+   */
+  private async cuaBegin(state: CuaState): Promise<void> {
+    if (state.begun) return;
+    state.begun = true;
+    state.settings = this.readCursorSettings();
+    state.cursor = new AgentCursor(state.session, state.settings);
+    state.display = state.settings.virtualDisplay ? new AgentDisplay(state.session, state.settings) : null;
+    await state.cursor.start();
+  }
+
+  /** The end of a session or a Stop: hides the cursor, removes the virtual screen. Idempotent; the next command sets it up again. */
+  private cuaEndOverlays(): void {
+    for (const state of this.cuaStates.values()) {
+      if (!state.begun) continue;
+      state.begun = false;
+      state.placed.clear();
+      void state.cursor?.stop();
+      void state.display?.release();
+    }
+  }
+
+  /** With the virtual screen on, moves a window onto it once; a refusal leaves the window where it is. */
+  private async cuaPlace(state: CuaState, win: CuaWindow): Promise<void> {
+    if (!state.display || state.placed.has(win.id)) return;
+    state.placed.add(win.id);
+    try { await state.display.place({ pid: win.pid, windowId: win.windowId }, win.bounds); } catch { /* the work goes on, on the person's screen */ }
   }
 
   /** Cua's own grants (its app holds them on macOS); null when it does not answer. */
@@ -1693,6 +1773,7 @@ export class ComputerUseService {
   private async cuaCommand(actor: ComputerActor, display: DisplayInfo, command: ComputerCommand, access: AppAccess): Promise<unknown> {
     const state = this.cuaState();
     try {
+      await this.cuaBegin(state);
       switch (command.command) {
         case 'list_windows': return await this.cuaListWindows(state);
         case 'focus_window': return await this.cuaFocus(actor, state, command.id, access);
@@ -1893,6 +1974,7 @@ export class ComputerUseService {
     const win = this.cuaPick(scan, command.windowId);
     if (actor === 'agent') this.requireAllowed(cuaEntry(win, scan.apps, scan.front?.id === win.id).identity, access, 'The application of that window');
     state.current = win.id;
+    await this.cuaPlace(state, win);
     const query = command.query?.trim().toLowerCase();
     const key = `${query ?? ''}|${command.maxNodes}|${command.maxDepth}`;
     const base = {
@@ -1959,6 +2041,7 @@ export class ComputerUseService {
       this.refuseCuaTimon(entry);
       this.requireDrivable(entry.identity, access, 'The application of that window');
     }
+    await this.cuaPlace(state, win);
     const answer = await state.session.call('get_window_state', {
       pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: command.maxWidth,
     }, 30_000);
@@ -1999,6 +2082,7 @@ export class ComputerUseService {
     const entry = cuaEntry(win, scan.apps, scan.front?.id === win.id);
     this.refuseCuaTimon(entry);
     this.requireDrivable(entry.identity, access, 'The application of that window');
+    await this.cuaPlace(state, win);
     const at = { pid: win.pid, window_id: win.windowId };
     let drawn: InputAction | null = null;
     // Screen points of a pixel of the capture, for the ghost pointer.
@@ -2008,6 +2092,9 @@ export class ComputerUseService {
       if (!b || !frame || frame.width <= 0) return { x, y };
       return { x: b.x + (x * b.width) / frame.width - (display.originX ?? 0), y: b.y + (y * b.height) / frame.height - (display.originY ?? 0) };
     };
+    // The agent's cursor glides to the target first, as an overlay: the person's pointer stays where it is.
+    const aim = cuaAim(command);
+    if (aim && state.cursor) await state.cursor.moveTo({ pid: win.pid, windowId: win.windowId, ...aim });
     switch (command.command) {
       case 'move': drawn = { kind: 'move', ...screen(command.x ?? 0, command.y ?? 0) }; break;
       case 'click': {
@@ -2045,7 +2132,8 @@ export class ComputerUseService {
       default: throw new ComputerCommandError('Unknown computer command.', 404, 'unknown_command');
     }
     // Drawn once the action went through, as the free pointer is: a refused action leaves no trace.
-    if (drawn) {
+    // Not at all while Cua draws the agent's own cursor: two pointers would show for one agent.
+    if (drawn && !state.cursor?.visible) {
       this.drawVirtual(drawn);
       if (drawn.kind === 'click') this.pointer({ t: 'click', x: drawn.x, y: drawn.y, n: drawn.count, virtual: true });
     }

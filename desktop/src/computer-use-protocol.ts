@@ -2,6 +2,7 @@
 
 import { A11Y_ACTIONS, A11Y_DEFAULT_MAX_DEPTH, A11Y_DEFAULT_MAX_NODES, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_MAX_QUERY, A11Y_MAX_VALUE, parseElementId, type A11yAction } from './computer-use-a11y.js';
 import { MARKS_DEFAULT_MAX, MARKS_MAX } from './computer-use-marks.js';
+import { parseCursorSettingsPatch, type AgentCursorSettings } from './computer-use-cua-cursor.js';
 
 export const COMPUTER_MAX_TEXT = 2000;
 export const COMPUTER_MAX_WAIT_MS = 10_000;
@@ -82,10 +83,11 @@ export type ComputerCommand =
   | { command: 'cua_install' }
   | { command: 'cua_update' }
   | { command: 'cua_grant' }
+  | { command: 'cursor_settings'; patch: Partial<AgentCursorSettings> }
   | { command: 'restart_app' };
 
 const NAMES = new Set(['status', 'screenshot', 'cursor_position', 'move', 'click', 'double_click', 'drag',
-  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']);
+  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']);
 
 function coordinate(args: Record<string, unknown>, name: string): number {
   const value = args[name];
@@ -326,6 +328,12 @@ export function parseComputerCommand(name: unknown, rawArgs: unknown): ComputerC
       // A fixed choice: the kind picks the privacy service, nothing the caller sends reaches a command line.
       if (args.kind !== 'accessibility' && args.kind !== 'screen') throw new ComputerCommandError('"kind" must be "accessibility" or "screen".');
       return { command: 'reset_permission', kind: args.kind };
+    }
+    case 'cursor_settings': {
+      // Empty arguments read the settings; any other key is a change, validated here before it reaches a file.
+      const parsed = parseCursorSettingsPatch(args);
+      if ('error' in parsed) throw new ComputerCommandError(parsed.error);
+      return { command: 'cursor_settings', patch: parsed.patch };
     }
     case 'wait': {
       const ms = coordinate(args, 'ms');

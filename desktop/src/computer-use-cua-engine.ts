@@ -29,7 +29,7 @@ export interface CuaSessionPort {
 export interface CuaPort {
   /** Resolves once the driver is found, current, telemetry-free and answering; rejects with a `CuaError`. */
   ready(): Promise<unknown>;
-  session(missionId: string): CuaSessionPort;
+  session(missionId: string, agentName?: string): CuaSessionPort;
 }
 
 /** The refusal Cua gives when the screen cannot be used: the service turns it into `computer_screen_locked`. */

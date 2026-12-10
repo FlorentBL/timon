@@ -371,11 +371,68 @@ const UI_ALLOWED: Record<'GET' | 'POST', ReadonlySet<string>> = {
   GET: new Set(['status']),
   // The person's setup of the machine: system prompts and the restart they may need.
   // list_windows is read-only: a person fills the agent's allowed applications from it. focus_window stays the agent's.
-  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']),
+  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']),
 };
 
 export function uiComputerPath(method: 'GET' | 'POST', command: string): string | null {
   return UI_ALLOWED[method].has(command) ? `/api/computer/${command}` : null;
+}
+
+/** The agent's cursor and virtual screen, as Settings → Computer use shows them. A copy of the desktop's `AgentCursorSettings`. */
+export interface CursorSettings {
+  enabled: boolean;
+  style: 'adaptive' | 'signature_arc';
+  timing: 'steady' | 'relaxed' | 'calm' | 'fitts' | 'deliberate' | 'native' | 'fixed';
+  glideMs: number;
+  virtualDisplay: boolean;
+  displayWidth: number;
+  displayHeight: number;
+}
+
+export const CURSOR_STYLES: readonly CursorSettings['style'][] = ['adaptive', 'signature_arc'];
+export const CURSOR_TIMINGS: readonly CursorSettings['timing'][] = ['steady', 'relaxed', 'calm', 'fitts', 'deliberate', 'native', 'fixed'];
+export const CURSOR_GLIDE_MAX_MS = 5000;
+export const CURSOR_DISPLAY_MIN = 640;
+export const CURSOR_DISPLAY_MAX = 7680;
+
+const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+
+/** What a save may carry: known keys with valid values only; null when anything else comes (the route answers 400). */
+export function cursorSettingsBody(raw: unknown): Record<string, unknown> | null {
+  if (raw === null || raw === undefined) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const ok = key === 'enabled' || key === 'virtualDisplay' ? typeof value === 'boolean'
+      : key === 'style' ? CURSOR_STYLES.includes(value as CursorSettings['style'])
+      : key === 'timing' ? CURSOR_TIMINGS.includes(value as CursorSettings['timing'])
+      : key === 'glideMs' ? inRange(value, 0, CURSOR_GLIDE_MAX_MS)
+      : key === 'displayWidth' || key === 'displayHeight' ? inRange(value, CURSOR_DISPLAY_MIN, CURSOR_DISPLAY_MAX)
+      : false;
+    if (!ok) return null;
+    out[key] = value;
+  }
+  return out;
+}
+
+/** Reads a `cursor_settings` answer; null when the desktop did not answer. */
+export function parseCursorSettings(raw: unknown): CursorSettings | null {
+  const result = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).result : undefined;
+  if (!result || typeof result !== 'object') return null;
+  const body = cursorSettingsBody(Object.fromEntries(Object.entries(result as Record<string, unknown>).filter(([k]) => k !== 'engine')));
+  const r = result as Record<string, unknown>;
+  if (!body || typeof r.enabled !== 'boolean' || typeof r.virtualDisplay !== 'boolean' || !CURSOR_STYLES.includes(r.style as CursorSettings['style']) || !CURSOR_TIMINGS.includes(r.timing as CursorSettings['timing'])) return null;
+  return { enabled: r.enabled, style: r.style as CursorSettings['style'], timing: r.timing as CursorSettings['timing'], glideMs: r.glideMs as number, virtualDisplay: r.virtualDisplay, displayWidth: r.displayWidth as number, displayHeight: r.displayHeight as number };
+}
+
+/** The current settings (an empty change), or a change: the desktop answers with the settings in force. Null when it cannot. */
+export async function sendCursorSettings(patch: Partial<CursorSettings> = {}): Promise<CursorSettings | null> {
+  try {
+    const r = await fetch('/api/ui/computer/cursor_settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
+    return r.ok ? parseCursorSettings(await r.json()) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The only bodies the UI proxy forwards: a window id for the probe, a fixed kind for the reset, nothing for every other command. */
@@ -384,6 +441,7 @@ export function uiComputerBody(command: string, raw: unknown): Record<string, un
     const kind = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).kind : undefined;
     return kind === 'accessibility' || kind === 'screen' ? { kind } : null;
   }
+  if (command === 'cursor_settings') return cursorSettingsBody(raw);
   if (command !== 'a11y_probe_app') return {};
   const id = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).windowId : undefined;
   return typeof id === 'string' && /^[A-Za-z0-9:_.-]{1,64}$/.test(id) ? { windowId: id } : null;

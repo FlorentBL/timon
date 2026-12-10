@@ -172,7 +172,7 @@ test('a window capture is Cua\'s picture, and the pixels that follow are sent to
   await run('type', { text: 'secret' });
   await run('key', { keys: 'cmd+shift+a' });
   await run('scroll', { x: 5, y: 6, deltaY: 300 });
-  const sent = cua.calls.filter((c) => c.tool !== 'list_windows' && c.tool !== 'list_apps' && c.tool !== 'get_window_state' && c.tool !== 'check_permissions').map((c) => [c.tool, c.args]);
+  const sent = cua.calls.filter((c) => c.tool !== 'list_windows' && c.tool !== 'list_apps' && c.tool !== 'get_window_state' && c.tool !== 'check_permissions' && !/cursor/.test(c.tool)).map((c) => [c.tool, c.args]);
   assert.deepEqual(sent, [
     ['click', { pid: 9883, window_id: 1726, x: 120, y: 300, button: 'left' }],
     ['double_click', { pid: 9883, window_id: 1726, x: 10, y: 20 }],
@@ -266,4 +266,83 @@ test('dispose ends the Cua sessions once', async () => {
   svc.dispose();
   svc.dispose();
   assert.equal(cua.ended(), 1);
+});
+
+// ── The agent's cursor and virtual screen ───────────────────────────────────
+
+import { DEFAULT_CURSOR_SETTINGS, type AgentCursorSettings } from './computer-use-cua-cursor.js';
+
+const SHOT = (): CuaToolResult => ok({ screenshot_png_b64: PNG, screenshot_width: 460, screenshot_height: 816, screenshot_mime_type: 'image/png' });
+
+function cursorStore(initial: Partial<AgentCursorSettings> = {}) {
+  let current: AgentCursorSettings = { ...DEFAULT_CURSOR_SETTINGS, ...initial };
+  return { read: () => current, write: (patch: Partial<AgentCursorSettings>) => { current = { ...current, ...patch }; } };
+}
+
+test('a session starts the cursor under the agent\'s name, aims it before a click, and stops it on Stop', async () => {
+  const cua = fakeCua({ get_window_state: SHOT });
+  const names: Array<string | undefined> = [];
+  const port: CuaPort = { ready: cua.port.ready, session: (id, name) => { names.push(name); return cua.port.session(id, name); } };
+  const { svc, run } = setup(port, { cursorSettings: cursorStore() });
+  await run('screenshot', { windowId: '1726' });
+  assert.deepEqual(names, ['coder']);
+  assert.deepEqual(cua.of('set_agent_cursor_enabled').map((c) => c.args), [{ enabled: true }]);
+  assert.equal(cua.of('set_agent_cursor_badge').length, 1);
+  assert.equal(cua.of('set_agent_cursor_motion')[0]?.args.style, 'adaptive');
+  await run('click', { x: 30, y: 40 });
+  const order = cua.calls.map((c) => c.tool);
+  assert.ok(order.indexOf('move_cursor') < order.lastIndexOf('click'), 'the cursor glides before the click');
+  assert.equal(cua.of('move_cursor')[0]?.args.scope, 'window');
+  svc.stop();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(cua.of('set_agent_cursor_enabled').map((c) => c.args), [{ enabled: true }, { enabled: false }]);
+});
+
+test('with the cursor off nothing is drawn by Cua and the free-pointer drawing stays', async () => {
+  const cua = fakeCua({ get_window_state: SHOT });
+  const drawn: unknown[] = [];
+  const { run } = setup(cua.port, { cursorSettings: cursorStore({ enabled: false }), onPointer: (event) => { drawn.push(event); } });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 30, y: 40 });
+  assert.equal(cua.of('set_agent_cursor_enabled').length, 0);
+  assert.equal(cua.of('move_cursor').length, 0);
+  assert.ok(drawn.length > 0);
+});
+
+test('with Cua\'s cursor on the macOS free pointer is not drawn', async () => {
+  const cua = fakeCua({ get_window_state: SHOT });
+  const drawn: unknown[] = [];
+  const { run } = setup(cua.port, { cursorSettings: cursorStore(), onPointer: (event) => { drawn.push(event); } });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 30, y: 40 });
+  assert.equal(cua.of('click').length, 1);
+  assert.deepEqual(drawn.filter((e) => (e as { virtual?: boolean }).virtual), []);
+});
+
+test('the virtual screen is created, the window placed once, and the screen removed at the end of the burst', async () => {
+  const cua = fakeCua({ get_window_state: SHOT, agent_display: (args) => (args.action === 'create' ? ok({ display_id: 7, x: 3000, y: 0, width: 1920, height: 1080 }) : ok()) });
+  const { run, clock, svc } = setup(cua.port, { cursorSettings: cursorStore({ virtualDisplay: true }) });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 30, y: 40 });
+  assert.equal(cua.of('agent_display').filter((c) => c.args.action === 'create').length, 1);
+  assert.equal(cua.of('set_window_frame').length, 1);
+  assert.equal(cua.of('set_window_frame')[0]?.args.x, 3000);
+  clock.now += 60_000;
+  await new Promise((r) => setTimeout(r, 120));
+  assert.deepEqual(cua.of('agent_display').map((c) => c.args.action), ['create', 'remove']);
+  svc.dispose();
+});
+
+test('cursor_settings is a person\'s: it reads, validates and stores', async () => {
+  const store = cursorStore();
+  const { run } = setup(undefined, { cursorSettings: store });
+  await assert.rejects(run('cursor_settings', {}), (e: ComputerCommandError) => e.statusCode === 403);
+  const read = await run('cursor_settings', {}, 'human') as AgentCursorSettings;
+  assert.equal(read.enabled, true);
+  await run('cursor_settings', { style: 'signature_arc', virtualDisplay: true, displayWidth: 2560 }, 'human');
+  assert.equal(store.read().style, 'signature_arc');
+  assert.equal(store.read().displayWidth, 2560);
+  assert.throws(() => parseComputerCommand('cursor_settings', { style: 'wild' }), ComputerCommandError);
+  assert.throws(() => parseComputerCommand('cursor_settings', { displayWidth: 100 }), ComputerCommandError);
+  assert.throws(() => parseComputerCommand('cursor_settings', { extra: 1 }), ComputerCommandError);
 });

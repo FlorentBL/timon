@@ -376,14 +376,18 @@ export class CuaClient {
   }
 
   /** One session per mission: the label is derived from the mission id and reused for every call. */
-  session(missionId: string): CuaSession {
-    return new CuaSession(this, cuaSessionLabel(missionId));
+  session(missionId: string, agentName?: string): CuaSession {
+    return new CuaSession(this, cuaSessionLabel(missionId, agentName));
   }
 }
 
 /** Cua wants "a short public label"; the same label must be used to read and to act. */
-export function cuaSessionLabel(missionId: string): string {
+export function cuaSessionLabel(missionId: string, agentName?: string): string {
   const clean = missionId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 12);
+  // The label is the text drawn under the agent's cursor: with a name it reads "<agent>-<4 chars>",
+  // the suffix keeping two missions of one agent apart (they must not end each other's session).
+  const name = (agentName ?? '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 20);
+  if (name) return `${name}-${clean.slice(0, 4) || 'm'}`;
   return `timon-${clean || 'mission'}`;
 }
 

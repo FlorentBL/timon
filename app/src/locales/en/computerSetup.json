@@ -82,5 +82,29 @@
     "noScreen": "This machine ({here}) has no Timon screen. To control another computer: on that computer, open the Machines settings and turn on sharing with {here}, then choose it above.",
     "control": "Control {name}",
     "alreadySharing": "{name} already shares its screen with this machine."
+  },
+  "computerCursor": {
+    "title": "Agent cursor",
+    "hint": "The agent works with its own cursor, labelled with its name, drawn over the app it drives. Your own mouse is never moved.",
+    "enabled": "Show the agent's cursor",
+    "style": "Movement",
+    "style_adaptive": "Adaptive (careful on small targets)",
+    "style_signature_arc": "One soft arc",
+    "timing": "Pace",
+    "timing_steady": "Steady",
+    "timing_relaxed": "Relaxed",
+    "timing_calm": "Calm",
+    "timing_fitts": "By distance",
+    "timing_deliberate": "Deliberate",
+    "timing_native": "Native",
+    "timing_fixed": "Fixed duration",
+    "glideMs": "Move duration (ms)",
+    "glideHint": "0 keeps the pace's own duration. At most 5000 ms.",
+    "virtualDisplay": "Work on a virtual screen",
+    "virtualHint": "The agent's windows move to an extra screen for the session and it is removed afterwards. Off by default: the windows leave your screen while it is on.",
+    "displaySize": "Screen size",
+    "outOfRange": "Enter a whole number from {min} to {max}.",
+    "appliesNext": "Changes apply from the agent's next session.",
+    "saveFailed": "Could not save the cursor settings. Is the Timon desktop app running?"
   }
 }

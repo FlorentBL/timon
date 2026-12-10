@@ -225,3 +225,14 @@ test('the UI proxy forwards only a fixed kind for reset_permission', async () =>
   assert.deepEqual(uiComputerBody('reset_permission', { kind: 'accessibility' }), { kind: 'accessibility' });
   for (const raw of [null, {}, { kind: 'camera' }, { kind: ['screen'] }, 'screen']) assert.equal(uiComputerBody('reset_permission', raw), null);
 });
+
+test('the cursor settings go through the UI proxy only with known keys and values in range', async () => {
+  const { uiComputerPath, uiComputerBody, cursorSettingsBody } = await import('./computer-use');
+  assert.equal(uiComputerPath('POST', 'cursor_settings'), '/api/computer/cursor_settings');
+  assert.equal(uiComputerPath('GET', 'cursor_settings'), null);
+  assert.deepEqual(uiComputerBody('cursor_settings', { style: 'signature_arc', glideMs: 400, virtualDisplay: true }), { style: 'signature_arc', glideMs: 400, virtualDisplay: true });
+  assert.deepEqual(cursorSettingsBody({}), {});
+  for (const bad of [{ style: 'wild' }, { glideMs: 99_999 }, { displayWidth: 100 }, { displayHeight: 1080.5 }, { enabled: 'yes' }, { extra: 1 }, []]) {
+    assert.equal(cursorSettingsBody(bad), null, JSON.stringify(bad));
+  }
+});

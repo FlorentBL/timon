@@ -96,16 +96,27 @@ export const SCHEMAS = {
   cua_install: empty,
   cua_update: empty,
   cua_grant: empty,
+  // The agent's cursor and virtual screen (Settings → Computer use): no argument reads, any other sets. The desktop
+  // validates again, since it is the one writing its preference file.
+  cursor_settings: z.object({
+    enabled: z.boolean().optional(),
+    style: z.enum(['adaptive', 'signature_arc']).optional(),
+    timing: z.enum(['steady', 'relaxed', 'calm', 'fitts', 'deliberate', 'native', 'fixed']).optional(),
+    glideMs: z.number().int().min(0).max(5000).optional(),
+    virtualDisplay: z.boolean().optional(),
+    displayWidth: z.number().int().min(640).max(7680).optional(),
+    displayHeight: z.number().int().min(640).max(7680).optional(),
+  }).strict(),
   restart_app: empty,
 } as const;
 export type ComputerCommand = keyof typeof SCHEMAS;
 
 export const isComputerCommand = (value: string): value is ComputerCommand => Object.hasOwn(SCHEMAS, value);
 // A person's session may read the state, list the open windows (to fill the allowed applications) and use the stop switch; nothing else.
-const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']);
+const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']);
 // The user's switch: an agent never stops or resumes itself.
 // Setting up the machine (system prompts, restart) is the person's too.
-const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app', 'a11y_probe_app']);
+const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app']);
 
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
 

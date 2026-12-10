@@ -16,6 +16,7 @@ import {
   type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
+import { ComputerUseCursor } from './computer-use-cursor';
 
 const POLL_MS = 3_000;
 
@@ -311,5 +312,10 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     if (!ok) toast.error(t('computerSetup.restartFailed'));
   }, []);
 
-  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} onCuaInstall={() => void cuaGesture('cua_install')} onCuaUpdate={() => void cuaGesture('cua_update')} onCuaGrant={() => void cuaGesture('cua_grant')} />;
+  return (
+    <>
+      <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} onCuaInstall={() => void cuaGesture('cua_install')} onCuaUpdate={() => void cuaGesture('cua_update')} onCuaGrant={() => void cuaGesture('cua_grant')} />
+      {setup.reachable && <ComputerUseCursor />}
+    </>
+  );
 }
