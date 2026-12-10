@@ -472,10 +472,20 @@ is in memory on the daemon, except the last label of each profile and the profil
 - **Tools** (same names and schemas as the separate "Timon in Chrome" extension, so existing instructions stay valid):
   `list_profiles`, `switch_profile` (answered by the daemon from the paired profiles; the choice is remembered per agent and
   account), then `tabs_context`, `tabs_create`, `tabs_close`, `navigate`, `get_page_text`, `read_page`, `find`, `computer`,
-  `form_input`, `upload_file`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
+  `form_input`, `upload_file`, `handle_dialog`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
   `paths` already validated by the daemon (real paths, plus `sizes`): a file input gets `DOM.setFileInputFiles`; any other element is clicked
   with `Page.setInterceptFileChooserDialog` on, and the files go to the `backendNodeId` of `Page.fileChooserOpened` (10 s wait, interception
-  released in a `finally`). The daemon refuses a bad path with `422 chrome_upload_refused`, and a Chrome on another computer with `409 upload_remote`. The extension reads and acts through `chrome.debugger` only
+  released in a `finally`). `method: 'drop'` skips the click and, in `auto` too when no picker opens within the wait, drops the files on the element with
+  `Input.dispatchDragEvent` (`dragEnter`, `dragOver`, `drop`, `DragData.files` = the validated paths). The daemon refuses a bad path with `422 chrome_upload_refused`, and a Chrome on another computer with `409 upload_remote`.
+  **Page dialogs.** `src/agents/cdp.js` enables the page domain on attach and follows `Page.javascriptDialogOpening` / `Closed` per agent tab
+  (type, message, defaultPrompt, url). While one is open the tab's other tools fail at once with `A <type> dialog is open on this tab: "<message>". Answer it with handle_dialog (accept or dismiss) first.`
+  (a page's thread is blocked: `Runtime.evaluate` would never answer); an `Input.dispatch*` command stops waiting when a dialog opens, so a click that
+  opens one returns and says so. `handle_dialog { tabId?, action: 'accept'|'dismiss', prompt_text? }` is `Page.handleJavaScriptDialog`;
+  `prompt_text` is refused for a non-prompt dialog, when the question looks like a password or secret, and when a password field has the focus. The tab is
+  kept attached while a dialog is open (no idle detach). Tabs of other agents and of the person are never watched.
+  **Drag.** `computer` `left_click_drag { start_coordinate | start_ref, coordinate | ref }`: `mouseMoved`, `mousePressed`, ten `mouseMoved` steps, `mouseReleased`,
+  with `Input.setInterceptDrags` on (released in a `finally`): when Chrome reports `Input.dragIntercepted` (a native HTML5 drag), `dragEnter`, `dragOver` and `drop`
+  are dispatched at the end point with the intercepted data before the release. The extension reads and acts through `chrome.debugger` only
   (`src/agents/cdp.js`: `inPage` runs a page function in an isolated world made with `Page.createIsolatedWorld`, `Input.*` for
   events, `Page.captureScreenshot`), never `chrome.scripting`, so a site needs no host permission. `navigate` with a `url` and no
   tab yet opens the agent's window and tab group first (as `tabs_create` would); the other tools say `No tab yet` and point at
