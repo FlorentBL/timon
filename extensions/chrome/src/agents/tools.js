@@ -1,4 +1,4 @@
-// The ten tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
+// The twelve tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
 // Same names and results as "Timon in Chrome" (MIT, Florent BL), which this extension absorbs.
 // Every tool checks the site first; nothing here ever types in a password field.
 import { parseKeys, truncate } from './lib.js';
@@ -6,6 +6,8 @@ import { pageText, snapshot, refCenter, setValue, isPasswordFocused, inspectFile
 
 const SCREENSHOT_MAX_WIDTH = 1280;
 const FILE_CHOOSER_WAIT_MS = 10_000;
+const DRAG_STEPS = 10;
+const PASSWORD_PROMPT = /pass(word|code|phrase)|mot de passe|\bpin\b|\bcvv\b|secret|token|api.?key|card number|credit card|\bssn\b|social security|\biban\b/i;
 export const PASSWORD_REFUSAL = 'Password fields are off limits: ask the user to type the password themselves.';
 const sizeText = (n) => (!Number.isFinite(n) ? 'size unknown' : n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 const text = (value) => [{ type: 'text', text: value }];
@@ -72,12 +74,124 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
     return [{ type: 'image', data, mimeType: 'image/jpeg' }, { type: 'text', text: `Screenshot ${w}x${h} of ${tab.url}. computer coordinates use this image's pixels.` }];
   }
 
-  /** The tab, once the person's rules allow the site it is on. */
+  /** The tab, once the person's rules allow the site it is on, and no dialog of the page blocks it. */
   async function allowedTab(agent, tabId) {
     const tab = await sessions.resolve(agent, tabId);
     await access.check(agent, tab.url);
+    await cdp.watch(tab.id);
+    const blocked = cdp.dialogError(tab.id);
+    if (blocked) throw blocked;
     await halo?.show(agent, tab.id);
     return tab;
+  }
+
+  /** Adds to a result that the action made a dialog of the page open: the agent must answer it before anything else. */
+  function withDialogNote(tab, content) {
+    const d = cdp.dialog(tab.id);
+    if (!d) return content;
+    return [...content, { type: 'text', text: `A ${d.type} dialog opened on this tab: "${String(d.message).replace(/\s+/g, ' ').slice(0, 300)}". Answer it with handle_dialog (accept or dismiss); the other tools refuse this tab until then.` }];
+  }
+
+  /** Mouse press, a dozen moves, release. A native HTML5 drag is picked up by Chrome (Input.setInterceptDrags) and dropped with drag events. */
+  async function drag(tab, from, to) {
+    const mouse = (type, at, extra = {}) => cdp.send(tab.id, 'Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...extra });
+    let data = null;
+    let pressed = false;
+    await cdp.send(tab.id, 'Input.setInterceptDrags', { enabled: true });
+    const intercepted = cdp.waitForEvent(tab.id, 'Input.dragIntercepted', 60_000);
+    intercepted.promise.then((p) => { data = p.data ?? { items: [], dragOperationsMask: 1 }; }, () => {});
+    try {
+      await mouse('mouseMoved', from);
+      await mouse('mousePressed', from, { button: 'left', buttons: 1, clickCount: 1 });
+      pressed = true;
+      for (let i = 1; i <= DRAG_STEPS; i += 1) {
+        const at = { x: from.x + ((to.x - from.x) * i) / DRAG_STEPS, y: from.y + ((to.y - from.y) * i) / DRAG_STEPS };
+        await mouse('mouseMoved', at, { button: 'left', buttons: 1 });
+        if (data) break; // Chrome took the drag over: the rest is told with drag events, not mouse moves
+      }
+      await sleep(100); // Chrome reports a native drag a moment after the mouse moved far enough
+      if (data) for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send(tab.id, 'Input.dispatchDragEvent', { type, x: to.x, y: to.y, data });
+      await mouse('mouseReleased', to, { button: 'left', buttons: 0, clickCount: 1 });
+      pressed = false;
+    } finally {
+      intercepted.cancel();
+      if (pressed) await mouse('mouseReleased', to, { button: 'left', buttons: 0, clickCount: 1 }).catch(() => {});
+      await cdp.send(tab.id, 'Input.setInterceptDrags', { enabled: false }).catch(() => {});
+    }
+    return Boolean(data);
+  }
+
+  /** Drops files (paths the daemon validated) on an element, as if they came from the file manager. */
+  async function dropFiles(tab, ref, paths) {
+    await activate(tab);
+    const at = await point(tab, { ref });
+    await halo?.move(tab.id, at);
+    const data = { items: [], files: paths, dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send(tab.id, 'Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
+  }
+
+  async function computerAction(tab, args) {
+    switch (args.action) {
+      case 'screenshot': return screenshot(tab);
+      case 'wait': await sleep(Math.min(Number(args.duration) || 1, 10) * 1000); return text('Waited');
+      case 'left_click': case 'right_click': case 'double_click': case 'triple_click': {
+        await activate(tab);
+        const at = await point(tab, args);
+        await halo?.move(tab.id, at);
+        const count = { double_click: 2, triple_click: 3 }[args.action] || 1;
+        await click(tab, at, args.action === 'right_click' ? 'right' : 'left', count);
+        await sleep(300);
+        return text(`${args.action} at ${Math.round(at.x)},${Math.round(at.y)} (CSS px)`);
+      }
+      case 'left_click_drag': {
+        await activate(tab);
+        const from = await point(tab, { coordinate: args.start_coordinate, ref: args.start_ref });
+        const to = await point(tab, { coordinate: args.coordinate, ref: args.ref });
+        await halo?.move(tab.id, from);
+        const native = await drag(tab, from, to); // no halo after it: the page may be blocked by a dialog now
+        await sleep(300);
+        return text(`left_click_drag from ${Math.round(from.x)},${Math.round(from.y)} to ${Math.round(to.x)},${Math.round(to.y)} (CSS px)${native ? ': the page started a native drag, which was dropped at the end point' : ''}`);
+      }
+      case 'hover': {
+        const at = await point(tab, args);
+        await halo?.move(tab.id, at);
+        await cdp.send(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+        return text('Hovered');
+      }
+      case 'type': {
+        if (typeof args.text !== 'string') throw new Error('Missing text');
+        if (await inPage(tab, isPasswordFocused)) throw new Error(PASSWORD_REFUSAL);
+        await cdp.send(tab.id, 'Input.insertText', { text: args.text });
+        return text('Typed');
+      }
+      case 'key': {
+        const keys = parseKeys(args.text);
+        // A key that inserts a character is typing: the password rule holds for it too. Enter submits, it does not type.
+        if (keys.some((k) => k.text && k.text !== '\r') && await inPage(tab, isPasswordFocused)) throw new Error(PASSWORD_REFUSAL);
+        for (const k of keys) {
+          const { text: chars, commands, ...base } = k;
+          await cdp.send(tab.id, 'Input.dispatchKeyEvent', { type: chars ? 'keyDown' : 'rawKeyDown', ...base, text: chars, commands });
+          await cdp.send(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+        }
+        await sleep(200);
+        return text(`Pressed ${args.text}`);
+      }
+      case 'scroll': {
+        const { cssVisualViewport: v } = await cdp.send(tab.id, 'Page.getLayoutMetrics');
+        const at = args.coordinate || args.ref ? await point(tab, args) : { x: v.clientWidth / 2, y: v.clientHeight / 2 };
+        const amount = Math.min(Number(args.scroll_amount) || 3, 20) * 100;
+        const [dx, dy] = { up: [0, -amount], down: [0, amount], left: [-amount, 0], right: [amount, 0] }[args.scroll_direction || 'down'] || [0, amount];
+        await cdp.send(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: dx, deltaY: dy });
+        await sleep(300);
+        return text(`Scrolled ${args.scroll_direction || 'down'}`);
+      }
+      case 'scroll_to': {
+        if (!args.ref) throw new Error('Missing ref');
+        await point(tab, { ref: args.ref });
+        return text(`Scrolled to ${args.ref}`);
+      }
+      default: throw new Error(`Unknown action: ${args.action}`);
+    }
   }
 
   return {
@@ -115,16 +229,25 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
         return text(`Loaded: ${fresh.title || ''} — ${fresh.url}`);
       }
       const tab = await sessions.resolve(agent, tabId);
-      if (url === 'back' || url === 'forward') {
-        await access.check(agent, tab.url);
-        await (url === 'back' ? tabsApi.goBack(tab.id) : tabsApi.goForward(tab.id));
-      } else {
-        if (!url) throw new Error('Missing url');
-        await access.check(agent, url);
-        await tabsApi.update(tab.id, { url });
-      }
-      await sleep(200);
-      await waitForLoad(tab.id);
+      await cdp.watch(tab.id);
+      const blocked = cdp.dialogError(tab.id);
+      if (blocked) throw blocked;
+      // A page asking "Leave site?" (beforeunload) stops the navigation until it is answered.
+      const opening = cdp.waitForEvent(tab.id, 'Page.javascriptDialogOpening', 40_000);
+      opening.promise.catch(() => {});
+      try {
+        if (url === 'back' || url === 'forward') {
+          await access.check(agent, tab.url);
+          await (url === 'back' ? tabsApi.goBack(tab.id) : tabsApi.goForward(tab.id));
+        } else {
+          if (!url) throw new Error('Missing url');
+          await access.check(agent, url);
+          await tabsApi.update(tab.id, { url });
+        }
+        await sleep(200);
+        await Promise.race([waitForLoad(tab.id), opening.promise.then(() => {}, () => new Promise(() => {}))]);
+      } finally { opening.cancel(); }
+      if (cdp.dialog(tab.id)) return withDialogNote(tab, text(`Navigation to ${url} is waiting for the page.`));
       const fresh = await tabsApi.get(tab.id);
       await access.check(agent, fresh.url); // a redirect must be allowed too
       await halo?.show(agent, tab.id);
@@ -153,58 +276,32 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
 
     async computer(agent, args) {
       const tab = await allowedTab(agent, args.tabId);
-      switch (args.action) {
-        case 'screenshot': return screenshot(tab);
-        case 'wait': await sleep(Math.min(Number(args.duration) || 1, 10) * 1000); return text('Waited');
-        case 'left_click': case 'right_click': case 'double_click': case 'triple_click': {
-          await activate(tab);
-          const at = await point(tab, args);
-          await halo?.move(tab.id, at);
-          const count = { double_click: 2, triple_click: 3 }[args.action] || 1;
-          await click(tab, at, args.action === 'right_click' ? 'right' : 'left', count);
-          await sleep(300);
-          return text(`${args.action} at ${Math.round(at.x)},${Math.round(at.y)} (CSS px)`);
-        }
-        case 'hover': {
-          const at = await point(tab, args);
-          await halo?.move(tab.id, at);
-          await cdp.send(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-          return text('Hovered');
-        }
-        case 'type': {
-          if (typeof args.text !== 'string') throw new Error('Missing text');
-          if (await inPage(tab, isPasswordFocused)) throw new Error(PASSWORD_REFUSAL);
-          await cdp.send(tab.id, 'Input.insertText', { text: args.text });
-          return text('Typed');
-        }
-        case 'key': {
-          const keys = parseKeys(args.text);
-          // A key that inserts a character is typing: the password rule holds for it too. Enter submits, it does not type.
-          if (keys.some((k) => k.text && k.text !== '\r') && await inPage(tab, isPasswordFocused)) throw new Error(PASSWORD_REFUSAL);
-          for (const k of keys) {
-            const { text: chars, commands, ...base } = k;
-            await cdp.send(tab.id, 'Input.dispatchKeyEvent', { type: chars ? 'keyDown' : 'rawKeyDown', ...base, text: chars, commands });
-            await cdp.send(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-          }
-          await sleep(200);
-          return text(`Pressed ${args.text}`);
-        }
-        case 'scroll': {
-          const { cssVisualViewport: v } = await cdp.send(tab.id, 'Page.getLayoutMetrics');
-          const at = args.coordinate || args.ref ? await point(tab, args) : { x: v.clientWidth / 2, y: v.clientHeight / 2 };
-          const amount = Math.min(Number(args.scroll_amount) || 3, 20) * 100;
-          const [dx, dy] = { up: [0, -amount], down: [0, amount], left: [-amount, 0], right: [amount, 0] }[args.scroll_direction || 'down'] || [0, amount];
-          await cdp.send(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: dx, deltaY: dy });
-          await sleep(300);
-          return text(`Scrolled ${args.scroll_direction || 'down'}`);
-        }
-        case 'scroll_to': {
-          if (!args.ref) throw new Error('Missing ref');
-          await point(tab, { ref: args.ref });
-          return text(`Scrolled to ${args.ref}`);
-        }
-        default: throw new Error(`Unknown action: ${args.action}`);
+      return withDialogNote(tab, await computerAction(tab, args));
+    },
+
+    async handle_dialog(agent, { tabId, action, prompt_text: promptText }) {
+      if (action !== 'accept' && action !== 'dismiss') throw new Error('action must be "accept" or "dismiss".');
+      const tab = await sessions.resolve(agent, tabId);
+      await access.check(agent, tab.url);
+      await cdp.watch(tab.id);
+      const d = cdp.dialog(tab.id);
+      if (!d) throw new Error('No dialog is open on this tab.');
+      if (promptText !== undefined) {
+        if (action !== 'accept') throw new Error('prompt_text only goes with action "accept".');
+        if (d.type !== 'prompt') throw new Error(`prompt_text only applies to a prompt dialog: this one is a ${d.type} dialog.`);
+        if (PASSWORD_PROMPT.test(d.message)) throw new Error(PASSWORD_REFUSAL);
+        // The page's thread is blocked by the dialog and may not answer: then only the question above protects.
+        let timer;
+        const focused = await Promise.race([inPage(tab, isPasswordFocused).catch(() => false), new Promise((r) => { timer = setTimeout(() => r(false), 1500); })]);
+        clearTimeout(timer);
+        if (focused) throw new Error(PASSWORD_REFUSAL);
       }
+      await cdp.send(tab.id, 'Page.handleJavaScriptDialog', { accept: action === 'accept', ...(promptText !== undefined ? { promptText } : {}) });
+      cdp.closeDialog(tab.id);
+      await sleep(200);
+      const next = cdp.dialog(tab.id); // a page may open another one at once
+      const done = `${action === 'accept' ? 'Accepted' : 'Dismissed'} the ${d.type} dialog: "${String(d.message).replace(/\s+/g, ' ').slice(0, 300)}".`;
+      return next ? withDialogNote(tab, text(done)) : text(done);
     },
 
     async form_input(agent, { tabId, ref, value }) {
@@ -214,12 +311,25 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       return text(r.ok);
     },
 
-    async upload_file(agent, { tabId, ref, paths, sizes = [] }) {
+    async upload_file(agent, { tabId, ref, paths, sizes = [], method = 'auto' }) {
       if (!Array.isArray(paths) || !paths.length) throw new Error('Missing paths');
+      if (method !== 'auto' && method !== 'drop') throw new Error('method must be "auto" or "drop".');
       const tab = await allowedTab(agent, tabId);
+      const list = paths.map((p, i) => `${p.split(/[\\/]/).pop()} (${sizeText(sizes[i])})`).join(', ');
+      const plural = `${paths.length} file${paths.length > 1 ? 's' : ''}`;
+      const dropped = async (why) => {
+        await dropFiles(tab, ref, paths);
+        await sleep(300);
+        return withDialogNote(tab, text(`${why}Dropped ${plural} on ${ref}: ${list}. The page received the drop events; check the page to see that it took them.`));
+      };
+      if (method === 'drop') {
+        if (!ref) throw new Error('method "drop" needs the ref of the element to drop the files on.');
+        return dropped('');
+      }
       const info = await inPage(tab, inspectFileTarget, ref ?? null);
       if (info?.error) throw new Error(info.error);
       const needMultiple = `${paths.length} files given, but this field takes one file: give one path, or the ref of a field that accepts several.`;
+      const noPicker = `No file picker opened within 10 s of clicking ${ref}: it is not a file button, or the page needs another step first.`;
       let backendNodeId;
       if (info.kind === 'input') {
         // Straight into the input: no click, no system window.
@@ -231,7 +341,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
         await cdp.send(tab.id, 'Page.enable');
         await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: true });
         try {
-          const opened = cdp.waitForEvent(tab.id, 'Page.fileChooserOpened', FILE_CHOOSER_WAIT_MS, `No file picker opened within 10 s of clicking ${ref}: it is not a file button, or the page needs another step first.`);
+          const opened = cdp.waitForEvent(tab.id, 'Page.fileChooserOpened', FILE_CHOOSER_WAIT_MS, noPicker);
           try {
             await activate(tab);
             const at = await point(tab, { ref });
@@ -242,13 +352,17 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
           if (paths.length > 1 && chooser.mode !== 'selectMultiple') throw new Error(needMultiple);
           backendNodeId = chooser.backendNodeId;
           if (!backendNodeId) throw new Error('Chrome opened a file picker but did not say which input it belongs to: give the ref of the file input itself.');
+        } catch (e) {
+          // A drop zone opens no picker: the files are dropped on it, as from the file manager.
+          if (e?.message !== noPicker) throw e;
+          await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+          return dropped('No file picker opened, so the files were dropped on the element instead. ');
         } finally {
           await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
         }
       }
       await cdp.send(tab.id, 'DOM.setFileInputFiles', { files: paths, backendNodeId });
-      const list = paths.map((p, i) => `${p.split(/[\\/]/).pop()} (${sizeText(sizes[i])})`).join(', ');
-      return text(`Attached ${paths.length} file${paths.length > 1 ? 's' : ''} to ${ref ?? 'the file input of the page'}: ${list}. The page now holds them; it may still need a click to upload or send.`);
+      return text(`Attached ${plural} to ${ref ?? 'the file input of the page'}: ${list}. The page now holds them; it may still need a click to upload or send.`);
     },
 
     async javascript_exec(agent, { tabId, code }) {
