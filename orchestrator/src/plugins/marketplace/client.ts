@@ -26,6 +26,8 @@ import { MAX_DOCUMENT_BYTES } from './envelope.js';
 
 export const CATALOG_USER_AGENT = 'Timon-Catalog';
 export const CATALOG_TIMEOUT_MS = 20_000;
+/** An archive is up to 25 MB: room for a slow line, not for a server that drips forever. */
+export const ARCHIVE_TIMEOUT_MS = 120_000;
 const MAX_REDIRECTS = 3;
 /** A plugin's page, its versions or a publisher's page. */
 export const MAX_PAGE_BYTES = 1024 * 1024;
@@ -203,19 +205,21 @@ export type MarketplaceClientDeps = {
   allowed: () => boolean;
   fetch?: FetchLike;
   timeoutMs?: number;
+  /** Deadline of an archive download, redirects included. */
+  archiveTimeoutMs?: number;
 };
 
 function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
-async function readCapped(res: Response, max: number): Promise<string> {
+async function readCapped(res: Response, max: number): Promise<Buffer> {
   const declared = Number(res.headers.get('content-length') ?? NaN);
   if (Number.isFinite(declared) && declared > max) {
     await res.body?.cancel().catch(() => undefined);
     throw new CatalogError('too_large', `response larger than ${max} bytes`);
   }
-  if (!res.body) return '';
+  if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -229,7 +233,7 @@ async function readCapped(res: Response, max: number): Promise<string> {
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 function describeIssue(error: z.ZodError): string {
@@ -255,14 +259,42 @@ export class MarketplaceClient {
     if (!this.deps.allowed()) throw new CatalogError('offline', 'the plugin catalog is off');
     const base = this.origin();
     if (!base) throw new CatalogError('bad_address', 'TIMON_MARKETPLACE_URL is not an https address');
+    const body = await this.request(`${base}${path}`, max, 'application/json', this.deps.timeoutMs ?? CATALOG_TIMEOUT_MS);
+    return body.toString('utf8');
+  }
+
+  /**
+   * The bytes of a distributed archive, at the address the SIGNED index gives
+   * for that version and nowhere else: the caller passes an `IndexVersion`'s
+   * `url`, never an address a person or a page supplied. `max` is the size the
+   * index announces: one byte more is refused while reading, so a server that
+   * streams forever costs at most that. The digest is the caller's to check.
+   */
+  async archive(url: string, max: number): Promise<Buffer> {
+    if (!this.deps.allowed()) throw new CatalogError('offline', 'the plugin catalog is off');
+    let target: URL;
+    try {
+      target = new URL(url);
+    } catch {
+      throw new CatalogError('bad_address', 'the archive address is not an https address');
+    }
+    if (!acceptedTarget(target)) throw new CatalogError('bad_address', 'the archive address is not an https address');
+    return this.request(target.href, max, 'application/octet-stream', this.deps.archiveTimeoutMs ?? ARCHIVE_TIMEOUT_MS);
+  }
+
+  /**
+   * GET `target`, body capped at `max`, redirects followed by hand under the
+   * address rule. A 404 is `not_found`; any other non-2xx is `http_status`.
+   */
+  private async request(start: string, max: number, accept: string, timeoutMs: number): Promise<Buffer> {
     const fetchImpl = this.deps.fetch ?? fetch;
-    const signal = AbortSignal.timeout(this.deps.timeoutMs ?? CATALOG_TIMEOUT_MS);
-    let target = `${base}${path}`;
+    const signal = AbortSignal.timeout(timeoutMs);
+    let target = start;
     try {
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
         const res = await fetchImpl(target, {
           method: 'GET',
-          headers: { 'user-agent': CATALOG_USER_AGENT, accept: 'application/json' },
+          headers: { 'user-agent': CATALOG_USER_AGENT, accept },
           credentials: 'omit',
           cache: 'no-store',
           redirect: 'manual',

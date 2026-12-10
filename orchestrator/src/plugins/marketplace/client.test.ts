@@ -187,6 +187,31 @@ test('redirects: https followed, anything else refused unread', async () => {
   assert.equal((await rejection(looping.instance.plugin('crypto-ticker'))).code, 'redirect');
 });
 
+test('an archive: bytes as served, capped at the announced size, redirects under the same rule', async () => {
+  const bytes = Buffer.from([0x1f, 0x8b, 1, 2, 3, 4]);
+  const served = client(({ url }) => (url.includes('r2')
+    ? new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })
+    : new Response(null, { status: 302, headers: { location: 'https://r2.example.com/a/kanban-stats-1.0.0.tgz?sig=secret' } })));
+  assert.deepEqual(await served.instance.archive('https://cdn.example.com/a/kanban-stats-1.0.0.tgz', bytes.length), bytes);
+  assert.equal(served.calls.length, 2);
+  assert.equal(new Headers(served.calls[0]?.init.headers).get('accept'), 'application/octet-stream');
+  assert.equal(served.calls[0]?.init.credentials, 'omit');
+
+  const tooLarge = await rejection(served.instance.archive('https://cdn.example.com/a/kanban-stats-1.0.0.tgz', bytes.length - 1));
+  assert.equal(tooLarge.code, 'too_large');
+  assert.doesNotMatch(tooLarge.message, /secret|example/);
+
+  const refused = client(() => new Response(bytes));
+  assert.equal((await rejection(refused.instance.archive('http://cdn.example.com/a.tgz', 100))).code, 'bad_address');
+  assert.equal((await rejection(refused.instance.archive('https://user:pw@cdn.example.com/a.tgz', 100))).code, 'bad_address');
+  assert.equal((await rejection(refused.instance.archive('not a url', 100))).code, 'bad_address');
+  assert.equal(refused.calls.length, 0);
+
+  const off = client(() => new Response(bytes), { allowed: () => false });
+  assert.equal((await rejection(off.instance.archive('https://cdn.example.com/a.tgz', 100))).code, 'offline');
+  assert.equal(off.calls.length, 0);
+});
+
 test('versions and publisher pages are validated too', async () => {
   const versions = await client(() => json({ versions: [{
     version: '1.0.0', channel: 'stable', publishedAt: '2026-12-11T00:00:00Z', apiVersion: 29,
