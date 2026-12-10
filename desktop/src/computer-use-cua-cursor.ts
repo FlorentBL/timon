@@ -4,9 +4,7 @@
  * - The cursor: an overlay owned by the Cua session, named after the agent, that glides with a
  *   natural motion. It replaces the macOS "free pointer" drawing of Timon's own overlay. It never
  *   moves the person's real mouse: aiming goes through `move_cursor` in `window` scope, which only
- *   moves the overlay. The real pointer (`desktop` scope) and the foreground delivery mode need an
- *   explicit consent, passed by the caller once Timon asked the person; without it the call is
- *   refused here, before anything is sent.
+ *   moves the overlay. Nothing here ever uses the `desktop` scope or the foreground delivery mode.
  * - The virtual display: an extra screen created for the session (`agent_display`), where windows
  *   are moved (`set_window_frame`) so the agent works off the person's screen. It is removed when
  *   the work ends, and Cua removes it too when the session ends or the daemon exits.
@@ -177,13 +175,6 @@ export function parseCursorSettingsPatch(args: Record<string, unknown>): { patch
 /** The window an action aims at; `x`/`y` are pixels of that window's screenshot, as for `click`. */
 export interface WindowAim { pid: number; windowId: number; x: number; y: number }
 
-/**
- * What the person agreed to through a Timon card. Both are false by default: the cursor stays an
- * overlay. `realPointer` allows `desktop` scope (the real OS pointer moves); `foreground` also allows
- * moving it over a window of an app that is not in front.
- */
-export interface PointerConsent { realPointer?: boolean; foreground?: boolean }
-
 export class AgentCursor {
   private shown = false;
 
@@ -224,27 +215,6 @@ export class AgentCursor {
         y: aim.y,
       });
     } catch { /* cosmetic */ }
-  }
-
-  /**
-   * Moves the person's REAL pointer, in native desktop pixels. Refused with `consent_required`
-   * before any call unless the person agreed; `foreground` delivery needs its own agreement, since
-   * it may land over a window of an app that is not in front.
-   */
-  async moveRealPointer(x: number, y: number, consent: PointerConsent | undefined, foreground = false): Promise<CuaToolResult> {
-    if (!consent?.realPointer) {
-      throw new CuaError('refused', 'Moving the real pointer needs the person\'s agreement through Timon.', { tool: 'move_cursor', refusal: 'consent_required' });
-    }
-    if (foreground && !consent.foreground) {
-      throw new CuaError('refused', 'Moving the real pointer over an app that is not in front needs the person\'s agreement through Timon.', { tool: 'move_cursor', refusal: 'consent_required' });
-    }
-    return this.session.call('move_cursor', {
-      scope: 'desktop',
-      target: { kind: 'desktop', display_id: 'primary' },
-      x,
-      y,
-      delivery_mode: foreground ? 'foreground' : 'background',
-    });
   }
 
   /** Hides the overlay (the end of an action burst, the Stop button). Idempotent; never throws. */
