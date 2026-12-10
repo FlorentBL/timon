@@ -177,7 +177,9 @@ function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }
     return new NativeComputerError(apiError('computer_app_launch_failed', `${found} Do not try the shell, Spotlight or the Finder instead: ask the user to open it.`, { detail: found }), 502);
   }
   if (code === 'open_app_unsupported') {
-    return new NativeComputerError(apiError('computer_open_app_unsupported', 'Opening an application is only available on macOS for now. Ask the user to open it.'), 501);
+    // The desktop knows its system and whether Cua Driver answers: its text is the exact reason.
+    const found = message ?? 'Opening an application is not available on this system. Ask the user to open it.';
+    return new NativeComputerError(apiError('computer_open_app_unsupported', found, { detail: found }), 501);
   }
   if (code === 'window_not_found') {
     return new NativeComputerError(apiError('computer_window_not_found', 'That window no longer exists. Call list_windows again.'), 404);

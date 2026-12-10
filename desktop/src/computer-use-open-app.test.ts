@@ -196,7 +196,7 @@ test('Windows and Linux answer open_app_unsupported and run nothing', async () =
       platform, env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' }, a11y: createFakeA11yBackend({}, 'unsupported'),
       exec: async (command) => ({ stdout: command.args[0] === 'version' ? 'xdotool 3' : '' }),
     }, null);
-    await assert.rejects(run('notepad', ['notepad']), refusedWith('open_app_unsupported', 501, /only available on macOS/), platform);
+    await assert.rejects(run('notepad', ['notepad']), refusedWith('open_app_unsupported', 501, platform === 'win32' ? /not available on Windows yet \(Cua Driver is not running/ : /not available on Linux yet \(Cua Driver is not running/), platform);
     assert.ok(!commands.some((c) => c.file === 'open' || c.file === 'powershell.exe' || c.file === 'gtk-launch' || c.file === 'xdg-open'), platform);
   }
 });

@@ -15,8 +15,10 @@
  */
 import { ComputerCommandError } from './computer-use-protocol.js';
 import { CuaError, type CuaToolResult } from './computer-use-cua.js';
-import type { A11yAction, A11yBounds, A11yNode, A11yRole, A11yTree } from './computer-use-a11y.js';
+import type { A11yAction, A11yBounds, A11yNode, A11yRawNode, A11yRole, A11yTree } from './computer-use-a11y.js';
 import { A11Y_ROLES } from './computer-use-a11y.js';
+import { selectMarks, type ScreenMark } from './computer-use-marks.js';
+import type { DrawnMark } from './computer-use-marks-draw.js';
 import type { AppIdentity, WindowBounds, WindowEntry } from './computer-use-windows.js';
 
 /** What the engine needs of a Cua session: `CuaSession` satisfies it, tests script it. */
@@ -211,6 +213,46 @@ export function cuaTree(window: Pick<CuaWindow, 'id' | 'title' | 'app'>, data: R
   }
   const truncated = data.truncated === true;
   return { snapshotId, truncated, tree: { window: { id: window.id, title: text(data.window_title) || window.title, app: window.app }, truncated, nodes } };
+}
+
+/** A numbered element: the mark, and the row of the Cua read it came from (its token is `<snapshot_id>:<row>`). */
+export interface CuaMark extends ScreenMark { row: number }
+
+/**
+ * The elements of a read to number. Cua's tree is flat with parent indices, so the hierarchical paths the
+ * selection clips by are rebuilt from them; the mark's id goes back to the `<windowId>#<row>` form `a11y_action`
+ * takes. `area` is the window's rectangle in screen points, the space of the elements' frames.
+ */
+export function cuaMarkSelection(windowId: string, tree: A11yTree, area: A11yBounds, max: number): CuaMark[] {
+  const parentOf = new Map<string, string | null>();
+  for (const n of tree.nodes) parentOf.set(n.id, n.parent);
+  const rowOf = (id: string): string => id.slice(id.indexOf('#') + 1);
+  const paths = new Map<string, string>();
+  const pathOf = (id: string, depth = 0): string => {
+    const known = paths.get(id);
+    if (known !== undefined) return known;
+    const parent = parentOf.get(id);
+    const path = parent && depth < 200 && parentOf.has(parent) ? `${pathOf(parent, depth + 1)}.${rowOf(id)}` : rowOf(id);
+    paths.set(id, path);
+    return path;
+  };
+  const raw: A11yRawNode[] = tree.nodes.map((n) => ({
+    path: pathOf(n.id), role: n.role, name: n.name, enabled: n.enabled, actions: n.actions, ...(n.bounds ? { bounds: n.bounds } : {}),
+  }));
+  return selectMarks(raw, { windowId, area, max }).map((mark) => {
+    const row = Number(mark.id.slice(mark.id.lastIndexOf('.') + 1).replace(/^.*#/, ''));
+    return { ...mark, id: `${windowId}#${row}`, row };
+  });
+}
+
+/** Marks in the pixels of a capture of the window: its rectangle (points) scaled to the picture's size. */
+export function cuaMarkPixels(marks: readonly ScreenMark[], window: A11yBounds, picture: { width: number; height: number }): DrawnMark[] {
+  const kx = picture.width / window.width;
+  const ky = picture.height / window.height;
+  return marks.map((m) => ({
+    n: m.n, x: Math.round((m.bounds.x - window.x) * kx), y: Math.round((m.bounds.y - window.y) * ky),
+    w: Math.max(1, Math.round(m.bounds.width * kx)), h: Math.max(1, Math.round(m.bounds.height * ky)),
+  }));
 }
 
 /** `<windowId>#<row>` → the row, or null for an id that is not this engine's. */

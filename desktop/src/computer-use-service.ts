@@ -13,6 +13,7 @@ import { MarkStaleError, imageMarks, markCentre, resolveMark, selectMarks, type 
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import { CuaError } from './computer-use-cua.js';
+import { drawMarks, type DrawnMark } from './computer-use-marks-draw.js';
 import { summariseCuaSetup, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
 import { AgentCursor, AgentDisplay, DEFAULT_CURSOR_SETTINGS, type AgentCursorSettings } from './computer-use-cua-cursor.js';
 import {
@@ -27,8 +28,8 @@ import {
 } from './computer-use-input.js';
 import { MAC_HELPER_NAME, MacHelperError, MacHelperLost, withMacHelper, type Exec, type MacHelperPort } from './computer-use-mac-port.js';
 import {
-  CUA_SCREEN_LOCKED, cuaCapture, cuaCommandError, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
-  type CuaAppInfo, type CuaPort, type CuaSessionPort, type CuaWindow,
+  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
+  type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
   WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pictureDigest, pollUntil, textMatches, type PollClock,
@@ -154,6 +155,16 @@ function cuaAim(command: ComputerCommand): { x: number; y: number } | null {
   }
 }
 
+/**
+ * Why an application cannot be opened, for this system and this engine. Cua Driver lists and launches
+ * applications on macOS only for now, and the usual path has no safe resolution of a launcher name elsewhere.
+ */
+export function openUnsupportedMessage(platform: InputPlatform, cuaUp: boolean): string {
+  if (platform === 'darwin') return 'Opening an application is unavailable: neither Cua Driver nor the macOS helper answers. Ask the user to open it.';
+  const system = platform === 'win32' ? 'Windows' : 'Linux';
+  return `Opening an application is not available on ${system} yet (${cuaUp ? 'Cua Driver cannot list or launch applications there' : 'Cua Driver is not running, and nothing else opens applications there'}). Ask the user to open it.`;
+}
+
 /** What one agent has with Cua: its session, the window it works in and the last capture it can aim at. */
 interface CuaState {
   session: CuaSessionPort;
@@ -163,6 +174,11 @@ interface CuaState {
   frame: { windowId: string; width: number; height: number; bounds?: WindowBounds } | null;
   /** Per window, the last tree read: the snapshot that Cua tokens are built on, and the answer to give when nothing changed. */
   reads: Map<string, { snapshotId: string; key: string; tree: A11yTree }>;
+  /**
+   * The last annotated capture: what a number means until the next capture. `snapshotId` is the Cua read the
+   * numbers were taken from, so a window read again (which stales its tokens) makes them stale too.
+   */
+  marks: { windowId: string; snapshotId: string; windowBounds: WindowBounds | null; marks: readonly CuaMark[]; pixels: readonly DrawnMark[] } | null;
   apps: { at: number; byPid: Map<number, CuaAppInfo> } | null;
   /** The agent's cursor drawn by Cua, started with the session and stopped with it (never null once started). */
   cursor: AgentCursor | null;
@@ -1191,7 +1207,7 @@ export class ComputerUseService {
       return await openApp(platform, this.exec, spec, app, sleep);
     } catch (error) {
       if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError || isScreenLocked(error) ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
-      if (error.kind === 'unsupported') throw new ComputerCommandError(error.message, 501, 'open_app_unsupported');
+      if (error.kind === 'unsupported') throw new ComputerCommandError(openUnsupportedMessage(platform, this.cuaUp), 501, 'open_app_unsupported');
       if (error.kind === 'not_found') {
         throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
       }
@@ -1693,7 +1709,7 @@ export class ComputerUseService {
     if (!state) {
       state = {
         // The agent's name labels the session, hence the badge under its cursor.
-        session: this.deps.cua!.session(key, this.agent), current: null, frame: null, reads: new Map(), apps: null,
+        session: this.deps.cua!.session(key, this.agent), current: null, frame: null, reads: new Map(), marks: null, apps: null,
         cursor: null, display: null, placed: new Set(), begun: false, settings: DEFAULT_CURSOR_SETTINGS,
       };
       this.cuaStates.set(key, state);
@@ -1987,6 +2003,8 @@ export class ComputerUseService {
       this.cuaLocked(diff);
       if (diff?.since_status === 'no_change' && typeof diff.snapshot_id === 'string') {
         state.reads.set(win.id, { ...prior, snapshotId: diff.snapshot_id });
+        // Nothing changed: the numbers still hold, on the snapshot that now backs the ids.
+        if (state.marks?.snapshotId === prior.snapshotId) state.marks = { ...state.marks, snapshotId: diff.snapshot_id };
         return { ...this.cuaLocal(state, win, prior.tree), unchanged: true };
       }
     }
@@ -2000,17 +2018,41 @@ export class ComputerUseService {
     return { ...this.cuaLocal(state, win, read.tree), ...degraded };
   }
 
+  /**
+   * Mark `n` of the last annotated capture, or `mark_stale`: no annotated capture is current, it has no such
+   * number, its window is gone, moved or resized, or the window was read again since (which staled the tokens
+   * the numbers stand for).
+   */
+  private cuaMark(state: CuaState, scan: { wins: CuaWindow[] }, n: number): { windowId: string; mark: CuaMark; pixel: DrawnMark } {
+    const held = state.marks;
+    let current: WindowBounds | null | undefined;
+    if (held) {
+      const win = scan.wins.find((w) => w.id === held.windowId);
+      current = win ? win.bounds : null;
+    }
+    try {
+      const mark = resolveMark(held ? { windowId: held.windowId, windowBounds: held.windowBounds, frame: { width: 0, height: 0 }, marks: held.marks } : null, n, current);
+      if (state.reads.get(held!.windowId)?.snapshotId !== held!.snapshotId) throw new MarkStaleError('The window was read again since the annotated capture. Take a new screenshot with marks.');
+      const index = held!.marks.findIndex((m) => m.n === mark.n);
+      return { windowId: held!.windowId, mark: held!.marks[index]!, pixel: held!.pixels[index]! };
+    } catch (error) {
+      if (error instanceof MarkStaleError) throw new ComputerCommandError(error.message, 409, 'mark_stale');
+      throw error;
+    }
+  }
+
   /** `a11y_action` on an element id of the last read of its window: Cua's AX call with the token of that snapshot. */
   private async cuaAct(
     actor: ComputerActor, state: CuaState, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'a11y_action' }>, access: AppAccess,
   ): Promise<unknown> {
-    if (command.mark !== undefined) throw new ComputerCommandError('Marks are not drawn with this engine: aim with an element id from a11y_tree, or with pixels of a window capture.', 409, 'mark_stale');
-    const target = /^(\d{1,12})#(\d{1,6})$/.exec(command.id ?? '');
-    if (!target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
+    // An element id of a11y_tree, or a number of the last annotated capture: both end as a row of a read of a window.
+    const target = command.mark === undefined ? /^(\d{1,12})#(\d{1,6})$/.exec(command.id ?? '') : null;
+    if (command.mark === undefined && !target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
     const scan = await this.cuaScan(state);
-    const win = scan.wins.find((w) => w.id === target[1]);
+    const marked = command.mark !== undefined ? this.cuaMark(state, scan, command.mark) : null;
+    const win = scan.wins.find((w) => w.id === (marked ? marked.windowId : target![1]));
     const read = win ? state.reads.get(win.id) : undefined;
-    const row = cuaRow(target[2]!);
+    const row = marked ? marked.mark.row : cuaRow(target![2]!);
     if (!win || !read || row === null) throw this.a11yFailure(new A11yError('stale', 'No such window.'), '');
     const entry = cuaEntry(win, scan.apps, scan.front?.id === win.id);
     let background = false;
@@ -2033,8 +2075,11 @@ export class ComputerUseService {
    * A capture of the whole screen is not Cua's (a window is its unit): the usual path takes it.
    */
   private async cuaScreenshot(actor: ComputerActor, state: CuaState, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess): Promise<unknown> {
-    if (command.windowId === undefined) { state.frame = null; return LEGACY; }
+    // Numbers are the window's own: a capture with marks and no window names the one in front.
+    const marked = command.marks !== undefined;
+    if (command.windowId === undefined && !marked) { state.frame = null; state.marks = null; return LEGACY; }
     const scan = await this.cuaScan(state);
+    if (command.windowId === undefined && !scan.front) { state.frame = null; state.marks = null; return LEGACY; }
     const win = this.cuaPick(scan, command.windowId);
     const entry = cuaEntry(win, scan.apps, scan.front?.id === win.id);
     if (actor === 'agent') {
@@ -2042,19 +2087,45 @@ export class ComputerUseService {
       this.requireDrivable(entry.identity, access, 'The application of that window');
     }
     await this.cuaPlace(state, win);
-    const answer = await state.session.call('get_window_state', {
-      pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: command.maxWidth,
-    }, 30_000);
+    const started = this.now();
+    // One read gives the picture and the elements it shows, so the numbers match what is drawn.
+    const answer = await state.session.call('get_window_state', marked
+      ? { pid: win.pid, window_id: win.windowId, tree_format: 'elements', max_elements: A11Y_MAX_NODES, max_dimension: command.maxWidth }
+      : { pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: command.maxWidth }, 30_000);
     this.cuaLocked(answer.data);
     const shot = cuaCapture(answer);
     if (!shot) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
     state.frame = { windowId: win.id, width: shot.width, height: shot.height, ...(win.bounds ? { bounds: win.bounds } : {}) };
     state.current = win.id;
+    state.marks = null;
     this.markSnapshot = null;
+    let picture = shot.data;
+    let mimeType = shot.mimeType;
+    let marks: Record<string, unknown> = {};
+    if (marked) {
+      const read = answer.data ? cuaTree(win, answer.data) : null;
+      // This read replaced the window's snapshot: the ids of a11y_tree now stand on the new one.
+      if (read) {
+        state.reads.set(win.id, { snapshotId: read.snapshotId, key: 'marks', tree: read.tree });
+        this.keepBounds(win.id, read.tree.nodes.map((n) => ({ path: n.id.slice(n.id.indexOf('#') + 1), ...(n.bounds ? { bounds: n.bounds } : {}) })));
+      }
+      const chosen = read && win.bounds && win.bounds.width > 0 && win.bounds.height > 0 ? cuaMarkSelection(win.id, read.tree, win.bounds, command.marks!) : [];
+      const pixels = read && win.bounds && chosen.length > 0 ? cuaMarkPixels(chosen, win.bounds, shot) : [];
+      const drawn = chosen.length > 0 ? drawMarks(shot.data, pixels) : null;
+      if (read && win.bounds && drawn) {
+        picture = drawn;
+        mimeType = 'image/png';
+        state.marks = { windowId: win.id, snapshotId: read.snapshotId, windowBounds: win.bounds, marks: chosen, pixels };
+        marks = {
+          marks: chosen.map((m, i) => ({ n: m.n, id: m.id, role: m.role, name: m.name, x: pixels[i]!.x, y: pixels[i]!.y, w: pixels[i]!.w, h: pixels[i]!.h })),
+          marksMs: this.now() - started,
+        };
+      } else marks = { marks: [], marksUnavailable: true };
+    }
     return {
-      mimeType: shot.mimeType, data: shot.data.toString('base64'), width: shot.width, height: shot.height,
+      mimeType, data: picture.toString('base64'), width: shot.width, height: shot.height,
       window: { id: win.id, title: win.title, app: win.app },
-      ...(command.marks !== undefined ? { marks: [], marksUnavailable: true } : {}),
+      ...marks,
     };
   }
 
@@ -2067,10 +2138,9 @@ export class ComputerUseService {
   private async cuaInput(actor: ComputerActor, state: CuaState, display: DisplayInfo, command: ComputerCommand, access: AppAccess): Promise<unknown> {
     if (actor !== 'agent') return LEGACY;
     const pointer = command.command !== 'type' && command.command !== 'key';
-    if (pointer && !state.frame) return LEGACY;
-    if (pointer && 'mark' in command && command.mark !== undefined) {
-      throw new ComputerCommandError('Marks are not drawn with this engine: aim with an element id from a11y_tree, or with pixels of a window capture.', 409, 'mark_stale');
-    }
+    const mark = pointer && 'mark' in command ? command.mark : undefined;
+    // A number of a capture the usual path drew (no window in front to read) is that path's to resolve.
+    if (pointer && (mark !== undefined ? !state.marks && !!this.markSnapshot : !state.frame)) return LEGACY;
     const scan = await this.cuaScan(state);
     const wanted = state.frame?.windowId ?? state.current;
     const win = wanted ? scan.wins.find((w) => w.id === wanted) : scan.front;
@@ -2084,6 +2154,14 @@ export class ComputerUseService {
     this.requireDrivable(entry.identity, access, 'The application of that window');
     await this.cuaPlace(state, win);
     const at = { pid: win.pid, window_id: win.windowId };
+    // A number acts on its element (the press of its token) when a left click or double click names it, and
+    // otherwise aims at the centre of its rectangle in the capture's pixels.
+    let aimed: { x: number; y: number; token: string } | null = null;
+    if (mark !== undefined) {
+      const held = this.cuaMark(state, scan, mark);
+      if (held.windowId !== win.id) throw new ComputerCommandError('The last annotated capture is of another window. Take a new screenshot with marks.', 409, 'mark_stale');
+      aimed = { x: Math.round(held.pixel.x + held.pixel.w / 2), y: Math.round(held.pixel.y + held.pixel.h / 2), token: cuaToken(state.marks!.snapshotId, held.mark.row) };
+    }
     let drawn: InputAction | null = null;
     // Screen points of a pixel of the capture, for the ghost pointer.
     const frame = state.frame;
@@ -2096,16 +2174,17 @@ export class ComputerUseService {
     const aim = cuaAim(command);
     if (aim && state.cursor) await state.cursor.moveTo({ pid: win.pid, windowId: win.windowId, ...aim });
     switch (command.command) {
-      case 'move': drawn = { kind: 'move', ...screen(command.x ?? 0, command.y ?? 0) }; break;
+      case 'move': drawn = { kind: 'move', ...screen(aimed?.x ?? command.x ?? 0, aimed?.y ?? command.y ?? 0) }; break;
       case 'click': {
-        const x = command.x ?? 0; const y = command.y ?? 0;
-        await state.session.call('click', { ...at, x, y, button: command.button });
+        const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
+        if (aimed && command.button === 'left') await state.session.call('click', { ...at, element_token: aimed.token });
+        else await state.session.call('click', { ...at, x, y, button: command.button });
         drawn = { kind: 'click', ...screen(x, y), button: command.button, count: 1 };
         break;
       }
       case 'double_click': {
-        const x = command.x ?? 0; const y = command.y ?? 0;
-        await state.session.call('double_click', { ...at, x, y });
+        const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
+        await state.session.call('double_click', aimed ? { ...at, element_token: aimed.token } : { ...at, x, y });
         drawn = { kind: 'click', ...screen(x, y), button: 'left', count: 2 };
         break;
       }
@@ -2124,9 +2203,10 @@ export class ComputerUseService {
         break;
       }
       case 'scroll': {
+        const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
         const wheel = cuaScroll(command.deltaX, command.deltaY);
-        if (wheel) await state.session.call('scroll', { ...at, x: command.x ?? 0, y: command.y ?? 0, ...wheel });
-        drawn = { kind: 'scroll', ...screen(command.x ?? 0, command.y ?? 0), deltaX: command.deltaX, deltaY: command.deltaY };
+        if (wheel) await state.session.call('scroll', { ...at, x, y, ...wheel });
+        drawn = { kind: 'scroll', ...screen(x, y), deltaX: command.deltaX, deltaY: command.deltaY };
         break;
       }
       default: throw new ComputerCommandError('Unknown computer command.', 404, 'unknown_command');
