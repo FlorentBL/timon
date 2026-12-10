@@ -16,10 +16,10 @@
  * Nothing here imports Electron: every effect (probing files, spawning, the socket) is injectable.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, userInfo } from 'node:os';
+import { dirname, join } from 'node:path';
 
 /** The oldest driver this module was written against (tool names and the session contract). */
 export const MIN_CUA_VERSION = '0.73.7';
@@ -70,8 +70,11 @@ export function realCuaEnvironment(): CuaEnvironment {
 }
 
 /**
- * Where the official installers put the binary, most specific first. `TIMON_CUA_DRIVER` is an explicit
- * override (a development build, a non-standard install).
+ * Where the official installers put the binary (install.sh and install.ps1, read on 10/12/2026), most
+ * specific first. macOS keeps the app in /Applications and links ~/.local/bin/cua-driver into it; Linux
+ * links ~/.local/bin/cua-driver to its versioned package; Windows uses a junction under
+ * %LOCALAPPDATA%\Programs\Cua\cua-driver\bin (the pre-0.2.14 `trycua\cua-driver-rs` layout is kept as a
+ * legacy candidate). `TIMON_CUA_DRIVER` is an explicit override (a development build, a non-standard install).
  */
 export function cuaBinaryCandidates(e: Pick<CuaEnvironment, 'platform' | 'home' | 'env'>): string[] {
   const out: string[] = [];
@@ -80,7 +83,7 @@ export function cuaBinaryCandidates(e: Pick<CuaEnvironment, 'platform' | 'home' 
     out.push('/Applications/CuaDriver.app/Contents/MacOS/cua-driver', join(e.home, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'), join(e.home, '.local', 'bin', 'cua-driver'));
   } else if (e.platform === 'win32') {
     const local = e.env.LOCALAPPDATA ?? join(e.home, 'AppData', 'Local');
-    out.push(join(local, 'Programs', 'cua-driver', 'cua-driver.exe'), join(local, 'cua-driver', 'cua-driver.exe'), join(e.home, '.local', 'bin', 'cua-driver.exe'));
+    out.push(join(local, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'), join(local, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe'));
   } else {
     out.push(join(e.home, '.local', 'bin', 'cua-driver'), '/usr/local/bin/cua-driver', '/usr/bin/cua-driver');
   }
@@ -92,15 +95,32 @@ export function findCuaDriver(e: CuaEnvironment = realCuaEnvironment()): string 
   return cuaBinaryCandidates(e).find((p) => e.exists(p)) ?? null;
 }
 
+/** Timon's own state folder, where per-user runtime files live when the system offers no runtime directory. */
+function timonHome(e: Pick<CuaEnvironment, 'home' | 'env'>): string {
+  return e.env.TIMON_HOME && e.env.TIMON_HOME.length > 0 ? e.env.TIMON_HOME : join(e.home, '.timon');
+}
+
 /**
  * The daemon endpoint. On macOS Cua's own default is reused (its app owns the permissions, so the
  * daemon a person already runs is the one to talk to). Elsewhere Timon starts its own daemon on a path
- * it chooses, because the default location is not part of the contract there.
+ * it chooses: Cua documents no default there. On Linux that is the user's runtime directory when the
+ * session has one (already private to the user), else a folder under the Timon home, never the shared
+ * /tmp. On Windows the pipe name carries the user name, as pipes are machine-wide.
  */
-export function cuaSocketPath(e: Pick<CuaEnvironment, 'platform' | 'home' | 'env'>): { path: string; explicit: boolean } {
+export function cuaSocketPath(e: Pick<CuaEnvironment, 'platform' | 'home' | 'env'>): { path: string; explicit: boolean; privateDir?: string } {
   if (e.platform === 'darwin') return { path: join(e.home, 'Library', 'Caches', 'cua-driver', 'cua-driver.sock'), explicit: false };
-  if (e.platform === 'win32') return { path: '\\\\.\\pipe\\timon-cua-driver', explicit: true };
-  return { path: join(e.env.XDG_RUNTIME_DIR ?? tmpdir(), 'timon-cua-driver.sock'), explicit: true };
+  if (e.platform === 'win32') {
+    const user = (e.env.USERNAME ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+    return { path: `\\\\.\\pipe\\timon-cua-driver${user ? `-${user}` : ''}`, explicit: true };
+  }
+  const dir = e.env.XDG_RUNTIME_DIR ? e.env.XDG_RUNTIME_DIR : join(timonHome(e), 'cua');
+  return { path: join(dir, 'timon-cua-driver.sock'), explicit: true, privateDir: e.env.XDG_RUNTIME_DIR ? undefined : dir };
+}
+
+/** `/Applications/CuaDriver.app/Contents/MacOS/cua-driver` → `/Applications/CuaDriver.app`; null outside an app bundle. */
+export function cuaAppBundle(binary: string): string | null {
+  const m = /^(.*?\.app)\/Contents\/MacOS\//.exec(binary);
+  return m ? (m[1] ?? null) : null;
 }
 
 // ── Versions ────────────────────────────────────────────────────────────────
@@ -126,10 +146,18 @@ export interface CuaRunResult { code: number | null; stdout: string }
 
 export interface CuaDeps {
   environment: CuaEnvironment;
-  /** Runs the CLI to completion (version, telemetry). */
-  run: (binary: string, args: string[], timeoutMs: number) => Promise<CuaRunResult>;
-  /** Starts the daemon detached; it must outlive this call. */
+  /** Runs the CLI to completion (version, telemetry, permissions). `env` is added to the process environment. */
+  run: (binary: string, args: string[], timeoutMs: number, env?: NodeJS.ProcessEnv) => Promise<CuaRunResult>;
+  /** Starts the daemon as a detached child of this process; it must outlive this call. The last resort on macOS. */
   startDaemon: (binary: string, args: string[]) => void;
+  /**
+   * macOS: opens the app bundle through LaunchServices (`open -g -a <app> --args …`), so macOS makes Cua
+   * Driver its own responsible process and files its permissions under Cua Driver, not under Timon.
+   * Resolves true when `open` accepted the request (the daemon may still be coming up).
+   */
+  launchApp: (appPath: string, args: string[]) => Promise<boolean>;
+  /** Creates a folder readable by its owner only (0700), with its parents. Idempotent. */
+  ensurePrivateDir: (dir: string) => void;
   /** One request/response line over the daemon endpoint. */
   request: (endpoint: string, line: string, timeoutMs: number) => Promise<string>;
   sleep: (ms: number) => Promise<void>;
@@ -138,8 +166,8 @@ export interface CuaDeps {
 export function realCuaDeps(): CuaDeps {
   return {
     environment: realCuaEnvironment(),
-    run: (binary, args, timeoutMs) => new Promise((resolve) => {
-      execFile(binary, args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+    run: (binary, args, timeoutMs, env) => new Promise((resolve) => {
+      execFile(binary, args, { timeout: timeoutMs, windowsHide: true, env: env ? { ...process.env, ...env } : process.env }, (err, stdout) => {
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0;
         resolve({ code, stdout: String(stdout ?? '') });
       });
@@ -149,6 +177,10 @@ export function realCuaDeps(): CuaDeps {
       child.on('error', () => { /* a missing binary surfaces as an unreachable socket */ });
       child.unref();
     },
+    launchApp: (appPath, args) => new Promise((resolve) => {
+      execFile('open', ['-g', '-a', appPath, '--args', ...args], { timeout: 10_000 }, (err) => resolve(!err)); // portability: LaunchServices is how macOS attributes permissions
+    }),
+    ensurePrivateDir: (dir) => { mkdirSync(dir, { recursive: true, mode: 0o700 }); },
     request: socketRequest,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   };
@@ -216,7 +248,7 @@ export class CuaClient {
     this.minVersion = options.minVersion ?? MIN_CUA_VERSION;
   }
 
-  private get endpoint(): { path: string; explicit: boolean } { return cuaSocketPath(this.deps.environment); }
+  private get endpoint(): { path: string; explicit: boolean; privateDir?: string } { return cuaSocketPath(this.deps.environment); }
 
   /**
    * Finds the binary, checks its version, forces telemetry off and makes sure a daemon answers.
@@ -246,8 +278,26 @@ export class CuaClient {
     }
     await this.forceTelemetryOff(binary);
     await this.ensureDaemon(binary);
+    await this.checkPermissionOwner(binary);
     this.binary = binary;
     return binary;
+  }
+
+  /**
+   * macOS: the grants must be Cua Driver's own. If the daemon ended up as a child of Timon, macOS
+   * answers TCC checks with Timon's grants and the whole point of Cua's notarised identity is lost, so
+   * refuse rather than run under the wrong identity. An unreadable answer does not block.
+   */
+  private async checkPermissionOwner(binary: string): Promise<void> {
+    if (this.deps.environment.platform !== 'darwin') return;
+    const out = await this.deps.run(binary, ['permissions', 'status', '--json'], 20_000);
+    const owner = parseCuaPermissions(out.stdout)?.owner;
+    if (owner === 'other') {
+      throw new CuaError('refused', 'The Cua Driver daemon runs under another app\'s macOS permissions, not its own.', {
+        refusal: 'permission_owner',
+        hint: 'Quit the daemon (`cua-driver stop`) and let Timon start it again through CuaDriver.app.',
+      });
+    }
   }
 
   /** Telemetry is on by default in Cua; Timon never wants it. Idempotent, and a no-op once off. */
@@ -261,17 +311,31 @@ export class CuaClient {
     }
   }
 
-  /** Reuses a running daemon, else starts `cua-driver serve` and waits for its endpoint. */
+  /**
+   * Reuses a running daemon, else starts one and waits for its endpoint. On macOS the daemon is started
+   * through LaunchServices (the app bundle), never as Timon's own child, so that macOS files the
+   * Accessibility and Screen Recording grants under Cua Driver. Spawning the binary ourselves is the last
+   * resort, used only when `open` refuses or the app never opens its socket.
+   */
   private async ensureDaemon(binary: string): Promise<void> {
     if (await this.ping()) return;
-    const { path, explicit } = this.endpoint;
-    this.deps.startDaemon(binary, explicit ? ['serve', '--socket', path] : ['serve']);
-    const deadline = Date.now() + this.startTimeoutMs;
+    const { path, explicit, privateDir } = this.endpoint;
+    if (privateDir) this.deps.ensurePrivateDir(privateDir);
+    const args = explicit ? ['serve', '--socket', path] : ['serve'];
+    const app = this.deps.environment.platform === 'darwin' ? cuaAppBundle(binary) : null;
+    if (app && await this.deps.launchApp(app, args) && await this.waitForDaemon(this.startTimeoutMs)) return;
+    this.deps.startDaemon(binary, args);
+    if (await this.waitForDaemon(this.startTimeoutMs)) return;
+    throw new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' });
+  }
+
+  private async waitForDaemon(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       await this.deps.sleep(250);
-      if (await this.ping()) return;
+      if (await this.ping()) return true;
     }
-    throw new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' });
+    return false;
   }
 
   private async ping(): Promise<boolean> {
@@ -336,6 +400,32 @@ export class CuaSession {
     this.ended = true;
     try { await this.client.call('end_session', { session: this.label }, 5_000); } catch { /* the daemon is gone: nothing left to clean */ }
   }
+}
+
+// ── Permissions (macOS) ─────────────────────────────────────────────────────
+
+export interface CuaPermissions {
+  accessibility: boolean;
+  screenRecording: boolean;
+  daemonRunning: boolean;
+  /** `cua`: the grants are Cua Driver's own (`com.trycua.driver`); `other`: another app answers for it; `unknown`: not said. */
+  owner: 'cua' | 'other' | 'unknown';
+}
+
+/** Reads `cua-driver permissions status --json`; null when the output is not that JSON. */
+export function parseCuaPermissions(output: string): CuaPermissions | null {
+  let raw: unknown;
+  try { raw = JSON.parse(output); } catch { return null; }
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { accessibility?: unknown; screen_recording?: unknown; daemon_running?: unknown; source?: { responsible_bundle_id?: unknown } };
+  if (typeof r.accessibility !== 'boolean' && typeof r.screen_recording !== 'boolean') return null;
+  const bundle = r.source?.responsible_bundle_id;
+  return {
+    accessibility: r.accessibility === true,
+    screenRecording: r.screen_recording === true,
+    daemonRunning: r.daemon_running === true,
+    owner: typeof bundle !== 'string' ? 'unknown' : bundle.startsWith('com.trycua.') ? 'cua' : 'other',
+  };
 }
 
 // ── Replies ─────────────────────────────────────────────────────────────────

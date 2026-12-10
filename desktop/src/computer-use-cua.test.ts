@@ -7,25 +7,28 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   CuaClient, CuaError, cuaBinaryCandidates, cuaSessionLabel, cuaSocketPath, cuaVersionAtLeast, findCuaDriver,
-  parseCuaVersion, parseReply, realCuaDeps, type CuaDeps,
+  parseCuaVersion, parseReply, parseCuaPermissions, cuaAppBundle, realCuaDeps, type CuaDeps,
 } from './computer-use-cua.js';
 
 const BIN = '/Applications/CuaDriver.app/Contents/MacOS/cua-driver';
 const ok = (structuredContent: unknown, text = 'ok') => JSON.stringify({ ok: true, result: { content: [{ type: 'text', text }], structuredContent } });
 
 /** A scripted Cua: records every CLI run, daemon start and tool call; `alive` is whether the socket answers. */
-function fakeCua(options: { version?: string; telemetry?: 'disabled' | 'enabled'; alive?: boolean; startsDaemon?: boolean; platform?: NodeJS.Platform; installed?: boolean; tool?: (name: string, args: Record<string, unknown>) => string | Error } = {}) {
-  const state = { alive: options.alive ?? true, telemetry: options.telemetry ?? 'disabled', runs: [] as string[], starts: [] as string[][], calls: [] as Array<{ name: string; args: Record<string, unknown> }> };
+function fakeCua(options: { version?: string; telemetry?: 'disabled' | 'enabled'; alive?: boolean; startsDaemon?: boolean; platform?: NodeJS.Platform; installed?: boolean; tool?: (name: string, args: Record<string, unknown>) => string | Error; launches?: boolean; owner?: string } = {}) {
+  const state = { alive: options.alive ?? true, telemetry: options.telemetry ?? 'disabled', runs: [] as string[], starts: [] as string[][], launches: [] as string[][], dirs: [] as string[], calls: [] as Array<{ name: string; args: Record<string, unknown> }> };
   const deps: CuaDeps = {
     environment: { platform: options.platform ?? 'darwin', home: '/Users/x', env: {}, exists: (p) => (options.installed ?? true) && p === BIN },
     run: async (_bin, args) => {
       state.runs.push(args.join(' '));
       if (args[0] === '--version') return { code: 0, stdout: `cua-driver ${options.version ?? '0.73.7'}\n` };
       if (args[0] === 'telemetry' && args[1] === 'disable') { state.telemetry = 'disabled'; return { code: 0, stdout: '' }; }
+      if (args[0] === 'permissions') return { code: 0, stdout: JSON.stringify({ accessibility: true, screen_recording: true, daemon_running: true, source: { responsible_bundle_id: options.owner ?? 'com.trycua.driver' } }) };
       if (args[0] === 'telemetry') return { code: 0, stdout: `Telemetry: ${state.telemetry} (source: persisted)` };
       return { code: 0, stdout: '' };
     },
     startDaemon: (_bin, args) => { state.starts.push(args); if (options.startsDaemon ?? true) state.alive = true; },
+    launchApp: async (app, args) => { state.launches.push([app, ...args]); if ((options.launches ?? true) && (options.startsDaemon ?? true)) state.alive = true; return options.launches ?? true; },
+    ensurePrivateDir: (dir) => { state.dirs.push(dir); },
     request: async (_endpoint, line) => {
       const { name, args } = JSON.parse(line) as { name: string; args: Record<string, unknown> };
       if (!state.alive) throw new CuaError('daemon_lost', 'Cua Driver is not reachable: connect ECONNREFUSED');
@@ -43,7 +46,7 @@ test('finds the driver where each official installer puts it', () => {
   const env = { home: '/Users/x', env: {} as NodeJS.ProcessEnv };
   assert.deepEqual(cuaBinaryCandidates({ platform: 'darwin', ...env }).slice(0, 1), [BIN]);
   assert.ok(cuaBinaryCandidates({ platform: 'darwin', ...env }).includes('/Users/x/.local/bin/cua-driver'));
-  assert.ok(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L' } }).some((p) => p.endsWith('cua-driver.exe')));
+  assert.equal(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L' } })[0], join('C:\\L', 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'));
   assert.ok(cuaBinaryCandidates({ platform: 'linux', ...env }).includes('/Users/x/.local/bin/cua-driver'));
   assert.equal(cuaBinaryCandidates({ platform: 'linux', home: '/h', env: { TIMON_CUA_DRIVER: '/opt/cua' } })[0], '/opt/cua');
   assert.equal(findCuaDriver(fakeCua({ installed: false }).deps.environment), null);
@@ -54,6 +57,12 @@ test('reuses the macOS default socket, picks its own elsewhere', () => {
   assert.deepEqual(cuaSocketPath({ platform: 'darwin', home: '/Users/x', env: {} }), { path: '/Users/x/Library/Caches/cua-driver/cua-driver.sock', explicit: false });
   assert.equal(cuaSocketPath({ platform: 'win32', home: 'C:\\', env: {} }).explicit, true);
   assert.equal(cuaSocketPath({ platform: 'linux', home: '/h', env: { XDG_RUNTIME_DIR: '/run/user/1' } }).path, '/run/user/1/timon-cua-driver.sock');
+  // No runtime directory: a private folder under the Timon home, never the shared /tmp.
+  const bare = cuaSocketPath({ platform: 'linux', home: '/h', env: {} });
+  assert.equal(bare.path, '/h/.timon/cua/timon-cua-driver.sock');
+  assert.equal(bare.privateDir, '/h/.timon/cua');
+  assert.equal(cuaSocketPath({ platform: 'linux', home: '/h', env: { TIMON_HOME: '/t' } }).privateDir, '/t/cua');
+  assert.equal(cuaSocketPath({ platform: 'win32', home: 'C:\\', env: { USERNAME: 'a b' } }).path, '\\\\.\\pipe\\timon-cua-driver-ab');
 });
 
 test('compares versions', () => {
@@ -97,15 +106,24 @@ test('reuses a running daemon and starts one when none answers', async () => {
   await new CuaClient(running.deps).call('list_apps');
   assert.equal(running.state.starts.length, 0);
 
+  // macOS: through LaunchServices (the app), not as Timon's child, so the grants stay Cua Driver's.
   const cold = fakeCua({ alive: false });
   await new CuaClient(cold.deps).call('list_apps');
-  assert.deepEqual(cold.state.starts, [['serve']]);
+  assert.deepEqual(cold.state.launches, [['/Applications/CuaDriver.app', 'serve']]);
+  assert.equal(cold.state.starts.length, 0);
+
+  // Last resort: `open` refused, so the binary is started directly.
+  const refused = fakeCua({ alive: false, launches: false });
+  await new CuaClient(refused.deps).call('list_apps');
+  assert.deepEqual(refused.state.starts, [['serve']]);
 
   const linux = fakeCua({ alive: false, platform: 'linux' });
   linux.deps.environment.exists = (p) => p === '/Users/x/.local/bin/cua-driver';
   await new CuaClient(linux.deps).call('list_apps');
   assert.equal(linux.state.starts[0][0], 'serve');
   assert.equal(linux.state.starts[0][1], '--socket');
+  assert.equal(linux.state.launches.length, 0, 'LaunchServices is macOS only');
+  assert.deepEqual(linux.state.dirs, ['/Users/x/.timon/cua'], 'the socket folder is created private');
 });
 
 test('a daemon that never comes up is daemon_lost', async () => {
@@ -119,7 +137,7 @@ test('restarts the daemon once when the connection is refused, but not on a lost
   await client.call('list_apps');
   f.state.alive = false; // the daemon died between two calls
   await client.call('list_apps');
-  assert.equal(f.state.starts.length, 1);
+  assert.equal(f.state.starts.length + f.state.launches.length, 1);
 
   const lost = fakeCua({ tool: (name) => (name === 'click' ? new CuaError('daemon_lost', 'Cua Driver closed the connection without answering.') : ok({})) });
   await assert.rejects(new CuaClient(lost.deps).call('click', { pid: 1 }), (e: CuaError) => e.code === 'daemon_lost');
@@ -193,4 +211,18 @@ test('the real socket transport speaks one JSON line per request, and times out'
     server.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('refuses a daemon whose macOS grants belong to another app', async () => {
+  await assert.rejects(new CuaClient(fakeCua({ owner: 'com.timon.app' }).deps).call('list_apps'), (e: CuaError) => e.code === 'refused' && e.detail.refusal === 'permission_owner');
+  await new CuaClient(fakeCua({ owner: 'com.trycua.driver' }).deps).call('list_apps');
+});
+
+test('reads the permissions status', () => {
+  const ok = parseCuaPermissions(JSON.stringify({ accessibility: true, screen_recording: false, daemon_running: true, source: { responsible_bundle_id: 'com.trycua.driver' } }));
+  assert.deepEqual(ok, { accessibility: true, screenRecording: false, daemonRunning: true, owner: 'cua' });
+  assert.equal(parseCuaPermissions(JSON.stringify({ accessibility: true, source: { responsible_bundle_id: 'com.apple.Terminal' } }))?.owner, 'other');
+  assert.equal(parseCuaPermissions('nope'), null);
+  assert.equal(cuaAppBundle('/Applications/CuaDriver.app/Contents/MacOS/cua-driver'), '/Applications/CuaDriver.app');
+  assert.equal(cuaAppBundle('/Users/x/.local/bin/cua-driver'), null);
 });
