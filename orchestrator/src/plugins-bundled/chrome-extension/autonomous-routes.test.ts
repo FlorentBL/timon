@@ -336,6 +336,11 @@ test('autonomous: upload_file refuses bad paths before Chrome is asked, and send
   assert.equal((await agentCall('upload_file', { paths: [] })).status, 400);
   assert.equal((await agentCall('upload_file', { paths: Array.from({ length: 11 }, () => file) })).status, 400);
   assert.equal((await agentCall('upload_file', { ref: 'ref_3' })).status, 400);
+  assert.equal((await agentCall('upload_file', { ref: 'ref_3', selector: '#drop', paths: [file] })).status, 400, 'ref and selector exclude each other');
+  assert.equal((await agentCall('upload_file', { selector: '#drop', coordinate: [1, 2], paths: [file] })).status, 400, 'selector and coordinate exclude each other');
+  assert.equal((await agentCall('upload_file', { ref: 'ref_3', coordinate: [1, 2], paths: [file] })).status, 400, 'ref and coordinate exclude each other');
+  assert.equal((await agentCall('upload_file', { coordinate: [1], paths: [file] })).status, 400);
+  assert.equal((await agentCall('upload_file', { selector: '', paths: [file] })).status, 400);
   assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
   assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'upload_file', args: { paths: [file] } } })).status, 401, 'an anonymous request is refused');
 
@@ -345,6 +350,16 @@ test('autonomous: upload_file refuses bad paths before Chrome is asked, and send
   assert.deepEqual(command?.args, { ref: 'ref_3', paths: [file], sizes: [5] });
   await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: command!.id, ok: true, data: { content: [{ type: 'text', text: 'Attached' }] } } });
   assert.deepEqual((await acting).json, { content: [{ type: 'text', text: 'Attached' }] });
+
+  // A drop zone with no ref is aimed at by selector or by point; the paths are checked all the same.
+  assert.equal((await agentCall('upload_file', { selector: '#drag-drop-upload', paths: ['relative.png'] })).status, 422);
+  for (const aim of [{ selector: '#drag-drop-upload' }, { coordinate: [120, 80] }]) {
+    const aiming = agentCall('upload_file', { ...aim, paths: [file], method: 'drop' });
+    const sent = await stream.next();
+    assert.deepEqual(sent?.args, { ...aim, paths: [file], method: 'drop', sizes: [5] });
+    await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'Dropped' }] } } });
+    assert.equal((await aiming).status, 200);
+  }
   stream.off();
 });
 

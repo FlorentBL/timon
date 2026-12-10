@@ -53,7 +53,15 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
     duration: z.number().min(0).max(10).optional(),
   }),
   form_input: z.object({ tabId, ref: text(64).min(1), value: z.union([z.string().max(20_000), z.number(), z.boolean()]) }),
-  upload_file: z.object({ tabId, ref: text(64).min(1).optional(), paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES), method: z.enum(['auto', 'drop']).optional() }),
+  upload_file: z.object({
+    tabId,
+    ref: text(64).min(1).optional(),
+    // Where to attach when the target has no ref (a drop zone made of a plain div): a CSS selector, or a point of the latest screenshot.
+    selector: text(1000).min(1).optional(),
+    coordinate: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+    paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES),
+    method: z.enum(['auto', 'drop']).optional(),
+  }).refine((v) => [v.ref, v.selector, v.coordinate].filter((t) => t !== undefined).length <= 1, { message: 'Give only one of ref, selector and coordinate.' }),
   handle_dialog: z.object({ tabId, action: z.enum(['accept', 'dismiss']), prompt_text: text(20_000).optional() }),
   wait_for: z.object({
     tabId,
