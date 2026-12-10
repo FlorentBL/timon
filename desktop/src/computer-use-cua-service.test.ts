@@ -464,6 +464,15 @@ test('Linux: a click by pixel inside an actionable element of the last read goes
   assert.deepEqual(cua.of('click')[1]!.args, { pid: 9883, window_id: 1726, x: 400, y: 700, button: 'left' });
 });
 
+test('Linux: a right or middle click by pixel keeps its pixel and button, never a token', async () => {
+  const cua = fakeCua({ get_window_state: stateScript });
+  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
+  await run('a11y_tree', { windowId: '1726' });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 50, y: 230, button: 'right' });
+  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'right' });
+});
+
 test('Linux: a token the driver refuses (stale read) falls back to the pixel', async () => {
   let n = 0;
   const cua = fakeCua({

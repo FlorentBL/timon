@@ -2130,7 +2130,8 @@ export class ComputerUseService {
         const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
         if (aimed && command.button === 'left') await state.session.call('click', { ...at, element_token: aimed.token });
         else {
-          const token = aimed ? null : this.cuaTokenAt(state, win, x, y);
+          // Only a left click may become an element press: right and middle clicks keep their pixel and button.
+          const token = aimed || command.button !== 'left' ? null : this.cuaTokenAt(state, win, x, y);
           await this.cuaPixelClick(state, 'click', at, token, { x, y, button: command.button });
         }
         drawn = { kind: 'click', ...screen(x, y), button: command.button, count: 1 };
