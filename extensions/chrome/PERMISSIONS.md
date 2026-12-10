@@ -94,7 +94,7 @@ never the person's others; never typing in a password field; blocked sites and t
 and the page cannot see it). It is NOT stopped at password fields, which is why it is off by default. Attached on demand,
 detached after 30 s without a command.
 
-It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, `upload_file`, `handle_dialog`, `wait_for`, the position of an element
+It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, `upload_file`, `handle_dialog`, `wait_for`, `download_file`, the position of an element
 for a click): the extension's own page functions (`src/agents/page-scripts.js`) run in the same isolated world, through
 `Runtime.evaluate`. That is deliberate. `chrome.scripting` would need a host permission for each site, and the extension holds
 none beyond the loopback daemon and never asks for `<all_urls>`; the debugger needs none, and is limited by the same rules (the
@@ -137,9 +137,19 @@ to lend it). Without it the card waits in the panel and the badge (silence is a 
 approval), and the alerts still reach Timon's notification centre.
 
 ## `downloads`
-A download started right after an agent's action is paused and always asked about; it is resumed or cancelled by the
-person's answer. Without it a lent tab could start a download unnoticed. The history's report is saved through a
-`blob:` download of the extension itself, which the guard does not mistake for an agent's.
+Three uses, all on the person's own computer:
+- **Lent tabs.** A download started right after an agent's action on a tab the person lent is paused and always asked about;
+  it is resumed or cancelled by the person's answer. Without it a lent tab could start a download unnoticed. The history's report
+  is saved through a `blob:` download of the extension itself, which the guard does not mistake for an agent's.
+- **`downloads_list`** (autonomous agents). The extension listens to `onCreated` and `onChanged` and keeps, in `chrome.storage.session` (gone with the
+  browser, and with the agent's session), only the downloads that belong to an agent: the ones it asked for, and the ones a page of its own started within 30 s
+  of its action, judged by the page's address and the download's referrer. The agent reads their name, state, size and final path (the location on the person's disk
+  is therefore told to the agent that fetched the file, and to no other); the person's own downloads and other agents' are never kept or shown. Chrome gives no tab for
+  a download: the method is a best match, and its limits (a download the person starts on the same site in those seconds, a slow export that starts later) are in `API.md`.
+  The agent cannot open, move, delete or read the file through the extension.
+- **`download_file`.** Starts a download with `saveAs: false`, in the person's browser (its cookies, so a file behind a login comes). Only http(s) addresses,
+  never `blob:`, `data:`, `file:`; the address, and any redirect it follows, must pass the person's site rules (a blocked site, or one refused when asked, is
+  cancelled and its file removed). The file lands in the folder Chrome is set to download to, with a name that never overwrites another.
 
 ## `contextMenus`
 Adds the items of the right-click menu, all created together in `src/ask/menu.js`:

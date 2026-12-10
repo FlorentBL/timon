@@ -2,10 +2,71 @@
 // Functions injected with chrome.scripting.executeScript. Each one is serialized
 // on its own, so it must not reference anything outside its body.
 
-export function pageText(maxChars) {
-  const root = document.querySelector('main, article, [role=main]') || document.body;
-  const text = (root?.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
-  return { title: document.title, url: location.href, text: text.slice(0, maxChars), total: text.length };
+// The text of the page. A feed (a timeline, search results, a list of posts: two or more <article> elements) is rendered
+// post by post, each with its author, its date (time[datetime]) and its link when it has them, in the place of its raw
+// text, so the agent reads a list and not a wall. `maxItems` keeps the first posts only. `pending` says that the page
+// looks like a feed that has not drawn its posts yet (a spinner, an empty timeline): the caller may read again a moment later.
+// Everything is inside the function: each page script is serialized on its own.
+export function pageText(maxChars, maxItems) {
+  const tidy = (t) => (t || '').replace(/\n{3,}/g, '\n\n').trim();
+  const one = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  // Every <article> of the document, those of open shadow roots included, but not the ones inside another article (a quoted post is part of its post).
+  const articles = [];
+  const collect = (scope) => {
+    for (const el of scope.querySelectorAll('article')) if (!el.parentElement?.closest('article')) articles.push(el);
+    for (const host of scope.querySelectorAll('*')) if (host.shadowRoot) collect(host.shadowRoot);
+  };
+  collect(document);
+  const posts = articles.map((el) => ({ el, raw: tidy(el.innerText) })).filter((p) => p.raw);
+  const feed = posts.length >= 2;
+  let root = document.querySelector('main, article, [role=main]') || document.body;
+  // The first <article> is not the page of a feed: its siblings are as much of it.
+  if (feed && root.tagName === 'ARTICLE') root = document.body;
+  let text = tidy(root?.innerText);
+  let omitted = 0;
+  if (feed) {
+    const extras = [];
+    let cursor = 0;
+    let kept = 0;
+    const render = (p, n) => {
+      const body = [...p.el.querySelectorAll('[data-testid=tweetText]')].map((b) => tidy(b.innerText)).filter(Boolean);
+      const time = p.el.querySelector('time[datetime]');
+      const when = time?.getAttribute('datetime') || '';
+      const link = time?.closest('a[href]')?.href || '';
+      let who = '';
+      const named = p.el.querySelector('[data-testid=User-Name]');
+      if (named) {
+        // The name, the handle, a dot and the time sit in nested blocks and inline spans alike: read the text pieces, not the lines.
+        const bits = [];
+        const walker = document.createTreeWalker(named, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const piece = one(n.textContent);
+          if (piece && piece !== '·' && !n.parentElement?.closest('time')) bits.push(piece);
+        }
+        who = bits.join(' ');
+      }
+      else who = one(p.el.querySelector('[rel=author], [itemprop=author], .author')?.innerText) || one(p.el.querySelector('[data-author]')?.getAttribute('data-author'));
+      const head = [who, when].filter(Boolean).join(' · ');
+      return `[${n}]${head ? ` ${head}` : ''}${link ? `\n${link}` : ''}\n${body.length ? body.join('\n↳ ') : p.raw}`;
+    };
+    // Each post goes where its raw text is in the page's text; one that is not there (the page's root is elsewhere, or its text
+    // is laid out differently) is added after it: the agent must not lose a post to the way the page is built.
+    const parts = [];
+    for (const p of posts) {
+      const at = text.indexOf(p.raw, cursor);
+      const shown = maxItems && kept >= maxItems ? null : render(p, kept + 1);
+      if (shown !== null) kept += 1; else omitted += 1;
+      if (at < 0) { if (shown !== null) extras.push(shown); continue; }
+      parts.push(text.slice(cursor, at), shown ?? '');
+      cursor = at + p.raw.length;
+    }
+    parts.push(text.slice(cursor));
+    text = tidy([...parts, ...(extras.length ? ['\n\n', extras.join('\n\n')] : [])].join(''));
+  }
+  // Not drawn yet: a feed's own markers with no post in them, or the empty root of a script-built page (React, Vue…).
+  const pending = posts.length === 0 && (!!document.querySelector('[role=feed], [aria-label^=Timeline], [aria-busy=true], [role=progressbar], [data-testid=primaryColumn]')
+    || (!text && [...document.querySelectorAll('#react-root, #root, #app, #__next')].some((el) => !tidy(el.innerText))));
+  return { title: document.title, url: location.href, text: text.slice(0, maxChars), total: text.length, posts: feed ? posts.length : 0, omitted, pending };
 }
 
 // Accessibility-like outline. Refs persist in the extension's isolated world
@@ -88,6 +149,16 @@ export function refCenter(ref) {
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+// The address behind a ref, for download_file: the link the element is in (its href, already absolute), else the source of a
+// file-like element (an image, a video, an audio, an embedded document).
+export function refLink(ref) {
+  const el = window.__timonRefs?.get(ref)?.deref();
+  if (!el || !el.isConnected) return { error: `Reference ${ref} not found: read the page again with read_page or find.` };
+  const href = el.closest?.('a[href], area[href]')?.href || el.currentSrc || el.src || el.data || '';
+  if (!href) return { error: `${ref} is not a link and has no address to download: give the ref of a link, or the url itself.` };
+  return { href };
 }
 
 export function setValue(ref, value) {

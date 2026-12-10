@@ -157,8 +157,8 @@ try {
 
   await rpc("initialize", { protocolVersion: "2025-06-18" });
   const listed = (await rpc("tools/list")).result.tools.map((t) => t.name);
-  check(["list_profiles", "switch_profile", "tabs_context", "tabs_create", "tabs_close", "navigate", "get_page_text", "read_page", "find", "computer", "form_input", "upload_file", "handle_dialog", "wait_for", "javascript_exec"].every((n) => listed.includes(n)), `tools: ${listed}`);
-  step("the MCP server offers the 12 tools of Timon in Chrome");
+  check(["list_profiles", "switch_profile", "tabs_context", "tabs_create", "tabs_close", "navigate", "get_page_text", "read_page", "find", "computer", "form_input", "upload_file", "handle_dialog", "wait_for", "downloads_list", "download_file", "javascript_exec"].every((n) => listed.includes(n)), `tools: ${listed}`);
+  step("the MCP server offers the tools of Timon in Chrome, downloads included");
 
   // Chrome has written its Local State (the profile inventory the daemon reads) before the extension reports itself.
   await until("Local State", () => /info_cache/.test(readFileSync(join(profile, "Local State"), "utf8")), 30_000);

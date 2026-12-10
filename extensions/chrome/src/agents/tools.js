@@ -1,14 +1,21 @@
-// The thirteen tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
+// The fifteen tools an agent calls in its own Chrome window (list_profiles and switch_profile are the daemon's).
 // Same names and results as "Timon in Chrome" (MIT, Florent BL), which this extension absorbs.
 // Every tool checks the site first; nothing here ever types in a password field.
 import { AccessError } from './access.js';
 import { parseKeys, parseRef, frameOriginOf, truncate } from './lib.js';
-import { pageText, snapshot, refCenter, setValue, isPasswordFocused, inspectFileTarget, fileTargetElement, waitProbe } from './page-scripts.js';
+import { pageText, snapshot, refCenter, refLink, setValue, isPasswordFocused, inspectFileTarget, fileTargetElement, waitProbe } from './page-scripts.js';
+import { describeDownload } from './downloads.js';
 
 const SCREENSHOT_MAX_WIDTH = 1280;
 const FILE_CHOOSER_WAIT_MS = 10_000;
 const DRAG_STEPS = 10;
 const MAX_FRAMES = 16; // iframes read per page: beyond that they are ads and trackers, and each one costs a round trip
+const MAX_ITEMS = 500; // posts of a feed get_page_text returns, at most
+const FEED_WAIT_MS = 5000; // how long get_page_text waits for a feed that has not drawn its posts yet
+const FEED_POLL_MS = 300;
+const DOWNLOAD_POLL_MS = 250;
+const DOWNLOAD_MAX_S = 90; // the daemon gives up on a command at 120 s, and the extension stops 10 s before
+const DOWNLOAD_DEFAULT_S = 30;
 const WAIT_POLL_MS = 250;
 const WAIT_MAX_S = 60;
 const WAIT_DEFAULT_S = 10;
@@ -21,7 +28,7 @@ const text = (value) => [{ type: 'text', text: value }];
  * `deps`: { sessions, access, cdp, chromeApi, sleep }. `sessions` is agents/sessions.js, `access` agents/access.js,
  * `cdp` agents/cdp.js. The result of a tool is the `content` array an MCP tool returns.
  */
-export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chrome, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+export function createAgentTools({ sessions, access, cdp, halo, downloads, chromeApi = chrome, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   const { tabs: tabsApi } = chromeApi;
   const scales = new Map(); // tabId -> screenshot pixels per CSS pixel
   tabsApi.onRemoved?.addListener((tabId) => scales.delete(tabId));
@@ -159,12 +166,14 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
   }
 
   /** The tab, once the person's rules allow the site it is on, and no dialog of the page blocks it. */
-  async function allowedTab(agent, tabId) {
+  async function allowedTab(agent, tabId, acts = false) {
     const tab = await sessions.resolve(agent, tabId);
     await access.check(agent, tab.url);
     await cdp.watch(tab.id);
     const blocked = cdp.dialogError(tab.id);
     if (blocked) throw blocked;
+    // What starts a download in the next moments is the agent's, if it comes from this page (agents/downloads.js).
+    if (acts) await downloads?.touch(agent, tab);
     await halo?.show(agent, tab.id);
     return tab;
   }
@@ -316,6 +325,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       await cdp.watch(tab.id);
       const blocked = cdp.dialogError(tab.id);
       if (blocked) throw blocked;
+      await downloads?.touch(agent, tab); // an address that answers with a file starts a download in this tab
       // A page asking "Leave site?" (beforeunload) stops the navigation until it is answered.
       const opening = cdp.waitForEvent(tab.id, 'Page.javascriptDialogOpening', 40_000);
       opening.promise.catch(() => {});
@@ -338,12 +348,20 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       return text(`Loaded: ${fresh.title || ''} — ${fresh.url}`);
     },
 
-    async get_page_text(agent, { tabId, max_chars = 30000 }) {
+    async get_page_text(agent, { tabId, max_chars = 30000, max_items }) {
       const tab = await allowedTab(agent, tabId);
       const limit = Math.min(max_chars, 100000);
-      const r = await inPage(tab, pageText, limit);
-      const parts = [`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}`];
-      const { rows, omitted } = await inChildFrames(agent, tab, pageText, limit);
+      const items = Number.isInteger(max_items) && max_items > 0 ? Math.min(max_items, MAX_ITEMS) : null;
+      let r = await inPage(tab, pageText, limit, items);
+      // A feed draws its posts after the page has loaded (a timeline fetches them): while the page says it is still empty, read again.
+      const started = now();
+      while (r.pending && now() - started < FEED_WAIT_MS) { await sleep(FEED_POLL_MS); r = await inPage(tab, pageText, limit, items); }
+      const notes = [
+        r.omitted ? `… ${r.omitted} more post${r.omitted > 1 ? 's' : ''} not shown (max_items is ${items}): ask for more, or scroll for the ones the page has not drawn.` : null,
+        r.pending ? `… this page still looked empty or unfinished after ${FEED_WAIT_MS / 1000} s (a feed that has not drawn its posts?): read it again, or wait_for what you expect.` : null,
+      ].filter(Boolean);
+      const parts = [`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}${notes.map((n) => `\n${n}`).join('')}`];
+      const { rows, omitted } = await inChildFrames(agent, tab, pageText, limit, items);
       for (const row of rows) {
         const note = frameNote(row);
         if (note) parts.push(note);
@@ -392,7 +410,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
     },
 
     async computer(agent, args) {
-      const tab = await allowedTab(agent, args.tabId);
+      const tab = await allowedTab(agent, args.tabId, args.action !== 'screenshot');
       return withDialogNote(tab, await computerAction(agent, tab, args));
     },
 
@@ -403,6 +421,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       await cdp.watch(tab.id);
       const d = cdp.dialog(tab.id);
       if (!d) throw new Error('No dialog is open on this tab.');
+      await downloads?.touch(agent, tab); // "Download this file?" is answered here
       if (promptText !== undefined) {
         if (action !== 'accept') throw new Error('prompt_text only goes with action "accept".');
         if (d.type !== 'prompt') throw new Error(`prompt_text only applies to a prompt dialog: this one is a ${d.type} dialog.`);
@@ -413,7 +432,8 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
         clearTimeout(timer);
         if (focused) throw new Error(PASSWORD_REFUSAL);
       }
-      await cdp.send(tab.id, 'Page.handleJavaScriptDialog', { accept: action === 'accept', ...(promptText !== undefined ? { promptText } : {}) });
+      // A dialog a frame of another site opened is answered in that frame's session: the page's own does not know it.
+      await cdp.send(tab.id, 'Page.handleJavaScriptDialog', { accept: action === 'accept', ...(promptText !== undefined ? { promptText } : {}) }, d.sessionId ?? null);
       cdp.closeDialog(tab.id);
       await sleep(200);
       const next = cdp.dialog(tab.id); // a page may open another one at once
@@ -422,7 +442,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
     },
 
     async form_input(agent, { tabId, ref, value }) {
-      const tab = await allowedTab(agent, tabId);
+      const tab = await allowedTab(agent, tabId, true);
       const target = await refTarget(agent, tab, ref);
       const r = await cdp.inFrame(tab.id, target.frame, setValue, target.ref, value);
       if (r?.error) throw new Error(r.error.replace(target.ref, ref));
@@ -432,7 +452,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
     async upload_file(agent, { tabId, ref, paths, sizes = [], method = 'auto' }) {
       if (!Array.isArray(paths) || !paths.length) throw new Error('Missing paths');
       if (method !== 'auto' && method !== 'drop') throw new Error('method must be "auto" or "drop".');
-      const tab = await allowedTab(agent, tabId);
+      const tab = await allowedTab(agent, tabId, true);
       const list = paths.map((p, i) => `${p.split(/[\\/]/).pop()} (${sizeText(sizes[i])})`).join(', ');
       const plural = `${paths.length} file${paths.length > 1 ? 's' : ''}`;
       const dropped = async (why) => {
@@ -497,7 +517,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       if (!wanted && !selector && !ref) throw new Error('Give what to wait for: text, selector or ref.');
       if (state !== 'visible' && state !== 'hidden') throw new Error('state must be "visible" or "hidden".');
       const seconds = timeoutS === undefined ? WAIT_DEFAULT_S : Math.min(Math.max(Number(timeoutS) || 0, 0), WAIT_MAX_S);
-      const tab = await allowedTab(agent, tabId); // a dialog already open fails the wait at once
+      const tab = await allowedTab(agent, tabId, true); // a dialog already open fails the wait at once; what the agent clicked may still be exporting
       const want = state === 'visible';
       const started = now();
       const elapsed = () => `${((now() - started) / 1000).toFixed(1)} s`;
@@ -528,6 +548,7 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       let lastError = null;
       try {
         for (;;) {
+          await downloads?.touch(agent, tab); // still waiting on what the agent started: its download may come at the end of it
           const check = holds().then((v) => { lastError = null; return v; }, (e) => { if (e instanceof AccessError || /^(Invalid CSS|Reference|Frame f)/.test(e?.message)) throw e; lastError = e; return false; });
           check.catch(() => {});
           const outcome = await Promise.race([check, dialog]); // a dialog blocks the page's thread: the check would never answer
@@ -539,9 +560,66 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       } finally { opening.cancel(); }
     },
 
+    /** The downloads of the agent's own tabs since its session began: never the person's, never another agent's (agents/downloads.js). */
+    async downloads_list(agent, { tabId } = {}) {
+      const only = tabId === undefined ? undefined : (await sessions.resolve(agent, tabId)).id;
+      const rows = await downloads.list(agent, only === undefined ? {} : { tabId: only });
+      if (!rows.length) return text(`No download has started from ${only === undefined ? 'your tabs' : `tab ${only}`} in this session. Only what a page of yours started within 30 s of your last action, or what download_file fetched, is listed; the person's own downloads never are.`);
+      return text(`${rows.length} download${rows.length > 1 ? 's' : ''} from ${only === undefined ? 'your tabs' : `tab ${only}`} in this session:\n${rows.map(describeDownload).join('\n')}`);
+    },
+
+    /**
+     * Downloads an address, or the link a ref stands for, with the person's browser (its cookies: a file behind a login comes), and
+     * waits for it to end. Only http(s): a blob: or data: address belongs to the page that made it. The site must be one the agent may
+     * visit, and so must the one a redirect leads to (the download is then stopped and removed).
+     */
+    async download_file(agent, { tabId, url, ref, timeout_s: timeoutS }) {
+      if (!url && !ref) throw new Error('Give the url to download, or the ref of a link (from read_page or find).');
+      if (url && ref) throw new Error('Give url or ref, not both.');
+      const tab = await allowedTab(agent, tabId, true);
+      let address = url;
+      if (ref) {
+        const target = await refTarget(agent, tab, ref);
+        const found = await cdp.inFrame(tab.id, target.frame, refLink, target.ref);
+        if (found?.error) throw new Error(found.error.replace(target.ref, ref));
+        address = found.href;
+      }
+      let wanted;
+      try { wanted = new URL(address, tab.url); } catch { throw new Error(`Invalid address: ${String(address).slice(0, 200)}`); }
+      if (wanted.protocol === 'blob:' || wanted.protocol === 'data:') throw new Error(`${wanted.protocol} addresses are refused: they only exist inside the page that made them. Click the link or button with computer instead, then read downloads_list.`);
+      if (wanted.protocol !== 'https:' && wanted.protocol !== 'http:') throw new Error(`Only http(s) addresses can be downloaded, not ${wanted.protocol}`);
+      await access.check(agent, wanted.href);
+      const seconds = timeoutS === undefined ? DOWNLOAD_DEFAULT_S : Math.min(Math.max(Number(timeoutS) || 0, 0), DOWNLOAD_MAX_S);
+      const started = now();
+      // Chrome answers only once the download has begun, which a server that is slow to reply holds back: that wait is bounded too. The
+      // download is recorded as the agent's whenever it does begin, so downloads_list finds it later.
+      const begun = downloads.start(agent, tab.id, wanted.href);
+      begun.catch(() => {});
+      let timer;
+      const id = await Promise.race([begun, new Promise((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); })]);
+      clearTimeout(timer);
+      if (id === null) return text(`Not started after ${seconds} s: Chrome has not begun the download (the server is slow to answer). It goes on in Chrome; read downloads_list later for its final path.`);
+      const checked = new Set([wanted.href]);
+      for (;;) {
+        const d = await downloads.current(agent, id);
+        if (!d || d.gone) throw new Error('The download disappeared before it ended: it was removed from Chrome.');
+        // A redirect may lead to a site the person did not allow: that file is not wanted, and not kept.
+        if (d.finalUrl && !checked.has(d.finalUrl)) {
+          checked.add(d.finalUrl);
+          try { await access.check(agent, d.finalUrl); } catch (e) { await downloads.discard(id); throw e; }
+        }
+        if (d.state === 'complete') return text(`Downloaded: ${describeDownload(d).slice(2)}`);
+        if (d.state === 'interrupted') throw new Error(`The download failed: ${describeDownload(d).slice(2)}`);
+        const waitingForPerson = d.danger && !['safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe'].includes(d.danger);
+        const elapsed = (now() - started) / 1000;
+        if (waitingForPerson || elapsed >= seconds) return text(`${waitingForPerson ? 'Not finished' : `Still downloading after ${elapsed.toFixed(1)} s`}: ${describeDownload(d).slice(2)}. It goes on in Chrome; read downloads_list later for its final path.`);
+        await sleep(DOWNLOAD_POLL_MS);
+      }
+    },
+
     async javascript_exec(agent, { tabId, code }) {
       if (!code) throw new Error('Missing code');
-      const tab = await allowedTab(agent, tabId);
+      const tab = await allowedTab(agent, tabId, true);
       const r = await cdp.evaluate(tab.id, code);
       if (r.exceptionDetails) throw new Error(`Exception: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
       const value = r.result.value === undefined ? String(r.result.description ?? r.result.type) : JSON.stringify(r.result.value, null, 1);

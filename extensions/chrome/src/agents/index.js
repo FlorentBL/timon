@@ -7,13 +7,14 @@ import { AccessError, createAccess } from './access.js';
 import { createAgentCdp } from './cdp.js';
 import { createAgentHalo } from './halo.js';
 import { KEYS, loadSettings } from './settings.js';
+import { createDownloads } from './downloads.js';
 import { createSessions } from './sessions.js';
 import { createAgentTools } from './tools.js';
 
 /** The extension stops acting this long before the daemon gives up on a command (120 s). */
 export const COMMAND_MARGIN_MS = 10_000;
 const MAX_ERROR_CHARS = 480;
-const TOOL_NAMES = ['tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'handle_dialog', 'wait_for', 'javascript_exec'];
+const TOOL_NAMES = ['tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'handle_dialog', 'wait_for', 'downloads_list', 'download_file', 'javascript_exec'];
 
 const clip = (message) => String(message ?? 'failed').slice(0, MAX_ERROR_CHARS);
 
@@ -38,7 +39,8 @@ export function createAutonomousAgents({ api, loadConnection, ask, mascotFor, ch
   // The halo and mascot on the page the agent acts in, as on a tab a person lends (agents/halo.js).
   const halo = createAgentHalo({ cdp, label: (agent) => chromeApi.i18n?.getMessage('haloLabel', [agent]) || `${agent} is using this tab`, mascotFor });
   chromeApi.tabs.onRemoved?.addListener((tabId) => halo.forget(tabId));
-  const tools = createAgentTools({ sessions, access, cdp, halo, chromeApi, now, ...(sleep ? { sleep } : {}) });
+  const downloads = createDownloads({ chromeApi, now });
+  const tools = createAgentTools({ sessions, access, cdp, halo, downloads, chromeApi, now, ...(sleep ? { sleep } : {}) });
   const running = new Map(); // agent -> number of commands in flight
 
   /** Runs one command and returns { ok, data? | error? }: never throws, whatever happens. */
@@ -92,13 +94,14 @@ export function createAutonomousAgents({ api, loadConnection, ask, mascotFor, ch
   /** The person's stop: the agent's window closes, its tabs are gone, and the daemon is told at once. */
   async function stop(agent) {
     const stopped = await sessions.stop(agent);
+    await downloads.forget(agent);
     await announce();
     return stopped;
   }
 
   /** Turning the mode off, or pausing, ends nothing by itself; off is the person's wish to stop all: windows close. */
   async function stopAll() {
-    for (const agent of Object.keys(await sessions.all())) await sessions.stop(agent);
+    for (const agent of Object.keys(await sessions.all())) { await sessions.stop(agent); await downloads.forget(agent); }
     await announce();
   }
 

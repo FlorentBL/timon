@@ -7,7 +7,7 @@
 // CHROMIUM_NO_SANDBOX=1 adds --no-sandbox (throwaway profile only). Never point it at a personal profile.
 import { spawn } from "node:child_process";
 import { englishExtension, PRESENT_DIR, makeRenderer, pages, snap } from "./present.mjs";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -143,11 +143,18 @@ const textOf = (r) => (r.data?.content ?? []).map((c) => c.text ?? `[${c.type}]`
 const PAY_HOST = "pay.test";
 const paySite = createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
+  // A file of another site, where a redirect of the shop leads (and the person's own download of another site).
+  if (req.url.startsWith("/secret.txt") || req.url.startsWith("/other.txt")) {
+    const body = req.url.startsWith("/secret.txt") ? "secret body" : "other body";
+    res.writeHead(200, { "content-type": "text/plain", "content-disposition": `attachment; filename="${req.url.slice(1)}"`, "content-length": body.length });
+    return res.end(body);
+  }
   if (req.url.startsWith("/deep")) {
     return res.end(`<!doctype html><title>Deep</title><p>Frame inside the payment frame</p><button onclick="top.postMessage('deep', '*')">Deep confirm</button>`);
   }
   res.end(`<!doctype html><title>Pay</title><p>Secure payment form</p>
 <input aria-label="Card number"><input type="password" aria-label="Card PIN"><button id="pay">Pay now</button><button id="process">Process payment</button>
+<button id="ask" onclick="top.postMessage('confirm:' + confirm('Pay 10 EUR?'), '*')">Confirm order</button>
 <div id="state"></div><iframe src="/deep" width="260" height="60"></iframe>
 <script>
 document.getElementById('pay').onclick = () => top.postMessage('pay:' + document.querySelector('input').value, '*');
@@ -167,11 +174,46 @@ const page = createServer((req, res) => {
   if (req.url.startsWith("/frames")) {
     return res.end(`<!doctype html><title>Frames</title><button id="start">Start loading</button><div id="spin">Spinner</div>
 <iframe src="/frame-same" width="300" height="110" style="margin:6px;border:2px solid #888"></iframe>
-<iframe src="http://${PAY_HOST}:${paySite.address().port}/pay" width="340" height="230" style="margin:6px"></iframe>
+<iframe src="http://${PAY_HOST}:${paySite.address().port}/pay" width="340" height="300" style="margin:6px"></iframe>
 <script>
 addEventListener('message', (e) => { document.title = String(e.data); });
 document.getElementById('start').onclick = () => setTimeout(() => { document.getElementById('spin').remove(); document.body.insertAdjacentHTML('beforeend', '<p>Loaded late</p>'); }, 1000);
 </script>`);
+  }
+  // downloads: files served as attachments, one that redirects to the other site, one that is slow, and a page that links to them.
+  if (req.url.startsWith("/files/")) {
+    const name = req.url.slice("/files/".length).split("?")[0];
+    if (name === "go") { res.writeHead(302, { location: `http://${PAY_HOST}:${paySite.address().port}/secret.txt` }); return res.end(); }
+    const body = name === "slow.txt" ? "x".repeat(2000) : `${name} body`;
+    res.writeHead(200, { "content-type": "text/plain", "content-disposition": `attachment; filename="${name}"`, "content-length": body.length });
+    if (name !== "slow.txt") return res.end(body);
+    res.write(body.slice(0, 1000));
+    setTimeout(() => res.end(body.slice(1000)), 3000);
+    return;
+  }
+  if (req.url.startsWith("/downloads")) {
+    return res.end(`<!doctype html><title>Downloads</title><a href="/files/report.txt">Download report</a> <a href="/files/slow.txt">Download slow file</a>
+<a href="blob:${site}/nothing" id="blob">Blob link</a><button onclick="setTimeout(() => { location.href = '/files/export.csv'; }, 600)">Export later</button>`);
+  }
+  // get_page_text on a feed: the markup of a timeline, drawn by script after the page has loaded (a spinner first, the posts a moment later).
+  if (req.url.startsWith("/feed")) {
+    return res.end(`<!doctype html><title>Search</title><div id="react-root"></div>
+<script>
+const post = (n, who, handle, when, text) => '<article data-testid="tweet" tabindex="0"><div data-testid="User-Name"><span>' + who + '</span><span>' + handle + '</span><span>·</span><a href="/' + handle.slice(1) + '/status/' + n + '"><time datetime="' + when + '">Nov ' + n + '</time></a></div>' +
+  '<div style="display:contents"><div data-testid="tweetText" lang="en">' + text + '</div></div><div>' + n + ' replies</div></article>';
+setTimeout(() => { document.getElementById('react-root').innerHTML = '<main role="main"><h2>Search: engines</h2><section role="region"><div aria-label="Timeline: Search timeline"><div role="progressbar" aria-label="Loading"></div></div></section></main>'; }, 100);
+setTimeout(() => {
+  document.querySelector('[aria-label^=Timeline]').innerHTML = '<div>' +
+    post(11, 'Ada Lovelace', '@ada', '2026-11-15T10:00:00.000Z', 'First post about <b>engines</b>') +
+    post(12, 'Bob Babbage', '@bob', '2026-11-15T11:30:00.000Z', 'Second post, with an <a href="/x">inner link</a>') +
+    post(13, 'Cleo', '@cleo', '2026-11-16T08:00:00.000Z', 'Third post') +
+    post(14, 'Dan', '@dan', '2026-11-16T09:00:00.000Z', 'Fourth post') + '</div>';
+}, 1500);
+</script>`);
+  }
+  // A page of one article: what get_page_text returned before feeds, and still does.
+  if (req.url.startsWith("/post")) {
+    return res.end(`<!doctype html><title>One post</title><header>Site header</header><main><article><h1>A single article</h1><p>Its first paragraph.</p><p>Its second paragraph.</p></article></main><footer>Footer</footer>`);
   }
   // upload_file: a visible file input, and a button that opens a hidden one (the usual pattern of upload widgets).
   if (req.url.startsWith("/upload")) {
@@ -218,6 +260,11 @@ const site = PRESENT_DIR ? "http://stride.example" : `http://127.0.0.1:${page.ad
 
 const profile = mkdtempSync(join(tmpdir(), "timon-agents-e2e-"));
 cleanups.push(async () => rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
+// Downloads go to a folder of their own, never to the person's: the profile is told so before Chrome starts.
+const downloadDir = mkdtempSync(join(tmpdir(), "timon-downloads-e2e-"));
+cleanups.push(async () => rmSync(downloadDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
+mkdirSync(join(profile, "Default"), { recursive: true });
+writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({ download: { default_directory: downloadDir, prompt_for_download: false }, savefile: { default_directory: downloadDir } }));
 const port = 9222 + Math.floor(Math.random() * 500);
 const browser = spawn(bin, [
   `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, `--load-extension=${extension}`,
@@ -515,6 +562,27 @@ try {
     r = await command("Bob", "wait_for", { text: "never shown", timeout_s: 1 });
     check(r.ok && /^Timed out after 1\.\d s: the text "never shown" is still not visible\.$/.test(textOf(r)), `wait_for must give up with the time waited: ${JSON.stringify(r)}`);
 
+    // a dialog opened from the frame of another site (a process of its own): the click says so, the tab is blocked, and it is answered in that frame
+    {
+      const ask = await refIn("Confirm order", 2);
+      check(ask, "find must give a ref for the button of the cross-origin frame");
+      r = await command("Bob", "computer", { action: "left_click", ref: ask });
+      check(r.ok && /confirm dialog opened on this tab: "Pay 10 EUR\?"/.test(textOf(r)), `a click in a frame of another site that opens a confirm must say so: ${JSON.stringify(r)}`);
+      fast(1500, "a click in a frame of another site that opens a dialog");
+      const t3 = Date.now();
+      r = await command("Bob", "wait_for", { text: "anything", timeout_s: 30 });
+      check(!r.ok && /A confirm dialog is open on this tab: "Pay 10 EUR\?"/.test(r.error) && Date.now() - t3 < 3000, `wait_for with the dialog of a cross-origin frame open: ${JSON.stringify(r)}`);
+      r = await command("Bob", "read_page");
+      check(!r.ok && /dialog is open on this tab/.test(r.error), `read_page with the dialog of a cross-origin frame open: ${JSON.stringify(r)}`);
+      r = await command("Bob", "handle_dialog", { action: "accept" });
+      check(r.ok && /Accepted the confirm dialog: "Pay 10 EUR\?"/.test(textOf(r)), `accept the dialog of the cross-origin frame: ${JSON.stringify(r)}`);
+      check((await titleOf()).includes("confirm:true"), `the frame must see OK: ${await titleOf()}`);
+      r = await command("Bob", "computer", { action: "left_click", ref: await refIn("Confirm order", 2) });
+      check(r.ok && /confirm dialog opened/.test(textOf(r)), `the dialog again: ${JSON.stringify(r)}`);
+      r = await command("Bob", "handle_dialog", { action: "dismiss" });
+      check(r.ok && (await titleOf()).includes("confirm:false"), `dismiss the dialog of the cross-origin frame: ${JSON.stringify(r)}`);
+    }
+
     // a frame of a blocked site stays unreadable, and nothing in it can be acted on
     await sw.eval(`chrome.storage.local.set({ 'timon.agents.blocked': { '${PAY_HOST}': { agent: 'user', at: 'x' } } })`);
     const blocked = textOf(await command("Bob", "read_page"));
@@ -535,6 +603,86 @@ try {
     r = await command("Bob", "handle_dialog", { action: "dismiss" });
     check(r.ok, `dismiss the dialog: ${JSON.stringify(r)}`);
     step("iframes: read_page, find, get_page_text, clicks, typing and wait_for work in a same-origin frame, a cross-origin one and a nested one; blocked frames and password fields stay off limits");
+  }
+
+  // 7f. downloads: what the agent's own tabs fetched, download_file, and the person's own downloads left alone
+  {
+    const names = () => readdirSync(downloadDir).sort();
+    const content = (name) => readFileSync(join(downloadDir, name), "utf8");
+    const listOf = async (agent = "Bob") => textOf(await command(agent, "downloads_list"));
+    const refOf = async (query) => textOf(await command("Bob", "find", { query })).match(/\[(ref_\d+)\]/)[1];
+    r = await command("Bob", "navigate", { url: `${site}/downloads` });
+    check(r.ok, `navigate to the downloads page: ${JSON.stringify(r)}`);
+    check(/No download has started from your tabs/.test(await listOf()), `nothing downloaded yet: ${await listOf()}`);
+
+    // a click on a link that answers with a file, and a page that starts one a moment after the click
+    r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Download report") });
+    check(r.ok, `click on the download link: ${JSON.stringify(r)}`);
+    const listed = await until("the download started by the click", async () => { const t = await listOf(); return /report\.txt · complete/.test(t) ? t : null; });
+    const reported = listed.match(/· (\S*report\.txt) · started by the page/)?.[1];
+    check(reported && realpathSync(reported) === realpathSync(join(downloadDir, "report.txt")), `downloads_list must give the final path: ${listed}`);
+    check(content("report.txt") === "report.txt body" && /· 15 B ·/.test(listed), `the file or its size is wrong: ${listed}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Export later") });
+    await until("the download that follows a click", async () => /export\.csv · complete/.test(await listOf()));
+    step("downloads_list: a download a page starts after the agent's click is listed with its name, state, size and final path");
+
+    // the person's own download, from another site, is not the agent's; neither agent is told of it
+    await sw.eval(`chrome.downloads.download({ url: 'http://${PAY_HOST}:${paySite.address().port}/other.txt', saveAs: false })`);
+    await until("the person's own file", async () => names().includes("other.txt"));
+    check(!(await listOf()).includes("other.txt") && !(await listOf("Ada")).includes("other.txt"), "the person's download was given to an agent");
+    check(/No download has started/.test(await listOf("Ada")), `another agent's list must be empty: ${await listOf("Ada")}`);
+    step("the person's own downloads, and another agent's, are never listed");
+
+    // download_file: an address, a link by ref, a relative address; a name already taken is kept, the new file gets another
+    r = await command("Bob", "download_file", { url: `${site}/files/report.txt` });
+    check(r.ok && /^Downloaded: id \d+ · report \(1\)\.txt · complete · 15 B · \S+report \(1\)\.txt · by download_file/.test(textOf(r)), `download_file by url: ${JSON.stringify(r)}`);
+    check(content("report (1).txt") === "report.txt body" && content("report.txt") === "report.txt body", "download_file must not overwrite a file");
+    r = await command("Bob", "download_file", { ref: await refOf("Download report") });
+    check(r.ok && /report \(2\)\.txt · complete/.test(textOf(r)), `download_file by ref: ${JSON.stringify(r)}`);
+    r = await command("Bob", "download_file", { url: "/files/rel.txt" });
+    check(r.ok && content("rel.txt") === "rel.txt body", `download_file by a relative address: ${JSON.stringify(r)}`);
+    step("download_file: by address, by the ref of a link and by a relative address, without a save window and without overwriting");
+
+    // a slow one: the answer says it goes on, and the file arrives
+    r = await command("Bob", "download_file", { url: `${site}/files/slow.txt`, timeout_s: 1 });
+    // Chrome answers "started" only once it has the start of the file, which the slow server holds back: either way the answer says it goes on.
+    check(r.ok && /^(Still downloading after 1\.\d s: id \d+ · slow\.txt · in progress|Not started after 1 s: Chrome has not begun)/.test(textOf(r)) && /read downloads_list later/.test(textOf(r)), `a slow download: ${JSON.stringify(r)}`);
+    await until("the slow download to end", async () => /slow\.txt · complete/.test(await listOf()), 20_000);
+    check(content("slow.txt") === "x".repeat(2000), "the slow file is whole");
+
+    // what only exists inside the page, and a site the person blocked (redirect included)
+    r = await command("Bob", "download_file", { ref: await refOf("Blob link") });
+    check(!r.ok && /blob: addresses are refused/.test(r.error), `a blob: link: ${JSON.stringify(r)}`);
+    r = await command("Bob", "download_file", { url: "file:///etc/passwd" });
+    check(!r.ok && /Only http\(s\) addresses/.test(r.error), `a file: address: ${JSON.stringify(r)}`);
+    await sw.eval(`chrome.storage.local.set({ 'timon.agents.blocked': { '${PAY_HOST}': { agent: 'user', at: 'x' } } })`);
+    r = await command("Bob", "download_file", { url: `http://${PAY_HOST}:${paySite.address().port}/secret.txt` });
+    check(!r.ok && new RegExp(`blocked ${PAY_HOST}`).test(r.error), `a blocked site: ${JSON.stringify(r)}`);
+    r = await command("Bob", "download_file", { url: `${site}/files/go` });
+    check(!r.ok && new RegExp(`blocked ${PAY_HOST}`).test(r.error), `a redirect to a blocked site: ${JSON.stringify(r)}`);
+    await until("the file of the blocked site to be removed", async () => !names().includes("secret.txt"), 10_000);
+    check(!(await listOf()).includes("secret.txt"), "the discarded download is still listed");
+    await sw.eval("chrome.storage.local.set({ 'timon.agents.blocked': {} })");
+    step("download_file refuses blob:, file: and blocked sites, and removes the file a redirect led to");
+  }
+
+  // 7g. feeds: get_page_text reads a timeline drawn by script after the load as a list of posts, and a plain article as before
+  {
+    r = await command("Bob", "navigate", { url: `${site}/feed` });
+    check(r.ok, `navigate to the feed page: ${JSON.stringify(r)}`);
+    r = await command("Bob", "get_page_text");
+    const feed = textOf(r);
+    check(r.ok && feed.includes("Search: engines"), `the text around the posts must be kept: ${feed}`);
+    for (const [n, who, when, link, body] of [[1, "Ada Lovelace @ada", "2026-11-15T10:00:00.000Z", "/ada/status/11", "First post about engines"], [2, "Bob Babbage @bob", "2026-11-15T11:30:00.000Z", "/bob/status/12", "Second post, with an inner link"], [4, "Dan @dan", "2026-11-16T09:00:00.000Z", "/dan/status/14", "Fourth post"]]) {
+      check(feed.includes(`[${n}] ${who} · ${when}\n${site}${link}\n${body}`), `post ${n} must come with its author, date, link and text: ${feed}`);
+    }
+    check(feed.split("First post about engines").length === 2, `a post must appear once: ${feed}`);
+    r = await command("Bob", "get_page_text", { max_items: 2 });
+    check(r.ok && textOf(r).includes("[2] Bob Babbage") && !textOf(r).includes("[3]") && !textOf(r).includes("Third post") && /… 2 more posts not shown \(max_items is 2\)/.test(textOf(r)), `max_items: ${textOf(r)}`);
+    r = await command("Bob", "navigate", { url: `${site}/post` });
+    r = await command("Bob", "get_page_text");
+    check(r.ok && /A single article\n\nIts first paragraph\.\n\nIts second paragraph\./.test(textOf(r)) && !textOf(r).includes("[1]") && !textOf(r).includes("Site header"), `a page with one article is read as before: ${textOf(r)}`);
+    step("get_page_text: a timeline drawn after the load is a list of posts with author, date and link, max_items cuts it, and a single article is unchanged");
   }
 
   // A page dialog takes the focus of its window to Chrome: give it back to Ada's, so the side panel the later steps open

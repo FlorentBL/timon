@@ -137,6 +137,8 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__chrome__upload_file',
   'mcp__chrome__handle_dialog',
   'mcp__chrome__wait_for',
+  'mcp__chrome__downloads_list',
+  'mcp__chrome__download_file',
   'mcp__chrome__javascript_exec',
 ]);
 
