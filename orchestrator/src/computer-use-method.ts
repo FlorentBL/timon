@@ -27,7 +27,7 @@ the user allowed. Work this way:
    never Spotlight or the Finder.
 2. Read before you look: \`computer_a11y_tree\` (with \`query\` in a large window), or \`computer_screenshot\`
    with \`marks: true\`. Act by element id (\`computer_a11y_action\`) or by mark number; pixel coordinates
-   only when neither exists. Read a window again with the same arguments to see what a step changed:
+   only when neither exists (opening an app and marks need the Cua driver; without it, use ids). Read a window again with the same arguments to see what a step changed:
    \`unchanged\` means your ids still hold; after a change, read again (\`a11y_element_stale\`).
 3. Chain the steps you can predict in one \`computer_actions\` call. Wait with \`computer_wait_for\` (a
    window, an element, a still screen); \`computer_wait\` only when there is nothing to watch for.

@@ -79,3 +79,17 @@ test('every computer tool the method names is one the computer MCP server expose
 test('the method stays short', () => {
   assert.ok(computerUseSection().split('\n').length <= 25, 'about twenty lines at most: it is read at every spawn');
 });
+
+test('the method is system-neutral and carries the diff, background and driver guidance', () => {
+  const text = computerUseSection();
+  assert.doesNotMatch(text, /macOS|Windows|Linux/, 'no operating system is assumed');
+  assert.match(text, /`unchanged`/);
+  assert.match(text, /background/i);
+  assert.match(text, /Cua driver/);
+});
+
+test('the marks description names the three systems and the unchanged read is documented', () => {
+  const server = readFileSync(fileURLToPath(new URL('../bin/computer-mcp.mjs', import.meta.url)), 'utf8');
+  assert.match(server, /\(80 by default\)\. Marks work on macOS, Windows and Linux alike/);
+  assert.match(server, /"unchanged": true/);
+});
