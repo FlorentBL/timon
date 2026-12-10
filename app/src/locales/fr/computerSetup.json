@@ -69,5 +69,29 @@
     "noScreen": "Cette machine ({here}) n'a pas d'écran Timon. Pour piloter un autre ordinateur : sur cet ordinateur, ouvrez les réglages Machines et activez le partage avec {here}, puis choisissez-le ci-dessus.",
     "control": "Contrôler {name}",
     "alreadySharing": "{name} partage déjà son écran avec cette machine."
+  },
+  "computerCursor": {
+    "title": "Curseur de l'agent",
+    "hint": "L'agent travaille avec son propre curseur, étiqueté de son nom, dessiné sur l'appli qu'il pilote. Votre souris n'est jamais déplacée.",
+    "enabled": "Afficher le curseur de l'agent",
+    "style": "Mouvement",
+    "style_adaptive": "Adaptatif (prudent sur les petites cibles)",
+    "style_signature_arc": "Un arc doux",
+    "timing": "Rythme",
+    "timing_steady": "Régulier",
+    "timing_relaxed": "Détendu",
+    "timing_calm": "Calme",
+    "timing_fitts": "Selon la distance",
+    "timing_deliberate": "Posé",
+    "timing_native": "Natif",
+    "timing_fixed": "Durée fixe",
+    "glideMs": "Durée du déplacement (ms)",
+    "glideHint": "0 garde la durée propre au rythme. 5000 ms au plus.",
+    "virtualDisplay": "Travailler sur un écran virtuel",
+    "virtualHint": "Les fenêtres de l'agent passent sur un écran supplémentaire le temps de la session, retiré ensuite. Désactivé par défaut : tant que c'est activé, les fenêtres quittent votre écran.",
+    "displaySize": "Taille de l'écran",
+    "outOfRange": "Saisissez un nombre entier de {min} à {max}.",
+    "appliesNext": "Les changements s'appliquent à la prochaine session de l'agent.",
+    "saveFailed": "Impossible d'enregistrer les réglages du curseur. L'app Timon est-elle ouverte ?"
   }
 }

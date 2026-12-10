@@ -232,6 +232,19 @@ To change it, create `computer-pointer.json` in Timon's folder (`~/.timon` on ma
 
 Changes apply to the next action, without restarting Timon. On Linux, the drawing needs a desktop with compositing (GNOME, KDE Plasma, Cinnamon and most desktops have it); on a window manager without it, set `"ghost": false`.
 
+## The agent's own cursor and virtual screen
+
+When Timon drives a window through Cua Driver, the agent gets a cursor of its own: an arrow labelled with the agent's name, drawn over the app, that glides to each target before the action. It never moves your real mouse, and it replaces the pointer Timon draws itself in the free-pointer mode.
+
+In **Settings → Computer use**, under **Agent cursor**, you can:
+
+- turn the cursor off (it is on by default);
+- choose its movement: **Adaptive** (careful on small targets) or **One soft arc**;
+- choose its pace, and a fixed duration for each move (up to 5000 ms; `0` keeps the pace's own);
+- turn on **Work on a virtual screen**: the agent's windows move to an extra screen created for the session, whose size you set (from 640 to 7680 pixels per side). The screen is removed when the agent stops or goes quiet. It is off by default, because the windows leave your own screen while it is on.
+
+Changes apply from the agent's next session. They are saved in `computer-pointer.json`, next to the settings above.
+
 ## Locked screen and sleep
 
 On macOS, the Timon Computer Use helper checks that your screen can be used before an agent acts. When the session is **locked**, the **screen saver** is running, the **display is asleep**, or **another user's session** is in front (fast user switching), anything that needs the screen is refused with `computer_screen_locked` (HTTP 409): screenshots, click, double-click, move, drag, type, key, scroll, `computer_focus_window`, `computer_open_app` and `computer_wait_for` on a still screen. The message tells the agent to stop and warn you. Reading windows through accessibility (`computer_a11y_tree`, `computer_list_windows`, the other waits) is still allowed when macOS serves it.

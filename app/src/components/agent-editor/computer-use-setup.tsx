@@ -16,6 +16,7 @@ import {
   type ComputerCheck, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
+import { ComputerUseCursor } from './computer-use-cursor';
 
 const POLL_MS = 3_000;
 
@@ -258,5 +259,10 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     if (!ok) toast.error(t('computerSetup.restartFailed'));
   }, []);
 
-  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} />;
+  return (
+    <>
+      <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} />
+      {setup.reachable && <ComputerUseCursor />}
+    </>
+  );
 }
