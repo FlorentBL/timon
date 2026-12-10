@@ -25,6 +25,10 @@
  * each brings, the secrets to provide afterwards and how they start. A pure team
  * pack holds no code: unsigned, it gets one line on its author instead of the
  * code confirmation, and the developer-mode block only when it would not load.
+ *
+ * A plugin of the catalog (`preview.catalog`) adds its publisher and trust
+ * level, the checks the daemon ran, its permissions in plain words, and the
+ * plugins a bundle brings from the catalog, confirmed on the same click.
  */
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -33,6 +37,7 @@ import { Picto } from '@/components/picto';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { ProviderInstallConsent } from '@/components/provider-install-consent';
 import { PluginInstallChildren } from '@/components/plugin-install-children';
+import { PluginInstallCatalog } from '@/components/plugin-install-catalog';
 import { PluginVaultConsent } from '@/components/plugin-vault-consent';
 import { PluginInstallDeveloperMode } from '@/components/plugin-install-developer-mode';
 import { PluginInstallTeam } from '@/components/plugin-install-team';
@@ -242,8 +247,11 @@ export function PluginInstallDialog({
 
             {team && <PluginInstallTeam team={team} />}
 
+            {preview.catalog && <PluginInstallCatalog catalog={preview.catalog} bundled={preview.catalogChildren ?? []} />}
+
             <dl className="m-0 space-y-2 text-[12px]">
-              <Row label={t('pluginsPage.install.permissions')} values={preview.permissions} empty={t('pluginsPage.install.permissionsNone')} />
+              {/* From the catalog, the permissions are said in plain words above. */}
+              {!preview.catalog && <Row label={t('pluginsPage.install.permissions')} values={preview.permissions} empty={t('pluginsPage.install.permissionsNone')} />}
               {inserts.length > 0 && <Row label={t('pluginsPage.inserts')} values={inserts} />}
               {declares.length > 0 && <Row label={t('pluginsPage.declares')} values={declares} />}
               {preview.contains.length > 0 && <Row label={t('pluginsPage.contains')} values={preview.contains} />}
@@ -317,8 +325,20 @@ export function PluginInstallDialog({
             <div className="flex gap-2.5 rounded-md bg-amber-500/10 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <div className="space-y-1">
-                <p className="m-0 font-semibold">{t('pluginsPage.install.disclaimerTitle')}</p>
-                <p className="m-0">{t('pluginsPage.install.disclaimer')}</p>
+                {/* A catalog plugin a person reviewed, or Timon's own, is not told it was not. */}
+                {preview.catalog && preview.catalog.trust !== 'community'
+                  ? (
+                    <>
+                      <p className="m-0 font-semibold">{t(`pluginsPage.catalog.disclaimerTitle.${preview.catalog.trust}`)}</p>
+                      <p className="m-0">{t(`pluginsPage.catalog.disclaimer.${preview.catalog.trust}`)}</p>
+                    </>
+                  )
+                  : (
+                    <>
+                      <p className="m-0 font-semibold">{t('pluginsPage.install.disclaimerTitle')}</p>
+                      <p className="m-0">{t('pluginsPage.install.disclaimer')}</p>
+                    </>
+                  )}
               </div>
             </div>
           </div>
