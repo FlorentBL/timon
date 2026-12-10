@@ -397,7 +397,7 @@ export type { PluginEdition } from './contract/edition.js';
 export type {
   PluginHttpCallInput, PluginHttpCallResult, PluginSecretInfo, PluginSecretInput,
 } from './contract/secrets.js';
-export type { PluginInfo } from './contract/plugins.js';
+export type { PluginInfo, PluginSkipReason } from './contract/plugins.js';
 export type { PluginModuleInfo } from './contract/modules.js';
 
 /**

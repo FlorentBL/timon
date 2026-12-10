@@ -40,6 +40,8 @@ type Snapshot = {
   kitTypes?: Record<string, TypeEntry>;
   /** Types of a dictation engine and of its manifest block (API 14). */
   dictationTypes?: Record<string, TypeEntry>;
+  /** What a package and the marketplace's worker are read against: the manifest, its presentation, the refusal reasons (API 29). */
+  pluginTypes?: Record<string, TypeEntry>;
 };
 
 const PROVIDER_TYPE_NAMES = ['BackendProfile', 'RegisteredProfile', 'Dialect', 'EnvResolver', 'SecretRef', 'SettingRef',
@@ -110,6 +112,17 @@ const DICTATION_TYPE_NAMES = ['DictationEngine', 'DictationSession', 'DictationE
   'DictationAvailability', 'DictationStartOptions', 'DictationLanguages', 'DictationInterim',
   'PluginDictationDecl', 'PluginDictationEngineDecl'];
 const dictationTypes = describeTypeExports(join(dirname(fileURLToPath(import.meta.url)), '../../..', 'packages/sdk/src/index.ts'), DICTATION_TYPE_NAMES, true);
+
+/**
+ * What a plugin's package is read against, by the daemon and by the
+ * marketplace's worker: every field of the manifest, the presentation the
+ * catalogue shows, and why a plugin is refused (`skipped:<code>`). Frozen from
+ * API 29, when the marketplace started reading them from outside this
+ * repository; `PluginManifest` itself dates from contract 1, so its fields grow
+ * under that `since` and each says its own number in the SDK's JSDoc.
+ */
+const PLUGIN_TYPE_NAMES = ['PluginManifest', 'PluginPresentation', 'PluginSkipReason'];
+const pluginTypes = describeTypeExports(join(dirname(fileURLToPath(import.meta.url)), '../../..', 'packages/sdk/src/index.ts'), PLUGIN_TYPE_NAMES, true);
 
 /** Types of the provider kit that authors write against (the rest of the kit's types are plumbing). */
 const KIT_TYPE_NAMES: Record<'provider' | 'testing', readonly string[]> = {
@@ -301,6 +314,14 @@ if (process.env.TIMON_SURFACE_UPDATE === '1') {
       snapshot.dictationTypes[name] = { since: known.since, ...shape };
     }
   }
+  snapshot.pluginTypes ??= {};
+  for (const [name, shape] of Object.entries(pluginTypes)) {
+    const known = snapshot.pluginTypes[name];
+    if (!known) { snapshot.pluginTypes[name] = { since: name === 'PluginManifest' ? 1 : PLUGIN_API_VERSION, ...shape }; continue; }
+    if (Object.entries(known.members).every(([member, type]) => shape.members[member] === type)) {
+      snapshot.pluginTypes[name] = { since: known.since, ...shape };
+    }
+  }
   snapshot.apiVersion = PLUGIN_API_VERSION;
   snapshot.members = Object.fromEntries(Object.entries(members).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(SNAPSHOT_FILE, `${JSON.stringify(snapshot, null, 2)}\n`);
@@ -354,6 +375,21 @@ test('the dictation engine types keep their shape and their introduction version
     const { since: _since, ...shape } = entry;
     assert.deepEqual(dictationTypes[name], shape, `SDK dictation type ${name} changed`);
   }
+});
+
+test('the manifest, its presentation and the refusal reasons keep their shape and their introduction version', () => {
+  assert.ok(snapshot.pluginTypes, 'record them with TIMON_SURFACE_UPDATE=1, and read docs/SDK-COMPAT.md');
+  assert.deepEqual(Object.keys(pluginTypes).sort(), [...PLUGIN_TYPE_NAMES].sort(), 'every plugin type is exported by the SDK');
+  assert.deepEqual(Object.keys(snapshot.pluginTypes).sort(), [...PLUGIN_TYPE_NAMES].sort());
+  assert.equal(snapshot.pluginTypes['PluginPresentation']?.since, 29);
+  assert.equal(snapshot.pluginTypes['PluginSkipReason']?.since, 29);
+  for (const [name, entry] of Object.entries(snapshot.pluginTypes)) {
+    assert.ok(entry.since >= 1 && entry.since <= PLUGIN_API_VERSION, `${name}: since`);
+    const { since: _since, ...shape } = entry;
+    assert.deepEqual(pluginTypes[name], shape, `SDK plugin type ${name} changed: a field or a reason removed breaks every reader`);
+  }
+  // The state the marketplace's revocation list puts a plugin in, named in the contract before anything sets it.
+  assert.ok(Object.values(snapshot.pluginTypes['PluginSkipReason']!.members).includes('"skipped:revoked"'));
 });
 
 test('the provider kit keeps every runtime export, with its shape and value', () => {
