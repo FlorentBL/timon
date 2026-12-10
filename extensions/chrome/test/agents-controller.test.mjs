@@ -930,3 +930,48 @@ test('dialogs: a frame that goes away takes its dialog with it', async () => {
   chromeApi.dialogState.open = false; // the fake page's thread was blocked by the dialog: it is free with the frame gone
   assert.equal((await run('ada', 'find', { query: 'x' })).ok, true);
 });
+
+// ── feeds: get_page_text reads a list of posts, once the page has drawn it ──
+
+test('get_page_text: max_items goes to the page script, and the posts it left out are said', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://x.test/search' });
+  const asked = [];
+  chromeApi.page.pageText = (limit, items) => { asked.push([limit, items]); return { title: 'Search', url: 'https://x.test/search', text: '[1] @a · 2026-11-15T10:00:00.000Z\nhello', total: 38, posts: 3, omitted: 2, pending: false }; };
+  const r = await run('ada', 'get_page_text', { max_items: 1 });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(asked, [[30000, 1]]);
+  assert.match(textOf(r), /\[1\] @a · 2026-11-15T10:00:00\.000Z\nhello\n… 2 more posts not shown \(max_items is 1\)/);
+  asked.length = 0;
+  await run('ada', 'get_page_text', { max_items: 100000 });
+  await run('ada', 'get_page_text', {});
+  assert.deepEqual(asked, [[30000, 500], [30000, null]], 'capped at 500, and absent means all of them');
+});
+
+test('get_page_text: a feed that has not drawn its posts yet is read again until it has, but not for ever', async () => {
+  const { run, chromeApi } = setup(settingsOn, {}, fakeClock());
+  await run('ada', 'tabs_create', { url: 'https://x.test/home' });
+  let reads = 0;
+  chromeApi.page.pageText = () => {
+    reads += 1;
+    return reads < 4 ? { title: 'Home', url: 'https://x.test/home', text: 'Home', total: 4, posts: 0, omitted: 0, pending: true }
+      : { title: 'Home', url: 'https://x.test/home', text: '[1] first post', total: 14, posts: 2, omitted: 0, pending: false };
+  };
+  const r = await run('ada', 'get_page_text');
+  assert.match(textOf(r), /\[1\] first post/);
+  assert.equal(reads, 4);
+  reads = -1000; // never drawn
+  const clock = fakeClock();
+  const stuck = setup(settingsOn, {}, { now: clock.now, sleep: async (ms) => { clock.sleep(ms); } });
+  await stuck.run('ada', 'tabs_create', { url: 'https://x.test/home' });
+  stuck.chromeApi.page.pageText = () => ({ title: 'Home', url: 'https://x.test/home', text: 'Home', total: 4, posts: 0, omitted: 0, pending: true });
+  const empty = await stuck.run('ada', 'get_page_text');
+  assert.match(textOf(empty), /looks like a feed that had not drawn its posts after 5 s/);
+});
+
+test('get_page_text: a plain page is read once, with no waiting', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  await run('ada', 'get_page_text');
+  assert.equal(chromeApi.sent.filter(([m, p]) => m === 'Runtime.evaluate' && /^\(function pageText/.test(p.expression)).length, 1);
+});

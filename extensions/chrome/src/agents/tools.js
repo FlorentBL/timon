@@ -9,6 +9,9 @@ const SCREENSHOT_MAX_WIDTH = 1280;
 const FILE_CHOOSER_WAIT_MS = 10_000;
 const DRAG_STEPS = 10;
 const MAX_FRAMES = 16; // iframes read per page: beyond that they are ads and trackers, and each one costs a round trip
+const MAX_ITEMS = 500; // posts of a feed get_page_text returns, at most
+const FEED_WAIT_MS = 5000; // how long get_page_text waits for a feed that has not drawn its posts yet
+const FEED_POLL_MS = 300;
 const WAIT_POLL_MS = 250;
 const WAIT_MAX_S = 60;
 const WAIT_DEFAULT_S = 10;
@@ -338,12 +341,20 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       return text(`Loaded: ${fresh.title || ''} — ${fresh.url}`);
     },
 
-    async get_page_text(agent, { tabId, max_chars = 30000 }) {
+    async get_page_text(agent, { tabId, max_chars = 30000, max_items }) {
       const tab = await allowedTab(agent, tabId);
       const limit = Math.min(max_chars, 100000);
-      const r = await inPage(tab, pageText, limit);
-      const parts = [`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}`];
-      const { rows, omitted } = await inChildFrames(agent, tab, pageText, limit);
+      const items = Number.isInteger(max_items) && max_items > 0 ? Math.min(max_items, MAX_ITEMS) : null;
+      let r = await inPage(tab, pageText, limit, items);
+      // A feed draws its posts after the page has loaded (a timeline fetches them): while the page says it is still empty, read again.
+      const started = now();
+      while (r.pending && now() - started < FEED_WAIT_MS) { await sleep(FEED_POLL_MS); r = await inPage(tab, pageText, limit, items); }
+      const notes = [
+        r.omitted ? `… ${r.omitted} more post${r.omitted > 1 ? 's' : ''} not shown (max_items is ${items}): ask for more, or scroll for the ones the page has not drawn.` : null,
+        r.pending ? `… this page looks like a feed that had not drawn its posts after ${FEED_WAIT_MS / 1000} s: read it again, or wait_for a post.` : null,
+      ].filter(Boolean);
+      const parts = [`${r.title} — ${r.url}\n\n${r.text}${r.total > r.text.length ? `\n… [truncated: ${r.total} characters in total]` : ''}${notes.map((n) => `\n${n}`).join('')}`];
+      const { rows, omitted } = await inChildFrames(agent, tab, pageText, limit, items);
       for (const row of rows) {
         const note = frameNote(row);
         if (note) parts.push(note);
