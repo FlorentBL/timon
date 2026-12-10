@@ -50,15 +50,15 @@ Rather than listing applications one by one, you can let the agent use the whole
 
 ## Choose a mode per application
 
-Each allowed application carries its own mode, so one agent can work in the background in TextEdit and Notes and in the foreground in Discord. The setting **Default mode of new applications** (under **Allowed applications**) is only what a newly added application starts with; each line of the list has its own **Foreground / Background** choice.
+Each allowed application carries its own mode, so one agent can work in the background in TextEdit and Notes and in the foreground in Discord. The setting **Default mode of new applications** (under **Allowed applications**) is only what a newly added application starts with; each line of the list has its own **Foreground / Free pointer / Background** choice.
 
-| | Foreground | Background |
-|---|---|---|
-| What the agent uses | Screenshots, mouse, keyboard, and accessibility | Accessibility only (`computer_a11y_tree`, `computer_a11y_action`) |
-| Your screen, mouse and keyboard | The agent takes them | Stay yours: you can keep working |
-| `focus_window`, `open_app`, the `focus` action, the keyboard fallback of `set_value` | Allowed | Refused (`computer_background_only`) |
-| Needs from the application | Nothing | A **rich accessibility tree** |
-| Examples | Games, canvas applications, a remote-desktop window, applications that draw their own controls | Native applications: TextEdit, Notes, Finder, Notepad, Calculator, many settings windows |
+| | Foreground | Free pointer (macOS) | Background |
+|---|---|---|---|
+| What the agent uses | Screenshots, mouse, keyboard, and accessibility | Captures of the application's window alone, clicks and keys sent to that window, and accessibility | Accessibility only (`computer_a11y_tree`, `computer_a11y_action`) |
+| Your screen, mouse and keyboard | The agent takes them | Stay yours: the agent has its own pointer, drawn hollow on your screen | Stay yours: you can keep working |
+| `focus_window`, `open_app`, the `focus` action, the keyboard fallback of `set_value` | Allowed | Allowed without bringing the window to the front | Refused (`computer_background_only`) |
+| Needs from the application | Nothing | That it takes clicks and keys sent to its window without the real pointer | A **rich accessibility tree** |
+| Examples | Games, canvas applications, a remote-desktop window, applications that draw their own controls | TextEdit, Notes | Native applications: TextEdit, Notes, Finder, Notepad, Calculator, many settings windows |
 
 Which applications are eligible for the background? Those whose controls the system describes: buttons, fields and menus with names and actions. A game or an application that draws everything on a canvas shows an **empty tree**, so only pixels work: allow it in the foreground. Applications built on a web engine sit in between: the tree of a browser page is usually rich once accessibility is on, but check it.
 
@@ -67,9 +67,10 @@ When you add an application from the open windows, Timon reads the tree of one o
 - **Rich accessibility: background possible**: at least three elements accept an action. The mode is pre-filled with Background.
 - **Limited accessibility: foreground advised**: a few elements only. The mode is pre-filled with Foreground.
 - **Empty tree: foreground only**: nothing but the window itself. The mode is pre-filled with Foreground.
+- **Known to work with a free pointer**: shown, on macOS, for an application Timon knows takes clicks and keys sent to its window. Unless its tree is rich, the mode is pre-filled with Free pointer instead of Foreground.
 - **Not checked**: an application added by name, or not open. It starts with the default mode, and you can open it and add it from the open windows to check it.
 
-You can always change the pre-filled mode. Only a person can set modes: an agent can move an application from foreground to background (a narrowing) but never the other way round, and cannot add one.
+You can always change the pre-filled mode. Only a person can set modes: an agent can narrow an application (from Foreground to Free pointer or Background, from Free pointer to Background) but never widen it, and cannot add one.
 
 The rules, per application:
 
@@ -158,6 +159,18 @@ An agent can ask for a screenshot with **numbered elements** (`marks: true`, on 
 - On macOS, `Timon Computer Use` keeps the tree of the window in front between requests and reads it again in the background after each action, so a numbered screenshot taken right after an action, and the `computer_a11y_tree` that follows, are quick. The kept copy is dropped at each action, when the application reports a change, and after 5 seconds in any case.
 
 The setup card has an optional **Accessibility tree** line. Without it, or where the system does not offer it yet, the agent works from screenshots as before. On Linux, accessibility must be turned on in the desktop session; Electron and Chromium applications build their tree only when accessibility is on, which Timon asks them for where the system allows it.
+
+## Keep your mouse with the free pointer
+
+On macOS, an application set to **Foreground, free pointer** is driven in its own window while you keep working elsewhere:
+
+- The agent names the window (`computer_focus_window`, or a screenshot with its `windowId`). The window is not brought to the front, and a screenshot shows that window alone, even when other windows cover it.
+- Clicks, typing, keys and scrolling are sent to that window's application. Your pointer does not move and your keyboard focus stays where it is. The overlay draws the agent's pointer, hollow and dashed, where it acts, without the glide of the foreground pointer.
+- A point outside the window is refused (`point_outside_window`). Using the real screen, pointer or keyboard for that application is refused (`computer_virtual_only`).
+- Some applications ignore clicks or keys that do not come from the real pointer. Timon checks that a typed text changed something; when it did not, or the application is known to ignore such events, or the macOS helper on that computer is too old, the agent gets `computer_virtual_input_unsupported` (HTTP 422) and stops. It never falls back to your real pointer on its own: set the application to Foreground if you want it driven that way.
+- Allowed applications, the Timon pages, a locked screen and Stop work as in the foreground.
+
+On Windows and Linux the mode is not available yet: the agent gets `computer_virtual_input_unsupported`.
 
 ## Work in the background
 
