@@ -2096,7 +2096,9 @@ export class ComputerUseService {
       return { x: b.x + (x * b.width) / frame.width - (display.originX ?? 0), y: b.y + (y * b.height) / frame.height - (display.originY ?? 0) };
     };
     // The agent's cursor glides to the target first, as an overlay: the person's pointer stays where it is.
-    const aim = cuaAim(command);
+    // A click or a double click glides the cursor by itself before it lands (measured on Cua Driver 0.73.7),
+    // so an explicit move first would play the animation twice.
+    const aim = command.command === 'click' || command.command === 'double_click' ? null : cuaAim(command);
     if (aim && state.cursor) await state.cursor.moveTo({ pid: win.pid, windowId: win.windowId, ...aim });
     switch (command.command) {
       case 'move': drawn = { kind: 'move', ...screen(aimed?.x ?? command.x ?? 0, aimed?.y ?? command.y ?? 0) }; break;

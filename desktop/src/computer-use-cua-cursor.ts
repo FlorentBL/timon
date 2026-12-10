@@ -54,8 +54,10 @@ export interface AgentCursorSettings {
 export const DEFAULT_CURSOR_SETTINGS: AgentCursorSettings = {
   enabled: true,
   style: 'adaptive',
-  timing: 'steady',
-  glideMs: 0,
+  // A short fixed glide: the driver's own `steady` pace (600 ms minimum a move) added about 0.25 s to
+  // every action on Cua Driver 0.73.7, `fixed` at 200 ms adds about 0.2 s and still reads as a move.
+  timing: 'fixed',
+  glideMs: 200,
   virtualDisplay: false,
   displayWidth: DEFAULT_VIRTUAL_DISPLAY.width,
   displayHeight: DEFAULT_VIRTUAL_DISPLAY.height,

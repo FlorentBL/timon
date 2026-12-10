@@ -48,7 +48,7 @@ test('start shows the cursor, its badge and its motion on the session', async ()
   assert.deepEqual(f.calls.map((c) => c.tool), ['set_agent_cursor_enabled', 'set_agent_cursor_badge', 'set_agent_cursor_motion']);
   assert.deepEqual(f.calls[0]?.args, { enabled: true });
   assert.deepEqual(f.calls[1]?.args, { show_session_label: true });
-  assert.deepEqual(f.calls[2]?.args, { style: 'adaptive', timing: 'steady' });
+  assert.deepEqual(f.calls[2]?.args, { style: 'adaptive', timing: 'fixed', glide_duration_ms: 200 });
 });
 
 test('a disabled or refused cursor never throws and never moves anything', async () => {

@@ -306,7 +306,7 @@ In **Settings → Computer use**, under **Agent cursor**, you can:
 
 - turn the cursor off (it is on by default);
 - choose its movement: **Adaptive** (careful on small targets) or **One soft arc**;
-- choose its pace, and a fixed duration for each move (up to 5000 ms; `0` keeps the pace's own);
+- choose its pace, and a duration for each move (up to 5000 ms; `0` keeps the pace's own). By default each move is a short glide of 200 ms, which adds about a fifth of a second to an action; the slower paces (**Steady**, **Calm**, **Deliberate**) take at least 450 to 750 ms a move;
 - turn on **Work on a virtual screen**: the agent's windows move to an extra screen created for the session, whose size you set (from 640 to 7680 pixels per side). The screen is removed when the agent stops or goes quiet. It is off by default, because the windows leave your own screen while it is on.
 
 Changes apply from the agent's next session. They are saved in `computer-pointer.json`, next to the settings above.
