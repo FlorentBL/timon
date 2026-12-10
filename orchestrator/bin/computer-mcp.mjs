@@ -151,6 +151,7 @@ function captureFacts(value) {
   return {
     width: value.width, height: value.height, ...(value.window?.id === undefined ? {} : { windowId: value.window.id }),
     // The name of the stored capture: what the conversation's card shows. Never anything the agent typed.
+    ...(typeof value.window?.app === 'string' ? { app: value.window.app } : {}),
     ...(typeof value.thumb === 'string' ? { thumb: value.thumb } : {}),
     ...(value.steps === undefined ? {} : { steps: value.steps }), ...(value.waits === undefined ? {} : { waits: value.waits }),
     ...(value.marks === undefined ? {} : { marks: value.marks }), ...(value.marksUnavailable === true ? { marksUnavailable: true } : {}),

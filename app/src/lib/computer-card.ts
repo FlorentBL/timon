@@ -1,0 +1,232 @@
+/**
+ * The computer-use card of the thread: the consecutive `timon-computer` calls of a conversation drawn as ONE
+ * card (a plain title, the application, a thumbnail of what the agent sees, the list of its actions) instead
+ * of one line per call. Pure functions only; the card itself is `components/chat/computer-card.tsx`.
+ *
+ * Nothing the agent typed ever reaches a title or a line: a typed text and a written value are reduced to
+ * their length, exactly as the daemon's journal does.
+ */
+
+import { t } from '@/lib/i18n';
+
+/** What the grouping needs of a tool call (a structural subset of the thread's own type). */
+export interface ComputerCallLike {
+  id: string;
+  name?: string;
+  input?: Record<string, unknown>;
+  startedAt?: number;
+  result?: { text: string; isError: boolean };
+  interrupted?: boolean;
+}
+
+/** One line of the conversation's journal, as the daemon serves it. */
+export interface ComputerCardEntry {
+  id: number;
+  at: number;
+  command: string;
+  args: Record<string, unknown>;
+  result: string;
+  duration_ms: number;
+  thumb: string | null;
+}
+
+const TOOL_NAME = /^(?:mcp__[A-Za-z0-9-]*computer[A-Za-z0-9-]*__)?computer_([a-z0-9_]+)$/;
+const THUMB_NAME = /^[0-9a-f-]{36}\.(?:jpg|png)$/;
+const MARK_THUMB = /"thumb"\s*:\s*"([0-9a-f-]{36}\.(?:jpg|png))"/;
+const MARK_APP = /"app"\s*:\s*"((?:[^"\\]|\\.){1,100})"/;
+
+/** The daemon command behind a tool name (`click` for `mcp__timon-computer__computer_click`); null for any other tool. */
+export function computerCommandOf(name: string | undefined): string | null {
+  return name ? TOOL_NAME.exec(name)?.[1] ?? null : null;
+}
+
+export type ComputerBlock<T> = { kind: 'tool'; tool: T } | { kind: 'computer'; tools: T[] };
+
+/** The calls of a bubble in order, the consecutive computer ones folded into one block. */
+export function groupComputerCalls<T extends ComputerCallLike>(tools: readonly T[]): ComputerBlock<T>[] {
+  const out: ComputerBlock<T>[] = [];
+  for (const tool of tools) {
+    if (computerCommandOf(tool.name) === null) { out.push({ kind: 'tool', tool }); continue; }
+    const last = out[out.length - 1];
+    if (last?.kind === 'computer') last.tools.push(tool);
+    else out.push({ kind: 'computer', tools: [tool] });
+  }
+  return out;
+}
+
+/** One action as the card counts and lists it. `detail` never holds typed text. */
+export interface ComputerAction { command: string; detail: string }
+
+const CLICKS = new Set(['click', 'double_click']);
+const A11Y_PRESSES = new Set(['press', 'select', 'show_menu', 'expand', 'collapse']);
+
+/** What an action says of its arguments: where, which key, how many characters: never the characters. */
+export function actionDetail(command: string, args: Record<string, unknown>): string {
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  switch (command) {
+    case 'type':
+      return num(args.length) ? t('computerCard.characters', { count: args.length }) : typeof args.text === 'string' ? t('computerCard.characters', { count: args.text.length }) : '';
+    case 'key': return typeof args.keys === 'string' ? args.keys.slice(0, 100) : '';
+    case 'open_app': return typeof args.app === 'string' ? args.app.slice(0, 100) : '';
+    case 'a11y_action': {
+      const written = num(args.valueLength) ? args.valueLength : typeof args.value === 'string' ? args.value.length : null;
+      const what = typeof args.action === 'string' ? args.action : (typeof args.do === 'string' ? args.do : '');
+      return written === null ? what : `${what} · ${t('computerCard.characters', { count: written })}`;
+    }
+    case 'wait_for': return typeof args.condition === 'string' ? args.condition : '';
+    case 'wait': return num(args.ms) ? `${args.ms} ms` : '';
+    default:
+      if (num(args.mark)) return t('computerCard.mark', { n: args.mark });
+      if (num(args.x) && num(args.y)) return `${Math.round(args.x)}, ${Math.round(args.y)}`;
+      return '';
+  }
+}
+
+/** The actions a tool call stands for: one, or the steps of a `computer_actions` batch. */
+function actionsOf(tool: ComputerCallLike): ComputerAction[] {
+  const command = computerCommandOf(tool.name);
+  if (!command) return [];
+  const input = tool.input ?? {};
+  if (command === 'actions') {
+    const steps = Array.isArray(input.steps) ? input.steps : [];
+    const out: ComputerAction[] = [];
+    for (const step of steps) {
+      if (!step || typeof step !== 'object') continue;
+      const { action, do: what, ...rest } = step as Record<string, unknown>;
+      if (typeof action !== 'string') continue;
+      out.push({ command: action, detail: actionDetail(action, action === 'a11y_action' ? { ...rest, action: what } : rest) });
+    }
+    if (input.screenshot !== false) out.push({ command: 'screenshot', detail: '' });
+    return out;
+  }
+  return [{ command, detail: actionDetail(command, input) }];
+}
+
+/** The application's name from a result's text (the daemon's facts), a launch, or null. */
+function appFromText(text: string): string | null {
+  const m = MARK_APP.exec(text);
+  if (!m?.[1]) return null;
+  try { return JSON.parse(`"${m[1]}"`) as string; } catch { return null; }
+}
+
+function baseName(app: string): string {
+  const name = app.split(/[\\/]/).pop() ?? app;
+  return name.replace(/\.(?:app|exe)$/i, '');
+}
+
+/** The name of the stored capture a result mentions, or null. */
+export function thumbOfResult(text: string | undefined): string | null {
+  const name = text ? MARK_THUMB.exec(text)?.[1] : undefined;
+  return name && THUMB_NAME.test(name) ? name : null;
+}
+
+export type ComputerCardState = 'running' | 'done' | 'refused';
+
+export interface ComputerCardView {
+  title: string;
+  app: string | null;
+  state: ComputerCardState;
+  /** The error code of the last refused action; null when the journal is not there to say. */
+  code: string | null;
+  /** The name of the latest capture of the window, or null. */
+  thumb: string | null;
+  actions: ComputerAction[];
+}
+
+function counted(actions: readonly ComputerAction[]): { clicks: number; typings: number; keys: number } {
+  let clicks = 0; let typings = 0; let keys = 0;
+  for (const a of actions) {
+    if (CLICKS.has(a.command) || (a.command === 'a11y_action' && A11Y_PRESSES.has(a.detail.split(' · ')[0] ?? ''))) clicks += 1;
+    else if (a.command === 'type' || (a.command === 'a11y_action' && a.detail.startsWith('set_value'))) typings += 1;
+    else if (a.command === 'key') keys += 1;
+  }
+  return { clicks, typings, keys };
+}
+
+/** "Calculator — 4 clicks, 1 entry", or what is known of it. Never includes anything typed. */
+export function computerCardTitle(app: string | null, actions: readonly ComputerAction[]): string {
+  const { clicks, typings, keys } = counted(actions);
+  const parts: string[] = [];
+  if (clicks) parts.push(t('computerCard.clicks', { count: clicks }));
+  if (typings) parts.push(t('computerCard.typings', { count: typings }));
+  if (keys) parts.push(t('computerCard.keys', { count: keys }));
+  if (parts.length === 0) parts.push(t('computerCard.looking'));
+  return `${app ?? t('computerCard.computer')} — ${parts.join(', ')}`;
+}
+
+/**
+ * Builds the card of one group of consecutive calls. `entries` is the conversation's journal: when it holds
+ * lines for the group (same time span) they give the application, the real result and the durations;
+ * without it the card still works from the calls alone.
+ */
+export function summarizeComputerCalls(tools: readonly ComputerCallLike[], entries: readonly ComputerCardEntry[] = []): ComputerCardView {
+  const mine = entriesOfGroup(tools, entries);
+  const actions = mine.length > 0 ? mine.map((e) => ({ command: e.command, detail: actionDetail(e.command, e.args) })) : tools.flatMap(actionsOf);
+  let app: string | null = null;
+  for (const e of mine) if (typeof e.args.app === 'string') app = baseName(e.args.app);
+  if (!app) {
+    for (const tool of tools) {
+      const fromInput = computerCommandOf(tool.name) === 'open_app' && typeof tool.input?.app === 'string' ? baseName(tool.input.app) : null;
+      const fromResult = tool.result ? appFromText(tool.result.text) : null;
+      app = fromResult ?? fromInput ?? app;
+    }
+  }
+  let thumb: string | null = null;
+  for (const tool of tools) thumb = thumbOfResult(tool.result?.text) ?? thumb;
+  if (!thumb) for (const e of mine) thumb = e.thumb ?? thumb;
+  const running = tools.some((tool) => !tool.result && !tool.interrupted);
+  const lastEntry = mine[mine.length - 1];
+  const refusedByJournal = lastEntry !== undefined && lastEntry.result !== 'ok';
+  const refused = mine.length > 0 ? refusedByJournal : tools[tools.length - 1]?.result?.isError === true;
+  return {
+    title: computerCardTitle(app, actions),
+    app,
+    state: running ? 'running' : refused ? 'refused' : 'done',
+    code: refusedByJournal ? lastEntry.result : null,
+    thumb,
+    actions,
+  };
+}
+
+/** Slack around a group's calls: the journal is stamped when the daemon answers, the call when it is received. */
+const BEFORE_MS = 3_000;
+const AFTER_MS = 45_000;
+
+/** The journal lines that belong to a group: those stamped while its calls ran. */
+export function entriesOfGroup(tools: readonly ComputerCallLike[], entries: readonly ComputerCardEntry[]): ComputerCardEntry[] {
+  const stamps = tools.map((tool) => tool.startedAt).filter((v): v is number => typeof v === 'number');
+  if (stamps.length === 0) return [];
+  const from = Math.min(...stamps) - BEFORE_MS;
+  const open = tools.some((tool) => !tool.result && !tool.interrupted);
+  const to = open ? Number.POSITIVE_INFINITY : Math.max(...stamps) + AFTER_MS;
+  return entries.filter((e) => e.at >= from && e.at <= to);
+}
+
+/** The daemon path of a conversation's journal; null for an id that is not one. */
+export function uiComputerMissionJournalPath(missionId: string): string | null {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(missionId) ? `/api/computer/journal?mission=${encodeURIComponent(missionId)}` : null;
+}
+
+/** The daemon path of a thumbnail; null unless both parts are what the daemon wrote. */
+export function uiComputerThumbPath(missionId: string, name: string): string | null {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(missionId) && THUMB_NAME.test(name)
+    ? `/api/computer/thumb/${encodeURIComponent(missionId)}/${name}` : null;
+}
+
+/** Same-origin address of a thumbnail, for an `<img>`; null for an unusable name. */
+export function computerThumbUrl(missionId: string, name: string): string | null {
+  return uiComputerThumbPath(missionId, name) ? `/api/ui/computer/thumb/${encodeURIComponent(missionId)}/${name}` : null;
+}
+
+/** The conversation's journal; null when it cannot be read (the card then works from the calls alone). */
+export async function fetchMissionComputerJournal(missionId: string): Promise<ComputerCardEntry[] | null> {
+  if (!uiComputerMissionJournalPath(missionId)) return null;
+  try {
+    const r = await fetch(`/api/ui/computer/journal?mission=${encodeURIComponent(missionId)}`, { cache: 'no-store' });
+    if (!r.ok) return null;
+    const body = await r.json() as { entries?: unknown };
+    return Array.isArray(body.entries) ? (body.entries as ComputerCardEntry[]) : null;
+  } catch {
+    return null;
+  }
+}

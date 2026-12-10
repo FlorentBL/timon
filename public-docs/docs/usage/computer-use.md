@@ -337,9 +337,19 @@ While the agent is in control, a banner with a **Stop** button is visible in Tim
 
 After a stop, every Computer use action of every agent is refused until you resume it from the banner. Only a person can stop or resume; an agent cannot. If another application already uses the shortcut, the button still works.
 
+## See what the agent does in the conversation
+
+While an agent works on the computer, its consecutive actions appear in the conversation as **one card** instead of one line per call. The title says what it is doing in plain words, such as *Calculator — 4 clicks, 1 entry*, and the card shows whether it is *In progress*, *Done* or *Refused* (with the reason, such as `computer_app_excluded`).
+
+- **Thumbnail**: the latest capture the agent took, refreshed with each screenshot. Click it to enlarge it. The pictures are kept on your computer, in the conversation's own folder, and are deleted with the conversation. A capture is never taken, so never shown, for an application that is excluded or not allowed.
+- **Actions**: open the *N actions* line to read the list: time, action, result and duration.
+- **What is never shown**: text the agent types, or a value it writes into a field. Only its length appears.
+
+The card works with every engine (Cua Driver on macOS, Windows and Linux, or the older path). When someone else drives a computer remotely, nothing appears: the card only describes an agent's actions. The application's icon is not shown yet.
+
 ## Review what the agent did
 
-Under the setup card, the agent's page shows an **Action journal** with its last 50 actions: time, action and result (a refused action shows the reason, such as `computer_stopped`). Press **Refresh** to reload it. The journal keeps the coordinates and keys of each action, never the text typed (only its length) and never a screenshot, and it keeps the last 5,000 actions across all agents. Only you can read it: an agent cannot read its own journal.
+Under the setup card, the agent's page shows an **Action journal** with its last 50 actions: time, action and result (a refused action shows the reason, such as `computer_stopped`). Press **Refresh** to reload it. The journal keeps the coordinates and keys of each action, never the text typed (only its length) and no screenshot (the thumbnails of the conversation card are separate files, deleted with the conversation), and it keeps the last 5,000 actions across all agents. Only you can read it: an agent cannot read its own journal.
 
 ## Security
 
