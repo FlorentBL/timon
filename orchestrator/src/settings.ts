@@ -126,6 +126,14 @@ export const SETTINGS: SettingDef[] = [
       + "on beta; beta: every version as soon as it is published; auto: the channel this build was made for. "
       + "Moving back to stable never offers an older version. A build run from the sources never checks." },
 
+  // ── Marketplace kill switch (no owner: it stays on with the marketplace module off, decision 8) ──
+  { key: 'TIMON_MARKETPLACE_REVOCATION_STALE_DAYS', type: 'int', default: 30, group: 'Misc', hidden: true,
+    unit: 'days', min: 1, max: 365,
+    label: 'Revocation list warning delay',
+    description: "Days after the expiry of the last marketplace revocation list Timon could fetch before it warns "
+      + "that the list is out of date. The list stays applied either way: an old list never unblocks a revoked "
+      + "plugin, nor blocks the others." },
+
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',
     label: 'Live missions (soft cap)',

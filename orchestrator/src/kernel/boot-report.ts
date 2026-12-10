@@ -39,6 +39,49 @@ export function builtInBrowserBootLines(report: BuiltInBrowserReport): string[] 
   ];
 }
 
+export type DaemonNotification = {
+  type: 'alert';
+  urgent: false;
+  title: string;
+  body: string;
+  source: null;
+  message: DaemonMessage;
+};
+
+/**
+ * One notification per wave of marketplace revocations (CDC F-UPD-6): which
+ * plugins stopped and why, that their data is kept, and how to remove them
+ * — proposed, never done for the person.
+ */
+export function pluginsRevokedNotification(wave: readonly { id: string; pkg: string; version: string; message: string }[]): DaemonNotification {
+  const list = wave
+    .map((p) => `- ${p.id} ${p.version}${p.message ? `: ${p.message}` : ''} (timon plugin remove ${p.pkg})`)
+    .join('\n');
+  const count = wave.length;
+  return {
+    type: 'alert',
+    urgent: false,
+    title: count === 1 ? 'A plugin was revoked by Timon' : `${count} plugins were revoked by Timon`,
+    body: 'They no longer run, and their data is kept. To uninstall one, run the command shown next to it.\n' + list,
+    source: null,
+    message: daemonMessage('plugins_revoked', { count, list }),
+  };
+}
+
+/** The revocation list is long past its expiry: still applied, but Timon cannot vouch it is current. */
+export function revocationsStaleNotification(stale: { expiresAt: string; days: number }): DaemonNotification {
+  const since = stale.expiresAt.slice(0, 10);
+  return {
+    type: 'alert',
+    urgent: false,
+    title: 'The plugin revocation list is out of date',
+    body: `Timon has not received a current list of revoked plugins since ${since} (${stale.days} days). `
+      + 'The last list stays applied. Check that this machine can reach the marketplace.',
+    source: null,
+    message: daemonMessage('marketplace_revocations_stale', { since, days: stale.days }),
+  };
+}
+
 /** The notification raised when a third-party plugin fails to load or apply. */
 export function pluginFailureNotification(id: string, message: string): {
   type: 'alert';

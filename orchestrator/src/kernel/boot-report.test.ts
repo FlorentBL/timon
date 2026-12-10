@@ -4,7 +4,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './boot-report.js';
+import {
+  builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification, pluginsRevokedNotification, revocationsStaleNotification,
+} from './boot-report.js';
 import type { EntryDecision } from './registry.js';
 
 const FRENCH = /[àâäçéèêëîïôöùûüÿœæ]|a échoué|profil=|édition=|capacités=|désactivé|actif\(s\)/i; // french-ok: the French the boot report used to print
@@ -21,6 +23,28 @@ test('a failing plugin raises an English alert that names it', () => {
   assert.equal(n.type, 'alert');
   assert.deepEqual(n.message, { code: 'plugin_failed', params: { id: 'acme-widget' } });
   assert.doesNotMatch(n.title, FRENCH);
+});
+
+test('a wave of revocations is one alert naming each plugin, its reason and how to remove it', () => {
+  const n = pluginsRevokedNotification([
+    { id: 'crypto-ticker', pkg: '@acme/crypto-ticker', version: '1.2.0', message: 'malware found' },
+    { id: 'other', pkg: 'other', version: '0.1.0', message: '' },
+  ]);
+  assert.equal(n.type, 'alert');
+  assert.equal(n.title, '2 plugins were revoked by Timon');
+  const list = '- crypto-ticker 1.2.0: malware found (timon plugin remove @acme/crypto-ticker)\n- other 0.1.0 (timon plugin remove other)';
+  assert.ok(n.body.endsWith(list));
+  assert.match(n.body, /data is kept/);
+  assert.deepEqual(n.message, { code: 'plugins_revoked', params: { count: 2, list } });
+  assert.equal(pluginsRevokedNotification([{ id: 'a', pkg: 'a', version: '1.0.0', message: 'x' }]).title, 'A plugin was revoked by Timon');
+});
+
+test('a stale revocation list is an alert that says it stays applied', () => {
+  const n = revocationsStaleNotification({ expiresAt: '2026-12-18T00:00:00Z', days: 31 });
+  assert.equal(n.type, 'alert');
+  assert.match(n.body, /since 2026-12-18 \(31 days\)/);
+  assert.match(n.body, /stays applied/);
+  assert.deepEqual(n.message, { code: 'marketplace_revocations_stale', params: { since: '2026-12-18', days: 31 } });
 });
 
 test('the boot summary is English and lists what is off, and why', () => {

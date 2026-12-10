@@ -190,6 +190,7 @@ export function toCardData(plugin: PluginPublic): PluginCardData {
     locked: bundled && (plugin.tier === 'core' || isInterfaceFloor(plugin.id)),
     note: bundled && !unlicensed ? bundledNote(plugin, active) : null,
     blockedReason: unlicensed ? t('pluginsPage.notInLicence') : !bundled && refused ? refusalText(plugin) : null,
+    revoked: !bundled && plugin.reason === 'skipped:revoked',
   };
 }
 
@@ -199,6 +200,13 @@ export function toCardData(plugin: PluginPublic): PluginCardData {
  * stays installed with its data: it gets its own sentence, around the reason
  * the revocation list gives.
  */
+/** The colours of the refusal line: red for a revocation, amber for any other incident. */
+export function blockedTone(plugin: Pick<PluginCardData, 'revoked'>): string {
+  return plugin.revoked
+    ? 'bg-destructive/10 text-destructive'
+    : 'bg-amber-500/10 text-amber-700 dark:text-amber-400';
+}
+
 function refusalText(plugin: Pick<PluginPublic, 'reason' | 'error'>): string | null {
   if (plugin.reason === 'skipped:revoked') {
     return plugin.error ? t('pluginsPage.revokedReason', { reason: plugin.error }) : t('pluginsPage.revoked');

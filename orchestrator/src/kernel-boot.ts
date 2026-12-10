@@ -92,12 +92,14 @@ import { setLiveDecisions } from './kernel/capabilities.js';
 import { SECRETS_MODULE_ID, VAULT_DISABLED_NOTICE } from './secrets/availability.js';
 import { closePluginSecretCards } from './secrets/plugins.js';
 import { attachBundledReconciler, createBundledReconciler } from './kernel/bundled-reload.js';
-import { PluginLoader } from './plugins/loader.js';
+import { PluginLoader, fromMarketplace } from './plugins/loader.js';
+import { MarketplaceDocumentStore, marketplaceCacheDir } from './plugins/marketplace/store.js';
+import { ALERTS_FILE, RevocationWatch } from './plugins/marketplace/revocation-watch.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
 import { settlePluginPackage } from './plugins/package-binding.js';
 import { closePluginLaunchCard } from './backends/launch-card.js';
-import { unsignedPluginsAllowed } from './plugins/pubkey.js';
+import { PLUGIN_PUBLIC_KEYS, unsignedPluginsAllowed } from './plugins/pubkey.js';
 import { resolveBuiltins } from './plugins/builtin.js';
 import { daemonHost } from './plugins/context.js';
 import { attachPluginLoader, galleryPlugins, loaderFromApp, publicPlugins, setGallerySource } from './plugins/runtime.js';
@@ -110,7 +112,10 @@ import { licenseState, setLicenseState } from './license/runtime.js';
 import { whiteLabelAllowed } from './license/capabilities.js';
 import { createBetaGate } from './license/beta-gate.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
-import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './kernel/boot-report.js';
+import {
+  builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification, pluginsRevokedNotification, revocationsStaleNotification,
+  type DaemonNotification,
+} from './kernel/boot-report.js';
 import { refreshBuiltInBrowser } from './built-in-browser.js';
 
 
@@ -236,8 +241,25 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   onCatalogModelsChanged(() => bus.publish({ kind: 'backends_changed' }));
 
   try {
-    const loader = new PluginLoader(ctx, {
+    // The marketplace kill switch, outside the `@timon/marketplace` module on
+    // purpose: switching the module off must not switch it off (decision 8).
+    // The cached list is read here, before the first plugin mounts.
+    const marketplaceDir = marketplaceCacheDir(TIMON_HOME);
+    const revocationWatch: RevocationWatch = new RevocationWatch({
+      store: new MarketplaceDocumentStore({ dir: marketplaceDir }),
+      // No request of its own: the marketplace client (`plugins/marketplace/client.ts`)
+      // is the source once it lands; until then the cached list alone applies.
+      source: null,
+      hasMarketplacePlugins: () => loader.list().some((record) => fromMarketplace(record, PLUGIN_PUBLIC_KEYS)),
+      apply: () => loader.update(),
+      staleAfterDays: () => settingInt('TIMON_MARKETPLACE_REVOCATION_STALE_DAYS'),
+      onStale: (stale) => raiseDaemonNotification(revocationsStaleNotification(stale)),
+      alertsFile: join(marketplaceDir, ALERTS_FILE),
+    });
+    revocationWatch.loadCache();
+    const loader: PluginLoader = new PluginLoader(ctx, {
       host: daemonHost(ctx),
+      revocations: () => revocationWatch,
       allowUnsigned: () => unsignedPluginsAllowed(config().developer.unsignedPlugins),
       // Live, not the boot's `license`: `licenseState()` reflects whatever the
       // last `PUT /api/license` (or `/activate`) installed, so a plugin
@@ -265,9 +287,11 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
         void closePluginSpawnCards(id);
         void closePluginLaunchCard(id);
       },
-      onChange: () => {
+      onChange: (records) => {
         // The daemon publishes, not the plugins: the bus is read-only to them.
         bus.publish({ kind: 'plugins_changed', plugins: publicPlugins(loader) });
+        const wave = revocationWatch.observe(records);
+        if (wave.length > 0) raiseDaemonNotification(pluginsRevokedNotification(wave));
       },
     });
     attachPluginLoader(ctx.http.app, loader);
@@ -277,6 +301,8 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
     setMascotPartSource(() => mascotPartsOf(loader.list()));
     await loader.update();
     loader.watch();
+    // After the first pass, never before: the fetch never holds the boot back.
+    revocationWatch.start();
   } catch (err) {
     console.warn('[plugins] cannot load plugins:', (err as Error).message);
   }
@@ -402,8 +428,12 @@ const BROWSER_BOOT_REPORT_DELAY_MS = 30_000;
  * has to learn it some other way than by reading the service logs (§10.5).
  */
 function notifyPluginFailure(id: string, message: string): void {
+  raiseDaemonNotification(pluginFailureNotification(id, message));
+}
+
+function raiseDaemonNotification(notification: DaemonNotification | ReturnType<typeof pluginFailureNotification>): void {
   void import('./notifications.js').then(({ createNotification }) => {
-    createNotification(pluginFailureNotification(id, message));
+    createNotification(notification);
   }).catch(() => { /* notifications unavailable: the log has already said it all */ });
 }
 

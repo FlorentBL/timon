@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   GALLERY_PROVENANCES,
   GALLERY_TYPES,
-  containedEntries, countByProvenance, coverProxyUrl, filterGallery, groupBySource, iconProxyUrl, kindLabel,
+  blockedTone, containedEntries, countByProvenance, coverProxyUrl, filterGallery, groupBySource, iconProxyUrl, kindLabel,
   mediaSlides, stillProxyUrl,
   provenanceOf, sortForGallery, toCardData, type PluginPublic,
 } from './plugin-gallery';
@@ -75,6 +75,11 @@ test('a revoked plugin says Timon revoked it and that its data is kept', () => {
     assert.equal(card.enabled, false);
     const bare = toCardData(plugin({ state: 'skipped', reason: 'skipped:revoked', error: null }));
     assert.equal(bare.blockedReason, 'Revoked by Timon: it no longer runs, and its data is kept.');
+    assert.equal(card.revoked, true);
+    assert.match(blockedTone(card), /destructive/, 'a revocation reads in red');
+    const unsigned = toCardData(plugin({ state: 'skipped', reason: 'skipped:unsigned', error: 'SIGNATURE absent' }));
+    assert.equal(unsigned.revoked, false);
+    assert.match(blockedTone(unsigned), /amber/, 'any other refusal stays amber');
   } finally {
     setLocale(locale);
   }
