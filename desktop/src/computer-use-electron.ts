@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, app, desktopCapturer, globalShortcut, screen, shell, systemPreferences } from 'electron';
 import { ComputerUseService } from './computer-use-service.js';
+import { CuaClient } from './computer-use-cua.js';
 import { parseBundleId } from './computer-use-input.js';
 import { startComputerServer } from './computer-use-server.js';
 import { createSystemExecutor } from './computer-use-exec.js';
@@ -222,6 +223,8 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
   const macHelper = prepareMacHelper(home, executor);
   const service: ComputerUseService = new ComputerUseService({
     ...(macHelper ? { macHelper } : {}),
+    // The engine that drives other apps' windows when it is installed; its absence leaves the scripts in charge.
+    cua: new CuaClient(),
     openSettings: openSettingsPane,
     overlayWindows: () => [windowNumber(ghost.current), windowNumber(indicator?.current ?? null)].filter((n): n is number => n !== null),
     platform: process.platform,
