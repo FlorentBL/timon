@@ -113,6 +113,9 @@ export function cuaEntry(window: CuaWindow, apps: ReadonlyMap<number, CuaAppInfo
 
 // ── Refusals ────────────────────────────────────────────────────────────────
 
+/** Typed refusal for Cua's X11 background-keyboard limit: fixed text, so nothing typed can echo back. Timon never switches to the foreground by itself. */
+export const BACKGROUND_KEYBOARD_MESSAGE = 'Typing and keys in the background are not available on this X11 desktop (the driver has no virtual keyboard: /dev/uinput is not usable). Press the elements with a11y_action or the click on an element, or set a text field with a11y_action set_value. The person can enable background typing once in the Computer use card.';
+
 const STALE = /stale|snapshot|expired|token/i;
 
 /**
@@ -132,6 +135,9 @@ export function cuaCommandError(error: unknown, fallback: string, lockedMessage:
     case 'daemon_lost': return new ComputerCommandError('Cua Driver is not reachable.', 502, 'cua_daemon_lost');
     case 'protocol': return new ComputerCommandError(fallback, 502, 'cua_protocol');
     case 'refused': break;
+  }
+  if (/background[ _]keyboard|uinput|virtual master keyboard/i.test(`${refusal ?? ''} ${error.message}`)) {
+    return new ComputerCommandError(BACKGROUND_KEYBOARD_MESSAGE, 409, 'computer_background_keyboard_unavailable');
   }
   if (refusal && /window.*not_found|not_found.*window/.test(refusal)) return new ComputerCommandError('No open window has this id.', 404, 'window_not_found');
   if (refusal && STALE.test(refusal)) return new ComputerCommandError('That element or window no longer exists: read the tree again with a11y_tree.', 409, 'a11y_element_stale');
@@ -253,6 +259,26 @@ export function cuaMarkPixels(marks: readonly ScreenMark[], window: A11yBounds, 
     n: m.n, x: Math.round((m.bounds.x - window.x) * kx), y: Math.round((m.bounds.y - window.y) * ky),
     w: Math.max(1, Math.round(m.bounds.width * kx)), h: Math.max(1, Math.round(m.bounds.height * ky)),
   }));
+}
+
+/**
+ * The actionable element of a read that holds a point of the window's own pixels (the smallest one when they
+ * nest), as its row. `tree` is the read in those pixels already. Used on Linux, where the driver's own pixel
+ * mapping is off on windows with client-side decorations: the element's token does not depend on it.
+ */
+export function cuaElementAt(tree: A11yTree, x: number, y: number): number | null {
+  let best: { row: number; area: number } | null = null;
+  for (const n of tree.nodes) {
+    const b = n.bounds;
+    if (!b || !n.enabled || b.width <= 0 || b.height <= 0) continue;
+    if (!n.actions.some((a) => a !== 'set_value' && a !== 'scroll_into_view')) continue;
+    if (x < b.x || y < b.y || x >= b.x + b.width || y >= b.y + b.height) continue;
+    const row = cuaRow(n.id.slice(n.id.indexOf('#') + 1));
+    if (row === null) continue;
+    const area = b.width * b.height;
+    if (!best || area < best.area) best = { row, area };
+  }
+  return best ? best.row : null;
 }
 
 /** `<windowId>#<row>` → the row, or null for an id that is not this engine's. */
