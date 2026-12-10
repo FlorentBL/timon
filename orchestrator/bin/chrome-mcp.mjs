@@ -40,14 +40,16 @@ const tools = [
   { name: 'find', description: 'Up to 20 elements whose role, name or text contains the query, with refs.', inputSchema: { type: 'object', properties: { tabId, query: { type: 'string' } }, required: ['query'] } },
   {
     name: 'computer',
-    description: 'Mouse, keyboard and screenshots. Coordinates are pixels of the latest screenshot; a ref from read_page/find can replace them. key takes space-separated keys or chords like "Enter" or "cmd+a".',
+    description: 'Mouse, keyboard and screenshots. left_click_drag drags from start_coordinate/start_ref to coordinate/ref (sliders, canvases, sortable lists and HTML5 drag-and-drop). Coordinates are pixels of the latest screenshot; a ref from read_page/find can replace them. key takes space-separated keys or chords like "Enter" or "cmd+a".',
     inputSchema: {
       type: 'object',
       properties: {
         tabId,
-        action: { type: 'string', enum: ['screenshot', 'left_click', 'right_click', 'double_click', 'triple_click', 'hover', 'type', 'key', 'scroll', 'scroll_to', 'wait'] },
-        coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        ref: { type: 'string' },
+        action: { type: 'string', enum: ['screenshot', 'left_click', 'right_click', 'double_click', 'triple_click', 'hover', 'type', 'key', 'scroll', 'scroll_to', 'left_click_drag', 'wait'] },
+        coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'The point to act on; for left_click_drag, where the drag ends.' },
+        ref: { type: 'string', description: 'The element to act on; for left_click_drag, where the drag ends.' },
+        start_coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'left_click_drag: where the drag starts (pixels of the latest screenshot).' },
+        start_ref: { type: 'string', description: 'left_click_drag: the element the drag starts from.' },
         text: { type: 'string' },
         scroll_direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
         scroll_amount: { type: 'integer', minimum: 1, maximum: 50, default: 3, description: 'Scroll ticks (1-50), not pixels.' },
@@ -57,7 +59,8 @@ const tools = [
     },
   },
   { name: 'form_input', description: 'Set the value of an input, textarea, select, checkbox or radio by ref. Password fields are refused.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, value: { type: ['string', 'number', 'boolean'] } }, required: ['ref', 'value'] } },
-  { name: 'upload_file', description: 'Attach local files to a page without the system file window. ref is an input[type=file], or the button or drop zone that opens the file picker (it is clicked for you); with no ref, the page must hold exactly one file input. paths: 1 to 10 absolute paths of files on this computer (Chrome must run on the same machine as Timon); hidden folders (.ssh, .timon…) are refused. Several files need an input that accepts them.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 } }, required: ['paths'] } },
+  { name: 'upload_file', description: 'Attach local files to a page without the system file window. ref is an input[type=file], or the button or drop zone that opens the file picker (it is clicked for you); with no ref, the page must hold exactly one file input. paths: 1 to 10 absolute paths of files on this computer (Chrome must run on the same machine as Timon); hidden folders (.ssh, .timon…) are refused. Several files need an input that accepts them.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }, method: { type: 'string', enum: ['auto', 'drop'], description: 'auto (default): fill the input, or click the button for its picker, and if no picker opens drop the files on the element. drop: only drop the files on the element (a drop zone such as the one of YouTube Studio); needs ref.' } }, required: ['paths'] } },
+  { name: 'handle_dialog', description: 'Answer a dialog the page opened (alert, confirm, prompt, "Leave site?"). While one is open on a tab, the other tools of that tab refuse at once and tell you so; a click that opens one says so in its result. action: accept (OK, Leave) or dismiss (Cancel, Stay). prompt_text fills a prompt; passwords and secrets are refused.', inputSchema: { type: 'object', properties: { tabId, action: { type: 'string', enum: ['accept', 'dismiss'] }, prompt_text: { type: 'string' } }, required: ['action'] } },
   { name: 'javascript_exec', description: 'Evaluate JavaScript in the page for inspection; the last expression is returned as JSON. Prefer the other tools for actions. The user can switch this tool off in the extension.', inputSchema: { type: 'object', properties: { tabId, code: { type: 'string' } }, required: ['code'] } },
 ];
 
@@ -75,6 +78,7 @@ const COMPACT = {
   computer: 'Mouse, keyboard, screenshots.',
   form_input: 'Set a field by ref.',
   upload_file: 'Attach local files to a page.',
+  handle_dialog: 'Accept or dismiss a page dialog.',
   javascript_exec: 'Evaluate JS in the page.',
 };
 const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;

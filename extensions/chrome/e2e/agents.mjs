@@ -128,10 +128,11 @@ async function command(agent, tool, args = {}, panelWindowId) {
   seq += 1;
   const answer = new Promise((resolve_, reject) => {
     waiters.set(id, resolve_);
-    setTimeout(() => reject(new Error(`no answer to ${tool} in 40 s`)), 40_000).unref();
+    setTimeout(() => reject(new Error(`no answer to ${tool} in 90 s`)), 90_000).unref();
   });
   for (const s of streams) s.write(`event: autonomous-command\ndata: ${JSON.stringify({ id, agent, tool, args, deadline: Date.now() + 120_000, ...(panelWindowId !== undefined ? { panel_window_id: panelWindowId } : {}) })}\n\n`);
-  return answer;
+  const t0 = Date.now();
+  return answer.then((a) => { if (Date.now() - t0 > 3000) console.error(`slow: ${tool} ${args.action ?? ''} took ${Date.now() - t0} ms`); return a; });
 }
 const textOf = (r) => (r.data?.content ?? []).map((c) => c.text ?? `[${c.type}]`).join("\n");
 
@@ -143,6 +144,37 @@ const page = createServer((req, res) => {
     return res.end(`<!doctype html><title>Upload</title><input type="file" id="direct" aria-label="Direct file" multiple>
 <button id="pick" onclick="document.getElementById('hidden').click()">Choose a photo</button><input type="file" id="hidden" hidden>
 <script>for (const id of ['direct','hidden']) document.getElementById(id).addEventListener('change', (e) => { document.title = id + ':' + [...e.target.files].map((f) => f.name + '=' + f.size).join(','); });</script>`);
+  }
+  // handle_dialog: a confirm, two prompts (one asks for a password) and a "Leave site?" once the page holds unsaved work.
+  if (req.url.startsWith("/dialogs")) {
+    return res.end(`<!doctype html><title>Dialogs</title>
+<button onclick="document.title = 'confirm:' + confirm('Delete this?')">Delete item</button>
+<button onclick="document.title = 'prompt:' + prompt('Your name?', 'Ada')">Ask name</button>
+<button onclick="document.title = 'secret:' + prompt('Enter your password', '')">Ask secret</button>
+<button onclick="window.dirty = true; document.title = 'dirty'">Make unsaved</button>
+<script>addEventListener('beforeunload', (e) => { if (window.dirty) { e.preventDefault(); e.returnValue = ''; } });</script>`);
+  }
+  // left_click_drag: a native HTML5 sortable list, a drop zone that lists the files it receives, a pad that follows the mouse.
+  if (req.url.startsWith("/dnd")) {
+    return res.end(`<!doctype html><title>Drag</title><style>li{padding:14px;margin:4px;background:#eee;list-style:none;width:200px}#zone{width:300px;height:100px;border:2px dashed #888;margin:12px}#pad{width:300px;height:100px;background:#cde;margin:12px}</style>
+<ul id="list"><li draggable="true" tabindex="0">Alpha</li><li draggable="true" tabindex="0">Beta</li><li draggable="true" tabindex="0">Gamma</li></ul>
+<div id="zone" role="button" aria-label="Drop zone" tabindex="0">Drop files here</div>
+<div id="pad" role="button" aria-label="Pad"></div>
+<script>
+let dragged = null;
+const list = document.getElementById('list');
+const order = () => [...list.children].map((li) => li.textContent).join('');
+list.addEventListener('dragstart', (e) => { dragged = e.target; e.dataTransfer.setData('text/plain', e.target.textContent); });
+list.addEventListener('dragover', (e) => e.preventDefault());
+list.addEventListener('drop', (e) => { e.preventDefault(); const to = e.target.closest('li'); if (to && dragged && to !== dragged) list.insertBefore(dragged, to); document.title = 'order:' + order(); });
+const zone = document.getElementById('zone');
+zone.addEventListener('dragover', (e) => e.preventDefault());
+zone.addEventListener('drop', (e) => { e.preventDefault(); document.title = 'files:' + [...e.dataTransfer.files].map((f) => f.name + '=' + f.size).join(','); });
+const pad = document.getElementById('pad'); let down = null; let moves = 0;
+pad.addEventListener('mousedown', (e) => { down = [e.offsetX, e.offsetY]; moves = 0; });
+pad.addEventListener('mousemove', () => { if (down) moves += 1; });
+addEventListener('mouseup', (e) => { if (down) document.title = 'pad:' + moves + ':' + Math.round(e.clientX - pad.getBoundingClientRect().left); down = null; });
+</script>`);
   }
   res.end(pages.waitlist().replace("<title>Join the waitlist · Stride</title>", `<title>Join the waitlist · Stride${PRESENT_DIR ? "" : ` ${req.url}`}</title>`));
 });
@@ -302,6 +334,85 @@ try {
     check(r.ok, `upload through a button: ${JSON.stringify(r)}`);
     check((await titleOf()).includes("hidden:b.txt=11"), `the page did not receive the file through the button: ${await titleOf()}`);
     step("upload_file fills a file input and the picker of a button, with no system window");
+  }
+
+  // 7c. handle_dialog: a page dialog is reported at once, blocks only its own tab, and is answered by the agent
+  {
+    r = await command("Bob", "navigate", { url: `${site}/dialogs` });
+    check(r.ok, `navigate to the dialogs page: ${JSON.stringify(r)}`);
+    const titleOf = async () => textOf(await command("Bob", "tabs_context"));
+    const refOf = async (query) => textOf(await command("Bob", "find", { query })).match(/\[(ref_\d+)\]/)[1];
+    r = await command("Bob", "handle_dialog", { action: "accept" });
+    check(!r.ok && /No dialog is open/.test(r.error), `no dialog yet: ${JSON.stringify(r)}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Delete item") });
+    check(r.ok && /confirm dialog opened on this tab: "Delete this\?"/.test(textOf(r)), `a click that opens a confirm must say so: ${JSON.stringify(r)}`);
+    const t0 = Date.now();
+    for (const [tool, args] of [["get_page_text", {}], ["read_page", {}], ["computer", { action: "screenshot" }], ["navigate", { url: `${site}/upload` }]]) {
+      r = await command("Bob", tool, args);
+      check(!r.ok && /A confirm dialog is open on this tab: "Delete this\?"\. Answer it with handle_dialog/.test(r.error), `${tool} must fail at once on a blocked tab: ${JSON.stringify(r)}`);
+    }
+    check(Date.now() - t0 < 5000, `blocked tools took ${Date.now() - t0} ms`);
+    r = await command("Ada", "tabs_context");
+    check(r.ok, "another agent is not blocked");
+    r = await command("Bob", "handle_dialog", { action: "dismiss" });
+    check(r.ok && /Dismissed the confirm dialog/.test(textOf(r)), `dismiss: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("confirm:false"), `the page must see Cancel: ${await titleOf()}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Ask name") });
+    check(r.ok && /prompt dialog opened/.test(textOf(r)), `prompt: ${JSON.stringify(r)}`);
+    r = await command("Bob", "handle_dialog", { action: "accept", prompt_text: "Bob" });
+    check(r.ok, `accept the prompt: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("prompt:Bob"), `the page must receive the text: ${await titleOf()}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Ask secret") });
+    r = await command("Bob", "handle_dialog", { action: "accept", prompt_text: "hunter2" });
+    check(!r.ok && /Password fields are off limits/.test(r.error), `a password prompt must be refused: ${JSON.stringify(r)}`);
+    r = await command("Bob", "handle_dialog", { action: "dismiss" });
+    check(r.ok, "dismiss the password prompt");
+    // "Leave site?": navigating away from a page with unsaved work
+    await command("Bob", "computer", { action: "left_click", ref: await refOf("Make unsaved") });
+    r = await command("Bob", "navigate", { url: `${site}/upload` });
+    check(r.ok && /beforeunload dialog opened/.test(textOf(r)), `navigate away from an unsaved page: ${JSON.stringify(r)}`);
+    r = await command("Bob", "handle_dialog", { action: "dismiss" });
+    check(r.ok, `stay on the page: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("dirty"), `the page was kept: ${await titleOf()}`);
+    r = await command("Bob", "navigate", { url: `${site}/upload` });
+    check(r.ok && /beforeunload dialog opened/.test(textOf(r)), "the dialog is back");
+    r = await command("Bob", "handle_dialog", { action: "accept" });
+    check(r.ok, `leave the page: ${JSON.stringify(r)}`);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    check((await titleOf()).includes("Upload"), `the navigation went through after Leave: ${await titleOf()}`);
+    step("handle_dialog: a confirm, prompts, a password refusal and a beforeunload, with the blocked tab failing fast");
+  }
+
+  // 7d. left_click_drag: a native HTML5 sortable list, the mouse path of a pad, and files dropped on a drop zone
+  {
+    const dir = mkdtempSync(join(tmpdir(), "timon-drop-e2e-"));
+    cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+    const a = join(dir, "clip.txt"); const b = join(dir, "notes.txt"); writeFileSync(a, "hello"); writeFileSync(b, "hello world");
+    r = await command("Bob", "navigate", { url: `${site}/dnd` });
+    check(r.ok, `navigate to the drag page: ${JSON.stringify(r)}`);
+    const titleOf = async () => textOf(await command("Bob", "tabs_context"));
+    const refOf = async (query) => textOf(await command("Bob", "find", { query })).match(/\[(ref_\d+)\]/)[1];
+    r = await command("Bob", "computer", { action: "left_click_drag", start_ref: await refOf("Alpha"), ref: await refOf("Gamma") });
+    check(r.ok && /native drag/.test(textOf(r)), `native drag by ref: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("order:BetaAlphaGamma"), `Alpha must move before Gamma: ${await titleOf()}`);
+    const pad = await refOf("Pad");
+    r = await command("Bob", "computer", { action: "left_click_drag", start_ref: pad, ref: pad });
+    check(r.ok, `drag on the pad: ${JSON.stringify(r)}`);
+    r = await command("Bob", "upload_file", { ref: await refOf("Drop zone"), paths: [a, b], sizes: [5, 11], method: "drop" });
+    check(r.ok && /Dropped 2 files/.test(textOf(r)), `drop: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("files:clip.txt=5,notes.txt=11"), `the zone must list the files: ${await titleOf()}`);
+    r = await command("Bob", "navigate", { url: `${site}/dnd` });
+    r = await command("Bob", "upload_file", { ref: await refOf("Drop zone"), paths: [b], sizes: [11] });
+    check(r.ok && /dropped on the element instead/.test(textOf(r)), `auto falls back to a drop: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("files:notes.txt=11"), `auto drop result: ${await titleOf()}`);
+    step("left_click_drag: native drag-and-drop, mouse path, and files dropped on a zone");
+  }
+
+  // A page dialog takes the focus of its window to Chrome: give it back to Ada's, so the side panel the later steps open
+  // does not land in Bob's window (which a later step closes).
+  {
+    const adaTab = Number(textOf(await command("Ada", "tabs_context")).match(/tabId=(\d+)/)?.[1]);
+    if (adaTab) await sw.eval(`chrome.tabs.get(${adaTab}).then((t) => chrome.windows.update(t.windowId, { focused: true }))`);
   }
 
   // 8. javascript_exec: its own switch, isolated world

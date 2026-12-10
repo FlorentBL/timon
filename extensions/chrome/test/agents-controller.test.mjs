@@ -19,6 +19,9 @@ function fakeChrome({ passwordFocused = false } = {}) {
   const winRemoved = listeners();
   const sent = [];
   const groups = new Map();
+  // dialogState.next: a dialog the page opens on the next click; dialogState.native: data of a native drag the page starts.
+  const dialogState = { open: false, next: null, handled: [], native: null, dragged: false };
+  const openDialog = (tabId, dialog) => { dialogState.open = true; debuggerEvents.fire({ tabId }, 'Page.javascriptDialogOpening', dialog); };
   const api = {
     sent, wins, tabMap: tabs, groups, local, session, flags: { passwordFocused },
     storage: { local, session },
@@ -44,6 +47,15 @@ function fakeChrome({ passwordFocused = false } = {}) {
       attach: async () => {}, detach: async () => {},
       sendCommand: async (target, method, params) => {
         sent.push([method, params]);
+        // A dialog of the page blocks its thread: evaluations never answer, and an input command returns only once it is answered.
+        if (dialogState.open && method === 'Runtime.evaluate') return new Promise(() => {});
+        if (dialogState.open && (method.startsWith('Input.dispatch') || method === 'Input.insertText')) return new Promise(() => {});
+        if (method === 'Page.handleJavaScriptDialog') {
+          dialogState.handled.push(params);
+          dialogState.open = false;
+          debuggerEvents.fire({ tabId: target.tabId }, 'Page.javascriptDialogClosed', { result: params.accept });
+          return {};
+        }
         if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f' } } };
         if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 };
         if (method === 'Runtime.evaluate') {
@@ -59,6 +71,16 @@ function fakeChrome({ passwordFocused = false } = {}) {
           return { result: { value: 42 } };
         }
         if (method === 'DOM.describeNode') return { node: { backendNodeId: 55 } };
+        if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased' && dialogState.next) {
+          const dialog = dialogState.next;
+          dialogState.next = null;
+          openDialog(target.tabId, dialog);
+          return new Promise(() => {}); // the click does not return before the dialog is answered
+        }
+        if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseMoved' && params.buttons === 1 && dialogState.native && !dialogState.dragged) {
+          dialogState.dragged = true;
+          queueMicrotask(() => debuggerEvents.fire({ tabId: target.tabId }, 'Input.dragIntercepted', { data: dialogState.native }));
+        }
         // Intercepted picker: the click on the button makes Chrome report it, as it does for a real page.
         if (method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed' && fileTarget.chooser) {
           queueMicrotask(() => debuggerEvents.fire({ tabId: target.tabId }, 'Page.fileChooserOpened', fileTarget.chooser));
@@ -68,6 +90,8 @@ function fakeChrome({ passwordFocused = false } = {}) {
     },
   };
   api.fileTarget = fileTarget;
+  api.dialogState = dialogState;
+  api.openDialog = openDialog;
   return api;
 }
 
@@ -344,8 +368,11 @@ test('upload_file: a click that opens no picker times out with an explanation, a
     await run('ada', 'tabs_create', { url: 'https://a.test/' });
     chromeApi.fileTarget.kind = 'other';
     const r = await run('ada', 'upload_file', { ref: 'ref_2', paths: ['/home/me/a.png'] });
-    assert.match(r.error, /No file picker opened within 10 s of clicking ref_2/);
-    assert.deepEqual(chromeApi.sent.filter(([m]) => m === 'Page.setInterceptFileChooserDialog').map(([, p]) => p.enabled), [true, false]);
+    // No picker: a drop zone. The files are dropped on it instead, and the interception is released.
+    assert.equal(r.ok, true, r.error);
+    assert.match(textOf(r), /No file picker opened, so the files were dropped on the element instead\. Dropped 1 file on ref_2: a\.png/);
+    assert.equal(chromeApi.sent.filter(([m]) => m === 'Page.setInterceptFileChooserDialog').at(-1)[1].enabled, false);
+    assert.equal(chromeApi.sent.filter(([m]) => m === 'Input.dispatchDragEvent').length, 3);
   } finally { globalThis.setTimeout = realSet; }
 });
 
@@ -359,3 +386,154 @@ test('upload_file: a site the person blocked is refused before the page is touch
   assert.equal(chromeApi.sent.some(([m]) => m === 'DOM.setFileInputFiles'), false);
 });
 
+
+test('upload_file: method "drop" skips the picker and drops the validated paths, in the order enter, over, drop', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const r = await run('ada', 'upload_file', { ref: 'ref_2', paths: ['/home/me/a.png', '/home/me/b.png'], sizes: [1, 2], method: 'drop' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /^Dropped 2 files on ref_2: a\.png \(1 B\), b\.png \(2 B\)/);
+  const events = chromeApi.sent.filter(([m]) => m === 'Input.dispatchDragEvent');
+  assert.deepEqual(events.map(([, p]) => p.type), ['dragEnter', 'dragOver', 'drop']);
+  assert.deepEqual(events[2][1].data, { items: [], files: ['/home/me/a.png', '/home/me/b.png'], dragOperationsMask: 1 });
+  assert.deepEqual([events[2][1].x, events[2][1].y], [10, 20]);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Page.setInterceptFileChooserDialog'), false, 'no picker is involved');
+  assert.match((await run('ada', 'upload_file', { paths: ['/home/me/a.png'], method: 'drop' })).error, /needs the ref/);
+  assert.match((await run('ada', 'upload_file', { ref: 'ref_2', paths: ['/home/me/a.png'], method: 'teleport' })).error, /method must be/);
+});
+
+test('upload_file: an input is still filled directly, and a picker still wins over the drop, in auto mode', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  assert.equal((await run('ada', 'upload_file', { ref: 'ref_4', paths: ['/home/me/a.png'] })).ok, true);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Input.dispatchDragEvent'), false);
+});
+
+const confirm = { type: 'confirm', message: 'Delete this?', url: 'https://a.test/', defaultPrompt: '' };
+
+test('dialogs: a click that opens a dialog returns at once and says so; the other tools of the tab then fail fast', async () => {
+  const { run, chromeApi } = setup();
+  const created = await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.dialogState.next = confirm;
+  const clicked = await run('ada', 'computer', { action: 'left_click', ref: 'ref_1' });
+  assert.equal(clicked.ok, true, clicked.error);
+  assert.match(textOf(clicked), /A confirm dialog opened on this tab: "Delete this\?"\. Answer it with handle_dialog/);
+  const expected = /A confirm dialog is open on this tab: "Delete this\?"\. Answer it with handle_dialog \(accept or dismiss\) first\./;
+  for (const [tool, args] of [['get_page_text', {}], ['read_page', {}], ['find', { query: 'x' }], ['computer', { action: 'screenshot' }], ['computer', { action: 'left_click', ref: 'ref_1' }],
+    ['form_input', { ref: 'ref_1', value: 'x' }], ['upload_file', { paths: ['/a'] }], ['javascript_exec', { code: '1' }], ['navigate', { url: 'https://a.test/b' }]]) {
+    chromeApi.local.data[KEYS.javascript] = true;
+    const r = await Promise.race([run('ada', tool, args), new Promise((resolve) => setTimeout(() => resolve('HUNG'), 500))]);
+    assert.notEqual(r, 'HUNG', `${tool} must not wait on a blocked tab`);
+    assert.equal(r.ok, false, tool);
+    assert.match(r.error, expected, tool);
+  }
+  assert.ok(created.ok);
+});
+
+test('dialogs: handle_dialog accepts or dismisses, and the tab works again', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  assert.match((await run('ada', 'handle_dialog', { action: 'accept' })).error, /No dialog is open/);
+  chromeApi.openDialog(chromeApi.tabMap.keys().next().value, confirm);
+  const r = await run('ada', 'handle_dialog', { action: 'dismiss' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /Dismissed the confirm dialog: "Delete this\?"/);
+  assert.deepEqual(chromeApi.dialogState.handled, [{ accept: false }]);
+  assert.equal((await run('ada', 'get_page_text')).ok, true);
+  assert.match((await run('ada', 'handle_dialog', { action: 'maybe' })).error, /accept.*dismiss/);
+});
+
+test('dialogs: a prompt takes its text, but never a password, and never text for another kind of dialog', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const tabId = chromeApi.tabMap.keys().next().value;
+  chromeApi.openDialog(tabId, { type: 'alert', message: 'Saved', url: 'https://a.test/', defaultPrompt: '' });
+  assert.match((await run('ada', 'handle_dialog', { action: 'accept', prompt_text: 'x' })).error, /only applies to a prompt/);
+  assert.equal((await run('ada', 'handle_dialog', { action: 'accept' })).ok, true);
+  chromeApi.openDialog(tabId, { type: 'prompt', message: 'Enter your password', url: 'https://a.test/', defaultPrompt: '' });
+  assert.match((await run('ada', 'handle_dialog', { action: 'accept', prompt_text: 'hunter2' })).error, /Password fields are off limits/);
+  assert.equal(chromeApi.dialogState.handled.length, 1, 'nothing was typed in the prompt');
+  assert.match((await run('ada', 'handle_dialog', { action: 'dismiss', prompt_text: 'x' })).error, /only goes with action "accept"/);
+  chromeApi.dialogState.open = false;
+  chromeApi.openDialog(tabId, { type: 'prompt', message: 'Your name?', url: 'https://a.test/', defaultPrompt: 'Ada' });
+  chromeApi.dialogState.open = false; // this fake answers evaluations; a real page may not
+  chromeApi.flags.passwordFocused = true;
+  assert.match((await run('ada', 'handle_dialog', { action: 'accept', prompt_text: 'Bob' })).error, /Password fields are off limits/, 'a password field has the focus');
+  chromeApi.flags.passwordFocused = false;
+  const ok = await run('ada', 'handle_dialog', { action: 'accept', prompt_text: 'Bob' });
+  assert.equal(ok.ok, true, ok.error);
+  assert.deepEqual(chromeApi.dialogState.handled.at(-1), { accept: true, promptText: 'Bob' });
+});
+
+test('dialogs: the dialog of one agent tab never blocks another agent', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  await run('bob', 'tabs_create', { url: 'https://b.test/' });
+  const ids = [...chromeApi.tabMap.keys()];
+  chromeApi.openDialog(ids[0], confirm);
+  chromeApi.dialogState.open = false;
+  assert.match((await run('ada', 'get_page_text')).error, /confirm dialog is open/);
+  assert.equal((await run('bob', 'get_page_text')).ok, true);
+  assert.match((await run('bob', 'handle_dialog', { action: 'accept' })).error, /No dialog is open/);
+});
+
+test('dialogs: a beforeunload dialog opened by navigate is reported instead of waiting for the load', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const tabId = chromeApi.tabMap.keys().next().value;
+  chromeApi.tabMap.get(tabId).status = 'loading';
+  const origUpdate = chromeApi.tabs.update;
+  chromeApi.tabs.update = async (id, patch) => { await origUpdate(id, patch); queueMicrotask(() => chromeApi.openDialog(id, { type: 'beforeunload', message: '', url: 'https://a.test/', defaultPrompt: '' })); };
+  const r = await run('ada', 'navigate', { url: 'https://a.test/next' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /beforeunload dialog opened on this tab/);
+  assert.equal((await run('ada', 'handle_dialog', { action: 'accept' })).ok, true);
+});
+
+test('drag: left_click_drag presses, moves in steps and releases, by coordinates and by ref', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const r = await run('ada', 'computer', { action: 'left_click_drag', start_coordinate: [100, 200], coordinate: [300, 400] });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /left_click_drag from 100,200 to 300,400/);
+  const mouse = chromeApi.sent.filter(([m]) => m === 'Input.dispatchMouseEvent').map(([, p]) => p);
+  assert.deepEqual(mouse.map((p) => p.type), ['mouseMoved', 'mousePressed', ...Array(10).fill('mouseMoved'), 'mouseReleased']);
+  assert.deepEqual([mouse[1].x, mouse[1].y], [100, 200]);
+  assert.deepEqual([mouse[11].x, mouse[11].y], [300, 400]);
+  assert.deepEqual([mouse[6].x, mouse[6].y], [200, 300]);
+  assert.deepEqual([mouse[12].x, mouse[12].y], [300, 400]);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Input.dispatchDragEvent'), false, 'no native drag: no drag events');
+  assert.deepEqual(chromeApi.sent.filter(([m]) => m === 'Input.setInterceptDrags').map(([, p]) => p.enabled), [true, false]);
+
+  chromeApi.sent.length = 0;
+  const byRef = await run('ada', 'computer', { action: 'left_click_drag', start_ref: 'ref_1', ref: 'ref_2' });
+  assert.equal(byRef.ok, true, byRef.error);
+  assert.match(textOf(byRef), /from 10,20 to 10,20/);
+  assert.match((await run('ada', 'computer', { action: 'left_click_drag', coordinate: [1, 1] })).error, /Provide coordinate/);
+});
+
+test('drag: a native HTML5 drag is carried over with dragEnter, dragOver and drop, and the interception is released', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.dialogState.native = { items: [{ mimeType: 'text/plain', data: 'item 1' }], dragOperationsMask: 1 };
+  const r = await run('ada', 'computer', { action: 'left_click_drag', start_coordinate: [10, 10], coordinate: [10, 90] });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /native drag/);
+  const methods = chromeApi.sent.map(([m, p]) => (m === 'Input.dispatchMouseEvent' ? p.type : m)).filter((m) => m !== 'mouseMoved');
+  assert.deepEqual(methods.filter((m) => /^drag|^drop|mouse(Pressed|Released)|Intercept/.test(m) || m === 'Input.dispatchDragEvent' || m === 'Input.setInterceptDrags'),
+    ['Input.setInterceptDrags', 'mousePressed', 'Input.dispatchDragEvent', 'Input.dispatchDragEvent', 'Input.dispatchDragEvent', 'mouseReleased', 'Input.setInterceptDrags']);
+  const events = chromeApi.sent.filter(([m]) => m === 'Input.dispatchDragEvent').map(([, p]) => p);
+  assert.deepEqual(events.map((p) => p.type), ['dragEnter', 'dragOver', 'drop']);
+  assert.deepEqual(events[2].data, chromeApi.dialogState.native);
+  assert.deepEqual([events[2].x, events[2].y], [10, 90]);
+});
+
+test('drag: a dialog opened by the drop is reported, and the mouse is not left pressed', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.dialogState.next = { type: 'alert', message: 'Dropped', url: 'https://a.test/', defaultPrompt: '' };
+  const r = await run('ada', 'computer', { action: 'left_click_drag', start_coordinate: [1, 1], coordinate: [5, 5] });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /alert dialog opened on this tab: "Dropped"/);
+  assert.deepEqual(chromeApi.sent.filter(([m]) => m === 'Input.setInterceptDrags').map(([, p]) => p.enabled), [true, false]);
+});
