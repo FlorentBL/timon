@@ -12,8 +12,9 @@
 import { randomUUID } from 'node:crypto';
 import { createNotification } from '../notifications.js';
 import { setMachineComputerPolicy, machineComputerPolicy, getOwnedMachine, type ComputerHostPolicy } from './store.js';
+import { stricterComputerUseMode, type ComputerUseMode } from '../computer-use-mode.js';
 
-type Mode = 'foreground' | 'background';
+type Mode = ComputerUseMode;
 export type ConsentApp = { app: string; mode: Mode };
 
 export type ConsentRequest = {
@@ -62,7 +63,7 @@ export function recordConsentRequest(
     if (allApps) existing.allApps = true;
     for (const wanted of apps) {
       const at = existing.apps.findIndex((have) => norm(have.app) === norm(wanted.app));
-      if (at >= 0) existing.apps[at] = { app: existing.apps[at]!.app, mode: wanted.mode === 'background' || existing.apps[at]!.mode === 'background' ? 'background' : 'foreground' };
+      if (at >= 0) existing.apps[at] = { app: existing.apps[at]!.app, mode: stricterComputerUseMode(wanted.mode, existing.apps[at]!.mode) };
       else existing.apps.push({ app: wanted.app, mode: wanted.mode });
     }
     return existing;
@@ -127,7 +128,7 @@ export function resolveConsentRequest(
   if (!entry) { entry = { agent: request.agent, apps: [] }; agents.push(entry); }
   for (const wanted of request.apps) {
     const at = entry.apps.findIndex((have) => norm(have.app) === norm(wanted.app));
-    if (at >= 0) entry.apps[at] = { app: entry.apps[at]!.app, mode: wanted.mode === 'background' || entry.apps[at]!.mode === 'background' ? 'background' : 'foreground' };
+    if (at >= 0) entry.apps[at] = { app: entry.apps[at]!.app, mode: stricterComputerUseMode(wanted.mode, entry.apps[at]!.mode) };
     else entry.apps.push({ app: wanted.app, mode: wanted.mode });
   }
   if (request.allApps) entry.allApps = true;

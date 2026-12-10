@@ -26,7 +26,7 @@ import { existsSync } from 'node:fs';
 import type { Request } from 'express';
 import { z } from 'zod';
 import {
-  canonicalAgentName, COMPUTER_USE_APP_MAX_LENGTH, loadConfig, storedComputerUseApps, storedComputerUseMachine, storedComputerUseMode,
+  canonicalAgentName, COMPUTER_USE_APP_MAX_LENGTH, computerUseModeRank, loadConfig, storedComputerUseApps, storedComputerUseMachine, storedComputerUseMode,
   type ComputerUseApp, type ComputerUseMode,
 } from '../../agent-config.js';
 import { isAutonomousMission, killRunningForAgent, patchAgentConfig, relaunchBeforeNextMessage } from '../../agent.js';
@@ -56,7 +56,7 @@ export const COMPUTER_USE_PROPOSAL_APPS_MAX = 20;
 export { COMPUTER_USE_GRANTED_EVENT } from '../../computer-use-granted.js';
 
 const AppName = z.string().trim().min(1).max(COMPUTER_USE_APP_MAX_LENGTH);
-const Mode = z.enum(['foreground', 'background']);
+const Mode = z.enum(['foreground', 'virtual', 'background']);
 /** A bare name keeps the agent's default mode; an object carries its own. */
 const AppEntry = z.union([AppName, z.object({ app: AppName, mode: Mode }).strict()]);
 
@@ -400,7 +400,8 @@ const isTimonItself = (app: RefusedApp): boolean => [app.name, app.exe].some((na
 export type RefusalOffer = { id: string; created: boolean; app: string };
 
 /**
- * After a `computer_app_not_allowed` or `computer_background_only` refusal, in a conversation a person
+ * After a `computer_app_not_allowed`, `computer_background_only` or `computer_virtual_input_unsupported`
+ * refusal (the last one proposes the Foreground mode), in a conversation a person
  * is in front of: Timon puts the card in the conversation itself, filled with the application the
  * desktop found and the mode the action needed, so the person can allow it for this conversation or
  * always, without the agent having to ask. One open card per application and conversation.
@@ -432,7 +433,7 @@ export function offerAfterRefusal(missionId: string, refused: RefusedApp, now = 
   const mode: ComputerUseMode = refused.needs === 'foreground' ? 'foreground' : state.defaultMode;
   const listed = withConversationGrants(state.apps, conversationGrants(missionId, mission.agent_name))
     .filter((entry) => names.some((name) => same(name, entry.app)));
-  if (listed.length && listed.every((entry) => entry.mode === 'foreground' || mode === 'background')) return null;
+  if (listed.length && listed.every((entry) => computerUseModeRank(entry.mode) >= computerUseModeRank(mode))) return null;
   const payload: ComputerUseProposal = {
     agent: mission.agent_name, addApps: [{ app: refused.name, mode }], removeApps: [],
     before: { enabled: state.enabled, apps: state.apps, defaultMode: state.defaultMode },

@@ -587,6 +587,12 @@ test('the desktop\'s open_app refusals keep codes of their own', async () => {
     await assert.rejects(open(), refusal('computer_timon_page', 403, /^Timon itself cannot be opened by an agent/));
     answers.push({ status: 403, body: { ok: false, code: 'computer_background_only', error: 'Notes is allowed in the background only.' } });
     await assert.rejects(open(), refusal('computer_background_only', 403, /background/));
+    // The free pointer: the application it names is kept for the card that proposes the Foreground mode.
+    answers.push({ status: 422, body: { ok: false, code: 'computer_virtual_input_unsupported', error: 'TextEdit is set to "Foreground, free pointer", but it did not take a text. Ask the user to set this application to Foreground.', app: { name: 'TextEdit', bundle: 'com.apple.TextEdit', needs: 'foreground' } } });
+    await assert.rejects(open(), (error: NativeComputerError) => refusal('computer_virtual_input_unsupported', 422, /Foreground.*Do not work around it/)(error)
+      && error.refusedApp?.name === 'TextEdit' && error.refusedApp.needs === 'foreground');
+    answers.push({ status: 403, body: { ok: false, code: 'computer_virtual_only', error: 'TextEdit is allowed with a free pointer only.' } });
+    await assert.rejects(open(), refusal('computer_virtual_only', 403, /free pointer only.*focus_window/));
   } finally { server.close(); }
 });
 

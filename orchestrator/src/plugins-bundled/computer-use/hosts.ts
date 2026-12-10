@@ -38,7 +38,7 @@ export type HostCommand = {
   /** The agent's own "All applications" switch, its exclusions and its default mode: the host intersects them with its policy. */
   allApps?: true;
   excludedApps?: string[];
-  mode?: 'foreground' | 'background';
+  mode?: ComputerUseApp['mode'];
 };
 
 type Pending = {

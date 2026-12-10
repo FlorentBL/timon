@@ -305,7 +305,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
         }
         // An application the person could allow: the card goes in the conversation, the agent is told to wait for it.
         if (actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
-          && (error.body.code === 'computer_app_not_allowed' || error.body.code === 'computer_background_only')) {
+          && (error.body.code === 'computer_app_not_allowed' || error.body.code === 'computer_background_only' || error.body.code === 'computer_virtual_input_unsupported')) {
           let offer: ReturnType<typeof offerAfterRefusal> = null;
           try { offer = offerAfterRefusal(ctx.missionId, error.refusedApp); } catch { /* the refusal itself still reaches the agent */ }
           if (offer) throw new NativeComputerError({ ...error.body, error: `${error.body.error} ${refusalOfferMessage(offer)}` }, error.status);
