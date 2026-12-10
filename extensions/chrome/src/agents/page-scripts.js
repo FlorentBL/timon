@@ -89,7 +89,16 @@ export function snapshot(filter, maxChars, query) {
     if (el.tagName === 'INPUT') return INPUT_ROLES[el.type] || (el.type === 'hidden' ? null : 'textbox');
     if (el.tagName === 'A' && !el.hasAttribute('href')) return null;
     if (el.isContentEditable && el.getAttribute('contenteditable') !== null) return 'textbox';
-    return TAG_ROLES[el.tagName] || null;
+    return TAG_ROLES[el.tagName] || dropZone(el);
+  };
+  // A drop zone has no role: a clickable div (dropzone.js, a custom uploader) that says "drag", "drop" or the French "d\u00e9poser", or that holds
+  // a file input of its own (hidden, so read_page skips it). It is shown as a button so that upload_file can be given its ref.
+  const dropZone = el => {
+    if (['BODY', 'HTML', 'MAIN', 'A', 'INPUT'].includes(el.tagName)) return null;
+    if (!(getComputedStyle(el).cursor === 'pointer' || el.hasAttribute('onclick') || el.hasAttribute('tabindex'))) return null;
+    if (el.querySelector('input[type=file]')) return 'button';
+    const words = (el.innerText || '').slice(0, 200);
+    return words.length < 200 && /drag|drop|d\u00e9poser|glisser/i.test(words) ? 'button' : null; // french-ok: the words a French site writes on its drop zones
   };
   const clean = s => (s || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const nameOf = el => {
@@ -219,6 +228,36 @@ export function inspectFileTarget(ref) {
     return { kind: 'input', multiple: el.multiple };
   }
   return { kind: 'other' };
+}
+
+// upload_file given a CSS selector or a point instead of a ref: the element is found and given a ref (the same one read_page
+// would give it), then everything goes as for a ref. Each page script is serialized on its own, so the numbering is copied.
+export function refForSelector(selector) {
+  const w = window;
+  w.__timonIds ||= new WeakMap(); w.__timonRefs ||= new Map(); w.__timonNext ||= 1;
+  let found = [];
+  const seek = (root) => {
+    found.push(...root.querySelectorAll(selector));
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) seek(el.shadowRoot);
+  };
+  try { seek(document); } catch { return { error: `Invalid CSS selector: ${selector}` }; }
+  if (!found.length) return { none: true };
+  const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const el = found.find(shown) || found[0];
+  let r = w.__timonIds.get(el);
+  if (!r) { r = 'ref_' + w.__timonNext++; w.__timonIds.set(el, r); w.__timonRefs.set(r, new WeakRef(el)); }
+  return { ref: r, count: found.length };
+}
+
+export function refAtPoint(x, y) {
+  const w = window;
+  w.__timonIds ||= new WeakMap(); w.__timonRefs ||= new Map(); w.__timonNext ||= 1;
+  let el = document.elementFromPoint(x, y);
+  while (el?.shadowRoot?.elementFromPoint(x, y) && el.shadowRoot.elementFromPoint(x, y) !== el) el = el.shadowRoot.elementFromPoint(x, y);
+  if (!el) return { none: true };
+  let r = w.__timonIds.get(el);
+  if (!r) { r = 'ref_' + w.__timonNext++; w.__timonIds.set(el, r); w.__timonRefs.set(r, new WeakRef(el)); }
+  return { ref: r, tag: el.tagName.toLowerCase() };
 }
 
 export function fileTargetElement(ref) {

@@ -130,6 +130,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
         }
         if (method === 'Network.getResponseBody') { if (!(params.requestId in api.bodies)) throw new Error('No resource with given identifier found'); return api.bodies[params.requestId]; }
         if (method === 'DOM.describeNode') return { node: { backendNodeId: 55 } };
+        if (method === 'DOM.getNodeForLocation') return api.hit ?? { backendNodeId: 9, frameId: 'f' };
         if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased' && dialogState.next) {
           const dialog = dialogState.next;
           dialogState.next = null;
@@ -486,6 +487,87 @@ test('upload_file: an input is still filled directly, and a picker still wins ov
   await run('ada', 'tabs_create', { url: 'https://a.test/' });
   assert.equal((await run('ada', 'upload_file', { ref: 'ref_4', paths: ['/home/me/a.png'] })).ok, true);
   assert.equal(chromeApi.sent.some(([m]) => m === 'Input.dispatchDragEvent'), false);
+});
+
+test('upload_file: a CSS selector aims at a drop zone that has no ref, and its ref goes through the usual way', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.page.refForSelector = { ref: 'ref_9', count: 2 };
+  const r = await run('ada', 'upload_file', { selector: '#drag-drop-upload', paths: ['/home/me/a.png'], sizes: [1], method: 'drop' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /^Dropped 1 file on ref_9: a\.png/);
+  const asked = chromeApi.sent.find(([m, p]) => m === 'Runtime.evaluate' && /refForSelector/.test(p.expression));
+  assert.match(asked[1].expression, /\)\(\.\.\.\["#drag-drop-upload"\]\)$/);
+  const events = chromeApi.sent.filter(([m]) => m === 'Input.dispatchDragEvent');
+  assert.deepEqual(events.map(([, p]) => p.type), ['dragEnter', 'dragOver', 'drop']);
+  // Without method "drop", the zone is clicked and its picker taken, as for a ref.
+  chromeApi.fileTarget.kind = 'button';
+  chromeApi.fileTarget.chooser = { mode: 'selectOne', backendNodeId: 77 };
+  const auto = await run('ada', 'upload_file', { selector: '#drag-drop-upload', paths: ['/home/me/a.png'], sizes: [1] });
+  assert.equal(auto.ok, true, auto.error);
+  assert.match(textOf(auto), /Attached 1 file to ref_9/);
+  assert.deepEqual(chromeApi.sent.find(([m]) => m === 'DOM.setFileInputFiles')[1], { files: ['/home/me/a.png'], backendNodeId: 77 });
+});
+
+test('upload_file: a selector with no match, or an invalid one, says so; ref, selector and coordinate exclude each other', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.page.refForSelector = { none: true };
+  assert.match((await run('ada', 'upload_file', { selector: '#nope', paths: ['/home/me/a.png'] })).error, /No element matches #nope/);
+  chromeApi.page.refForSelector = { error: 'Invalid CSS selector: ((' };
+  assert.match((await run('ada', 'upload_file', { selector: '((', paths: ['/home/me/a.png'] })).error, /Invalid CSS selector/);
+  for (const aim of [{ ref: 'ref_1', selector: '#a' }, { ref: 'ref_1', coordinate: [1, 2] }, { selector: '#a', coordinate: [1, 2] }]) {
+    assert.match((await run('ada', 'upload_file', { ...aim, paths: ['/home/me/a.png'] })).error, /only one of ref, selector and coordinate/i);
+  }
+  assert.match((await run('ada', 'upload_file', { coordinate: [1], paths: ['/home/me/a.png'] })).error, /coordinate must be \[x, y\]/);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'DOM.setFileInputFiles' || m === 'Input.dispatchDragEvent'), false);
+});
+
+test('upload_file: a point of the screenshot aims at the element under it, which receives the drop', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.page.refAtPoint = (x, y) => ({ ref: x === 120 && y === 80 ? 'ref_7' : 'ref_8', tag: 'div' });
+  const r = await run('ada', 'upload_file', { coordinate: [120, 80], paths: ['/home/me/a.png'], sizes: [1], method: 'drop' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /^Dropped 1 file on ref_7/);
+  const hit = chromeApi.sent.find(([m]) => m === 'DOM.getNodeForLocation');
+  assert.deepEqual([hit[1].x, hit[1].y], [120, 80]);
+  chromeApi.page.refAtPoint = { none: true };
+  assert.match((await run('ada', 'upload_file', { coordinate: [5, 5], paths: ['/home/me/a.png'], method: 'drop' })).error, /Nothing at 5,5/);
+});
+
+test('frames: upload_file by selector or point reaches a drop zone inside an iframe, with the frame\'s own session', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  await run('ada', 'read_page');
+  chromeApi.page.refForSelector = { none: true };
+  chromeApi.frames.data.pay.refForSelector = { ref: 'ref_3', count: 1 };
+  chromeApi.frames.owners = { pay: 302 };
+  chromeApi.frames.boxes = { 302: [10, 300, 310, 300, 310, 420, 10, 420] };
+  chromeApi.frames.data.pay.refCenter = { x: 20, y: 30 };
+  const bySelector = await run('ada', 'upload_file', { selector: '.dz', paths: ['/home/me/id.png'], sizes: [10], method: 'drop' });
+  assert.equal(bySelector.ok, true, bySelector.error);
+  assert.match(textOf(bySelector), /Dropped 1 file on ref_f2_3/);
+  chromeApi.hit = { backendNodeId: 5, frameId: 'pay' };
+  chromeApi.frames.data.pay.refAtPoint = (x, y) => ({ ref: 'ref_4', at: [x, y] });
+  const seen = [];
+  const original = chromeApi.frames.data.pay.refAtPoint;
+  chromeApi.frames.data.pay.refAtPoint = (x, y) => { seen.push([x, y]); return original(x, y); };
+  const byPoint = await run('ada', 'upload_file', { coordinate: [50, 340], paths: ['/home/me/id.png'], sizes: [10], method: 'drop' });
+  assert.equal(byPoint.ok, true, byPoint.error);
+  assert.match(textOf(byPoint), /Dropped 1 file on ref_f2_4/);
+  assert.deepEqual(seen, [[40, 40]], 'the point is given in the frame\'s own viewport');
+});
+
+test('frames: an about:srcdoc or about:blank iframe has a readable label, not "://"', async () => {
+  const { run, chromeApi } = await pageWithFrames();
+  chromeApi.frames.children = [{ id: 'doc', url: 'about:srcdoc' }, { id: 'blank', url: 'about:blank' }];
+  chromeApi.frames.oopifs = [];
+  chromeApi.frames.data.doc = { pageText: { title: '', url: '', text: 'Editor body', total: 11 } };
+  chromeApi.frames.data.blank = { pageText: { title: '', url: '', text: 'Blank body', total: 10 } };
+  const out = textOf(await run('ada', 'get_page_text'));
+  assert.match(out, /\[frame: same-origin \(about:srcdoc\)\]\nEditor body/);
+  assert.match(out, /\[frame: same-origin \(about:blank\)\]\nBlank body/);
+  assert.doesNotMatch(out, /\[frame: :\/\/\]/);
 });
 
 const confirm = { type: 'confirm', message: 'Delete this?', url: 'https://a.test/', defaultPrompt: '' };

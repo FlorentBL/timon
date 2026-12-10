@@ -2,8 +2,8 @@
 // Same names and results as "Timon in Chrome" (MIT, Florent BL), which this extension absorbs.
 // Every tool checks the site first; nothing here ever types in a password field.
 import { AccessError } from './access.js';
-import { parseKeys, parseRef, frameOriginOf, truncate } from './lib.js';
-import { pageText, snapshot, refCenter, refLink, setValue, isPasswordFocused, hasPasswordField, inspectFileTarget, fileTargetElement, waitProbe } from './page-scripts.js';
+import { parseKeys, parseRef, frameOriginOf, frameSiteOf, truncate } from './lib.js';
+import { pageText, snapshot, refCenter, refLink, setValue, isPasswordFocused, hasPasswordField, inspectFileTarget, fileTargetElement, refForSelector, refAtPoint, waitProbe } from './page-scripts.js';
 import { describeDownload } from './downloads.js';
 import { describeConsole, describeRequest, describeRequestDetail, describeBody } from './debug.js';
 
@@ -71,7 +71,7 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
       const origin = frameOriginOf(f);
       let refused = null;
       if (origin) { try { await access.check(agent, origin); } catch (e) { refused = String(e?.message ?? e); } }
-      frames.push({ ...f, n: numberOf(tab.id, f.id), site: origin ?? (f.origin || 'about:blank'), refused });
+      frames.push({ ...f, n: numberOf(tab.id, f.id), site: frameSiteOf(f), refused });
     }
     return { frames, omitted: Math.max(0, ordered.length - MAX_FRAMES) };
   }
@@ -227,6 +227,46 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
   }
 
   /** Drops files (paths the daemon validated) on an element, as if they came from the file manager. */
+  /** The ref of the element a CSS selector names: in the page first, then in its readable iframes (a ref of f2 reads ref_f2_15). */
+  async function refOfSelector(agent, tab, selector) {
+    if (typeof selector !== 'string' || !selector.trim()) throw new Error('selector must be a CSS selector.');
+    const here = await inPage(tab, refForSelector, selector);
+    if (here?.error) throw new Error(here.error);
+    if (here?.ref) return here.ref;
+    const { rows } = await inChildFrames(agent, tab, refForSelector, selector);
+    for (const row of rows) if (row.value?.ref) return `ref_f${row.frame.n}_${row.value.ref.slice('ref_'.length)}`;
+    throw new Error(`No element matches ${selector}: read the page again with read_page or find, or give a ref.`);
+  }
+
+  /** The ref of the element at a point of the last screenshot (as for computer): the frame under the point is asked, not the page. */
+  async function refOfPoint(agent, tab, coordinate) {
+    if (!Array.isArray(coordinate) || coordinate.length !== 2 || !coordinate.every(Number.isFinite)) throw new Error('coordinate must be [x, y].');
+    const at = await point(agent, tab, { coordinate });
+    let frame = null;
+    let local = at;
+    try {
+      const hit = await cdp.send(tab.id, 'DOM.getNodeForLocation', { x: Math.round(at.x), y: Math.round(at.y), includeUserAgentShadowDOM: false });
+      const { mainId, list } = await cdp.frames(tab.id);
+      if (hit?.frameId && hit.frameId !== mainId) {
+        const byId = new Map(list.map((f) => [f.id, f]));
+        frame = byId.get(hit.frameId) ?? null;
+        if (frame) {
+          const origin = frameOriginOf(frame);
+          if (origin) await access.check(agent, origin);
+          const offset = await cdp.frameOffset(tab.id, frame, byId);
+          local = { x: at.x - offset.x, y: at.y - offset.y };
+        }
+      }
+    } catch (e) {
+      if (e instanceof AccessError) throw e;
+      frame = null; // no hit test: the page itself is asked
+      local = at;
+    }
+    const found = await cdp.inFrame(tab.id, frame, refAtPoint, local.x, local.y);
+    if (!found?.ref) throw new Error(`Nothing at ${coordinate[0]},${coordinate[1]}: take a screenshot again with computer and give a point inside the page.`);
+    return frame ? `ref_f${numberOf(tab.id, frame.id)}_${found.ref.slice('ref_'.length)}` : found.ref;
+  }
+
   async function dropFiles(agent, tab, ref, paths) {
     await activate(tab);
     const at = await point(agent, tab, { ref });
@@ -461,10 +501,14 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
       return text(r.ok);
     },
 
-    async upload_file(agent, { tabId, ref, paths, sizes = [], method = 'auto' }) {
+    async upload_file(agent, { tabId, ref: given, selector, coordinate, paths, sizes = [], method = 'auto' }) {
       if (!Array.isArray(paths) || !paths.length) throw new Error('Missing paths');
       if (method !== 'auto' && method !== 'drop') throw new Error('method must be "auto" or "drop".');
+      if ([given, selector, coordinate].filter((v) => v !== undefined && v !== null).length > 1) throw new Error('Give only one of ref, selector and coordinate.');
       const tab = await allowedTab(agent, tabId, true);
+      // A drop zone with no role has no ref: it is found by a selector or a point, and from there it is a ref like any other.
+      const ref = selector !== undefined && selector !== null ? await refOfSelector(agent, tab, selector)
+        : coordinate ? await refOfPoint(agent, tab, coordinate) : given;
       const list = paths.map((p, i) => `${p.split(/[\\/]/).pop()} (${sizeText(sizes[i])})`).join(', ');
       const plural = `${paths.length} file${paths.length > 1 ? 's' : ''}`;
       const dropped = async (why) => {
