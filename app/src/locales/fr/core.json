@@ -2776,6 +2776,8 @@
     "enable": "Brancher {name}",
     "disable": "Débrancher {name}",
     "notInLicence": "Non inclus dans votre licence",
+    "revoked": "Révoqué par Timon : il ne s’exécute plus, et ses données sont conservées.",
+    "revokedReason": "Révoqué par Timon ({reason}) : il ne s’exécute plus, et ses données sont conservées.",
     "coreLocked": "Module noyau — le daemon ne tourne pas sans lui.",
     "themeLocked": "Porte tous les tokens de couleur — l’éteindre laisserait l’app sans palette. Changez de thème dans Apparence.",
     "layoutLocked": "Dessine toute l’interface — l’éteindre laisserait l’app vide. Changez de disposition dans Apparence.",

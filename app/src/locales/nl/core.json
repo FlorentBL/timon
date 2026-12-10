@@ -2882,6 +2882,8 @@
     "enable": "{name} inschakelen",
     "disable": "{name} uitschakelen",
     "notInLicence": "Niet inbegrepen in je licentie",
+    "revoked": "Ingetrokken door Timon: het draait niet meer en de gegevens blijven bewaard.",
+    "revokedReason": "Ingetrokken door Timon ({reason}): het draait niet meer en de gegevens blijven bewaard.",
     "coreLocked": "Kernmodule — de daemon draait niet zonder.",
     "themeLocked": "Bevat elk kleurtoken — uitzetten zou de app zonder palet laten. Wijzig het thema bij Weergave.",
     "layoutLocked": "Tekent de hele interface — uitzetten zou de app leeg laten. Wijzig de indeling bij Weergave.",
