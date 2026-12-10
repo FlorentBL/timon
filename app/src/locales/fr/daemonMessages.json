@@ -188,6 +188,14 @@
     "plugin_failed": {
       "title": "Échec du plugin {id}"
     },
+    "plugins_revoked": {
+      "title": "{count, plural, one {Un plugin a été révoqué par Timon} other {# plugins ont été révoqués par Timon}}",
+      "body": "Ils ne s’exécutent plus, et leurs données sont conservées. Pour en désinstaller un, lancez la commande indiquée à côté.\n{list}"
+    },
+    "marketplace_revocations_stale": {
+      "title": "La liste des plugins révoqués n’est plus à jour",
+      "body": "Timon n’a pas reçu de liste à jour des plugins révoqués depuis le {since} ({days, plural, one {# jour} other {# jours}}). La dernière liste reste appliquée. Vérifiez que cette machine peut joindre la marketplace."
+    },
     "plugin_async_failure": {
       "title": "Plugin {pluginId} : une opération asynchrone a échoué",
       "body": "Timon a continué de tourner. Le plugin a laissé une erreur non gérée ; le journal du daemon en donne le détail. Mettez à jour ou désactivez le plugin si cela se répète."
