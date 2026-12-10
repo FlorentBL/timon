@@ -24,6 +24,7 @@ import {
   useEffect,
   useState,
   type Dispatch,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
 } from 'react';
@@ -179,7 +180,12 @@ export type ChatComposerValue = {
   onNewConversation: () => void;
   /** The project's agents the New button offers instead (TODO #344). */
   newMission?: NewMissionOptions | null;
+  /** The page's buttons that open its side columns as drawers, when the
+   *  chat is too narrow to show them: drawn on each side of the tab. */
+  columnToggles?: ComposerColumnToggles | null;
 };
+
+export type ComposerColumnToggles = { left?: ReactNode; right?: ReactNode };
 
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
 
@@ -301,6 +307,7 @@ function ChatComposer() {
     slashOpen, slashSuggestions, slashSel, setSlashSel, setSlashDismissed, acceptSlash,
     recording, toggleDictation, dictationUnavailable, audioLevels, visualizerActive, missionCwd,
     gptLive, thinking, stopping, turnResumable, stopTurn, onNewConversation, newMission,
+    columnToggles,
   } = c;
   // Declared by the backend: a remote agent cannot open a file announced by
   // its path on this disk. Images still go inline (paste, drop).
@@ -357,6 +364,7 @@ function ChatComposer() {
         narrow={narrow}
         onNewConversation={onNewConversation}
         newMission={newMission}
+        columnToggles={columnToggles}
       />
       <div
         onDragOver={(e) => {
@@ -1011,7 +1019,7 @@ function ActionButton({
   disabled?: boolean;
   /** Looks unavailable but stays clickable, so the click can explain why. */
   dimmed?: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <button
@@ -1058,6 +1066,7 @@ function ComposerHeader({
   narrow,
   onNewConversation,
   newMission,
+  columnToggles,
 }: {
   agent: Agent;
   cwd: string | null;
@@ -1065,6 +1074,7 @@ function ComposerHeader({
   narrow: boolean;
   onNewConversation: () => void;
   newMission?: NewMissionOptions | null;
+  columnToggles?: ComposerColumnToggles | null;
 }) {
   const appearance = useChatAppearance();
   // The cwd's branch comes from the shared Git store: a checkout in the Git
@@ -1079,14 +1089,22 @@ function ComposerHeader({
   // is that project's repository before it offers to switch its branches.
   const g = useGit('agent', gitOn && later ? agentGitId(agent.name, gitSlug) : null).data;
 
+  const sides = !compact && columnToggles && (columnToggles.left || columnToggles.right);
   return (
-    <div className={cn(!compact && !narrow && 'mx-auto max-w-[calc(var(--chat-col,780px)+48px)]')}>
+    <div className={cn(
+      !compact && !narrow && 'mx-auto max-w-[calc(var(--chat-col,780px)+48px)]',
+      // The column buttons flank the tab, outside it, on its own line: they
+      // no longer float over the thread's last line.
+      sides && 'relative z-0 -mb-3 flex items-start gap-1',
+    )}>
+      {sides && <div className="flex shrink-0 gap-1 pt-0.5">{columnToggles.left}</div>}
       <div className={cn(
         'group/composer-bar relative z-0 flex items-center justify-between gap-2 tabular-nums text-muted-foreground',
         compact
           ? 'px-1 pb-1 pt-0.5 text-[9.5px]'
           : cn(
-              'mx-3 -mb-3 rounded-t-xl bg-foreground/[0.05] px-3 pb-[1.125rem] pt-1.5 text-[11.5px]',
+              sides ? 'min-w-0 flex-1' : 'mx-3 -mb-3',
+              'rounded-t-xl bg-foreground/[0.05] px-3 pb-[1.125rem] pt-1.5 text-[11.5px]',
               // Outlined with the card, a shade softer than its edge. Its foot
               // hides under the card, so the two outlines never double.
               appearance.showInputBorder ? 'border border-border/60' : 'border border-transparent',
@@ -1119,18 +1137,17 @@ function ComposerHeader({
           </NewMissionMenu>
         </div>
       </div>
+      {sides && <div className="flex shrink-0 gap-1 pt-0.5">{columnToggles.right}</div>}
     </div>
   );
 }
 
 /**
  * How the next turn runs, as pills at the foot of the composer: the model,
- * its reasoning level, the mission's permission mode.
- * — The model pill opens the model picker. Before the 1st send it sets the
- *   override for the mission about to be born; during the mission it switches
- *   the thread.
- * — The reasoning pill opens a list of the model's levels on its own: the
- *   picker's slider stays for whoever changes both at once.
+ * the context it fills, the mission's permission mode.
+ * — The model pill opens the model picker, reasoning level included. Before
+ *   the 1st send it sets the override for the mission about to be born;
+ *   during the mission it switches the thread.
  */
 function ComposerSettingsPills({
   agent,
