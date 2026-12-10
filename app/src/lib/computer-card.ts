@@ -32,14 +32,14 @@ export interface ComputerCardEntry {
   call_key?: string | null;
 }
 
-const TOOL_NAME = /^(?:mcp__[A-Za-z0-9-]*computer[A-Za-z0-9-]*__)?computer_([a-z0-9_]+)$/;
+const TOOL_NAME = /^(?:mcp__[A-Za-z0-9_-]*computer[A-Za-z0-9_-]*__)?computer_([a-z0-9_]+)$/;
 const THUMB_NAME = /^[0-9a-f-]{36}\.(?:jpg|png)$/;
 const MARK_THUMB = /"thumb"\s*:\s*"([0-9a-f-]{36}\.(?:jpg|png))"/;
 const CALL_KEY = /^([a-z0-9]{4,16})\.(\d{1,9})$/;
 const MARK_CALL = /"call"\s*:\s*"([a-z0-9]{4,16}\.\d{1,9})"/;
 const MARK_APP = /"app"\s*:\s*"((?:[^"\\]|\\.){1,100})"/;
 
-/** The daemon command behind a tool name (`click` for `mcp__timon-computer__computer_click`); null for any other tool. */
+/** The daemon command behind a tool name (`click` for `mcp__timon-computer__computer_click`, Claude, or `mcp__timon_computer__computer_click`, Codex, which turns the dash into an underscore); null for any other tool. */
 export function computerCommandOf(name: string | undefined): string | null {
   return name ? TOOL_NAME.exec(name)?.[1] ?? null : null;
 }

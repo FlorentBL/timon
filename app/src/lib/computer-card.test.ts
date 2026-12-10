@@ -122,3 +122,33 @@ test('lines written before calls were numbered still match by time', () => {
   assert.equal(callOfResult('{"call":"ab12cd.12"}'), 'ab12cd.12');
   assert.equal(callOfResult('no number'), null);
 });
+
+test('every real spelling of the computer server is recognised, others are not', () => {
+  // Claude keeps the dash of the server name; Codex turns it into an underscore.
+  assert.equal(computerCommandOf('mcp__timon-computer__computer_open_app'), 'open_app');
+  assert.equal(computerCommandOf('mcp__timon_computer__computer_open_app'), 'open_app');
+  assert.equal(computerCommandOf('mcp__timon_computer__computer_a11y_action'), 'a11y_action');
+  assert.equal(computerCommandOf('mcp__timon_computer__a11y_action'), null);
+  assert.equal(computerCommandOf('mcp__chrome__computer'), null);
+  assert.equal(computerCommandOf('mcp__timon_browser__computer_click'), null);
+  assert.equal(computerCommandOf('mcp__timon_computer__click'), null);
+});
+
+test('Codex-named calls make one Calculator card with their actions', () => {
+  const C = 'mcp__timon_computer__computer_';
+  const codex = (command: string, input: Record<string, unknown>, result: string, at: number): ComputerCallLike =>
+    ({ id: `x${at}`, name: `${C}${command}`, input, startedAt: at, result: { text: result, isError: false } });
+  const tools = [
+    codex('open_app', { app: 'Calculator' }, '{"name":"Calculator"}', 1000),
+    codex('a11y_tree', {}, 'tree', 1100),
+    ...Array.from({ length: 7 }, (_, i) => codex('a11y_action', { id: `w#${i}`, action: 'press' }, 'ok', 1200 + i * 100)),
+    codex('screenshot', {}, `{"thumb":"${THUMB}"}`, 2000),
+  ];
+  const blocks = groupComputerCalls(tools);
+  assert.equal(blocks.length, 1);
+  const view = summarizeComputerCalls(tools);
+  assert.equal(view.app, 'Calculator');
+  assert.ok(view.title.startsWith('Calculator'));
+  assert.ok(view.actions.length >= 7);
+  assert.equal(thumbOfResult(tools[tools.length - 1]!.result?.text ?? ''), THUMB);
+});
