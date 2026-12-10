@@ -10,7 +10,7 @@ import {
   startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   WINDOWS_SERVICE_REVISION, WINDOWS_TASK, windowsLauncher, windowsRepairDeclinedFile, windowsRestartRunner, windowsTaskNeverRan,
   windowsRestartSeams, windowsServiceRevisionFile, windowsSessionWitnessFile, windowsTaskState, windowsTaskRunning, endWindowsLauncher, serviceHeldOutFile, serviceHeldOutSince,
-  readWindowsTaskShape, disableWindowsTask,
+  readWindowsTaskShape, readWindowsTask, disableWindowsTask,
 } from './service.js';
 import type { DesktopConfig } from './config.js';
 import { windowsStartBranch } from './windows-branch.js';
@@ -448,12 +448,43 @@ test('the witness commands run without profile, prompt or execution policy surpr
 test('TIM-0108: the boot task is confirmed gone only when both lookups agree, and a failed lookup is never "gone"', async () => {
   const fail = async () => { throw new Error('boom'); };
   const says = (word: string) => async () => ({ stdout: `${word}\r\n` });
-  assert.deepEqual(await windowsTaskState(says(''), says('absent')), { schtasks: true, lookup: 'absent', exists: true, confirmedAbsent: false });
+  // A task schtasks sees settles both verdicts: PowerShell (1.4 to 1.8 s per launch) is not started.
+  let asked = 0;
+  assert.deepEqual(await windowsTaskState(says(''), async () => { asked++; return { stdout: 'absent\r\n' }; }),
+    { schtasks: true, lookup: 'not asked', exists: true, confirmedAbsent: false });
+  assert.equal(asked, 0);
   assert.deepEqual(await windowsTaskState(fail, says('absent')), { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true });
   assert.equal((await windowsTaskState(fail, says('present'))).exists, true, 'schtasks failing on its own does not condemn a task the module sees');
   const unknown = await windowsTaskState(fail, fail);
   assert.deepEqual([unknown.exists, unknown.confirmedAbsent], [false, false], 'nothing to wait on, but nothing deleted either');
   assert.equal((await windowsTaskState(fail, says('garbage'))).lookup, 'unknown');
+});
+
+test('the startup reads the boot task\'s presence and shape at once, and a task neither lookup sees has no shape', async () => {
+  const xml = '<Task><Triggers><BootTrigger/></Triggers><Principals><Principal><LogonType>S4U</LogonType></Principal></Principals>'
+    + '<Actions><Exec><Command>node.exe</Command></Exec></Actions></Task>';
+  const order: string[] = [];
+  let answerLookup!: () => void;
+  const lookupHeld = new Promise<void>((resolve) => { answerLookup = resolve; });
+  // schtasks /Query failing on its own (a localised console) leaves the verdict to the slow PowerShell lookup.
+  const reading = readWindowsTask(
+    async (args) => {
+      order.push(args.includes('/XML') ? 'shape' : 'query');
+      if (!args.includes('/XML')) throw new Error('localised console');
+      return { stdout: xml };
+    },
+    async () => { order.push('lookup'); await lookupHeld; return { stdout: 'present\r\n' }; },
+  );
+  // The shape is asked without waiting for the PowerShell lookup.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(order.includes('shape') && order.includes('lookup'), `asked so far: ${order.join(', ')}`);
+  answerLookup();
+  const { state, shape } = await reading;
+  assert.deepEqual(state, { schtasks: false, lookup: 'present', exists: true, confirmedAbsent: false });
+  assert.deepEqual(shape?.triggers, ['Boot']);
+  const fail = async () => { throw new Error('boom'); };
+  const gone = await readWindowsTask(fail, async () => ({ stdout: 'absent\r\n' }));
+  assert.deepEqual(gone, { state: { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true }, shape: null });
 });
 
 test('TIM-0108: forgetting a deleted task drops its revision and the "not now", and only when a revision was there', () => {
