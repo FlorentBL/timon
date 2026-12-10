@@ -182,6 +182,34 @@ test('autonomous: input is validated, and an unknown tool is refused before anyt
   stream.off();
 });
 
+test('autonomous: handle_dialog and left_click_drag are validated, forwarded as sent, and refused to anonymous callers', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('handle_dialog', {})).status, 400);
+  assert.equal((await agentCall('handle_dialog', { action: 'ignore' })).status, 400);
+  assert.equal((await agentCall('handle_dialog', { action: 'accept', prompt_text: 5 })).status, 400);
+  assert.equal((await agentCall('computer', { action: 'left_click_drag', start_coordinate: [1] })).status, 400);
+  assert.equal((await agentCall('upload_file', { ref: 'ref_1', paths: ['/x'], method: 'teleport' })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'handle_dialog', args: { action: 'accept' } } })).status, 401);
+
+  const answering = agentCall('handle_dialog', { action: 'accept', prompt_text: 'Ada' });
+  const answer = await stream.next();
+  assert.equal(answer?.tool, 'handle_dialog');
+  assert.deepEqual(answer?.args, { action: 'accept', prompt_text: 'Ada' });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: answer!.id, ok: true, data: { content: [{ type: 'text', text: 'Accepted' }] } } });
+  assert.equal((await answering).status, 200);
+
+  const dragging = agentCall('computer', { action: 'left_click_drag', start_coordinate: [1, 2], coordinate: [3, 4] });
+  const drag = await stream.next();
+  assert.deepEqual(drag?.args, { action: 'left_click_drag', start_coordinate: [1, 2], coordinate: [3, 4] });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: drag!.id, ok: true, data: { content: [{ type: 'text', text: 'Dragged' }] } } });
+  assert.equal((await dragging).status, 200);
+  stream.off();
+});
+
 test('autonomous: upload_file refuses bad paths before Chrome is asked, and sends real paths otherwise', async () => {
   auto.resetAutonomous();
   const { id, token } = await authorize();

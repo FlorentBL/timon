@@ -42,16 +42,19 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
   find: z.object({ tabId, query: text(500).min(1) }),
   computer: z.object({
     tabId,
-    action: z.enum(['screenshot', 'left_click', 'right_click', 'double_click', 'triple_click', 'hover', 'type', 'key', 'scroll', 'scroll_to', 'wait']),
+    action: z.enum(['screenshot', 'left_click', 'right_click', 'double_click', 'triple_click', 'hover', 'type', 'key', 'scroll', 'scroll_to', 'left_click_drag', 'wait']),
     coordinate: z.tuple([z.number().finite(), z.number().finite()]).optional(),
     ref: text(64).optional(),
+    start_coordinate: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+    start_ref: text(64).optional(),
     text: text(20_000).optional(),
     scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
     scroll_amount: z.number().int().min(1).max(50).optional(),
     duration: z.number().min(0).max(10).optional(),
   }),
   form_input: z.object({ tabId, ref: text(64).min(1), value: z.union([z.string().max(20_000), z.number(), z.boolean()]) }),
-  upload_file: z.object({ tabId, ref: text(64).min(1).optional(), paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES) }),
+  upload_file: z.object({ tabId, ref: text(64).min(1).optional(), paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES), method: z.enum(['auto', 'drop']).optional() }),
+  handle_dialog: z.object({ tabId, action: z.enum(['accept', 'dismiss']), prompt_text: text(20_000).optional() }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 

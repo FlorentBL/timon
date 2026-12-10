@@ -34,7 +34,7 @@ const RESOLVE_RETRY_MS = 20_000;
 
 /** Tools the extension executes. `list_profiles` and `switch_profile` are answered here, from the registry. */
 export const EXTENSION_TOOLS = [
-  'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'javascript_exec',
+  'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'handle_dialog', 'javascript_exec',
 ] as const;
 export const LOCAL_TOOLS = ['list_profiles', 'switch_profile'] as const;
 export const AUTONOMOUS_TOOLS = [...LOCAL_TOOLS, ...EXTENSION_TOOLS] as const;
