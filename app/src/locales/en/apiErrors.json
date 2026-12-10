@@ -405,6 +405,7 @@
     "trigger_proposal_webhook_refused": "An agent cannot propose a webhook that runs a script: ask the user to create it.",
     "trigger_source_invalid": "Unknown source. Choose {expected}.",
     "trigger_definition_invalid": "This trigger is not valid: {detail}",
+    "trigger_message_invalid": "The message shown above this card must be text of 20,000 characters at most.",
     "trigger_note_invalid": "A proposal note has at most 300 characters, and a proposal carries no secret.",
     "trigger_note_not_allowed": "A note only goes with a trigger an agent proposes.",
     "trigger_secret_invalid": "A secret has 16 to 256 characters, and only an authenticated webhook takes one.",
