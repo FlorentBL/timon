@@ -305,6 +305,7 @@ function ChatComposer() {
   // Declared by the backend: a remote agent cannot open a file announced by
   // its path on this disk. Images still go inline (paste, drop).
   const acceptsFiles = capabilitiesFor(catalog, effBackend).attachments;
+  const hasDraft = !!input.trim() || pendingImages.length > 0 || pendingFiles.length > 0 || boxed.length > 0;
   // `send` empties the field: the prompt is taken before it goes.
   // `alternate` = Ctrl/Cmd+Enter: while the agent works, the other of steer
   // and queue than Enter does.
@@ -619,12 +620,10 @@ function ChatComposer() {
             <span className="hidden sm:inline">{i18n('chatPage.listening')}</span>
           </div>
         )}
-        {/* STOP — visible only during an active turn. It DOUBLES the
-          * send instead of replacing it: the composer already
-          * accepts stacking a turn while the agent talks (cf.
-          * flushQueuedTurn), and hiding Send would remove that
-          * option for nothing. */}
-        {thinking && (
+        {/* A separate stop only while a turn runs AND a message waits: the
+          * action button then sends (a turn can be stacked while the agent
+          * talks, cf. flushQueuedTurn), and the turn must stay stoppable. */}
+        {thinking && hasDraft && !recording && (
           <button
             type="button"
             onClick={() => void stopTurn()}
@@ -656,30 +655,6 @@ function ChatComposer() {
             <Paperclip className="size-4" />
           </button>
         </span>
-        <button
-          type="button"
-          onClick={toggleDictation}
-          className={cn(
-            'relative grid size-8 place-items-center rounded-full transition-colors',
-            recording
-              ? 'bg-destructive/15 text-destructive'
-              : dictationUnavailable
-                ? 'cursor-not-allowed text-muted-foreground opacity-40'
-                : 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground',
-          )}
-          title={
-            recording
-              ? i18n('chatPage.stopDictation')
-              : dictationUnavailable
-                ? i18n('chatPage.voiceDictationDesktopUnavailable')
-                : i18n('chatPage.dictateMessage')
-          }
-          aria-label={recording ? i18n('chatPage.stopDictation') : i18n('chatPage.dictateMessage')}
-          aria-pressed={recording}
-          aria-disabled={dictationUnavailable && !recording}
-        >
-          {recording ? <MicOff className="size-4" /> : <Mic className="size-4" />}
-        </button>
         {gptLive && (
           <button
             type="button"
@@ -701,11 +676,43 @@ function ChatComposer() {
           </button>
         )}
         <Slot name="chat.composer.action" />
-        <SendButton
-          onClick={() => submit()}
-          disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0 && boxed.length === 0}
-          label={i18n('chatPage.send')}
-        />
+        {/* One button, four faces, picked by what the next tap should do:
+          * stop the dictation under way, send what is written, stop the
+          * running turn, or start a dictation. */}
+        {recording ? (
+          <ActionButton
+            onClick={toggleDictation}
+            label={i18n('chatPage.stopDictation')}
+            tone="recording"
+          >
+            <MicOff className="size-4" />
+          </ActionButton>
+        ) : hasDraft ? (
+          <SendButton onClick={() => submit()} disabled={false} label={i18n('chatPage.send')} />
+        ) : thinking ? (
+          <ActionButton
+            onClick={() => void stopTurn()}
+            disabled={stopping}
+            label={i18n('chatPage.interruptTurn')}
+            title={turnResumable
+              ? i18n('chatPage.interruptTurnResumable')
+              : i18n('chatPage.interruptTurnFinal')}
+            tone="stop"
+          >
+            <Square className="size-3 fill-current" />
+          </ActionButton>
+        ) : (
+          // Shown even when dictation cannot run here: the tap says why.
+          <ActionButton
+            onClick={toggleDictation}
+            label={i18n('chatPage.dictateMessage')}
+            title={dictationUnavailable ? i18n('chatPage.voiceDictationDesktopUnavailable') : undefined}
+            tone="idle"
+            dimmed={dictationUnavailable}
+          >
+            <Mic className="size-4" />
+          </ActionButton>
+        )}
       </div>
     </div>
     <input
@@ -977,6 +984,50 @@ export function SendButton({ onClick, disabled, label }: { onClick: () => void; 
       className="ml-1 grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_hsl(var(--primary)/0.7)] transition-[background-color,opacity] hover:bg-primary/90 disabled:pointer-events-none disabled:bg-foreground/[0.12] disabled:text-muted-foreground disabled:shadow-none"
     >
       <ArrowUp className="size-4" strokeWidth={2.5} />
+    </button>
+  );
+}
+
+const ACTION_TONE = {
+  idle: 'bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.12]',
+  stop: 'bg-foreground text-background hover:bg-foreground/85',
+  recording: 'bg-destructive/15 text-destructive hover:bg-destructive/25',
+} as const;
+
+/** The send button's other faces: same place and size, another gesture. */
+function ActionButton({
+  onClick,
+  label,
+  title,
+  tone,
+  disabled = false,
+  dimmed = false,
+  children,
+}: {
+  onClick: () => void;
+  label: string;
+  title?: string;
+  tone: keyof typeof ACTION_TONE;
+  disabled?: boolean;
+  /** Looks unavailable but stays clickable, so the click can explain why. */
+  dimmed?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-disabled={dimmed || undefined}
+      title={title ?? label}
+      className={cn(
+        'ml-1 grid size-8 shrink-0 place-items-center rounded-full transition-[background-color,opacity] disabled:opacity-50',
+        ACTION_TONE[tone],
+        dimmed && 'cursor-not-allowed opacity-40',
+      )}
+    >
+      {children}
     </button>
   );
 }

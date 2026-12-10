@@ -156,7 +156,7 @@ When the mission waits on a permission or a question, `GET /api/missions/:id` an
 
 A conversation left idle for a long time (an hour by default) has its process closed to free a slot; it stays in the list and keeps its session. Your next message, even one sent while that process is still shutting down, reopens the same mission with its context: the conversation never splits into a second mission on the same session.
 
-To interrupt work deliberately, use the mission's stop control or `timon kill MISSION_ID`. Interruption does not mean the requested work was completed: check files and task status before retrying.
+To interrupt work deliberately, use the mission's stop control or `timon kill MISSION_ID`. In the chat, the send button turns into a stop square while a turn runs and the message box is empty; once you type, it sends again (your message waits for the turn) and the stop square sits just before it. Interruption does not mean the requested work was completed: check files and task status before retrying.
 
 A tool call that had not finished when its turn ended (stopped, killed, or cut by a restart) is marked **interrupted** in the conversation, with a dashed outline in the compact view of tool calls. It is not running any more, even while the next turn is being prepared.
 
