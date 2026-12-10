@@ -170,7 +170,7 @@ test('devtools MCP tools keep chrome-devtools-mcp names and forward only their o
   assert.deepEqual(await forwarded('get_network_request', { reqid: 3 }), { action: 'networkGet', reqid: 3 });
   assert.deepEqual(await forwarded('emulate', { networkConditions: 'Slow 3G', cpuThrottlingRate: 4 }), { action: 'emulate', networkConditions: 'Slow 3G', cpuThrottlingRate: 4 });
   assert.deepEqual(await forwarded('performance_start_trace', { reload: true, autoStop: true }), { action: 'performanceStart', reload: true, autoStop: true });
-  assert.deepEqual(await forwarded('hover', { uid: '4' }), { action: 'input', event: { type: 'move', x: 10, y: 20, button: 'none' } });
+  assert.deepEqual(await forwarded('hover', { uid: '4' }), { action: 'input', event: { type: 'move', x: 10, y: 20, button: 'none', natural: true } });
   assert.deepEqual(await forwarded('drag', { from_uid: '1', to_uid: '2' }), { action: 'input', event: { type: 'up', x: 10, y: 20 } });
   assert.deepEqual(await forwarded('fill_form', { elements: [{ uid: '1', value: 'Ada' }] }), { action: 'input', event: { type: 'text', text: 'Ada' } });
   assert.deepEqual(JSON.parse((await rpc('tools/call', { name: 'wait_for', arguments: { text: 'Done', timeout: 2000 } })).result.content[0].text), { found: 'Done' });
