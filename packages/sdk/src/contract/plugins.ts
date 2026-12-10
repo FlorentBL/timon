@@ -28,7 +28,7 @@ export type PluginInfo = {
  *
  * - `manifest`, `api-version`, `forbidden-inject`: its manifest or its `inject` is refused;
  * - `import`: its host half cannot be read or throws while loading;
- * - `duplicate-id`: another package already claims its id;
+ * - `duplicate-id`: another installed package already uses its id;
  * - `unsigned`, `tampered`: no accepted signature, or files changed after signing;
  * - `unlicensed`: the licence does not cover it;
  * - `node-engine`: its `engines.node` excludes the Node Timon runs on;
