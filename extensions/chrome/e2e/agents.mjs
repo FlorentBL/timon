@@ -6,7 +6,7 @@
 //   out-dir  where the screenshots (S-*.png) go, outside the repository (optional)
 // CHROMIUM_NO_SANDBOX=1 adds --no-sandbox (throwaway profile only). Never point it at a personal profile.
 import { spawn } from "node:child_process";
-import { englishExtension, hostRules, PRESENT_DIR, makeRenderer, pages, snap } from "./present.mjs";
+import { englishExtension, PRESENT_DIR, makeRenderer, pages, snap } from "./present.mjs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -138,9 +138,41 @@ async function command(agent, tool, args = {}, panelWindowId) {
 const fast = (limitMs, what) => check(command.lastMs < limitMs, `${what} took ${command.lastMs} ms (limit ${limitMs} ms): the window behind another one is held back`);
 const textOf = (r) => (r.data?.content ?? []).map((c) => c.text ?? `[${c.type}]`).join("\n");
 
+// The site of the cross-origin iframe: another host name, so another site, so another process. It is a throwaway host the
+// browser is told to resolve to this server (--host-resolver-rules), the way a payment provider's host is a different one.
+const PAY_HOST = "pay.test";
+const paySite = createServer((req, res) => {
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  if (req.url.startsWith("/deep")) {
+    return res.end(`<!doctype html><title>Deep</title><p>Frame inside the payment frame</p><button onclick="top.postMessage('deep', '*')">Deep confirm</button>`);
+  }
+  res.end(`<!doctype html><title>Pay</title><p>Secure payment form</p>
+<input aria-label="Card number"><input type="password" aria-label="Card PIN"><button id="pay">Pay now</button><button id="process">Process payment</button>
+<div id="state"></div><iframe src="/deep" width="260" height="60"></iframe>
+<script>
+document.getElementById('pay').onclick = () => top.postMessage('pay:' + document.querySelector('input').value, '*');
+document.getElementById('process').onclick = () => setTimeout(() => { document.getElementById('state').textContent = 'Payment accepted'; }, 1200);
+</script>`);
+});
+await new Promise((r) => paySite.listen(0, "127.0.0.1", r));
+cleanups.push(async () => paySite.close());
+
 // A page with a button that changes its own title, a text field and a password field.
 const page = createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
+  // iframes: one of the same origin, one of another site (its own process), each with a field and a button; and what wait_for waits for.
+  if (req.url.startsWith("/frame-same")) {
+    return res.end(`<!doctype html><title>Same</title><p>Same-origin frame</p><input aria-label="Nickname"><button onclick="parent.postMessage('same:' + document.querySelector('input').value, '*')">Save nickname</button>`);
+  }
+  if (req.url.startsWith("/frames")) {
+    return res.end(`<!doctype html><title>Frames</title><button id="start">Start loading</button><div id="spin">Spinner</div>
+<iframe src="/frame-same" width="300" height="110" style="margin:6px;border:2px solid #888"></iframe>
+<iframe src="http://${PAY_HOST}:${paySite.address().port}/pay" width="340" height="230" style="margin:6px"></iframe>
+<script>
+addEventListener('message', (e) => { document.title = String(e.data); });
+document.getElementById('start').onclick = () => setTimeout(() => { document.getElementById('spin').remove(); document.body.insertAdjacentHTML('beforeend', '<p>Loaded late</p>'); }, 1000);
+</script>`);
+  }
   // upload_file: a visible file input, and a button that opens a hidden one (the usual pattern of upload widgets).
   if (req.url.startsWith("/upload")) {
     return res.end(`<!doctype html><title>Upload</title><input type="file" id="direct" aria-label="Direct file" multiple>
@@ -189,7 +221,7 @@ cleanups.push(async () => rmSync(profile, { recursive: true, force: true, maxRet
 const port = 9222 + Math.floor(Math.random() * 500);
 const browser = spawn(bin, [
   `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, `--load-extension=${extension}`,
-  `--disable-extensions-except=${extension}`, ...hostRules({ "stride.example": page.address().port }), "--no-first-run", `--lang=${process.env.CAPTURE_LANG ?? "en-US"}`, "--no-default-browser-check", "--headless=new",
+  `--disable-extensions-except=${extension}`, `--host-resolver-rules=${[...(PRESENT_DIR ? [`MAP stride.example 127.0.0.1:${page.address().port}`] : []), `MAP ${PAY_HOST} 127.0.0.1:${paySite.address().port}`].join(", ")}`, "--no-first-run", `--lang=${process.env.CAPTURE_LANG ?? "en-US"}`, "--no-default-browser-check", "--headless=new",
   ...(process.env.CHROMIUM_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "about:blank",
 ], { stdio: "ignore" });
 cleanups.push(() => stop(browser));
@@ -411,6 +443,98 @@ try {
     check(r.ok && /dropped on the element instead/.test(textOf(r)), `auto falls back to a drop: ${JSON.stringify(r)}`);
     check((await titleOf()).includes("files:notes.txt=11"), `auto drop result: ${await titleOf()}`);
     step("left_click_drag: native drag-and-drop, mouse path, and files dropped on a zone");
+  }
+
+
+  // 7e. iframes: read, act and wait inside a frame of the same origin and one of another site (a process of its own)
+  {
+    r = await command("Bob", "navigate", { url: `${site}/frames` });
+    check(r.ok, `navigate to the frames page: ${JSON.stringify(r)}`);
+    const titleOf = async () => textOf(await command("Bob", "tabs_context"));
+    const own = new URL(site).origin;
+    const pay = `http://${PAY_HOST}:${paySite.address().port}`;
+    const outline = textOf(await command("Bob", "read_page"));
+    check(outline.includes(`[frame: ${own}]`) && /textbox "Nickname" \[ref_f1_\d+\]/.test(outline), `read_page must list the same-origin frame: ${outline}`);
+    check(outline.includes(`[frame: ${pay}]`) && /textbox "Card number" \[ref_f2_\d+\]/.test(outline) && /button "Pay now" \[ref_f2_\d+\]/.test(outline), `read_page must list the cross-origin frame: ${outline}`);
+    check(/button "Deep confirm" \[ref_f3_\d+\]/.test(outline), `read_page must list the frame inside the frame: ${outline}`);
+    // The test is only worth something if the second frame really is in another process: Chrome lists such a frame as a target of its own.
+    check((await targets()).some((t) => t.type === "iframe" && t.url.startsWith(pay)), "the cross-origin frame is not out of process: the test would not reach the session path");
+    const content = textOf(await command("Bob", "get_page_text"));
+    check(content.includes("Same-origin frame") && content.includes("Secure payment form") && content.includes(`[frame: ${pay}]`), `get_page_text must include the frames: ${content}`);
+    const refIn = async (query, frame) => textOf(await command("Bob", "find", { query })).match(new RegExp(`\\[(ref_f${frame}_\\d+)\\]`))?.[1];
+    const nickname = await refIn("Nickname", 1);
+    const save = await refIn("Save nickname", 1);
+    const card = await refIn("Card number", 2);
+    const payNow = await refIn("Pay now", 2);
+    const pin = await refIn("Card PIN", 2);
+    const deep = await refIn("Deep confirm", 3);
+    check(nickname && save && card && payNow && pin && deep, `find must give a ref in each frame: ${[nickname, save, card, payNow, pin, deep]}`);
+
+    // the same-origin frame: form_input, then a real click on the button inside it
+    r = await command("Bob", "form_input", { ref: nickname, value: "Bob" });
+    check(r.ok, `form_input in the same-origin frame: ${JSON.stringify(r)}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: save });
+    check(r.ok, `click in the same-origin frame: ${JSON.stringify(r)}`);
+    fast(1000, "a click in an iframe of the window behind");
+    check((await titleOf()).includes("same:Bob"), `the click did not reach the frame's button: ${await titleOf()}`);
+
+    // the frame of another site: a real click focuses the field, the text goes in, the button inside it posts it to the page
+    r = await command("Bob", "computer", { action: "left_click", ref: card });
+    check(r.ok, `click in the cross-origin frame: ${JSON.stringify(r)}`);
+    fast(1000, "a click in an iframe of another site, in the window behind");
+    r = await command("Bob", "computer", { action: "type", text: "4242" });
+    check(r.ok, `type in the cross-origin frame: ${JSON.stringify(r)}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: payNow });
+    check(r.ok, `click on the button of the cross-origin frame: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("pay:4242"), `the cross-origin frame did not receive the click and the text: ${await titleOf()}`);
+    r = await command("Bob", "computer", { action: "left_click", ref: deep });
+    check(r.ok, `click on the frame inside the cross-origin frame: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("deep"), `the nested frame did not receive the click: ${await titleOf()}`);
+    r = await command("Bob", "computer", { action: "scroll_to", ref: payNow });
+    check(r.ok, `scroll_to in a frame: ${JSON.stringify(r)}`);
+
+    // the password rule holds in the frame: not set, not typed into
+    r = await command("Bob", "form_input", { ref: pin, value: "1234" });
+    check(!r.ok && /Password fields are off limits/.test(r.error), `form_input in a password field of a frame: ${JSON.stringify(r)}`);
+    await command("Bob", "computer", { action: "left_click", ref: pin });
+    r = await command("Bob", "computer", { action: "type", text: "1234" });
+    check(!r.ok && /Password fields are off limits/.test(r.error), `type in a password field of a frame: ${JSON.stringify(r)}`);
+    r = await command("Bob", "computer", { action: "key", text: "1" });
+    check(!r.ok && /Password fields are off limits/.test(r.error), `key in a password field of a frame: ${JSON.stringify(r)}`);
+
+    // wait_for: a text of the page, a text of the cross-origin frame, an element that goes, a delay that runs out
+    await command("Bob", "computer", { action: "left_click", ref: textOf(await command("Bob", "find", { query: "Start loading" })).match(/\[(ref_\d+)\]/)[1] });
+    r = await command("Bob", "wait_for", { selector: "#spin", state: "hidden", timeout_s: 10 });
+    check(r.ok && /^Gone: the selector #spin/.test(textOf(r)), `wait_for hidden: ${JSON.stringify(r)}`);
+    r = await command("Bob", "wait_for", { text: "loaded LATE", timeout_s: 10 });
+    check(r.ok && /^Found: the text "loaded LATE" is visible after 0\.0 s/.test(textOf(r)), `wait_for a text already shown: ${JSON.stringify(r)}`);
+    await command("Bob", "computer", { action: "left_click", ref: await refIn("Process payment", 2) });
+    const t1 = Date.now();
+    r = await command("Bob", "wait_for", { text: "Payment accepted", timeout_s: 15 });
+    check(r.ok && /^Found: the text "Payment accepted"/.test(textOf(r)) && Date.now() - t1 < 8000, `wait_for a text in the cross-origin frame: ${JSON.stringify(r)} after ${Date.now() - t1} ms`);
+    r = await command("Bob", "wait_for", { text: "never shown", timeout_s: 1 });
+    check(r.ok && /^Timed out after 1\.\d s: the text "never shown" is still not visible\.$/.test(textOf(r)), `wait_for must give up with the time waited: ${JSON.stringify(r)}`);
+
+    // a frame of a blocked site stays unreadable, and nothing in it can be acted on
+    await sw.eval(`chrome.storage.local.set({ 'timon.agents.blocked': { '${PAY_HOST}': { agent: 'user', at: 'x' } } })`);
+    const blocked = textOf(await command("Bob", "read_page"));
+    check(blocked.includes(`[frame: ${pay}] not readable: The user blocked ${PAY_HOST}`) && !blocked.includes("Card number"), `a blocked frame must stay unreadable: ${blocked}`);
+    check(!textOf(await command("Bob", "get_page_text")).includes("Secure payment form"), "the text of a blocked frame must not be read");
+    r = await command("Bob", "computer", { action: "left_click", ref: card });
+    check(!r.ok && new RegExp(`blocked ${PAY_HOST}`).test(r.error), `a click in a blocked frame: ${JSON.stringify(r)}`);
+    r = await command("Bob", "wait_for", { text: "Secure payment form", timeout_s: 1 });
+    check(r.ok && /^Timed out/.test(textOf(r)), `wait_for must not see into a blocked frame: ${JSON.stringify(r)}`);
+    await sw.eval("chrome.storage.local.set({ 'timon.agents.blocked': {} })");
+
+    // a dialog open: wait_for fails at once instead of waiting on a blocked page
+    r = await command("Bob", "navigate", { url: `${site}/dialogs` });
+    await command("Bob", "computer", { action: "left_click", ref: textOf(await command("Bob", "find", { query: "Delete item" })).match(/\[(ref_\d+)\]/)[1] });
+    const t2 = Date.now();
+    r = await command("Bob", "wait_for", { text: "anything", timeout_s: 30 });
+    check(!r.ok && /dialog is open on this tab/.test(r.error) && Date.now() - t2 < 3000, `wait_for with a dialog open: ${JSON.stringify(r)}`);
+    r = await command("Bob", "handle_dialog", { action: "dismiss" });
+    check(r.ok, `dismiss the dialog: ${JSON.stringify(r)}`);
+    step("iframes: read_page, find, get_page_text, clicks, typing and wait_for work in a same-origin frame, a cross-origin one and a nested one; blocked frames and password fields stay off limits");
   }
 
   // A page dialog takes the focus of its window to Chrome: give it back to Ada's, so the side panel the later steps open
