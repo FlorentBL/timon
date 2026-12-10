@@ -151,6 +151,15 @@ Three uses, all on the person's own computer:
   never `blob:`, `data:`, `file:`; the address, and any redirect it follows, must pass the person's site rules (a blocked site, or one refused when asked, is
   cancelled and its file removed). The file lands in the folder Chrome is set to download to, with a name that never overwrites another.
 
+### The debugger and the page's console and requests (autonomous agents)
+The debugging interface also feeds `console_messages`, `network_requests` and `network_request`, so that an agent can debug a site. Two domains are switched on: `Runtime` and `Log`
+when an agent's tab is attached (what the page logged, its uncaught errors, what the browser reports about CSP, CORS and failed loads), and `Network` only at the first time an agent asks for the
+requests of that tab (it makes Chrome report every request, so it is not on for nothing). What is kept: the last 300 console entries and 500 requests of each of the agent's own tabs, in memory
+(never written), emptied with the tab, on **Stop** and **Stop all**. What the agent reads has its credentials replaced by `[hidden]` before they are stored: `Cookie`, `Set-Cookie`, `Authorization`,
+anything named like a token, key, secret, signature, password, code or session in a header, an address or a form; the cookie values Chrome reports separately are never read. What a page sent in a
+request body is not shown when the page has a password field or the address is a sign-in. The body of an answer is only given when the **JavaScript** switch (off by default) is on, as text,
+at most 20 000 characters, with the same hiding. It is inspection of a page the agent may already read; it adds no site access.
+
 ## `contextMenus`
 Adds the items of the right-click menu, all created together in `src/ask/menu.js`:
 - "Ask Timon" (on a selection, a link or an image) and "Capture an area for Timon";

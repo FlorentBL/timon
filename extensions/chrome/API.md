@@ -472,7 +472,7 @@ is in memory on the daemon, except the last label of each profile and the profil
 - **Tools** (same names and schemas as the separate "Timon in Chrome" extension, so existing instructions stay valid):
   `list_profiles`, `switch_profile` (answered by the daemon from the paired profiles; the choice is remembered per agent and
   account), then `tabs_context`, `tabs_create`, `tabs_close`, `navigate`, `get_page_text`, `read_page`, `find`, `computer`,
-  `form_input`, `upload_file`, `handle_dialog`, `wait_for`, `downloads_list`, `download_file`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
+  `form_input`, `upload_file`, `handle_dialog`, `wait_for`, `downloads_list`, `download_file`, `console_messages`, `network_requests`, `network_request`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, paths }` receives
   `paths` already validated by the daemon (real paths, plus `sizes`): a file input gets `DOM.setFileInputFiles`; any other element is clicked
   with `Page.setInterceptFileChooserDialog` on, and the files go to the `backendNodeId` of `Page.fileChooserOpened` (10 s wait, interception
   released in a `finally`). `method: 'drop'` skips the click and, in `auto` too when no picker opens within the wait, drops the files on the element with
@@ -530,6 +530,27 @@ is in memory on the daemon, except the last label of each profile and the profil
   error, as they only exist in the page that made them. `access.check` runs on the address and then on `finalUrl` (a redirect): a refused one is cancelled, its file removed and its entry erased. The wait (250 ms polls) ends with the final path,
   an error for an interruption, or an answer that says it goes on (`Still downloading…`, or `Not started…` when Chrome has not yet begun it: it only answers `download()` once it has the start of the file, which a slow
   server holds back); the download is recorded as the agent's whenever it begins.
+  **Console and network (debugging a site).** `console_messages { tabId?, level?: 'error'|'warning'|'all' (default all), clear?, max? ≤ 300 (default 100) }`,
+  `network_requests { tabId?, filter?, type?, failed_only?, max? ≤ 500 (default 50) }` and `network_request { tabId?, id: 'r12', body? }`, backed by `src/agents/debug.js` (pure, no Chrome API) fed by
+  `cdp.js`, which is still the only `chrome.debugger` user. **Console:** `Runtime.enable` and `Log.enable` are sent on attach (and in every frame session, as for `Page.enable`), so a tab is recorded from its
+  first use by the agent; `Runtime.consoleAPICalled`, `Runtime.exceptionThrown` and `Log.entryAdded` (CSP, CORS, failed loads, deprecations; the `javascript` and `worker` sources are dropped as the Runtime
+  domain already reports them) go to a ring buffer of 300 entries per tab, text cut at 1000 characters, with level (`error` for `error` and `assert`, `warning`, `info`), source (`console.log`, `exception`,
+  `network`, `security`…) and `url:line` (query string removed). Chrome replays its own console buffer on `Runtime.enable`, so a new attachment first empties the copy; `clear: true` also sends
+  `Runtime.discardConsoleEntries`. Oldest first. **Network:** `Network.enable` (with `maxTotalBufferSize` 5 MB and `maxResourceBufferSize` 1 MB) is sent only at the first `network_requests` on a tab, in the
+  page's session and in the sessions of cross-site iframes, because it makes Chrome report every request of the tab; the answer says that recording starts then and that earlier requests are not listed. A tab
+  that records is not idle-detached (a gap in the list would mislead), and a debugger detach (the person closing Chrome's banner) switches the recording off (the next call switches it on again and says so). Requests are
+  keyed by session + `requestId` (the same id in two sessions is two requests); a redirect closes the entry of its hop and opens another. 500 entries per tab, listed newest first as
+  `r12 GET 404 fetch 1.2 KB 85 ms <url> — <error>`; `filter` is matched against the address *as shown* (hidden values cannot be probed), `type` is the CDP resource type in lower case, `failed_only` is a
+  loading failure or a status of 400 and over. `network_request` gives status, type, size, timing, protocol, request and response headers, and the body the page sent. **Credentials** are replaced by
+  `[hidden]` before they are stored: the headers `Cookie`, `Set-Cookie`, `Authorization`, `Proxy-Authorization`, `WWW-Authenticate`, and any header, query or fragment parameter, whose name contains
+  `token`, `secret`, `passw…`, `session`/`sessid`, `credential`, `bearer`, `signature`, `cookie`, `csrf`, `xsrf`, `apikey`/`api-key`, `jwt`, `auth`/`oauth`, or is exactly `key`, `code`, `sig`, `sign`, `sid`, `otp`, `pin`, `pwd`
+  (`keyword` and `status` are not); the userinfo of an address; JWT-shaped strings and `Bearer` values anywhere (free text, paths); `name=value` / `"name":"value"` pairs and `<input name=… value=…>` in console
+  messages and bodies (for plain text only the unambiguous names, so that "status code: 404" survives). The extra-info events of Chrome, the only ones that carry real cookie values, are never read. The body
+  of the request the page sent (`postData`) is shown only when the address is not a sign-in (`login`, `signin`, `sign_in`, `auth`, `oauth`, `token`, `password`, `session`, `sso`, `2fa`…) and neither the page nor
+  one of its iframes holds a `type=password` field (`hasPasswordField`, open shadow roots included; a frame that cannot be asked counts as holding one), and is scrubbed even then. **Response body:**
+  `body: true` is `Network.getResponseBody` on the request's session, text only (`base64Encoded` is refused), capped at 20 000 characters, scrubbed, and refused for a sign-in address; `index.js` refuses it with
+  `Response bodies are switched off…` unless the person switched JavaScript on in the settings (the same switch as `javascript_exec`, off by default), before anything is fetched. All three tools run
+  `access.check` on the tab and see only the agent's own tabs. Nothing is written to disk: the buffers are emptied when the tab closes (`tabs.onRemoved`), on `stop` and on `stopAll`.
   **Input in a window behind another one.** An agent's window is often behind the person's. Chrome treats it as occluded and holds each `Input.dispatch*` command until
   an internal timer (about 5 s) fires: a click took 5 s and a ten-step drag up to a minute. `ensure` therefore sends `Emulation.setFocusEmulationEnabled { enabled: true }` once per attach
   (measured: the delay was already there before the dialog and drag tools, at 1d077a3b a click made by `upload_file` took 5.1 s; with it a click is below 1 s, a drag below 5 s;
