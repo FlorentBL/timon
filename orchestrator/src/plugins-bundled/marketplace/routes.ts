@@ -21,13 +21,29 @@
  *
  * Every query goes through a strict zod schema; the ids are matched against
  * the catalog's grammar before anything is requested.
+ *
+ * One write route, and a stricter door than the others:
+ *
+ *  - `POST /api/marketplace/install` — `{ id, version?, channel? }`: downloads
+ *    the archive the signed index names, checks it against the index, and
+ *    stages it (with the children a bundle does not carry) in the gallery's
+ *    staging area. Answers the preview(s), never installs: each token is then
+ *    confirmed through `POST /api/plugins/-/install/confirm`, the gallery's
+ *    one way in. A superadmin SIGNED IN TO THE APP only, as for every install
+ *    from the gallery (`install-routes.ts`): anonymous 401, anyone else 403,
+ *    the daemon token and a mission token included. An agent never installs:
+ *    it sends the person to the plugin's page, where the person clicks. The
+ *    body takes no address: the archive comes from the index, or not at all.
  */
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { CHANNELS } from '../../plugins/marketplace/contract.js';
-import { CatalogError } from '../../plugins/marketplace/client.js';
-import { isPersonAuth, requireAuth } from '../../users/identity.js';
+import { CatalogError, isPluginId } from '../../plugins/marketplace/client.js';
+import { CatalogInstallError, type CatalogInstaller } from '../../plugins/marketplace/install.js';
+import { PluginSourceError } from '../../plugins/install-sources.js';
+import { forbidden, isPersonAuth, requireAuth } from '../../users/identity.js';
+import { pluginInstallSourcesOf } from '../plugins/install-routes.js';
 import { LIST_LIMIT_MAX, QUERY_MAX, type MarketplaceService } from './service.js';
 
 const NoQuery = z.object({}).strict();
@@ -38,6 +54,41 @@ const ListQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100_000).optional(),
 }).strict();
 const ReadmeQuery = z.object({ v: z.string().max(64).optional() }).strict();
+const InstallBody = z.object({
+  id: z.string().refine(isPluginId),
+  version: z.string().max(64).optional(),
+  channel: z.enum(CHANNELS).optional(),
+}).strict();
+
+/** The gallery's own rule (`requireAppSuperadmin`), with the way an agent asks a person instead. */
+function requireAppSuperadmin(req: Request, res: Response): boolean {
+  if (!req.auth) {
+    res.status(401).json({ error: 'unauthorized' });
+    return false;
+  }
+  if (!isPersonAuth(req.auth) || !req.auth.isSuperadmin) {
+    forbidden(req, res, {
+      kind: 'operator',
+      reason: 'only a superadmin signed in to the app may install a plugin from the catalog',
+      hint: 'an agent never installs a plugin: send the person to the plugin page of the app, where they confirm the install',
+    });
+    return false;
+  }
+  return true;
+}
+
+function sendInstallFailure(res: Response, error: unknown): void {
+  if (error instanceof CatalogInstallError) {
+    res.status(error.status).json({ error: error.code, message: error.message, requires: error.requires });
+    return;
+  }
+  if (error instanceof PluginSourceError) {
+    res.status(error.status).json({ error: error.code, message: error.message });
+    return;
+  }
+  console.warn(`[marketplace] install: ${error instanceof Error ? error.message : String(error)}`);
+  res.status(500).json({ error: 'install-failed', message: 'the plugin could not be staged — the daemon log has the details' });
+}
 
 /** 401 for no identity, 403 for an identity that is not a person. */
 function requirePerson(req: Request, res: Response): boolean {
@@ -71,7 +122,24 @@ function param(req: Request, name: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-export function registerRoutes(app: Router, service: MarketplaceService): void {
+export function registerRoutes(app: Router, service: MarketplaceService, installer?: CatalogInstaller): void {
+  if (installer) {
+    app.post('/api/marketplace/install', (req, res) => {
+      if (!requireAppSuperadmin(req, res)) return;
+      const body = InstallBody.safeParse(req.body ?? {});
+      if (!body.success) {
+        res.status(400).json({ error: 'invalid-body', message: 'expected `{ id, version?, channel? }`' });
+        return;
+      }
+      const { id, ...opts } = body.data;
+      res.setHeader('Cache-Control', 'no-store');
+      installer.stage(id, opts, pluginInstallSourcesOf(req.app)).then(
+        (staged) => { res.status(201).json(staged); },
+        (error: unknown) => { sendInstallFailure(res, error); },
+      );
+    });
+  }
+
   app.get('/api/marketplace', (req, res) => {
     if (!requirePerson(req, res)) return;
     if (!NoQuery.safeParse(req.query).success) { badQuery(res); return; }
