@@ -27,7 +27,7 @@
  * YAML goes only when it is CI or editor configuration (a dot-file, or under a
  * dot-folder such as `.github/`): a package could read a data file of its own.
  */
-import { readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, posix, relative, sep } from 'node:path';
 
 const LICENCE = /^(licen[cs]e|copying|notice|copyright|authors|third[-_]?party)/i;
@@ -139,7 +139,8 @@ export function pruneStagedTree(root) {
   }
   const deepestFirst = [...touched].sort((a, b) => b.length - a.length);
   for (let dir of deepestFirst) {
-    while (dir.startsWith(root + sep) && readdirSync(dir).length === 0) {
+    // A deeper folder's climb may already have removed this one (`lib/types/sub` empties and removes `lib/types`).
+    while (dir.startsWith(root + sep) && existsSync(dir) && readdirSync(dir).length === 0) {
       rmdirSync(dir);
       dir = dirname(dir);
     }
