@@ -23,16 +23,18 @@ export function apply(ctx) {
     custom: true,
     // Resolve on every mission launch, including short-lived token refresh.
     // The daemon never relays the error message; keep credentials out of it.
+    // On the Codex provider, return the variable `envKey` names and nothing
+    // else; its name starts with `OPENAI_` or `BACKEND_`.
     env: () => {
       const apiKey = String(ctx.settings.get('apiKey') ?? '')
       if (!apiKey) throw new Error('apiKey setting is empty')
-      return { OLLAMA_API_KEY: apiKey }
+      return { BACKEND_OLLAMA_CLOUD_EXAMPLE_API_KEY: apiKey }
     },
     providerConfig: {
       id: 'ollama-cloud-example',
       name: 'Ollama Cloud (example)',
       baseUrl: 'https://ollama.com/v1',
-      envKey: 'OLLAMA_API_KEY',
+      envKey: 'BACKEND_OLLAMA_CLOUD_EXAMPLE_API_KEY',
       wireApi: 'responses',
     },
     defaultModel: 'gpt-oss:120b',

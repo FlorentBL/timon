@@ -654,6 +654,20 @@ function throughInterpreter(cmd: string, args: string[], interpreter: LaunchInte
 }
 
 /**
+ * Whether the next mission launch on this machine runs inside the fence at all,
+ * whatever its agent: the configuration and the probe `fenceMissionCommand`
+ * decides on. False with isolation `off` and wherever the host has no working
+ * mechanism (Windows, a kernel without Landlock). Read by the catalogue, which
+ * withdraws the modes a fenced launch cannot honour
+ * (`PermissionStrategy.unfencedOnlyModes`), and by the launch itself.
+ */
+export function missionFenceApplies(on: { cfg?: TimonConfig; fence?: HostFence | undefined } = {}): boolean {
+  const cfg = on.cfg ?? config();
+  const fence = 'fence' in on ? on.fence : getHost().fence;
+  return cfg.host.isolation.filesystem !== 'off' && hostFenceStatus(fence).state === 'ready';
+}
+
+/**
  * Whether the next launch of a mission of `target` will run inside a fence that
  * keeps the OS credential store read-only, asked before the provider builds its
  * command: `fenceMissionCommand` then decides for real, on the same configuration

@@ -70,6 +70,7 @@ import {
   type WorkflowRun,
   type WorkflowVariable,
 } from './types';
+import { sharedGet } from '@/lib/shared-read';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
@@ -219,7 +220,7 @@ function SettingsDialog({ open, workflow, definition, onChange, onWorkflow, onCl
   // The pilot is chosen among the live agents, never typed.
   useEffect(() => {
     if (!open) return;
-    void fetch('/api/ui/agents', { cache: 'no-store' }).then(readJson).then((value) => {
+    void sharedGet('/api/ui/agents').then(readJson).then((value) => {
       setAgents(Array.isArray(value.agents) ? (value.agents as { name: string }[]).filter((item) => typeof item.name === 'string') : []);
     }).catch(() => setAgents([]));
   }, [open]);

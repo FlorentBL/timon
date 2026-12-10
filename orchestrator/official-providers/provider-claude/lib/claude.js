@@ -58,7 +58,7 @@ export function commandPolicyDenyRules(policy) {
 
 /**
  * The folders a mission in `auto` edits without asking Claude's classifier: its working directory,
- * its memory folder and its `write` extra folders, as `Edit` rules (they cover every tool that edits
+ * its memory folder, its temporary folder and its `write` extra folders, as `Edit` rules (they cover every tool that edits
  * a file). The classifier would let most of these through anyway; a rule spares the round trip
  * and the odd card. The shell gets no such rule: Claude Code cannot bound a `Bash` rule to a folder,
  * and a bare `Bash` allow would skip the classifier for every command. A command it finds
@@ -69,7 +69,7 @@ export function commandPolicyDenyRules(policy) {
 export function projectEditRules(opts, platform = process.platform) {
     if (platform === 'win32')
         return [];
-    const dirs = [opts.cfg?.cwd, opts.memoryDir, ...(opts.extraDirs ?? []).filter((d) => d.mode === 'write').map((d) => d.path)];
+    const dirs = [opts.cfg?.cwd, opts.memoryDir, opts.tmpDir, ...(opts.extraDirs ?? []).filter((d) => d.mode === 'write').map((d) => d.path)];
     const rules = [];
     for (const dir of dirs) {
         if (typeof dir !== 'string' || !dir.startsWith('/') || /[()]/.test(dir))
@@ -149,6 +149,37 @@ export function writeGuardSettings(servers, platform = process.platform) {
     return { hooks: { PreToolUse: [{ matcher: WRITE_GUARD_MATCHER, hooks: [{ type: 'command', command, timeout: WRITE_GUARD_TIMEOUT_S }] }] } };
 }
 
+/** Claude Code's switch for deferred tool loading (`ToolSearch`). */
+export const TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH';
+
+/** Whether `url` is Anthropic's own API, the one endpoint known to expand `tool_reference` blocks. */
+function anthropicHost(url) {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host === 'anthropic.com' || host.endsWith('.anthropic.com');
+    }
+    catch {
+        return false;
+    }
+}
+
+/**
+ * Tool search off on any endpoint that is not Anthropic's own. With it on, the CLI declares MCP
+ * tools as deferred and sends their schema as a `tool_reference` block once `ToolSearch` selects
+ * them: only Anthropic's API expands that block. A compatible endpoint (Z.ai, Kimi, a local
+ * server, a proxy) leaves it as it is, so the model never sees the schema, never calls the tool,
+ * and searches again in a loop. Off, every tool is declared in full from the first request. A
+ * value the profile sets itself is kept.
+ */
+export function withToolSearchEnv(env, inherited = process.env) {
+    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
+    if (!base || anthropicHost(base))
+        return env;
+    if (env && typeof env[TOOL_SEARCH_ENV] === 'string')
+        return env;
+    return { ...(env ?? {}), [TOOL_SEARCH_ENV]: 'false' };
+}
+
 /** What the core reads about this provider (C1, C2); why its values are what they are: `profile.js`. */
 const CLAUDE = manifestBackend('claude');
 
@@ -213,6 +244,19 @@ export function hostRequestEvent(obj, unknown) {
     unknown.add(requestId);
     const subtype = typeof request.subtype === 'string' ? request.subtype.slice(0, 40) : 'unknown';
     return { type: 'host_request', payload: { type: 'host_request', kind: `claude:${subtype}`, requestId } };
+}
+
+/**
+ * A `control_cancel_request`: the CLI no longer waits on its request `request_id` (the MCP call
+ * that raised the elicitation was aborted, or timed out on the CLI's side). It becomes a
+ * `host_request_cancelled` event: the daemon closes the card and sends no answer. `null` without
+ * an id.
+ */
+export function hostRequestCancelledEvent(obj) {
+    const requestId = typeof obj.request_id === 'string' && obj.request_id ? obj.request_id : null;
+    if (!requestId)
+        return null;
+    return { type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId } };
 }
 
 /**
@@ -401,6 +445,10 @@ const legacy = {
             args.push('--resume-session-at', opts.resumeAt, '--fork-session');
         if (opts.memoryDir)
             args.push('--add-dir', opts.memoryDir);
+        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
+        // classifier treat a scratch file there like one in the project instead of asking.
+        if (opts.tmpDir)
+            args.push('--add-dir', opts.tmpDir);
         args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but
@@ -434,7 +482,7 @@ const legacy = {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
-            env: withThinkingEnv(env, thinking.env),
+            env: withToolSearchEnv(withThinkingEnv(env, thinking.env)),
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },
@@ -473,6 +521,13 @@ const legacy = {
             const event = hostRequestEvent(obj, unsupportedRequests);
             if (event)
                 return [event];
+        }
+        if (type === 'control_cancel_request') {
+            const event = hostRequestCancelledEvent(obj);
+            if (event) {
+                unsupportedRequests.delete(event.payload.requestId);
+                return [event];
+            }
         }
 
 

@@ -1,5 +1,6 @@
 /**
- * Whether a newer Timon is published for this build's channel
+ * Whether a newer Timon is published on the channel this daemon follows: the
+ * build's own, or the one `TIMON_UPDATE_CHANNEL` picks
  * (docs/AUTO-UPDATE.md §4, §6, P1b).
  *
  * One GET of the signed manifest, nothing in it but a generic User-Agent: no
@@ -87,9 +88,30 @@ export type UpdateOffer = {
   artifacts: UpdateArtifact[];
 };
 
+/** `TIMON_UPDATE_CHANNEL`: `auto` follows the channel the build was made for. */
+export type UpdateChannelSetting = 'auto' | 'stable' | 'beta';
+
+export function channelSettingOf(raw: string | undefined): UpdateChannelSetting {
+  return raw === 'stable' || raw === 'beta' ? raw : 'auto';
+}
+
+/**
+ * The channel a check reads: the setting, else the build's. A source build
+ * stays `dev` whatever the setting says, so it never checks.
+ */
+export function effectiveChannel(build: BuildChannel, setting: UpdateChannelSetting): BuildChannel {
+  if (build === 'dev' || setting === 'auto') return build;
+  return setting;
+}
+
 export type UpdateStatus = {
   installed: string;
+  /** The channel the check reads (`effectiveChannel`). */
   channel: BuildChannel;
+  /** The channel stamped on this build (`build-info.json`). */
+  buildChannel: BuildChannel;
+  /** The `TIMON_UPDATE_CHANNEL` setting. */
+  channelSetting: UpdateChannelSetting;
   /** The `TIMON_UPDATES_CHECK` setting. */
   enabled: boolean;
   state: UpdateState;
@@ -106,7 +128,10 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export type CheckerDeps = {
   enabled: () => boolean;
+  /** The channel stamped on this build; the setting below may point the check elsewhere. */
   channel: () => BuildChannel;
+  /** `TIMON_UPDATE_CHANNEL`; absent reads as `auto`. */
+  channelSetting?: () => UpdateChannelSetting;
   buildExpiresAt?: () => string | null;
   installed: () => string;
   keyring: () => readonly ReleasePublicKey[];
@@ -144,8 +169,8 @@ function artifactsOf(entry: ReleaseChannelEntry): UpdateArtifact[] {
 }
 
 /**
- * The entry a build of `channel` may be offered: a stable build reads
- * `stable` alone and never sees an rc; a beta build takes the higher of both.
+ * The entry a daemon following `channel` may be offered: on stable it reads
+ * `stable` alone and never sees an rc; on beta it takes the higher of both.
  */
 export function entryFor(payload: ReleasesPayload, channel: 'beta' | 'stable'): { entry: ReleaseChannelEntry; from: ReleaseChannel } | null {
   const { beta, stable } = payload.channels;
@@ -216,9 +241,14 @@ export async function readCapped(res: Response, max: number): Promise<string> {
 export class UpdateChecker {
   private offer: UpdateOffer | null = null;
   private offerExpiresAt = 0;
+  /** The channel the offer was read for: another channel's offer is never shown. */
+  private offerChannel: BuildChannel | null = null;
   private lastVerdict: 'up_to_date' | 'available' | 'failed' | null = null;
+  /** The channel of the last check that left the machine; the verdict above speaks for it alone. */
+  private checkedChannel: BuildChannel | null = null;
   private checkedAt: string | null = null;
   private running: Promise<UpdateStatus> | null = null;
+  private runningChannel: BuildChannel | null = null;
   /** Start of the last check that left the machine, whoever asked for it; 0 before the first. */
   private lastAttemptAt = 0;
   private consecutiveFailures = 0;
@@ -248,25 +278,40 @@ export class UpdateChecker {
     renameSync(tmp, this.deps.stateFile);
   }
 
+  private channelSetting(): UpdateChannelSetting {
+    return this.deps.channelSetting?.() ?? 'auto';
+  }
+
+  /** The channel a check reads now: the setting moves it without a restart. */
+  private channel(): BuildChannel {
+    return effectiveChannel(this.deps.channel(), this.channelSetting());
+  }
+
   /** Why no check runs, or `null` when one may. */
   private blocked(): 'off' | 'dev' | null {
-    if (this.deps.channel() === 'dev') return 'dev';
+    if (this.channel() === 'dev') return 'dev';
     if (!this.deps.enabled()) return 'off';
     return null;
   }
 
   status(): UpdateStatus {
     const blocked = this.blocked();
-    const offer = blocked === null && this.offer && this.offerExpiresAt > this.now().getTime() ? this.offer : null;
+    const channel = this.channel();
+    const offer = blocked === null && this.offer && this.offerChannel === channel && this.offerExpiresAt > this.now().getTime()
+      ? this.offer
+      : null;
     let state: UpdateState;
     if (blocked) state = blocked;
     else if (offer) state = 'available';
-    else if (this.lastVerdict === null) state = 'unchecked';
+    // Nothing checked yet, or checked for the channel left behind.
+    else if (this.lastVerdict === null || this.checkedChannel !== channel) state = 'unchecked';
     // An offer whose manifest expired is knowledge lost, not "up to date".
     else state = this.lastVerdict === 'available' ? 'unchecked' : this.lastVerdict;
     return {
       installed: this.deps.installed(),
-      channel: this.deps.channel(),
+      channel,
+      buildChannel: this.deps.channel(),
+      channelSetting: this.channelSetting(),
       enabled: this.deps.enabled(),
       state,
       checkedAt: this.checkedAt,
@@ -282,9 +327,11 @@ export class UpdateChecker {
    * by hand or by the desktop counts too, so the schedule never repeats it at once.
    * A retry is spread by `RETRY_JITTER` around its nominal wait; the interval
    * after a success is not, since the first check already spread the phase.
+   * A channel changed since the last check makes one due at once.
    */
   nextCheckAt(intervalMs: number): number {
     if (this.lastAttemptAt === 0) return this.firstDueAt;
+    if (this.checkedChannel !== this.channel()) return this.lastAttemptAt;
     const delay = checkDelayAfter(this.consecutiveFailures, intervalMs);
     if (this.consecutiveFailures === 0) return this.lastAttemptAt + delay;
     return this.lastAttemptAt + Math.round(delay * (1 + this.retryJitter));
@@ -298,10 +345,18 @@ export class UpdateChecker {
     this.firstDueAt = this.now().getTime() + delayMs;
   }
 
-  /** One check; concurrent callers share it. Never throws. */
+  /**
+   * One check; concurrent callers on the same channel share it. A caller who
+   * just changed the channel waits for the check under way, then gets one of
+   * its own. Never throws.
+   */
   check(): Promise<UpdateStatus> {
-    if (this.running) return this.running;
-    this.running = this.run().finally(() => { this.running = null; });
+    if (this.running) {
+      if (this.runningChannel === this.channel()) return this.running;
+      return this.running.then(() => this.check());
+    }
+    this.runningChannel = this.channel();
+    this.running = this.run().finally(() => { this.running = null; this.runningChannel = null; });
     return this.running;
   }
 
@@ -309,11 +364,12 @@ export class UpdateChecker {
     // Off or a source build: not a single request leaves the machine.
     if (this.blocked()) return this.status();
     this.lastAttemptAt = this.now().getTime();
+    const channel = this.channel() as 'beta' | 'stable';
+    this.checkedChannel = channel;
     const log = this.deps.log ?? ((message: string) => console.warn(`[updates] ${message}`));
     try {
       const installed = this.deps.installed();
       if (!isVersion(installed)) throw new Error(`installed version ${installed} is not x.y.z[-rc.N]`);
-      const channel = this.deps.channel() as 'beta' | 'stable';
       const res = await fetchManifest(this.deps.fetch ?? fetch, this.deps.url ?? RELEASES_URL);
       if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
       const body = await readCapped(res, ENVELOPE_MAX);
@@ -333,8 +389,9 @@ export class UpdateChecker {
           artifacts: artifactsOf(picked.entry),
         }
         : null;
-      const known = this.offer?.version ?? null;
+      const known = this.offerChannel === channel ? this.offer?.version ?? null : null;
       this.offer = offer;
+      this.offerChannel = channel;
       this.offerExpiresAt = Date.parse(payload.expiresAt);
       this.lastVerdict = offer ? 'available' : 'up_to_date';
       this.checkedAt = this.now().toISOString();

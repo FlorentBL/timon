@@ -236,8 +236,8 @@ import {
   belowHistoryFloor, contextWindowsWithShortKeys, cursorAfterPage, historyPageUrl, mergeOlderMessages, NO_HISTORY,
   OLDER_PAGES_MAX, parseHistoryEvents, parseHistoryPrelude, type HistoryCursor, type HistoryEvent,
 } from '@/lib/chat-history-page';
-import { spokenAnswer, turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
-import { answerSince, relayStep, type UndelegatedWatch } from '@/lib/gpt-live/relay';
+import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
+import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
 import { GptLiveStage } from '@/components/chat/gpt-live-stage';
@@ -307,6 +307,8 @@ import { applyMissionTitleChange, parseMissionTitleChange } from '@/lib/mission-
 import { nextHeaderScrollState } from '@/lib/header-scroll';
 import { projectSlugOf } from '@/lib/project-slug';
 import {
+  askAnswersOf,
+  askFormStateFromAnswers,
   buildAskAnswers,
   type AskUserQuestion,
 } from '@/lib/ask-user-answers';
@@ -589,6 +591,8 @@ type Msg = {
     script_changed?: string[];
     /** The other projects' files this call would write: the card says so before its buttons. */
     cross_project?: CrossProjectTarget[];
+    /** A question form's answers, as its resolution stored them (cf. `askAnswersOf`). */
+    answers?: Record<string, unknown>;
   };
   /** A command the agent asks the user to decide (role === 'command'). */
   cmd?: CommandRequestView;
@@ -634,6 +638,14 @@ type Msg = {
  *  startup context. */
 const LIVE_HISTORY_MESSAGES = 20;
 const LIVE_HISTORY_CHARS = 1500;
+
+/** A streamed agent bubble holds its prose as markdown in `text`, not in
+ *  `content`: the relay and the session history both render it before
+ *  reading it, or the voice hears nothing until a reload fills `content`. */
+const LIVE_RELAY_READER: RelayReader = {
+  markdown: (text) => agentTextHtml(text, currentHighlighterVersion()),
+  plain: (html) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '',
+};
 
 function voiceBubbleHtml(text: string): string {
   return `<p>${escapeHtml(text.replace(/\s+/g, ' ').trim())}</p>`;
@@ -4094,14 +4106,16 @@ export function ChatClient({
     }
     if (meta.type === 'permission_resolved') {
       // A paste keeps `behavior: 'deny'` for older readers; `choice` says what was clicked.
-      const p = payload as { id?: string; behavior?: 'allow' | 'deny'; choice?: string; script_changed?: unknown };
+      const p = payload as { id?: string; behavior?: 'allow' | 'deny'; choice?: string; script_changed?: unknown; decision?: unknown };
       if (!p.id) return;
       const changed = scriptChangedOf(p.script_changed);
+      // What the person answered to a question form: the card keeps showing it.
+      const answers = askAnswersOf(p.decision);
       setMessages((m) =>
         m.map((x) => {
           if (!x.perm || x.perm.request_id !== p.id) return x;
           const state: PermissionState = p.choice === 'paste' ? 'pasted' : p.behavior === 'allow' ? 'allowed' : 'denied';
-          return { ...x, perm: { ...x.perm, state, ...(changed.length ? { script_changed: changed } : {}) } };
+          return { ...x, perm: { ...x.perm, state, ...(changed.length ? { script_changed: changed } : {}), ...(answers ? { answers } : {}) } };
         }),
       );
       // Clear the "action requise" badge in the sidebar as soon as the
@@ -5823,7 +5837,6 @@ export function ChatClient({
   useEffect(() => { if (currentMissionId) void flushJournal(); }, [currentMissionId, flushJournal]);
 
   const liveHistory = useCallback((): LiveHistoryMessage[] => {
-    const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
     const out: LiveHistoryMessage[] = [];
     const thread = messagesRef.current;
     // From the end: only the last messages are sent, and the agent's ones
@@ -5833,8 +5846,8 @@ export function ChatClient({
       if (message.role !== 'user' && message.role !== 'agent') continue;
       // A peer agent's injected turn is not the user speaking.
       if (message.role === 'user' && message.origin) continue;
-      const html = message.content + (message.text ? agentTextHtml(message.text, currentHighlighterVersion()) : '');
-      const text = plain(html).replace(/\s+/g, ' ').trim().slice(0, LIVE_HISTORY_CHARS);
+      const html = message.content + (message.text ? LIVE_RELAY_READER.markdown(message.text) : '');
+      const text = LIVE_RELAY_READER.plain(html).replace(/\s+/g, ' ').trim().slice(0, LIVE_HISTORY_CHARS);
       if (text) out.push({ role: message.role === 'user' ? 'user' : 'assistant', text });
     }
     return out.reverse();
@@ -5903,7 +5916,7 @@ export function ChatClient({
     if (!head.started) return;
     liveDelegations.current.shift();
     undelegatedTurn.current = null;
-    const text = spokenAnswer(answerSince(messages, head.before), (fragment) => new DOMParser().parseFromString(fragment, 'text/html').body.textContent ?? '');
+    const text = delegationAnswer(messages, head.before, LIVE_RELAY_READER);
     gptLiveReply(head.id, text || i18n('chatSurface.noWrittenAnswer'), !!text);
   }, [thinking, messages, gptLiveReply]);
 
@@ -5913,7 +5926,7 @@ export function ChatClient({
       thinking,
       delegationPending: liveDelegations.current.length > 0,
       messages,
-    }, (fragment) => new DOMParser().parseFromString(fragment, 'text/html').body.textContent ?? '');
+    }, LIVE_RELAY_READER);
     undelegatedTurn.current = step.watch;
     if (step.relay) gptLiveInform(step.relay);
   }, [thinking, messages, gptLiveState, gptLiveInform]);
@@ -6639,55 +6652,6 @@ export function ChatClient({
             </BlockResizeContext.Provider>
           </div>
 
-          {/* Narrow chat: one trigger per column that holds something, on its
-              own side, plus the missions list when no column holds it. Sat
-              right under the thread, above the running-tool and delegation
-              bars so it never covers them, out of the thread's way: the zero-height
-              row costs no layout, and the thread's bottom padding keeps its
-              last line clear of them. */}
-          {tiroir && !compact && (
-            <div className="relative z-20 h-0">
-              {(rails.left.visible || accesMissions) && (
-                // This strip sits in the column's flow, past its nav padding:
-                // adding `--timon-nav-w` again pushed the buttons 56px in on desktop.
-                <div className="absolute bottom-1 left-1.5 flex gap-1">
-                  {rails.left.visible && (
-                    <DeclencheurPanneau
-                      cible="chat-panel-left"
-                      label={i18n('chatPage.openLeftColumn')}
-                      ouvert={panneau === 'left'}
-                      onClick={() => ouvrirPanneau('left')}
-                    >
-                      <PanelLeftOpen className="size-4" />
-                    </DeclencheurPanneau>
-                  )}
-                  {accesMissions && (
-                    <DeclencheurPanneau
-                      cible="chat-panel-missions"
-                      label={i18n('chatPage.openMissions')}
-                      ouvert={panneau === 'missions'}
-                      onClick={() => ouvrirPanneau('missions')}
-                    >
-                      <Menu className="size-4" />
-                    </DeclencheurPanneau>
-                  )}
-                </div>
-              )}
-              {rails.right.visible && (
-                <div className="absolute bottom-1 right-1.5 md:right-[calc(var(--timon-island-gap)+6px)]">
-                  <DeclencheurPanneau
-                    cible="chat-panel-right"
-                    label={i18n('chatPage.openRightColumn')}
-                    ouvert={panneau === 'right'}
-                    onClick={() => ouvrirPanneau('right')}
-                  >
-                    <PanelRightOpen className="size-4" />
-                  </DeclencheurPanneau>
-                </div>
-              )}
-            </div>
-          )}
-
           {llmProgress && <LlmSwitchProgressBar progress={llmProgress} compact={dense} />}
 
           {/* What is running, docked on the composer's tab: the tool in
@@ -6778,6 +6742,46 @@ export function ChatClient({
               stopTurn,
               onNewConversation: newConversation,
               newMission,
+              // Narrow chat: one trigger per column that holds something, on
+              // its own side of the composer's tab, plus the missions list
+              // when no column holds it. Floating over the thread, they
+              // covered its last line and crowded the composer on a phone.
+              columnToggles: tiroir && !compact ? {
+                left: (rails.left.visible || accesMissions) ? (
+                  <>
+                    {rails.left.visible && (
+                      <DeclencheurPanneau
+                        cible="chat-panel-left"
+                        label={i18n('chatPage.openLeftColumn')}
+                        ouvert={panneau === 'left'}
+                        onClick={() => ouvrirPanneau('left')}
+                      >
+                        <PanelLeftOpen className="size-4" />
+                      </DeclencheurPanneau>
+                    )}
+                    {accesMissions && (
+                      <DeclencheurPanneau
+                        cible="chat-panel-missions"
+                        label={i18n('chatPage.openMissions')}
+                        ouvert={panneau === 'missions'}
+                        onClick={() => ouvrirPanneau('missions')}
+                      >
+                        <Menu className="size-4" />
+                      </DeclencheurPanneau>
+                    )}
+                  </>
+                ) : null,
+                right: rails.right.visible ? (
+                  <DeclencheurPanneau
+                    cible="chat-panel-right"
+                    label={i18n('chatPage.openRightColumn')}
+                    ouvert={panneau === 'right'}
+                    onClick={() => ouvrirPanneau('right')}
+                  >
+                    <PanelRightOpen className="size-4" />
+                  </DeclencheurPanneau>
+                ) : null,
+              } : null,
             }}
           />
         </div>
@@ -7885,6 +7889,15 @@ function PermissionCard({
   });
   // Free text typed in each question's own field (its answer, or a remark on the pick).
   const [custom, setCustom] = useState<Record<string, string>>(() => draft?.custom ?? {});
+  // A decided card shows the answers its resolution stored, not this state:
+  // the state is empty again after a reload, or in another window.
+  const sentAnswers = perm.answers;
+  const sent = useMemo(
+    () => (isAskUser && !answerable && sentAnswers ? askFormStateFromAnswers(askQuestions, sentAnswers) : null),
+    // `askQuestions` is rebuilt every render; it only changes with the payload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isAskUser, answerable, sentAnswers, perm.input, recovered],
+  );
   useEffect(() => {
     if (!isAskUser || !answerable) return;
     saveAskDraft(sessionDraftStorage(), missionId, askQuestions, { picks, custom });
@@ -8152,9 +8165,9 @@ function PermissionCard({
           ) : isAskUser ? (
             <AskUserForm
               questions={askQuestions}
-              picks={picks}
+              picks={sent?.picks ?? picks}
               setPicks={setPicks}
-              custom={custom}
+              custom={sent?.custom ?? custom}
               setCustom={setCustom}
               state={lateAnswer ? 'pending' : effectiveState}
               busy={busy}

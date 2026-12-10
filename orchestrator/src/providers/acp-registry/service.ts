@@ -34,7 +34,7 @@ import { registerLaunchProvenance } from '../../backends/launch-provenance.js';
 import { sealFor } from '../../backends/launch-seal.js';
 import { createProviderBinary } from '../../backends/provider-binary.js';
 import { providerMcpPlan } from '../../backends/provider-mcp.js';
-import type { PermissionMode } from '../../backends/permission-models.js';
+import { PERMISSION_MODES, type PermissionMode } from '../../backends/permission-models.js';
 import { beginProviderSwap, registerProvider, registerTrustedProfile, ProviderDefinitionError } from '../../backends/registry.js';
 import type { BackendProfile } from '../../backends/types.js';
 import {
@@ -126,12 +126,19 @@ export function dialectIdOf(agentId: string): string {
 
 /**
  * The session modes a registry agent announces for its own approval policy, by registry id: which one each
- * Timon permission mode selects when the session opens. An agent absent from here keeps the mode it opens in,
- * and every request it sends still reaches the card and the classifier.
+ * Timon permission mode selects when the session opens. Every entry falls back on `RESTRICTIVE_SESSION_MODES`
+ * when the agent does not announce the id it names, and an agent absent from here gets those alone
+ * (`registrySessionModes`).
  *
  * Mistral Vibe announces its approval policies as session modes (`ask`, `accept-edits` its default,
  * `smart-approve`, `auto-approve`), through `session/set_mode` and a `mode` config option alike. Left on
  * `accept-edits`, it asks before every command and every MCP tool, whatever the agent's permission mode says.
+ *
+ * Devin (`devin acp`) opens every session in `accept-edits` and ignores its own config file and
+ * `DEVIN_PERMISSION_MODE` there; it announces `accept-edits`, `smart`, `ask`, `plan` and `bypass`. `default`
+ * maps to `ask`, the mode that asks before acting. No `auto`: nobody measured what `smart` lets through on its
+ * own, so Timon's Auto is not offered for Devin. `dontAsk` is left to the restrictive fallback: it means "never
+ * prompt, deny what is not allowed", and must not become `bypass`.
  */
 const REGISTRY_SESSION_MODES: Readonly<Record<string, Readonly<Partial<Record<PermissionMode, string>>>>> = {
   'mistral-vibe': {
@@ -141,11 +148,58 @@ const REGISTRY_SESSION_MODES: Readonly<Record<string, Readonly<Partial<Record<Pe
     auto: 'smart-approve',
     bypassPermissions: 'auto-approve',
   },
+  devin: {
+    plan: 'plan',
+    default: 'ask',
+    acceptEdits: 'accept-edits',
+    bypassPermissions: 'bypass',
+  },
 };
+
+/**
+ * The ids an agent commonly gives the mode that asks before it edits or runs anything, most common last. An
+ * agent held in one of them sends every action to Timon's gate, which settles it by the mission's permission
+ * mode: `plan` refuses writes, `acceptEdits` lets edits inside the project through, `bypassPermissions` allows
+ * all without a card. That is what makes every Timon mode true of an agent nobody wrote a table for. An agent
+ * left in a mode of its own that approves edits by itself (Devin and Vibe open in `accept-edits`) would edit
+ * files in `plan` without Timon ever being asked: Timon declares no `fs` capability, the agent writes itself.
+ */
+const RESTRICTIVE_SESSION_MODES: readonly string[] = ['ask', 'default'];
+
+/**
+ * The `sessionModes` of a registry agent: its own table where there is one, each entry followed by the
+ * restrictive ids, and the restrictive ids alone for every other permission mode. `plan` tries the agent's own
+ * `plan` first. An agent that announces none of these ids keeps the mode it opens in (the driver says so in the
+ * log), and the catalogue marks its permissions unverified (`registryAgentSpec`).
+ */
+export function registrySessionModes(agentId: string): Readonly<Partial<Record<PermissionMode, readonly string[]>>> {
+  const own = Object.hasOwn(REGISTRY_SESSION_MODES, agentId) ? REGISTRY_SESSION_MODES[agentId] : undefined;
+  const table: Partial<Record<PermissionMode, readonly string[]>> = {};
+  for (const mode of PERMISSION_MODES) {
+    const first = own?.[mode] ?? (mode === 'plan' ? 'plan' : undefined);
+    table[mode] = [...new Set([...(first ? [first] : []), ...RESTRICTIVE_SESSION_MODES])];
+  }
+  return table;
+}
+
+/**
+ * The permission modes a registry agent is offered in. Timon's Auto stands for a judge of the agent's own, so it
+ * is offered only for an agent whose table names the mode that judge runs in; elsewhere an agent left on `auto`
+ * runs in `acceptEdits`, as the core resolves a mode a provider does not honour.
+ */
+export function registrySupportedModes(agentId: string): readonly PermissionMode[] {
+  const own = Object.hasOwn(REGISTRY_SESSION_MODES, agentId) ? REGISTRY_SESSION_MODES[agentId] : undefined;
+  return PERMISSION_MODES.filter((mode) => mode !== 'auto' || own?.auto !== undefined);
+}
+
+/** What the person reads on an agent nobody wrote a table for, beside its permission modes. */
+const UNVERIFIED_PERMISSIONS_NOTE =
+  'Timon has no table for this agent\'s own modes: it holds it in its "ask" or "default" mode when it has one, so every action comes to Timon.';
 
 /** What the ACP runtime is told about an agent installed from the registry: the row `defineProvider` reads. */
 export function registryAgentSpec(agent: InstalledAgent, command: string, icon: string | null): AcpAgentSpec {
   const dialectId = dialectIdOf(agent.id);
+  const reviewed = Object.hasOwn(REGISTRY_SESSION_MODES, agent.id);
   return {
     id: dialectId,
     args: agent.args,
@@ -158,9 +212,12 @@ export function registryAgentSpec(agent: InstalledAgent, command: string, icon: 
     // so Timon never starts one by itself. The sentence says which step to take, never a billed one.
     signIn: registrySignIn(agent.name, command, agent.authMethods ?? null),
     modelProbe: 'session-new',
-    ...(Object.hasOwn(REGISTRY_SESSION_MODES, agent.id) ? { sessionModes: REGISTRY_SESSION_MODES[agent.id] } : {}),
-    // The registry logo, already checked (`icon.ts`): the catalogue serves it as a data URL, the browser fetches nothing.
-    ...(icon ? { declares: { brand: { svg: icon } } } : {}),
+    sessionModes: registrySessionModes(agent.id),
+    declares: {
+      // The registry logo, already checked (`icon.ts`): the catalogue serves it as a data URL, the browser fetches nothing.
+      ...(icon ? { brand: { svg: icon } } : {}),
+      ...(reviewed ? {} : { unverified: [{ subject: 'permissions', note: UNVERIFIED_PERMISSIONS_NOTE }] }),
+    },
   };
 }
 
@@ -198,7 +255,7 @@ function defaultRegister(agent: InstalledAgent, command: string, icon: string | 
   // The program the user installed and the daemon verified: probing its models needs no allowlist entry
   // (a downloaded program is on no PATH and in no operator list), still no environment of the daemon's.
   const binary = createProviderBinary({ pluginId: ACP_REGISTRY_OWNER, trusted: true, authorizedBinaries: [command] });
-  const definition = defineProvider({
+  const defined = defineProvider({
     mcp: (spawn, options) => {
       // The launch of THIS agent only: another backend's seal is not this agent's to read.
       const live = sealFor(spawn.missionId);
@@ -208,6 +265,8 @@ function defaultRegister(agent: InstalledAgent, command: string, icon: string | 
     // The one program this agent runs is the installed command, whatever label the definition declares it under.
     binary: { converse: (_label, args, options) => binary.api.converse(command, args, options) },
   }, registryAgentSpec(agent, command, icon));
+  // An ACP row has no field for the modes an agent is offered in: the definition carries them.
+  const definition = { ...defined, permission: { ...defined.permission, supportedModes: registrySupportedModes(agent.id) } };
   let offProvider: () => void;
   try {
     offProvider = registerProvider(ACP_REGISTRY_OWNER, definition);

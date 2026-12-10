@@ -1,5 +1,6 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
@@ -1313,6 +1314,12 @@ if (!cols.includes('parent_agent')) db.exec(`ALTER TABLE missions ADD COLUMN par
 if (!cols.includes('task_id')) db.exec(`ALTER TABLE missions ADD COLUMN task_id TEXT`);
 if (!cols.includes('routine_id')) db.exec(`ALTER TABLE missions ADD COLUMN routine_id TEXT`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_parent ON missions(parent_mission_id)`);
+// Missions once written as their own parent are made roots again: see
+// `mission-lineage-repair.ts`.
+{
+  const repaired = repairSelfParentedMissions(db);
+  if (repaired > 0) console.log(`[db] ${repaired} mission(s) named as their own parent: parent cleared`);
+}
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_task ON missions(task_id)`);
 // — a mission_complete retry (e.g. zombie sweep at boot) finds the flag set and does
 // not re-spawn. MCP override: when set (JSON array), replaces cfg.mcp_servers instead
@@ -4139,6 +4146,13 @@ const eventsAfterStmt = db.prepare(
   `SELECT id, mission_id, type, timestamp, payload FROM events WHERE id > ? AND rewound_by IS NULL ORDER BY id LIMIT ?`,
 );
 const maxEventIdStmt = db.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events`);
+/** True once the catch-up has reached the head. `insertEvent` is the only
+ *  writer of `events` and indexes each row itself, so nothing written after
+ *  that point needs the catch-up. Rewinding `event_cursor` for a full rebuild
+ *  means deleting this key too. */
+function missionSearchLive(): boolean {
+  return ((getSearchStateStmt.get('live') as { v: number } | undefined)?.v ?? 0) === 1;
+}
 const unindexedMissionsStmt = db.prepare(
   `SELECT id, mission, started_at FROM missions m
     WHERE NOT EXISTS (SELECT 1 FROM mission_search s WHERE s.mission_id = m.id AND s.event_id IS NULL)`,
@@ -7484,6 +7498,12 @@ export const dbApi = {
     }
     const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    if (missionSearchLive()) {
+      // Every event past the cursor went through `insertEvent`, which indexed
+      // it: rescanning them would only redo that work.
+      if (maxEventId > cursor) setSearchStateStmt.run('event_cursor', maxEventId);
+      return { scanned: 0, indexed: 0, cursor: Math.max(cursor, maxEventId), maxEventId, done: true };
+    }
     const rows = eventsAfterStmt.all(cursor, Math.max(1, Math.min(5000, batch))) as {
       id: number; mission_id: string; type: string; timestamp: number; payload: string;
     }[];
@@ -7498,15 +7518,21 @@ export const dbApi = {
         indexed += dbApi.indexMissionEvent(e.mission_id, e.id, e.type, payload, e.timestamp);
       }
       setSearchStateStmt.run('event_cursor', last);
+      // The head as it stood when this batch started: the events written
+      // since were indexed by `insertEvent`, so the catch-up is over for good.
+      // Comparing against the live head instead never ends on a busy daemon.
+      if (rows.length === 0 || last >= maxEventId) setSearchStateStmt.run('live', 1);
     });
     run();
     return { scanned: rows.length, indexed, cursor: last, maxEventId, done: rows.length === 0 || last >= maxEventId };
   },
   /** Catch-up progress, to display it rather than let people believe the index is
-   *  complete when it is at 12 %. */
+   *  complete when it is at 12 %. Once the catch-up has reached the head, the
+   *  cursor follows it: `insertEvent` indexes every new event as it is written. */
   missionSearchProgress(): { cursor: number; maxEventId: number; fragments: number; done: boolean } {
-    const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
+    const stored = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    const cursor = missionSearchLive() ? Math.max(stored, maxEventId) : stored;
     const fragments = (db.prepare(`SELECT COUNT(*) AS c FROM mission_search`).get() as { c: number }).c;
     return { cursor, maxEventId, fragments, done: cursor >= maxEventId };
   },
@@ -8101,6 +8127,13 @@ export const dbApi = {
       routineId?: string | null;
     },
   ): void {
+    // A mission is never its own parent. The self-loop breaks every ancestry
+    // walk (the delegation guard refuses it as a cycle for each descendant),
+    // so it is dropped here, whichever spawn path computed it.
+    if (lineage.parentMissionId === id) {
+      console.warn(`[db] mission ${id} named as its own parent: parent dropped`);
+      lineage = { ...lineage, parentMissionId: null };
+    }
     setMissionLineageStmt.run(
       lineage.parentMissionId ?? null,
       lineage.parentAgent ?? null,

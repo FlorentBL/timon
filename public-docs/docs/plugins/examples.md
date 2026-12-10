@@ -2071,16 +2071,18 @@ From `examples/plugin-provider/lib/index.js`, line 17 (excerpt):
     custom: true,
     // Resolve on every mission launch, including short-lived token refresh.
     // The daemon never relays the error message; keep credentials out of it.
+    // On the Codex provider, return the variable `envKey` names and nothing
+    // else; its name starts with `OPENAI_` or `BACKEND_`.
     env: () => {
       const apiKey = String(ctx.settings.get('apiKey') ?? '')
       if (!apiKey) throw new Error('apiKey setting is empty')
-      return { OLLAMA_API_KEY: apiKey }
+      return { BACKEND_OLLAMA_CLOUD_EXAMPLE_API_KEY: apiKey }
     },
     providerConfig: {
       id: 'ollama-cloud-example',
       name: 'Ollama Cloud (example)',
       baseUrl: 'https://ollama.com/v1',
-      envKey: 'OLLAMA_API_KEY',
+      envKey: 'BACKEND_OLLAMA_CLOUD_EXAMPLE_API_KEY',
       wireApi: 'responses',
     },
     defaultModel: 'gpt-oss:120b',
@@ -2164,6 +2166,16 @@ export const CURSOR = Object.freeze({
     ]),
   },
 });
+
+/**
+ * The permission modes a Cursor agent is offered in: an ACP row has no field for them, the definition carries them
+ * (`index.js`). No `auto`: Timon's Auto hands each action to a judge of the CLI's own, selected through a session
+ * mode, and this row maps none (no `sessionModes`). Cursor asks for every tool use, so the other modes hold: Timon's
+ * gate settles each request by the agent's mode. An agent left on `auto` runs in `acceptEdits`.
+ *
+ * @type {readonly import('@timon-ai/sdk/provider').PermissionMode[]}
+ */
+export const CURSOR_SUPPORTED_MODES = Object.freeze(['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
 ```
 
 From `examples/plugin-provider-cursor/lib/extensions.js`, line 29 (excerpt):
@@ -2221,7 +2233,8 @@ export async function apply(ctx) {
   // The daemon launches, and the operator authorized, the first name: the one that resolved.
   const names = [program, ...CURSOR.binary.names.filter((name) => name !== program)]
   // Refused here, naming the program, until the operator authorizes it: nothing below runs without that.
-  ctx.provider.registerProvider(ctx.provider.runtime.acp.defineProvider(ctx.provider, { ...CURSOR, binary: { ...CURSOR.binary, names } }))
+  const definition = ctx.provider.runtime.acp.defineProvider(ctx.provider, { ...CURSOR, binary: { ...CURSOR.binary, names } })
+  ctx.provider.registerProvider({ ...definition, permission: { ...definition.permission, supportedModes: [...CURSOR_SUPPORTED_MODES] } })
 
   // The profile on that provider: what the agent editor and the LLM selector list. Models come from Cursor itself
   // (`modelProbe`), so none is written here. No `fallbackRank`: a provider of unknown calibre is never chosen automatically.

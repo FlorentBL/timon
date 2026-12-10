@@ -38,6 +38,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import type { TimonConfig } from '../config/schema.js';
 import { TIMON_HOME } from '../paths.js';
+import { hostCache } from './host-cache.js';
 
 /** The only folders of `TIMON_HOME` that may hold an executable. */
 export const TIMON_HOME_EXECUTABLE_DIRS: readonly string[] = Object.freeze(['plugins', 'providers']);
@@ -134,8 +135,32 @@ function safeRoots(): readonly string[] {
   try { return rootsSource(); } catch { return []; }
 }
 
+/** The folders of the fence's write list, as the live configuration gives them now: part of the key of any answer built on this module. */
+export function missionWritableRoots(): readonly string[] {
+  return safeRoots();
+}
+
+/**
+ * The links of every path the daemon checks, remembered for one window of
+ * `host-cache.ts`: binary resolution checks a dozen candidates per spawn and
+ * `neutralGitEnv` every PATH entry per git call, each a `realpath` that walks
+ * the path's folders. A link in a folder this module refuses is refused as
+ * typed, cached or not. One in a folder it accepts (a system temporary
+ * folder, the home without a fence) can be swapped behind a cached answer,
+ * but a mission that writes there can already put a program there that the
+ * check accepts: the window opens nothing the check left closed. The write
+ * list is read live, never cached. A path that does not exist is kept as
+ * typed, like before.
+ */
+const realpaths = hostCache<string>();
+
 function canonical(path: string): string {
-  try { return realpathSync(path); } catch { return path; }
+  const known = realpaths.get(path);
+  if (known !== undefined) return known;
+  let resolved = path;
+  try { resolved = realpathSync(path); } catch { /* kept as typed */ }
+  realpaths.set(path, resolved);
+  return resolved;
 }
 
 /**

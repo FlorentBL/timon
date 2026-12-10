@@ -14,9 +14,24 @@
  */
 
 import { marked, Marked, type Tokens, type Token } from 'marked';
-import DOMPurify from 'isomorphic-dompurify';
+import type { DOMPurify as Purifier } from 'isomorphic-dompurify';
 import { t, getLocale } from './i18n';
 import hljs from 'highlight.js/lib/core';
+
+let purifier: Purifier | null = null;
+
+/**
+ * The sanitizer, loaded on its first use. On the server it builds a jsdom
+ * window: about a thousand files that a static import read with the module
+ * graph of every page, whether or not the page sanitized anything. On a
+ * Windows machine just updated, Defender scans each of them at its first
+ * opening: 5 s of the first page, measured.
+ */
+function purify(): Purifier {
+  // A synchronous load, deferred: `import()` would make every sanitizer async.
+  purifier ??= (require('isomorphic-dompurify') as { default: Purifier }).default;
+  return purifier;
+}
 
 // The grammars weigh four times the core: they load on demand
 // (`loadHighlighter`), started as soon as this module runs. A block rendered
@@ -351,12 +366,13 @@ export type SanitizeOptions = {
 /** Sanitized HTML of rendered markdown, its links decorated as `options` asks. */
 export function sanitizeMarkdownHtml(raw: string, options: SanitizeOptions = {}): string {
   // Installed for this call only: the instance is shared with the other sanitizers.
-  DOMPurify.addHook('uponSanitizeAttribute', rewriteLocalFileHref);
+  const sanitizer = purify();
+  sanitizer.addHook('uponSanitizeAttribute', rewriteLocalFileHref);
   let fragment: DocumentFragment;
   try {
-    fragment = DOMPurify.sanitize(raw, SANITIZE_CONFIG);
+    fragment = sanitizer.sanitize(raw, SANITIZE_CONFIG);
   } finally {
-    DOMPurify.removeHook('uponSanitizeAttribute', rewriteLocalFileHref);
+    sanitizer.removeHook('uponSanitizeAttribute', rewriteLocalFileHref);
   }
   stripFetchingAttributes(fragment);
   replaceImages(fragment);
@@ -416,7 +432,7 @@ export function highlightCode(code: string, lang: string | null): string {
   } else {
     out = escapeHtml(code);
   }
-  return DOMPurify.sanitize(out);
+  return purify().sanitize(out);
 }
 
 /**

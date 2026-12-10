@@ -321,6 +321,20 @@ test('close rejects the turn in flight and calls onClose once', async () => {
   assert.equal(rig.closed(), 1);
 });
 
+test('a turn cut by close ends as cancelled, not as an error', async () => {
+  const rig = launch();
+  await rig.driver.start();
+  rig.events.length = 0;
+  const turn = rig.driver.prompt('slow');
+  await new Promise((r) => setTimeout(r, 30));
+  rig.driver.close();
+  await assert.rejects(turn);
+  const r = result(rig.events);
+  assert.equal(r.subtype, 'cancelled');
+  assert.equal(r.is_error, false);
+  assert.equal('error' in r, false);
+});
+
 /* ── Resuming ───────────────────────────────────────────────────────────── */
 
 test('resume: session/resume when announced, its history replay dropped, no system prompt again', async () => {

@@ -33,7 +33,16 @@
       "lockedConfig": "Lo decide timon.config.json.",
       "showClosedNotices": "Mostra di nuovo le schede chiuse",
       "closedNoticesShown": "Le schede chiuse verranno mostrate di nuovo.",
-      "closedNoticesFailed": "Impossibile mostrare di nuovo le schede chiuse."
+      "closedNoticesFailed": "Impossibile mostrare di nuovo le schede chiuse.",
+      "channel": {
+        "title": "Canale di aggiornamento",
+        "stable": "Stabile",
+        "beta": "Beta",
+        "status": {
+          "stable": "Versioni dopo la prova in beta",
+          "beta": "Nuove versioni appena pubblicate"
+        }
+      }
     }
   }
 }

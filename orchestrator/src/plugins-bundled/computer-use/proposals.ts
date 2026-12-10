@@ -33,6 +33,7 @@ import { isAutonomousMission, killRunningForAgent, patchAgentConfig, relaunchBef
 import { agentDir } from '../../paths.js';
 import { computerMachineOwnerRefusal, machineDisplayName, resolveOwnMachine } from './hosts.js';
 import { apiError } from '../../api-error.js';
+import { splitCardMessage } from '../../chat-post.js';
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
 import { db, dbApi, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow, type UserRow } from '../../db.js';
 import { BRAND } from '../../brand.js';
@@ -264,6 +265,7 @@ function applyAlways(row: LayoutProposalRow, proposal: ComputerUseProposal, req:
 export function registerComputerUseProposalKind(): void {
   registerProposalKind(COMPUTER_USE_PROPOSAL_KIND, {
     label: 'computer-use request',
+    tool: 'computer_use_propose',
     revalidate: (payload) => {
       const valid = stillValid(payload, Date.now());
       return 'problems' in valid ? valid.problems : [];
@@ -344,7 +346,9 @@ export function proposeComputerUse(req: Request, raw: unknown): { status: number
         + 'Propose the applications you need with addApps instead.'),
     };
   }
-  const parsed = ProposalBody.safeParse(raw ?? {});
+  const card = splitCardMessage(raw);
+  if (!card.ok) return { status: 400, body: apiError('computer_proposal_invalid', card.defect) };
+  const parsed = ProposalBody.safeParse(card.rest);
   if (!parsed.success) {
     return { status: 400, body: apiError('computer_proposal_invalid', 'Expected { agent, addApps?: (string | { app, mode })[<=20], removeApps?: string[<=20], enable?: boolean, note?: string }.') };
   }
@@ -379,7 +383,9 @@ export function proposeComputerUse(req: Request, raw: unknown): { status: number
   }
   const now = Date.now();
   const payload: ComputerUseProposal = { agent, addApps: settled, removeApps, ...(enable !== undefined ? { enable } : {}), ...(machine ? { machine } : {}), before, expiresAt: now + COMPUTER_USE_PROPOSAL_TTL_MS };
-  const row = createLayoutProposal({ id: randomUUID(), kind: COMPUTER_USE_PROPOSAL_KIND, mission, owner, payload, note: note ?? null });
+  const row = createLayoutProposal({
+    id: randomUUID(), kind: COMPUTER_USE_PROPOSAL_KIND, mission, owner, payload, note: note ?? null, message: card.message,
+  });
   auditRequest(req, 'computer.proposal.created', row.id);
   return {
     status: 202,

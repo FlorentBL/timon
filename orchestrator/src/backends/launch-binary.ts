@@ -25,7 +25,9 @@ import { config } from '../config/load.js';
 import {
   binKey, canonicalExecutable, canonicalPath, execDeniedReason, isSubscriptionCli, PluginPolicyError, resolveExecutable, samePath,
 } from '../plugins/policy.js';
-import { backendTrust, dialectDeclarations, isOfficialDialect, profileDeclarations, registeredBackendOwners, activeProfiles } from './registry.js';
+import {
+  backendTrust, dialectDeclarations, isManagedProfileLaunch, isOfficialDialect, profileDeclarations, registeredBackendOwners, activeProfiles,
+} from './registry.js';
 import { baseBackendId } from './instance-id.js';
 import { clearLaunchCard, raiseLaunchCard } from './launch-card.js';
 import { launchProvenance } from './launch-provenance.js';
@@ -42,8 +44,19 @@ function ownerOf(backend: string): string {
 }
 
 
-export function assertLaunchBinary(backend: string, cmd: string): void {
+/**
+ * Who answers for the PROGRAM a launch starts. A plugin's Responses profile on an official provider
+ * (`managed-profile.ts`) brings an endpoint and a token, nothing that chooses or runs a program: its
+ * launch is the provider's own, judged as such here and by nothing else — the mission's credentials,
+ * the vault and the accounts still read `backendTrust`, which keeps it third party.
+ */
+function launchTrust(backend: string): ReturnType<typeof backendTrust> {
   const trust = backendTrust(backend);
+  return trust === 'third-party' && isManagedProfileLaunch(backend) ? 'official' : trust;
+}
+
+export function assertLaunchBinary(backend: string, cmd: string): void {
+  const trust = launchTrust(backend);
   if (trust === 'core') return;
   const declared = (profileDeclarations(backend)?.binary?.names ?? []).map(binKey);
   const owner = ownerOf(backend);
@@ -195,7 +208,7 @@ function passedOverProgram(backend: string, cmd: string): string | null {
  * A refusal raises an `action_required` card (`launch-card.ts`, TODO #598).
  */
 export function assertLaunchAuthorized(backend: string, cmd: string): { program: string; pin: LaunchPin | null } {
-  if (backendTrust(backend) !== 'third-party') return { program: cmd, pin: null };
+  if (launchTrust(backend) !== 'third-party') return { program: cmd, pin: null };
   const owner = ownerOf(backend);
   const resolved = resolveExecutable(cmd);
   if (!resolved) {
@@ -241,7 +254,7 @@ export function assertLaunchAuthorized(backend: string, cmd: string): { program:
  * as it was: the identity check skips or refuses it, and a spawn of nothing ends on its `missing` notice.
  */
 export function pinIdentifiedProgram(backend: string, cmd: string): { program: string; pin: LaunchPin | null } {
-  if (backendTrust(backend) === 'third-party' || !profileDeclarations(backend)?.binary?.identity) return { program: cmd, pin: null };
+  if (launchTrust(backend) === 'third-party' || !profileDeclarations(backend)?.binary?.identity) return { program: cmd, pin: null };
   const resolved = resolveExecutable(cmd);
   if (!resolved) return { program: cmd, pin: null };
   const file = canonicalPath(resolved);

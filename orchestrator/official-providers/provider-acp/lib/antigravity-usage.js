@@ -30,12 +30,21 @@
  *    gives (`Starting language server process with pid N`), and one that cannot be killed fails the
  *    reading and stops the automatic ones (`endLeftoverServer`).
  *
+ * The session. `session/new` makes agy save a conversation (a SQLite file in its `conversations` folder,
+ * a row in its history), and `session/close` does not remove it: a reading every 15 minutes used to
+ * leave one empty conversation each time (TODO #1324). The probe keeps the id agy gave its own session,
+ * closes it, and once agy is gone asks agy to delete that one id (`agy conversations clean --yes <id>`):
+ * agy removes its own files, on every system, and refuses an id it does not know. Timon deletes no file
+ * of agy's itself. The conversations earlier versions left are found once per daemon run under a strict
+ * rule (`probeLeftovers`) and handed to the same command; anything in doubt is left alone.
+ *
  * `docs/SECURITY.md` and `public-docs/docs/usage/antigravity.md` describe the same mechanism.
  */
-import { closeSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSync, chmodSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSync, chmodSync } from 'node:fs';
 import { connect } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, posix, resolve, win32 } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The one method this probe calls on agy's language server. */
 export const QUOTA_METHOD_PATH = '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary';
@@ -76,6 +85,19 @@ const ERROR_TTL_MS = 60_000;
 const SIGNED_OUT_TTL_MS = CACHE_TTL_MS;
 /** A probe folder older than this was left by a daemon that died mid-probe. */
 const STALE_DIR_MS = 60_000;
+
+/** `session/close`, when agy announces it: a courtesy before the stop, never worth a longer wait. */
+const CLOSE_TIMEOUT_MS = 1_000;
+/** One `agy conversations clean`: a few files and a row, measured well under a second. */
+const CLEAN_TIMEOUT_MS = 10_000;
+/** Ids per `clean`: agy refuses the whole call when one of them is unknown, then each is asked alone. */
+const CLEAN_BATCH = 25;
+/** A conversation touched more recently than this may belong to a run still going: never a leftover. */
+const LEFTOVER_MIN_AGE_MS = 60 * 60_000;
+/** Leftovers handed to agy in one daemon run; the rest waits for the next one. */
+const LEFTOVER_MAX = 2_000;
+/** The only shape of id the probe passes to `agy conversations clean`: never a flag, never empty. */
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DIR_PREFIX = 'timon-agy-usage-';
 const MAX_GROUPS = 32;
@@ -363,6 +385,151 @@ export async function readCapped(response, max) {
   return Buffer.concat(chunks, size).toString('utf8');
 }
 
+/**
+ * agy's own folder, for the environment its process gets: the home that environment names when it
+ * names one (a profile may move it), else the daemon's. On Windows that home is `USERPROFILE`
+ * (`C:\Users\<user>\.gemini\antigravity-cli`, where agy writes `cli.log`), read with Windows path rules
+ * so that a drive path counts as absolute whatever system runs the check.
+ *
+ * @param {Readonly<Record<string, string>>} [env]
+ * @param {NodeJS.Platform} [platform]
+ * @returns {string}
+ */
+export function agyDataDir(env = {}, platform = process.platform) {
+  const paths = platform === 'win32' ? win32 : posix;
+  const own = platform === 'win32' ? env.USERPROFILE : env.HOME;
+  const home = typeof own === 'string' && own !== '' && paths.isAbsolute(own) ? own : homedir();
+  return paths.join(home, '.gemini', 'antigravity-cli');
+}
+
+/**
+ * Whether a workspace agy recorded (a `file:` URI) is `folder`. Anything that does not read as a local
+ * folder of this system is "no".
+ *
+ * @param {unknown} uri
+ * @param {string} folder
+ * @returns {boolean}
+ */
+export function uriNamesFolder(uri, folder) {
+  if (typeof uri !== 'string' || !uri.startsWith('file:')) return false;
+  let path;
+  try { path = fileURLToPath(uri); } catch { return false; }
+  const recorded = resolve(path);
+  const wanted = resolve(folder);
+  // Windows paths are compared without case: agy may write the drive letter either way.
+  return process.platform === 'win32' ? recorded.toLowerCase() === wanted.toLowerCase() : recorded === wanted;
+}
+
+/**
+ * @typedef {new (path: string | URL, options?: { readOnly?: boolean }) => {
+ *   prepare(sql: string): { all(): Record<string, unknown>[]; get(): Record<string, unknown> | undefined };
+ *   close(): void;
+ * }} SqliteDatabase
+ */
+
+/** `node:sqlite`, or null on a runtime without it: then no leftover is looked for. */
+async function loadSqlite() {
+  try {
+    const mod = await import('node:sqlite');
+    return typeof mod.DatabaseSync === 'function' ? /** @type {SqliteDatabase} */ (/** @type {unknown} */ (mod.DatabaseSync)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the conversation file of `id` is one a probe left: a plain file untouched for an hour, no
+ * write-ahead log still holding data, and, opened read-only and immutable (no lock taken, nothing
+ * written next to it), no step, no model call, and one trajectory, its own.
+ *
+ * @param {SqliteDatabase} DatabaseSync
+ * @param {string} file
+ * @param {string} id
+ * @param {number} now
+ * @returns {boolean}
+ */
+function emptyProbeConversation(DatabaseSync, file, id, now) {
+  try {
+    const stat = lstatSync(file);
+    if (!stat.isFile() || now - stat.mtimeMs < LEFTOVER_MIN_AGE_MS) return false;
+    try {
+      // Writes not yet folded into the file: what the file says may not be the whole conversation.
+      if (lstatSync(`${file}-wal`).size > 0) return false;
+    } catch (err) {
+      if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ENOENT') return false;
+    }
+    const url = pathToFileURL(file);
+    url.searchParams.set('immutable', '1');
+    const db = new DatabaseSync(url, { readOnly: true });
+    try {
+      const count = (/** @type {string} */ table) => {
+        const n = db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n;
+        return typeof n === 'number' ? n : -1;
+      };
+      if (count('steps') !== 0 || count('gen_metadata') !== 0) return false;
+      const meta = db.prepare('SELECT cascade_id FROM trajectory_meta').all();
+      return meta.length === 1 && meta[0]?.cascade_id === id;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The conversations earlier probes left, by a rule strict enough that none of the person's is among
+ * them. Every point must hold, else the conversation is left alone:
+ *  - agy's history row: no step, no title, no preview, no parent, and ONE workspace, the folder the
+ *    probe's agy runs in (the daemon's home, `ProviderConversation.cwd`), not a folder a person works in;
+ *  - its file `conversations/<uuid>.db` passes `emptyProbeConversation` (empty `steps` and
+ *    `gen_metadata`: nothing was ever said in it, no model was called).
+ * A missing table or column, a file that does not open, a value of another type: doubt, left alone.
+ * Nothing is written: the history is read, the files are opened immutable.
+ *
+ * @param {string} dataDir agy's folder (`agyDataDir`)
+ * @param {string} workspace the folder the probe's agy runs in
+ * @param {number} [now]
+ * @returns {Promise<string[]>}
+ */
+export async function probeLeftovers(dataDir, workspace, now = Date.now()) {
+  const index = join(dataDir, 'conversation_summaries.db');
+  if (!existsSync(index)) return [];
+  const DatabaseSync = await loadSqlite();
+  if (!DatabaseSync) return [];
+  /** @type {string[]} */
+  const candidates = [];
+  try {
+    const db = new DatabaseSync(index, { readOnly: true });
+    try {
+      const rows = db.prepare(
+        'SELECT conversation_id, workspace_uris FROM conversation_summaries '
+        + "WHERE step_count = 0 AND title = '' AND preview = '' AND parent_conversation_id = ''",
+      ).all();
+      for (const row of rows) {
+        const id = row.conversation_id;
+        if (typeof id !== 'string' || !CONVERSATION_ID.test(id) || typeof row.workspace_uris !== 'string') continue;
+        /** @type {unknown} */
+        let uris;
+        try { uris = JSON.parse(row.workspace_uris); } catch { continue; }
+        if (Array.isArray(uris) && uris.length === 1 && uriNamesFolder(uris[0], workspace)) candidates.push(id);
+      }
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+  const folder = join(dataDir, 'conversations');
+  /** @type {string[]} */
+  const found = [];
+  for (const id of candidates) {
+    if (found.length >= LEFTOVER_MAX) break;
+    if (emptyProbeConversation(DatabaseSync, join(folder, `${id}.db`), id, now)) found.push(id);
+  }
+  return found;
+}
+
 /** @param {number} ms */
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
 
@@ -376,6 +543,7 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.
  *   signIn: string;
  *   timeoutMs?: number;
  *   fetchImpl?: typeof fetch;
+ *   dataDir?: string;
  * }} AntigravityUsageOptions
  */
 
@@ -396,6 +564,17 @@ export function createAntigravityUsage(opts) {
   let cache = null;
   /** @type {Promise<AccountUsage> | null} */
   let inFlight = null;
+  /** The one search for the leftovers of earlier versions, started after the first session of this run. */
+  /** @type {Promise<number> | null} */
+  let leftovers = null;
+  /**
+   * What the last reading learnt of the sign-in, at `session/new`: agy opened the session (true) or answered
+   * `auth_required` (false); null before any reading got that far. Kept apart from the quota: a reading that
+   * fails afterwards (an agy version without the quota method) still proved the sign-in.
+   *
+   * @type {boolean | null}
+   */
+  let signIn = null;
 
   /** agy's language server is still listening after the probe, and could not be killed. */
   class LeftoverServerError extends Error {
@@ -414,14 +593,68 @@ export function createAntigravityUsage(opts) {
    *
    * @param {InstanceType<ProviderServices['runtime']['acp']['AcpTransport']>} transport
    * @param {string} cwd
+   * @returns {Promise<string>} the id agy gave the session
    */
   async function openSession(transport, cwd) {
     try {
-      await transport.newSession({ cwd, mcpServers: [] });
+      const { sessionId } = await transport.newSession({ cwd, mcpServers: [] });
+      signIn = true;
+      return sessionId;
     } catch (err) {
-      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) throw notSignedIn();
+      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) {
+        signIn = false;
+        throw notSignedIn();
+      }
       throw err;
     }
+  }
+
+  /**
+   * Asks agy to delete these conversations, its own way (`agy conversations clean --yes <id>…`): its files
+   * and its history row, on every system. Only well-formed ids, never an empty list (agy would read the
+   * flags alone), never another flag. agy refuses the whole call for one unknown id: the batch is then
+   * asked id by id. Never throws: a conversation left is a nuisance, not a failed reading.
+   *
+   * @param {string} name
+   * @param {Readonly<Record<string, string>>} env
+   * @param {readonly string[]} ids
+   * @returns {Promise<number>} how many agy deleted
+   */
+  async function forgetConversations(name, env, ids) {
+    const valid = ids.filter((id) => CONVERSATION_ID.test(id));
+    const clean = async (/** @type {string[]} */ batch) => {
+      if (batch.length === 0) return false;
+      try {
+        const result = await binary.probe(name, ['conversations', 'clean', '--yes', ...batch], { env, timeoutMs: CLEAN_TIMEOUT_MS });
+        return result.code === 0 && !result.timedOut;
+      } catch {
+        return false;
+      }
+    };
+    let deleted = 0;
+    for (let start = 0; start < valid.length; start += CLEAN_BATCH) {
+      const batch = valid.slice(start, start + CLEAN_BATCH);
+      if (await clean(batch)) { deleted += batch.length; continue; }
+      if (batch.length === 1) continue;
+      for (const id of batch) if (await clean([id])) deleted += 1;
+    }
+    return deleted;
+  }
+
+  /**
+   * Once per run, after a session proved agy works: the conversations earlier versions of this probe
+   * left (`probeLeftovers`), handed to `forgetConversations`. Not awaited by the reading.
+   *
+   * @param {string} name
+   * @param {Readonly<Record<string, string>>} env
+   * @param {string} workspace
+   */
+  function sweepLeftovers(name, env, workspace) {
+    if (leftovers) return;
+    const dataDir = opts.dataDir ?? agyDataDir(env);
+    leftovers = probeLeftovers(dataDir, workspace)
+      .then((ids) => forgetConversations(name, env, ids))
+      .catch(() => 0);
   }
 
   /**
@@ -506,12 +739,19 @@ export function createAntigravityUsage(opts) {
     let deadline;
     /** @type {number | null} */
     let agyPid = null;
+    // The mission's environment: the profile's, then the row's own (the billed switches, emptied).
+    const env = { ...(profile?.env ?? {}), ...opts.env };
+    /** The probe's own session, the only conversation it may delete; null until agy names it. */
+    /** @type {string | null} */
+    let sessionId = null;
+    let canClose = false;
+    /** @type {string | null} */
+    let workspace = null;
     try {
       let conversation;
       try {
         conversation = await binary.converse(name, ['--log-file', logFile, 'acp'], {
-          // The mission's environment: the profile's, then the row's own (the billed switches, emptied).
-          env: { ...(profile?.env ?? {}), ...opts.env },
+          env,
           timeoutMs: CONVERSATION_BACKSTOP_MS,
         });
       } catch {
@@ -522,6 +762,7 @@ export function createAntigravityUsage(opts) {
       void conversation.exited.then(() => { exited = true; });
       const open = transportOver(conversation, { requestTimeoutMs: REQUEST_TIMEOUT_MS });
       channel = open;
+      workspace = open.cwd;
       const stopAt = Date.now() + timeoutMs;
       /** @type {Promise<never>} */
       const timedOut = new Promise((_, reject) => {
@@ -529,8 +770,9 @@ export function createAntigravityUsage(opts) {
       });
       timedOut.catch(() => undefined);
       const run = (async () => {
-        await open.transport.initialize();
-        await openSession(open.transport, open.cwd);
+        const init = await open.transport.initialize();
+        canClose = asRecord(asRecord(init.agentCapabilities)?.sessionCapabilities)?.close !== undefined;
+        sessionId = await openSession(open.transport, open.cwd);
         const port = await waitForPort(logFile, () => exited, stopAt);
         return readQuota(port, stopAt);
       })();
@@ -549,9 +791,17 @@ export function createAntigravityUsage(opts) {
       clearTimeout(deadline);
       // Read before the folder goes: the port and the server's pid, wherever the probe stopped.
       const server = serverFromLog(logFile);
+      if (sessionId !== null && canClose && channel?.transport.alive) {
+        await channel.transport.request('session/close', { sessionId }, CLOSE_TIMEOUT_MS).catch(() => undefined);
+      }
       await channel?.stop().catch(() => undefined);
       const ended = await endLeftoverServer(server, agyPid).catch(() => false);
       rmSync(dir, { recursive: true, force: true });
+      // agy is gone: its conversation file is closed, and the one id is the session this probe opened.
+      if (sessionId !== null) {
+        await forgetConversations(name, env, [sessionId]);
+        if (workspace !== null) sweepLeftovers(name, env, workspace);
+      }
       // Over any other outcome, the quota included: this one asks the person to act.
       if (!ended) throw new LeftoverServerError();
     }
@@ -594,8 +844,25 @@ export function createAntigravityUsage(opts) {
     return request;
   }
 
-  /** Forgets the cache: for tests. */
-  function forget() { cache = null; }
+  /**
+   * Whether agy is signed in, as a reading proved it: through the cache of `getUsage` (one `agy` every 15
+   * minutes at most, whoever asks), or, with `read` false, only what an earlier reading learnt. `null`: no
+   * reading got as far as `session/new` (agy missing, too slow, no reading allowed).
+   *
+   * @param {ProbeProfile} profile
+   * @param {{ read?: boolean }} [options]
+   * @returns {Promise<boolean | null>}
+   */
+  async function signedIn(profile, options = {}) {
+    if (options.read !== false) await getUsage(profile).catch(() => undefined);
+    return signIn;
+  }
 
-  return { getUsage, forget };
+  /** Forgets the cache: for tests. */
+  function forget() { cache = null; signIn = null; }
+
+  /** The search for earlier leftovers, once started (how many agy deleted): for tests. */
+  function leftoverSweep() { return leftovers; }
+
+  return { getUsage, signedIn, forget, leftoverSweep };
 }

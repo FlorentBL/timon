@@ -238,6 +238,8 @@ for (const platform of ['win32', 'darwin', 'linux']) {
       updateWindow: null, updateApproved: false,
       UpdateWindow: class { choice = Promise.resolve(false); },
       NativeBrowserEngine: class { constructor() { throw new Error('Unexpected side effect'); } },
+      // Read-only, asked during the release check on Windows; its answer is not used before approval.
+      earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
       // Web permissions of the window are set before any window, update window included.
       installWindowPermissions: () => {}, session: { defaultSession: {} }, microphone: {}, installAppMenu: () => {}, installJumpList: () => {},
         // The per-window machine header (multi-window V3) is a session hook: nothing to observe here.
@@ -250,7 +252,7 @@ for (const platform of ['win32', 'darwin', 'linux']) {
         takeUpdateConsent: () => { calls.push('consent'); return null; }, consentApproves: () => false,
     };
     await runInNewContext(`${compiled}\nmain()`, context);
-    assert.deepEqual(calls, ['verify', 'consent', 'quit']);
+    assert.deepEqual(calls, [...(platform === 'win32' ? ['task-read'] : []), 'verify', 'consent', 'quit']);
     assert.equal(context.updateApproved, false);
   });
 }
@@ -666,10 +668,10 @@ for (const platform of ['win32', 'darwin', 'linux']) {
         offerDataRestore: async () => { calls.push('restore'); return null; },
         hasDesktopService: () => true, serviceUpgradeNeeded: () => platform !== 'win32',
         serviceRepairVerdict: () => 'task-exists', existsSync: () => true,
-        windowsTaskState: async () => ({ schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }),
+        // #116: whether the task is there and what it runs, read at launch; a plain task here, nothing to rewrite or decide.
+        earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
         forgetMissingWindowsService: () => [], repairSessionWitness: async () => 'ok',
-        // #116: what the task runs, read at launch; a plain task here, nothing to rewrite or decide.
-        readWindowsTaskShape: async () => null, windowsSessionIntent: () => undefined,
+        windowsSessionIntent: () => undefined,
         windowsTaskRepair: () => false, windowsRewriteDeclined: () => false, declineWindowsRewrite: () => {},
         serviceStoppedByUser: () => false, forgetServiceStopped: () => {},
         shellDaemonRuntime: () => ({ execPath: 'node', env: {} }), upgradePackagedService: async () => { calls.push('service'); return { sessionFallback: false }; },
@@ -691,7 +693,9 @@ for (const platform of ['win32', 'darwin', 'linux']) {
         reportSilentInstallFailure: (home: string) => { calls.push(`install-result ${home}`); },
       };
       await runInNewContext(`${compiled}\nmain()`, context);
-      assert.equal(calls[0], pending ? 'approve' : 'browser');
+      // Windows asks Task Scheduler during the release check, and again once an update was approved: it may have moved the task.
+      assert.equal(calls.filter(call => call === 'task-read').length, platform !== 'win32' ? 0 : pending ? 2 : 1);
+      assert.equal(calls.find(call => call !== 'task-read'), pending ? 'approve' : 'browser');
       assert.deepEqual(calls.filter(call => call === 'login-item'), ['login-item'], 'the login entry goes through its once-only helper');
       assert.equal(context.updateApproved, pending);
       if (mode === 'unmanaged') assert.ok(logs.some(line => /update offer: none, .*not started by the Timon app/.test(line)), logs.join('\n'));

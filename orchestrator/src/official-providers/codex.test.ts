@@ -50,8 +50,8 @@ const userMessage = (text: string): string => row('response_item', { type: 'mess
 const COMPACTED = row('compacted', { message: '', replacement_history: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'summary' }] }] });
 
 /** Launches once to create the mission's CODEX_HOME, writes `rollout` there, then resumes the thread. */
-async function resumeWith(rollout: string[] | null): Promise<string | null> {
-  const base = opts({ resumeSession: THREAD });
+async function resumeWith(rollout: string[] | null, systemPrompt = 'sp'): Promise<string | null> {
+  const base = opts({ resumeSession: THREAD, systemPrompt });
   const home = (await provider.launch({ ...base, resumeSession: null }, PROFILE)).env!.CODEX_HOME!;
   if (rollout) {
     const dir = join(home, 'sessions', '2026', '12', '05');
@@ -78,6 +78,25 @@ test('a compaction after the preamble turn brings the preamble back on the resum
 
 test('once the preamble was re-sent after a compaction, the next resumed turn sends the message alone (#316)', async () => {
   assert.equal(await resumeWith([userMessage(PREAMBLE), COMPACTED, userMessage(PREAMBLE)]), 'm');
+});
+
+test('a preamble that changed since it was sent goes out as its new lines only, and once (#316)', async () => {
+  const before = 'rule one\nrule two\nrule three\n\nmode: plan';
+  const after = 'rule one\nrule two\nrule three\n\nmode: auto\nrecalled rule';
+  const first = `# Instructions\n${before}\n\n# Task\nfirst`;
+  const update = await resumeWith([userMessage(first), userMessage('follow-up')], after);
+  assert.match(update ?? '', /^# Instructions update\n/);
+  assert.ok(update?.endsWith('\n\nmode: auto\nrecalled rule\n\n# Task\nm'), update ?? '');
+  assert.doesNotMatch(update ?? '', /rule one/);
+  // The update is in the thread now: the same preamble on the next turn adds nothing.
+  assert.equal(await resumeWith([userMessage(first), userMessage(update ?? '')], after), 'm');
+  // An update is not a full preamble: a compaction after it still brings the whole one back.
+  assert.equal(await resumeWith([userMessage(first), userMessage(update ?? ''), COMPACTED], after), `# Instructions\n${after}\n\n# Task\nm`);
+});
+
+test('a preamble that mostly changed is sent whole again (#316)', async () => {
+  const rewritten = 'another agent\nanother role\nanother memory';
+  assert.equal(await resumeWith([userMessage(PREAMBLE)], rewritten), `# Instructions\n${rewritten}\n\n# Task\nm`);
 });
 
 test('an unreadable or missing rollout falls back to the preamble (#316)', async () => {
@@ -262,6 +281,20 @@ test('codex declares every mode, Auto included: an unset mode resolves as auto, 
   assert.equal(resolveSupportedPermissionMode('workspace-write', modes), 'auto');
   assert.equal(resolveSupportedPermissionMode('danger-full-access', modes), 'bypassPermissions');
   assert.equal(resolveSupportedPermissionMode('typo', modes), 'plan');
+});
+
+test('codex loses Auto under Timon\'s fence: its reviewer judges the sandbox the fence turns off', async () => {
+  const { autoReviewArgs } = await import('../../official-providers/provider-codex/lib/codex.js') as { autoReviewArgs(mode: string | undefined): string[] };
+  assert.deepEqual(provider.permission.unfencedOnlyModes, ['auto']);
+  assert.deepEqual(dialect.unfencedOnlyModes, ['auto'], 'the dialect carries them to the core');
+  assert.ok(provider.permission.nestedSandbox, 'only a fenced launch turns its sandbox off');
+  // Where the fence applies, the core resolves on the list without them: auto and an unset mode run as acceptEdits.
+  const fenced = (provider.permission.supportedModes ?? []).filter((mode) => !provider.permission.unfencedOnlyModes?.includes(mode));
+  assert.equal(resolveSupportedPermissionMode('auto', fenced), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode(undefined, fenced), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode('workspace-write', fenced), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode('plan', fenced), 'plan');
+  assert.deepEqual(autoReviewArgs(resolveSupportedPermissionMode('auto', fenced)), [], 'a fenced launch asks for no reviewer it cannot reach');
 });
 
 test('a tool Auto-review declined reads as a refusal, not as a command that succeeded with no output', async () => {

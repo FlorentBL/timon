@@ -23,6 +23,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { bus } from '../../bus.js';
+import { postCardMessage, type CardTool } from '../../chat-post.js';
 import { db, dbApi, type CardOriginKind, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow, type UserRow } from '../../db.js';
 import { deliverLate } from '../../late-delivery.js';
 import { createNotification } from '../../notifications.js';
@@ -42,6 +43,8 @@ export type ProposalDecision = (typeof PROPOSAL_DECISIONS)[number];
 export type ProposalKind = {
   /** Shown in the notification: "Arrangement to review: …". */
   label: string;
+  /** The MCP tool that raises it: names the message posted above its card. */
+  tool: CardTool;
   /**
    * The payload against what the owner may see NOW. A grant withdrawn between
    * the proposal and the click must not be applied on the strength of the
@@ -147,6 +150,8 @@ export function createLayoutProposal(input: {
   owner: UserRow;
   payload: unknown;
   note?: string | null;
+  /** The agent's `message`, posted right above the card (`chat-post.ts`). */
+  message?: string | null;
   /** Absent: the mission's agent raised it. */
   origin?: ProposalOrigin;
 }): LayoutProposalRow {
@@ -166,8 +171,10 @@ export function createLayoutProposal(input: {
     mission_title: origin.missionTitle,
     task_id: origin.taskId,
   });
+  const kind = KINDS.get(input.kind);
+  if (!input.origin && kind) postCardMessage(mission.id, input.message, kind.tool);
   publish(mission.id, LAYOUT_PROPOSAL_EVENT, layoutProposalView(row));
-  const label = KINDS.get(input.kind)?.label ?? 'arrangement';
+  const label = kind?.label ?? 'arrangement';
   createNotification({
     type: 'action_required',
     urgent: false,

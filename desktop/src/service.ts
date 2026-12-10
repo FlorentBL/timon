@@ -388,7 +388,7 @@ export async function disableWindowsTask(exec: ServiceExec = execSchtasks): Prom
 const TASK_LOOKUP = ['-NoProfile', '-NonInteractive', '-Command',
   `if (Get-ScheduledTask -TaskName '${WINDOWS_TASK}' -TaskPath '\\' -ErrorAction SilentlyContinue) { 'present' } else { 'absent' }`];
 
-export type WindowsTaskLookup = 'present' | 'absent' | 'unknown';
+export type WindowsTaskLookup = 'present' | 'absent' | 'unknown' | 'not asked';
 
 /**
  * What the two ways of asking Task Scheduler say about the boot task.
@@ -396,14 +396,16 @@ export type WindowsTaskLookup = 'present' | 'absent' | 'unknown';
  * fails on a localised console or a timeout does not send the user to a repair
  * offer for a task that is there. `confirmedAbsent` needs both to agree, and is
  * the only verdict allowed to delete anything (TIM-0108): a failed lookup is
- * `unknown`, never "gone".
+ * `unknown`, never "gone". A task `schtasks` sees settles both verdicts, so
+ * PowerShell is not started then (`not asked`): it took 1.4 to 1.8 s at every
+ * launch on the Windows VM (10/12/2026), before the window.
  */
 export async function windowsTaskState(
   query: ServiceExec = execSchtasks,
   lookup: ServiceExec = execPowershell,
 ): Promise<{ schtasks: boolean; lookup: WindowsTaskLookup; exists: boolean; confirmedAbsent: boolean }> {
   const schtasks = await windowsTaskExists(query);
-  const found: WindowsTaskLookup = await lookup(TASK_LOOKUP).then(
+  const found: WindowsTaskLookup = schtasks ? 'not asked' : await lookup(TASK_LOOKUP).then(
     ({ stdout }) => /^present\s*$/m.test(stdout) ? 'present' : /^absent\s*$/m.test(stdout) ? 'absent' : 'unknown',
     () => 'unknown',
   );
@@ -413,6 +415,21 @@ export async function windowsTaskState(
     exists: schtasks || found === 'present',
     confirmedAbsent: !schtasks && found === 'absent',
   };
+}
+
+/** What the desktop's startup reads of the boot task: whether it is there, and what it runs. */
+export type WindowsTaskReading = { state: Awaited<ReturnType<typeof windowsTaskState>>; shape: WindowsTaskShape | null };
+
+/**
+ * `windowsTaskState` and `readWindowsTaskShape` at once, both read-only.
+ * PowerShell's `ScheduledTasks` lookup alone took 2.2 s on the first launch
+ * after an update (Windows VM, 10/12/2026), and the desktop asks it while
+ * the release check hashes the daemon files. The shape of a task neither
+ * lookup sees is `null`, as when it was only asked for an existing task.
+ */
+export async function readWindowsTask(query: ServiceExec = execSchtasks, lookup: ServiceExec = execPowershell): Promise<WindowsTaskReading> {
+  const [state, shape] = await Promise.all([windowsTaskState(query, lookup), readWindowsTaskShape(query)]);
+  return { state, shape: state.exists ? shape : null };
 }
 
 /**

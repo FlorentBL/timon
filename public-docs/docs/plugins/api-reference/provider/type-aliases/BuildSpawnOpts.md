@@ -136,6 +136,17 @@ Provider session id to resume, or null for a fresh start.
 
 ***
 
+### tmpDir?
+
+> `optional` **tmpDir?**: `string`
+
+The mission's own temporary folder, its `TMPDIR` (`TEMP` and `TMP` on
+ Windows), which the daemon removes once the mission is over. A dialect
+ may tell its CLI it is part of the workspace (Claude `--add-dir`), so a
+ scratch file there asks nothing. Absent when it could not be created.
+
+***
+
 ### unixSocketsDenied?
 
 > `optional` **unixSocketsDenied?**: `boolean`
