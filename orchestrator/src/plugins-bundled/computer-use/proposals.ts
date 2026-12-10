@@ -29,12 +29,15 @@ import {
   canonicalAgentName, COMPUTER_USE_APP_MAX_LENGTH, loadConfig, storedComputerUseApps, storedComputerUseMachine, storedComputerUseMode,
   type ComputerUseApp, type ComputerUseMode,
 } from '../../agent-config.js';
-import { killRunningForAgent, patchAgentConfig, relaunchBeforeNextMessage } from '../../agent.js';
+import { isAutonomousMission, killRunningForAgent, patchAgentConfig, relaunchBeforeNextMessage } from '../../agent.js';
 import { agentDir } from '../../paths.js';
 import { computerMachineOwnerRefusal, machineDisplayName, resolveOwnMachine } from './hosts.js';
 import { apiError } from '../../api-error.js';
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
-import type { LayoutProposalRow, LayoutProposalStatus, MissionRow } from '../../db.js';
+import { dbApi, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow, type UserRow } from '../../db.js';
+import { BRAND } from '../../brand.js';
+import type { RefusedApp } from '../../native-computer-provider.js';
+import { conversationGrants, grantForConversation, withConversationGrants } from './conversation-grants.js';
 import { deliverLate } from '../../late-delivery.js';
 import { missionPermissionState } from '../../mission-permission-mode.js';
 import { overrideAuthority } from '../../users/privileged-overrides.js';
@@ -82,8 +85,17 @@ const StoredProposal = z.object({
     machine: z.object({ id: z.string().nullable(), name: z.string().nullable() }).optional(),
   }),
   expiresAt: z.number(),
+  /**
+   * Raised by Timon itself after a refused action (`offerAfterRefusal`), not by the agent: the
+   * application as the desktop read it. Such a card offers two scopes, this conversation or always.
+   */
+  auto: z.object({ app: z.string(), bundle: z.string().nullable(), exe: z.string().nullable() }).optional(),
 });
 export type ComputerUseProposal = z.infer<typeof StoredProposal>;
+
+/** The scopes a card raised after a refusal offers; a card the agent asked for applies `always` only. */
+export const COMPUTER_USE_SCOPES = ['conversation', 'always'] as const;
+export type ComputerUseScope = (typeof COMPUTER_USE_SCOPES)[number];
 
 type Problem = { code: string; message: string };
 
@@ -150,7 +162,8 @@ function stillValid(payload: unknown, now: number): { problems: Problem[] } | { 
 
 const proposalReply = (status: LayoutProposalStatus, detail: string | null): string => {
   if (status === 'applied') {
-    return `The user allowed it: ${detail ?? 'the change is in place'}. The agent's next turn runs with it; do not propose it again.`;
+    return `The user allowed it: ${detail ?? 'the change is in place'}. The agent's next turn runs with it; do not propose it again. `
+      + 'If an action was refused for this application, carry on with your task now: try it again.';
   }
   if (status === 'dismissed') return 'The user refused your computer-use proposal. Do not propose it again unless they ask for it.';
   return PROPOSAL_PENDING_REPLY;
@@ -162,12 +175,19 @@ const proposalReply = (status: LayoutProposalStatus, detail: string | null): str
  * agent's config through the usual update path, then its running missions are
  * killed so the next turn spawns with it.
  */
-function applyProposal(row: LayoutProposalRow, payload: unknown, req: Request) {
+function applyProposal(row: LayoutProposalRow, payload: unknown, req: Request, choice: string | null) {
   if (!isPersonAuth(req.auth)) return problem('forbidden', 'only a person can allow computer use');
   if (!requestHasPermission(req, 'agents:manage')) return problem('forbidden', 'allowing computer use needs the agents:manage permission');
   const valid = stillValid(payload, Date.now());
   if ('problems' in valid) return valid;
   const { proposal } = valid;
+  if (choice !== null && !(COMPUTER_USE_SCOPES as readonly string[]).includes(choice)) return problem('invalid_choice', 'unknown scope');
+  if (choice === 'conversation') {
+    // Only a card Timon raised after a refusal offers it: an agent's own request changes its list.
+    if (!proposal.auto) return problem('invalid_choice', 'this request can only be allowed for good');
+    return applyForConversation(row, proposal, req);
+  }
+  if (proposal.auto) return applyAlways(row, proposal, req);
   // The target must still be one of the allowing person's own devices, checked when they click, not when the card was drawn.
   if (proposal.machine?.id) {
     const owned = computerMachineOwnerRefusal(req.auth, proposal.machine.id);
@@ -186,6 +206,48 @@ function applyProposal(row: LayoutProposalRow, payload: unknown, req: Request) {
   const target = proposal.machine ? `, computer driven: ${proposal.machine.name ?? 'its own machine'}` : '';
   return {
     detail: `${proposal.agent}: computer use ${enabled ? 'on' : 'off'}, allowed applications: ${listing}${target}`,
+    after: () => auditRequest(req, 'computer.proposal.applied', row.id),
+  };
+}
+
+/**
+ * "For this conversation": the application joins this mission's grants, never the agent's
+ * configuration. It holds while the conversation runs; the journal keeps a line saying so.
+ */
+function applyForConversation(row: LayoutProposalRow, proposal: ComputerUseProposal, req: Request) {
+  const mission = dbApi.getMission(row.mission_id);
+  if (!mission || mission.status !== 'running' || mission.agent_name !== proposal.agent) {
+    return problem('conversation_over', 'this conversation is over: the agent has to ask again in a new one');
+  }
+  const wanted = withMode(proposal.addApps[0]!, 'foreground');
+  const aliases = [proposal.auto!.bundle, proposal.auto!.exe].filter((name): name is string => !!name && !same(name, wanted.app));
+  grantForConversation({ mission_id: mission.id, agent: proposal.agent, app: wanted.app, aliases, mode: wanted.mode, granted_by: req.auth?.user?.id ?? null });
+  return {
+    detail: `${proposal.agent} may control ${wanted.app} (${wanted.mode}) for this conversation only, until it ends`,
+    after: () => {
+      try {
+        dbApi.recordComputerJournal({ agent: proposal.agent, mission_id: mission.id, command: 'app_allowed_conversation', args: { app: wanted.app, mode: wanted.mode }, result: 'ok', duration_ms: 0 });
+      } catch { /* the journal is best effort */ }
+      auditRequest(req, 'computer.proposal.applied_conversation', row.id);
+    },
+  };
+}
+
+/**
+ * "Always", on a card raised after a refusal: the application joins the agent's list. Its other
+ * names are taken out of the list first, so an alias listed in the background does not outlive a
+ * foreground grant. Computer use is already on: the conversations keep running, each reads the list
+ * at its next action.
+ */
+function applyAlways(row: LayoutProposalRow, proposal: ComputerUseProposal, req: Request) {
+  const current = currentState(proposal.agent)!;
+  const wanted = withMode(proposal.addApps[0]!, current.defaultMode);
+  const aliases = [proposal.auto!.bundle, proposal.auto!.exe].filter((name): name is string => !!name && !same(name, wanted.app));
+  const apps = nextAllowedApps(current.apps, [wanted], aliases, current.defaultMode);
+  patchAgentConfig(proposal.agent, { computer_use_apps: apps });
+  const listing = apps.map((entry) => `${entry.app} (${entry.mode})`).join(', ');
+  return {
+    detail: `${proposal.agent}: allowed applications: ${listing}`,
     after: () => auditRequest(req, 'computer.proposal.applied', row.id),
   };
 }
@@ -320,4 +382,61 @@ export function proposeComputerUse(req: Request, raw: unknown): { status: number
       proposal: layoutProposalView(row).payload,
     },
   };
+}
+
+const isTimonItself = (app: RefusedApp): boolean => [app.name, app.exe].some((name) => !!name && new RegExp(`^${BRAND.displayName}(?:$|\\s)`, 'i').test(name.trim()))
+  || (!!app.bundle && /^com\.timon\./i.test(`${app.bundle.trim()}.`));
+
+/** What the agent reads, appended to the refusal, once a card is in its conversation. */
+export type RefusalOffer = { id: string; created: boolean; app: string };
+
+/**
+ * After a `computer_app_not_allowed` or `computer_background_only` refusal, in a conversation a person
+ * is in front of: Timon puts the card in the conversation itself, filled with the application the
+ * desktop found and the mode the action needed, so the person can allow it for this conversation or
+ * always, without the agent having to ask. One open card per application and conversation.
+ *
+ * Nothing is offered to a mission nobody watches (Kanban task, routine, sub-mission), for Timon itself
+ * or for an excluded application (the desktop never names one: its refusal has another code). It is
+ * never applied without the click, Bypass included: only an agent's own request is applied at once there.
+ */
+export function offerAfterRefusal(missionId: string, refused: RefusedApp, now = Date.now()): RefusalOffer | null {
+  if (isTimonItself(refused)) return null;
+  const mission = dbApi.getMission(missionId);
+  if (!mission || mission.status !== 'running' || isAutonomousMission(mission) || mission.parent_mission_id) return null;
+  const owner: UserRow | undefined = mission.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
+  if (!owner || owner.status !== 'active') return null;
+  const state = currentState(mission.agent_name);
+  if (!state?.enabled) return null;
+  const names = [refused.name, refused.bundle, refused.exe].filter((name): name is string => !!name);
+  const open = dbApi.listLayoutProposals({ ownerUserId: owner.id, missionId, status: 'pending', limit: 500 })
+    .filter((row) => row.kind === COMPUTER_USE_PROPOSAL_KIND)
+    .find((row) => {
+      const parsed = StoredProposal.safeParse(layoutProposalView(row).payload);
+      if (!parsed.success || !parsed.data.auto || now > parsed.data.expiresAt) return false;
+      const { app, bundle, exe } = parsed.data.auto;
+      const known = [app, bundle, exe].filter((name): name is string => !!name);
+      return names.some((name) => known.some((other) => same(name, other)));
+    });
+  if (open) return { id: open.id, created: false, app: refused.name };
+  // Already allowed in the mode needed (a grant that raced this refusal): nothing to ask.
+  const mode: ComputerUseMode = refused.needs === 'foreground' ? 'foreground' : state.defaultMode;
+  const listed = withConversationGrants(state.apps, conversationGrants(missionId, mission.agent_name))
+    .filter((entry) => names.some((name) => same(name, entry.app)));
+  if (listed.length && listed.every((entry) => entry.mode === 'foreground' || mode === 'background')) return null;
+  const payload: ComputerUseProposal = {
+    agent: mission.agent_name, addApps: [{ app: refused.name, mode }], removeApps: [],
+    before: { enabled: state.enabled, apps: state.apps, defaultMode: state.defaultMode },
+    expiresAt: now + COMPUTER_USE_PROPOSAL_TTL_MS,
+    auto: { app: refused.name, bundle: refused.bundle, exe: refused.exe },
+  };
+  const row = createLayoutProposal({ id: randomUUID(), kind: COMPUTER_USE_PROPOSAL_KIND, mission, owner, payload, note: null });
+  return { id: row.id, created: true, app: refused.name };
+}
+
+/** The sentence added to the agent's refusal once the card is in the conversation. */
+export function refusalOfferMessage(offer: RefusalOffer): string {
+  return `Timon ${offer.created ? 'put' : 'already has'} a card in this conversation asking the user to allow ${offer.app}, for this conversation or always. `
+    + 'Do not call computer_use_propose for it and do not work around the refusal: end your turn now. '
+    + 'If the user allows it, a message tells you so and you carry on; if they refuse, do without it.';
 }
