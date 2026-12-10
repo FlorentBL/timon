@@ -237,20 +237,9 @@ mac:
   extendInfo:
     NSCameraUsageDescription: "Timon can share this computer's camera with a site, with your permission."
     NSMicrophoneUsageDescription: "Timon uses the microphone for voice dictation, transcribed on this computer, and can share it with a site, with your permission."
-  # The Timon Computer Use helper, built and signed by `npm run prepare:mac-helper`
-  # (scripts/build-mac-helper.mjs) into build-resources/computer-use; where
-  # `macHelperSource` looks once packaged. Absent when swiftc was (the step warns),
-  # and electron-builder then skips the entry: Timon falls back to its scripts.
-  # `afterPack` reports its signature. electron-builder would sign it over with
-  # Timon's identity (it signs every bundle under Resources), which would drop
-  # its own signature and the grants tied to it, hence `signIgnore`.
-  signIgnore:
-    - "/Contents/Resources/computer-use/"
   extraResources:
     - from: assets/mac/fr.lproj
       to: fr.lproj
-    - from: build-resources/computer-use
-      to: computer-use
   target:
     - dmg
     - pkg

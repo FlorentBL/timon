@@ -9,7 +9,7 @@ import { extractFile, listPackage } from '@electron/asar';
 import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
 import { prepareDaemonRelease, releaseDir, releaseKeys } from './prepare-daemon-release.mjs';
 import { verifyRelease } from './release-integrity.mjs';
-import { checkMacHelperSignature, checkMacSignature, describeHelperSignature, describeSignature } from './mac-signature.mjs';
+import { checkMacSignature, describeSignature } from './mac-signature.mjs';
 import { BUILD_INFO_FILE, assertPackagedBuildInfo, readBuildInfo } from './build-info.mjs';
 import { nodeRuntimeSpec } from './fetch-node.mjs';
 import { assertPackagedShellLocales } from './shell-locales.mjs';
@@ -275,8 +275,5 @@ export async function afterPack(context) {
   // skips its afterSign hook when none does: the unsigned path is checked here.
   if (platform === 'darwin') {
     console.log(`[release] macOS signature after fuses: ${describeSignature(checkMacSignature(app))}`);
-    // Where `macHelperSource` looks. Missing is allowed (no swiftc on the build machine: the scripts
-    // stay in use), a broken signature is not: the helper would be killed at its first start.
-    console.log(`[release] Timon Computer Use helper: ${describeHelperSignature(checkMacHelperSignature(join(resources, 'computer-use', 'Timon Computer Use.app')))}`);
   }
 }

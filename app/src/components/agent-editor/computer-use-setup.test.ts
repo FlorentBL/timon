@@ -115,13 +115,10 @@ test('macOS with the helper: the hints name Timon Computer Use, Repair permissio
     assert.match(text, /Accessibility, then turn Timon Computer Use on/);
     assert.match(text, /Input control \(Timon Computer Use\)/);
     assert.doesNotMatch(text, /osascript/);
-    assert.ok(!doc.querySelector('[data-computer-stale-grant]'), 'no stale warning before the helper said so');
     await React.act(async () => { (doc.querySelector('[data-computer-use-repair]') as HTMLElement).click(); });
     assert.deepEqual(repairs, ['repair']);
-    await render({ ...missing, staleGrant: true });
-    assert.ok(doc.querySelector('[data-computer-stale-grant]'));
     // Another computer's card: nothing acts on this one.
-    await render({ ...missing, staleGrant: true }, 'MacBook');
+    await render(missing, 'MacBook');
     assert.ok(!doc.querySelector('[data-computer-use-repair]'));
     // Every grant given: no repair offered.
     await render(mac({ desktop: 'ok', accessibility: 'ok', screen: 'ok', inputTool: 'ok' }, { helper: 'Timon Computer Use', available: true }));

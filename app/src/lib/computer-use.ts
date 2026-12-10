@@ -59,8 +59,6 @@ export interface ComputerSetup {
   needsRestart: boolean;
   /** macOS: the name of the helper app the grants are given to ("Timon Computer Use"); null when Timon holds them itself. */
   helper?: string | null;
-  /** macOS: a grant asked for a while ago is still missing; macOS may keep an entry that no longer applies. */
-  staleGrant?: boolean;
   /** The Cua Driver engine, when the desktop drives the computer through it: install state and, on macOS, its own grants. */
   cua?: ComputerCuaSetup | null;
 }
@@ -97,7 +95,7 @@ function parseCuaSetup(raw: unknown): ComputerCuaSetup | null {
   };
 }
 
-export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, helper: null, staleGrant: false };
+export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, helper: null };
 
 /** Reads a `status` answer for the setup card; anything unexpected reads as "desktop not reachable". */
 export function parseComputerSetup(raw: unknown): ComputerSetup {
@@ -118,7 +116,6 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     checks,
     needsRestart: inner.needsRestart === true,
     helper: helperName(inner.helper),
-    staleGrant: inner.staleGrant === true,
     cua: parseCuaSetup(inner.cua),
   };
 }
