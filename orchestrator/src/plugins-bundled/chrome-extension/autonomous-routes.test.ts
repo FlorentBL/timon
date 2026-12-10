@@ -240,6 +240,47 @@ test('autonomous: wait_for needs something to wait for, caps its delay at 60 s, 
   stream.off();
 });
 
+test('autonomous: download_file takes one http(s) address or one ref, downloads_list and max_items are validated, and anonymous callers are refused', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('download_file', {})).status, 400);
+  assert.equal((await agentCall('download_file', { url: 'https://a.test/x', ref: 'ref_1' })).status, 400, 'url or ref, not both');
+  assert.equal((await agentCall('download_file', { url: 'blob:https://a.test/3f2a' })).status, 400);
+  assert.equal((await agentCall('download_file', { url: 'data:text/plain;base64,aGk=' })).status, 400);
+  assert.equal((await agentCall('download_file', { url: ' file:///etc/passwd' })).status, 400);
+  assert.equal((await agentCall('download_file', { url: 'ftp://a.test/x' })).status, 400);
+  assert.equal((await agentCall('download_file', { url: 'JavaScript:alert(1)' })).status, 400);
+  assert.equal((await agentCall('download_file', { url: 'https://a.test/x', timeout_s: 91 })).status, 400);
+  assert.equal((await agentCall('download_file', { url: 'https://a.test/x', timeout_s: -1 })).status, 400);
+  assert.equal((await agentCall('download_file', { ref: 5 })).status, 400);
+  assert.equal((await agentCall('get_page_text', { max_items: 0 })).status, 400);
+  assert.equal((await agentCall('get_page_text', { max_items: 501 })).status, 400);
+  assert.equal((await agentCall('get_page_text', { max_items: 1.5 })).status, 400);
+  assert.equal((await agentCall('downloads_list', { tabId: -1 })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  for (const tool of ['download_file', 'downloads_list']) {
+    assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool, args: { url: 'https://a.test/x' } } })).status, 401, tool);
+  }
+
+  for (const [tool, args] of [
+    ['download_file', { url: 'https://a.test/report.pdf', timeout_s: 90 }],
+    ['download_file', { url: '/export.csv' }],
+    ['download_file', { ref: 'ref_f2_15', tabId: 3 }],
+    ['downloads_list', { tabId: 3 }],
+    ['get_page_text', { max_items: 20, max_chars: 5000 }],
+  ] as const) {
+    const running = agentCall(tool, args);
+    const sent = await stream.next();
+    assert.equal(sent?.tool, tool);
+    assert.deepEqual(sent?.args, args);
+    await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'ok' }] } } });
+    assert.equal((await running).status, 200, tool);
+  }
+  stream.off();
+});
+
 test('autonomous: upload_file refuses bad paths before Chrome is asked, and sends real paths otherwise', async () => {
   auto.resetAutonomous();
   const { id, token } = await authorize();

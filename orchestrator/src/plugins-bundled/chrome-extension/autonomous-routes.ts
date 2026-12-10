@@ -37,7 +37,7 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
   tabs_create: z.object({ url: text(2048).optional() }),
   tabs_close: z.object({ tabId: z.number().int().min(0) }),
   navigate: z.object({ tabId, url: text(2048).min(1) }),
-  get_page_text: z.object({ tabId, max_chars: z.number().int().min(1).max(100_000).optional() }),
+  get_page_text: z.object({ tabId, max_chars: z.number().int().min(1).max(100_000).optional(), max_items: z.number().int().min(1).max(500).optional() }),
   read_page: z.object({ tabId, filter: z.enum(['interactive', 'all']).optional(), max_chars: z.number().int().min(1).max(100_000).optional() }),
   find: z.object({ tabId, query: text(500).min(1) }),
   computer: z.object({
@@ -63,6 +63,15 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
     state: z.enum(['visible', 'hidden']).optional(),
     timeout_s: z.number().finite().min(0).max(60).optional(),
   }).refine((v) => v.text !== undefined || v.selector !== undefined || v.ref !== undefined, { message: 'Give text, selector or ref.' }),
+  downloads_list: z.object({ tabId }),
+  download_file: z.object({
+    tabId,
+    // Absolute or relative to the page, but never another scheme: a blob: or data: address only exists inside the page that made it,
+    // and file:, ftp: and the like are not the web. The extension checks again, and the site (redirects too) against the person's rules.
+    url: text(4096).min(1).refine((u) => !/^(?!https?:)[a-z][a-z0-9+.-]*:/i.test(u.trim()), { message: 'Only http(s) addresses can be downloaded (not blob:, data:, file:…).' }).optional(),
+    ref: text(64).min(1).optional(),
+    timeout_s: z.number().finite().min(0).max(90).optional(),
+  }).refine((v) => (v.url !== undefined) !== (v.ref !== undefined), { message: 'Give url or ref, one of the two.' }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 
