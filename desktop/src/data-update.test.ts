@@ -239,7 +239,7 @@ for (const platform of ['win32', 'darwin', 'linux']) {
       UpdateWindow: class { choice = Promise.resolve(false); },
       NativeBrowserEngine: class { constructor() { throw new Error('Unexpected side effect'); } },
       // Read-only, asked during the release check on Windows; its answer is not used before approval.
-      readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
+      earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
       // Web permissions of the window are set before any window, update window included.
       installWindowPermissions: () => {}, session: { defaultSession: {} }, microphone: {}, installAppMenu: () => {}, installJumpList: () => {},
         // The per-window machine header (multi-window V3) is a session hook: nothing to observe here.
@@ -669,7 +669,7 @@ for (const platform of ['win32', 'darwin', 'linux']) {
         hasDesktopService: () => true, serviceUpgradeNeeded: () => platform !== 'win32',
         serviceRepairVerdict: () => 'task-exists', existsSync: () => true,
         // #116: whether the task is there and what it runs, read at launch; a plain task here, nothing to rewrite or decide.
-        readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
+        earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
         forgetMissingWindowsService: () => [], repairSessionWitness: async () => 'ok',
         windowsSessionIntent: () => undefined,
         windowsTaskRepair: () => false, windowsRewriteDeclined: () => false, declineWindowsRewrite: () => {},

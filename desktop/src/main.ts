@@ -22,7 +22,7 @@ import {
   controlDesktopService, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
   restartDesktopService, serviceStoppedByUser, startDesktopService, startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning,
-  readWindowsTask, disableWindowsTask,
+  readWindowsTask, disableWindowsTask, type WindowsTaskReading,
 } from './service.js';
 import { HELD_OUT_WINDOW_MS, windowsStartBranch, type WindowsRewrite, type WindowsStartVerdict } from './windows-branch.js';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, clipboard, dialog, shell, nativeImage, ipcMain, screen, session, systemPreferences, webContents } from 'electron';
@@ -1528,6 +1528,12 @@ function startReleaseCheck(): { verdict: Promise<CheckedRelease>; startedAt: num
  * it. Nothing of the release runs before main() has the verdict.
  */
 let earlyReleaseCheck: ReturnType<typeof startReleaseCheck> | null = null;
+/**
+ * Started with the check, on Windows: the schtasks and PowerShell lookups of
+ * the boot task took 1.4 to 2.2 s after the check (VM, 10/12/2026). They read
+ * the task and run no file of the release. Never rejects.
+ */
+let earlyWindowsTask: Promise<WindowsTaskReading> | null = null;
 
 async function verifyInstalledRelease(): Promise<void> {
   const check = earlyReleaseCheck ?? startReleaseCheck();
@@ -1694,11 +1700,11 @@ async function main(): Promise<void> {
   // Known before the release check: its window, the first one shown, already takes the onboarding's look.
   firstRun = packagedFirstRun(desktopHome, app.isPackaged);
   // Read-only questions to Task Scheduler, asked while the check hashes the
-  // files: they run no file of the release, and took 2.2 s after the check
-  // on the first launch after an update. Used below only if no update or
-  // restore was approved in between, the two gestures that may move the task.
+  // files (`earlyWindowsTask`). Used below only if no update or restore was
+  // approved in between, the two gestures that may move the task.
   const winService = app.isPackaged && process.platform === 'win32';
-  const earlyTask = winService ? readWindowsTask() : null;
+  const earlyTask = winService ? earlyWindowsTask ?? readWindowsTask() : null;
+  earlyWindowsTask = null;
   if (app.isPackaged) await verifyInstalledRelease();
   if (process.platform === 'darwin') applyDockIcon(readDockIcon(desktopHome));
   const cfg = loadDesktopConfig(desktopHome, { packaged: app.isPackaged });
@@ -2065,6 +2071,7 @@ function refuseIncompleteInstall(problem: RuntimeProblem): void {
 function startShell(): void {
   // First, before Electron is ready: only the shell that holds the home checks.
   if (app.isPackaged) earlyReleaseCheck = startReleaseCheck();
+  if (app.isPackaged && process.platform === 'win32') earlyWindowsTask = readWindowsTask();
   const restartAfterSetup = setupRestarter({
     validate: () => {
       if (!existsSync(join(desktopHome, 'timon.config.json'))) {
