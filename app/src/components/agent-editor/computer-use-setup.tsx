@@ -34,6 +34,7 @@ const HELPER_PATHS: Partial<Record<ComputerCheckKey, string>> = {
 export function setupIncomplete(setup: ComputerSetup): boolean {
   // The accessibility tree is optional (the agent falls back to screenshots): only a missing one is worth polling for, never an unsupported one.
   const { a11y, ...required } = setup.checks;
+  if (setup.cua && !setup.cua.ready) return true;
   return !setup.reachable || setup.needsRestart || a11y === 'missing' || Object.values(required).some((state) => state !== 'ok');
 }
 
@@ -52,9 +53,50 @@ function Line({ label, state, children }: { label: string; state: ComputerCheck;
   );
 }
 
+/** The Cua Driver block: install or update with the person's agreement, and its own macOS grants (named "Cua Driver"). */
+function CuaLines({ cua, mac, busy, onInstall, onUpdate, onGrant }: {
+  cua: NonNullable<ComputerSetup['cua']>;
+  mac: boolean;
+  busy: boolean;
+  onInstall?: () => void;
+  onUpdate?: () => void;
+  onGrant?: () => void;
+}): React.ReactElement {
+  const needsGrant = mac && cua.installed && (cua.accessibility === false || cua.screenRecording === false);
+  return (
+    <ul data-computer-cua>
+      <Line label={t('computerSetup.cuaInstalled')} state={cua.installed && cua.versionOk ? 'ok' : 'missing'}>
+        <p className="text-[11.5px] text-muted-foreground">{t(cua.installed ? 'computerSetup.cuaTooOld' : 'computerSetup.cuaInstallHint')}</p>
+        {onInstall && (
+          <div className="mt-1"><Button size="sm" disabled={busy} onClick={cua.installed ? onUpdate : onInstall} data-computer-cua-install>{t(cua.installed ? 'computerSetup.cuaUpdate' : 'computerSetup.cuaInstall')}</Button></div>
+        )}
+      </Line>
+      {cua.installed && cua.versionOk && cua.updateAvailable && (
+        <li data-computer-cua-update className="py-1 text-[11.5px] text-muted-foreground">
+          {t('computerSetup.cuaUpdateAvailable', { version: cua.latestVersion ?? '' })}
+          {onUpdate && <> <Button size="sm" variant="outline" disabled={busy} onClick={onUpdate}>{t('computerSetup.cuaUpdate')}</Button></>}
+        </li>
+      )}
+      {mac && cua.installed && cua.accessibility !== null && <Line label={t('computerSetup.cuaAccessibility')} state={cua.accessibility ? 'ok' : 'missing'} />}
+      {mac && cua.installed && cua.screenRecording !== null && <Line label={t('computerSetup.cuaScreen')} state={cua.screenRecording ? 'ok' : 'missing'} />}
+      {mac && cua.installed && cua.ownerOk === false && <Line label={t('computerSetup.cuaOwner')} state="missing"><p className="text-[11.5px] text-muted-foreground">{t('computerSetup.cuaOwnerHint')}</p></Line>}
+      {needsGrant && (
+        <li className="mt-1 flex flex-wrap items-center gap-2">
+          {onGrant && <Button size="sm" disabled={busy} onClick={onGrant} data-computer-cua-grant>{t('computerSetup.cuaGrant')}</Button>}
+          <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.cuaGrantHint')}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 export function ComputerUseSetupView({
-  setup, busy, onAllow, onRestart, onReset, onRepair, remoteName,
+  setup, busy, onAllow, onRestart, onReset, onRepair, remoteName, onCuaInstall, onCuaUpdate, onCuaGrant,
 }: {
+  /** Cua Driver gestures. Each one runs only after the person clicked it; absent on a remote card. */
+  onCuaInstall?: () => void;
+  onCuaUpdate?: () => void;
+  onCuaGrant?: () => void;
   setup: ComputerSetup;
   busy: boolean;
   onAllow: () => void;
@@ -69,8 +111,10 @@ export function ComputerUseSetupView({
   const mac = setup.platform === 'darwin';
   // The grants belong to the helper app when the desktop runs it: every hint names it rather than Timon.
   const helper = mac && !!setup.helper;
-  const rows = COMPUTER_CHECK_KEYS.filter((key) => setup.checks[key] !== undefined);
-  const grantMissing = !remoteName && mac && (setup.checks.accessibility === 'missing' || setup.checks.screen === 'missing');
+  // With Cua Driver the grants are Cua's, shown in its own block: the generic Timon lines would name the wrong app.
+  const cua = setup.cua ?? null;
+  const rows = COMPUTER_CHECK_KEYS.filter((key) => setup.checks[key] !== undefined && !(cua && (key === 'accessibility' || key === 'screen' || key === 'inputTool' || key === 'a11y')));
+  const grantMissing = !remoteName && mac && !cua && (setup.checks.accessibility === 'missing' || setup.checks.screen === 'missing');
   const canRepair = grantMissing && !!onRepair;
   return (
     <div data-computer-use-setup className="mt-2 rounded-lg bg-muted/30 px-3.5 py-3">
@@ -121,6 +165,7 @@ export function ComputerUseSetupView({
           );
         })}
       </ul>
+      {cua && <CuaLines cua={cua} mac={mac} busy={busy} onInstall={remoteName ? undefined : onCuaInstall} onUpdate={remoteName ? undefined : onCuaUpdate} onGrant={remoteName ? undefined : onCuaGrant} />}
       {grantMissing && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={onAllow} data-computer-use-allow>{t('computerSetup.allow')}</Button>
@@ -144,7 +189,7 @@ export function ComputerUseSetupView({
       ) : (
         setup.checks.screen === 'missing' && <p className="mt-2 text-[11.5px] text-muted-foreground">{t('computerSetup.restartMaybe')}</p>
       )}
-      {setup.reachable && setup.available && !setup.needsRestart && (
+      {setup.reachable && (cua ? cua.ready : setup.available) && !setup.needsRestart && (
         <p className="mt-2 text-[12px] text-emerald-700 dark:text-emerald-400" data-computer-use-ready>{t('computerSetup.ready')}</p>
       )}
     </div>
