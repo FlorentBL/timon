@@ -178,7 +178,7 @@ async function run(name, args) {
         ({x,y} = evaluated.result);
       }
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
-      return command('input', { event: { type:'click',x,y } });
+      return command('input', { event: { type:'click',x,y,natural:true } });
     }
     case 'fill': {
       await command('evaluate', { expression: elementExpression(args.uid, "if(!['INPUT','TEXTAREA'].includes(el.tagName))throw new Error('Not a text input');el.focus();el.select();return true;") });
@@ -195,15 +195,13 @@ async function run(name, args) {
     }
     case 'hover': {
       const { result } = await command('evaluate', { expression: elementExpression(args.uid, centerScript) });
-      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none' } });
+      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none', natural: true } });
     }
     case 'drag': {
       const from = (await command('evaluate', { expression: elementExpression(args.from_uid, centerScript) })).result;
       const to = (await command('evaluate', { expression: elementExpression(args.to_uid, "const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};") })).result;
-      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1 } });
-      for (const step of [0.25, 0.5, 0.75, 1]) {
-        await command('input', { event: { type: 'move', x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, buttons: 1 } });
-      }
+      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1, natural: true } });
+      await command('input', { event: { type: 'move', x: to.x, y: to.y, buttons: 1, natural: true } });
       return command('input', { event: { type: 'up', x: to.x, y: to.y } });
     }
     case 'fill_form': {
