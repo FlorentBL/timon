@@ -129,30 +129,6 @@ Electron ships with, so `runtimeFuses` re-signs ad-hoc on macOS
 `codesign` (`scripts/mac-signature.mjs`): a broken signature fails the build.
 A Developer ID identity in the keychain, when there is one, signs over it.
 
-### macOS: the Timon Computer Use helper
-
-`npm run dist` runs `npm run prepare:mac-helper` (`scripts/build-mac-helper.mjs`) before electron-builder: it compiles
-`native/macos-computer-use/` with `swiftc` (through its `build.sh`) into `build-resources/computer-use/`, and
-`electron-builder.yml` ships that as `Contents/Resources/computer-use/`, where `macHelperSource` reads it. Not on macOS, or
-without `swiftc`, the step is skipped with a warning, no helper ships and Timon drives the Mac with its osascript scripts.
-`mac.signIgnore` keeps electron-builder from re-signing the helper with Timon's identity, which would drop the signature the
-grants are tied to; `afterPack` verifies it and prints how it is signed (`checkMacHelperSignature`).
-
-The helper is signed with the identity in `TIMON_MAC_HELPER_SIGN_IDENTITY` (anything `codesign --sign` accepts), ad hoc when
-unset; a real identity also gets the hardened runtime, and a "Developer ID" one a secure timestamp. macOS ties the
-Accessibility and Screen Recording grants to the signature, so:
-
-| Signature | The grants |
-|---|---|
-| Developer ID (release) | survive Timon updates and helper rebuilds |
-| Self-signed, stable name | survive rebuilds on that Mac |
-| Ad hoc | survive until the helper's code changes, then are asked again |
-
-For a development Mac, `scripts/mac-local-signing-identity.sh` creates a self-signed code-signing certificate named
-"Timon Local Signing" in your login keychain; then `export TIMON_MAC_HELPER_SIGN_IDENTITY="Timon Local Signing"`. It never runs
-by itself: you run it, once. macOS asks for your login keychain password to import the key and to trust the certificate for
-your user, and may ask once more at the first `codesign` ("Always Allow"). It is for your own builds, not for distribution.
-
 ## Modes
 
 | `daemon.supervisor` | What the shell does |
@@ -256,15 +232,6 @@ Coordinates are in the pixels of the last screenshot; the shell converts them to
 - Input: macOS `osascript` (JXA, CGEvent), Windows `powershell.exe` (SendInput), Linux `xdotool` under X11.
   Wayland or a missing tool reports `available: false` with a `reason`. macOS also needs the Accessibility and
   Screen Recording grants (`permission-accessibility`, `permission-screen`).
-- macOS helper: `Timon Computer Use.app` (`native/macos-computer-use/`, protocol in its `PROTOCOL.md`) holds those grants
-  instead of Timon, so they survive Timon's updates. At start the shell copies it from the packaged resources
-  (`Contents/Resources/computer-use/`) or, in development, from `native/macos-computer-use/build/`, to
-  `<TIMON_HOME>/computer-use/`, only when its executable or its Info.plist changed (`computer-use-mac-helper.ts`). It starts it
-  through LaunchServices (`open -g -n -a`) at the first request, never as a child (macOS would credit Timon with the grants),
-  on a socket in a `0700` folder of the home with a token in a `0600` file, starts it again when it went away, and quits it
-  with Timon. Status, permissions, input, windows, captures (Timon's processes and overlay windows left out) and the
-  accessibility tree then go through it; the JXA scripts, Electron's capture and Timon's own grants stay the fallback when it
-  is absent or cannot start. `status.helper` (`{ name, version }`) says it answered.
 - Safety: only a person (`actor: "human"`) can `stop` or `resume`. `Control+Option+Command+Escape` (macOS) or `Ctrl+Alt+Shift+Escape` (Windows, Linux) stops from anywhere, and a
   small always-on-top bar with a Stop button shows while the agent is acting.
 - Setup: `status` also returns `checks` (`desktop`, and per platform `accessibility`, `screen`, `inputTool`, `session`, plus `a11y`, each

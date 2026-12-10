@@ -175,7 +175,6 @@ export function ComputerUseSetupView({
       )}
       {canRepair && (
         <div className="mt-2" data-computer-use-repair-row>
-          {setup.staleGrant && <p className="text-[11.5px] text-amber-700 dark:text-amber-400" data-computer-stale-grant>{t('computerSetup.staleGrant')}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" disabled={busy} onClick={onRepair} data-computer-use-repair>{t('computerSetup.repair')}</Button>
             <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.repairHint')}</span>

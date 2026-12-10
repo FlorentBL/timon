@@ -66,6 +66,3 @@ app/src/locales/.generated/
 
 # The Google agent client a release build injects (never committed).
 orchestrator/src/plugins-bundled/google-connector/agent-client.generated.json
-
-# Output of desktop/native/macos-computer-use/build.sh.
-desktop/native/macos-computer-use/build/

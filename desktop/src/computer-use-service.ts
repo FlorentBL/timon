@@ -35,11 +35,8 @@ import {
   WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pictureDigest, pollUntil, textMatches, type PollClock,
 } from './computer-use-wait-for.js';
 
-/** The macOS helper as the service drives it: its requests, its restart, and the bundle id its grants are filed under. */
+/** The macOS helper port as the service drives it: its requests. */
 export interface MacHelperControl extends MacHelperPort {
-  /** Quits and starts it again; resolves whether the new one answers. */
-  restart(): Promise<boolean>;
-  readonly bundleId: string;
 }
 
 /** What an agent may act in: its listed applications and, when on, "All applications" with its exclusions. */
@@ -231,12 +228,6 @@ export interface ComputerStatus {
   screenLocked: boolean;
   /** macOS, with the helper: the state of the session as the helper last read it. */
   screen?: ScreenState;
-  /**
-   * macOS, with the helper: a grant was asked for a while ago, the helper was started again since, and it
-   * is still missing. Either the person has not ticked it yet, or macOS keeps an entry that no longer
-   * applies: the card then offers to repair the permissions.
-   */
-  staleGrant: boolean;
 }
 
 /** The session as the macOS helper reports it (PROTOCOL.md, `status`). */
@@ -271,13 +262,6 @@ const SCREEN_LOCKED_MESSAGE = 'The screen cannot be used right now: it is locked
   + 'Stop and tell the user, who must unlock it themselves. Never try to unlock it, wake it with the keyboard or type a password; '
   + 'wait for the user to say the screen is ready before trying again.';
 const TIMON_PAGE_GATED = new Set(['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll']);
-/**
- * After a grant was asked through the helper, a probe that still finds it missing starts the helper again
- * at most this often: Screen Recording only applies to a process started after it was ticked.
- */
-const HELPER_RESTART_INTERVAL_MS = 10_000;
-/** How long after the ask a grant still missing reads as possibly stale. */
-const STALE_GRANT_AFTER_MS = 20_000;
 /** Windows whose element bounds are kept for the ghost pointer's frame: the last trees an agent read. */
 const BOUNDS_WINDOWS = 8;
 /** The glide the ghost pointer draws for a drag, about as long as the drag itself. */
@@ -348,11 +332,6 @@ export class ComputerUseService {
 
   /** The helper answered at the last probe: its version, for the setup card. */
   private helperSeen: { version: string } | null = null;
-  /** When a grant was last asked through the helper (0: never in this run), and when the helper last restarted. */
-  private helperAskedAt = 0;
-  private helperRestartedAt = 0;
-  /** The helper already showed its system prompts once: a second ask opens the Settings pane. */
-  private helperPrompted = false;
   /** What the helper listed under `status.features` at its last read: `virtual_input` allows the free-pointer mode. */
   private helperFeatures: ReadonlySet<string> = new Set();
   /**
@@ -507,7 +486,7 @@ export class ComputerUseService {
     const checks: ComputerChecks = { desktop: this.deps.display() === null ? 'missing' : 'ok' };
     if (platform === 'darwin') {
       // Cua's own app holds the grants when it drives: they are the ones to ask for.
-      const helped = (await this.cuaGrants()) ?? await this.helperGrants();
+      const helped = (await this.cuaGrants()) ?? await this.readHelperGrants();
       if (helped) {
         checks.inputTool = 'ok';
         checks.accessibility = helped.accessibility ? 'ok' : 'missing';
@@ -564,46 +543,10 @@ export class ComputerUseService {
     return answer ? { accessibility: answer.accessibility === true, screen: answer.screenRecording === true } : null;
   }
 
-  /**
-   * The helper's grants for the probe. While one asked for is still missing, the helper is started again
-   * now and then: Screen Recording only reaches a process started after the box was ticked.
-   */
-  private async helperGrants(): Promise<{ accessibility: boolean; screen: boolean } | null> {
-    const grants = await this.readHelperGrants();
-    if (!grants || (grants.accessibility && grants.screen) || this.helperAskedAt === 0) return grants;
-    if (this.now() - this.helperRestartedAt < HELPER_RESTART_INTERVAL_MS) return grants;
-    this.helperRestartedAt = this.now();
-    if (!(await this.helper!.restart())) return grants;
-    // A new process: its own prompts may show again.
-    this.helperPrompted = false;
-    return (await this.readHelperGrants()) ?? grants;
-  }
-
-  /**
-   * Asks the helper for its missing grants: its system prompts the first time, the Settings pane of each
-   * missing one after that (macOS shows a prompt once, then only Settings can change the answer).
-   */
-  private async askHelper(reasons: ReadonlyArray<'permission-screen' | 'permission-accessibility'>): Promise<void> {
-    const helper = this.helper;
-    if (!helper || reasons.length === 0) return;
-    this.helperAskedAt = this.now();
-    // The restart that makes a new grant apply waits a little: the person is reading the prompt.
-    this.helperRestartedAt = this.now();
-    if (!this.helperPrompted) {
-      this.helperPrompted = true;
-      try { await helper.call('request_permissions'); } catch { /* the status shows what is still missing */ }
-      return;
-    }
-    for (const reason of reasons) {
-      try { await this.deps.openSettings?.(reason); } catch { /* the path on the card stays */ }
-    }
-  }
-
   async status(): Promise<ComputerStatus> {
     const display = this.deps.display();
     const { reason, checks } = await this.probed();
     const helper = this.helperSeen;
-    const grantMissing = checks.accessibility === 'missing' || checks.screen === 'missing';
     const cuaSummary = await this.cuaSetupSummary();
     return {
       platform: this.deps.platform,
@@ -620,8 +563,6 @@ export class ComputerUseService {
       ...(this.cuaUp ? { engine: 'cua' as const } : {}),
       ...(cuaSummary ? { cua: cuaSummary } : {}),
       ...(helper && this.screen ? { screen: this.screen } : {}),
-      staleGrant: !!helper && grantMissing && this.helperAskedAt > 0
-        && this.now() - this.helperAskedAt >= STALE_GRANT_AFTER_MS && this.helperRestartedAt > this.helperAskedAt,
     };
   }
 
@@ -661,11 +602,7 @@ export class ComputerUseService {
     this.probe = null;
     const { checks } = await this.probed();
     const requested: Array<'permission-screen' | 'permission-accessibility'> = [];
-    if (this.helperSeen) {
-      if (checks.accessibility === 'missing') requested.push('permission-accessibility');
-      if (checks.screen === 'missing') requested.push('permission-screen');
-      await this.askHelper(requested);
-    } else if (this.deps.platform === 'darwin' && this.deps.requestPermission) {
+    if (this.deps.platform === 'darwin' && this.deps.requestPermission) {
       if (checks.accessibility === 'missing' && checks.inputTool !== 'missing') requested.push('permission-accessibility');
       if (checks.screen === 'missing') requested.push('permission-screen');
       for (const reason of requested) {
@@ -688,8 +625,7 @@ export class ComputerUseService {
   }
 
   /**
-   * "Repair permissions": clears both macOS entries of whatever holds the grants (the helper, else this
-   * app), starts the helper again so a fresh process asks, then asks for both. For an entry that looks
+   * "Repair permissions": clears both macOS entries of whatever holds the grants (Timon's own app), then asks for both. For an entry that looks
    * ticked but no longer applies, the usual case after the app that holds it changed.
    */
   private async repairPermissions(): Promise<unknown> {
@@ -699,13 +635,12 @@ export class ComputerUseService {
   }
 
   /**
-   * `tccutil reset` for each kind. The bundle id is the helper's when it answers, this app's otherwise (read
+   * `tccutil reset` for each kind. The bundle id is this app's (read
    * from the app itself); the service comes from the fixed kind: no argument of the caller reaches the command.
    */
   private async resetGrants(kinds: readonly PermissionKind[]): Promise<void> {
     if (this.deps.platform !== 'darwin') throw new ComputerCommandError('Resetting a permission is only available on macOS.', 501, 'unsupported');
-    if (!this.helperSeen) { this.probe = null; await this.probed(); }
-    const bundle = this.helperSeen ? this.helper!.bundleId : this.deps.bundleId?.() ?? null;
+    const bundle = this.deps.bundleId?.() ?? null;
     if (!bundle || !/^[A-Za-z0-9.-]{1,200}$/.test(bundle)) throw new ComputerCommandError('The identifier of this app could not be read.', 501, 'reset_unavailable');
     for (const kind of kinds) {
       try {
@@ -718,17 +653,8 @@ export class ComputerUseService {
   /** Asks at once for grants just reset: the entries are gone, so the system prompts show. */
   private async askAgain(kinds: readonly PermissionKind[]): Promise<void> {
     const reasons = kinds.map((kind) => (kind === 'screen' ? 'permission-screen' : 'permission-accessibility') as 'permission-screen' | 'permission-accessibility');
-    const helper = this.helperSeen ? this.helper : null;
-    if (helper) {
-      // A process that read its grants before the reset may keep them: a new one asks afresh.
-      this.helperRestartedAt = this.now();
-      try { await helper.restart(); } catch { /* the status shows whether it came back */ }
-      this.helperPrompted = false;
-      await this.askHelper(reasons);
-    } else {
-      for (const reason of reasons) {
-        try { await this.deps.requestPermission?.(reason, true); } catch { /* the status shows what is still missing */ }
-      }
+    for (const reason of reasons) {
+      try { await this.deps.requestPermission?.(reason, true); } catch { /* the status shows what is still missing */ }
     }
     this.probe = null;
   }
@@ -1383,14 +1309,13 @@ export class ComputerUseService {
    */
   private async askPermission(reason: 'permission-screen' | 'permission-accessibility'): Promise<void> {
     const request = this.deps.requestPermission;
-    if (!request && !this.helperSeen) return;
+    if (!request) return;
     const last = this.asked.get(reason);
     if (last !== undefined && this.now() - last < PERMISSION_ASK_INTERVAL_MS) return;
     this.asked.set(reason, this.now());
     // The grant changes outside the app: probe again at the next command rather than in 3 s.
     this.probe = null;
-    if (this.helperSeen) { await this.askHelper([reason]); return; }
-    try { await request!(reason); } catch { /* A failed prompt leaves the refusal as it is. */ }
+    try { await request(reason); } catch { /* A failed prompt leaves the refusal as it is. */ }
   }
 
   private currentFrame(display: DisplayInfo): Frame {

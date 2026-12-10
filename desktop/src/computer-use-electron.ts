@@ -3,9 +3,8 @@
  * and the agent's ghost pointer.
  * What can be decided without Electron lives in `computer-use-service.ts`; this file only wires it.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { BrowserWindow, app, desktopCapturer, globalShortcut, screen, shell, systemPreferences } from 'electron';
 import { ComputerUseService } from './computer-use-service.js';
 import { CuaClient, realCuaDeps } from './computer-use-cua.js';
@@ -13,7 +12,6 @@ import { grantCuaPermissions, installCua, readCuaSetup, updateCua } from './comp
 import { parseBundleId } from './computer-use-input.js';
 import { startComputerServer } from './computer-use-server.js';
 import { createSystemExecutor } from './computer-use-exec.js';
-import { MacHelperClient, installMacHelper, macHelperPaths, macHelperSource, openCommand } from './computer-use-mac-helper.js';
 import type { DisplayInfo, ImageSize, Region } from './computer-use-geometry.js';
 import { readPointerSettings } from './computer-use-pointer.js';
 import { readAgentCursorSettings, writeAgentCursorSettings } from './computer-use-cua-cursor.js';
@@ -174,30 +172,6 @@ function windowNumber(window: BrowserWindow | null): number | null {
   } catch { return null; }
 }
 
-/**
- * macOS: installs the helper under the home when it changed, and returns its client. The helper itself
- * starts at the first request. Null when it is not there (a development tree where it was never built):
- * the scripts are used, as before.
- */
-function prepareMacHelper(home: string, executor: ReturnType<typeof createSystemExecutor>): MacHelperClient | null {
-  if (process.platform !== 'darwin') return null;
-  try {
-    const source = macHelperSource({
-      packaged: app.isPackaged, resourcesPath: process.resourcesPath, desktopRoot: join(dirname(fileURLToPath(import.meta.url)), '..'),
-    });
-    const paths = macHelperPaths(home);
-    const installed = installMacHelper(source, paths.app);
-    if (installed === 'absent') {
-      // A copy installed earlier is still better than nothing: a development tree may not build it each time.
-      if (!existsSync(paths.app)) { console.warn('[computer-use] The Timon Computer Use helper is not built: using the scripts.'); return null; }
-    } else if (installed === 'installed') console.warn('[computer-use] The Timon Computer Use helper was installed or updated.');
-    return new MacHelperClient({ ...paths, launch: async (bundle, args) => { await executor.run(openCommand(bundle, args)); } });
-  } catch (error) {
-    console.warn(`[computer-use] The Timon Computer Use helper could not be installed: ${error instanceof Error ? error.message.slice(0, 300) : String(error)}`);
-    return null;
-  }
-}
-
 export interface ComputerUseDesktop { close: () => Promise<void>; service: ComputerUseService }
 
 /** What a caller may replace in the service. The app passes none: only a test harness has a reason to. */
@@ -222,9 +196,7 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
   let indicator: Indicator | null = null;
   const ghost = new GhostPointer(() => screen.getPrimaryDisplay(), () => indicator?.raise());
   const executor = createSystemExecutor();
-  const macHelper = prepareMacHelper(home, executor);
   const service: ComputerUseService = new ComputerUseService({
-    ...(macHelper ? { macHelper } : {}),
     // The engine that drives other apps' windows when it is installed; its absence leaves the scripts in charge.
     cua: new CuaClient(),
     // The service passes through here only for a person's command: the click on the card is the consent.
@@ -284,8 +256,6 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     close: async () => {
       if (registered) globalShortcut.unregister(COMPUTER_STOP_SHORTCUT);
       service.dispose();
-      // The helper quits with Timon; it would otherwise wait for its idle timeout.
-      try { await macHelper?.close(); } catch { /* already gone */ }
       executor.dispose();
       indicator?.hide();
       ghost.hide();

@@ -1,6 +1,6 @@
 /**
  * The "Foreground, free pointer" mode (`virtual`): what is known of an application's way with events posted
- * to its process (desktop/native/macos-computer-use/PROTOCOL.md, "Free pointer"). Two short lists, by bundle
+ * to its process (the retired Swift helper protocol, "Free pointer"). Two short lists, by bundle
  * identifier or name, from the study of that section:
  *
  * - `works`: offered in this mode when a person adds the application from the open windows;
