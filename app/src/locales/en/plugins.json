@@ -245,6 +245,10 @@
         "label": "Timon updates",
         "description": "Shows a banner when a newer Timon is published for your channel, with its notes and the installer for your system. It reads a signed list on timon-ai.com and sends nothing about you; it can be turned off in the settings."
       },
+      "@timon/marketplace": {
+        "label": "Plugin catalog",
+        "description": "Browses the online catalog of plugins on timon-ai.com, signed by Timon, and keeps it for offline use. Off, nothing contacts the site and the gallery lists the installed plugins only."
+      },
       "@timon/telemetry": {
         "label": "Usage statistics",
         "description": "Sends anonymous usage statistics to the Timon team: which features are used, how turns go, where setup stops. Never your content, names or paths. It can be turned off in the Privacy settings."

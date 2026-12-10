@@ -209,6 +209,10 @@
         "label": "Videofabrik",
         "description": "Rendert Videos aus einem Standbild und einem Prompt."
       },
+      "@timon/marketplace": {
+        "label": "Plugin-Katalog",
+        "description": "Durchsucht den von Timon signierten Online-Katalog der Plugins auf timon-ai.com und hält ihn offline bereit. Ausgeschaltet kontaktiert nichts die Website, und die Galerie zeigt nur die installierten Plugins."
+      },
       "@timon/telemetry": {
         "label": "Nutzungsstatistik",
         "description": "Sendet anonyme Nutzungsstatistiken an das Timon-Team: welche Funktionen genutzt werden, wie Turns verlaufen, wo die Einrichtung stockt. Nie deine Inhalte, Namen oder Pfade. Lässt sich in den Datenschutzeinstellungen ausschalten."

@@ -231,6 +231,10 @@
         "label": "Usine vidéo",
         "description": "Rend une vidéo à partir d'une image et d'un prompt."
       },
+      "@timon/marketplace": {
+        "label": "Catalogue de plugins",
+        "description": "Parcourt le catalogue en ligne des plugins sur timon-ai.com, signé par Timon, et le garde pour un usage hors ligne. Éteint, rien ne contacte le site et la galerie ne liste que les plugins installés."
+      },
       "@timon/telemetry": {
         "label": "Statistiques d’usage",
         "description": "Envoie des statistiques d’usage anonymes à l’équipe Timon : fonctionnalités utilisées, déroulé des tours, étape où l’installation s’arrête. Jamais vos contenus, noms ni chemins. Se désactive dans les réglages de confidentialité."

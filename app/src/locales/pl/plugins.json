@@ -209,6 +209,10 @@
         "label": "Fabryka wideo",
         "description": "Renderuje filmy z obrazu i promptu."
       },
+      "@timon/marketplace": {
+        "label": "Katalog wtyczek",
+        "description": "Przegląda podpisany przez Timon katalog wtyczek online na timon-ai.com i przechowuje go do użytku offline. Po wyłączeniu nic nie łączy się ze stroną, a galeria pokazuje tylko zainstalowane wtyczki."
+      },
       "@timon/telemetry": {
         "label": "Statystyki użycia",
         "description": "Wysyła anonimowe statystyki użycia do zespołu Timon: które funkcje są używane, jak przebiegają tury, gdzie zatrzymuje się konfiguracja. Nigdy twoje treści, nazwy ani ścieżki. Można to wyłączyć w ustawieniach Prywatność."
