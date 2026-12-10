@@ -8,7 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, app, desktopCapturer, globalShortcut, screen, shell, systemPreferences } from 'electron';
 import { ComputerUseService } from './computer-use-service.js';
-import { CuaClient } from './computer-use-cua.js';
+import { CuaClient, realCuaDeps } from './computer-use-cua.js';
+import { grantCuaPermissions, installCua, readCuaSetup, updateCua } from './computer-use-cua-setup.js';
 import { parseBundleId } from './computer-use-input.js';
 import { startComputerServer } from './computer-use-server.js';
 import { createSystemExecutor } from './computer-use-exec.js';
@@ -225,6 +226,13 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     ...(macHelper ? { macHelper } : {}),
     // The engine that drives other apps' windows when it is installed; its absence leaves the scripts in charge.
     cua: new CuaClient(),
+    // The service passes through here only for a person's command: the click on the card is the consent.
+    cuaSetup: {
+      read: () => readCuaSetup(),
+      install: () => installCua(realCuaDeps(), true),
+      update: () => updateCua(realCuaDeps(), true),
+      grant: () => grantCuaPermissions(),
+    },
     openSettings: openSettingsPane,
     overlayWindows: () => [windowNumber(ghost.current), windowNumber(indicator?.current ?? null)].filter((n): n is number => n !== null),
     platform: process.platform,

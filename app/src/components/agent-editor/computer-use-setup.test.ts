@@ -313,3 +313,36 @@ test('working mode: two choices, the stored one is checked, picking the other re
     assert.equal(picked, 'background');
   });
 });
+
+test('with Cua Driver the card names Cua, offers install, update and grant, and never acts by itself', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseSetupView } = await import('./computer-use-setup');
+    const calls: string[] = [];
+    const cua = (extra: Partial<NonNullable<ComputerSetup['cua']>>): NonNullable<ComputerSetup['cua']> =>
+      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: false, screenRecording: true, ownerOk: true, ready: false, ...extra });
+    const render = (c: ComputerSetup['cua'], remoteName?: string) => React.act(async () => {
+      root.render(React.createElement(ComputerUseSetupView, {
+        setup: mac({ desktop: 'ok', accessibility: 'missing', screen: 'missing', inputTool: 'ok' }, { cua: c }), busy: false, onAllow: () => calls.push('allow'), onRestart: () => {},
+        onCuaInstall: () => calls.push('install'), onCuaUpdate: () => calls.push('update'), onCuaGrant: () => calls.push('grant'), ...(remoteName ? { remoteName } : {}),
+      }));
+    });
+    // Absent: the only action is an install the person clicks.
+    await render(cua({ installed: false, version: null, versionOk: false, accessibility: null, screenRecording: null, ownerOk: null }));
+    assert.deepEqual(calls, []);
+    await React.act(async () => { (doc.querySelector('[data-computer-cua-install]') as HTMLElement).click(); });
+    assert.deepEqual(calls, ['install']);
+    // Installed, one grant missing: the lines name Cua Driver, not Timon, and the Timon "Allow" is gone.
+    await render(cua({ updateAvailable: true, latestVersion: '0.74.0' }));
+    const text = doc.body.textContent ?? '';
+    assert.match(text, /Accessibility, for Cua Driver/);
+    assert.match(text, /Version 0\.74\.0 is available/);
+    assert.ok(!doc.querySelector('[data-computer-use-allow]'));
+    await React.act(async () => { (doc.querySelector('[data-computer-cua-grant]') as HTMLElement).click(); });
+    assert.deepEqual(calls, ['install', 'grant']);
+    // Ready: the card says so; a remote card has no button.
+    await render(cua({ accessibility: true, ready: true }));
+    assert.ok(doc.querySelector('[data-computer-use-ready]'));
+    await render(cua({}), 'MacBook');
+    assert.ok(!doc.querySelector('[data-computer-cua-grant]'));
+  });
+});

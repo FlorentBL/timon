@@ -502,3 +502,34 @@ test('parseBundleId reads the identifier of an Info.plist', () => {
   assert.equal(parseBundleId('<dict><key>CFBundleIdentifier</key>\n  <string>com.timon.desktop</string></dict>'), 'com.timon.desktop');
   assert.equal(parseBundleId('<dict></dict>'), null);
 });
+
+test('Cua Driver setup: status carries the summary, gestures are a person\'s only and run once', async () => {
+  const gestures: string[] = [];
+  const state = { installed: true, binary: '/x/cua-driver', version: '0.73.7', versionOk: true, updateAvailable: true, latestVersion: '0.74.0', telemetry: 'disabled' as const, permissions: null };
+  const ok = async () => state;
+  const { run } = setup({ cuaSetup: {
+    read: ok,
+    install: async () => { gestures.push('install'); },
+    update: async () => { gestures.push('update'); },
+    grant: async () => { gestures.push('grant'); },
+  } });
+  const status = await run('status') as { cua?: { installed: boolean; updateAvailable: boolean; accessibility: boolean | null } };
+  assert.equal(status.cua?.installed, true);
+  assert.equal(status.cua?.updateAvailable, true);
+  assert.equal(status.cua?.accessibility, false);
+  for (const command of ['cua_install', 'cua_update', 'cua_grant']) {
+    await assert.rejects(run(command, {}, 'agent'), (e: ComputerCommandError) => e.statusCode === 403);
+  }
+  assert.deepEqual(gestures, []);
+  await run('cua_install', {}, 'human');
+  await run('cua_update', {}, 'human');
+  await run('cua_grant', {}, 'human');
+  assert.deepEqual(gestures, ['install', 'update', 'grant']);
+});
+
+test('Cua Driver setup: a failing gesture is a coded error, and a build without the port refuses', async () => {
+  const failing = setup({ cuaSetup: { read: async () => { throw new Error('x'); }, install: async () => { throw new Error('boom'); }, update: async () => {}, grant: async () => {} } });
+  await assert.rejects(failing.run('cua_install', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_install_failed');
+  assert.equal(((await failing.run('status')) as { cua?: { installed: boolean } }).cua?.installed, false);
+  await assert.rejects(setup().run('cua_grant', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_setup_unavailable');
+});

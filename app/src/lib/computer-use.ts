@@ -61,6 +61,40 @@ export interface ComputerSetup {
   helper?: string | null;
   /** macOS: a grant asked for a while ago is still missing; macOS may keep an entry that no longer applies. */
   staleGrant?: boolean;
+  /** The Cua Driver engine, when the desktop drives the computer through it: install state and, on macOS, its own grants. */
+  cua?: ComputerCuaSetup | null;
+}
+
+/** What the desktop reports about Cua Driver. The grants are null where the system has none to give (Windows, Linux). */
+export interface ComputerCuaSetup {
+  installed: boolean;
+  version: string | null;
+  versionOk: boolean;
+  updateAvailable: boolean;
+  latestVersion: string | null;
+  accessibility: boolean | null;
+  screenRecording: boolean | null;
+  /** False when macOS answers for another app (Timon) instead of Cua Driver. */
+  ownerOk: boolean | null;
+  ready: boolean;
+}
+
+function parseCuaSetup(raw: unknown): ComputerCuaSetup | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+  const text = (v: unknown): string | null => (typeof v === 'string' && v.length <= 40 ? v : null);
+  return {
+    installed: c.installed === true,
+    version: text(c.version),
+    versionOk: c.versionOk === true,
+    updateAvailable: c.updateAvailable === true,
+    latestVersion: text(c.latestVersion),
+    accessibility: flag(c.accessibility),
+    screenRecording: flag(c.screenRecording),
+    ownerOk: flag(c.ownerOk),
+    ready: c.ready === true,
+  };
 }
 
 export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, helper: null, staleGrant: false };
@@ -85,6 +119,7 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     needsRestart: inner.needsRestart === true,
     helper: helperName(inner.helper),
     staleGrant: inner.staleGrant === true,
+    cua: parseCuaSetup(inner.cua),
   };
 }
 
@@ -307,6 +342,17 @@ export async function repairComputerPermissions(): Promise<boolean> {
   }
 }
 
+/** The Cua Driver gestures of the setup card; each runs only because the person clicked its button. */
+export type ComputerCuaGesture = 'cua_install' | 'cua_update' | 'cua_grant';
+
+export async function runComputerCuaGesture(command: ComputerCuaGesture): Promise<boolean> {
+  try {
+    return (await fetch(`/api/ui/computer/${command}`, { method: 'POST' })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** "Restart Timon", after Screen Recording was granted. */
 export async function restartComputerApp(): Promise<boolean> {
   try {
@@ -325,7 +371,7 @@ const UI_ALLOWED: Record<'GET' | 'POST', ReadonlySet<string>> = {
   GET: new Set(['status']),
   // The person's setup of the machine: system prompts and the restart they may need.
   // list_windows is read-only: a person fills the agent's allowed applications from it. focus_window stays the agent's.
-  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']),
+  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']),
 };
 
 export function uiComputerPath(method: 'GET' | 'POST', command: string): string | null {

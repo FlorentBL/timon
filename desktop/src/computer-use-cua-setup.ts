@@ -1,0 +1,177 @@
+/**
+ * Installing, updating and authorising Cua Driver from the desktop app: what the setup card reads and
+ * the three gestures it offers (install, update, grant). Nothing here runs without the person's say-so:
+ * `installCua` and `updateCua` refuse unless the caller passes the consent the person gave on the card.
+ *
+ * Cua's installer is run with `--no-connect` (Timon never lets it wire Cua's MCP server into Claude
+ * Code, Codex or Cursor), `--no-test`, and with telemetry off in the environment; telemetry is then
+ * switched off again in the driver's own settings, which is what counts.
+ *
+ * Effects go through {@link CuaDeps}, so the tests run a scripted CLI.
+ */
+import { CuaError, MIN_CUA_VERSION, cuaVersionAtLeast, findCuaDriver, parseCuaPermissions, parseCuaVersion, realCuaDeps, type CuaDeps, type CuaPermissions } from './computer-use-cua.js';
+
+export const CUA_INSTALL_SH_URL = 'https://cua.ai/driver/install.sh';
+export const CUA_INSTALL_PS1_URL = 'https://cua.ai/driver/install.ps1';
+
+/** Environment for every installer or update run: no telemetry, no tests, no connection to other agents. */
+const INSTALLER_ENV: NodeJS.ProcessEnv = {
+  CUA_DRIVER_RS_TELEMETRY_ENABLED: '0',
+  CUA_TELEMETRY_ENABLED: '0',
+  CUA_DRIVER_NO_CONNECT: '1',
+  CUA_DRIVER_NO_TEST: '1',
+};
+
+const INSTALL_TIMEOUT_MS = 10 * 60_000;
+/** The permission guide waits for a person to tick two switches. */
+const GRANT_TIMEOUT_MS = 10 * 60_000;
+
+export interface CuaSetupState {
+  installed: boolean;
+  binary: string | null;
+  /** `0.73.7`, or null when absent or unreadable. */
+  version: string | null;
+  /** Installed and at least {@link MIN_CUA_VERSION}. */
+  versionOk: boolean;
+  /** A newer release exists (a read-only GitHub check, cached by the driver for 20 h). */
+  updateAvailable: boolean;
+  latestVersion: string | null;
+  telemetry: 'disabled' | 'enabled' | 'unknown';
+  /** macOS only; null elsewhere or when the driver could not answer. */
+  permissions: CuaPermissions | null;
+}
+
+/** One read of everything the card shows. Never installs, never prompts, never starts the daemon on its own. */
+export async function readCuaSetup(deps: CuaDeps = realCuaDeps()): Promise<CuaSetupState> {
+  const binary = findCuaDriver(deps.environment);
+  const empty: CuaSetupState = { installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown', permissions: null };
+  if (!binary) return empty;
+  const parsed = parseCuaVersion((await deps.run(binary, ['--version'], 10_000)).stdout);
+  const telemetryOut = (await deps.run(binary, ['telemetry', 'status'], 10_000)).stdout;
+  const update = readUpdate((await deps.run(binary, ['check-update', '--json'], 30_000)).stdout);
+  // `permissions status` may start the driver briefly in the background, as itself: it answers for Cua Driver's own grants.
+  const permissions = deps.environment.platform === 'darwin' && parsed
+    ? parseCuaPermissions((await deps.run(binary, ['permissions', 'status', '--json'], 20_000)).stdout)
+    : null;
+  return {
+    installed: true,
+    binary,
+    version: parsed ? parsed.join('.') : null,
+    versionOk: !!parsed && cuaVersionAtLeast(parsed, MIN_CUA_VERSION),
+    updateAvailable: update.available,
+    latestVersion: update.latest,
+    telemetry: /disabled/i.test(telemetryOut) ? 'disabled' : /enabled/i.test(telemetryOut) ? 'enabled' : 'unknown',
+    permissions,
+  };
+}
+
+/** Reads `check-update --json`; a failed check reads as "no update known". */
+export function readUpdate(output: string): { available: boolean; latest: string | null } {
+  try {
+    const raw = JSON.parse(output) as { update_available?: unknown; latest_version?: unknown };
+    return { available: raw.update_available === true, latest: typeof raw.latest_version === 'string' ? raw.latest_version : null };
+  } catch {
+    return { available: false, latest: null };
+  }
+}
+
+/**
+ * The official installer as a command to run. macOS and Linux pipe install.sh into bash; Windows runs
+ * install.ps1 as a script block so its switches can be passed (a plain `irm | iex` cannot take any).
+ * The command is fixed text: no value from outside is interpolated.
+ */
+export function cuaInstallerCommand(platform: NodeJS.Platform): { command: string; args: string[] } {
+  if (platform === 'win32') {
+    return {
+      command: 'powershell.exe',
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `& ([scriptblock]::Create((irm ${CUA_INSTALL_PS1_URL}))) -NoConnect`],
+    };
+  }
+  return {
+    command: '/bin/bash',
+    args: ['-c', 'curl -fsSL "$1" | /bin/bash -s -- --no-connect --no-test', 'cua-driver-install', CUA_INSTALL_SH_URL],
+  };
+}
+
+function requireConsent(consent: boolean, what: string): void {
+  if (consent !== true) throw new CuaError('refused', `${what} needs the person's agreement.`, { refusal: 'consent_required' });
+}
+
+/** Switches telemetry off in the driver's own settings, whatever the installer did. Throws if it stays on. */
+async function disableTelemetry(deps: CuaDeps, binary: string): Promise<void> {
+  await deps.run(binary, ['telemetry', 'disable'], 10_000);
+  const status = await deps.run(binary, ['telemetry', 'status'], 10_000);
+  if (!/disabled/i.test(status.stdout)) {
+    throw new CuaError('refused', 'Cua Driver telemetry could not be switched off.', { refusal: 'telemetry_on' });
+  }
+}
+
+/** Runs the official installer. `consent` is what the person accepted on the card; without it nothing runs. */
+export async function installCua(deps: CuaDeps = realCuaDeps(), consent = false): Promise<CuaSetupState> {
+  requireConsent(consent, 'Installing Cua Driver');
+  const { command, args } = cuaInstallerCommand(deps.environment.platform);
+  const out = await deps.run(command, args, INSTALL_TIMEOUT_MS, INSTALLER_ENV);
+  const binary = findCuaDriver(deps.environment);
+  if (out.code !== 0 || !binary) {
+    throw new CuaError('absent', 'The Cua Driver installer did not finish.', { hint: `Run it yourself: ${command === '/bin/bash' ? `/bin/bash -c "$(curl -fsSL ${CUA_INSTALL_SH_URL})"` : `irm ${CUA_INSTALL_PS1_URL} | iex`}` });
+  }
+  await disableTelemetry(deps, binary);
+  return readCuaSetup(deps);
+}
+
+/** `cua-driver update --apply`, which delegates to the same official installer. Needs the person's agreement. */
+export async function updateCua(deps: CuaDeps = realCuaDeps(), consent = false): Promise<CuaSetupState> {
+  requireConsent(consent, 'Updating Cua Driver');
+  const binary = findCuaDriver(deps.environment);
+  if (!binary) throw new CuaError('absent', 'Cua Driver is not installed.');
+  const out = await deps.run(binary, ['update', '--apply'], INSTALL_TIMEOUT_MS, INSTALLER_ENV);
+  if (out.code !== 0) throw new CuaError('refused', 'The Cua Driver update did not finish.', { refusal: 'update_failed' });
+  await disableTelemetry(deps, findCuaDriver(deps.environment) ?? binary);
+  return readCuaSetup(deps);
+}
+
+/**
+ * macOS: opens Cua's own guide (`permissions grant`), which walks the person through the Accessibility and
+ * Screen Recording switches in System Settings and takes a test screenshot. The CLI launches the app through
+ * LaunchServices itself, so the grants go to Cua Driver. Resolves with the permissions read afterwards.
+ */
+export async function grantCuaPermissions(deps: CuaDeps = realCuaDeps()): Promise<CuaPermissions | null> {
+  if (deps.environment.platform !== 'darwin') return null;
+  const binary = findCuaDriver(deps.environment);
+  if (!binary) throw new CuaError('absent', 'Cua Driver is not installed.');
+  await deps.run(binary, ['permissions', 'grant'], GRANT_TIMEOUT_MS);
+  return parseCuaPermissions((await deps.run(binary, ['permissions', 'status', '--json'], 20_000)).stdout);
+}
+
+/**
+ * The summary the desktop sends the setup card. `ready` is what the agent needs: installed, recent enough
+ * and, on macOS, both grants given to Cua Driver itself.
+ */
+export interface CuaSetupSummary {
+  installed: boolean;
+  version: string | null;
+  versionOk: boolean;
+  updateAvailable: boolean;
+  latestVersion: string | null;
+  accessibility: boolean | null;
+  screenRecording: boolean | null;
+  ownerOk: boolean | null;
+  ready: boolean;
+}
+
+export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platform): CuaSetupSummary {
+  const p = state.permissions;
+  const mac = platform === 'darwin';
+  const grantsOk = !mac || (!!p && p.accessibility && p.screenRecording && p.owner !== 'other');
+  return {
+    installed: state.installed,
+    version: state.version,
+    versionOk: state.versionOk,
+    updateAvailable: state.updateAvailable,
+    latestVersion: state.latestVersion,
+    accessibility: mac ? (p ? p.accessibility : false) : null,
+    screenRecording: mac ? (p ? p.screenRecording : false) : null,
+    ownerOk: mac && p ? p.owner !== 'other' : null,
+    ready: state.installed && state.versionOk && state.telemetry !== 'enabled' && grantsOk,
+  };
+}
