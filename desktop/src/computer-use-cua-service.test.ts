@@ -445,3 +445,64 @@ test('drawMarks gives null for a picture it cannot read, so the capture goes out
   const out = drawMarks(white(40, 40), [{ n: 12, x: 2, y: 2, w: 30, h: 30 }])!;
   assert.deepEqual([decodePng(out)!.width, decodePng(out)!.height], [40, 40]);
 });
+
+// ── Linux limits ────────────────────────────────────────────────────────────
+
+const stateScript = (args: Record<string, unknown>): CuaToolResult => (args.include_accessibility_tree === false ? SHOT() : ok(ELEMENTS));
+
+test('Linux: a click by pixel inside an actionable element of the last read goes by its token; outside it stays a pixel', async () => {
+  const cua = fakeCua({ get_window_state: stateScript });
+  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
+  await run('a11y_tree', { windowId: '1726' });
+  await run('screenshot', { windowId: '1726' });
+  // Button "7" is (110,300,40,40) in points: (20,200,80,80) in the 2x capture.
+  await run('click', { x: 50, y: 230 });
+  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, element_token: 's0000000c:3' });
+  await run('double_click', { x: 50, y: 230 });
+  assert.deepEqual(cua.of('double_click')[0]!.args, { pid: 9883, window_id: 1726, element_token: 's0000000c:3' });
+  await run('click', { x: 400, y: 700 });
+  assert.deepEqual(cua.of('click')[1]!.args, { pid: 9883, window_id: 1726, x: 400, y: 700, button: 'left' });
+});
+
+test('Linux: a right or middle click by pixel keeps its pixel and button, never a token', async () => {
+  const cua = fakeCua({ get_window_state: stateScript });
+  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
+  await run('a11y_tree', { windowId: '1726' });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 50, y: 230, button: 'right' });
+  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'right' });
+});
+
+test('Linux: a token the driver refuses (stale read) falls back to the pixel', async () => {
+  let n = 0;
+  const cua = fakeCua({
+    get_window_state: stateScript,
+    click: () => (n++ === 0 ? new CuaError('refused', 'stale snapshot', { tool: 'click', refusal: 'snapshot_stale' }) : ok()),
+  });
+  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
+  await run('a11y_tree', { windowId: '1726' });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 50, y: 230 });
+  assert.equal(cua.of('click').length, 2);
+  assert.deepEqual(cua.of('click')[1]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'left' });
+});
+
+test('outside Linux a pixel click stays a pixel click', async () => {
+  const cua = fakeCua({ get_window_state: stateScript });
+  const { run } = setup(cua.port);
+  await run('a11y_tree', { windowId: '1726' });
+  await run('screenshot', { windowId: '1726' });
+  await run('click', { x: 50, y: 230 });
+  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'left' });
+});
+
+test('Cua refusing background keyboard on X11 becomes a typed refusal that never echoes the text and never goes foreground', async () => {
+  const refusal = new CuaError('refused', 'Background keyboard delivery on X11 needs a virtual master keyboard fed by a uinput device (/dev/uinput)… pass delivery_mode foreground', { tool: 'type_text', refusal: 'background_keyboard_unavailable' });
+  const cua = fakeCua({ type_text: () => refusal, press_key: () => refusal, get_window_state: stateScript });
+  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
+  await run('a11y_tree', { windowId: '1726' });
+  for (const [name, args] of [['type', { text: 'hunter2' }], ['key', { keys: 'enter' }]] as const) {
+    await assert.rejects(run(name, args), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_background_keyboard_unavailable' && !e.message.includes('hunter2') && /a11y_action/.test(e.message), name);
+  }
+  assert.ok(cua.calls.every((c) => c.args.delivery_mode === undefined), 'no foreground retry');
+});

@@ -49,6 +49,8 @@
     "cuaGrant": "Autoriser Cua Driver",
     "cuaFailed": "Cua Driver n'a pas pu être configuré. Réessayez, ou lancez son installeur vous-même.",
     "cuaGrantHint": "Un court guide ouvre les Réglages Système. Cochez Cua Driver dans Accessibilité, puis dans Enregistrement de l'écran.",
+    "cuaUinputTitle": "Linux : clavier en arrière-plan (X11)",
+    "cuaUinputHint": "Saisir dans une fenêtre qui n'est pas au premier plan demande un clavier virtuel alimenté par /dev/uinput. Une fois, depuis votre terminal : ajoutez votre compte au groupe input (sudo usermod -aG input $USER) ou donnez à votre utilisateur l'accès à /dev/uinput par une règle udev, puis reconnectez-vous et redémarrez le démon de Cua Driver. Timon ne lance jamais sudo. D'ici là, l'agent appuie sur les éléments ou écrit le texte par l'accessibilité.",
     "ready": "Prêt : l'agent peut contrôler cet ordinateur.",
     "stateOk": "Fait :",
     "stateMissing": "À faire :",

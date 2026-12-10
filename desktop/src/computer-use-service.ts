@@ -28,7 +28,7 @@ import {
 } from './computer-use-input.js';
 import { MAC_HELPER_NAME, MacHelperError, MacHelperLost, withMacHelper, type Exec, type MacHelperPort } from './computer-use-mac-port.js';
 import {
-  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
+  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
   type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
@@ -2055,6 +2055,30 @@ export class ComputerUseService {
   }
 
   /**
+   * Linux: the token of the actionable element of the last read that holds a pixel of the window's capture, or
+   * null (elsewhere, or no read, or none there). The driver's pixel mapping is off on windows with
+   * client-side decorations, whereas an element's token is not.
+   */
+  private cuaTokenAt(state: CuaState, win: CuaWindow, x: number, y: number): string | null {
+    if (this.deps.platform !== 'linux') return null;
+    const read = state.reads.get(win.id);
+    if (!read || state.frame?.windowId !== win.id) return null;
+    const row = cuaElementAt(this.cuaLocal(state, win, read.tree), x, y);
+    return row === null ? null : cuaToken(read.snapshotId, row);
+  }
+
+  /** A click by element when a token holds the pixel, by pixel otherwise or when the driver refuses the token (a stale read). */
+  private async cuaPixelClick(
+    state: CuaState, tool: 'click' | 'double_click', at: Record<string, unknown>, token: string | null, pixel: Record<string, unknown>,
+  ): Promise<void> {
+    if (token) {
+      try { await state.session.call(tool, { ...at, element_token: token }); return; }
+      catch (error) { if (!(error instanceof CuaError) || error.code !== 'refused') throw error; }
+    }
+    await state.session.call(tool, { ...at, ...pixel });
+  }
+
+  /**
    * Pointer, keyboard and wheel in the target window, delivered in the background: the person's pointer, focus
    * and keyboard are untouched. Pixels are those of the last Cua capture of the window; a pointer action with no
    * such capture takes the usual path (the screen it was aimed on). A text or a key goes to the window the agent
@@ -2105,13 +2129,18 @@ export class ComputerUseService {
       case 'click': {
         const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
         if (aimed && command.button === 'left') await state.session.call('click', { ...at, element_token: aimed.token });
-        else await state.session.call('click', { ...at, x, y, button: command.button });
+        else {
+          // Only a left click may become an element press: right and middle clicks keep their pixel and button.
+          const token = aimed || command.button !== 'left' ? null : this.cuaTokenAt(state, win, x, y);
+          await this.cuaPixelClick(state, 'click', at, token, { x, y, button: command.button });
+        }
         drawn = { kind: 'click', ...screen(x, y), button: command.button, count: 1 };
         break;
       }
       case 'double_click': {
         const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
-        await state.session.call('double_click', aimed ? { ...at, element_token: aimed.token } : { ...at, x, y });
+        if (aimed) await state.session.call('double_click', { ...at, element_token: aimed.token });
+        else await this.cuaPixelClick(state, 'double_click', at, this.cuaTokenAt(state, win, x, y), { x, y });
         drawn = { kind: 'click', ...screen(x, y), button: 'left', count: 2 };
         break;
       }
