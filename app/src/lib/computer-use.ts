@@ -57,8 +57,6 @@ export interface ComputerSetup {
   checks: Partial<Record<ComputerCheckKey, ComputerCheck>>;
   /** macOS: Screen Recording was just granted and only a restart makes it work. */
   needsRestart: boolean;
-  /** macOS: the name of the helper app the grants are given to ("Timon Computer Use"); null when Timon holds them itself. */
-  helper?: string | null;
   /** The Cua Driver engine, when the desktop drives the computer through it: install state and, on macOS, its own grants. */
   cua?: ComputerCuaSetup | null;
 }
@@ -95,7 +93,7 @@ function parseCuaSetup(raw: unknown): ComputerCuaSetup | null {
   };
 }
 
-export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, helper: null };
+export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false };
 
 /** Reads a `status` answer for the setup card; anything unexpected reads as "desktop not reachable". */
 export function parseComputerSetup(raw: unknown): ComputerSetup {
@@ -115,15 +113,8 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     available: inner.available === true,
     checks,
     needsRestart: inner.needsRestart === true,
-    helper: helperName(inner.helper),
     cua: parseCuaSetup(inner.cua),
   };
-}
-
-/** The helper's name as the desktop reports it: a short plain name, or null. */
-function helperName(raw: unknown): string | null {
-  const name = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).name : undefined;
-  return typeof name === 'string' && name.trim() && name.length <= 100 ? name.trim() : null;
 }
 
 export async function fetchComputerSetup(): Promise<ComputerSetup> {
