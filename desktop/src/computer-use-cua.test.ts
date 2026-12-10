@@ -169,7 +169,7 @@ test('reads text, structured data and images from a reply', () => {
 test('a mission uses ONE session label for reading and acting, and ends it once', async () => {
   const f = fakeCua();
   const session = new CuaClient(f.deps).session('mission/42 abc');
-  assert.match(session.label, /^timon-[A-Za-z0-9_-]+$/);
+  assert.equal(session.label, 'Timon');
   await session.call('get_window_state', { pid: 1, window_id: 2 });
   await session.call('click', { pid: 1, window_id: 2, element_token: 't' });
   const labels = f.state.calls.filter((c) => c.name !== 'get_screen_size').map((c) => c.args.session);
@@ -178,7 +178,44 @@ test('a mission uses ONE session label for reading and acting, and ends it once'
   await session.end();
   assert.equal(f.state.calls.filter((c) => c.name === 'end_session').length, 1);
   await assert.rejects(session.call('click', {}), (e: CuaError) => e.detail.refusal === 'session_ended');
-  assert.notEqual(cuaSessionLabel('a'), cuaSessionLabel('b'));
+});
+
+test('live sessions of one agent are numbered, and a label is freed when its session ends', async () => {
+  const client = new CuaClient(fakeCua().deps);
+  const a = client.session('m1', 'timon-src.coder');
+  const b = client.session('m2', 'timon-src.coder');
+  const c = client.session('m3', 'timon-src.coder');
+  assert.deepEqual([a.label, b.label, c.label], ['timon-src.coder', 'timon-src.coder 2', 'timon-src.coder 3']);
+  await b.end();
+  assert.equal(client.session('m4', 'timon-src.coder').label, 'timon-src.coder 2');
+  await a.end();
+  assert.equal(client.session('m5', 'timon-src.coder').label, 'timon-src.coder');
+});
+
+test('a label ended by an earlier mission is started again, and the refused call replayed once', async () => {
+  const ended = new Set<string>();
+  const f = fakeCua({
+    tool: (name, args) => {
+      const label = String(args.session);
+      if (name === 'end_session') { ended.add(label); return ok({}); }
+      if (name === 'start_session') { ended.delete(label); return ok({}); }
+      if (ended.has(label)) return JSON.stringify({ ok: true, result: { content: [{ type: 'text', text: `session '${label}' has ended` }], isError: true, structuredContent: { status: 'refused', refusal: { code: 'session_ended', message: `session '${label}' has ended` } } } });
+      return ok({ done: name });
+    },
+  });
+  const client = new CuaClient(f.deps);
+  const first = client.session('m1', 'bot');
+  await first.call('click', { pid: 1 });
+  await first.end();
+
+  const second = client.session('m2', 'bot');
+  assert.equal(second.label, first.label);
+  const r = await second.call('click', { pid: 1 });
+  assert.equal(r.data?.done, 'click');
+  const names = f.state.calls.filter((c) => c.name !== 'get_screen_size').map((c) => c.name);
+  assert.deepEqual(names, ['click', 'end_session', 'click', 'start_session', 'click']);
+  await second.call('click', { pid: 1 });
+  assert.equal(f.state.calls.filter((c) => c.name === 'start_session').length, 1, 'reopened only once');
 });
 
 test('end() never throws when the daemon is gone', async () => {

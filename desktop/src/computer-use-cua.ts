@@ -375,38 +375,61 @@ export class CuaClient {
     }
   }
 
-  /** One session per mission: the label is derived from the mission id and reused for every call. */
+  /** Labels of the sessions alive on this client: two of them must never share one (they would end each other). */
+  private readonly liveLabels = new Set<string>();
+
+  /**
+   * One session per mission. The label is the agent's name alone (it is the text drawn under the
+   * cursor), numbered when another live session of this client already uses it. It stays the same for
+   * the session's whole life and is released by `end()`.
+   */
   session(missionId: string, agentName?: string): CuaSession {
-    return new CuaSession(this, cuaSessionLabel(missionId, agentName));
+    const base = cuaSessionLabel(missionId, agentName);
+    let label = base;
+    for (let n = 2; this.liveLabels.has(label); n++) label = `${base} ${n}`;
+    this.liveLabels.add(label);
+    return new CuaSession(this, label, () => { this.liveLabels.delete(label); });
   }
 }
 
-/** Cua wants "a short public label"; the same label must be used to read and to act. */
-export function cuaSessionLabel(missionId: string, agentName?: string): string {
-  const clean = missionId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 12);
-  // The label is the text drawn under the agent's cursor: with a name it reads "<agent>-<4 chars>",
-  // the suffix keeping two missions of one agent apart (they must not end each other's session).
+/**
+ * Cua wants "a short public label"; the same label must be used to read and to act. The label is
+ * drawn under the agent's cursor, so with a name it is that name alone (cleaned, 20 characters at
+ * most); without one, "Timon". Telling live sessions apart is the client's job (`CuaClient.session`).
+ */
+export function cuaSessionLabel(_missionId: string, agentName?: string): string {
   const name = (agentName ?? '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 20);
-  if (name) return `${name}-${clean.slice(0, 4) || 'm'}`;
-  return `timon-${clean || 'mission'}`;
+  return name || 'Timon';
 }
 
 export class CuaSession {
   private ended = false;
 
-  constructor(private readonly client: CuaClient, readonly label: string) {}
+  constructor(private readonly client: CuaClient, readonly label: string, private readonly release: () => void = () => {}) {}
 
-  /** Every call carries the session label, unless the caller set one on purpose. */
-  call(tool: string, args: Record<string, unknown> = {}, timeoutMs?: number): Promise<CuaToolResult> {
-    if (this.ended) return Promise.reject(new CuaError('refused', `Cua session ${this.label} has ended.`, { tool, refusal: 'session_ended' }));
-    return this.client.call(tool, { session: this.label, ...args }, timeoutMs);
+  /**
+   * Every call carries the session label, unless the caller set one on purpose. The driver refuses a
+   * label whose session was ended (an earlier mission of the same agent used it): the session is
+   * started again under that label and the refused call is replayed once. A refused call did nothing,
+   * so the replay is safe.
+   */
+  async call(tool: string, args: Record<string, unknown> = {}, timeoutMs?: number): Promise<CuaToolResult> {
+    if (this.ended) throw new CuaError('refused', `Cua session ${this.label} has ended.`, { tool, refusal: 'session_ended' });
+    try {
+      return await this.client.call(tool, { session: this.label, ...args }, timeoutMs);
+    } catch (err) {
+      if (!(err instanceof CuaError) || err.detail.refusal !== 'session_ended' || tool === 'start_session') throw err;
+      await this.client.call('start_session', { session: this.label }, timeoutMs);
+      return await this.client.call(tool, { session: this.label, ...args }, timeoutMs);
+    }
   }
 
   /** Ends the session on the driver (cursor overlay, recording). Idempotent; never throws. */
   async end(): Promise<void> {
     if (this.ended) return;
     this.ended = true;
-    try { await this.client.call('end_session', { session: this.label }, 5_000); } catch { /* the daemon is gone: nothing left to clean */ }
+    // Released only once the driver has answered, so a new session never meets this one's end_session.
+    try { await this.client.call('end_session', { session: this.label }, 5_000); } catch { /* the daemon is gone: nothing left to clean */ } finally { this.release(); }
   }
 }
 
