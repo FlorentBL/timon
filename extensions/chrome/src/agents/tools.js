@@ -226,7 +226,6 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
     return Boolean(data);
   }
 
-  /** Drops files (paths the daemon validated) on an element, as if they came from the file manager. */
   /** The ref of the element a CSS selector names: in the page first, then in its readable iframes (a ref of f2 reads ref_f2_15). */
   async function refOfSelector(agent, tab, selector) {
     if (typeof selector !== 'string' || !selector.trim()) throw new Error('selector must be a CSS selector.');
@@ -267,6 +266,7 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
     return frame ? `ref_f${numberOf(tab.id, frame.id)}_${found.ref.slice('ref_'.length)}` : found.ref;
   }
 
+  /** Drops files (paths the daemon validated) on an element, as if they came from the file manager. */
   async function dropFiles(agent, tab, ref, paths) {
     await activate(tab);
     const at = await point(agent, tab, { ref });
