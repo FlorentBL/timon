@@ -133,6 +133,11 @@ function baseName(app: string): string {
   return name.replace(/\.(?:app|exe)$/i, '');
 }
 
+/** `com.apple.calculator`: a reverse-DNS identifier, not a name a person reads. */
+function looksLikeBundleId(name: string): boolean {
+  return /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9_-]+){2,}$/.test(name);
+}
+
 /** The name of the stored capture a result mentions, or null. */
 export function thumbOfResult(text: string | undefined): string | null {
   const name = text ? MARK_THUMB.exec(text)?.[1] : undefined;
@@ -182,14 +187,23 @@ export function summarizeComputerCalls(tools: readonly ComputerCallLike[], entri
   const mine = entriesOfGroup(tools, entries);
   const actions = mine.length > 0 ? mine.map((e) => ({ command: e.command, detail: actionDetail(e.command, e.args) })) : tools.flatMap(actionsOf);
   let app: string | null = null;
-  for (const e of mine) if (typeof e.args.app === 'string') app = baseName(e.args.app);
+  // A bundle identifier is what the agent typed to open the app: any readable name the desktop reported wins.
+  let bundleApp: string | null = null;
+  for (const e of mine) {
+    if (typeof e.args.app !== 'string') continue;
+    const name = baseName(e.args.app);
+    if (looksLikeBundleId(name)) bundleApp = name; else app = name;
+  }
   if (!app) {
     for (const tool of tools) {
       const fromInput = computerCommandOf(tool.name) === 'open_app' && typeof tool.input?.app === 'string' ? baseName(tool.input.app) : null;
       const fromResult = tool.result ? appFromText(tool.result.text) : null;
-      app = fromResult ?? fromInput ?? app;
+      const found = [fromResult, fromInput].find((n) => n && !looksLikeBundleId(n)) ?? null;
+      app = found ?? app;
+      bundleApp ??= fromResult ?? fromInput;
     }
   }
+  app ??= bundleApp;
   let thumb: string | null = null;
   for (const tool of tools) thumb = thumbOfResult(tool.result?.text) ?? thumb;
   if (!thumb) for (const e of mine) thumb = e.thumb ?? thumb;
@@ -232,6 +246,18 @@ export function entriesOfGroup(tools: readonly ComputerCallLike[], entries: read
   const stamps = tools.map((tool) => tool.startedAt).filter((v): v is number => typeof v === 'number');
   const open = tools.some((tool) => !tool.result && !tool.interrupted);
   const ranges = new Map<string, { min: number; max: number }>();
+  // The calls before the first and after the last numbered one: an image answer (Codex's screenshot) or a
+  // tree carries no number, yet its journal line is numbered. Such a line is claimed only when its number
+  // is within reach of the range AND its command is one of those calls' own.
+  const numbered = tools.map((tool) => parsedCall(callOfResult(tool.result?.text)));
+  const first = numbered.findIndex((c) => c !== null);
+  const last = numbered.length - 1 - [...numbered].reverse().findIndex((c) => c !== null);
+  const edge = (list: readonly ComputerCallLike[]): { n: number; commands: Set<string>; any: boolean } => {
+    const commands = new Set(list.map((tool) => computerCommandOf(tool.name)).filter((c): c is string => c !== null));
+    return { n: list.length, commands, any: commands.has('actions') };
+  };
+  const lead = first > 0 ? edge(tools.slice(0, first)) : null;
+  const trail = first >= 0 && last < tools.length - 1 ? edge(tools.slice(last + 1)) : null;
   for (const tool of tools) {
     const call = parsedCall(callOfResult(tool.result?.text));
     if (!call) continue;
@@ -245,7 +271,13 @@ export function entriesOfGroup(tools: readonly ComputerCallLike[], entries: read
     const call = parsedCall(e.call_key);
     if (!call) return e.at >= from && e.at <= to;
     const range = ranges.get(call.instance);
-    if (range) return call.seq >= range.min && (call.seq <= range.max || (open && e.at >= from));
+    if (range) {
+      if (call.seq >= range.min && (call.seq <= range.max || (open && e.at >= from))) return true;
+      if (e.at < from || e.at > to) return false;
+      const ok = (edgeOf: { n: number; commands: Set<string>; any: boolean } | null): boolean => edgeOf !== null && (edgeOf.any || edgeOf.commands.has(e.command));
+      if (call.seq > range.max) return call.seq <= range.max + (trail?.n ?? 0) && ok(trail);
+      return call.seq >= range.min - (lead?.n ?? 0) && ok(lead);
+    }
     // A numbered line nobody's answer names: only a group still running with no number yet can own it.
     return ranges.size === 0 && open && e.at >= from;
   });

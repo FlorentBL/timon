@@ -167,3 +167,33 @@ test('Codex-named calls make one Calculator card with their actions', () => {
   assert.ok(view.actions.length >= 7);
   assert.equal(thumbOfResult(tools[tools.length - 1]!.result?.text ?? ''), THUMB);
 });
+
+test('Cua 19: a Codex image screenshot gets its thumbnail, and the title uses the readable app name', () => {
+  const C = 'mcp__timon_computer__computer_';
+  const tool = (command: string, input: Record<string, unknown>, text: string, at: number): ComputerCallLike =>
+    ({ id: `k${at}`, name: `${C}${command}`, input, startedAt: at, result: { text, isError: false } });
+  const thumb = '2a2fb3aa-991f-49e9-987a-4eb784940f17.png';
+  const tools = [
+    tool('open_app', { app: 'com.apple.calculator' }, '', 1000),
+    tool('a11y_tree', {}, 'tree', 1100),
+    tool('a11y_action', { id: 'w#1', action: 'press' }, '{"ok":true,"call":"zdxxbn.3"}', 1200),
+    tool('a11y_tree', {}, 'tree', 1300),
+    tool('screenshot', {}, '', 1400),
+  ];
+  const row = (id: number, command: string, key: string, args: Record<string, unknown>, th: string | null = null): ComputerCardEntry =>
+    ({ id, at: 1000 + id * 100, command, args, result: 'ok', duration_ms: 5, thumb: th, call_key: key });
+  const journal = [
+    row(1, 'open_app', 'zdxxbn.1', { app: 'com.apple.calculator' }),
+    row(2, 'a11y_tree', 'zdxxbn.2', { app: 'Calculatrice' }),
+    row(3, 'a11y_action', 'zdxxbn.3', { id: 'w#1', action: 'press' }),
+    row(4, 'a11y_tree', 'zdxxbn.4', { app: 'Calculatrice' }),
+    row(5, 'screenshot', 'zdxxbn.5', { app: 'Calculatrice' }, thumb),
+    row(6, 'screenshot', 'zdxxbn.6', { app: 'Calculatrice' }, '0b9d1d2e-3c4f-4a5b-8c6d-7e8f90a1b2c3.png'),
+  ];
+  const view = summarizeComputerCalls(tools, journal);
+  assert.equal(view.thumb, thumb);
+  assert.equal(view.app, 'Calculatrice');
+  assert.ok(view.title.startsWith('Calculatrice'));
+  // Bundle id only: still shown rather than nothing.
+  assert.equal(summarizeComputerCalls([tools[0]!], [journal[0]!]).app, 'com.apple.calculator');
+});
