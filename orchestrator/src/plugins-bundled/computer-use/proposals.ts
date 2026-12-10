@@ -34,7 +34,7 @@ import { agentDir } from '../../paths.js';
 import { computerMachineOwnerRefusal, machineDisplayName, resolveOwnMachine } from './hosts.js';
 import { apiError } from '../../api-error.js';
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
-import { dbApi, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow, type UserRow } from '../../db.js';
+import { db, dbApi, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow, type UserRow } from '../../db.js';
 import { BRAND } from '../../brand.js';
 import type { RefusedApp } from '../../native-computer-provider.js';
 import { conversationGrants, grantForConversation, withConversationGrants } from './conversation-grants.js';
@@ -90,6 +90,8 @@ const StoredProposal = z.object({
    * application as the desktop read it. Such a card offers two scopes, this conversation or always.
    */
   auto: z.object({ app: z.string(), bundle: z.string().nullable(), exe: z.string().nullable() }).optional(),
+  /** Written when allowed from such a card: the scope the person picked, so the card says it afterwards. */
+  scope: z.enum(['conversation', 'always']).optional(),
 });
 export type ComputerUseProposal = z.infer<typeof StoredProposal>;
 
@@ -210,6 +212,11 @@ function applyProposal(row: LayoutProposalRow, payload: unknown, req: Request, c
   };
 }
 
+/** Inside the claim: the card keeps the scope it was allowed with. */
+function recordScope(row: LayoutProposalRow, proposal: ComputerUseProposal, scope: ComputerUseScope): void {
+  db.prepare('UPDATE layout_proposals SET payload = ? WHERE id = ?').run(JSON.stringify({ ...proposal, scope }), row.id);
+}
+
 /**
  * "For this conversation": the application joins this mission's grants, never the agent's
  * configuration. It holds while the conversation runs; the journal keeps a line saying so.
@@ -222,6 +229,7 @@ function applyForConversation(row: LayoutProposalRow, proposal: ComputerUsePropo
   const wanted = withMode(proposal.addApps[0]!, 'foreground');
   const aliases = [proposal.auto!.bundle, proposal.auto!.exe].filter((name): name is string => !!name && !same(name, wanted.app));
   grantForConversation({ mission_id: mission.id, agent: proposal.agent, app: wanted.app, aliases, mode: wanted.mode, granted_by: req.auth?.user?.id ?? null });
+  recordScope(row, proposal, 'conversation');
   return {
     detail: `${proposal.agent} may control ${wanted.app} (${wanted.mode}) for this conversation only, until it ends`,
     after: () => {
@@ -245,6 +253,7 @@ function applyAlways(row: LayoutProposalRow, proposal: ComputerUseProposal, req:
   const aliases = [proposal.auto!.bundle, proposal.auto!.exe].filter((name): name is string => !!name && !same(name, wanted.app));
   const apps = nextAllowedApps(current.apps, [wanted], aliases, current.defaultMode);
   patchAgentConfig(proposal.agent, { computer_use_apps: apps });
+  recordScope(row, proposal, 'always');
   const listing = apps.map((entry) => `${entry.app} (${entry.mode})`).join(', ');
   return {
     detail: `${proposal.agent}: allowed applications: ${listing}`,

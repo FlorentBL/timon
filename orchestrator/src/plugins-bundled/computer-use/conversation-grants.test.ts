@@ -116,6 +116,7 @@ test('"For this conversation" holds while the conversation runs, never in anothe
   assert.equal(dbApi.getLayoutProposal(id)?.status, 'pending');
   const res = await decide(id, { cookie }, 'applied', 'conversation');
   assert.equal(res.status, 200, JSON.stringify(res.json));
+  assert.equal(res.json.proposal.payload.scope, 'conversation', 'the card says how it was allowed');
   assert.deepEqual(configOf('cu-conv').computer_use_apps, [{ app: 'Notes', mode: 'background' }], 'the agent\'s list is untouched');
   const told = delivered.find((d) => d.missionId === conv.id);
   assert.match(told?.text ?? '', /for this conversation only/);
@@ -152,6 +153,7 @@ test('"Always" adds it to the agent\'s list, its alias set to the mode asked; a 
   assert.deepEqual(JSON.parse(card.payload).addApps, [{ app: 'Discord', mode: 'foreground' }]);
   const res = await decide(card.id, { cookie }, 'applied', 'always');
   assert.equal(res.status, 200, JSON.stringify(res.json));
+  assert.equal(res.json.proposal.payload.scope, 'always');
   assert.deepEqual(configOf('cu-always').computer_use_apps, [{ app: 'Discord', mode: 'foreground' }]);
   assert.equal(conversationGrants(conv.id, 'cu-always').length, 0);
 });
