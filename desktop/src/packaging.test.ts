@@ -856,6 +856,9 @@ test('distribution requires the signed daemon staging and verifies from the shel
   const body = main.slice(main.indexOf('async function main()'));
   assert.ok(body.indexOf('await verifyInstalledRelease()') < body.indexOf('nativeBrowser = new NativeBrowserEngine'));
   assert.ok(body.indexOf('await verifyInstalledRelease()') < body.indexOf('loadDesktopConfig('));
+  // The read-only Task Scheduler questions overlap the check, and are asked again after an approved update or restore.
+  assert.ok(body.indexOf('const earlyTask = winService ? readWindowsTask() : null') < body.indexOf('await verifyInstalledRelease()'));
+  assert.match(body, /earlyTask && !updateApproved && restoreId === null \? earlyTask : readWindowsTask\(\)/);
 });
 
 test('native package CLI hooks exist at their builder-resolved paths', () => {

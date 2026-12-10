@@ -21,8 +21,8 @@ import { fileURLToPath } from 'node:url';
 import {
   controlDesktopService, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
   restartDesktopService, serviceStoppedByUser, startDesktopService, startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
-  endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning, windowsTaskState,
-  readWindowsTaskShape, disableWindowsTask,
+  endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning,
+  readWindowsTask, disableWindowsTask,
 } from './service.js';
 import { HELD_OUT_WINDOW_MS, windowsStartBranch, type WindowsRewrite, type WindowsStartVerdict } from './windows-branch.js';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, clipboard, dialog, shell, nativeImage, ipcMain, screen, session, systemPreferences, webContents } from 'electron';
@@ -1674,6 +1674,12 @@ async function main(): Promise<void> {
   // Verify before any service startup or native browser side effects.
   // Known before the release check: its window, the first one shown, already takes the onboarding's look.
   firstRun = packagedFirstRun(desktopHome, app.isPackaged);
+  // Read-only questions to Task Scheduler, asked while the check hashes the
+  // files: they run no file of the release, and took 2.2 s after the check
+  // on the first launch after an update. Used below only if no update or
+  // restore was approved in between, the two gestures that may move the task.
+  const winService = app.isPackaged && process.platform === 'win32';
+  const earlyTask = winService ? readWindowsTask() : null;
   if (app.isPackaged) await verifyInstalledRelease();
   if (process.platform === 'darwin') applyDockIcon(readDockIcon(desktopHome));
   const cfg = loadDesktopConfig(desktopHome, { packaged: app.isPackaged });
@@ -1754,9 +1760,9 @@ async function main(): Promise<void> {
   const restoreId = await offerDataRestore(cfg.home);
   // Asked before anything reads the revision file: a task deleted outside
   // Timon leaves it behind, and everything below would believe in a service.
-  const winService = app.isPackaged && process.platform === 'win32';
   const launchedAt = Date.now();
-  const taskState = winService ? await windowsTaskState() : null;
+  const taskReading = winService ? await (earlyTask && !updateApproved && restoreId === null ? earlyTask : readWindowsTask()) : null;
+  const taskState = taskReading?.state ?? null;
   if (taskState) {
     console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ScheduledTasks says ${taskState.lookup}`);
     if (taskState.confirmedAbsent) {
@@ -1766,7 +1772,7 @@ async function main(): Promise<void> {
   }
   // What the task runs: one changed by hand to the interactive token opens a
   // console at every start (#116), and is rewritten below.
-  const taskShape = taskState?.exists ? await readWindowsTaskShape() : null;
+  const taskShape = taskReading?.shape ?? null;
   if (taskShape) {
     console.log(`[desktop] boot task: logon ${taskShape.logon}, program ${taskShape.program ?? 'none'}, triggers ${taskShape.triggers.join('+') || 'none'}${taskShape.consoleVisible ? ', opens a console' : ''}`);
   }

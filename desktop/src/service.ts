@@ -415,6 +415,21 @@ export async function windowsTaskState(
   };
 }
 
+/** What the desktop's startup reads of the boot task: whether it is there, and what it runs. */
+export type WindowsTaskReading = { state: Awaited<ReturnType<typeof windowsTaskState>>; shape: WindowsTaskShape | null };
+
+/**
+ * `windowsTaskState` and `readWindowsTaskShape` at once, both read-only.
+ * PowerShell's `ScheduledTasks` lookup alone took 2.2 s on the first launch
+ * after an update (Windows VM, 10/12/2026), and the desktop asks it while
+ * the release check hashes the daemon files. The shape of a task neither
+ * lookup sees is `null`, as when it was only asked for an existing task.
+ */
+export async function readWindowsTask(query: ServiceExec = execSchtasks, lookup: ServiceExec = execPowershell): Promise<WindowsTaskReading> {
+  const [state, shape] = await Promise.all([windowsTaskState(query, lookup), readWindowsTaskShape(query)]);
+  return { state, shape: state.exists ? shape : null };
+}
+
 /**
  * A task deleted outside Timon (`Unregister-ScheduledTask`, Task Scheduler's
  * own screen) leaves the files Timon wrote for it: the revision, which makes
