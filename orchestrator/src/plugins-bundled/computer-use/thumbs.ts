@@ -6,8 +6,9 @@ import { chatAttachmentsRoot, safeAttachmentName } from '../../chat-attachments.
 /**
  * The thumbnails of the computer-use card in the thread: the capture an agent's `screenshot` returned, kept
  * on disk under the conversation's own folder, so they go with it (purge of the conversation, then the
- * attachments reaper). Nothing is sent anywhere. No image library here: the capture is kept as the desktop
- * produced it (a JPEG of the width the agent asked for, 1024 px by default) and the card shows it small.
+ * attachments reaper). Nothing is sent anywhere. No image library here: the desktop, which has one, sends
+ * beside the full capture a copy reduced to about 640 px (`thumbData`, JPEG); that copy is what is kept. An
+ * answer without it (a capture already that small, an older desktop) keeps its own picture.
  */
 
 /** Past this size a capture is not kept: a thumbnail must stay cheap. */
@@ -32,7 +33,10 @@ function extensionOf(mimeType: unknown): 'jpg' | 'png' | null {
  */
 export function saveThumbnail(missionId: string, result: unknown): string | null {
   if (!result || typeof result !== 'object') return null;
-  const { data, mimeType } = result as { data?: unknown; mimeType?: unknown };
+  const { thumbData, data: full, mimeType: fullType } = result as { thumbData?: unknown; data?: unknown; mimeType?: unknown };
+  const reduced = typeof thumbData === 'string' && thumbData.length > 0;
+  const data = reduced ? thumbData : full;
+  const mimeType = reduced ? 'image/jpeg' : fullType;
   const extension = extensionOf(mimeType);
   if (!extension || typeof data !== 'string' || data.length === 0 || data.length > THUMB_MAX_BYTES * 1.4) return null;
   try {
@@ -46,6 +50,13 @@ export function saveThumbnail(missionId: string, result: unknown): string | null
   } catch {
     return null;
   }
+}
+
+/** The answer as the agent reads it: without the reduced copy that only the thumbnail needs. */
+export function withoutThumbData(result: unknown): unknown {
+  if (!result || typeof result !== 'object' || !('thumbData' in result)) return result;
+  const { thumbData: _dropped, ...rest } = result as Record<string, unknown>;
+  return rest;
 }
 
 /** The capture a file name designates, read back; null when the name is not one we wrote or the file is gone. */

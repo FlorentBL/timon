@@ -13,7 +13,7 @@ import { callNativeComputer, computerErrorBody, isDesktopMissing, NativeComputer
 import { getDevice } from '../../users/devices.js';
 import { dispatchToHost, getHost, listHosts } from './hosts.js';
 import { registerComputerHostRoutes } from './hosts-routes.js';
-import { appOfResult, readThumbnail, saveThumbnail } from './thumbs.js';
+import { appOfResult, readThumbnail, saveThumbnail, withoutThumbData } from './thumbs.js';
 
 // Logical points of the screenshot's frame: bounded so a bad value never reaches the desktop's input driver.
 const coord = z.number().finite().min(-100_000).max(100_000);
@@ -202,14 +202,21 @@ function reducedArgs(command: ComputerCommand, body: unknown): Record<string, un
 /** What the card in the thread learns of an answer: the application it acted on, and the capture it carried. */
 type Outcome = { app: string | null; thumb: string | null };
 
-function record(ctx: { agent: string; missionId: string } | null, command: ComputerCommand, body: unknown, started: number, result: string, machine?: string, outcome?: Outcome): void {
+/** The tool call a command belongs to, as the computer MCP numbered it (`<instance>.<sequence>`); null for a caller that sends none or a malformed one. */
+const CALL_KEY = /^[a-z0-9]{4,16}\.\d{1,9}$/;
+function callKeyOf(req: Request): string | null {
+  const value = req.headers['x-timon-computer-call'];
+  return typeof value === 'string' && CALL_KEY.test(value) ? value : null;
+}
+
+function record(ctx: { agent: string; missionId: string } | null, command: ComputerCommand, body: unknown, started: number, result: string, machine?: string, outcome?: Outcome, callKey: string | null = null): void {
   if (!ctx) return;
   // A failing journal never blocks the command it describes.
   try {
     const args = journalArgs(command, body, machine);
     // The application is a name the desktop reported, never text the agent typed.
     if (outcome?.app && command !== 'type') args.app = outcome.app;
-    dbApi.recordComputerJournal({ agent: ctx.agent, mission_id: ctx.missionId, command, args, result, duration_ms: Date.now() - started, thumb: outcome?.thumb ?? null });
+    dbApi.recordComputerJournal({ agent: ctx.agent, mission_id: ctx.missionId, command, args, result, duration_ms: Date.now() - started, thumb: outcome?.thumb ?? null, call_key: callKey });
   } catch { /* nothing to do: the journal is best effort */ }
 }
 
@@ -326,8 +333,10 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
     let machineName: string | undefined;
     let outcome: Outcome | undefined;
     // Only an answer the desktop gave is kept: a refusal throws before, so an excluded or refused window leaves no capture.
-    const answered = (answer: unknown): unknown => {
-      if (ctx) outcome = { app: appOfResult(known ?? '', answer), thumb: known === 'screenshot' ? saveThumbnail(ctx.missionId, answer) : null };
+    // Any capture an answer carries is kept, whichever command returned it.
+    const answered = (raw: unknown): unknown => {
+      const answer = withoutThumbData(raw);
+      if (ctx) outcome = { app: appOfResult(known ?? '', answer), thumb: saveThumbnail(ctx.missionId, raw) };
       // The card finds its capture by this name, in the text beside the picture the agent reads.
       return outcome?.thumb && answer && typeof answer === 'object' ? { ...answer, thumb: outcome.thumb } : answer;
     };
@@ -372,7 +381,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       result = computerErrorBody(error).code;
       res.status(error instanceof NativeComputerError ? error.status : 400).json(computerErrorBody(error));
     } finally {
-      if (known) record(ctx, known, req.body, started, result, machineName, outcome);
+      if (known) record(ctx, known, req.body, started, result, machineName, outcome, callKeyOf(req));
     }
   });
 }
