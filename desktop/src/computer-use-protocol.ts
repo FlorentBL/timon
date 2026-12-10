@@ -28,8 +28,15 @@ export type ComputerUnavailableReason =
 export type PermissionKind = 'accessibility' | 'screen';
 export type MouseButton = 'left' | 'right' | 'middle';
 
+/**
+ * The application a refusal is about, so the daemon can offer the person to allow it from the
+ * conversation. `needs`: the mode the refused command required, `any` when reading through
+ * accessibility would have been enough. Never sent for an excluded application nor for Timon itself.
+ */
+export type RefusedApp = { name?: string; bundle?: string; exe?: string; needs: 'foreground' | 'any' };
+
 export class ComputerCommandError extends Error {
-  constructor(message: string, readonly statusCode = 400, readonly code = 'invalid_command') {
+  constructor(message: string, readonly statusCode = 400, readonly code = 'invalid_command', readonly app?: RefusedApp) {
     super(message);
   }
 }
