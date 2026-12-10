@@ -48,7 +48,7 @@ test('computer MCP lists its tools and warns about screenshots, tokens and passw
   assert.match(text, /screenshot/i);
   assert.match(text, /Never type a password/);
   assert.match(text, /save tokens/);
-  assert.match(text, /Read the window first with computer_a11y_tree and act by element\. Take a screenshot and click in pixels only if the element is missing from the tree\./);
+  assert.match(text, /Read the window first with computer_a11y_tree and act by element\. If the element is missing from the tree, take a screenshot with marks: true and act by mark number; click in pixels only when there is no mark either\./);
 });
 
 test('computer MCP posts to /api/computer/:command with the mission token and returns screenshots as images', async (t) => {
@@ -243,5 +243,10 @@ test('computer_wait_for reaches wait_for, also as a step whose timeout is report
   assert.deepEqual(tool.inputSchema.required, ['condition']);
   assert.match(tool.description, /met: false/);
   assert.match(listed.find((entry) => entry.name === 'computer_wait')!.description, /Prefer computer_wait_for/);
-  assert.match((await call('initialize', {})).result.instructions, /prefer computer_wait_for to a fixed computer_wait/);
+  assert.match(listed.find((entry) => entry.name === 'computer_actions')!.description, /prefer computer_wait_for to a fixed computer_wait/);
+  // The method lives in the preamble (computer-use-method.ts): the server's instructions point to it instead of repeating it.
+  const instructions = (await call('initialize', {})).result.instructions as string;
+  assert.match(instructions, /Follow the "Computer use" section of your system prompt\./);
+  assert.match(instructions, /computer_screen_locked/);
+  assert.match(instructions, /Never type a password/);
 });
