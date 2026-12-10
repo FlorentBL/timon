@@ -1511,8 +1511,9 @@ export class ComputerUseService {
           throw new ComputerCommandError('That point is outside the window the agent works in: take a capture of the window and aim inside it.', 400, 'point_outside_window');
         }
       }
-      this.drawVirtual(action);
+      // Drawn only once the events were sent: a refused or failed send must not leave the pointer where it aimed.
       await this.virtualInput(route, action, display);
+      this.drawVirtual(action);
       if (action.kind === 'click') this.pointer({ t: 'click', x: action.x, y: action.y, n: action.count, virtual: true });
       return {};
     }
