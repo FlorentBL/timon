@@ -349,7 +349,7 @@ The card works with every engine (Cua Driver on macOS, Windows and Linux, or the
 
 ## Review what the agent did
 
-Under the setup card, the agent's page shows an **Action journal** with its last 50 actions: time, action and result (a refused action shows the reason, such as `computer_stopped`). Press **Refresh** to reload it. The journal keeps the coordinates and keys of each action, never the text typed (only its length) and no screenshot (the thumbnails of the conversation card are separate files, deleted with the conversation), and it keeps the last 5,000 actions across all agents. Only you can read it: an agent cannot read its own journal.
+Under the setup card, the agent's page shows an **Action journal** with its last 50 actions: time, action and result (a refused action shows the reason, such as `computer_stopped`). Press **Refresh** to reload it. The journal keeps the coordinates and keys of each action, never the text typed (only its length) and no screenshot (the thumbnails of the conversation card are separate files, about 640 px wide, kept for every capture an action returns, including the one at the end of a batch of actions, and deleted with the conversation), and it keeps the last 5,000 actions across all agents. Only you can read it: an agent cannot read its own journal.
 
 ## Security
 

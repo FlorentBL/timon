@@ -28,11 +28,15 @@ export interface ComputerCardEntry {
   result: string;
   duration_ms: number;
   thumb: string | null;
+  /** The tool call the line belongs to (`<mcp instance>.<sequence>`); null for a line written before calls were numbered. */
+  call_key?: string | null;
 }
 
 const TOOL_NAME = /^(?:mcp__[A-Za-z0-9-]*computer[A-Za-z0-9-]*__)?computer_([a-z0-9_]+)$/;
 const THUMB_NAME = /^[0-9a-f-]{36}\.(?:jpg|png)$/;
 const MARK_THUMB = /"thumb"\s*:\s*"([0-9a-f-]{36}\.(?:jpg|png))"/;
+const CALL_KEY = /^([a-z0-9]{4,16})\.(\d{1,9})$/;
+const MARK_CALL = /"call"\s*:\s*"([a-z0-9]{4,16}\.\d{1,9})"/;
 const MARK_APP = /"app"\s*:\s*"((?:[^"\\]|\\.){1,100})"/;
 
 /** The daemon command behind a tool name (`click` for `mcp__timon-computer__computer_click`); null for any other tool. */
@@ -188,18 +192,48 @@ export function summarizeComputerCalls(tools: readonly ComputerCallLike[], entri
   };
 }
 
-/** Slack around a group's calls: the journal is stamped when the daemon answers, the call when it is received. */
+/** Slack around a group's calls, used only for the lines that carry no call number (older ones). */
 const BEFORE_MS = 3_000;
 const AFTER_MS = 45_000;
 
-/** The journal lines that belong to a group: those stamped while its calls ran. */
+/** The number the computer MCP gave a call, read from the text of its answer; null when the answer has none. */
+export function callOfResult(text: string | undefined): string | null {
+  return text ? MARK_CALL.exec(text)?.[1] ?? null : null;
+}
+
+function parsedCall(key: string | null | undefined): { instance: string; seq: number } | null {
+  const m = key ? CALL_KEY.exec(key) : null;
+  return m ? { instance: m[1]!, seq: Number(m[2]) } : null;
+}
+
+/**
+ * The journal lines that belong to a group. A line carries the number of the call that ran it and the
+ * call's answer names the same number, so the match is exact: two groups never list the same line, however
+ * close in time. A call whose answer has no number (an error, a tree, one still running) sits between
+ * numbered ones: the lines numbered in between are its own; while the group is still open, those after its
+ * last number too. Only lines written before calls were numbered are matched by the time of the calls.
+ */
 export function entriesOfGroup(tools: readonly ComputerCallLike[], entries: readonly ComputerCardEntry[]): ComputerCardEntry[] {
   const stamps = tools.map((tool) => tool.startedAt).filter((v): v is number => typeof v === 'number');
-  if (stamps.length === 0) return [];
-  const from = Math.min(...stamps) - BEFORE_MS;
   const open = tools.some((tool) => !tool.result && !tool.interrupted);
-  const to = open ? Number.POSITIVE_INFINITY : Math.max(...stamps) + AFTER_MS;
-  return entries.filter((e) => e.at >= from && e.at <= to);
+  const ranges = new Map<string, { min: number; max: number }>();
+  for (const tool of tools) {
+    const call = parsedCall(callOfResult(tool.result?.text));
+    if (!call) continue;
+    const range = ranges.get(call.instance);
+    ranges.set(call.instance, range ? { min: Math.min(range.min, call.seq), max: Math.max(range.max, call.seq) } : { min: call.seq, max: call.seq });
+  }
+  if (stamps.length === 0 && ranges.size === 0) return [];
+  const from = stamps.length > 0 ? Math.min(...stamps) - BEFORE_MS : Number.NEGATIVE_INFINITY;
+  const to = open ? Number.POSITIVE_INFINITY : stamps.length > 0 ? Math.max(...stamps) + AFTER_MS : Number.NEGATIVE_INFINITY;
+  return entries.filter((e) => {
+    const call = parsedCall(e.call_key);
+    if (!call) return e.at >= from && e.at <= to;
+    const range = ranges.get(call.instance);
+    if (range) return call.seq >= range.min && (call.seq <= range.max || (open && e.at >= from));
+    // A numbered line nobody's answer names: only a group still running with no number yet can own it.
+    return ranges.size === 0 && open && e.at >= from;
+  });
 }
 
 /** The daemon path of a conversation's journal; null for an id that is not one. */

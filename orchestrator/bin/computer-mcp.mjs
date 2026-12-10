@@ -75,10 +75,13 @@ const COMMANDS = {
   computer_cursor_position: 'cursor_position', computer_list_windows: 'list_windows', computer_focus_window: 'focus_window', computer_open_app: 'open_app', computer_wait: 'wait', computer_wait_for: 'wait_for',
   computer_a11y_tree: 'a11y_tree', computer_a11y_action: 'a11y_action',
 };
-async function command(name, args) {
+// Every tool call gets a number, sent with each daemon command it makes: the conversation's card ties the journal's lines to the call exactly.
+const instance = Math.random().toString(36).slice(2, 8).padEnd(6, '0');
+let callSeq = 0;
+async function command(name, args, call) {
   if (!token) throw new Error('A mission token is required to control the computer.');
   const response = await fetch(`${origin}/api/computer/${name}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'x-timon-computer-call': call },
     body: JSON.stringify(args), signal: AbortSignal.timeout(30_000), redirect: 'error',
   });
   const body = await response.json().catch(() => ({}));
@@ -90,7 +93,7 @@ async function command(name, args) {
   return body.result;
 }
 /** Runs the steps one after the other through the daemon, which validates each of them as a single call would be. */
-async function runActions(args) {
+async function runActions(args, call) {
   const steps = Array.isArray(args.steps) ? args.steps : [];
   if (steps.length === 0 || steps.length > MAX_STEPS) throw new Error(`"steps" must hold 1 to ${MAX_STEPS} steps.`);
   let done = 0;
@@ -99,7 +102,7 @@ async function runActions(args) {
     const { action, ...rest } = step && typeof step === 'object' ? step : {};
     if (!BATCH_ACTIONS.includes(action)) throw new Error(`Step ${done + 1}: unknown action ${JSON.stringify(action)}; ${done} step(s) done before it.`);
     try {
-      const outcome = await command(action, action === 'a11y_action' ? a11yStep(rest) : rest);
+      const outcome = await command(action, action === 'a11y_action' ? a11yStep(rest) : rest, call);
       if (action === 'wait_for') waits.push({ step: done + 1, met: outcome?.met === true, waitedMs: outcome?.waitedMs });
     } catch (error) {
       throw new Error(`Step ${done + 1} (${action}) failed: ${error.message}; ${done} step(s) done before it.`);
@@ -107,18 +110,18 @@ async function runActions(args) {
     done += 1;
   }
   const waited = waits.length ? { waits } : {};
-  if (args.screenshot === false) return { steps: done, ...waited };
+  if (args.screenshot === false) return { steps: done, ...waited, call };
   let shot;
   const shotArgs = {
     ...(args.maxWidth === undefined ? {} : { maxWidth: args.maxWidth }), ...(args.windowId === undefined ? {} : { windowId: args.windowId }),
     ...(args.marks === undefined ? {} : { marks: args.marks }), ...(args.maxMarks === undefined ? {} : { maxMarks: args.maxMarks }),
   };
-  try { shot = await command('screenshot', shotArgs); } catch (error) {
+  try { shot = await command('screenshot', shotArgs, call); } catch (error) {
     // A background agent never gets a capture of the user's screen: the steps are done, so say so.
-    if (error.code === 'computer_background_only') return { steps: done, ...waited, note: error.message };
+    if (error.code === 'computer_background_only') return { steps: done, ...waited, note: error.message, call };
     throw error;
   }
-  return { ...shot, steps: done, ...waited };
+  return { ...shot, steps: done, ...waited, call };
 }
 /** The tree as indented text: far fewer tokens than the JSON, and the ids stay readable. */
 function renderTree(tree, withBounds) {
@@ -153,20 +156,23 @@ function captureFacts(value) {
     // The name of the stored capture: what the conversation's card shows. Never anything the agent typed.
     ...(typeof value.window?.app === 'string' ? { app: value.window.app } : {}),
     ...(typeof value.thumb === 'string' ? { thumb: value.thumb } : {}),
+    ...(typeof value.call === 'string' ? { call: value.call } : {}),
     ...(value.steps === undefined ? {} : { steps: value.steps }), ...(value.waits === undefined ? {} : { waits: value.waits }),
     ...(value.marks === undefined ? {} : { marks: value.marks }), ...(value.marksUnavailable === true ? { marksUnavailable: true } : {}),
   };
 }
-async function run(name, args) {
-  if (name === 'computer_actions') return runActions(args);
+/** The call's number rides in the answer's text, so the card finds the call's journal lines; a bare value is not touched. */
+const withCall = (value, call) => value && typeof value === 'object' && !Array.isArray(value) ? { ...value, call } : value;
+async function run(name, args, call) {
+  if (name === 'computer_actions') return runActions(args, call);
   if (name === 'computer_a11y_tree') {
     const { withBounds, ...rest } = args;
-    return { text: renderTree(await command('a11y_tree', rest), withBounds === true) };
+    return { text: renderTree(await command('a11y_tree', rest, call), withBounds === true) };
   }
-  if (name === 'computer_a11y_action') return command('a11y_action', { ...args, ...(args.id === undefined ? {} : { id: bareId(args.id) }) });
+  if (name === 'computer_a11y_action') return withCall(await command('a11y_action', { ...args, ...(args.id === undefined ? {} : { id: bareId(args.id) }) }, call), call);
   const mapped = COMMANDS[name];
   if (!mapped) throw new Error(`Unknown tool: ${name}`);
-  return command(mapped, args);
+  return withCall(await command(mapped, args, call), call);
 }
 const send = value => process.stdout.write(JSON.stringify(value) + '\n');
 const lines = readline.createInterface({ input: process.stdin });
@@ -180,7 +186,8 @@ lines.on('line', async line => {
     else if (msg.method === 'ping') result = {};
     else if (msg.method === 'tools/list') result = { tools };
     else if (msg.method === 'tools/call') {
-      const value = await run(msg.params?.name, msg.params?.arguments ?? {});
+      callSeq += 1;
+      const value = await run(msg.params?.name, msg.params?.arguments ?? {}, `${instance}.${callSeq}`);
       result = { content: typeof value?.text === 'string' && Object.keys(value).length === 1 ? [{ type: 'text', text: value.text }]
         : typeof value?.data === 'string'
         ? [{ type: 'image', data: value.data, mimeType: value.mimeType || 'image/jpeg' },

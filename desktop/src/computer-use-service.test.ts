@@ -41,6 +41,19 @@ function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (
   return { service, calls, states, run };
 }
 
+test('a wide capture goes out with a reduced copy for the conversation card, a small one without', async () => {
+  const widths: number[] = [];
+  const { run } = setup({ thumbnail: (_picture, maxWidth) => { widths.push(maxWidth); return Buffer.from('small'); } });
+  const wide = await run('screenshot', { maxWidth: 1024 }) as { data: string; thumbData?: string };
+  assert.equal(Buffer.from(wide.thumbData ?? '', 'base64').toString(), 'small');
+  assert.equal(Buffer.from(wide.data, 'base64').toString('hex'), 'ffd8ff6a7067', 'the agent keeps the full capture');
+  assert.deepEqual(widths, [640]);
+  const narrow = await run('screenshot', { maxWidth: 640 }) as { thumbData?: string };
+  assert.equal(narrow.thumbData, undefined);
+  const failing = setup({ thumbnail: () => { throw new Error('no encoder'); } });
+  assert.equal(((await failing.run('screenshot', { maxWidth: 1024 })) as { thumbData?: string }).thumbData, undefined);
+});
+
 test('screenshot sets the frame later coordinates are expressed in', async () => {
   const { run, calls } = setup();
   const shot = await run('screenshot', { maxWidth: 720 }) as { data: string; width: number; height: number; mimeType: string };

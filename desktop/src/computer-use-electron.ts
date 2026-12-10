@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { BrowserWindow, app, desktopCapturer, globalShortcut, screen, shell, systemPreferences } from 'electron';
+import { BrowserWindow, app, desktopCapturer, globalShortcut, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { ComputerUseService } from './computer-use-service.js';
 import { CuaClient, realCuaDeps } from './computer-use-cua.js';
 import { grantCuaPermissions, installCua, readCuaSetup, updateCua } from './computer-use-cua-setup.js';
@@ -225,6 +225,12 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // or anything else.
     ownPids: options.ownPids ?? appPids,
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
+    // The card of the conversation keeps a small copy of each capture: the agent's own stays full size.
+    thumbnail: (picture, maxWidth) => {
+      const image = nativeImage.createFromBuffer(picture);
+      if (image.isEmpty()) return null;
+      return image.resize({ width: maxWidth, quality: 'good' }).toJPEG(70);
+    },
     screenPermission: () => {
       if (process.platform !== 'darwin') return 'granted';
       const status = systemPreferences.getMediaAccessStatus('screen');
