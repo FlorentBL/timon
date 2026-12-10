@@ -12,8 +12,10 @@ function fakeChrome({ passwordFocused = false } = {}) {
   const makeStore = () => { const data = {}; return { data, get: async (keys) => { const list = Array.isArray(keys) ? keys : [keys]; return Object.fromEntries(list.filter((k) => k in data).map((k) => [k, structuredClone(data[k])])); }, set: async (o) => { Object.assign(data, structuredClone(o)); } }; };
   const local = makeStore();
   const session = makeStore();
+  const fileTarget = { kind: 'input', multiple: false, error: null, chooser: null };
   const listeners = () => { const set = new Set(); return { addListener: (f) => set.add(f), removeListener: (f) => set.delete(f), fire: (...a) => set.forEach((f) => f(...a)) }; };
   const removed = listeners();
+  const debuggerEvents = listeners();
   const winRemoved = listeners();
   const sent = [];
   const groups = new Map();
@@ -38,7 +40,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
     tabGroups: { update: async (id, props) => { Object.assign(groups.get(id), props); } },
     // No `scripting` here on purpose: the agents must not need it (it needs a host permission for the site).
     debugger: {
-      onDetach: listeners(),
+      onDetach: listeners(), onEvent: debuggerEvents,
       attach: async () => {}, detach: async () => {},
       sendCommand: async (target, method, params) => {
         sent.push([method, params]);
@@ -49,14 +51,23 @@ function fakeChrome({ passwordFocused = false } = {}) {
           const tab = tabs.get(target.tabId);
           if (fn === 'isPasswordFocused') return { result: { value: api.flags.passwordFocused } };
           if (fn === 'pageText') return { result: { value: { title: tab.title, url: tab.url, text: `text of ${tab.url}`, total: 20 } } };
+          if (fn === 'inspectFileTarget') return { result: { value: fileTarget.error ? { error: fileTarget.error } : { kind: fileTarget.kind, multiple: fileTarget.multiple } } };
+          if (fn === 'fileTargetElement') return { result: { objectId: 'obj-1' } };
+          if (fn === 'refCenter') return { result: { value: { x: 10, y: 20 } } };
           if (fn === 'setValue') return { result: { value: { ok: 'Value set' } } };
           if (fn === 'throws') return { exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: boom' } } };
           return { result: { value: 42 } };
+        }
+        if (method === 'DOM.describeNode') return { node: { backendNodeId: 55 } };
+        // Intercepted picker: the click on the button makes Chrome report it, as it does for a real page.
+        if (method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed' && fileTarget.chooser) {
+          queueMicrotask(() => debuggerEvents.fire({ tabId: target.tabId }, 'Page.fileChooserOpened', fileTarget.chooser));
         }
         return {};
       },
     },
   };
+  api.fileTarget = fileTarget;
   return api;
 }
 
@@ -264,3 +275,87 @@ test('agents: navigate with no tab still checks the site first, and back/forward
   assert.match((await run('ada', 'navigate', { url: 'back' })).error, /No tab yet: call tabs_create, or navigate with a url/);
   assert.match((await run('ada', 'get_page_text')).error, /No tab yet/);
 });
+
+
+test('upload_file: a file input receives the files directly, with no click and no system window', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const r = await run('ada', 'upload_file', { ref: 'ref_4', paths: ['/home/me/clip.mp4'], sizes: [2048] });
+  assert.equal(r.ok, true, r.error);
+  assert.match(textOf(r), /Attached 1 file to ref_4: clip\.mp4 \(2\.0 KB\)/);
+  const set = chromeApi.sent.find(([m]) => m === 'DOM.setFileInputFiles');
+  assert.deepEqual(set[1], { files: ['/home/me/clip.mp4'], backendNodeId: 55 });
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Input.dispatchMouseEvent'), false);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'Page.setInterceptFileChooserDialog'), false);
+  assert.equal(chromeApi.scripting, undefined);
+});
+
+test('upload_file: with no ref the only file input of the page is used', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  const r = await run('ada', 'upload_file', { paths: ['/home/me/a.png', '/home/me/b.png'], sizes: [1, 2] });
+  assert.equal(r.ok, false, 'a single-file input refuses two files');
+  assert.match(r.error, /2 files given, but this field takes one file/);
+  chromeApi.fileTarget.multiple = true;
+  const ok = await run('ada', 'upload_file', { paths: ['/home/me/a.png', '/home/me/b.png'], sizes: [1, 2] });
+  assert.match(textOf(ok), /Attached 2 files to the file input of the page: a\.png \(1 B\), b\.png \(2 B\)/);
+});
+
+test('upload_file: no file input, or several, is an error that says what to do', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.fileTarget.error = 'No file input on this page. Open the dialog…';
+  assert.match((await run('ada', 'upload_file', { paths: ['/home/me/a.png'] })).error, /No file input/);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'DOM.setFileInputFiles'), false);
+});
+
+test('upload_file: a button opens the picker, which is intercepted, filled, and released afterwards', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.fileTarget.kind = 'other';
+  chromeApi.fileTarget.chooser = { mode: 'selectMultiple', backendNodeId: 77, frameId: 'f' };
+  const r = await run('ada', 'upload_file', { ref: 'ref_2', paths: ['/home/me/a.png', '/home/me/b.png'], sizes: [10, 20] });
+  assert.equal(r.ok, true, r.error);
+  const methods = chromeApi.sent.map(([m]) => m);
+  const at = (m) => methods.indexOf(m);
+  assert.ok(at('Page.setInterceptFileChooserDialog') < at('Input.dispatchMouseEvent') && at('Input.dispatchMouseEvent') < at('DOM.setFileInputFiles'));
+  assert.deepEqual(chromeApi.sent.find(([m]) => m === 'DOM.setFileInputFiles')[1], { files: ['/home/me/a.png', '/home/me/b.png'], backendNodeId: 77 });
+  const toggles = chromeApi.sent.filter(([m]) => m === 'Page.setInterceptFileChooserDialog').map(([, p]) => p.enabled);
+  assert.deepEqual(toggles, [true, false]);
+});
+
+test('upload_file: a picker that takes one file refuses two, and the interception is still released', async () => {
+  const { run, chromeApi } = setup();
+  await run('ada', 'tabs_create', { url: 'https://a.test/' });
+  chromeApi.fileTarget.kind = 'other';
+  chromeApi.fileTarget.chooser = { mode: 'selectSingle', backendNodeId: 77 };
+  const r = await run('ada', 'upload_file', { ref: 'ref_2', paths: ['/home/me/a.png', '/home/me/b.png'] });
+  assert.match(r.error, /takes one file/);
+  assert.deepEqual(chromeApi.sent.filter(([m]) => m === 'Page.setInterceptFileChooserDialog').map(([, p]) => p.enabled), [true, false]);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'DOM.setFileInputFiles'), false);
+});
+
+test('upload_file: a click that opens no picker times out with an explanation, and the interception is released', async () => {
+  // The debugger layer keeps the timer function it is given at creation: shorten the 10 s wait before building it.
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => realSet(fn, ms === 10_000 ? 5 : ms, ...a);
+  try {
+    const { run, chromeApi } = setup();
+    await run('ada', 'tabs_create', { url: 'https://a.test/' });
+    chromeApi.fileTarget.kind = 'other';
+    const r = await run('ada', 'upload_file', { ref: 'ref_2', paths: ['/home/me/a.png'] });
+    assert.match(r.error, /No file picker opened within 10 s of clicking ref_2/);
+    assert.deepEqual(chromeApi.sent.filter(([m]) => m === 'Page.setInterceptFileChooserDialog').map(([, p]) => p.enabled), [true, false]);
+  } finally { globalThis.setTimeout = realSet; }
+});
+
+test('upload_file: a site the person blocked is refused before the page is touched', async () => {
+  const { run, chromeApi } = setup({ ...settingsOn, [KEYS.blocked]: { 'blocked.test': { at: 'x' } } });
+  await run('ada', 'tabs_create', { url: 'https://a.test/' }).catch(() => {});
+  const tab = [...chromeApi.tabMap.values()][0];
+  tab.url = 'https://blocked.test/';
+  const r = await run('ada', 'upload_file', { paths: ['/home/me/a.png'] });
+  assert.equal(r.ok, false);
+  assert.equal(chromeApi.sent.some(([m]) => m === 'DOM.setFileInputFiles'), false);
+});
+

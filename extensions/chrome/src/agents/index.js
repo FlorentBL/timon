@@ -13,7 +13,7 @@ import { createAgentTools } from './tools.js';
 /** The extension stops acting this long before the daemon gives up on a command (120 s). */
 export const COMMAND_MARGIN_MS = 10_000;
 const MAX_ERROR_CHARS = 480;
-const TOOL_NAMES = ['tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'javascript_exec'];
+const TOOL_NAMES = ['tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'javascript_exec'];
 
 const clip = (message) => String(message ?? 'failed').slice(0, MAX_ERROR_CHARS);
 

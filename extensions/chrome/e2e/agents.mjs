@@ -138,6 +138,12 @@ const textOf = (r) => (r.data?.content ?? []).map((c) => c.text ?? `[${c.type}]`
 // A page with a button that changes its own title, a text field and a password field.
 const page = createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
+  // upload_file: a visible file input, and a button that opens a hidden one (the usual pattern of upload widgets).
+  if (req.url.startsWith("/upload")) {
+    return res.end(`<!doctype html><title>Upload</title><input type="file" id="direct" aria-label="Direct file" multiple>
+<button id="pick" onclick="document.getElementById('hidden').click()">Choose a photo</button><input type="file" id="hidden" hidden>
+<script>for (const id of ['direct','hidden']) document.getElementById(id).addEventListener('change', (e) => { document.title = id + ':' + [...e.target.files].map((f) => f.name + '=' + f.size).join(','); });</script>`);
+  }
   res.end(pages.waitlist().replace("<title>Join the waitlist · Stride</title>", `<title>Join the waitlist · Stride${PRESENT_DIR ? "" : ` ${req.url}`}</title>`));
 });
 await new Promise((r) => page.listen(0, "127.0.0.1", r));
@@ -274,6 +280,29 @@ try {
   r = await command("Ada", "computer", { action: "screenshot" });
   check(r.ok && r.data.content.some((c) => c.type === "image" && c.data.length > 1000), "no screenshot image");
   step("screenshot returned an image");
+
+  // 7b. upload_file: straight into an input, and through a button whose picker the system window never shows
+  {
+    const dir = mkdtempSync(join(tmpdir(), "timon-upload-e2e-"));
+    cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+    const a = join(dir, "a.txt"); const b = join(dir, "b.txt"); writeFileSync(a, "hello"); writeFileSync(b, "hello world");
+    r = await command("Bob", "navigate", { url: `${site}/upload` });
+    check(r.ok, `navigate to the upload page: ${JSON.stringify(r)}`);
+    const titleOf = async () => textOf(await command("Bob", "tabs_context"));
+    r = await command("Bob", "upload_file", { paths: [a, b], sizes: [5, 11] });
+    check(!r.ok && /2 file inputs/.test(r.error), `two inputs and no ref: ${JSON.stringify(r)}`);
+    const direct = textOf(await command("Bob", "find", { query: "Direct file" })).match(/\[(ref_\d+)\]/)[1];
+    r = await command("Bob", "upload_file", { ref: direct, paths: [a, b], sizes: [5, 11] });
+    check(r.ok && /a\.txt \(5 B\), b\.txt \(11 B\)/.test(textOf(r)), `upload into a file input: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("direct:a.txt=5,b.txt=11"), `the page did not receive the files: ${await titleOf()}`);
+    const pick = textOf(await command("Bob", "find", { query: "Choose a photo" })).match(/\[(ref_\d+)\]/)[1];
+    r = await command("Bob", "upload_file", { ref: pick, paths: [a, b], sizes: [5, 11] });
+    check(!r.ok && /takes one file/.test(r.error), `two files for a single-file picker: ${JSON.stringify(r)}`);
+    r = await command("Bob", "upload_file", { ref: pick, paths: [b], sizes: [11] });
+    check(r.ok, `upload through a button: ${JSON.stringify(r)}`);
+    check((await titleOf()).includes("hidden:b.txt=11"), `the page did not receive the file through the button: ${await titleOf()}`);
+    step("upload_file fills a file input and the picker of a button, with no system window");
+  }
 
   // 8. javascript_exec: its own switch, isolated world
   r = await command("Ada", "javascript_exec", { code: "document.title" });
