@@ -119,3 +119,28 @@ export function isPasswordFocused() {
   const el = document.activeElement;
   return !!el && el.tagName === 'INPUT' && el.type === 'password';
 }
+
+// What upload_file attaches files to. `ref` names an element read_page/find gave; with no ref, the page must hold
+// exactly one file input. The two functions share their lookup by copy: each one is serialized on its own.
+export function inspectFileTarget(ref) {
+  let el;
+  if (ref) {
+    el = window.__timonRefs?.get(ref)?.deref();
+    if (!el || !el.isConnected) return { error: `Reference ${ref} not found: read the page again with read_page or find.` };
+  } else {
+    const inputs = [...document.querySelectorAll('input[type=file]')];
+    if (inputs.length === 0) return { error: 'No file input on this page. Open the dialog or section that holds the upload button, then give upload_file the ref of that button (from read_page or find).' };
+    if (inputs.length > 1) return { error: `${inputs.length} file inputs on this page: give upload_file the ref of the one (or of its button) from read_page or find.` };
+    el = inputs[0];
+  }
+  if (el.tagName === 'INPUT' && el.type === 'file') {
+    if (el.disabled) return { error: 'This file input is disabled.' };
+    return { kind: 'input', multiple: el.multiple };
+  }
+  return { kind: 'other' };
+}
+
+export function fileTargetElement(ref) {
+  if (ref) return window.__timonRefs?.get(ref)?.deref() || null;
+  return document.querySelector('input[type=file]');
+}

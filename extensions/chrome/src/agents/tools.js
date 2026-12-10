@@ -2,10 +2,12 @@
 // Same names and results as "Timon in Chrome" (MIT, Florent BL), which this extension absorbs.
 // Every tool checks the site first; nothing here ever types in a password field.
 import { parseKeys, truncate } from './lib.js';
-import { pageText, snapshot, refCenter, setValue, isPasswordFocused } from './page-scripts.js';
+import { pageText, snapshot, refCenter, setValue, isPasswordFocused, inspectFileTarget, fileTargetElement } from './page-scripts.js';
 
 const SCREENSHOT_MAX_WIDTH = 1280;
+const FILE_CHOOSER_WAIT_MS = 10_000;
 export const PASSWORD_REFUSAL = 'Password fields are off limits: ask the user to type the password themselves.';
+const sizeText = (n) => (!Number.isFinite(n) ? 'size unknown' : n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 const text = (value) => [{ type: 'text', text: value }];
 
 /**
@@ -210,6 +212,43 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
       const r = await inPage(tab, setValue, ref, value);
       if (r?.error) throw new Error(r.error);
       return text(r.ok);
+    },
+
+    async upload_file(agent, { tabId, ref, paths, sizes = [] }) {
+      if (!Array.isArray(paths) || !paths.length) throw new Error('Missing paths');
+      const tab = await allowedTab(agent, tabId);
+      const info = await inPage(tab, inspectFileTarget, ref ?? null);
+      if (info?.error) throw new Error(info.error);
+      const needMultiple = `${paths.length} files given, but this field takes one file: give one path, or the ref of a field that accepts several.`;
+      let backendNodeId;
+      if (info.kind === 'input') {
+        // Straight into the input: no click, no system window.
+        if (paths.length > 1 && !info.multiple) throw new Error(needMultiple);
+        backendNodeId = await cdp.nodeOf(tab.id, fileTargetElement, ref ?? null);
+        if (!backendNodeId) throw new Error(`Reference ${ref} not found: read the page again with read_page or find.`);
+      } else {
+        // A button or a drop zone: Chrome is told to hand the picker to us instead of opening the system window.
+        await cdp.send(tab.id, 'Page.enable');
+        await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: true });
+        try {
+          const opened = cdp.waitForEvent(tab.id, 'Page.fileChooserOpened', FILE_CHOOSER_WAIT_MS, `No file picker opened within 10 s of clicking ${ref}: it is not a file button, or the page needs another step first.`);
+          try {
+            await activate(tab);
+            const at = await point(tab, { ref });
+            await halo?.move(tab.id, at);
+            await click(tab, at);
+          } catch (e) { opened.cancel(); throw e; }
+          const chooser = await opened.promise;
+          if (paths.length > 1 && chooser.mode !== 'selectMultiple') throw new Error(needMultiple);
+          backendNodeId = chooser.backendNodeId;
+          if (!backendNodeId) throw new Error('Chrome opened a file picker but did not say which input it belongs to: give the ref of the file input itself.');
+        } finally {
+          await cdp.send(tab.id, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+        }
+      }
+      await cdp.send(tab.id, 'DOM.setFileInputFiles', { files: paths, backendNodeId });
+      const list = paths.map((p, i) => `${p.split(/[\\/]/).pop()} (${sizeText(sizes[i])})`).join(', ');
+      return text(`Attached ${paths.length} file${paths.length > 1 ? 's' : ''} to ${ref ?? 'the file input of the page'}: ${list}. The page now holds them; it may still need a click to upload or send.`);
     },
 
     async javascript_exec(agent, { tabId, code }) {

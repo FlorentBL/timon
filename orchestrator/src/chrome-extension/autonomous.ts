@@ -34,7 +34,7 @@ const RESOLVE_RETRY_MS = 20_000;
 
 /** Tools the extension executes. `list_profiles` and `switch_profile` are answered here, from the registry. */
 export const EXTENSION_TOOLS = [
-  'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'javascript_exec',
+  'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'javascript_exec',
 ] as const;
 export const LOCAL_TOOLS = ['list_profiles', 'switch_profile'] as const;
 export const AUTONOMOUS_TOOLS = [...LOCAL_TOOLS, ...EXTENSION_TOOLS] as const;
@@ -54,7 +54,7 @@ export type AutonomousCommand = { id: string; agent: string; tool: ExtensionTool
 export type AutonomousResult = { ok: boolean; error?: string; data?: unknown };
 
 export type AutonomousErrorCode =
-  | 'not_connected' | 'profile_not_connected' | 'profile_not_paired' | 'profile_open_failed' | 'profile_open_timeout' | 'autonomous_off' | 'paused' | 'javascript_off' | 'timeout' | 'disconnected' | 'unknown_profile' | 'ambiguous_profile';
+  | 'not_connected' | 'profile_not_connected' | 'profile_not_paired' | 'profile_open_failed' | 'profile_open_timeout' | 'autonomous_off' | 'paused' | 'javascript_off' | 'upload_remote' | 'timeout' | 'disconnected' | 'unknown_profile' | 'ambiguous_profile';
 
 export class AutonomousError extends Error {
   constructor(readonly code: AutonomousErrorCode, message: string) {
@@ -416,6 +416,9 @@ export async function dispatchAgentCommand(
   }
   if (tool === 'javascript_exec' && !conn.javascript) {
     throw new AutonomousError('javascript_off', 'javascript_exec is switched off in the Timon extension settings. Use get_page_text, read_page or find instead.');
+  }
+  if (tool === 'upload_file' && conn.remoteOrigin) {
+    throw new AutonomousError('upload_remote', `upload_file only works when Chrome runs on the same computer as Timon: this profile is on ${conn.remoteOrigin}, which cannot read the files of this one.`);
   }
   const targets = [...(listeners.get(conn.tokenId) ?? [])];
   const timeoutMs = opts.timeoutMs ?? AUTONOMOUS_TIMEOUT_MS;

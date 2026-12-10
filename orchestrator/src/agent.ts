@@ -818,7 +818,7 @@ type PreambleContext = {
  */
 export function chromeBullet(): string {
   return `- **The person's Chrome**: the \`chrome\` MCP server (\`mcp__chrome__navigate\`, \`tabs_context\`,
-  \`tabs_create\`, \`get_page_text\`, \`read_page\`, \`find\`, \`computer\`, \`form_input\`, \`javascript_exec\`,
+  \`tabs_create\`, \`get_page_text\`, \`read_page\`, \`find\`, \`computer\`, \`form_input\`, \`upload_file\`, \`javascript_exec\`,
   \`list_profiles\`, \`switch_profile\`; load them once with ToolSearch "chrome" if they are not listed, and
   never search again if they stay uncallable) drives the
   person's real Chrome, in your own window, with their signed-in accounts. Three families of browser tools

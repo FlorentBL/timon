@@ -37,7 +37,7 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
    * page's scripts cannot see or alter it. Inspection, not a way to drive the page's code. The world is gone after
    * a navigation: it is made again once.
    */
-  async function evaluate(tabId, expression) {
+  async function evaluate(tabId, expression, { byValue = true } = {}) {
     for (let attempt = 0; ; attempt += 1) {
       let contextId = worlds.get(tabId);
       if (contextId === undefined) {
@@ -46,7 +46,7 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
         worlds.set(tabId, contextId);
       }
       try {
-        return await send(tabId, 'Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: true, replMode: true, timeout: 15000 });
+        return await send(tabId, 'Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: byValue, replMode: true, timeout: 15000 });
       } catch (err) {
         worlds.delete(tabId);
         if (attempt === 1 || !/context|world|not found/i.test(String(err?.message))) throw err;
@@ -66,5 +66,38 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     return r.result?.value;
   }
 
-  return { send, detach, onDetach, evaluate, inPage, attached: () => [...attached.keys()] };
+  /**
+   * The DOM node (backendNodeId) a page script returns, for the commands that name a node instead of a coordinate
+   * (DOM.setFileInputFiles). The script runs in the same isolated world, so it finds the elements behind a ref.
+   * Null when it returns nothing.
+   */
+  async function nodeOf(tabId, func, ...args) {
+    const r = await evaluate(tabId, `(${func.toString()})(...${JSON.stringify(args)})`, { byValue: false });
+    if (r.exceptionDetails) throw new Error(`Page script failed: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+    const objectId = r.result?.objectId;
+    if (!objectId) return null;
+    try {
+      const { node } = await send(tabId, 'DOM.describeNode', { objectId });
+      return node?.backendNodeId ?? null;
+    } finally {
+      await send(tabId, 'Runtime.releaseObject', { objectId }).catch(() => {});
+    }
+  }
+
+  // Events of the debugger (Page.fileChooserOpened): chrome.debugger has one listener for every tab.
+  const waiters = new Set();
+  api.onEvent?.addListener((source, method, params) => { for (const w of [...waiters]) w(source.tabId, method, params); });
+  /** Resolves with the params of the next `method` event of the tab; rejects after `ms`. `cancel()` abandons it silently. */
+  function waitForEvent(tabId, method, ms, timeoutMessage = `${method} did not happen in time.`) {
+    let cancel = () => {};
+    const promise = new Promise((resolve, reject) => {
+      const listener = (id, name, params) => { if (id === tabId && name === method) { cancel(); resolve(params ?? {}); } };
+      const timer = setTimer(() => { cancel(); reject(new Error(timeoutMessage)); }, ms);
+      cancel = () => { clearTimer(timer); waiters.delete(listener); };
+      waiters.add(listener);
+    });
+    return { promise, cancel: () => cancel() };
+  }
+
+  return { send, detach, onDetach, evaluate, inPage, nodeOf, waitForEvent, attached: () => [...attached.keys()] };
 }

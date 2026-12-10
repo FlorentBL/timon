@@ -17,7 +17,7 @@ import { PRE_APPROVED_MCP_TOOLS } from '../backends/mcp-preapproved.js';
 const SCRIPT = fileURLToPath(new URL('../../bin/chrome-mcp.mjs', import.meta.url));
 
 /** The tool names of Timon in Chrome: the instructions agents already hold name them. */
-const TIMON_IN_CHROME = ['list_profiles', 'switch_profile', 'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'javascript_exec'];
+const TIMON_IN_CHROME = ['list_profiles', 'switch_profile', 'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'javascript_exec'];
 
 async function withServer(reply: (body: unknown, auth: string | undefined) => { status: number; json: unknown }, run: (rpc: (method: string, params?: unknown) => Promise<Record<string, unknown>>) => Promise<void>) {
   const seen: Array<{ body: unknown; auth: string | undefined }> = [];
