@@ -448,7 +448,11 @@ test('the witness commands run without profile, prompt or execution policy surpr
 test('TIM-0108: the boot task is confirmed gone only when both lookups agree, and a failed lookup is never "gone"', async () => {
   const fail = async () => { throw new Error('boom'); };
   const says = (word: string) => async () => ({ stdout: `${word}\r\n` });
-  assert.deepEqual(await windowsTaskState(says(''), says('absent')), { schtasks: true, lookup: 'absent', exists: true, confirmedAbsent: false });
+  // A task schtasks sees settles both verdicts: PowerShell (1.4 to 1.8 s per launch) is not started.
+  let asked = 0;
+  assert.deepEqual(await windowsTaskState(says(''), async () => { asked++; return { stdout: 'absent\r\n' }; }),
+    { schtasks: true, lookup: 'not asked', exists: true, confirmedAbsent: false });
+  assert.equal(asked, 0);
   assert.deepEqual(await windowsTaskState(fail, says('absent')), { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true });
   assert.equal((await windowsTaskState(fail, says('present'))).exists, true, 'schtasks failing on its own does not condemn a task the module sees');
   const unknown = await windowsTaskState(fail, fail);
@@ -462,16 +466,21 @@ test('the startup reads the boot task\'s presence and shape at once, and a task 
   const order: string[] = [];
   let answerLookup!: () => void;
   const lookupHeld = new Promise<void>((resolve) => { answerLookup = resolve; });
+  // schtasks /Query failing on its own (a localised console) leaves the verdict to the slow PowerShell lookup.
   const reading = readWindowsTask(
-    async (args) => { order.push(args.includes('/XML') ? 'shape' : 'query'); return { stdout: args.includes('/XML') ? xml : '' }; },
+    async (args) => {
+      order.push(args.includes('/XML') ? 'shape' : 'query');
+      if (!args.includes('/XML')) throw new Error('localised console');
+      return { stdout: xml };
+    },
     async () => { order.push('lookup'); await lookupHeld; return { stdout: 'present\r\n' }; },
   );
-  // The shape is asked without waiting for the slow PowerShell lookup.
+  // The shape is asked without waiting for the PowerShell lookup.
   await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(order.includes('shape'), `asked so far: ${order.join(', ')}`);
+  assert.ok(order.includes('shape') && order.includes('lookup'), `asked so far: ${order.join(', ')}`);
   answerLookup();
   const { state, shape } = await reading;
-  assert.deepEqual(state, { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false });
+  assert.deepEqual(state, { schtasks: false, lookup: 'present', exists: true, confirmedAbsent: false });
   assert.deepEqual(shape?.triggers, ['Boot']);
   const fail = async () => { throw new Error('boom'); };
   const gone = await readWindowsTask(fail, async () => ({ stdout: 'absent\r\n' }));
