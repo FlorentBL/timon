@@ -152,6 +152,38 @@ private func captureWithWindowServer(_ display: DisplayGeometry, region: Region?
   return image
 }
 
+/// One window alone, whatever covers it: what a capture for the free-pointer mode shows, so that the person's own
+/// windows in front of it never reach the model. `source` is the part of the window to keep, in points relative
+/// to the window's top left (the window cut to the display).
+@available(macOS 14.0, *)
+private func captureWindowWithScreenCaptureKit(number: Int, source: CGRect, pixels: (width: Int, height: Int)) async throws -> CGImage {
+  let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+  guard let window = content.windows.first(where: { Int($0.windowID) == number }) else {
+    throw HelperError("window_not_found", "No open window has this id.")
+  }
+  let filter = SCContentFilter(desktopIndependentWindow: window)
+  let configuration = SCStreamConfiguration()
+  configuration.width = pixels.width
+  configuration.height = pixels.height
+  configuration.showsCursor = false
+  configuration.sourceRect = source
+  return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+}
+
+/// Before macOS 14: the window server's picture of that one window (`optionIncludingWindow`), looked up at run time.
+private func captureWindowWithWindowServer(number: Int, region: Region) throws -> CGImage {
+  typealias Single = @convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption) -> Unmanaged<CGImage>?
+  guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else {
+    throw HelperError("capture_failed", "No capture API is available on this system.")
+  }
+  let function = unsafeBitCast(symbol, to: Single.self)
+  let area = CGRect(x: region.x, y: region.y, width: region.width, height: region.height)
+  guard let image = function(area, .optionIncludingWindow, CGWindowID(number), [.bestResolution, .boundsIgnoreFraming])?.takeRetainedValue() else {
+    throw HelperError("capture_failed", "The capture failed.")
+  }
+  return image
+}
+
 /// The image at the wanted size, drawn once with the best filter (the capture API may answer another size).
 private func resized(_ image: CGImage, to size: (width: Int, height: Int)) -> CGImage? {
   if image.width == size.width && image.height == size.height { return image }
@@ -172,12 +204,15 @@ private func jpeg(_ image: CGImage, quality: Double) -> Data? {
 
 /// The capture of the display, or of the part a window covers, at the answered size's geometry: shared by
 /// `screenshot` and by the fingerprint `wait_for` compares. Returns the raw image (to be resized by the caller).
-func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions) throws -> (raw: CGImage, size: (width: Int, height: Int), region: Region?, window: JSON?) {
+/// With `windowOnly`, the window alone (what covers it left out); it needs a `windowId`.
+func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions, windowOnly: Bool = false) throws -> (raw: CGImage, size: (width: Int, height: Int), region: Region?, window: JSON?) {
   guard CGPreflightScreenCaptureAccess() else { throw HelperError("screen_recording_denied", "Screen Recording is not granted to Timon Computer Use.") }
   let display = primaryDisplay()
+  if windowOnly && !(windowIdArg is String) { throw HelperError("invalid_args", "\"windowOnly\" needs a \"windowId\".") }
 
   var region: Region?
   var window: JSON?
+  var single: (number: Int, box: Box)?
   if let windowId = windowIdArg as? String {
     let (pid, number) = try parseWindowId(windowId)
     guard let info = windowInfos(.optionAll).first(where: { ownerPid($0) == pid && intOf($0[kCGWindowNumber as String]) == number }) else {
@@ -188,6 +223,7 @@ func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions) t
       throw HelperError("window_not_visible", "That window is minimised or not on the main screen: bring it forward with focus_window, or capture the whole screen.")
     }
     region = clipped
+    if windowOnly { single = (number, box) }
     window = ["id": windowId, "title": windowName(info), "app": (info[kCGWindowOwnerName as String] as? String) ?? ""]
   } else if windowIdArg != nil {
     throw HelperError("invalid_args", "\"windowId\" must be a string.")
@@ -197,6 +233,17 @@ func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions) t
   let physical = (width: max(1, jsRound((region?.width ?? display.width) * display.scale)), height: max(1, jsRound((region?.height ?? display.height) * display.scale)))
   let raw: CGImage
   let captured = region
+  if let single, let region {
+    // The window's own picture, cut the way a crop of the screen would be: the same region, the same geometry.
+    let source = CGRect(x: region.x - single.box.x, y: region.y - single.box.y, width: region.width, height: region.height)
+    let number = single.number
+    if #available(macOS 14.0, *) {
+      raw = try blocking(timeout: captureTimeoutSeconds) { try await captureWindowWithScreenCaptureKit(number: number, source: source, pixels: physical) }
+    } else {
+      raw = try captureWindowWithWindowServer(number: number, region: region)
+    }
+    return (raw, size, region, window)
+  }
   if #available(macOS 14.0, *) {
     raw = try blocking(timeout: captureTimeoutSeconds) { try await captureWithScreenCaptureKit(display, region: captured, pixels: physical, hidden: hidden) }
   } else {
@@ -205,7 +252,7 @@ func captureRaw(maxWidth: Int, windowId windowIdArg: Any?, hidden: Exclusions) t
   return (raw, size, region, window)
 }
 
-/// `screenshot`: `{ maxWidth?, windowId?, excludePids?, excludeWindows? }` →
+/// `screenshot`: `{ maxWidth?, windowId?, windowOnly?, excludePids?, excludeWindows? }` →
 /// `{ mimeType: "image/jpeg", data (base64), width, height, region?, window? }`.
 /// Without `windowId` the main display; with it, the part of the display that window covers (`region`,
 /// in points, which is what a later click is converted with), or `window_not_visible` when it has none.
@@ -213,7 +260,8 @@ func handleScreenshot(_ args: JSON) throws -> JSON {
   let maxWidth = try args.clampedInteger("maxWidth", default: defaultMaxWidth, 1...hardMaxWidth)
   let hidden = try exclusions(args)
   let marks = try parseMarks(args["marks"])
-  let (raw, size, region, window) = try captureRaw(maxWidth: maxWidth, windowId: args["windowId"], hidden: hidden)
+  let windowOnly = (args["windowOnly"] as? Bool) ?? false
+  let (raw, size, region, window) = try captureRaw(maxWidth: maxWidth, windowId: args["windowId"], hidden: hidden, windowOnly: windowOnly)
   guard var image = resized(raw, to: size) else { throw HelperError("capture_failed", "The capture could not be encoded.") }
   var drawMs = 0
   if let marks {
@@ -225,7 +273,7 @@ func handleScreenshot(_ args: JSON) throws -> JSON {
     drawMs = Int(Date().timeIntervalSince(started) * 1000)
   }
   guard let data = jpeg(image, quality: jpegQuality) else { throw HelperError("capture_failed", "The capture could not be encoded.") }
-  log("screenshot \(size.width)x\(size.height) bytes=\(data.count)" + (marks.map { " marks=\($0.count) drawMs=\(drawMs)" } ?? ""))
+  log("screenshot \(size.width)x\(size.height) bytes=\(data.count)" + (windowOnly ? " windowOnly" : "") + (marks.map { " marks=\($0.count) drawMs=\(drawMs)" } ?? ""))
   var result: JSON = ["mimeType": "image/jpeg", "data": data.base64EncodedString(), "width": size.width, "height": size.height]
   if let region { result["region"] = ["x": region.x, "y": region.y, "width": region.width, "height": region.height] }
   if let window { result["window"] = window }
@@ -307,8 +355,8 @@ func annotated(_ image: CGImage, marks: [Mark], area: Region) -> CGImage? {
 /// A coarse picture of the screen (or of one window) for `wait_for` `stable`: 32 columns of at most 18 rows
 /// of gray levels, read from a capture drawn at that size. Never sent to the model; two of them are compared
 /// with `fingerprintDistance`. `excludePids` / `excludeWindows` are those of a screenshot.
-func captureFingerprint(windowId: Any?, hidden: Exclusions) throws -> [UInt8] {
-  let (raw, _, _, _) = try captureRaw(maxWidth: fingerprintColumns, windowId: windowId, hidden: hidden)
+func captureFingerprint(windowId: Any?, hidden: Exclusions, windowOnly: Bool = false) throws -> [UInt8] {
+  let (raw, _, _, _) = try captureRaw(maxWidth: fingerprintColumns, windowId: windowId, hidden: hidden, windowOnly: windowOnly)
   let rows = max(1, min(fingerprintColumns, Int((Double(fingerprintColumns) * Double(raw.height) / Double(max(raw.width, 1))).rounded())))
   guard let context = CGContext(
     data: nil, width: fingerprintColumns, height: rows, bitsPerComponent: 8, bytesPerRow: fingerprintColumns,

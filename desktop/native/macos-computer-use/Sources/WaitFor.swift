@@ -105,7 +105,7 @@ func handleWaitFor(_ args: JSON) throws -> JSON {
     var last: [UInt8]?
     var quietSince = Date()
     return try poll(every: pollMs) {
-      let now = try captureFingerprint(windowId: args["windowId"], hidden: hidden)
+      let now = try captureFingerprint(windowId: args["windowId"], hidden: hidden, windowOnly: (args["windowOnly"] as? Bool) ?? false)
       if let previous = last, fingerprintDistance(previous, now) <= stableTolerance {
         // The reference stays the first quiet picture: slow drift must not look still.
         return Date().timeIntervalSince(quietSince) * 1000 >= Double(quietMs) ? ["quietMs": quietMs] : nil

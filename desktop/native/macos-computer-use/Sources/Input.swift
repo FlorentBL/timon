@@ -1,5 +1,6 @@
 // Synthetic input through CGEvent: the steps of MAC_INPUT_SCRIPT and the actions of macSteps()
 // (desktop/src/computer-use-input.ts), the glide of computer-use-pointer.ts.
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -199,76 +200,185 @@ func stepsOf(raw: [Any]) throws -> [Step] {
 
 // ── Execution ──────────────────────────────────────────────────────────────
 
-private func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
-
-private func pause(_ ms: Int) { if ms > 0 { usleep(UInt32(min(ms, maxSleepMs)) * 1000) } }
-
-private func mouse(_ type: CGEventType, _ x: Double, _ y: Double, _ button: CGMouseButton, clickState: Int) {
-  let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: button)
-  if clickState != 0 { event?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState)) }
-  post(event)
+/**
+ * Where the events of the free-pointer mode go: one process and one of its windows, through
+ * `CGEventPostToPid`. They never pass through the system's event stream, so the real pointer does not move
+ * and the person's keyboard focus stays where it is. Whether the application acts on them is its own
+ * choice (PROTOCOL.md, "Free pointer").
+ */
+struct VirtualTarget {
+  var pid: pid_t
+  var window: Int
 }
 
-private func keyEvent(_ code: CGKeyCode, _ down: Bool, flags: CGEventFlags) {
-  let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
-  event?.flags = flags
-  post(event)
+/// `target: {"windowId": "<pid>:<CGWindowID>"}`: the window must exist.
+func parseTarget(_ args: JSON) throws -> VirtualTarget? {
+  guard let raw = args["target"] else { return nil }
+  guard let target = raw as? JSON else { throw HelperError("invalid_args", "\"target\" must be an object {windowId}.") }
+  let (pid, number) = try parseWindowId(try target.string("windowId"))
+  guard windowInfos(.optionAll).contains(where: { ownerPid($0) == pid && intOf($0[kCGWindowNumber as String]) == number }) else {
+    throw HelperError("window_not_found", "No open window has this id.")
+  }
+  return VirtualTarget(pid: pid_t(pid), window: number)
 }
 
-private func typeUnicode(_ text: String) {
-  for character in text {
-    let units = Array(String(character).utf16)
-    for down in [true, false] {
-      let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
-      // Explicitly no flags: a modifier still held by the person must not turn the text into shortcuts.
-      event?.flags = []
-      units.withUnsafeBufferPointer { event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: $0.baseAddress) }
-      post(event)
+/// The two fields a mouse event names its window with; set for an event posted to a process, which the
+/// window server never routed.
+private let windowUnderPointerField = CGEventField(rawValue: 91)!
+private let windowThatCanHandleField = CGEventField(rawValue: 92)!
+
+private struct Poster {
+  let target: VirtualTarget?
+  /// A private source for a target: the modifiers the person holds on their own keyboard do not leak in.
+  let source: CGEventSource?
+
+  init(target: VirtualTarget?) {
+    self.target = target
+    source = target == nil ? nil : CGEventSource(stateID: .privateState)
+  }
+
+  func post(_ event: CGEvent?) {
+    guard let event else { return }
+    if let target { event.postToPid(target.pid) } else { event.post(tap: .cghidEventTap) }
+  }
+
+  func mouse(_ type: CGEventType, _ x: Double, _ y: Double, _ button: CGMouseButton, clickState: Int) {
+    let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: button)
+    if clickState != 0 { event?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState)) }
+    if let target {
+      event?.setIntegerValueField(windowUnderPointerField, value: Int64(target.window))
+      event?.setIntegerValueField(windowThatCanHandleField, value: Int64(target.window))
     }
-    usleep(2000)
+    post(event)
+  }
+
+  func wheel(dx: Int, dy: Int, x: Double, y: Double) {
+    let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(clamping: dy), wheel2: Int32(clamping: dx), wheel3: 0)
+    // Posted to a process, the wheel names where it turns: the system would otherwise take the real pointer.
+    if let target {
+      event?.location = CGPoint(x: x, y: y)
+      event?.setIntegerValueField(windowUnderPointerField, value: Int64(target.window))
+      event?.setIntegerValueField(windowThatCanHandleField, value: Int64(target.window))
+    }
+    post(event)
+  }
+
+  func key(_ code: CGKeyCode, _ down: Bool, flags: CGEventFlags) {
+    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+    event?.flags = flags
+    post(event)
+  }
+
+  func text(_ text: String) {
+    for character in text {
+      let units = Array(String(character).utf16)
+      for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+        // Explicitly no flags: a modifier still held by the person must not turn the text into shortcuts.
+        event?.flags = []
+        units.withUnsafeBufferPointer { event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: $0.baseAddress) }
+        post(event)
+      }
+      usleep(2000)
+    }
   }
 }
+
+private func pause(_ ms: Int) { if ms > 0 { usleep(UInt32(min(ms, maxSleepMs)) * 1000) } }
 
 /// One input command at a time, so two clients never interleave their events.
 private let inputLock = NSLock()
 
-func run(steps: [Step]) throws {
+func run(steps: [Step], target: VirtualTarget? = nil) throws {
   let totalSleep = steps.reduce(0) { total, step in if case .sleep(let ms) = step { return total + min(max(ms, 0), maxSleepMs) } else { return total } }
   if totalSleep > maxTotalSleepMs { throw HelperError("invalid_args", "The steps sleep for too long.") }
   inputLock.lock()
   defer { inputLock.unlock() }
+  let poster = Poster(target: target)
   var x = 0.0, y = 0.0
   for step in steps {
     switch step {
-    case .move(let toX, let toY): x = toX; y = toY; mouse(.mouseMoved, x, y, .left, clickState: 0)
-    case .drag(let toX, let toY): x = toX; y = toY; mouse(.leftMouseDragged, x, y, .left, clickState: 0)
-    case .down(let button, let n): mouse(button.downType, x, y, button.cgButton, clickState: n)
-    case .up(let button, let n): mouse(button.upType, x, y, button.cgButton, clickState: n)
-    case .wheel(let dx, let dy):
-      post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(clamping: dy), wheel2: Int32(clamping: dx), wheel3: 0))
-    case .key(let code, let flags, let down): keyEvent(code, down, flags: flags)
-    case .keyCode(let code): keyEvent(code, true, flags: []); keyEvent(code, false, flags: [])
-    case .text(let text): typeUnicode(text)
+    case .move(let toX, let toY): x = toX; y = toY; poster.mouse(.mouseMoved, x, y, .left, clickState: 0)
+    case .drag(let toX, let toY): x = toX; y = toY; poster.mouse(.leftMouseDragged, x, y, .left, clickState: 0)
+    case .down(let button, let n): poster.mouse(button.downType, x, y, button.cgButton, clickState: n)
+    case .up(let button, let n): poster.mouse(button.upType, x, y, button.cgButton, clickState: n)
+    case .wheel(let dx, let dy): poster.wheel(dx: dx, dy: dy, x: x, y: y)
+    case .key(let code, let flags, let down): poster.key(code, down, flags: flags)
+    case .keyCode(let code): poster.key(code, true, flags: []); poster.key(code, false, flags: [])
+    case .text(let text): poster.text(text)
     case .sleep(let ms): pause(ms)
     }
   }
 }
 
+// ── Did the application take it? ───────────────────────────────────────────
+
+/// How long the application gets to show what it did before the second look.
+private let effectSettleMs = 180
+/// A cell of the window's fingerprint that moved by this much on a 0 to 255 scale is a visible change.
+private let effectCellTolerance = 8
+
+/// What the effect check compares: the focused element's value (never a password field's) and a coarse
+/// picture of the window. Either may be missing. Both stay in this process: never logged, never answered.
+private struct Look {
+  var value: String?
+  var print: [UInt8]?
+}
+
+private func look(_ target: VirtualTarget) -> Look {
+  var out = Look()
+  let app = axApp(target.pid)
+  if let focused = axGet(app, "AXFocusedUIElement"), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+    let element = focused as! AXUIElement
+    if axText(element, "AXSubrole") != "AXSecureTextField" { out.value = axGet(element, "AXValue") as? String }
+  }
+  out.print = try? captureFingerprint(windowId: "\(target.pid):\(target.window)", hidden: Exclusions(), windowOnly: true)
+  return out
+}
+
+/// `changed` when the value or the picture moved, `unchanged` when what could be compared did not, `unknown`
+/// when nothing could be read (no grant, no focused element, a window that cannot be captured).
+private func effect(before: Look, after: Look) -> String {
+  var compared = false
+  if let a = before.value, let b = after.value {
+    if a != b { return "changed" }
+    compared = true
+  }
+  if let a = before.print, let b = after.print {
+    if a.count != b.count { return "changed" }
+    for i in 0..<a.count where abs(Int(a[i]) - Int(b[i])) >= effectCellTolerance { return "changed" }
+    compared = true
+  }
+  return compared ? "unchanged" : "unknown"
+}
+
 /// `input`: a high-level `action` (with an optional `motion`) or the raw `steps`. Returns the number of steps run.
+/// With `target`, the events go to that window's process only (`motion` is ignored: there is no pointer to glide);
+/// with `verify` as well, the answer says whether the window or its focused value changed (`effect`).
 func handleInput(_ args: JSON) throws -> JSON {
+  let target = try parseTarget(args)
   let steps: [Step]
   if let action = args.object("action") {
-    steps = try stepsOf(action: action, motion: args.object("motion"))
-    log("input kind=\((action["kind"] as? String) ?? "?") steps=\(steps.count)" + ((action["text"] as? String).map { " length=\($0.count)" } ?? ""))
+    steps = try stepsOf(action: action, motion: target == nil ? args.object("motion") : nil)
+    log("input kind=\((action["kind"] as? String) ?? "?") steps=\(steps.count)" + ((action["text"] as? String).map { " length=\($0.count)" } ?? "") + (target == nil ? "" : " target"))
   } else if let raw = args["steps"] as? [Any] {
     steps = try stepsOf(raw: raw)
-    log("input raw steps=\(steps.count)")
+    log("input raw steps=\(steps.count)" + (target == nil ? "" : " target"))
   } else {
     throw HelperError("invalid_args", "\"input\" needs an \"action\" or \"steps\".")
   }
   // Checked after the arguments, so a bad request is named as such; without the Accessibility grant the
   // system drops posted events without a word.
   guard Permissions.accessibilityTrusted() else { throw HelperError("accessibility_denied", "Accessibility is not granted to Timon Computer Use.") }
-  try run(steps: steps)
-  return ["steps": steps.count]
+  let verify = target != nil && ((args["verify"] as? Bool) ?? false)
+  let before = verify ? look(target!) : nil
+  try run(steps: steps, target: target)
+  var out: JSON = ["steps": steps.count]
+  if let before, let target {
+    pause(effectSettleMs)
+    let result = effect(before: before, after: look(target))
+    log("input effect=\(result)")
+    out["effect"] = result
+  }
+  return out
 }

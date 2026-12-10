@@ -67,10 +67,15 @@ An error object may carry extra fields, named with the code that has them.
 
 ```
 result: {"accessibility": bool, "screenRecording": bool, "screen": {"locked": bool, "asleep": bool, "onConsole": bool},
-         "version": "…", "protocol": 1, "pid": 4242}
+         "version": "…", "protocol": 1, "features": ["virtual_input"], "pid": 4242}
 ```
 
 `AXIsProcessTrusted()` and `CGPreflightScreenCaptureAccess()` of the helper process. No prompt.
+
+`features` lists what this helper does beyond protocol 1; an older helper has no `features`. `virtual_input`: `input`
+takes `target` and `verify`, `screenshot` and `wait_for` take `windowOnly`, `open_app` takes `activate` (see
+[Free pointer](#free-pointer)). A caller never sends these to a helper that does not list the feature: an older one
+would ignore them and act on the real pointer.
 
 `screen` is the state of the session: `locked` (`CGSSessionScreenIsLocked` of `CGSessionCopyCurrentDictionary`, or
 the screen saver engine running), `asleep` (`CGDisplayIsAsleep` of the main display) and `onConsole`
@@ -123,6 +128,17 @@ as before. Total sleeping is capped at 60 s, a single sleep at 5 s, text at 100 
 **`motion`** (`{"fromX", "fromY", "durationMs"}`) applies to `move` and `click`: the pointer glides from
 `from` to the target before the action, with the path of `computer-use-pointer.ts` (ease-out cubic,
 about one step per 16 ms, at most 60 steps, no glide under 3 points; `durationMs` above 2000 is clamped).
+
+**`target`** (`{"windowId": "<pid>:<CGWindowID>"}`, feature `virtual_input`): the events go to that window's
+process only, with `CGEventPostToPid`, instead of the system's event stream. The real pointer does not move and the
+person's keyboard focus stays where it is. Mouse events carry the window number in the fields "window under the
+mouse pointer" (91) and "window that can handle this event" (92); a wheel event carries its location. The events
+come from a private event source, so a modifier the person holds does not leak in. `motion` is ignored. A window
+nobody has is `window_not_found`. **`verify`** (`true`, with `target`) looks at the target before and 180 ms after:
+the value of the application's focused element (never read for a password field) and a 32-column fingerprint of the
+window alone. The answer gets `effect`: `changed` (either moved; a fingerprint cell by 8 or more), `unchanged` (what
+could be compared did not move) or `unknown` (nothing could be read). Neither the value nor the picture leaves the
+helper; the log line says `effect=<value>` only.
 
 **Key names**, the grammar of `parseKeys()`: parts split on `+`, trimmed, case-insensitive; a trailing
 `++` is the plus key.
@@ -230,6 +246,8 @@ nothing matches.
 - Errors: `app_not_found`, `invalid_args`, and `launch_failed` with `launchCode` (the `NSError` code, `-1`
   for a timeout or no process).
 - Only the bundle id (or the name) is logged, never a path, which can carry the user's folders.
+- `activate: false` (feature `virtual_input`): a running application is not activated, a launched one is launched
+  with `activates = false`. The free-pointer mode opens an application this way.
 
 ### `wait_for`
 
@@ -250,7 +268,8 @@ error**: it answers `met: false`. The caller's socket timeout must exceed `timeo
 
 - `stable` compares a coarse fingerprint: the capture drawn as 32 columns of gray levels. Two fingerprints are the
   same when their mean difference is at most 1 on a 0 to 255 scale, so a blinking caret does not count as a change
-  but a menu opening does. The picture is never sent anywhere. It needs Screen Recording (`screen_recording_denied`);
+  but a menu opening does. The picture is never sent anywhere. With `windowOnly: true` and a `windowId`, the window
+  alone is compared, as `screenshot` captures it. It needs Screen Recording (`screen_recording_denied`);
   `window_not_found` / `window_not_visible` as for `screenshot`.
 - `element` needs Accessibility (`accessibility_denied`). A window that does not exist yet, or a tree too slow to
   read once, is retried until `timeoutMs`.
@@ -263,9 +282,14 @@ error**: it answers `met: false`. The caller's socket timeout must exceed `timeo
 
 ### `screenshot`
 
-`args: {"maxWidth"?, "windowId"?, "excludePids"?, "excludeWindows"?, "marks"?}` →
+`args: {"maxWidth"?, "windowId"?, "windowOnly"?, "excludePids"?, "excludeWindows"?, "marks"?}` →
 `result: {"mimeType": "image/jpeg", "data": "<base64>", "width", "height", "region"?, "window"?, "marksDrawn"?}`.
 Needs Screen Recording (`screen_recording_denied`).
+
+- `windowOnly: true` (with `windowId`, feature `virtual_input`): the window alone, whatever covers it
+  (`SCContentFilter(desktopIndependentWindow:)`; `CGWindowListCreateImage` with `optionIncludingWindow` before
+  macOS 14). The region and the size are those of the crop below, so a later click converts the same way; the
+  person's windows in front of it never appear. `invalid_args` without a `windowId`.
 
 - Without `windowId`: the main display. With `windowId` (an id of `list_windows`): the part of the main
   display that window covers. A window that is minimised, on another display, or less than 8 points wide
@@ -349,6 +373,46 @@ Same reading as `MAC_A11Y_SCRIPT` of `computer-use-a11y-darwin.ts`, through the 
 ### `quit`
 
 Answers `{"quitting": true}`, then exits and removes the socket.
+
+## Free pointer
+
+The "Foreground, free pointer" mode of an application (`virtual` in the agent's list) lets the person keep their
+mouse and keyboard while an agent works in that application: the service sends its clicks, keys and scrolls with
+`input.target`, captures the window alone (`screenshot.windowOnly`), never activates it (`open_app.activate:
+false`, `focus_window` only remembers the window) and draws the agent's pointer where it acts, without gliding the
+real one. Whether an application acts on events posted to its process is its own choice: the service never falls
+back to the real pointer. It refuses with `computer_virtual_input_unsupported` (which proposes the Foreground mode)
+when the application is known to ignore them, when a typed text left the window and its focused value unchanged
+(`verify`, `effect: "unchanged"`; the application is then refused for the rest of the session), on a helper
+without `virtual_input`, and on Windows and Linux.
+
+### The study (step 1)
+
+`probe/virtual-input-probe.swift` is a hand-run tool, out of the automated tests and of the bundle: it types
+"timonprobe" into the focused field of an application, erases it with Backspace, clicks the window's centre and
+scrolls, with the application in front and then behind Finder, all with `CGEventPostToPid` and the window fields
+above, and says for each whether the application took it, whether the real pointer moved and whether the
+application in front changed. Build and run it from a terminal that holds the Accessibility grant (instructions at
+the top of the file).
+
+**Not measured yet.** It could not run where this mode was written: a Timon mission holds neither the Accessibility
+grant (`AXIsProcessTrusted() == false`) nor the right to post events (`CGPreflightPostEventAccess() == false`), and
+the system drops such events without a word (10/12/2026). The table below is what each toolkit is expected to do,
+from how it reads its events; every cell stays a hypothesis until the probe has filled the "measured" column on a
+real session.
+
+| Application (toolkit) | Unicode text, keys | Click (fields 91/92) | Scroll | Expected | Measured |
+|---|---|---|---|---|---|
+| TextEdit, Notes (Cocoa) | the key window's first responder takes them, in front or behind | delivered to the window; an inactive window may take the first click as "activate" only | delivered | works | — |
+| Safari (Cocoa + WebKit) | taken by the focused web view | as Cocoa; web content may ignore a click to an inactive window | delivered | partly | — |
+| Chrome (Chromium) | taken when the page has focus | Chromium checks the window's key state: clicks behind are often dropped | usually taken | partly | — |
+| Discord, VS Code (Electron) | as Chromium | as Chromium | as Chromium | partly | — |
+
+What is known to fail, by design of the mode: an application in front of nothing (a menu bar extra, a full-screen
+space on another display), secure input fields (macOS blocks synthetic keys into a password field while secure
+event input is on), and any application whose window is minimised (`window_not_visible`). The lists of the service
+(`desktop/src/computer-use-virtual.ts`: the applications offered in this mode when added from the open windows, and
+those refused up front) follow this table and are to be corrected from the measured column.
 
 ## Privacy
 
