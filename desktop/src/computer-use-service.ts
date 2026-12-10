@@ -14,12 +14,13 @@ import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import {
   appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindowEntries, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
-  type ScreenPoint,
+  type AppIdentity, type ScreenPoint, type WindowEntry,
 } from './computer-use-windows.js';
+import { virtualInputKey, virtualInputSupport } from './computer-use-virtual.js';
 import { isOwnProcess, isTimonApp, isTimonPage } from './computer-use-timon-page.js';
 import { AppOpenError, openApp, resolveApp } from './computer-use-apps.js';
 import {
-  MAC_TRUST_SCRIPT, macCommand, runInput, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
+  MAC_HELPER_INPUT_TIMEOUT_MS, MAC_TRUST_SCRIPT, buildInputCommand, macCommand, runInput, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
 import { MAC_HELPER_NAME, MacHelperError, MacHelperLost, withMacHelper, type Exec, type MacHelperPort } from './computer-use-mac-port.js';
 import {
@@ -96,7 +97,18 @@ export interface ComputerUseDeps {
   openSettings?: (reason: 'permission-screen' | 'permission-accessibility') => Promise<void>;
   /** macOS: the window numbers of this app's overlays (ghost pointer, stop bar), left out of the helper's captures. */
   overlayWindows?: () => readonly number[];
+  /** The free-pointer lists of computer-use-virtual.ts; injected by tests. */
+  virtualInputLists?: { works: readonly string[]; refuses: readonly string[] };
 }
+
+/** The window an agent acts in under the free-pointer mode, and the rectangle of the display it covers. */
+interface VirtualRoute { entry: WindowEntry; region: Region }
+
+/** A capture of one window: the crop of the screen it covers, or the window alone (`windowOnly`, the free pointer). */
+interface CaptureTarget { region: Region; window: { id: string }; windowOnly?: boolean }
+
+/** A typed text worth checking: one that would show in a field (whitespace alone may change nothing). */
+const VERIFIABLE_TEXT = /\S/;
 
 /** One prerequisite as the setup card shows it. `unsupported`: nothing the person can do on this machine. */
 export type ComputerCheck = 'ok' | 'missing' | 'unsupported';
@@ -193,6 +205,19 @@ function windowsFailure(error: unknown): ComputerCommandError {
   return new ComputerCommandError('Listing the windows failed.', 502, 'windows_failed');
 }
 
+/** The points of the screen an action aims at: where a click lands, a drag starts and ends. */
+function actionPoints(action: InputAction): ScreenPoint[] {
+  if (action.kind === 'drag') return [{ x: action.fromX, y: action.fromY }, { x: action.toX, y: action.toY }];
+  if (action.kind === 'click' || action.kind === 'move' || action.kind === 'scroll') return [{ x: action.x, y: action.y }];
+  return [];
+}
+
+function timonPageRefusal(subject: string): ComputerCommandError {
+  return new ComputerCommandError(
+    `${subject} shows a Timon page. An agent never clicks, types or acts in Timon: approving a card or a permission there is for the user alone. `
+    + 'Bring another window to the front, or ask the user to do this step themselves.', 403, 'computer_timon_page');
+}
+
 /** The helper refused because the screen cannot be used (it checks too, in case it was locked after our read). */
 function isScreenLocked(error: unknown): boolean {
   return error instanceof MacHelperError && error.code === 'screen_locked';
@@ -238,6 +263,17 @@ export class ComputerUseService {
   private helperRestartedAt = 0;
   /** The helper already showed its system prompts once: a second ask opens the Settings pane. */
   private helperPrompted = false;
+  /** What the helper listed under `status.features` at its last read: `virtual_input` allows the free-pointer mode. */
+  private helperFeatures: ReadonlySet<string> = new Set();
+  /**
+   * The free-pointer mode: the window each agent works in, its "foreground" while the person keeps theirs. Set by
+   * focus_window, open_app or a window capture of an application in that mode; dropped when the window goes.
+   */
+  private virtualWindows = new Map<string, string>();
+  /** Applications that left a posted text untaken in this session: refused in the free-pointer mode until a restart. */
+  private virtualRefused = new Set<string>();
+  /** Where the agent's pointer last acted in the free-pointer mode, in points of the display: its cursor_position. */
+  private virtualPoint: { x: number; y: number } | null = null;
 
   private readonly a11y: A11yBackend;
   /** Every system call: the injected executor, with the macOS helper beside it when there is one. */
@@ -417,6 +453,7 @@ export class ComputerUseService {
     let answer;
     try { answer = await helper.call('status'); } catch { answer = null; }
     this.helperSeen = answer ? { version: typeof answer.version === 'string' ? answer.version : '' } : null;
+    this.helperFeatures = new Set(Array.isArray(answer?.features) ? answer.features.filter((feature): feature is string => typeof feature === 'string') : []);
     this.screen = parseScreen(answer?.screen);
     return answer ? { accessibility: answer.accessibility === true, screen: answer.screenRecording === true } : null;
   }
@@ -625,7 +662,11 @@ export class ComputerUseService {
     const platform = this.deps.platform as InputPlatform;
     // Everything is refused except an explicit list: what takes the screen, mouse or keyboard needs the
     // application in front allowed in the foreground mode, each application carrying its own mode.
-    if (actor === 'agent' && FOREGROUND_GATED.has(command.command)) {
+    // An application in the free-pointer mode is driven in its own window, whatever is in front: see virtualRoute.
+    const route = actor === 'agent' && FOREGROUND_GATED.has(command.command)
+      ? await this.virtualRoute(platform, display, access, command.command === 'screenshot' ? command.windowId : undefined)
+      : null;
+    if (actor === 'agent' && FOREGROUND_GATED.has(command.command) && !route) {
       const front = await readForegroundWindow(platform, this.exec);
       // Before the allowed applications: a browser on the list must not open Timon to the agent's clicks.
       if (TIMON_PAGE_GATED.has(command.command)) this.refuseTimonPage(front, 'The window in front');
@@ -633,6 +674,14 @@ export class ComputerUseService {
     }
     if (command.command === 'a11y_probe_app' && actor !== 'human') {
       throw new ComputerCommandError('Only a person can probe an application.', 403, 'forbidden');
+    }
+    if (route) {
+      if (command.command === 'screenshot') return this.screenshot(actor, platform, display, command, access, route);
+      if (command.command === 'cursor_position') {
+        const point = this.virtualPoint ?? { x: route.region.x + route.region.width / 2, y: route.region.y + route.region.height / 2 };
+        return pointsToImage(display, this.currentFrame(display), point.x, point.y);
+      }
+      return this.input(actor, platform, display, command, route);
     }
     switch (command.command) {
       case 'list_windows': return this.windows(platform);
@@ -687,24 +736,147 @@ export class ComputerUseService {
       try { origins = this.deps.timonOrigins?.() ?? []; } catch { /* an unreadable configuration: the title's product name still decides */ }
       if (!isTimonPage(window.title, origins)) return;
     }
-    throw new ComputerCommandError(
-      `${subject} shows a Timon page. An agent never clicks, types or acts in Timon: approving a card or a permission there is for the user alone. `
-      + 'Bring another window to the front, or ask the user to do this step themselves.', 403, 'computer_timon_page');
+    throw timonPageRefusal(subject);
   }
 
   /** The application must be allowed in any mode (reading and acting through accessibility). */
-  private requireAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string, needs: RefusedApp['needs'] = 'any'): 'foreground' | 'background' {
+  private requireAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string, needs: RefusedApp['needs'] = 'any'): ComputerUseMode {
     const mode = appMode(app, access.apps, 'foreground', access.everything);
     if (!mode) throw this.notAllowed(app, access, subject, needs);
     return mode;
   }
 
-  /** The application must be allowed in the foreground mode: a background one is told to use accessibility. */
+  /**
+   * The application must be allowed in the foreground mode: a background one is told to use accessibility.
+   * One in the free-pointer mode is driven through its own window (virtualRoute); a path that would use the
+   * real screen, pointer or keyboard for it instead is refused, never run.
+   */
   private async requireForeground(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string): Promise<void> {
     const mode = this.requireAllowed(app, access, subject, 'foreground');
+    const name = app?.name || app?.exe || app?.bundle || 'This application';
     if (mode === 'background') {
-      const name = app?.name || app?.exe || app?.bundle || 'This application';
       throw new ComputerCommandError(`${name} is allowed in the background only: use a11y_tree / a11y_action. Screenshots, the mouse and the keyboard are refused for it.`, 403, 'computer_background_only', this.refusedApp(app, 'foreground'));
+    }
+    if (mode === 'virtual') {
+      throw new ComputerCommandError(
+        `${name} is allowed with a free pointer only: the user keeps the real pointer and keyboard. Name its window (focus_window, or screenshot with its windowId) and act there.`,
+        403, 'computer_virtual_only');
+    }
+  }
+
+  // ── The free-pointer mode ────────────────────────────────────────────────
+
+  private get virtualKey(): string { return this.agent ?? ''; }
+
+  /**
+   * Whether this application can be driven with a free pointer here, or the refusal that proposes the
+   * Foreground mode: the macOS helper must be there and list `virtual_input`, and the application must not
+   * be known (from the study, or from a text it did not take in this session) to ignore posted events.
+   */
+  private requireVirtualInput(app: AppIdentity | null): void {
+    const name = app?.name || app?.exe || app?.bundle || 'This application';
+    const unsupported = (why: string) => new ComputerCommandError(
+      `${name} is set to "Foreground, free pointer", but ${why}. Nothing was done, and the real pointer was not used instead. `
+      + 'Ask the user to set this application to Foreground in the agent\'s allowed applications, then try again.',
+      422, 'computer_virtual_input_unsupported', this.refusedApp(app, 'foreground'));
+    if (this.deps.platform !== 'darwin') throw unsupported('the free pointer only exists on macOS');
+    if (!this.helperSeen || !this.helper || !this.helperFeatures.has('virtual_input')) throw unsupported('the macOS helper on this computer is missing or too old to send events to one application');
+    const key = virtualInputKey(app);
+    if (key && this.virtualRefused.has(key)) throw unsupported('it did not take a text typed this way earlier in this session');
+    if (virtualInputSupport(app, this.deps.virtualInputLists) === 'refuses') throw unsupported('it is known to ignore events sent to it without the real pointer');
+  }
+
+  /** The rectangle of the display a window covers, or `window_not_visible`. */
+  private async windowRegion(platform: InputPlatform, display: DisplayInfo, entry: WindowEntry): Promise<Region> {
+    let bounds;
+    try { bounds = await windowBounds(platform, this.exec, entry, display.scaleFactor); }
+    catch { throw new ComputerCommandError('Reading the window\'s position failed.', 502, 'windows_failed'); }
+    const region = bounds ? clipToDisplay(display, bounds) : null;
+    if (!region) {
+      throw new ComputerCommandError('That window is minimised or not on the main screen: bring it forward with focus_window, or capture the whole screen.', 409, 'window_not_visible');
+    }
+    return region;
+  }
+
+  /**
+   * Where an agent's screen command goes when it works with a free pointer, or null for the usual path (the
+   * screen and the application in front). In order: a capture naming a window (`named`) of an application in
+   * that mode; the window the agent last named (focus_window, open_app, a capture), as long as it is open and its
+   * application still in that mode; the window in front, when its application is in that mode. The checks of
+   * the window in front apply to this window instead: Timon is never a target, the application must be allowed.
+   */
+  private async virtualRoute(platform: InputPlatform, display: DisplayInfo, access: AppAccess, named?: string): Promise<VirtualRoute | null> {
+    // Nothing to look up for an agent with no application in that mode: its commands take the usual path untouched.
+    if (!access.apps.some((entry) => entry.mode === 'virtual') && access.everything?.mode !== 'virtual') {
+      this.virtualWindows.delete(this.virtualKey);
+      return null;
+    }
+    const virtualIn = (entry: WindowEntry | null | undefined): entry is WindowEntry => !!entry && appMode(entry.identity, access.apps, 'foreground', access.everything) === 'virtual';
+    let entries: WindowEntry[];
+    try { entries = await listWindowEntries(platform, this.exec); } catch (error) { throw windowsFailure(error); }
+    let entry: WindowEntry | undefined;
+    if (named && named !== FRONT_WINDOW) {
+      // A capture of a named window: in that mode it becomes the agent's window; otherwise the usual checks run.
+      entry = entries.find((one) => one.id === named);
+      if (!virtualIn(entry)) return null;
+    } else {
+      const kept = this.virtualWindows.get(this.virtualKey);
+      if (kept) {
+        entry = entries.find((one) => one.id === kept);
+        if (!virtualIn(entry)) { this.virtualWindows.delete(this.virtualKey); entry = undefined; }
+      }
+      if (!entry) {
+        const front = entries.find((one) => one.focused);
+        if (!virtualIn(front)) return null;
+        entry = front;
+      }
+    }
+    await this.refuseVirtualTimon(platform, entry);
+    this.requireVirtualInput(entry.identity);
+    const region = await this.windowRegion(platform, display, entry);
+    this.virtualWindows.set(this.virtualKey, entry.id);
+    return { entry, region };
+  }
+
+  /** Timon is never driven, with a free pointer or not: by its process, its window's titles, or its bundle. */
+  private async refuseVirtualTimon(platform: InputPlatform, entry: WindowEntry): Promise<void> {
+    let ownBundle: string | null = null;
+    try { ownBundle = this.deps.bundleId?.() ?? null; } catch { /* the names still decide */ }
+    let own: readonly number[] = [];
+    try { own = this.deps.ownPids?.() ?? []; } catch { /* the title still decides */ }
+    if (isTimonApp(entry.identity, entry.pid, own, ownBundle)) throw timonPageRefusal('That window');
+    this.refuseTimonPage(entry, 'That window');
+    const title = await readAccessibilityTitle(platform, this.exec, entry.id);
+    if (title) this.refuseTimonPage({ title }, 'That window');
+  }
+
+  /**
+   * One action with a free pointer: the helper posts it to the window's process (`input.target`), the real
+   * pointer and the person's focus untouched. A text the window did not take is refused, and the application
+   * with it for the rest of the session: no fallback to the real keyboard.
+   */
+  private async virtualInput(route: VirtualRoute, action: InputAction, display: DisplayInfo): Promise<void> {
+    const helper = this.helper;
+    if (!helper) throw new ComputerCommandError(INPUT_TIMEOUT_NOTE, 502, 'input_failed');
+    // Built and dropped: it refuses a key name the way the usual path does, before anything is posted.
+    buildInputCommand('darwin', action, display);
+    const verify = action.kind === 'type' && VERIFIABLE_TEXT.test(action.text);
+    let answer;
+    try {
+      answer = await helper.call('input', { action, target: { windowId: route.entry.id }, ...(verify ? { verify: true } : {}) }, MAC_HELPER_INPUT_TIMEOUT_MS);
+    } catch (error) {
+      if (isScreenLocked(error)) throw error;
+      if (error instanceof MacHelperError && error.code === 'window_not_found') {
+        this.virtualWindows.delete(this.virtualKey);
+        throw new ComputerCommandError('That window is gone: list the windows and name another one.', 404, 'window_not_found');
+      }
+      // Never echo the error: for `type` it could carry the text.
+      throw new ComputerCommandError(INPUT_TIMEOUT_NOTE, 502, 'input_failed');
+    }
+    if (verify && answer?.effect === 'unchanged') {
+      const key = virtualInputKey(route.entry.identity);
+      if (key) this.virtualRefused.add(key);
+      this.requireVirtualInput(route.entry.identity);
     }
   }
 
@@ -780,7 +952,8 @@ export class ComputerUseService {
       if (title) this.refuseTimonPage({ title }, 'That window');
     }
     // An application driven in the background never gets the user's focus, mouse or keyboard.
-    const background = actor === 'agent' && this.requireAllowed(app, access, 'The application of that element') === 'background';
+    const mode = actor === 'agent' ? this.requireAllowed(app, access, 'The application of that element') : 'foreground';
+    const background = mode === 'background';
     if (background && command.action === 'focus') {
       throw new ComputerCommandError('This application is allowed in the background only: use a11y_tree and a11y_action. Focusing an element would take the user\'s focus.', 403, 'computer_background_only', this.refusedApp(app, 'foreground'));
     }
@@ -801,6 +974,16 @@ export class ComputerUseService {
       try { await this.a11y.act({ windowId: target.windowId, path: target.path, action: 'focus' }); }
       catch (focusError) { throw this.a11yFailure(focusError, 'The accessibility action failed.'); }
       await (this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(150);
+      if (mode === 'virtual') {
+        // With a free pointer the keys go to the element's own window, never to the application in front.
+        await this.refuseVirtualTimon(platform, entry);
+        this.requireVirtualInput(app);
+        const route: VirtualRoute = { entry, region: await this.windowRegion(platform, display, entry) };
+        await this.input(actor, platform, display, { command: 'key', keys: 'cmd+a' }, route);
+        if ((command.value ?? '') !== '') await this.input(actor, platform, display, { command: 'type', text: command.value ?? '' }, route);
+        else await this.input(actor, platform, display, { command: 'key', keys: 'Backspace' }, route);
+        return { ok: true, via: 'keyboard' };
+      }
       if (actor === 'agent') {
         const front = await readForegroundWindow(platform, this.exec);
         this.refuseTimonPage(front, 'The window in front');
@@ -819,8 +1002,20 @@ export class ComputerUseService {
     try { app = await windowApp(platform, this.exec, id); }
     catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
     if (!app) throw new ComputerCommandError('No open window has this id.', 404, 'window_not_found');
+    if (actor === 'agent' && this.requireAllowed(app, access, 'The application of that window', 'foreground') === 'virtual') {
+      // With a free pointer nothing comes forward: the window becomes the one the agent works in.
+      const entry = await findWindow(platform, this.exec, id).catch(() => { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); });
+      if (!entry) throw new ComputerCommandError('No open window has this id.', 404, 'window_not_found');
+      await this.refuseVirtualTimon(platform, entry);
+      this.requireVirtualInput(entry.identity);
+      this.virtualWindows.set(this.virtualKey, entry.id);
+      return { focused: true, virtual: true };
+    }
     // An agent only brings forward the windows of the applications it may drive in the foreground.
-    if (actor === 'agent') await this.requireForeground(app, access, 'The application of that window');
+    if (actor === 'agent') {
+      await this.requireForeground(app, access, 'The application of that window');
+      this.virtualWindows.delete(this.virtualKey);
+    }
     let focused = false;
     try { focused = await focusWindow(platform, this.exec, id); }
     catch (error) { if (isScreenLocked(error)) throw error; throw new ComputerCommandError('Bringing the window forward failed.', 502, 'windows_failed'); }
@@ -844,7 +1039,15 @@ export class ComputerUseService {
         if (isTimonApp(app.identity, app.pid, own, ownBundle)) {
           throw new ComputerCommandError('Timon itself cannot be opened by an agent: only the user acts in Timon, where cards and permissions are approved.', 403, 'computer_timon_page');
         }
+        if (this.requireAllowed(app.identity, access, 'That application', 'foreground') === 'virtual') {
+          // With a free pointer it opens behind the person's window, and its first window becomes the agent's.
+          this.requireVirtualInput(app.identity);
+          const opened = await openApp(platform, this.exec, spec, app, sleep, { activate: false });
+          if (opened.windowId) this.virtualWindows.set(this.virtualKey, opened.windowId);
+          return { ...opened, virtual: true };
+        }
         await this.requireForeground(app.identity, access, 'That application');
+        this.virtualWindows.delete(this.virtualKey);
       }
       return await openApp(platform, this.exec, spec, app, sleep);
     } catch (error) {
@@ -943,15 +1146,18 @@ export class ComputerUseService {
       }
       case 'stable': {
         // What it reads is a capture of the screen: the application in front (or the window's) must be allowed in the foreground mode.
-        let target: { region: Region; window: { id: string } } | null = null;
-        if (condition.windowId) target = await this.captureWindow(actor, platform, display, condition.windowId, access);
+        let target: CaptureTarget | null = null;
+        // With a free pointer, the agent's window alone is watched, as its captures show it.
+        const route = actor === 'agent' ? await this.virtualRoute(platform, display, access, condition.windowId) : null;
+        if (route) target = { region: route.region, window: { id: route.entry.id }, windowOnly: true };
+        else if (condition.windowId) target = await this.captureWindow(actor, platform, display, condition.windowId, access);
         else if (actor === 'agent') {
           let front;
           try { front = await readForegroundWindow(platform, this.exec); } catch (error) { throw windowsFailure(error); }
           await this.requireForeground(front.app, access, 'The foreground application');
         }
         const helped = await this.helperWait({
-          kind: 'stable', quietMs: condition.quietMs, ...(target ? { windowId: target.window.id } : {}), timeoutMs, ...this.captureExclusions(),
+          kind: 'stable', quietMs: condition.quietMs, ...(target ? { windowId: target.window.id } : {}), ...(target?.windowOnly ? { windowOnly: true } : {}), timeoutMs, ...this.captureExclusions(),
         });
         if (helped) return fromHelper(helped);
         // Fallback: the digest of a small capture, equal bytes meaning an equal picture. Coarser than the helper's, which tolerates a caret.
@@ -1007,7 +1213,13 @@ export class ComputerUseService {
     try { raw = await this.a11y.tree({ windowId, maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_PROBE_MAX_NODES }); }
     catch (error) { throw this.a11yFailure(error, 'Reading the accessibility tree failed.'); }
     const tree = buildTree({ id: windowId, title: '', app: '' }, raw, { maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_PROBE_MAX_NODES }, display, this.currentFrame(display));
-    return probeVerdict(tree.nodes);
+    const verdict = probeVerdict(tree.nodes);
+    // Whether the free pointer is worth offering: known to work with this application, and possible here.
+    let app: AppIdentity | null = null;
+    try { app = await windowApp(this.deps.platform as InputPlatform, this.exec, windowId); } catch { /* no suggestion */ }
+    const possible = this.deps.platform === 'darwin' && !!this.helperSeen && this.helperFeatures.has('virtual_input');
+    const known = virtualInputSupport(app, this.deps.virtualInputLists);
+    return { ...verdict, ...(possible && known !== 'unknown' ? { virtualInput: known } : {}) };
   }
 
   /**
@@ -1043,20 +1255,21 @@ export class ComputerUseService {
     catch { throw new ComputerCommandError('Listing the windows failed.', 502, 'windows_failed'); }
     if (!entry) throw new ComputerCommandError(front ? 'No window is in front.' : 'No open window has this id.', 404, 'window_not_found');
     if (actor === 'agent') await this.requireForeground(entry.identity, access, 'The application of that window');
-    let bounds;
-    try { bounds = await windowBounds(platform, this.exec, entry, display.scaleFactor); }
-    catch { throw new ComputerCommandError('Reading the window\'s position failed.', 502, 'windows_failed'); }
-    const region = bounds ? clipToDisplay(display, bounds) : null;
-    if (!region) {
-      throw new ComputerCommandError('That window is minimised or not on the main screen: bring it forward with focus_window, or capture the whole screen.', 409, 'window_not_visible');
-    }
+    const region = await this.windowRegion(platform, display, entry);
     return { region, window: { id: entry.id, title: entry.title, app: entry.app } };
   }
 
+  /**
+   * With a free pointer (`route`), the capture is the agent's window alone (`windowOnly`): the person's windows
+   * in front of it never reach the model, and the screen around it is not shown.
+   */
   private async screenshot(
     actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess,
+    route: VirtualRoute | null = null,
   ): Promise<unknown> {
-    const target = command.windowId ? await this.captureWindow(actor, platform, display, command.windowId, access) : null;
+    const target = route
+      ? { region: route.region, window: { id: route.entry.id, title: route.entry.title, app: route.entry.app }, windowOnly: true }
+      : command.windowId ? await this.captureWindow(actor, platform, display, command.windowId, access) : null;
     const size = screenshotSize(display, command.maxWidth, target?.region);
     const started = this.now();
     // Read before the capture, drawn on it by the helper: the numbers match what the picture shows.
@@ -1092,7 +1305,7 @@ export class ComputerUseService {
    * The tree is read the way a11y_tree reads it, so the helper's kept copy (TreeCache) serves it.
    */
   private async readMarks(
-    platform: InputPlatform, display: DisplayInfo, target: { region: Region; window: { id: string } } | null, max: number,
+    platform: InputPlatform, display: DisplayInfo, target: CaptureTarget | null, max: number,
   ): Promise<Omit<MarkSnapshot, 'frame'> | null> {
     if (!this.helperSeen || !this.helper) return null;
     if ((await this.probed()).checks.a11y !== 'ok') return null;
@@ -1107,8 +1320,9 @@ export class ComputerUseService {
     try { raw = await this.a11y.tree({ windowId: entry.id, maxDepth: A11Y_MAX_DEPTH, maxNodes: A11Y_MAX_NODES }); } catch { return null; }
     const region = target?.region ?? { x: 0, y: 0, width: display.width, height: display.height };
     const area = { x: (display.originX ?? 0) + region.x, y: (display.originY ?? 0) + region.y, width: region.width, height: region.height };
-    // The list runs front to back: the windows before this one are in front of it.
-    const occluders = entries.slice(0, index).flatMap((other) => (other.bounds ? [other.bounds] : []));
+    // The list runs front to back: the windows before this one are in front of it. A capture of the window
+    // alone shows it whole, so nothing in front hides a mark there.
+    const occluders = target?.windowOnly ? [] : entries.slice(0, index).flatMap((other) => (other.bounds ? [other.bounds] : []));
     const marks = selectMarks(raw.nodes, { windowId: entry.id, area, occluders, max });
     return { windowId: entry.id, windowBounds: entry.bounds ?? null, marks };
   }
@@ -1118,14 +1332,14 @@ export class ComputerUseService {
    * (it answers without `marksDrawn`). Null when the helper did not answer: the plain capture is taken instead.
    */
   private async captureWithMarks(
-    size: ImageSize, target: { region: Region; window: { id: string } } | null, marks: readonly ScreenMark[],
+    size: ImageSize, target: CaptureTarget | null, marks: readonly ScreenMark[],
   ): Promise<{ data: Buffer; drawn: boolean } | null> {
     const helper = this.helperSeen ? this.helper : null;
     if (!helper) return null;
     let answer;
     try {
       answer = await helper.call('screenshot', {
-        maxWidth: size.width, ...(target ? { windowId: target.window.id } : {}), ...this.captureExclusions(),
+        maxWidth: size.width, ...(target ? { windowId: target.window.id } : {}), ...(target?.windowOnly ? { windowOnly: true } : {}), ...this.captureExclusions(),
         marks: marks.map((mark) => ({ n: mark.n, x: mark.bounds.x, y: mark.bounds.y, w: mark.bounds.width, h: mark.bounds.height })),
       }, 30_000);
     } catch { return null; }
@@ -1161,7 +1375,7 @@ export class ComputerUseService {
    * exactly `size`; a window capture is the same crop, named by the window. Timon's overlays are left out
    * by process and by window number: a development Electron is not com.timon.desktop.
    */
-  private async capture(size: ImageSize, target: { region: Region; window: { id: string } } | null): Promise<Buffer | null> {
+  private async capture(size: ImageSize, target: CaptureTarget | null): Promise<Buffer | null> {
     const helper = this.helperSeen ? this.helper : null;
     if (helper) {
       let pids: readonly number[] = [];
@@ -1171,7 +1385,7 @@ export class ComputerUseService {
       let answer;
       try {
         answer = await helper.call('screenshot', {
-          maxWidth: size.width, ...(target ? { windowId: target.window.id } : {}),
+          maxWidth: size.width, ...(target ? { windowId: target.window.id } : {}), ...(target?.windowOnly ? { windowOnly: true } : {}),
           excludePids: [...new Set([...pids, process.pid])], excludeWindows: [...windows],
         }, 30_000);
       } catch { return null; }
@@ -1180,6 +1394,8 @@ export class ComputerUseService {
         return data && data.length > 0 ? data : null;
       }
     }
+    // The app's own capture is a crop of the screen: it would show what covers the window.
+    if (target?.windowOnly) return null;
     return this.deps.capture(size, target?.region);
   }
 
@@ -1218,6 +1434,22 @@ export class ComputerUseService {
     return { fromX, fromY, durationMs };
   }
 
+  /**
+   * The agent's own pointer where a free-pointer action lands: it appears there at once (no glide, as the real
+   * pointer does not move), drawn apart from the person's cursor.
+   */
+  private drawVirtual(action: InputAction): void {
+    const at = (x: number, y: number): void => {
+      this.virtualPoint = { x, y };
+      this.pointer({ t: 'move', fromX: x, fromY: y, x, y, ms: 0, virtual: true });
+    };
+    switch (action.kind) {
+      case 'move': case 'click': case 'scroll': at(action.x, action.y); break;
+      case 'drag': at(action.fromX, action.fromY); at(action.toX, action.toY); break;
+      default: break;
+    }
+  }
+
   private drawAction(action: InputAction, motion: PointerMotion | undefined): void {
     const glide = (x: number, y: number): void => {
       this.pointer({ t: 'move', fromX: motion?.fromX ?? x, fromY: motion?.fromY ?? y, x, y, ms: motion?.durationMs ?? 0 });
@@ -1241,16 +1473,14 @@ export class ComputerUseService {
    * (xprop), while the window in front was already judged.
    */
   private async refuseTimonUnder(platform: InputPlatform, display: DisplayInfo, action: InputAction): Promise<void> {
-    const points = action.kind === 'drag' ? [{ x: action.fromX, y: action.fromY }, { x: action.toX, y: action.toY }]
-      : action.kind === 'click' || action.kind === 'move' || action.kind === 'scroll' ? [{ x: action.x, y: action.y }] : [];
-    for (const point of points) {
+    for (const point of actionPoints(action)) {
       const screen: ScreenPoint = { x: (display.originX ?? 0) + point.x, y: (display.originY ?? 0) + point.y };
       const under = await readWindowAt(platform, this.exec, screen, display.scaleFactor);
       if (under) this.refuseTimonPage(under, 'The window under that point');
     }
   }
 
-  private async input(actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: ComputerCommand): Promise<unknown> {
+  private async input(actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: ComputerCommand, route: VirtualRoute | null = null): Promise<unknown> {
     const frame = this.currentFrame(display);
     const point = (x: number, y: number) => imageToPoints(display, frame, x, y);
     // A mark is clicked at its centre, as the last annotated capture showed it.
@@ -1272,6 +1502,19 @@ export class ComputerUseService {
       case 'key': action = { kind: 'key', keys: command.keys }; break;
       case 'scroll': action = { kind: 'scroll', ...await aimed(command), deltaX: command.deltaX, deltaY: command.deltaY }; break;
       default: throw new ComputerCommandError('Unknown computer command.', 404, 'unknown_command');
+    }
+    if (route) {
+      // The events reach the window's process, whatever lies above that point: the point must be in the window.
+      for (const point of actionPoints(action)) {
+        const { x, y, width, height } = route.region;
+        if (!(point.x >= x && point.y >= y && point.x < x + width && point.y < y + height)) {
+          throw new ComputerCommandError('That point is outside the window the agent works in: take a capture of the window and aim inside it.', 400, 'point_outside_window');
+        }
+      }
+      this.drawVirtual(action);
+      await this.virtualInput(route, action, display);
+      if (action.kind === 'click') this.pointer({ t: 'click', x: action.x, y: action.y, n: action.count, virtual: true });
+      return {};
     }
     if (actor === 'agent') await this.refuseTimonUnder(platform, display, action);
     const motion = this.motion(display);

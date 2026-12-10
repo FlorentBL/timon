@@ -118,15 +118,18 @@ export async function resolveApp(platform: InputPlatform, exec: Exec, spec: stri
 /**
  * Launches or brings forward the application `resolveApp` returned. It is named by its bundle identifier
  * when it has one, so what opens is what was judged; the helper's answer is checked against it again.
+ * `activate: false` (the free pointer) leaves it behind the person's window; only the helper can.
  */
 export async function openApp(
   platform: InputPlatform, exec: Exec, spec: string, app: ResolvedApp, sleep: (ms: number) => Promise<void>,
+  options: { activate?: false } = {},
 ): Promise<OpenedApp> {
   if (platform !== 'darwin') throw unsupported();
   const bundleId = app.identity.bundle ?? '';
   const target = bundleId || spec;
+  const inactive = options.activate === false;
   let answer: Record<string, unknown> | null = null;
-  try { answer = await helperCall(exec, 'open_app', { app: target }, HELPER_OPEN_TIMEOUT_MS); } catch (error) {
+  try { answer = await helperCall(exec, 'open_app', { app: target, ...(inactive ? { activate: false } : {}) }, HELPER_OPEN_TIMEOUT_MS); } catch (error) {
     if (error instanceof MacHelperError && error.code === 'app_not_found') throw new AppOpenError('not_found', `No application matches "${spec.slice(0, 80)}".`);
     if (error instanceof MacHelperError && error.code === 'launch_failed') {
       const code = typeof error.details.launchCode === 'number' ? error.details.launchCode : undefined;
@@ -144,6 +147,8 @@ export async function openApp(
       ...(pid ? { pid } : {}), ...(/^[A-Za-z0-9:_.-]{1,64}$/.test(windowId) ? { windowId } : {}),
     };
   }
+  // `open` would bring the application in front: left behind is the helper's work only.
+  if (inactive) throw unsupported();
   // No helper: `open` run by the desktop, outside the agent's isolation. `-b` with an identifier, `-a` with
   // the absolute path the script resolved (a path never starts with a dash, so it is never an option).
   let args: string[];

@@ -8,6 +8,7 @@
  */
 import { macCommand, windowsQueryCommand, type InputPlatform, type SystemCommand } from './computer-use-input.js';
 import { MacHelperError, helperCall, type Exec } from './computer-use-mac-port.js';
+import { stricterComputerUseMode, type ComputerUseMode } from './computer-use-protocol.js';
 
 export type { Exec };
 
@@ -612,13 +613,13 @@ export async function focusWindow(platform: InputPlatform, exec: Exec, id: strin
 /** Case and a trailing ".exe" never matter: "Notepad", "notepad.exe" and "NOTEPAD.EXE" are one name. */
 const normalize = (value: string): string => value.trim().toLowerCase().replace(/\.exe$/, '');
 
-type AllowedEntry = string | { app: string; mode: 'foreground' | 'background' };
+type AllowedEntry = string | { app: string; mode: ComputerUseMode };
 
 /**
  * "All applications", as the daemon sends it: every application is allowed, the unlisted ones in
  * `mode`, except `excluded`, which always wins, an explicit entry included.
  */
-export interface AllAppsScope { mode: 'foreground' | 'background'; excluded: readonly string[] }
+export interface AllAppsScope { mode: ComputerUseMode; excluded: readonly string[] }
 
 const namesOf = (app: AppIdentity): string[] => [app.bundle, app.name, app.exe].filter((name): name is string => !!name).map(normalize);
 
@@ -632,25 +633,24 @@ export function isAppExcluded(app: AppIdentity | null, excluded: readonly string
 /**
  * How the list allows this application: the mode of the entries that name it (any of its three names),
  * or null when none does. An empty or absent list allows nothing. When two entries name the same
- * application with different modes, the background one wins: the stricter reading.
+ * application with different modes, the stricter one wins (background, then virtual, then foreground).
  *
  * With `everything` ("All applications"), an excluded application is refused whatever the list says,
  * a listed one keeps its mode and any other takes the scope's mode. An unreadable application is
  * still refused.
  */
 export function appMode(
-  app: AppIdentity | null, allowed: readonly AllowedEntry[], fallback: 'foreground' | 'background' = 'foreground', everything: AllAppsScope | null = null,
-): 'foreground' | 'background' | null {
+  app: AppIdentity | null, allowed: readonly AllowedEntry[], fallback: ComputerUseMode = 'foreground', everything: AllAppsScope | null = null,
+): ComputerUseMode | null {
   if (!app) return null;
   if (everything && isAppExcluded(app, everything.excluded)) return null;
   const names = namesOf(app);
-  let found: 'foreground' | 'background' | null = null;
+  let found: ComputerUseMode | null = null;
   for (const entry of allowed) {
     const { app: listed, mode } = typeof entry === 'string' ? { app: entry, mode: fallback } : entry;
     const wanted = normalize(listed);
     if (!wanted || !names.includes(wanted)) continue;
-    if (mode === 'background') return 'background';
-    found = 'foreground';
+    found = found ? stricterComputerUseMode(found, mode) : mode;
   }
   return found ?? everything?.mode ?? null;
 }

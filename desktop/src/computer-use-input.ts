@@ -616,7 +616,7 @@ export function buildInputCommand(platform: InputPlatform, action: InputAction, 
 }
 
 /** Input may sleep up to 60 s in the helper (PROTOCOL.md): its answer is awaited a little longer. */
-const MAC_HELPER_INPUT_TIMEOUT_MS = 75_000;
+export const MAC_HELPER_INPUT_TIMEOUT_MS = 75_000;
 
 /**
  * Performs one action. On macOS the helper does it when it is there, from the action itself (the same
