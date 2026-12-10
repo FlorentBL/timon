@@ -37,7 +37,8 @@ export function attachPluginInstallSources(app: AppStore, sources: PluginInstall
   app.set(KEY, sources);
 }
 
-function sourcesOf(app: AppStore): PluginInstallSources {
+/** The daemon's one staging area: a preview staged elsewhere (a catalog update) is confirmed on these routes. */
+export function sourcesOf(app: AppStore): PluginInstallSources {
   const existing: unknown = app.get(KEY);
   if (existing instanceof PluginInstallSources) return existing;
   const created = new PluginInstallSources();

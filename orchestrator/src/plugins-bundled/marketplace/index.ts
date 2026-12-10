@@ -20,15 +20,29 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { bus } from '../../bus.js';
-import { TIMON_HOME } from '../../paths.js';
+import { PLUGINS_DIR, TIMON_HOME } from '../../paths.js';
+import { addPlugin } from '../../plugins/install.js';
+import { fromMarketplace, type PluginLoader } from '../../plugins/loader.js';
 import { PLUGIN_API_VERSION } from '../../plugins/manifest.js';
+import { fetchCatalogArchive } from '../../plugins/marketplace/archive.js';
 import { MarketplaceClient } from '../../plugins/marketplace/client.js';
+import type { MarketplaceChannel } from '../../plugins/marketplace/contract.js';
 import { MarketplacePageCache } from '../../plugins/marketplace/pages.js';
 import { sharedMarketplaceStore } from '../../plugins/marketplace/shared.js';
 import { marketplaceCacheDir } from '../../plugins/marketplace/store.js';
+import { setPluginUpdateSource } from '../../plugins/marketplace/update-source.js';
+import { UpdateStore } from '../../plugins/marketplace/update-store.js';
+import type { InstalledPlugin } from '../../plugins/marketplace/updates.js';
+import { currentNodeRuntime } from '../../plugins/node-engine.js';
+import { PLUGIN_PUBLIC_KEYS } from '../../plugins/pubkey.js';
+import { loaderFromApp } from '../../plugins/runtime.js';
 import { settingBool, settingStr } from '../../settings.js';
+import { sourcesOf } from '../plugins/install-routes.js';
+import { pluginUpdatesNotification, type UpdatesNotification } from './notification.js';
 import { registerRoutes } from './routes.js';
-import { MarketplaceService } from './service.js';
+import { MarketplaceService, type RefreshOutcome } from './service.js';
+import { registerUpdateRoutes } from './update-routes.js';
+import { MarketplaceUpdates } from './updates.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/marketplace',
@@ -41,6 +55,9 @@ export const inject = manifest.inject;
 
 export const URL_SETTING = 'TIMON_MARKETPLACE_URL';
 export const OFFLINE_SETTING = 'TIMON_OFFLINE';
+export const CHANNEL_SETTING = 'TIMON_MARKETPLACE_CHANNEL';
+
+type AppStore = { get(key: string): unknown; set(key: string, value: unknown): unknown };
 
 /** Between two refreshes of the index (CDC F-APP-1). */
 export const REFRESH_INTERVAL_MS = 6 * 3_600_000;
@@ -68,19 +85,66 @@ export function createService(): MarketplaceService {
   });
 }
 
+export function channelSetting(): MarketplaceChannel {
+  return settingStr(CHANNEL_SETTING) === 'beta' ? 'beta' : 'stable';
+}
+
+/** The installed plugins a marketplace key signed, with a manifest: the ones the catalog may update. */
+export function catalogPlugins(loader: PluginLoader | null): InstalledPlugin[] {
+  if (!loader) return [];
+  const out: InstalledPlugin[] = [];
+  for (const record of loader.list()) {
+    if (!record.manifest || !fromMarketplace(record, PLUGIN_PUBLIC_KEYS)) continue;
+    out.push({ id: record.id, pkg: record.pkg, version: record.version, manifest: record.manifest });
+  }
+  return out;
+}
+
+function raiseNotification(notification: UpdatesNotification): void {
+  void import('../../notifications.js').then(({ createNotification }) => {
+    createNotification(notification);
+  }).catch(() => { /* notifications unavailable: the gallery still shows the badges */ });
+}
+
+export function createUpdates(app: AppStore): MarketplaceUpdates {
+  const store = sharedMarketplaceStore();
+  return new MarketplaceUpdates({
+    store: new UpdateStore(marketplaceCacheDir(TIMON_HOME)),
+    index: () => store.index(),
+    installed: () => catalogPlugins(loaderFromApp(app)),
+    channel: channelSetting,
+    apiVersion: PLUGIN_API_VERSION,
+    node: currentNodeRuntime().node,
+    isRevoked: (subject) => store.isRevoked(subject),
+    fetchArchive: (entry) => fetchCatalogArchive(entry, { allowed: catalogOnline }),
+    installPath: () => sourcesOf(app),
+    pluginsRoot: PLUGINS_DIR,
+    addPlugin: (spec) => addPlugin(spec, PLUGINS_DIR),
+    notify: (wave) => { raiseNotification(pluginUpdatesNotification(wave)); },
+  });
+}
+
 export function apply(ctx: Context): void {
   const service = createService();
-  registerRoutes(ctx.http.router(), service);
+  const router = ctx.http.router();
+  registerRoutes(router, service);
+  const updates = createUpdates(ctx.http.app);
+  registerUpdateRoutes(router, updates);
+  setPluginUpdateSource(() => new Map(updates.list().items.map((item) => [item.id, { version: item.version, channel: item.channel, consent: item.consent }])));
+  ctx.effect(() => () => { setPluginUpdateSource(null); });
 
   // Not under the test runner: a suite that boots the kernel must not reach timon-ai.com.
   if (process.env.NODE_TEST_CONTEXT) return;
   let dueAt = Date.now() + FIRST_REFRESH_MIN_MS + Math.floor(Math.random() * FIRST_REFRESH_SPREAD_MS);
   let running = false;
+  // Offline, the check still runs on the cached index: the badges follow what is installed.
   const tick = (): void => {
-    if (running || !catalogOnline() || Date.now() < dueAt) return;
+    if (running || Date.now() < dueAt) return;
     running = true;
-    void service.refresh().then((outcome) => {
+    const refreshed = catalogOnline() ? service.refresh() : Promise.resolve<RefreshOutcome>('offline');
+    void refreshed.then(async (outcome) => {
       dueAt = Date.now() + (outcome === 'failed' ? RETRY_MS : REFRESH_INTERVAL_MS);
+      await updates.check();
     }).finally(() => { running = false; });
   };
   ctx.interval(tick, TICK_MS);
