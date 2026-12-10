@@ -57,6 +57,7 @@ const tools = [
     },
   },
   { name: 'form_input', description: 'Set the value of an input, textarea, select, checkbox or radio by ref. Password fields are refused.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, value: { type: ['string', 'number', 'boolean'] } }, required: ['ref', 'value'] } },
+  { name: 'upload_file', description: 'Attach local files to a page without the system file window. ref is an input[type=file], or the button or drop zone that opens the file picker (it is clicked for you); with no ref, the page must hold exactly one file input. paths: 1 to 10 absolute paths of files on this computer (Chrome must run on the same machine as Timon); hidden folders (.ssh, .timon…) are refused. Several files need an input that accepts them.', inputSchema: { type: 'object', properties: { tabId, ref: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 } }, required: ['paths'] } },
   { name: 'javascript_exec', description: 'Evaluate JavaScript in the page for inspection; the last expression is returned as JSON. Prefer the other tools for actions. The user can switch this tool off in the extension.', inputSchema: { type: 'object', properties: { tabId, code: { type: 'string' } }, required: ['code'] } },
 ];
 
@@ -73,6 +74,7 @@ const COMPACT = {
   find: 'Find elements by text.',
   computer: 'Mouse, keyboard, screenshots.',
   form_input: 'Set a field by ref.',
+  upload_file: 'Attach local files to a page.',
   javascript_exec: 'Evaluate JS in the page.',
 };
 const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;

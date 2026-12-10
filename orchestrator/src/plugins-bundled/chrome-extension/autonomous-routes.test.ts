@@ -3,7 +3,7 @@
  * paths that must pass (routing to the profile, the remembered choice, no silent fallback, the deadline).
  * Witness server on 127.0.0.1:0, never :3000.
  */
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -179,6 +179,34 @@ test('autonomous: input is validated, and an unknown tool is refused before anyt
   assert.equal((await call('POST', '/api/chrome-agent/call', { bearer: agentToken, body: { tool: 'tabs_context', extra: 1 } })).status, 400);
   assert.equal((await call('POST', '/api/chrome-extension/autonomous/presence', { bearer: token, body: { label: 'x' } })).status, 400);
   assert.equal(stream.got.length, 0);
+  stream.off();
+});
+
+test('autonomous: upload_file refuses bad paths before Chrome is asked, and sends real paths otherwise', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'timon-upload-route-')));
+  const file = join(dir, 'clip.mp4');
+  writeFileSync(file, 'video');
+  for (const paths of [['relative.png'], [join(dir, 'missing.png')], [dir], [join(HOME, 'timon.config.json')]]) {
+    const r = await agentCall('upload_file', { paths });
+    assert.equal(r.status, 422);
+    assert.equal(r.json.code, 'chrome_upload_refused');
+  }
+  assert.equal((await agentCall('upload_file', { paths: [] })).status, 400);
+  assert.equal((await agentCall('upload_file', { paths: Array.from({ length: 11 }, () => file) })).status, 400);
+  assert.equal((await agentCall('upload_file', { ref: 'ref_3' })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'upload_file', args: { paths: [file] } } })).status, 401, 'an anonymous request is refused');
+
+  const acting = agentCall('upload_file', { ref: 'ref_3', paths: [file] });
+  const command = await stream.next();
+  assert.equal(command?.tool, 'upload_file');
+  assert.deepEqual(command?.args, { ref: 'ref_3', paths: [file], sizes: [5] });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: command!.id, ok: true, data: { content: [{ type: 'text', text: 'Attached' }] } } });
+  assert.deepEqual((await acting).json, { content: [{ type: 'text', text: 'Attached' }] });
   stream.off();
 });
 

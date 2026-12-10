@@ -18,6 +18,7 @@ import {
   AUTONOMOUS_TIMEOUT_MS, AutonomousError, announceConnection, completeCommand, dispatchAgentCommand,
   listProfilesText, subscribeConnection, switchProfile, AUTONOMOUS_TOOLS, type ExtensionTool,
 } from '../../chrome-extension/autonomous.js';
+import { UPLOAD_MAX_FILES, UploadPathError, validateUploadPaths } from '../../chrome-extension/upload-paths.js';
 import { requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 
@@ -50,6 +51,7 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
     duration: z.number().min(0).max(10).optional(),
   }),
   form_input: z.object({ tabId, ref: text(64).min(1), value: z.union([z.string().max(20_000), z.number(), z.boolean()]) }),
+  upload_file: z.object({ tabId, ref: text(64).min(1).optional(), paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES) }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 
@@ -188,7 +190,21 @@ export function registerAutonomousRoutes(app: Router): void {
         res.json(asText(await switchProfile(who.userId, who.agent, String(args.data.profile), { browser: typeof args.data.browser === 'string' ? args.data.browser : undefined })));
         return;
       }
-      const result = await dispatchAgentCommand(who.userId, who.agent, tool as ExtensionTool, args.data, { timeoutMs: AUTONOMOUS_TIMEOUT_MS, panelWindowId: latestTurnWindow(dbApi.listChatEvents(who.missionId)) });
+      let sent = args.data;
+      if (tool === 'upload_file') {
+        // The daemon owns this disk: only real paths of ordinary, allowed files reach Chrome, with their sizes for the report.
+        try {
+          const files = await validateUploadPaths(args.data.paths as string[]);
+          sent = { ...args.data, paths: files.paths, sizes: files.sizes };
+        } catch (err) {
+          if (err instanceof UploadPathError) {
+            res.status(422).json(apiError('chrome_upload_refused', err.message));
+            return;
+          }
+          throw err;
+        }
+      }
+      const result = await dispatchAgentCommand(who.userId, who.agent, tool as ExtensionTool, sent, { timeoutMs: AUTONOMOUS_TIMEOUT_MS, panelWindowId: latestTurnWindow(dbApi.listChatEvents(who.missionId)) });
       if (!result.ok) {
         // The extension's own reason (a blocked site, a refused answer, a stale ref): shown to the agent as is.
         res.status(422).json(apiError('chrome_action_failed', result.error ?? 'The action failed.'));
@@ -218,6 +234,7 @@ function refuse(res: Response, err: AutonomousError): void {
     case 'timeout': res.status(504).json(apiError('chrome_timeout', err.message)); return;
     case 'autonomous_off': res.status(409).json(apiError('autonomous_off', err.message)); return;
     case 'paused': res.status(409).json(apiError('paused', err.message)); return;
+    case 'upload_remote': res.status(409).json(apiError('upload_remote', err.message)); return;
     case 'javascript_off': res.status(409).json(apiError('javascript_off', err.message)); return;
     case 'ambiguous_profile': res.status(409).json(apiError('ambiguous_profile', err.message)); return;
     case 'unknown_profile': res.status(404).json(apiError('unknown_profile', err.message)); return;
