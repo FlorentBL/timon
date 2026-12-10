@@ -5,6 +5,8 @@ import CoreGraphics
 import Foundation
 
 let helperProtocolVersion = 1
+/// What this helper can do beyond protocol 1: a caller asks for a feature only when it is listed here.
+let helperFeatures = ["virtual_input"]
 
 enum Permissions {
   static func accessibilityTrusted() -> Bool { AXIsProcessTrusted() }
@@ -16,6 +18,7 @@ enum Permissions {
       "screen": ScreenGuard.state().json,
       "version": appVersion(),
       "protocol": helperProtocolVersion,
+      "features": helperFeatures,
       "pid": Int(ProcessInfo.processInfo.processIdentifier),
     ]
   }

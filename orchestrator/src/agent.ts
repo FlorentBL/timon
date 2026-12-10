@@ -5662,7 +5662,10 @@ export type AgentSummary = {
   computer_use: boolean;
   /** Applications the agent may control while computer use is on, each with the mode it is driven in. */
   computer_use_apps: ComputerUseApp[];
-  /** 'background' = accessibility only, the user's screen, mouse and keyboard are never touched. */
+  /**
+   * The default mode of a bare name: 'background' = accessibility only, the user's screen, mouse and keyboard
+   * are never touched; 'virtual' = the application's own window, the user keeps the real pointer and keyboard.
+   */
   computer_use_mode: ComputerUseMode;
   /** Device id of the machine whose screen this agent controls; null = the machine it runs on. */
   computer_use_machine: string | null;

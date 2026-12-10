@@ -101,11 +101,12 @@ export function pointerPath(fromX: number, fromY: number, toX: number, toY: numb
 /**
  * What the ghost pointer is told, in points of the primary display (origin at its top left).
  * `move`: glide from `from` to the point in `ms`; `click`: a halo where the pointer pressed, `n`
- * times; `frame`: the bounds of the accessibility element an action touched.
+ * times; `frame`: the bounds of the accessibility element an action touched. `virtual`: the action went to
+ * an application with a free pointer, the real pointer did not move: the agent's pointer is drawn hollow.
  */
 export type PointerEvent =
-  | { t: 'move'; fromX: number; fromY: number; x: number; y: number; ms: number }
-  | { t: 'click'; x: number; y: number; n: number }
+  | { t: 'move'; fromX: number; fromY: number; x: number; y: number; ms: number; virtual?: true }
+  | { t: 'click'; x: number; y: number; n: number; virtual?: true }
   | { t: 'frame'; x: number; y: number; w: number; h: number };
 
 /** The longest agent name drawn beside the pointer. */

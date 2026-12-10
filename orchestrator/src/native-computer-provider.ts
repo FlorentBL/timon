@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { TIMON_HOME } from './paths.js';
 import { apiError, type ApiErrorBody } from './api-error.js';
+import type { ComputerUseMode } from './computer-use-mode.js';
 
 /**
  * A refusal the computer-use routes answer with. A bare string is text with no
@@ -18,7 +19,7 @@ export class NativeComputerError extends Error {
 }
 
 /**
- * The application a `computer_app_not_allowed` or `computer_background_only` refusal is about, as the
+ * The application a `computer_app_not_allowed`, `computer_background_only` or `computer_virtual_input_unsupported` refusal is about, as the
  * desktop read it: what the daemon offers the person to allow from the conversation. Kept off the
  * body the agent reads. `needs`: the mode the refused command required (`any`: accessibility reads).
  */
@@ -136,6 +137,16 @@ function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }
   if (code === 'computer_background_only') {
     return new NativeComputerError(apiError('computer_background_only', 'This agent works in the background: use a11y_tree and a11y_action. Screenshots, the mouse, the keyboard and focusing a window are refused, so the user keeps their screen.'), 403, parseRefusedApp(body.app));
   }
+  if (code === 'computer_virtual_input_unsupported') {
+    // The application is set to "Foreground, free pointer" and cannot take events that way here: nothing was done,
+    // and the real pointer was not used instead. The person may switch it to Foreground (a card offers it).
+    const found = message ?? 'This application cannot be driven with a free pointer on this computer.';
+    return new NativeComputerError(apiError('computer_virtual_input_unsupported', `${found} Do not work around it with another tool: wait for the user's answer.`, { detail: found }), 422, parseRefusedApp(body.app));
+  }
+  if (code === 'computer_virtual_only') {
+    return new NativeComputerError(apiError('computer_virtual_only', 'This application is allowed with a free pointer only: the user keeps the real pointer and keyboard. '
+      + 'Name its window with focus_window (it is not brought forward), or take a screenshot with its windowId, then act there.'), 403);
+  }
   if (code === 'a11y_element_stale') {
     return new NativeComputerError(apiError('a11y_element_stale', 'That element no longer exists: the window changed. Call computer_a11y_tree again and use the new ids.'), 409);
   }
@@ -195,8 +206,8 @@ export async function callNativeComputer(
   options: {
     home?: string;
     timeoutMs?: number;
-    allowedApps?: readonly { app: string; mode: 'foreground' | 'background' }[];
-    mode?: 'foreground' | 'background';
+    allowedApps?: readonly { app: string; mode: ComputerUseMode }[];
+    mode?: ComputerUseMode;
     /** Every application but `excludedApps`, the unlisted ones in `mode`. Sent only when on: a desktop that predates it then reads the list alone. */
     allApps?: boolean;
     excludedApps?: readonly string[];

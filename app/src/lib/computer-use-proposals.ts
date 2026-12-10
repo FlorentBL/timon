@@ -5,7 +5,7 @@
  * daemon are separate packages, no import possible.
  */
 
-import { normalizeAllowedApps, type AllowedApp } from './computer-use';
+import { computerAppMode, normalizeAllowedApps, type AllowedApp } from './computer-use';
 
 export const COMPUTER_USE_PROPOSAL_KIND = 'computer-use';
 
@@ -55,7 +55,7 @@ export function parseComputerUseProposal(payload: unknown): ComputerUseProposal 
   const removeApps = strings(p.removeApps);
   const entries = (value: unknown): boolean => Array.isArray(value) && value.every((v) => typeof v === 'string' || (typeof v === 'object' && v !== null && typeof (v as { app?: unknown }).app === 'string'));
   if (typeof p.agent !== 'string' || !entries(p.addApps) || !removeApps || !before || typeof before.enabled !== 'boolean' || !entries(before.apps)) return null;
-  const defaultMode = before.defaultMode === 'background' ? 'background' : 'foreground';
+  const defaultMode = computerAppMode(before.defaultMode);
   return {
     agent: p.agent, addApps: normalizeAllowedApps(p.addApps, defaultMode), removeApps,
     before: { enabled: before.enabled, apps: normalizeAllowedApps(before.apps, defaultMode), defaultMode, ...(parseMachine(before.machine) ? { machine: parseMachine(before.machine)! } : {}) },

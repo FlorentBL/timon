@@ -115,6 +115,11 @@ test('the stricter mode wins, in both directions', () => {
   assert.deepEqual(intersectApps([{ app: 'A', mode: 'foreground' }], [{ app: 'a', mode: 'background' }]), [{ app: 'a', mode: 'background' }]);
   assert.deepEqual(intersectApps([{ app: 'A', mode: 'background' }], [{ app: 'A', mode: 'foreground' }]), [{ app: 'A', mode: 'background' }]);
   assert.deepEqual(intersectApps([{ app: 'A', mode: 'foreground' }], [{ app: 'B', mode: 'foreground' }]), []);
+  // The free pointer sits between: stricter than the foreground, looser than the background.
+  assert.deepEqual(intersectApps([{ app: 'A', mode: 'virtual' }], [{ app: 'A', mode: 'foreground' }]), [{ app: 'A', mode: 'virtual' }]);
+  assert.deepEqual(intersectApps([{ app: 'A', mode: 'virtual' }], [{ app: 'A', mode: 'background' }]), [{ app: 'A', mode: 'background' }]);
+  // The default a list implies is its loosest mode.
+  assert.equal(hostScope({ allowedApps: [{ app: 'A', mode: 'virtual' }, { app: 'B', mode: 'background' }] }, { agent: 'bot', apps: [{ app: 'A', mode: 'virtual' }, { app: 'B', mode: 'background' }] }).mode, 'virtual');
 });
 
 test('"All applications" on either side: exclusions union, the other side\'s list, the stricter mode', () => {

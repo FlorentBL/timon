@@ -19,9 +19,10 @@ import { ProviderSection, ProviderSettingRow } from '@/components/provider-page/
 import { t } from '@/lib/i18n';
 import { DEFAULT_EXCLUDED_APPS, isDefaultExcludedApps, type ComputerAppMode } from '@/lib/computer-use';
 
-const MODES: { value: ComputerAppMode; label: string }[] = [
-  { value: 'foreground', label: 'editPage.computerAppsForeground' },
-  { value: 'background', label: 'editPage.computerAppsBackground' },
+const MODES: { value: ComputerAppMode; label: string; status: string }[] = [
+  { value: 'foreground', label: 'editPage.computerAppsForeground', status: 'editPage.computerAllAppsUnlistedForeground' },
+  { value: 'virtual', label: 'editPage.computerAppsVirtual', status: 'editPage.computerAllAppsUnlistedVirtual' },
+  { value: 'background', label: 'editPage.computerAppsBackground', status: 'editPage.computerAllAppsUnlistedBackground' },
 ];
 
 export function ComputerUseAllApps({
@@ -57,7 +58,7 @@ export function ComputerUseAllApps({
         <ProviderSettingRow
           data-computer-use-unlisted-mode={mode}
           title={t('editPage.computerAllAppsUnlisted')}
-          status={t(mode === 'background' ? 'editPage.computerAllAppsUnlistedBackground' : 'editPage.computerAllAppsUnlistedForeground')}
+          status={t((MODES.find((option) => option.value === mode) ?? MODES[0]!).status)}
           action={(
             <span role="radiogroup" aria-label={t('editPage.computerAllAppsUnlisted')} className="inline-flex gap-0.5 rounded-md bg-background/70 p-0.5">
               {MODES.map((option) => (

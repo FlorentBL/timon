@@ -114,7 +114,28 @@ function optionalDelta(args: Record<string, unknown>, name: string): number {
   return Math.max(-10_000, Math.min(10_000, value));
 }
 
-export type ComputerUseMode = 'foreground' | 'background';
+/**
+ * How an application is driven: `foreground` (the screen, the real pointer and keyboard), `virtual`
+ * ("Foreground, free pointer": its own window's capture, events posted to its process, the person keeps
+ * their pointer and keyboard) or `background` (accessibility only).
+ */
+export type ComputerUseMode = 'foreground' | 'virtual' | 'background';
+
+export const COMPUTER_USE_MODES: readonly ComputerUseMode[] = ['foreground', 'virtual', 'background'];
+
+export function isComputerUseMode(value: unknown): value is ComputerUseMode {
+  return value === 'foreground' || value === 'virtual' || value === 'background';
+}
+
+/** How much a mode lets an agent take from the person: background < virtual < foreground. */
+export function computerUseModeRank(mode: ComputerUseMode): number {
+  return mode === 'background' ? 0 : mode === 'virtual' ? 1 : 2;
+}
+
+/** The stricter of two modes: what two lists naming the same application both allow. */
+export function stricterComputerUseMode(a: ComputerUseMode, b: ComputerUseMode): ComputerUseMode {
+  return computerUseModeRank(a) <= computerUseModeRank(b) ? a : b;
+}
 
 /** An allowed application with the mode it is driven in. */
 export interface AllowedApp { app: string; mode: ComputerUseMode }
@@ -131,7 +152,7 @@ export function parseAllowedApps(value: unknown, fallback: ComputerUseMode = 'fo
     if (typeof entry === 'string' && entry.length <= 200) return { app: entry, mode: fallback };
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const { app, mode } = entry as { app?: unknown; mode?: unknown };
-      if (typeof app === 'string' && app.length <= 200 && (mode === 'foreground' || mode === 'background')) return { app, mode };
+      if (typeof app === 'string' && app.length <= 200 && isComputerUseMode(mode)) return { app, mode };
     }
     throw bad();
   });
@@ -158,9 +179,9 @@ export function parseAllAppsScope(allApps: unknown, excludedApps: unknown, mode:
 
 /** The agent's default mode as the daemon sends it with each agent command; absent means the foreground. */
 export function parseComputerMode(value: unknown): ComputerUseMode {
-  if (value === undefined || value === null || value === 'foreground') return 'foreground';
-  if (value === 'background') return 'background';
-  throw new ComputerCommandError('"mode" must be "foreground" or "background".');
+  if (value === undefined || value === null) return 'foreground';
+  if (isComputerUseMode(value)) return value;
+  throw new ComputerCommandError('"mode" must be "foreground", "virtual" or "background".');
 }
 
 export function parseComputerActor(value: unknown): ComputerActor {

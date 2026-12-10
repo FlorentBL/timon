@@ -10,6 +10,7 @@
  */
 import { bus, type BusEvent } from '../../bus.js';
 import type { ComputerUseApp } from '../../agent-config.js';
+import { isComputerUseMode } from '../../computer-use-mode.js';
 import { db, dbApi } from '../../db.js';
 
 export type ConversationGrant = {
@@ -77,7 +78,7 @@ export function conversationGrants(missionId: string, agent: string): Conversati
   return rows.map((row) => {
     let aliases: string[] = [];
     try { const parsed = JSON.parse(row.aliases) as unknown; if (Array.isArray(parsed)) aliases = parsed.filter((v): v is string => typeof v === 'string'); } catch { /* none */ }
-    return { ...row, aliases, mode: row.mode === 'background' ? 'background' : 'foreground' };
+    return { ...row, aliases, mode: isComputerUseMode(row.mode) ? row.mode : 'foreground' };
   });
 }
 

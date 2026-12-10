@@ -163,6 +163,27 @@ test("an agent's token cannot move an application from background to foreground,
   assert.equal(bad.status, 400);
 });
 
+test("the free pointer sits between the two: an agent's token can only move an application toward background, a person sets it", async () => {
+  // A person sets the third mode.
+  const seed = await call('PATCH', '/api/agents/apps.lead/config', { bearer: TOKEN, body: { computer_use_apps: [{ app: 'TextEdit', mode: 'virtual' }, { app: 'Discord', mode: 'foreground' }, { app: 'Notes', mode: 'background' }] } });
+  assert.equal(seed.status, 200, JSON.stringify(seed.json));
+  assert.deepEqual(stored('apps.lead').computer_use_apps, [{ app: 'TextEdit', mode: 'virtual' }, { app: 'Discord', mode: 'foreground' }, { app: 'Notes', mode: 'background' }]);
+  const all = [{ app: 'TextEdit', mode: 'virtual' }, { app: 'Discord', mode: 'foreground' }, { app: 'Notes', mode: 'background' }];
+  const tryApps = (apps: object[]) => call('PATCH', '/api/agents/apps.lead/config', { bearer: leadToken, body: { computer_use_apps: apps } });
+  // Wider: virtual to foreground, background to virtual.
+  const toForeground = await tryApps([{ app: 'TextEdit', mode: 'foreground' }, all[1]!, all[2]!]);
+  assert.equal(toForeground.status, 403, JSON.stringify(toForeground.json));
+  assert.match(JSON.stringify(toForeground.json), /virtual to foreground/);
+  const toVirtual = await tryApps([all[0]!, all[1]!, { app: 'Notes', mode: 'virtual' }]);
+  assert.equal(toVirtual.status, 403, JSON.stringify(toVirtual.json));
+  assert.match(JSON.stringify(toVirtual.json), /background to virtual/);
+  assert.deepEqual(stored('apps.lead').computer_use_apps, all, 'nothing changed');
+  // Stricter: foreground to virtual, virtual to background.
+  const narrow = await tryApps([{ app: 'TextEdit', mode: 'background' }, { app: 'Discord', mode: 'virtual' }, all[2]!]);
+  assert.equal(narrow.status, 200, JSON.stringify(narrow.json));
+  assert.deepEqual(stored('apps.lead').computer_use_apps, [{ app: 'TextEdit', mode: 'background' }, { app: 'Discord', mode: 'virtual' }, { app: 'Notes', mode: 'background' }]);
+});
+
 test("an agent's token cannot set or clear computer_use_machine, a person can, and a bad id is refused", async () => {
   const set = await call('PATCH', '/api/agents/apps.lead/config', { bearer: leadToken, body: { computer_use_machine: 'dev-mac' } });
   assert.equal(set.status, 403, JSON.stringify(set.json));

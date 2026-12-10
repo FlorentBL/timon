@@ -121,19 +121,21 @@ private func firstWindowId(pid: Int) -> String? {
 /// for a window of the application and names it with a list_windows id when one appears.
 func handleOpenApp(_ args: JSON) throws -> JSON {
   let app = try resolveApp(try args.string("app"))
+  // `activate: false` (the free-pointer mode): launched or found, the application is not brought in front.
+  let activate = (args["activate"] as? Bool) ?? true
   // Only the name is logged: a path can carry the user's folders.
-  log("open_app \(app.bundleId.isEmpty ? app.name : app.bundleId)")
+  log("open_app \(app.bundleId.isEmpty ? app.name : app.bundleId)" + (activate ? "" : " inactive"))
   var pid: pid_t
   var launched = false
   if let instance = runningInstance(app) {
     pid = instance.processIdentifier
-    _ = onMain { instance.activate(options: [.activateIgnoringOtherApps]) }
+    if activate { _ = onMain { instance.activate(options: [.activateIgnoringOtherApps]) } }
   } else {
     let done = DispatchSemaphore(value: 0)
     var opened: NSRunningApplication?
     var failure: Error?
     let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = true
+    configuration.activates = activate
     onMain {
       NSWorkspace.shared.openApplication(at: app.url, configuration: configuration) { running, error in
         opened = running

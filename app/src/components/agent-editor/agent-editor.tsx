@@ -34,7 +34,7 @@ import { ComputerUseTarget } from './computer-use-target';
 import { ComputerUseApps } from './computer-use-apps';
 import { ComputerUseAllApps } from './computer-use-all-apps';
 import { ComputerUseMode } from './computer-use-mode';
-import { excludedAppsToSave, normalizeAllowedApps, normalizeExcludedApps, type AllowedApp } from '@/lib/computer-use';
+import { computerAppMode, excludedAppsToSave, normalizeAllowedApps, normalizeExcludedApps, type AllowedApp, type ComputerAppMode } from '@/lib/computer-use';
 import { isValidAgentName, normalizeAgentName } from '@/lib/agent-name-rule';
 import { formatDate } from '@/lib/intl';
 import { packOrigin, provenanceByAgent, usePackInstallations } from '@/lib/team-packs';
@@ -118,8 +118,8 @@ type AgentSummary = {
   /** Lets the agent drive the desktop's mouse and keyboard (absent = off). */
   computer_use?: boolean;
   /** The applications the agent may click and type in (absent or empty = none). */
-  computer_use_apps?: (string | { app: string; mode: 'foreground' | 'background' })[];
-  computer_use_mode?: 'foreground' | 'background';
+  computer_use_apps?: (string | { app: string; mode: ComputerAppMode })[];
+  computer_use_mode?: ComputerAppMode;
   /** Device id of the computer it controls; absent: the one the daemon runs on. */
   computer_use_machine?: string | null;
   /** Every application but the excluded ones (absent = off); only a person turns it on. */
@@ -228,7 +228,7 @@ type Draft = {
   globalContext: boolean;
   computerUse: boolean;
   computerUseApps: AllowedApp[];
-  computerUseMode: 'foreground' | 'background';
+  computerUseMode: ComputerAppMode;
   /** '' = this computer. */
   computerUseMachine: string;
   computerUseAllApps: boolean;
@@ -352,8 +352,8 @@ function toDraft(a: AgentSummary): Draft {
     role: a.role || '',
     globalContext: a.global_context ?? false,
     computerUse: a.computer_use ?? false,
-    computerUseApps: normalizeAllowedApps(a.computer_use_apps, a.computer_use_mode === 'background' ? 'background' : 'foreground'),
-    computerUseMode: a.computer_use_mode === 'background' ? 'background' : 'foreground',
+    computerUseApps: normalizeAllowedApps(a.computer_use_apps, computerAppMode(a.computer_use_mode)),
+    computerUseMode: computerAppMode(a.computer_use_mode),
     computerUseMachine: a.computer_use_machine ?? '',
     computerUseAllApps: a.computer_use_all_apps === true,
     computerUseExcludedApps: normalizeExcludedApps(a.computer_use_excluded_apps),

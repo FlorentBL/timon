@@ -130,7 +130,19 @@ export async function fetchComputerWindows(): Promise<ComputerWindow[] | null> {
   }
 }
 
-export type ComputerAppMode = 'foreground' | 'background';
+/**
+ * How an application is driven: `foreground` (the screen, the real pointer and keyboard), `virtual`
+ * ("Foreground, free pointer", macOS: its own window, the person keeps their pointer and keyboard) or
+ * `background` (accessibility only). A copy of the daemon's `ComputerUseMode`.
+ */
+export type ComputerAppMode = 'foreground' | 'virtual' | 'background';
+
+export function isComputerAppMode(value: unknown): value is ComputerAppMode {
+  return value === 'foreground' || value === 'virtual' || value === 'background';
+}
+
+/** A stored mode read defensively: anything unknown is the foreground. */
+export const computerAppMode = (value: unknown): ComputerAppMode => (isComputerAppMode(value) ? value : 'foreground');
 
 /** An allowed application with the mode it is driven in. */
 export interface AllowedApp { app: string; mode: ComputerAppMode }
@@ -150,7 +162,7 @@ export function normalizeAllowedApps(raw: unknown, fallback: ComputerAppMode = '
     else if (item && typeof item === 'object' && typeof (item as { app?: unknown }).app === 'string') {
       app = (item as { app: string }).app;
       const own = (item as { mode?: unknown }).mode;
-      if (own === 'foreground' || own === 'background') mode = own;
+      if (isComputerAppMode(own)) mode = own;
     }
     app = app.trim();
     if (!app || seen.has(app.toLowerCase())) continue;
@@ -219,23 +231,45 @@ export function excludedAppsToSave(list: readonly string[]): string[] | null {
 /** How rich an application's accessibility tree is: `rich` can be driven in the background. */
 export type AppVerdict = 'rich' | 'poor' | 'empty';
 
-/** The mode a verdict suggests: only a rich tree works without the screen. */
-export const modeForVerdict = (verdict: AppVerdict): ComputerAppMode => (verdict === 'rich' ? 'background' : 'foreground');
+/**
+ * What the desktop knows of an open window's application: how rich its accessibility tree is, and, on a Mac
+ * where the free pointer is possible, whether the application is known to take it (`works`) or to ignore it
+ * (`refuses`); absent when nothing is known.
+ */
+export interface AppProbe { verdict: AppVerdict; virtualInput?: 'works' | 'refuses' }
+
+/**
+ * The mode a probe suggests: a rich tree works without the screen (background); otherwise the free pointer
+ * when the application is known to take it, so the person keeps their mouse; otherwise the foreground.
+ */
+export function modeForVerdict(probe: AppVerdict | AppProbe): ComputerAppMode {
+  const { verdict, virtualInput } = typeof probe === 'string' ? { verdict: probe, virtualInput: undefined } : probe;
+  if (verdict === 'rich') return 'background';
+  return virtualInput === 'works' ? 'virtual' : 'foreground';
+}
 
 /** Reads an `a11y_probe_app` answer defensively. */
 export function parseProbeVerdict(raw: unknown): AppVerdict | null {
-  const result = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).result : undefined;
-  const verdict = result && typeof result === 'object' ? (result as Record<string, unknown>).verdict : undefined;
-  return verdict === 'rich' || verdict === 'poor' || verdict === 'empty' ? verdict : null;
+  return parseAppProbe(raw)?.verdict ?? null;
 }
 
-/** Asks the desktop whether an open window's application is eligible for the background. Null when it cannot answer. */
-export async function probeComputerApp(windowId: string): Promise<AppVerdict | null> {
+/** Reads an `a11y_probe_app` answer defensively, with what is known of the free pointer. */
+export function parseAppProbe(raw: unknown): AppProbe | null {
+  const result = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).result : undefined;
+  const fields = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+  const verdict = fields.verdict;
+  if (verdict !== 'rich' && verdict !== 'poor' && verdict !== 'empty') return null;
+  const virtualInput = fields.virtualInput === 'works' || fields.virtualInput === 'refuses' ? fields.virtualInput : undefined;
+  return { verdict, ...(virtualInput ? { virtualInput } : {}) };
+}
+
+/** Asks the desktop what an open window's application allows (background, free pointer). Null when it cannot answer. */
+export async function probeComputerApp(windowId: string): Promise<AppProbe | null> {
   try {
     const r = await fetch('/api/ui/computer/a11y_probe_app', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ windowId }),
     });
-    return r.ok ? parseProbeVerdict(await r.json()) : null;
+    return r.ok ? parseAppProbe(await r.json()) : null;
   } catch {
     return null;
   }

@@ -160,6 +160,21 @@ test('the allowed applications are normalised: bare names take the default mode,
   assert.equal(parseProbeVerdict(null), null);
 });
 
+test('the free pointer: a third mode kept as stored, and pre-filled only for an application known to take it', async () => {
+  const { normalizeAllowedApps, modeForVerdict, parseAppProbe, computerAppMode } = await import('./computer-use');
+  assert.deepEqual(normalizeAllowedApps([{ app: 'TextEdit', mode: 'virtual' }, 'Notes'], 'virtual'), [{ app: 'TextEdit', mode: 'virtual' }, { app: 'Notes', mode: 'virtual' }]);
+  assert.equal(computerAppMode('virtual'), 'virtual');
+  assert.equal(computerAppMode('sideways'), 'foreground');
+  // A rich tree still goes to the background; otherwise the free pointer only when the desktop knows it works.
+  assert.equal(modeForVerdict({ verdict: 'rich', virtualInput: 'works' }), 'background');
+  assert.equal(modeForVerdict({ verdict: 'poor', virtualInput: 'works' }), 'virtual');
+  assert.equal(modeForVerdict({ verdict: 'empty', virtualInput: 'refuses' }), 'foreground');
+  assert.equal(modeForVerdict({ verdict: 'poor' }), 'foreground');
+  assert.deepEqual(parseAppProbe({ result: { verdict: 'poor', virtualInput: 'works' } }), { verdict: 'poor', virtualInput: 'works' });
+  assert.deepEqual(parseAppProbe({ result: { verdict: 'poor', virtualInput: 'maybe' } }), { verdict: 'poor' });
+  assert.equal(parseAppProbe({ result: { virtualInput: 'works' } }), null);
+});
+
 test('the probe of an open window goes through the UI proxy with its window id only; the agent commands stay out', async () => {
   const { uiComputerUpstream, uiComputerBody } = await import('./computer-use');
   assert.deepEqual(uiComputerUpstream('POST', 'a11y_probe_app'), { method: 'POST', path: '/api/computer/a11y_probe_app' });

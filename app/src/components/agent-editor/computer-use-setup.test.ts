@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ComputerSetup } from '@/lib/computer-use';
+import type { AllowedApp, ComputerSetup } from '@/lib/computer-use';
 
 async function withDom<T>(run: (ctx: { React: typeof import('react'); root: import('react-dom/client').Root; doc: Document }) => Promise<T>): Promise<T> {
   const { JSDOM } = await import('jsdom');
@@ -186,7 +186,7 @@ test('allowed applications: an empty list warns, an open application is probed a
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseApps, appsToOffer } = await import('./computer-use-apps');
     assert.deepEqual(appsToOffer([{ app: 'Notepad', id: '9' }, { app: 'notepad' }, { app: 'Calc' }, { app: ' ' }], [{ app: 'calc', mode: 'background' }]), [{ app: 'Notepad', windowId: '9' }]);
-    let values: { app: string; mode: 'foreground' | 'background' }[] = [];
+    let values: AllowedApp[] = [];
     let loads = 0;
     const probed: string[] = [];
     const load = async () => { loads += 1; return [{ id: '1', title: 'a', app: 'TextEdit', focused: true }, { id: '2', title: 'b', app: 'Game', focused: false }, { id: '3', title: 'c', app: 'Mail', focused: false }]; };
@@ -223,10 +223,34 @@ test('allowed applications: an empty list warns, an open application is probed a
   });
 });
 
+test('allowed applications: an application known to take the free pointer is pre-filled in it, and each application offers the three modes', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseApps } = await import('./computer-use-apps');
+    let values: AllowedApp[] = [];
+    const load = async () => [{ id: '1', title: 'a', app: 'TextEdit', focused: true }, { id: '2', title: 'b', app: 'Game', focused: false }];
+    const probe = async (id: string) => (id === '1' ? { verdict: 'poor' as const, virtualInput: 'works' as const } : { verdict: 'empty' as const });
+    const render = () => React.act(async () => { root.render(React.createElement(ComputerUseApps, { values, onChange: (next: AllowedApp[]) => { values = next; }, load, probe })); });
+    await render();
+    await React.act(async () => { (doc.querySelector('[data-computer-use-apps-load]') as HTMLElement).click(); });
+    await React.act(async () => { (doc.querySelector('[data-computer-app-offer]') as HTMLElement).click(); });
+    assert.deepEqual(values, [{ app: 'TextEdit', mode: 'virtual' }], 'the study says TextEdit takes it: the person keeps their mouse');
+    await render();
+    assert.match(doc.querySelector('[data-computer-app-virtual-known]')?.textContent ?? '', /Known to work with a free pointer/);
+    assert.match(doc.querySelector('[data-computer-app-virtual-note]')?.textContent ?? '', /asks you to switch it to Foreground/);
+    await React.act(async () => { (doc.querySelector('[data-computer-app-offer]') as HTMLElement).click(); });
+    assert.deepEqual(values.at(-1), { app: 'Game', mode: 'foreground' }, 'nothing known: the foreground, as before');
+    await render();
+    const options = Array.from(doc.querySelectorAll('[data-computer-app]')[1]!.querySelectorAll('[data-computer-app-mode-option]')).map((b) => [b.getAttribute('data-computer-app-mode-option'), b.textContent]);
+    assert.deepEqual(options, [['foreground', 'Foreground'], ['virtual', 'Free pointer'], ['background', 'Background']]);
+    await React.act(async () => { (doc.querySelectorAll('[data-computer-app]')[1]!.querySelector('[data-computer-app-mode-option="virtual"]') as HTMLElement).click(); });
+    assert.deepEqual(values[1], { app: 'Game', mode: 'virtual' }, 'a person sets the free pointer on any application');
+  });
+});
+
 test('allowed applications: a name typed by hand takes the default mode and is marked unchecked', async () => {
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseApps } = await import('./computer-use-apps');
-    let values: { app: string; mode: 'foreground' | 'background' }[] = [];
+    let values: AllowedApp[] = [];
     const render = () => React.act(async () => { root.render(React.createElement(ComputerUseApps, { values, defaultMode: 'background', onChange: (next: typeof values) => { values = next; } })); });
     await render();
     const input = doc.querySelector('input') as HTMLInputElement;
