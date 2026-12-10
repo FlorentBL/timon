@@ -21,11 +21,15 @@ test('claude passes the module’s list, plus the ask-form tools, to --allowedTo
   assert.ok(flag >= 0);
   const passed = spawn.args[flag + 1]!.split(',');
   assert.deepEqual(passed, ['Read', ...claudeAskToolNames(), ...PRE_APPROVED_MCP_TOOLS]);
-  // 50 of the `timon` server (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose and kanban_retry) and the 12 of the `chrome` server.
-  assert.equal(passed.length - 1, 50 + 12);
+  // 52 of the `timon` server (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose, kanban_retry, kanban_get and trace_get) and the 12 of the `chrome` server.
+  assert.equal(passed.length - 1, 52 + 12);
   assert.equal(PRE_APPROVED_MCP_TOOLS.filter((name) => name.startsWith('mcp__chrome__')).length, 12);
   // The setup conversation calls them: a card in front of them stalls the first minutes of a fresh install.
   for (const name of ['setup_set_soul', 'setup_recruit_team', 'setup_create_tim', 'setup_finish', 'onboarding_profile_get', 'onboarding_profile_set']) {
+    assert.ok(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), name);
+  }
+  // A read-only reviewer and a librarian read their task and its trace without a card (#403).
+  for (const name of ['kanban_get', 'kanban_list', 'trace_get']) {
     assert.ok(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), name);
   }
   assert.equal(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__project_todo_attachments_add'), false, 'reading a host file stays behind a decision');

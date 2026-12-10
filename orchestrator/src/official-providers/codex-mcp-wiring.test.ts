@@ -189,6 +189,20 @@ test('computer use receives the mission token through env_vars too', async () =>
   assert.ok(!toml.includes(`test-token-${MISSION_ID}`), 'the token value is written in config.toml');
 });
 
+test('a question waits for the person: only the forms server lifts codex\'s tool timeout', async () => {
+  // WHY: codex ends an MCP tool call at its own limit (300 s on 0.169) and sends no progress token on
+  // `tools/call`, so the bridge cannot keep it open. A question left unanswered for a few
+  // minutes in a conversation was cut on codex's side, and the card retired as abandoned.
+  const toml = await buildConfigToml();
+  const tables = serverTables(toml);
+  const ask = tables.get('timon_ask') ?? [];
+  assert.ok(ask.includes('tool_timeout_sec = 31536000'), `[mcp_servers.timon_ask] without its long timeout:\n${toml}`);
+  for (const [name, keys] of tables) {
+    if (name === 'timon_ask') continue;
+    assert.ok(!keys.some((line) => line.startsWith('tool_timeout_sec')), `[mcp_servers.${name}] must keep codex's default:\n${toml}`);
+  }
+});
+
 test('the value kept is indeed a variant codex accepts', () => {
   // `auto` | `prompt` | `writes` all require an approval in at least one
   // case, impossible to satisfy in `exec`. Only `approve` unblocks.

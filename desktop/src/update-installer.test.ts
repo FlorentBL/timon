@@ -205,14 +205,15 @@ test('Windows: a progress window stays up from the permission to the new Timon\'
   const pumped = at('while (-not $process.WaitForExit(0)) { Read-Feed; Show-Steps; Pump 100 }');
   assert.ok(at('[Diagnostics.Process]::Start($info)') < pumped && pumped < at('$process.WaitForExit()'));
   assert.ok(WINDOWS_WATCHER.includes('[Windows.Threading.Dispatcher]::PushFrame($df)'));
-  // Installed: the service's task, then Timon; a failed installer marks where it stopped.
-  const service = at("if ($outcome -eq '0') {\n  $step = 6; Show-Steps");
-  assert.ok(at('$outcome = [string]$process.ExitCode') < service);
+  // Timon first, then the service's task for the window only; a failed installer marks where it stopped.
+  const service = at("if ($outcome -ne '0') { $failed = $step } elseif ($ui) {\n  $step = 6; Show-Steps");
+  assert.ok(at('$outcome = [string]$process.ExitCode') < at('[Diagnostics.Process]::Start($again) | Out-Null'));
+  assert.ok(at('[Diagnostics.Process]::Start($again) | Out-Null') < service);
   assert.ok(service < at("[string](Get-ScheduledTask -TaskName 'TimonOrchestrator' -TaskPath '\\' -ErrorAction Stop).State"));
-  assert.ok(service < at('} else { $failed = $step }') && at('} else { $failed = $step }') < at('$step = 7; Show-Steps'));
-  // Closed once a Timon window of this session is up, a minute at most, after the restart check.
+  assert.ok(service < at('$step = 7; Show-Steps'));
+  // Closed once a Timon window of this session is up, a minute at most, after the service step.
   const closed = at('try { $ui.Close() } catch { }');
-  assert.ok(at('[Diagnostics.Process]::Start($again) | Out-Null') < at('$until = [DateTime]::UtcNow.AddSeconds(60)'));
+  assert.ok(at('$step = 7; Show-Steps') < at('$until = [DateTime]::UtcNow.AddSeconds(60)'));
   assert.ok(at('$_.SessionId -eq $session -and $_.MainWindowHandle -ne [IntPtr]::Zero') < closed);
   assert.ok(at('$closing = $true') < closed);
   assert.doesNotMatch(WINDOWS_WATCHER, /ShowDialog|Application\]::Run\(/, 'never a modal loop: the installer must be waited for');
@@ -305,15 +306,33 @@ test('Windows: the watcher hashes the installer under a read lock and runs it si
 });
 
 test('Windows: after either installer outcome, Explorer reopens Timon even when its service relay is running', () => {
-  const result = WINDOWS_WATCHER.indexOf("} else { $failed = $step }");
+  const exited = WINDOWS_WATCHER.indexOf('$outcome = [string]$process.ExitCode');
   const launch = WINDOWS_WATCHER.indexOf('if ([IO.File]::Exists($app)) {');
   const start = WINDOWS_WATCHER.indexOf('[Diagnostics.Process]::Start($again)');
   const window = WINDOWS_WATCHER.indexOf('MainWindowHandle');
-  assert.ok(result >= 0 && result < launch && launch < start && start < window);
-  assert.doesNotMatch(WINDOWS_WATCHER.slice(result, start), /Get-Process -Name \$name/);
+  assert.ok(exited >= 0 && exited < launch && launch < start && start < window);
+  assert.doesNotMatch(WINDOWS_WATCHER.slice(exited, start), /Get-Process -Name \$name/);
   assert.ok(WINDOWS_WATCHER.includes("$again.FileName = [IO.Path]::Combine($env:SystemRoot, 'explorer.exe')"));
   assert.ok(WINDOWS_WATCHER.includes(`$again.Arguments = '"' + $app + '"'`));
   assert.match(WINDOWS_WATCHER, /SessionId -eq \$session -and \$_\.MainWindowHandle -ne \[IntPtr\]::Zero/);
+});
+
+/**
+ * The relaunch used to wait for the boot task to run again, which only
+ * happens at the pause's resume, after the installer has exited: two to six
+ * seconds more than 0.1.13. Explorer is now asked at the installer's exit,
+ * and the task is only read to paint the window's step.
+ */
+test('Windows: Timon is reopened at the installer\'s exit, never after the service\'s task', () => {
+  const exited = WINDOWS_WATCHER.indexOf('$outcome = [string]$process.ExitCode');
+  const start = WINDOWS_WATCHER.indexOf('[Diagnostics.Process]::Start($again)');
+  const task = WINDOWS_WATCHER.indexOf('Get-ScheduledTask');
+  assert.ok(exited > 0 && start > exited && task > start, 'Explorer is asked before the task is read');
+  // Between the exit and the launch: the verdict and the last steps, no wait of any kind.
+  assert.doesNotMatch(WINDOWS_WATCHER.slice(exited, start), /Pump |Start-Sleep|WaitForExit|Get-ScheduledTask/);
+  // Without a window, nothing waits on the task at all.
+  assert.ok(WINDOWS_WATCHER.includes("if ($outcome -ne '0') { $failed = $step } elseif ($ui) {"));
+  assert.equal(WINDOWS_WATCHER.split('Get-ScheduledTask').length, 2, 'one read of the task, inside the window-only branch');
 });
 
 test('macOS: the administrator prompt runs root\'s script; the file, its hash and the prompt are arguments, never script', async () => {

@@ -82,6 +82,7 @@ const CASES: Array<[string, Record<string, unknown>, string, Record<string, unkn
   ['project_list', {}, 'GET /api/projects'],
   ['project_roles', { slug: 'p' }, 'GET /api/projects/p/roles'],
   ['project_set_role', { slug: 'p', role: 'code', agent: 'a', model: 'm' }, 'PATCH /api/projects/p/roles/code', { agent: 'a', model: 'm' }],
+  ['project_set_role', { slug: 'p', role: 'research', agent: 'shared', force: true }, 'PATCH /api/projects/p/roles/research', { agent: 'shared', force: true }],
   ['project_integration_get', { slug: 'p' }, 'GET /api/projects/p/integration'],
   ['project_integration_get', { slug: 'p', check: true }, 'POST /api/projects/p/integration/check'],
   ['project_integration_set', { slug: 'p', mode: 'pr', account: 'bot', gh_config_dir: null }, 'PUT /api/projects/p/integration', { mode: 'pr', account: 'bot', gh_config_dir: null }],
@@ -658,5 +659,35 @@ test('routine extras: the MCP tools and `timon routine` send the same lists, and
     seen.length = 0;
     assert.equal((await cli(base, ['routine', 'update', '7', '--extra-mcp', ''])).code, 0);
     assert.deepEqual(seen.find((x) => x.url === '/api/routines/7')?.body, { extra_mcp_servers: [] }, 'an empty value clears');
+  });
+});
+
+test('set-role: project_set_role and `timon project set-role` send force only when asked, and the CLI refuses an unknown flag', async () => {
+  await withDaemon(async (base, seen) => {
+    const route = '/api/projects/demo/roles/research';
+    await session(base, [
+      { method: 'tools/call', params: { name: 'project_set_role', arguments: { slug: 'demo', role: 'research', agent: 'researcher', force: true } } },
+    ]);
+    assert.deepEqual(seen.find((x) => x.method === 'PATCH' && x.url === route)?.body, { agent: 'researcher', force: true });
+    seen.length = 0;
+    await session(base, [
+      { method: 'tools/call', params: { name: 'project_set_role', arguments: { slug: 'demo', role: 'research', agent: 'researcher', force: false } } },
+    ]);
+    assert.deepEqual(seen.find((x) => x.method === 'PATCH' && x.url === route)?.body, { agent: 'researcher' });
+
+    seen.length = 0;
+    const forced = await cli(base, ['project', 'set-role', 'demo', 'research', 'researcher', '--force']);
+    assert.equal(forced.code, 0, forced.out);
+    assert.deepEqual(seen.find((x) => x.method === 'PATCH' && x.url === route)?.body, { agent: 'researcher', force: true });
+    seen.length = 0;
+    assert.equal((await cli(base, ['project', 'set-role', 'demo', 'research', 'researcher'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'PATCH' && x.url === route)?.body, { agent: 'researcher' });
+
+    seen.length = 0;
+    const unknown = await cli(base, ['project', 'set-role', 'demo', 'research', 'researcher', '--forse']);
+    assert.equal(unknown.code, 64, unknown.out);
+    assert.match(unknown.out, /usage: timon project set-role/);
+    assert.equal((await cli(base, ['project', 'set-role', 'demo', 'research', 'researcher', 'extra'])).code, 64);
+    assert.ok(!seen.some((x) => x.method === 'PATCH'), 'a refused command sends nothing');
   });
 });

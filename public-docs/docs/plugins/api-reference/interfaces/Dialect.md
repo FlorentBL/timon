@@ -42,6 +42,19 @@ Default binary when the profile does not impose one.
 
 ***
 
+### fenceUnixSockets?
+
+> `readonly` `optional` **fenceUnixSockets?**: () => `boolean`
+
+Whether the fence opens Unix sockets to the next launch
+(`PermissionStrategy.fenceUnixSockets`). Absent = the fence's own rule.
+
+#### Returns
+
+`boolean`
+
+***
+
 ### finishMissionOnExit
 
 > `readonly` **finishMissionOnExit**: `boolean`
@@ -186,8 +199,9 @@ Cf. `Backend.sessionStore`.
 > `readonly` `optional` **supportedPermissionModes?**: readonly `string`[]
 
 The only permission modes the provider honours (`PermissionStrategy.supportedModes`):
-every other one runs in `plan` (`resolveSupportedPermissionMode`). Absent =
-every mode is honoured.
+`auto` left out (or an unset mode) runs in `acceptEdits` when listed, every
+other one runs in `plan` (`resolveSupportedPermissionMode`). Absent = every
+mode is honoured.
 
 ***
 
@@ -199,6 +213,16 @@ Kinds of thinking control this dialect can send for a CUSTOM provider's
 model, read from the model's resolved `reasoning`. Absent = levels only:
 `reasoningEffort` goes to the CLI as a level, so a budget or a switch must
 not be offered for it.
+
+***
+
+### unfencedOnlyModes?
+
+> `readonly` `optional` **unfencedOnlyModes?**: readonly `string`[]
+
+Modes honoured only outside Timon's mission fence
+(`PermissionStrategy.unfencedOnlyModes`): where the fence applies, they
+leave the supported list. Absent = none.
 
 ## Methods
 

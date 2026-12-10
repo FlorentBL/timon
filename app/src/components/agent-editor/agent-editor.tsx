@@ -59,7 +59,7 @@ import { formatTokens } from '@/lib/agent-injections';
 import { AgentAvatar, agentIdentity, avatarModeOf, lookOfAgent, type AgentAvatarMode } from '@/components/agent-avatar';
 import { defaultLookFor, type AgentLook } from '@/components/mascot/agent-look';
 import { AvatarTab, shownAvatarMode } from '@/components/agent-editor/avatar-tab';
-import { OrchestrationSection, type OrchestrationAgent } from '@/components/agent-editor/orchestration-section';
+import { OrchestrationSection, sameSelection, selectionOf, writeOrchestrates, type OrchestrationAgent, type Selection } from '@/components/agent-editor/orchestration-section';
 import { ReportingLine } from '@/components/agent-editor/reporting-line';
 import { dropsReportsTo, type HierarchyWorkspace } from '@/lib/hierarchy';
 import { AgentFoldersSection } from '@/components/agent-folders/agent-folders-section';
@@ -72,6 +72,8 @@ import {
   permissionHintKey,
   managesOwnPermissions,
   supportedPermissionModesFor,
+  unavailableModesFor,
+  effectivePermissionMode,
   type BackendCatalog,
   type BackendName,
 } from '@/lib/backends';
@@ -79,6 +81,9 @@ import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-contex
 import { deleteAgentAfterConfirm } from '@/components/agent-editor/delete-agent';
 import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { RoleSvg } from '@/components/role-svg';
+import { useCapabilities } from '@/lib/capabilities';
+import { builtinMcpServers } from './builtin-mcp';
+import { sharedGet } from '@/lib/shared-read';
 
 type AgentSummary = {
   name: string;
@@ -402,6 +407,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
 
   // Backend/model catalog (runtime, empty on first paint).
   const catalog = useBackendCatalog();
+  // The built-in MCP servers a module brings only show while it runs.
+  const caps = useCapabilities();
   // The cwd is read by the active machine's daemon (TIM-0136).
   const directoryPicker = useDirectoryPicker();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
@@ -419,11 +426,13 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   // The identifier is an advanced edit: folded until asked for, or until a save refuses it.
   const [identifierOpen, setIdentifierOpen] = useState(false);
   const [identifierTyped, setIdentifierTyped] = useState(false);
-  // The Orchestration tab keeps its own selection until Apply; it reports it
-  // here so the close guard sees it. `orchestrationEpoch` remounts the tab
-  // when the editor drops its edits (another agent, or the same one reloaded).
-  const [orchestrationDirty, setOrchestrationDirty] = useState(false);
-  const [orchestrationEpoch, setOrchestrationEpoch] = useState(0);
+  // The Orchestration tab's pick, part of the draft: Save writes it with the
+  // rest. `null` while untouched, so the tab follows the stored list. It goes
+  // through its own protected route, hence held apart from `draft`.
+  const [orchestration, setOrchestration] = useState<Selection | null>(null);
+  const [orchestrationError, setOrchestrationError] = useState<string | null>(null);
+  const orchestrationDirty = orchestration !== null && !!selected?.name
+    && !sameSelection(orchestration, selectionOf(selected.orchestrates));
   const unsaved = dirty || orchestrationDirty;
   const [saving, setSaving] = useState(false);
   // Import mode of the checked skills (catalogue when absent), the agent's own
@@ -474,7 +483,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   const fetchAll = useCallback(async () => {
     try {
       const [ar, sr, mr, rr, pr, tr, wr] = await Promise.all([
-        fetch('/api/ui/agents', { cache: 'no-store' }).then((r) =>
+        sharedGet('/api/ui/agents').then((r) =>
           r.ok ? r.json() : { agents: [] },
         ),
         fetch('/api/ui/skills', { cache: 'no-store' }).then((r) =>
@@ -718,8 +727,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
     setIdentifierTyped(false);
     if (full.name) void loadSkillState(full.name);
     setDirty(false);
-    setOrchestrationDirty(false);
-    setOrchestrationEpoch((n) => n + 1);
+    setOrchestration(null);
+    setOrchestrationError(null);
     // Load every extra root .md (not system-prompt.md, which we already have).
     try {
       const lr = await fetch('/api/ui/agents/' + encodeURIComponent(a.name) + '/docs', {
@@ -953,7 +962,12 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
           // keep config.json clean for the common case.
           backend: !draft.backend || draft.backend === catalog.defaultBackend ? undefined : draft.backend,
           model: draft.model || undefined,
-          permission_mode: draft.mode || undefined,
+          // A new agent is written in the mode it will run in (`auto` becomes
+          // acceptEdits on a backend with no judge); an existing one keeps its
+          // stored mode, which comes back once its backend gets a judge.
+          permission_mode: (selected?.name
+            ? draft.mode
+            : effectivePermissionMode(supportedPermissionModesFor(catalog, draftBackend), draft.mode)) || undefined,
           allowed_tools: draft.allowed.length ? draft.allowed : undefined,
           denied_tools: draft.denied.length ? draft.denied : undefined,
           // Checked skills are attachments (`syncSkillAttachments` below), never
@@ -1009,7 +1023,17 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
       const warnings = agentSaveWarnings(await r.json().catch(() => null));
       setSaveWarnings(warnings);
       await syncSkillAttachments(name, draft.skills);
-      if (warnings.length) {
+      // Written once the agent exists under its final name. A refusal keeps
+      // the pick pending and says why on the tab; the rest stays saved.
+      const pick = orchestrationDirty ? orchestration : null;
+      const orchestrated = pick ? await writeOrchestrates(name, pick) : null;
+      setOrchestrationError(orchestrated && !orchestrated.ok ? orchestrated.message : null);
+      if (orchestrated && !orchestrated.ok) {
+        toast.error(orchestrated.message, {
+          duration: 20_000,
+          action: { label: t('editPage.saveWarningsOpen'), onClick: () => setTab('orchestration') },
+        });
+      } else if (warnings.length) {
         // Saved as sent: a warning, not a refusal. The detail stays on the tab
         // that holds the mode and the allowed tools.
         toast.warning(t('editPage.saveWarningsToast', { name: displayName ?? name, count: warnings.length }), {
@@ -1026,11 +1050,14 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
         // The list row carries no system_prompt content: rebuilding the draft
         // from it alone blanked the Identity box right after Save (TIM-0027).
         const fresh = await fetchAgentDetails(row);
-        const shown = fresh.system_prompt == null ? { ...fresh, system_prompt: draft.systemPrompt } : fresh;
+        const kept = fresh.system_prompt == null ? { ...fresh, system_prompt: draft.systemPrompt } : fresh;
+        // The route's answer is the list as stored, whatever the reload read.
+        const shown = orchestrated?.ok ? { ...kept, ...orchestrated.agent } : kept;
         setSelected(shown);
         setDraft(toDraft(shown));
         await loadSkillState(name);
       }
+      if (orchestrated?.ok) setOrchestration(null);
       setIdentifierOpen(false);
       setIdentifierTyped(false);
       setDirty(false);
@@ -1096,7 +1123,11 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   return (
     <div ref={editorRoot} className="flex h-full min-h-0 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <header className="flex items-center gap-4 px-6 py-4">
+        {/* In a standalone PWA on iOS, this near-fullscreen dialog can sit close
+            enough to the top edge for its own header (and the close cross it
+            carries) to land under the status bar / Dynamic Island: there is no
+            Safari chrome left to push it down, unlike a plain browser tab. */}
+        <header className="flex items-center gap-4 px-6 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
           {/* The head the agent shows everywhere, as the draft stands: it
               follows the mode picked in the Avatar tab, which a click opens. */}
           <button
@@ -1565,6 +1596,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                   onChange={(m) => updateDraft('mode', m)}
                   ignored={ownPermissions}
                   supported={supportedPermissionModesFor(catalog, draftBackend)}
+                  unavailable={unavailableModesFor(catalog, draftBackend)}
+                  backendLabel={catalog.backends.find((b) => b.id === draftBackend)?.label ?? ''}
                 />
               </FormRow>
               <FormRow label={t('editPage.allowedTools')} hint={t('editPage.allowedToolsHint')}>
@@ -1738,17 +1771,13 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                 />
               )}
               <OrchestrationSection
-                key={orchestrationEpoch}
-                onDirtyChange={setOrchestrationDirty}
                 agent={selected?.name ? selected : null}
                 roster={agents}
                 teams={teams}
                 projects={projects}
-                onSaved={(saved) => {
-                  setSelected((prev) => (prev ? { ...prev, ...saved } : prev));
-                  toast.success(t('orchestration.saved'));
-                  announceAgentsChanged();
-                }}
+                selection={orchestration}
+                onSelectionChange={setOrchestration}
+                error={orchestrationError}
               />
             </TabPanel>
 
@@ -1758,7 +1787,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                   {t('editPage.mcpBuiltinTitle')}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {BUILTIN_MCP_SERVERS.map((s) => (
+                  {builtinMcpServers(caps).map((s) => (
                     <span
                       key={s.key}
                       title={t(s.hintKey)}
@@ -1848,16 +1877,6 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   );
 }
 
-/** The servers every dialect registers by itself (`INJECTED_MCP_SERVERS`,
- *  orchestrator/src/injected-mcp.ts). `/api/ui/mcp` hides them, so without
- *  this row the tab read as if `timon` could not be granted (TIM-0102). */
-const BUILTIN_MCP_SERVERS: ReadonlyArray<{ key: string; hintKey: string }> = [
-  { key: 'timon', hintKey: 'editPage.mcpBuiltinTimon' },
-  { key: 'timon_ask', hintKey: 'editPage.mcpBuiltinAsk' },
-  { key: 'timon-browser', hintKey: 'editPage.mcpBuiltinBrowser' },
-  { key: 'grepai', hintKey: 'editPage.mcpBuiltinGrepai' },
-];
-
 /** One step of the form. Only the active one is mounted: an inactive panel
  *  kept in the DOM would still autofocus and still be tab-reachable. */
 function TabPanel({ active, children }: { active: boolean; children: React.ReactNode }) {
@@ -1941,7 +1960,7 @@ function ChipsInput({
           }
         }}
         placeholder={t('editPage.toolAdd')}
-        className="min-w-[140px] flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+        className="min-w-[140px] flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
       />
     </div>
   );

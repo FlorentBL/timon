@@ -12,10 +12,10 @@ import { A11Y_DEFAULT_MAX_DEPTH, A11Y_PROBE_MAX_NODES, A11yError, buildTree, par
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import {
-  appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowTitleAt, windowApp, windowBounds,
+  appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
   type ScreenPoint,
 } from './computer-use-windows.js';
-import { isTimonPage } from './computer-use-timon-page.js';
+import { isOwnProcess, isTimonPage } from './computer-use-timon-page.js';
 import {
   MAC_TRUST_SCRIPT, buildInputCommand, macCommand, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
@@ -64,6 +64,11 @@ export interface ComputerUseDeps {
    * window whose title carries one shows a Timon page. Absent: the title's product name alone decides.
    */
   timonOrigins?: () => readonly string[];
+  /**
+   * The processes of the desktop app itself, read at each action: a window one of them owns is Timon's,
+   * whatever its title says. Absent: only the title decides.
+   */
+  ownPids?: () => readonly number[];
 }
 
 /** One prerequisite as the setup card shows it. `unsupported`: nothing the person can do on this machine. */
@@ -351,7 +356,7 @@ export class ComputerUseService {
     if (actor === 'agent' && FOREGROUND_GATED.has(command.command)) {
       const front = await readForegroundWindow(platform, this.deps.exec);
       // Before the allowed applications: a browser on the list must not open Timon to the agent's clicks.
-      if (TIMON_PAGE_GATED.has(command.command)) this.refuseTimonPage(front.title, 'The window in front');
+      if (TIMON_PAGE_GATED.has(command.command)) this.refuseTimonPage(front, 'The window in front');
       await this.requireForeground(front.app, access, 'The foreground application');
     }
     if (command.command === 'a11y_probe_app' && actor !== 'human') {
@@ -388,10 +393,14 @@ export class ComputerUseService {
    * Only a person approves what Timon asks (a card, a permission), and the app cannot tell an injected
    * click from theirs: an agent's input is refused on any window showing Timon, whatever its application.
    */
-  private refuseTimonPage(title: string, subject: string): void {
-    let origins: readonly string[] = [];
-    try { origins = this.deps.timonOrigins?.() ?? []; } catch { /* an unreadable configuration: the title's product name still decides */ }
-    if (!isTimonPage(title, origins)) return;
+  private refuseTimonPage(window: { title: string; pid?: number }, subject: string): void {
+    let own: readonly number[] = [];
+    try { own = this.deps.ownPids?.() ?? []; } catch { /* unreadable: the title still decides */ }
+    if (!isOwnProcess(window.pid, own)) {
+      let origins: readonly string[] = [];
+      try { origins = this.deps.timonOrigins?.() ?? []; } catch { /* an unreadable configuration: the title's product name still decides */ }
+      if (!isTimonPage(window.title, origins)) return;
+    }
     throw new ComputerCommandError(
       `${subject} shows a Timon page. An agent never clicks, types or acts in Timon: approving a card or a permission there is for the user alone. `
       + 'Bring another window to the front, or ask the user to do this step themselves.', 403, 'computer_timon_page');
@@ -478,9 +487,9 @@ export class ComputerUseService {
     // Pressing a button through accessibility approves a card as surely as a click does. On macOS the
     // list's title comes from the window server; the window's AXTitle is judged as well.
     if (actor === 'agent') {
-      this.refuseTimonPage(entry.title, 'That window');
+      this.refuseTimonPage(entry, 'That window');
       const title = await readAccessibilityTitle(platform, this.deps.exec, entry.id);
-      if (title) this.refuseTimonPage(title, 'That window');
+      if (title) this.refuseTimonPage({ title }, 'That window');
     }
     // An application driven in the background never gets the user's focus, mouse or keyboard.
     const background = actor === 'agent' && this.requireAllowed(app, access, 'The application of that element') === 'background';
@@ -506,7 +515,7 @@ export class ComputerUseService {
       await (this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(150);
       if (actor === 'agent') {
         const front = await readForegroundWindow(platform, this.deps.exec);
-        this.refuseTimonPage(front.title, 'The window in front');
+        this.refuseTimonPage(front, 'The window in front');
         await this.requireForeground(front.app, access, 'The foreground application');
       }
       await this.input(actor, platform, display, { command: 'key', keys: platform === 'darwin' ? 'cmd+a' : 'ctrl+a' });
@@ -658,8 +667,8 @@ export class ComputerUseService {
       : action.kind === 'click' || action.kind === 'move' || action.kind === 'scroll' ? [{ x: action.x, y: action.y }] : [];
     for (const point of points) {
       const screen: ScreenPoint = { x: (display.originX ?? 0) + point.x, y: (display.originY ?? 0) + point.y };
-      const title = await readWindowTitleAt(platform, this.deps.exec, screen, display.scaleFactor);
-      if (title) this.refuseTimonPage(title, 'The window under that point');
+      const under = await readWindowAt(platform, this.deps.exec, screen, display.scaleFactor);
+      if (under) this.refuseTimonPage(under, 'The window under that point');
     }
   }
 

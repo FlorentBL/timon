@@ -255,10 +255,11 @@ test('sheet: an engine that honours only some modes offers only those, and says 
     await settle(r.react);
     await click(r, '[data-tab="perms"]');
     assert.deepEqual(Array.from(r.host.querySelectorAll('[data-permission]')).map((el) => el.getAttribute('data-permission')), ['plan', 'bypassPermissions']);
-    // The sheet's default (acceptEdits) is not one of them: it runs read-only, and the sheet says so.
+    // The sheet's default (auto) is not one of them, nor acceptEdits: it runs read-only, checked so, and the sheet says why.
     const note = q(r.host, '[data-permission-runs-as="plan"]');
-    assert.match(note.textContent ?? '', /acceptEdits/);
+    assert.match(note.textContent ?? '', /cannot run auto/);
     assert.match(note.textContent ?? '', /read-only/);
+    assert.equal(q(r.host, '[data-permission][aria-checked="true"]').getAttribute('data-permission'), 'plan');
     await click(r, '[data-permission="bypassPermissions"]');
     assert.ok(!r.host.querySelector('[data-permission-runs-as]'), 'a supported mode needs no note');
     assert.ok(q(r.host, '[data-bypass-warning]'));

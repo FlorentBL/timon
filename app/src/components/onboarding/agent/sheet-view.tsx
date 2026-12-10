@@ -18,11 +18,11 @@ import { Button } from '@/components/ui/button';
 import { ModelPickerPanel } from '@/components/model-picker';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { unsupportedModeRunsAs, type BackendCatalog } from '@/lib/backends';
+import { offeredPermissionModes, unsupportedModeRunsAs, type BackendCatalog } from '@/lib/backends';
 import { thinkingBarFor, thinkingValues } from '@/lib/thinking-bar';
 import { keepEffort } from '@/components/agent-editor/thinking-slider';
 import {
-  DEV_ROLES, DEV_TABS, PERMISSION_MODES, toggled,
+  DEV_ROLES, DEV_TABS, draftPermission, PERMISSION_MODES, toggled,
   type AgentDraft, type ModelChoice,
 } from '../agent-draft';
 import type { CatalogItem } from '../agent-create';
@@ -53,8 +53,12 @@ function Radio({ on }: { on: boolean }): ReactElement {
 
 export function SheetView({ draft, update, shownModel, catalog, skills, mcp, onPickFolder, supportedModes = null }: SheetViewProps): ReactElement {
   const tab = draft.tab;
-  const modes = supportedModes ? PERMISSION_MODES.filter((m) => supportedModes.includes(m)) : PERMISSION_MODES;
-  const runsAs = unsupportedModeRunsAs(supportedModes, draft.permission);
+  const modes = offeredPermissionModes(PERMISSION_MODES, supportedModes);
+  // The mode the agent will run in is the one checked. Only a fall to
+  // read-only gets a note: `auto` becoming acceptEdits on an engine with no
+  // judge of its own is the default doing its job.
+  const checked = draftPermission(draft.permission, supportedModes);
+  const runsAs = checked === 'plan' && draft.permission !== 'plan' ? unsupportedModeRunsAs(supportedModes, draft.permission) : null;
   const thinking = shownModel ? thinkingBarFor(catalog, shownModel.backend, shownModel.model) : null;
   return (
     <div data-sheet>
@@ -148,7 +152,7 @@ export function SheetView({ draft, update, shownModel, catalog, skills, mcp, onP
             <SectionTitle>{t('onboarding.agent.sheet.permissions')}</SectionTitle>
             <div className="flex flex-col gap-[5px]" role="radiogroup" aria-label={t('onboarding.agent.sheet.permissions')}>
               {modes.map((mode) => {
-                const on = draft.permission === mode;
+                const on = checked === mode;
                 return (
                   <button
                     key={mode}
@@ -169,7 +173,7 @@ export function SheetView({ draft, update, shownModel, catalog, skills, mcp, onP
                 );
               })}
             </div>
-            {draft.permission === 'bypassPermissions' && (
+            {checked === 'bypassPermissions' && (
               <p role="alert" data-bypass-warning className="mx-0.5 mt-2 flex items-center gap-1.5 text-xs text-amber-500">
                 <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
                 {t('onboarding.agent.sheet.bypassWarning')}
@@ -223,7 +227,7 @@ export function SheetView({ draft, update, shownModel, catalog, skills, mcp, onP
                 value={draft.rules}
                 onChange={(e) => { const rules = e.target.value; update((d) => ({ ...d, rules })); }}
                 placeholder={t('onboarding.agent.sheet.rulesPlaceholder')}
-                className="w-full resize-y rounded-xl bg-card px-3 py-2.5 text-[13.5px] outline-none ring-1 ring-inset ring-border focus:ring-foreground/55"
+                className="w-full resize-y rounded-xl bg-card px-3 py-2.5 text-[13.5px] outline-none ring-1 ring-inset ring-border focus:ring-foreground/55 [@media_(pointer:coarse)]:text-[16px]"
               />
             </section>
           </>

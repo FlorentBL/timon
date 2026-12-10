@@ -23,7 +23,7 @@ import { supportedPermissionModesFor, useBackendCatalog } from '@/lib/backends';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import {
-  AGENT_VIEWS, creationName, creationPatch, initialDraft, INTERVIEW_QUESTIONS, lookOf, missionsOf, namePool,
+  AGENT_VIEWS, creationName, creationPatch, draftPermission, initialDraft, INTERVIEW_QUESTIONS, lookOf, missionsOf, namePool,
   randomName, readyToCreate, shownModel, TEMPLATES, type AgentDraft, type TemplateId,
 } from '../agent-draft';
 import { randomLook } from '@/components/mascot/random-look';
@@ -140,6 +140,7 @@ export function AgentStep(): ReactElement {
 
   const look = lookOf(view, draft);
   const model = shownModel(catalog, draft.model, agent ? { backend: agent.backend ?? undefined, model: agent.model ?? undefined } : null);
+  const supportedModes = supportedPermissionModesFor(catalog, model?.backend);
   const ready = readyToCreate(view, draft) && !busy;
   const bounce = (): void => setJump((n) => n + 1);
 
@@ -166,6 +167,7 @@ export function AgentStep(): ReactElement {
       current: { skills: agent?.skills ?? [], mcp_servers: agent?.mcpServers ?? [] },
       shownSkills: catalogs?.skills.map((s) => s.id) ?? [],
       shownMcp: catalogs?.mcp.map((s) => s.id) ?? [],
+      supportedModes,
     });
     const result = await createMainAgent(name, patch);
     if (!result.ok) {
@@ -204,7 +206,7 @@ export function AgentStep(): ReactElement {
             skills={catalogs?.skills ?? []}
             mcp={catalogs?.mcp ?? []}
             onPickFolder={() => { void pickFolder(); }}
-            supportedModes={supportedPermissionModesFor(catalog, model?.backend)}
+            supportedModes={supportedModes}
           />
         );
 
@@ -232,7 +234,7 @@ export function AgentStep(): ReactElement {
           model={model}
           jump={jump}
           disabled={busy}
-          summary={<Summary view={view} draft={draft} />}
+          summary={<Summary view={view} draft={draft} supportedModes={supportedModes} />}
         />
         {/* While customising, the configurator takes the form's place, beside the card. */}
         <div className={cn('min-w-0 flex-col text-left', styling ? 'hidden' : 'flex')}>
@@ -280,7 +282,11 @@ function hintFor(view: AgentCreationView, draft: AgentDraft): string {
   return '';
 }
 
-function Summary({ view, draft }: { view: AgentCreationView; draft: AgentDraft }): ReactElement {
+function Summary({ view, draft, supportedModes }: {
+  view: AgentCreationView;
+  draft: AgentDraft;
+  supportedModes: readonly string[] | null;
+}): ReactElement {
   if (view === 'templates') {
     return draft.template
       ? <Capabilities missions={[...TEMPLATES[draft.template]]} />
@@ -305,7 +311,7 @@ function Summary({ view, draft }: { view: AgentCreationView; draft: AgentDraft }
       </SummaryRow>
       <SummaryRow label={t('onboarding.agent.sheet.sum.permissions')}>
         {/* code-font: the CLI's permission mode id */}
-        <code className="font-mono text-[12px]">{draft.permission}</code>
+        <code className="font-mono text-[12px]">{draftPermission(draft.permission, supportedModes)}</code>
       </SummaryRow>
       <SummaryRow label={t('onboarding.agent.sheet.sum.skills')}><span className="tabular-nums">{draft.skills.length}</span></SummaryRow>
       <SummaryRow label={t('onboarding.agent.sheet.sum.mcp')}>{draft.mcp.join(', ') || '—'}</SummaryRow>

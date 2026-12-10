@@ -108,6 +108,14 @@ export const DEFAULT_DENY_HOME_DIRS: readonly string[] = Object.freeze([
   ...Object.values(BACKEND_HOME_DIRS).flat(),
 ]);
 
+/**
+ * The entries of `DEFAULT_DENY_HOME_DIRS` that are a Timon home of their own
+ * (the archive's), with its operator token and vault key: still refused to a
+ * mission that runs unguarded (`FenceTarget.unguarded`), when every other
+ * entry of the list opens.
+ */
+export const TIMON_FAMILY_HOME_DIRS: readonly string[] = Object.freeze(['.pkos']); // public-name-ok: the archive's home stays masked
+
 /** Under the Timon home, one persistent worktree parent per sequential pilot. */
 export const SERIES_WORKTREES_ENTRY = 'series-worktrees';
 
@@ -382,6 +390,25 @@ export type FenceTarget = {
   workspace?: 'rw' | 'ro' | undefined;
   /** Backend the mission runs on; its own state folders stay writable when no account is given. */
   backend?: string | undefined;
+  /**
+   * The mission runs at a level that guards no tool use (`bypassPermissions`,
+   * `danger-full-access`), as resolved at its launch. The person chose to trust
+   * the agent with their account: the fence then keeps only Timon's own files
+   * from it. Everything the user may write is writable, Unix sockets are
+   * allowed (Docker, ssh-agent, the session bus and the keychain behind it),
+   * and the credential folders of `DEFAULT_DENY_HOME_DIRS` are readable, so
+   * that `git push` over SSH, `gh` and the cloud CLIs work. Still refused: the
+   * Timon home outside the mission's own folders, the other Timon homes
+   * (`TIMON_FAMILY_HOME_DIRS`) and what a person listed in `host.isolation.deny`.
+   */
+  unguarded?: boolean | undefined;
+  /**
+   * The provider of the mission's backend asked for Unix sockets on this launch
+   * (`PermissionStrategy.fenceUnixSockets`, heard from a provider the release
+   * ships only), after a person allowed it on the provider's page: they are
+   * allowed whatever the setting and its exceptions say. Nothing else opens.
+   */
+  providerUnixSockets?: boolean | undefined;
   /** Overridable for tests; defaults to the daemon user's home. */
   home?: string | undefined;
   /** Overridable for tests; picks the system folders every program writes to. */
@@ -389,6 +416,12 @@ export type FenceTarget = {
   missionId?: string | undefined;
   /** Series the daemon knows this mission pilots, or its own id before it starts a series. */
   pilotSeriesId?: string | undefined;
+  /**
+   * Series whose checkout is a worktree of one of the mission's projects'
+   * repositories (`series-ground.ts`): their folders are opened like the
+   * pilot's, the rest of the series root stays refused.
+   */
+  seriesWorktrees?: readonly string[] | undefined;
   /** Agent running the mission: its identity docs readable, its memory writable. */
   agent?: string | undefined;
   /** Project slug: its shared memory and attachments readable. */
@@ -467,6 +500,12 @@ export type FencePolicy = {
    * (an exception, `allow`, `readOnly`): one a person wrote and may fix.
    */
   ignored: ReadonlyArray<{ path: string; reason: string; config?: true }>;
+  /**
+   * Set when the policy is the one of an unguarded mission (`FenceTarget.unguarded`):
+   * the fence only keeps Timon's own files from it. A refusal then names that
+   * protection rather than a folder to add to an exception.
+   */
+  unguarded?: true | undefined;
   /**
    * The Timon home's `workspace` folder when it was granted whole, because it
    * is the agent's configured folder (`FenceTarget.agentCwd`): the agent then
@@ -691,6 +730,20 @@ function fenceExceptions(iso: TimonConfig['host']['isolation'], target: Pick<Fen
   };
 }
 
+/**
+ * Whether a fenced launch of `target` refuses Unix sockets, as `resolveFence` decides
+ * it: the global value relaxed by the project's then the agent's exception, and never
+ * for an unguarded mission nor a launch its provider asked them for. Says
+ * nothing of whether the fence applies at all.
+ */
+export function fenceRefusesUnixSockets(
+  config: TimonConfig,
+  target: Pick<FenceTarget, 'agent' | 'project' | 'unguarded' | 'providerUnixSockets'>,
+): boolean {
+  if (target.unguarded || target.providerUnixSockets === true) return false;
+  return fenceExceptions(config.host.isolation, target).unixSockets === 'deny';
+}
+
 const NO_FENCE: FencePolicy = Object.freeze({
   mode: 'off', enabled: false, ro: [], rw: [], exec: [], deny: [], denyUnderTimonHome: [], unixSockets: 'allow', ignored: [],
 });
@@ -717,6 +770,9 @@ const NO_FENCE: FencePolicy = Object.freeze({
  *   per-mission folders (`HANDED_DEPTH`, `OWNER_ZONES`).
  * - Every check runs on the path a grant resolves to, links followed and,
  *   on macOS and Windows, without case: the kernel follows links too.
+ * - An unguarded mission (`FenceTarget.unguarded`) writes the whole system as
+ *   far as the OS lets the user, reaches Unix sockets and the credential
+ *   folders: of all the above, only what keeps the Timon home closed applies.
  */
 export function resolveFence(config: TimonConfig, target: FenceTarget): FencePolicy {
   const iso = config.host.isolation;
@@ -743,9 +799,13 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
   const foldedHome = fold(timonHome);
   const exceptions = fenceExceptions(iso, target);
   const ignored: Array<{ path: string; reason: string; config?: true }> = [];
-  const ro = new Set<string>([parse(home).root]);
-  const rw = new Set<string>(SYSTEM_WRITABLE[platform] ?? []);
-  const exec = new Set<string>([parse(home).root]);
+  // Unguarded, the whole disk is writable as far as the OS lets the user write
+  // it: the Timon home stays refused deeper down, like under a guarded level.
+  const unguarded = target.unguarded === true;
+  const systemRoot = parse(home).root;
+  const ro = new Set<string>(unguarded ? [] : [systemRoot]);
+  const rw = new Set<string>([...(SYSTEM_WRITABLE[platform] ?? []), ...(unguarded ? [systemRoot] : [])]);
+  const exec = new Set<string>([systemRoot]);
 
   /**
    * Grants `path` once resolved, and returns what it resolved to, or `null`
@@ -835,6 +895,10 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
     // The parent survives `git worktree remove`, so the running fence also covers the next checkout.
     workspaceGrant(inTimon(SERIES_WORKTREES_ENTRY, pilotSeriesId), 'pilot-worktree');
   }
+  for (const raw of target.seriesWorktrees ?? []) {
+    const seriesId = segment('series id', raw);
+    if (seriesId && seriesId !== pilotSeriesId) workspaceGrant(inTimon(SERIES_WORKTREES_ENTRY, seriesId), 'pilot-worktree');
+  }
   // The home-wide deny protects every profile, including ones created after the
   // launch. Only the mission's own profile and its plugin's separate cache open.
   if (plugin) grant(providerSharedCacheDir(timonHome, plugin), 'rw', 'own');
@@ -913,11 +977,18 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
   const ownDirs = [...ownBuiltIn.map((d) => expand(`~/${d}`, home)), ...ownDeclared];
   if (!account) for (const path of ownDirs) grant(path, 'rw', 'own');
 
-  const candidates = [
-    ...DEFAULT_DENY_HOME_DIRS.map((d) => expand(`~/${d}`, home)),
-    ...Object.values(declared).flat().map((d) => expand(`~/${d}`, home)),
-    ...iso.deny.map((p) => expand(p, home)),
-  ];
+  // Unguarded, the credential folders open (`git push` over SSH, `gh`, a cloud
+  // CLI): only the other Timon homes and what a person refused by name stay.
+  const candidates = unguarded
+    ? [
+      ...TIMON_FAMILY_HOME_DIRS.map((d) => expand(`~/${d}`, home)),
+      ...iso.deny.map((p) => expand(p, home)),
+    ]
+    : [
+      ...DEFAULT_DENY_HOME_DIRS.map((d) => expand(`~/${d}`, home)),
+      ...Object.values(declared).flat().map((d) => expand(`~/${d}`, home)),
+      ...iso.deny.map((p) => expand(p, home)),
+    ];
 
   for (const path of exceptions.writable) grant(expand(path, home), 'rw', 'config');
   // An agent's extra folders: a grant on a refused folder would reopen it (the
@@ -965,8 +1036,12 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
     exec: [...exec],
     deny: [...deny],
     denyUnderTimonHome: timonRefusedPaths(timonHome, target.timonHomeEntries ?? listTimonHome(timonHome)),
-    unixSockets: exceptions.unixSockets,
+    // A socket reaches a daemon outside the fence (Docker, ssh-agent, the keychain over D-Bus):
+    // an unguarded mission is trusted with all of them, as its person decided, and so is the
+    // launch of a provider a person allowed to reach its keychain.
+    unixSockets: fenceRefusesUnixSockets(config, target) ? 'deny' : 'allow',
     ignored,
+    ...(unguarded ? { unguarded: true as const } : {}),
     ...(shared && sharedWorkspace ? { sharedWorkspace } : {}),
   };
 }
@@ -1087,12 +1162,14 @@ export function fenceWritesCredentialStore(policy: FencePolicy, platform: NodeJS
  */
 export function fenceConfigWritesCredentialStore(
   config: TimonConfig,
-  target: Pick<FenceTarget, 'agent' | 'project'>,
+  target: Pick<FenceTarget, 'agent' | 'project' | 'unguarded'>,
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
 ): boolean {
   const folder = credentialStoreFolder(platform, home);
   if (folder === null) return false;
+  // An unguarded mission's fence writes the whole home, the keychain's folder included.
+  if (target.unguarded === true) return true;
   return fenceExceptions(config.host.isolation, target).writable
     .map((path) => expand(path, resolve(home)))
     .some((path) => contains(path, folder) || contains(folder, path));

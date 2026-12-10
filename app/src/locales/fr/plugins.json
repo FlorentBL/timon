@@ -754,6 +754,13 @@
       "off": "Désactivée : Timon ne lance pas agy pour lire le quota.",
       "turnedOn": "Jauge de quota activée.",
       "turnedOff": "Jauge de quota désactivée."
+    },
+    "antigravityKeychain": {
+      "title": "Laisser Antigravity utiliser le trousseau du système",
+      "on": "Activé : les missions Antigravity peuvent lire le trousseau du système, et les autres secrets qu’il contient.",
+      "off": "Désactivé. Activé, les missions Antigravity pourront lire le trousseau du système, et les autres secrets qu’il contient.",
+      "turnedOn": "Antigravity peut utiliser le trousseau du système.",
+      "turnedOff": "Antigravity n’utilise plus le trousseau du système."
     }
   },
   "providerList": {

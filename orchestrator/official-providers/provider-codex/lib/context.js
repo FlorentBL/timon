@@ -7,11 +7,11 @@
  * writes in the mission's CODEX_HOME can — each `token_count` event carries
  * `last_token_usage` (the latest call alone) and `model_context_window`.
  */
-import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 /** A rollout grows to megabytes; the last events are all we need. */
 const TAIL_BYTES = 512 * 1024;
-function newestRollout(sessionsDir) {
+function newestRollout(sessionsDir, threadId) {
     let best = null;
     let entries;
     try {
@@ -22,6 +22,8 @@ function newestRollout(sessionsDir) {
     }
     for (const rel of entries) {
         if (!/rollout-[^/\\]*\.jsonl$/.test(rel))
+            continue;
+        if (threadId && !rel.includes(threadId))
             continue;
         const path = join(sessionsDir, rel);
         try {
@@ -124,4 +126,84 @@ export function codexContextSnapshotAfter(codexHome, marker) {
     catch {
         return null;
     }
+}
+
+/**
+ * What a resumed thread still holds of Timon's instructions (#316): the trimmed, non-empty lines
+ * of its last preamble turn and of every user message after it (instruction updates included), or
+ * null when the whole preamble is due again.
+ *
+ * Codex compacts a thread in place (`thread/compact/start`, or its own auto-compaction), and the
+ * compacted history keeps only a summary plus a token-bounded pick of user messages: the first
+ * message, which holds Timon's instructions, can be dropped. Read in a codex-cli 0.167 rollout:
+ * a compaction is a top-level `{"type":"compacted","payload":{"replacement_history":[...]}}` line,
+ * and the preamble turn is a top-level `response_item` whose payload is a `role: "user"` message
+ * whose text starts with the `# Instructions` header. The preamble is due when a `compacted`
+ * line follows the last such message, or when none is found. An unreadable rollout answers null
+ * (the safe default: a duplicate preamble costs tokens, a missing one costs the agent its rules).
+ */
+export function codexSentInstructions(codexHome, threadId) {
+    try {
+        const path = newestRollout(join(codexHome, 'sessions'), threadId);
+        if (!path)
+            return null;
+        return sentInstructionsFromRollout(readFileSync(path, 'utf8'));
+    }
+    catch {
+        return null;
+    }
+}
+const PREAMBLE_HEADER = '# Instructions\n';
+/** The texts of a rollout line when it is a user message, else null. */
+function userTexts(row) {
+    if (row.type !== 'response_item' || row.payload?.type !== 'message' || row.payload.role !== 'user'
+        || !Array.isArray(row.payload.content))
+        return null;
+    return row.payload.content.flatMap((c) => (typeof c?.text === 'string' ? [c.text] : []));
+}
+/** Parses a whole rollout. Exported for the test. */
+export function sentInstructionsFromRollout(text) {
+    let lastPreamble = -1;
+    let lastCompacted = -1;
+    /** Every user message, in order, with its line: the lines sent since the last preamble are picked at the end. */
+    const users = [];
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i] ?? '';
+        // Cheap pre-filter: a rollout is megabytes of tool output, and only these two kinds matter.
+        if (!line.includes('"compacted"') && !line.includes('"user"'))
+            continue;
+        let row;
+        try {
+            row = JSON.parse(line);
+        }
+        catch {
+            continue;
+        }
+        if (row.type === 'compacted') {
+            lastCompacted = i;
+            continue;
+        }
+        const texts = userTexts(row);
+        if (!texts)
+            continue;
+        users.push({ at: i, texts });
+        if (texts.some((t) => t.startsWith(PREAMBLE_HEADER)))
+            lastPreamble = i;
+    }
+    if (lastPreamble < 0 || lastCompacted > lastPreamble)
+        return null;
+    const sent = new Set();
+    for (const { at, texts } of users) {
+        if (at < lastPreamble)
+            continue;
+        for (const t of texts) {
+            for (const l of t.split('\n')) {
+                const trimmed = l.trim();
+                if (trimmed)
+                    sent.add(trimmed);
+            }
+        }
+    }
+    return sent;
 }

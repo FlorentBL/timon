@@ -146,7 +146,25 @@ function readOwnBundleId(): string | null {
 
 export interface ComputerUseDesktop { close: () => Promise<void>; service: ComputerUseService }
 
-export async function startComputerUse(home: string, t: ShellText, restart?: () => void): Promise<ComputerUseDesktop> {
+/** What a caller may replace in the service. The app passes none: only a test harness has a reason to. */
+export interface ComputerUseOptions {
+  /**
+   * The processes whose windows are Timon's. Default: this app's own. A test harness that opens its
+   * target window in the same process as the service lists something else, or every action on that
+   * window would be refused as one of Timon's. A call option on purpose: nothing an installed app
+   * reads (environment, configuration) can lift the guard.
+   */
+  ownPids?: () => readonly number[];
+}
+
+/** This app's own processes: the browser process owns the top-level windows; the helpers are listed too. */
+function appPids(): number[] {
+  const pids = new Set<number>([process.pid]);
+  try { for (const metric of app.getAppMetrics()) pids.add(metric.pid); } catch { /* before ready: the main process is enough */ }
+  return [...pids];
+}
+
+export async function startComputerUse(home: string, t: ShellText, restart?: () => void, options: ComputerUseOptions = {}): Promise<ComputerUseDesktop> {
   let indicator: Indicator | null = null;
   const ghost = new GhostPointer(() => screen.getPrimaryDisplay(), () => indicator?.raise());
   const executor = createSystemExecutor();
@@ -162,6 +180,9 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
       const cfg = loadDesktopConfig(home, { packaged: app.isPackaged });
       return [originOf(cfg.app.listen), originOf(cfg.daemon.listen)];
     },
+    // The windows this app draws, told by the process that owns them: their title can name a machine
+    // or anything else.
+    ownPids: options.ownPids ?? appPids,
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
     screenPermission: () => {
       if (process.platform !== 'darwin') return 'granted';

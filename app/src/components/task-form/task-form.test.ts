@@ -57,6 +57,7 @@ async function mount(opts: {
   refuse?: boolean;
   /** What `GET /api/ui/tasks/:id` answers, read again on a permission event. */
   reread?: () => Partial<TaskFormSource>;
+  catalog?: BackendCatalog;
 } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<button id="opener">open</button><div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -86,7 +87,7 @@ async function mount(opts: {
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
     if (method !== 'GET') calls.push({ method, url, body });
     const json = (value: unknown, status = 200) => Response.json(value, { status });
-    if (url.includes('/api/ui/backends/catalog')) return json(CATALOG);
+    if (url.includes('/api/ui/backends/catalog')) return json(opts.catalog ?? CATALOG);
     if (url.endsWith('/api/ui/prefs/model-favorites')) return json({ favorites: [] });
     if (url === '/api/ui/agents') return json({ agents: AGENTS });
     if (url === '/api/ui/skills') return json({ skills: [{ id: 'tdd' }, { id: 'git-publish' }] });
@@ -482,6 +483,36 @@ test('an edited task can inherit its fallback and permission again from the popu
     assert.equal(body.fallback_model_override, null);
     assert.equal(body.clear_permission_mode, true);
     assert.equal(body.permission_mode_override, null);
+  } finally { await m.unmount(); }
+});
+
+test('the permission choices follow the task\'s backend: Auto only where its CLI has a judge', async () => {
+  // A backend with no judge of its own does not list auto.
+  const catalog: BackendCatalog = {
+    ...CATALOG,
+    backends: [...CATALOG.backends, {
+      id: 'pi', label: 'Pi', defaultModel: 'pi-1', models: [{ slug: 'pi-1', label: 'Pi 1' }],
+      supportedPermissionModes: ['default', 'acceptEdits', 'plan', 'bypassPermissions'],
+    }],
+  };
+  const choices = () => Array.from(document.querySelectorAll('[data-choice]')).map((c) => c.getAttribute('data-choice'));
+  const permission = () => m.$('button[aria-label^="Permission:"]');
+  let m = await mount({ task: { ...TASK, permission_mode_override: 'auto' }, catalog });
+  try {
+    await m.until(() => /\bAuto\b/.test(permission()?.getAttribute('aria-label') ?? ''), 'the stored auto on claude');
+    await m.click(permission());
+    await m.until(() => choices().length > 0, 'the permission list');
+    assert.deepEqual(choices(), ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions']);
+    assert.match(m.$('[data-choice="auto"] [data-choice-hint]')?.textContent ?? '', /judge decides each action/);
+  } finally { await m.unmount(); }
+
+  m = await mount({ task: { ...TASK, backend_override: 'pi', model_override: 'pi-1', permission_mode_override: 'auto' }, catalog });
+  try {
+    // The stored auto shows the mode it runs in there, not an unknown value.
+    await m.until(() => /Accept edits/.test(permission()?.getAttribute('aria-label') ?? ''), 'auto shown as what it runs in');
+    await m.click(permission());
+    await m.until(() => choices().length > 0, 'the permission list');
+    assert.deepEqual(choices(), ['default', 'acceptEdits', 'plan', 'bypassPermissions']);
   } finally { await m.unmount(); }
 });
 

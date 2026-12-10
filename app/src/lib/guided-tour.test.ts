@@ -33,7 +33,7 @@ test('it is not offered while anything is unknown or still being set up', () => 
 });
 
 test('it is never offered on login, the setup or an invitation', () => {
-  for (const pathname of ['/login', '/setup', '/setup/restart', '/invite', '/confirm-email/abc']) {
+  for (const pathname of ['/login', '/setup', '/setup/restart', '/invite', '/confirm-email/abc', '/verify-email']) {
     assert.equal(offerOn({ ...base, pathname }), false, pathname);
   }
 });

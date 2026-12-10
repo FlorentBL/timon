@@ -66,6 +66,12 @@ export type FenceRefusal = {
   grantable: boolean;
   /** Why the fence dropped its own grant on this path (a folder not made before the launch), when it did. */
   dropped: string | null;
+  /**
+   * The mission runs unguarded (`bypassPermissions`, `danger-full-access`): its
+   * fence keeps only Timon's own files from it, so a refusal is that protection,
+   * which only turning the fence off lifts, never a folder to add to an exception.
+   */
+  unguarded: boolean;
   setting: typeof FENCE_SETTING;
   /** Set when the thread records it (`withFenceGrantOffer`): what a person's answer names. */
   id?: string;
@@ -304,13 +310,20 @@ export type FenceSuspicion = {
   stage: 'run';
   /** The CLI's own line, trimmed. */
   said: string;
+  /** Cf. `FenceRefusal.unguarded`: only Timon's own files could have been refused. */
+  unguarded: boolean;
   setting: typeof FENCE_SETTING;
 };
 
 /** The suspicion in one English paragraph, for the daemon's log. The thread renders its own, translated. */
 export function fenceSuspicionMessage(suspicion: FenceSuspicion): string {
-  return `The ${suspicion.backend} CLI stopped on "${suspicion.said}" without naming a path. `
-    + `This mission runs in the mission fence (${fenceMechanismName(suspicion.mechanism)}), which may be what refused it: `
+  const head = `The ${suspicion.backend} CLI stopped on "${suspicion.said}" without naming a path. `;
+  if (suspicion.unguarded) {
+    return `${head}This mission runs in full access: the mission fence (${fenceMechanismName(suspicion.mechanism)}) `
+      + 'only keeps Timon\'s own files from it, which is the cause only if the command touched them. '
+      + 'Setting Mission isolation to Off in Settings › System › Security lifts that protection too.';
+  }
+  return `${head}This mission runs in the mission fence (${fenceMechanismName(suspicion.mechanism)}), which may be what refused it: `
     + 'add the folder the agent needs to its extra folders, or see Mission isolation in Settings › System › Security.';
 }
 
@@ -352,6 +365,7 @@ export function fenceRefusal(input: {
     kept,
     grantable: !inTimonHome && !credential,
     dropped: input.dropped ?? null,
+    unguarded: input.policy.unguarded === true,
     setting: FENCE_SETTING,
   };
 }
@@ -378,6 +392,13 @@ export function fenceRefusalMessage(refusal: FenceRefusal): string {
   // A running turn that meets an entry the fence refuses on purpose (`timon doctor` reading the
   // configuration) is the protection working: turning it off is no fix. Anything else of the home
   // (at launch, or a hole in the folders it reopens) is a defect of Timon.
+  // Unguarded, the fence keeps nothing else: naming the protection and the one setting that lifts it.
+  if (refusal.unguarded && refusal.timonHome && refusal.stage === 'run' && refusal.kept) {
+    return `The protection of Timon's files (${fenceMechanismName(refusal.mechanism)}) does not let this mission ${verb} `
+      + `${refusal.display}. In full access a mission reaches everything else; Timon's own files (its configuration, `
+      + 'secrets and tokens) stay out of its reach. Setting Mission isolation to Off in Settings › System › Security '
+      + 'lifts it, for every mission.';
+  }
   if (refusal.timonHome && refusal.stage === 'run' && refusal.kept) {
     return `${head}${dropped}. This is intended: the fence always keeps Timon's own files (its configuration, `
       + 'secrets and tokens) from missions; nothing needs to change.';
@@ -385,6 +406,10 @@ export function fenceRefusalMessage(refusal: FenceRefusal): string {
   if (refusal.timonHome) {
     return `${head}${dropped}. This is a defect of Timon, not of your setup: please report it. `
       + 'Workaround: Settings › System › Security, set Mission isolation to Off, then start the mission again.';
+  }
+  if (!refusal.grantable && refusal.unguarded) {
+    return `${head}${dropped}. Even in full access the fence keeps this folder from missions (another Timon home, `
+      + 'or a path listed in host.isolation.deny); see Settings › System › Security.';
   }
   if (!refusal.grantable) {
     return `${head}${dropped}. The fence always keeps this folder from missions (credentials, or a path `

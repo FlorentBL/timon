@@ -6,17 +6,25 @@
  * session is indistinguishable from the person's, so an agent's mouse and keyboard are refused on
  * any window showing Timon: the desktop app itself, or a Timon page in any browser.
  *
- * Two signs, either one is enough:
+ * The desktop app's own windows are recognised first by their owning process (the service is given
+ * the app's pids): a title can change, the process that drew the window cannot. The title stays the
+ * net for what the process cannot tell (a Timon page in a browser, a pid the system did not give).
+ *
+ * Three signs in a title, any one is enough:
  * - the title starts with the product name: every Timon page is titled "Timon beta - Agentic
  *   Workstation" (plus " DEV"), and browsers append their own name after it;
+ * - the title ends with " — Timon", the desktop window once it names its machine ("Office VPS — Timon",
+ *   `windowTitle` in window-machine.ts);
  * - the title carries the host and port of an app of this home, as browsers print it while a page
  *   has no title yet ("127.0.0.1:3110/chat").
  *
- * Pure: the three systems only differ in how the title is read (computer-use-windows.ts).
+ * Pure: the three systems only differ in how the title and the pid are read (computer-use-windows.ts).
  */
 
 /** The product name a Timon page title starts with. Case matters: "timon — Visual Studio Code" is a folder. */
 const PRODUCT = 'Timon';
+/** How the desktop window ends its title once it names its machine: an em dash, as `windowTitle` writes it. */
+const MACHINE_SUFFIX = ` \u2014 ${PRODUCT}`;
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1', '0.0.0.0']);
 
@@ -53,6 +61,11 @@ function containsWhole(text: string, marker: string): boolean {
   return false;
 }
 
+/** Whether `pid` is one of the desktop app's own processes: its windows are Timon's whatever their title. */
+export function isOwnProcess(pid: number | undefined, own: readonly number[]): boolean {
+  return pid !== undefined && Number.isInteger(pid) && pid > 0 && own.includes(pid);
+}
+
 /**
  * Whether a window titled `title` shows a Timon page. `origins` are the apps of this home
  * (`http://127.0.0.1:3110`). An empty title tells nothing and is not one.
@@ -61,6 +74,7 @@ export function isTimonPage(title: string, origins: readonly string[] = []): boo
   // A leading unread counter "(3) " or a marker such as "● " does not change what the page is.
   const bare = title.trim().replace(/^(?:\(\d+\)|[^\p{L}\p{N}])+/u, '');
   if (bare.startsWith(PRODUCT) && !/^[\p{L}\p{N}_]/u.test(bare.slice(PRODUCT.length))) return true;
+  if (title.trim().endsWith(MACHINE_SUFFIX)) return true;
   const lower = title.toLowerCase();
   return originMarkers(origins).some((marker) => containsWhole(lower, marker));
 }

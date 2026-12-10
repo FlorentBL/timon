@@ -331,3 +331,56 @@ test('a planned new branch the repository already has, unrecorded, blocks the ta
     cleanup();
   }
 });
+
+test('a job planned on a new branch the pilot made since: planned again as existing, its tasks start', async () => {
+  const { requestPermission, resolvePermission, listPending } = await import('./permissions.js');
+  const { repo, remoteMain, cleanup } = mkRepo();
+  try {
+    const project = mkProject(repo, { pr: true });
+    const series = randomUUID();
+    dbApi.createMission(series, project.agent, 'job');
+    let cards = 0;
+    const answer = async (branch: Record<string, unknown>) => {
+      const input = { form: { kind: 'series_plan', chantier: 'Replanned job', volets: [{ title: 'Front' }] } };
+      const pending = requestPermission({ mission_id: series, agent: project.agent, tool_name: 'ask_user', input, tool_use_id: `tu-${series}-${++cards}` });
+      const card = listPending(series).at(-1)!;
+      const landing = (card.input as { form: { landing?: { kind: string; continues: boolean } } }).form.landing;
+      resolvePermission(card.id, { behavior: 'allow', updatedInput: { plan: { mode: 'kanban-full', roles: {}, branch, finish: 'merge' } } });
+      const decision = await pending;
+      assert.equal(decision.behavior, 'allow');
+      const out = decision.behavior === 'allow' ? decision.updatedInput as { integration: { branch: string; kind?: string } } : null;
+      return { landing, integration: out!.integration };
+    };
+
+    // The first plan names a branch the repository does not have yet.
+    const first = await answer({ kind: 'new', name: 'replanned' });
+    assert.equal(first.integration.kind, 'new');
+    // The pilot makes it itself, on a commit the remote does not have.
+    git(repo, 'branch', 'feat/replanned', 'main');
+    const tip = git(repo, 'rev-parse', 'feat/replanned');
+    assert.notEqual(tip, remoteMain);
+    const task = mkTask(project, 'code', 'Front', { base: 'feat/replanned', series });
+    assert.equal(await blockIfBaseUnavailable(task), true);
+    assert.match(blocked(task.id).reason, /planned on a new branch/);
+
+    // Planned again: the form offers the job under way as existing, and the
+    // answer, the integration and the record all say so.
+    const again = await answer({ kind: 'existing', name: 'feat/replanned' });
+    assert.equal(again.landing?.continues, true);
+    assert.equal(again.landing?.kind, 'existing');
+    assert.equal(again.integration.branch, 'feat/replanned');
+    assert.equal(again.integration.kind, 'existing');
+    assert.equal(dbApi.getSeriesPlanLanding(series)?.branch_kind, 'existing');
+
+    // The blocked task, retried, and a task of the new plan both start from
+    // the pilot's branch as it is.
+    dbApi.updateTaskStatus(task.id, 'PENDING');
+    assert.equal(await blockIfBaseUnavailable(dbApi.getTask(task.id)!), false);
+    const next = mkTask(project, 'code', 'Back', { base: 'feat/replanned', series });
+    assert.equal(await blockIfBaseUnavailable(next), false);
+    assert.equal(git(repo, 'rev-parse', 'feat/replanned'), tip);
+    assert.equal(dbApi.getIntegration(repo, 'feat/replanned')?.series_id, series);
+  } finally {
+    cleanup();
+  }
+});

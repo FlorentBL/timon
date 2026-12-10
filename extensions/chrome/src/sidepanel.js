@@ -48,6 +48,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 
 async function start() {
   await look;
+  // The agent's tabs open in this window when the person asks from here.
+  chrome.windows.getCurrent().then((w) => api.setPanelWindow(w?.id)).catch(() => {});
   state.conn = await loadConnection();
   const conn = state.conn;
   if (!conn) return go('pairing');

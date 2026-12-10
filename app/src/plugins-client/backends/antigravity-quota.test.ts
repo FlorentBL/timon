@@ -28,6 +28,15 @@ test('the gauge reads the declared setting, on by default', async () => {
   assert.equal(quotaGaugeOn(undefined), null);
 });
 
+test('the keychain reads the declared setting, off by default', async () => {
+  const { systemKeychainOn } = await import('./antigravity-quota');
+  assert.equal(systemKeychainOn([{ key: 'systemKeychain', default: false }]), false);
+  assert.equal(systemKeychainOn([{ key: 'systemKeychain', value: true, default: false }]), true);
+  assert.equal(systemKeychainOn([{ key: 'systemKeychain', value: 'yes', default: false }]), false, 'only an explicit true turns it on');
+  assert.equal(systemKeychainOn([{ key: 'quotaGauge', default: true }]), null, 'an older plugin without the setting: no row');
+  assert.equal(systemKeychainOn(undefined), null);
+});
+
 test('the page of the backend that reports a quota shows the gauge switch, marked experimental; Hermes\' page does not', async () => {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -60,7 +69,10 @@ test('the page of the backend that reports a quota shows the gauge switch, marke
       });
     }
     if (url === '/api/ui/plugins/provider-acp/settings') {
-      return Response.json({ id: 'provider-acp', settings: [{ key: 'quotaGauge', type: 'boolean', label: 'Quota gauge', default: true, value: true, configured: false }] });
+      return Response.json({ id: 'provider-acp', settings: [
+        { key: 'quotaGauge', type: 'boolean', label: 'Quota gauge', default: true, value: true, configured: false },
+        { key: 'systemKeychain', type: 'boolean', label: 'System keychain', default: false, configured: false },
+      ] });
     }
     if (url === '/api/ui/backends/manage') return Response.json({ backends: [], protocols: [] });
     // The catalogue: only the Antigravity backend reports an account quota.
@@ -102,6 +114,7 @@ test('the page of the backend that reports a quota shows the gauge switch, marke
   });
   const until = (condition: () => boolean, what: string) => waitUntil(React.act, condition, what);
   const row = () => document.querySelector('[data-antigravity-quota]');
+  const keychain = () => document.querySelector('[data-antigravity-keychain]');
 
   try {
     await show('provider-acp.antigravity');
@@ -119,9 +132,22 @@ test('the page of the backend that reports a quota shows the gauge switch, marke
     await until(() => row()?.getAttribute('data-antigravity-quota') === 'off', 'the row to read off');
     assert.match(row()!.textContent ?? '', /starts no agy/);
 
+    // The keychain: off by default, its status says what turning it on gives the missions.
+    assert.equal(keychain()!.getAttribute('data-antigravity-keychain'), 'off');
+    assert.match(keychain()!.textContent ?? '', /Let Antigravity use the system keychain/);
+    assert.match(keychain()!.textContent ?? '', /can read the system keychain, and the other secrets in it/);
+    const keychainSwitch = keychain()!.querySelector('button[role="switch"]') as HTMLButtonElement;
+    assert.equal(keychainSwitch.getAttribute('aria-label'), 'Let Antigravity use the system keychain');
+    await React.act(async () => { keychainSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
+    await until(() => sent.length === 2, 'the keychain switch to save its setting');
+    assert.deepEqual(sent[1], { method: 'PUT', url: '/api/ui/plugins/provider-acp/settings', body: { key: 'systemKeychain', value: true } });
+    await until(() => keychain()?.getAttribute('data-antigravity-keychain') === 'on', 'the keychain row to read on');
+    assert.match(keychain()!.textContent ?? '', /^.*On: Antigravity missions/);
+
     await show('provider-acp.hermes');
     await until(() => document.querySelector('[data-provider-section="models"]') !== null, 'the Hermes page');
     assert.equal(row(), null, 'the same plugin brings Hermes: its page has no gauge switch');
+    assert.equal(keychain(), null, 'nor the keychain switch');
   } finally {
     await React.act(async () => { root.unmount(); });
     await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });

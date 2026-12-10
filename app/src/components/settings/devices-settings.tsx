@@ -111,9 +111,10 @@ function ReachableFailureNote({ failure }: { failure: ReachableFailure }): React
 /**
  * No address: offer to publish the daemon on the tailnet. Only to a
  * superadmin sitting at this machine — the daemon refuses anyone else, and a
- * button that can only fail is noise.
+ * button that can only fail is noise. Also opened from the MCP page, where
+ * the same address lets an outside AI app reach Timon (`plugins-client/mcp-remote-access`).
  */
-function MakeReachable({ onAddress }: { onAddress: (address: string) => void }): ReactElement {
+export function MakeReachable({ onAddress }: { onAddress: (address: string) => void }): ReactElement {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ReachableFailure | null>(null);
   // Publishing again on its own happens once: a second "not connected" after
@@ -274,7 +275,7 @@ function RenameForm({ device, onDone }: { device: PairedDevice; onDone: (renamed
     <form onSubmit={(event) => void submit(event)} className="flex flex-wrap items-center gap-2">
       <input
         aria-label={t('devicesSettings.renameLabel')}
-        className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px]"
+        className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]"
         value={name}
         maxLength={DEVICE_NAME_MAX}
         autoFocus

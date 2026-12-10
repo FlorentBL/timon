@@ -21,7 +21,9 @@ export const KIMI_PROFILE = {
     vendor: 'Moonshot',
     brand: 'moonshot',
     custom: true,
-
+    // Claude Code's Auto needs a Claude model: on kimi-k3 there is no judge behind it, so Auto is not
+    // offered and an agent set to it (or given no mode) runs in acceptEdits.
+    supportedPermissionModes: ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
 
     envFrom: {
         ANTHROPIC_AUTH_TOKEN: 'KIMI_API_KEY',

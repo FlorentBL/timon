@@ -152,6 +152,8 @@ test('every written page is reachable from the sidebar', () => {
   const sidebar = read(join(site, 'sidebars.ts'));
   const listed = new Set([...sidebar.matchAll(/"([a-z0-9/-]+)"/g)].map((match) => match[1]));
   const pages = markdownFiles(docs)
+    // A draft (a feature not released yet) is left out of the built site.
+    .filter((file) => !/^---\r?\n(?:(?!---)[^\n]*\r?\n)*?draft:\s*true\s*\r?\n/.test(read(file)))
     .map((file) => relative(docs, file).split(sep).join('/').replace(/\.md$/, ''))
     // The generated SDK reference is reached through its three index pages.
     .filter((id) => !id.startsWith('plugins/api-reference/') || id.endsWith('/index'));

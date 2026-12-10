@@ -87,7 +87,7 @@ export function ChatElicitationSlot({ request, highlighted = false }: { request:
 
   const settle = useCallback((outcome: ElicitationAnswerOutcome): boolean => {
     if (outcome.ok) { setFresh({ id: shown.id, status: outcome.status }); return true; }
-    if (outcome.error === 'gone') setFresh({ id: shown.id, status: 'gone' });
+    if (outcome.error === 'gone' || outcome.error === 'withdrawn') setFresh({ id: shown.id, status: outcome.error });
     toast.error(outcome.error === 'invalid' && outcome.message
       ? t('elicitation.errors.invalidWith', { message: outcome.message })
       : t(`elicitation.errors.${outcome.error}`));
@@ -119,7 +119,7 @@ export function ChatElicitationSlot({ request, highlighted = false }: { request:
 }
 
 const PILL_ICON: Readonly<Record<Exclude<ElicitationStatus, 'pending'>, typeof Check>> = {
-  accepted: Check, declined: X, cancelled: X, expired: Clock, closed: CircleSlash, gone: Clock,
+  accepted: Check, declined: X, cancelled: X, expired: Clock, closed: CircleSlash, withdrawn: CircleSlash, gone: Clock,
 };
 
 function StatePill({ status }: { status: Exclude<ElicitationStatus, 'pending'> }): ReactElement {
@@ -155,7 +155,7 @@ function errorText(error: FieldError): string {
   return 'limit' in error ? t(`elicitation.fieldErrors.${error.key}`, { limit: error.limit }) : t(`elicitation.fieldErrors.${error.key}`);
 }
 
-const INPUT_CLASS = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [color-scheme:light] dark:[color-scheme:dark]';
+const INPUT_CLASS = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [color-scheme:light] dark:[color-scheme:dark] [@media_(pointer:coarse)]:text-[16px]';
 
 const INPUT_TYPE: Readonly<Record<string, string>> = {
   text: 'text', email: 'email', url: 'url', date: 'date', datetime: 'datetime-local', number: 'number',

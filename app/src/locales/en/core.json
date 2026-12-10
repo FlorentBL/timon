@@ -1335,6 +1335,8 @@
   },
   "settingsDialog": {
     "backToSettings": "Back to settings",
+    "terminalAside": "Settings closed so you can use the terminal.",
+    "terminalBehind": "The terminal opened behind Settings. Save or discard your change, then close Settings to reach it.",
     "navGroup": {
       "agents": "Agents",
       "machine": "This computer"
@@ -1576,6 +1578,7 @@
     "interruptionStopped": "turn stopped by hand from the chat (the conversation stays resumable)",
     "interruptionTimeout": "mission killed: turn silent too long",
     "interruptionTurnBudget": "mission stopped: turn budget reached while still working",
+    "interruptionToolLoop": "mission stopped: the agent kept repeating the same tool call",
     "interruptionCrash": "mission killed: unexpected stop",
     "interruptionUnknown": "mission killed: undetermined cause (no usable signal)",
     "interruptionDefault": "mission interrupted",
@@ -1853,6 +1856,9 @@
     "fenceRefusedTimonHomeKept": "The mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}. This is intended: the fence always keeps Timon’s own files (its configuration, secrets and tokens) from missions; nothing needs to change.",
     "fenceRefusedGrantable": "{stage, select, launch {Mission not started: the} other {The}} mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}, which its {backend} CLI needs. To allow it, add the folder to this agent's writable exceptions in {settingsPath}; it applies from the next mission.",
     "fenceRefusedProtected": "{stage, select, launch {Mission not started: the} other {The}} mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}, which its {backend} CLI needs. The fence always keeps this folder from missions (credentials, or a path listed in host.isolation.deny); see {settingsPath}.",
+    "fenceRefusedTimonFiles": "The protection of Timon’s files ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}. In full access a mission reaches everything else; Timon’s own files (its configuration, secrets and tokens) stay out of its reach. Setting Mission isolation to Off in {settingsPath} lifts it, for every mission.",
+    "fenceRefusedProtectedUnguarded": "{stage, select, launch {Mission not started: the} other {The}} mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}, which its {backend} CLI needs. Even in full access the fence keeps this folder from missions (another Timon home, or a path listed in host.isolation.deny); see {settingsPath}.",
+    "fenceSuspectedUnguarded": "The {backend} CLI stopped on “{said}” without naming a path. This mission runs in full access: the mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) only keeps Timon’s own files from it, which is the cause only if the command touched them. Setting Mission isolation to Off in {settingsPath} lifts that protection too.",
     "fenceSuspected": "The {backend} CLI stopped on “{said}” without naming a path. This mission runs in the mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}), which may be what refused it: add the folder the agent needs to its extra folders, on the agent's page, or see Mission isolation in {settingsPath}.",
     "backendFailed": "The {backend} backend stopped without answering (exit code {code}). Check that it is signed in and allowed to run on this machine.",
     "backendFailedDetail": "Its last words: {detail}",
@@ -1944,7 +1950,6 @@
     "backendModelOfConv": "Backend + model of this conversation",
     "currentlyRunning": "currently: {model}",
     "perMissionOverride": "Per-mission override; does not affect the agent's config",
-    "thinkingLevelIcon": "Reasoning level",
     "composerProject": "Project {name}",
     "projectSettings": "Project settings…",
     "copyMarkdown": "Copy as Markdown",
@@ -1977,7 +1982,7 @@
       "changed": "Permission mode: {mode}, from your next message",
       "changeFailed": "Could not change the permission mode",
       "bypassTitle": "Bypass permissions?",
-      "bypassConfirm": "The agent will run every tool without asking, with no Allow/Deny card and no classifier, until you pick another mode.",
+      "bypassConfirm": "The agent will run every tool without asking, with no Allow/Deny card and no judge, until you pick another mode.",
       "bypassCancel": "Cancel",
       "bypassAccept": "Bypass permissions",
       "label": {
@@ -1992,7 +1997,7 @@
         "plan": "Read only: the agent plans and proposes, it changes nothing",
         "default": "Asks before every tool that is not pre-approved",
         "acceptEdits": "Edits files freely, asks for the rest",
-        "auto": "The classifier allows safe actions and asks only when in doubt",
+        "auto": "The LLM's own judge decides each action and asks you only when in doubt",
         "bypassPermissions": "Runs every tool without asking",
         "dontAsk": "Refuses every tool that is not pre-approved"
       }
@@ -2109,7 +2114,6 @@
       },
       "controls": "Composer controls",
       "model": "Model",
-      "effort": "Thinking effort",
       "permission": "Permission mode",
       "branch": "Git branch",
       "context": "Context used",
@@ -2217,9 +2221,6 @@
     "count": "{count} of {total, plural, one {# agent} other {# agents}}",
     "empty": "There is no other agent.",
     "noMatch": "No agent matches.",
-    "apply": "Apply",
-    "applying": "Applying…",
-    "saved": "Orchestration updated",
     "denied": "The daemon refused the change: {reason}",
     "failed": "Could not update the list: {reason}",
     "reasonUnknown": "no reason given",
@@ -2411,7 +2412,10 @@
     "permissionsSelfBadgeHint": "This agent decides tool uses itself: the sandbox its own configuration sets applies, and TIMON shows no Allow/Deny card for it.",
     "permissionModeLabel": "Permission mode",
     "permissionModeIgnored": "This mode is ignored: the backend applies its own permission configuration. For opencode, edit the permission key of its opencode.json file.",
-    "permissionModeRunsAsPlan": "This backend cannot run {mode}: the agent runs as plan (read-only). Choose one of the modes it supports."
+    "permissionModeRunsAsPlan": "This backend cannot run {mode}: the agent runs as plan (read-only). Choose one of the modes it supports.",
+    "permissionModeRunsAsAcceptEdits": "This backend has no judge of its own: the agent runs in Accept edits.",
+    "permissionModeFencedAuto": "Auto runs as Accept edits: under Timon's isolation, {backend}'s reviewer is never consulted.",
+    "permissionModeFencedBackend": "the CLI"
   },
   "route": {
     "unknown": "No page is registered for {path}.",
@@ -4153,10 +4157,10 @@
     "lostConversation": "Its whole conversation and its trace.",
     "lostSearch": "Agents no longer find it when they search past missions.",
     "lostFiles": "Its attachments and the files it produced in Timon.",
+    "lostCliHistory": "The history the agent's CLI kept of its sessions, except a session another mission still uses.",
     "keptTasks": "Its tasks stay on the board.",
     "keptChildren": "The missions it launched stay.",
     "keptLearnings": "What the agents learned from it stays in their memory.",
-    "keptCliHistory": "The history the agent's CLI keeps of its own sessions is not erased.",
     "deleteAction": "Delete"
   },
   "setupChat": {

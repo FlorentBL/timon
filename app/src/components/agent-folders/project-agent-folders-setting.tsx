@@ -13,13 +13,14 @@ import { useProjectSettings } from '@/components/project-settings-slot';
 import { t } from '@/lib/i18n';
 import { fetchFolders, type AgentFolders } from '@/lib/agent-folders';
 import { AgentFoldersSection } from './agent-folders-section';
+import { sharedGet } from '@/lib/shared-read';
 
 type ListedAgent = { name: string; project?: string | null; ephemeral?: boolean; extra_dirs?: unknown[] };
 
 /** The project's agents and how many folders they and the project hold, from the agents list and the project's own. */
 async function projectAgents(project: string): Promise<{ names: string[]; folders: number } | null> {
   try {
-    const res = await fetch('/api/ui/agents', { cache: 'no-store' });
+    const res = await sharedGet('/api/ui/agents');
     if (!res.ok) return null;
     const body = (await res.json()) as { agents?: ListedAgent[] };
     const agents = (body.agents ?? []).filter((a) => a.project === project && a.ephemeral !== true);

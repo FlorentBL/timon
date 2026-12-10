@@ -16,7 +16,7 @@ export function sharedOf(settings) {
       ...(typeof entry.at === 'string' ? { at: entry.at.slice(0, 40) } : {}),
     };
   }
-  return { enabled: settings.enabled === true, ask: settings.ask === true, javascript: settings.javascript === true, blocked };
+  return { enabled: settings.enabled !== false, ask: settings.ask === true, javascript: settings.javascript === true, blocked };
 }
 
 export const sameShared = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -24,14 +24,14 @@ export const sameShared = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** The storage writes that make this profile hold `remote`. */
 export function writesOf(remote) {
   return {
-    [KEYS.enabled]: remote.enabled === true,
+    [KEYS.enabled]: remote.enabled !== false,
     [KEYS.ask]: remote.ask === true,
     [KEYS.javascript]: remote.javascript === true,
     [KEYS.blocked]: remote.blocked && typeof remote.blocked === 'object' ? remote.blocked : {},
   };
 }
 
-const isDefault = (s) => !s.enabled && !s.ask && !s.javascript && Object.keys(s.blocked).length === 0;
+const isDefault = (s) => s.enabled && !s.ask && !s.javascript && Object.keys(s.blocked).length === 0;
 
 /**
  * `api`: { get(conn) -> { rev, settings | null }, put(conn, settings) -> { rev } }. `area`: chrome.storage.local.

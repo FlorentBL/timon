@@ -582,6 +582,9 @@ test('the service resume reports its failures, tries again and outlives the sess
   assert.match(resume, /-eq 'Disabled'\) \{ Enable-ScheduledTask/);
   assert.match(resume, /ObjectNotFound/);
   assert.match(resume, /while \(Get-Process -Id \$InstallerPid/, 'no resume while the installer still runs');
+  // The reopened Timon waits on this service: the installer's exit is seen within a quarter second.
+  const poll = resume.split('\n').find((text) => text.includes('while (Get-Process -Id $InstallerPid')) ?? '';
+  assert.match(poll, /\{ Start-Sleep -Milliseconds 250 \}$/);
   // Created by WMI, outside the caller's job, hidden from the start (TIM-0030);
   // the log path travels with it, since its environment is WMI's.
   assert.match(ps1, /Invoke-CimMethod -ClassName Win32_Process -MethodName Create/);
@@ -853,6 +856,12 @@ test('distribution requires the signed daemon staging and verifies from the shel
   const body = main.slice(main.indexOf('async function main()'));
   assert.ok(body.indexOf('await verifyInstalledRelease()') < body.indexOf('nativeBrowser = new NativeBrowserEngine'));
   assert.ok(body.indexOf('await verifyInstalledRelease()') < body.indexOf('loadDesktopConfig('));
+  // The read-only Task Scheduler questions overlap the check, and are asked again after an approved update or restore.
+  assert.ok(body.indexOf('const earlyTask = winService ? earlyWindowsTask ?? readWindowsTask() : null') < body.indexOf('await verifyInstalledRelease()'));
+  assert.match(body, /earlyTask && !updateApproved && restoreId === null \? earlyTask : readWindowsTask\(\)/);
+  // The Task Scheduler lookups start once the shell holds its home, before Electron is ready.
+  const shell = main.slice(main.indexOf('function startShell(): void {'));
+  assert.match(shell, /^function startShell\(\): void \{\n(?:\s*\/\/.*\n)*\s*if \(app\.isPackaged && process\.platform === 'win32'\) earlyWindowsTask = readWindowsTask\(\);/);
 });
 
 test('native package CLI hooks exist at their builder-resolved paths', () => {
@@ -963,6 +972,28 @@ test('the silent update flag of the shell is the one installer.nsh reads', async
   // The uninstaller keeps the service task under `--updated`.
   assert.deepEqual(NSIS_SILENT_ARGS.filter((arg) => !arg.startsWith('--timon-')), ['/S', '--updated']);
   assert.match(nsh, /\$\{If\} \$\{isUpdated\}\s+Goto timon_task_done/);
+});
+
+// TODO #1273: the installer no longer reads its whole payload once more for a
+// CRC before it starts. That is only sound because the update from the app
+// checks the installer's sha256 against the signed release list right before
+// running it, through a handle that refuses writers until the installer exits.
+test('TODO #1273: the installer skips its CRC pass, the uninstaller keeps it, and the app checks the sha256 first', async () => {
+  const { WINDOWS_WATCHER } = await import('./update-installer.js');
+  const header = nsisMacro(readFileSync(join(root, 'build', 'installer.nsh'), 'utf8'), 'customHeader');
+  const [uninstaller, installer] = header.split(/^\s*!else\s*$/m);
+  assert.ok(installer !== undefined && /^\s*CRCCheck off$/m.test(installer), 'the installer branch of customHeader turns the CRC off');
+  assert.doesNotMatch(uninstaller!, /CRCCheck/, 'the uninstaller keeps its own check');
+  const require = createRequire(import.meta.url);
+  const templates = join(dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'nsis');
+  for (const file of ['installer.nsi', 'common.nsh', 'assistedInstaller.nsh', 'installSection.nsh']) {
+    assert.doesNotMatch(readFileSync(join(templates, file), 'utf8'), /CRCCheck/, `${file} sets CRCCheck after customHeader: re-read installer.nsh`);
+  }
+  const check = WINDOWS_WATCHER.indexOf("if ($actual -ne $sha) { throw 'checksum' }");
+  const held = WINDOWS_WATCHER.indexOf('[IO.File]::Open($installer, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)');
+  const start = WINDOWS_WATCHER.indexOf('[Diagnostics.Process]::Start($info)');
+  const released = WINDOWS_WATCHER.indexOf('if ($hold) { $hold.Dispose() }');
+  assert.ok(held >= 0 && held < check && check < start && start < released, 'held read-only, hashed, then run, and only released once it exited');
 });
 
 // The service pause ended the daemon with taskkill only, which runs no

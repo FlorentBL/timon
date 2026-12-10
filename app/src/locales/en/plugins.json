@@ -768,6 +768,13 @@
       "off": "Off: Timon starts no agy to read the quota.",
       "turnedOn": "Quota gauge turned on.",
       "turnedOff": "Quota gauge turned off."
+    },
+    "antigravityKeychain": {
+      "title": "Let Antigravity use the system keychain",
+      "on": "On: Antigravity missions can read the system keychain, and the other secrets in it.",
+      "off": "Off. Turned on, Antigravity missions can read the system keychain, and the other secrets in it.",
+      "turnedOn": "Antigravity can use the system keychain.",
+      "turnedOff": "Antigravity no longer uses the system keychain."
     }
   },
   "providerList": {

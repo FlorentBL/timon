@@ -34,6 +34,10 @@ const { RpcSessionDriver } = await import('../../official-providers/provider-pi/
 const { parsePiModelList } = await import('../../official-providers/provider-pi/lib/models.js') as {
   parsePiModelList(output: string): Array<{ slug: string; supportedReasoningLevels?: string[]; contextWindow?: number }> | null;
 };
+const { piPermissionMode } = await import('../../official-providers/provider-pi/lib/permissions.js') as {
+  piPermissionMode(mode: string | undefined): string;
+};
+const { resolveSupportedPermissionMode } = await import('../backends/permission-models.js');
 
 const LIST_MODELS = readFileSync(join(FIXTURES, 'list-models.txt'), 'utf8');
 
@@ -83,7 +87,17 @@ test('the plugin registers a coherent provider and the product\'s `pi` profile',
   assert.deepEqual(provider.declares?.credentialDirs, ['.pi'], 'Pi\'s sign-ins: spared for its missions, masked from the others\'');
   assert.equal(provider.transport.kind, 'stdio-persistent');
   assert.equal(provider.mcp.timon, true, 'Timon\'s tools reach Pi through the bridge extension');
-  assert.deepEqual(provider.permission, { model: 'protocol', byAgent: false, appliesMode: true }, 'the bridge gates every call by the mode; the card answers what it asks');
+  assert.deepEqual(provider.permission, {
+    model: 'protocol', byAgent: false, appliesMode: true, supportedModes: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  }, 'the bridge gates every call by the mode; the card answers what it asks; no Auto, Pi has no judge');
+});
+
+test('Pi offers no Auto: an agent set to Auto, or with no mode, runs in acceptEdits, which the bridge runs as edits', () => {
+  const modes = provider.permission.supportedModes;
+  assert.equal(resolveSupportedPermissionMode('auto', modes), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode(undefined, modes), 'acceptEdits');
+  assert.equal(resolveSupportedPermissionMode('dontAsk', modes), 'plan');
+  assert.equal(piPermissionMode('acceptEdits'), piPermissionMode('auto'), 'the same gate as before for an agent left on auto');
 });
 
 test('the manifest authorizes exactly the binary and the folder the provider declares, and ships enabled', () => {

@@ -33,7 +33,7 @@ import { apiErrorMessage } from '@/lib/api-error';
 const iconButton = 'rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40';
 const action = 'inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
 const primary = 'inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40';
-const field = 'min-w-0 rounded-md border border-input bg-background px-2 py-1 text-xs';
+const field = 'min-w-0 rounded-md border border-input bg-background px-2 py-1 text-xs [@media_(pointer:coarse)]:text-[16px]';
 const FINISHED_MISSION = new Set(['completed', 'failed', 'terminated']);
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {

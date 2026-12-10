@@ -28,7 +28,9 @@
 import { daemonMessage } from '../../daemon-message.js';
 import { getAgent, missionPermissionModel } from '../../agent.js';
 import type { PermissionModel } from '../../backends/types.js';
+import { agentForbiddenCommand, agentForbiddenKind } from '../../backends/command-policy.js';
 import { bus } from '../../bus.js';
+import { postCardMessage } from '../../chat-post.js';
 import { agentStillListening, deliverLate, LIVE_DELIVERY, type LateDelivery } from '../../late-delivery.js';
 
 export { agentStillListening, deliverLate, type LateDelivery };
@@ -116,10 +118,26 @@ export type CommandDecision = (typeof COMMAND_DECISIONS)[number];
 /**
  * Buttons of a request. `allow` needs a backend that takes a decision mid-turn;
  * a `sandbox` one (codex, grok, copilot), or a mission no process serves right
- * now, cannot act on it.
+ * now, cannot act on it. Nor is it offered for a command the product forbids
+ * to every agent (`agentForbiddenCommand`: restarting the daemon…): the agent's
+ * CLI would refuse it after the click, and the owner would have approved for
+ * nothing.
  */
-export function commandChoices(model: PermissionModel | null): CommandDecision[] {
-  return model === 'mcp-bridge' || model === 'protocol' ? ['allow', 'paste', 'deny'] : ['paste', 'deny'];
+export function commandChoices(model: PermissionModel | null, command?: string): CommandDecision[] {
+  const canAsk = model === 'mcp-bridge' || model === 'protocol';
+  return canAsk && !(command !== undefined && agentForbiddenCommand(command)) ? ['allow', 'paste', 'deny'] : ['paste', 'deny'];
+}
+
+/**
+ * What the agent reads right after proposing a command it may never run:
+ * the card offers no "Allow", so the person runs it themselves or not at all.
+ */
+export function forbiddenProposalNotice(command: string): string | null {
+  const rule = agentForbiddenCommand(command);
+  if (!rule) return null;
+  return `Timon never lets an agent run \`${rule}\` (it would act on the machine or restart Timon under your mission), `
+    + 'so the card offers the user no "Allow": they run the command themselves, in their own terminal, or not at all. '
+    + 'Never run it yourself and never paste it again as text in the chat.';
 }
 
 /** The request as the UI and the agent see it, in the events and the routes alike. */
@@ -136,10 +154,17 @@ export type CommandRequestView = {
   /** `agent` unless a plugin raised it. */
   origin: { kind: CardOriginKind; id: string | null };
   choices: CommandDecision[];
+  /** The product forbids this command to every agent, and why: the card says so instead of offering "Allow". */
+  agentForbidden: 'timon' | 'machine' | null;
   status: CommandRequestStatus;
   createdAt: number;
   resolvedAt: number | null;
 };
+
+function forbiddenKindOf(command: string): 'timon' | 'machine' | null {
+  const rule = agentForbiddenCommand(command);
+  return rule ? agentForbiddenKind(rule) : null;
+}
 
 function parseChoices(raw: string): CommandDecision[] {
   try {
@@ -164,18 +189,64 @@ export function commandRequestView(row: CommandRequestRow, choices?: CommandDeci
     taskId: row.task_id,
     origin: { kind: row.origin_kind, id: row.origin_id },
     choices: choices ?? parseChoices(row.choices),
+    agentForbidden: forbiddenKindOf(row.command),
     status: row.status,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
   };
 }
 
+/**
+ * How long "Allow" on a command card lets the agent run that command without
+ * a second card: the agent is told at once (or as its next message), so a few
+ * minutes is enough, and an old approval never lingers.
+ */
+export const COMMAND_GRANT_TTL_MS = 5 * 60_000;
+
+type CommandGrant = { command: string; requestId: string; expiresAt: number };
+/** Pending one-shot approvals, by mission. In memory: a restart costs one more card, nothing else. */
+const GRANTS = new Map<string, CommandGrant[]>();
+
+function liveGrants(missionId: string, now: number): CommandGrant[] {
+  const kept = (GRANTS.get(missionId) ?? []).filter((g) => g.expiresAt > now);
+  if (kept.length) GRANTS.set(missionId, kept);
+  else GRANTS.delete(missionId);
+  return kept;
+}
+
+/**
+ * The owner allowed a command card: the shell call that follows, in the same
+ * mission and with the same command, must not ask them a second time.
+ */
+export function grantAllowedCommand(missionId: string, command: string, requestId: string, now: number = Date.now()): void {
+  // Never an approval for what the agent may not run: no card offers it, and none must stand in for one.
+  if (agentForbiddenCommand(command)) return;
+  const grants = liveGrants(missionId, now);
+  grants.push({ command: command.trim(), requestId, expiresAt: now + COMMAND_GRANT_TTL_MS });
+  GRANTS.set(missionId, grants);
+}
+
+/**
+ * Consumes the approval that covers this exact command in this mission, if one
+ * is still live, and returns the id of the card that gave it. Once only: the
+ * same command run again asks again.
+ */
+export function takeCommandGrant(missionId: string, command: string, now: number = Date.now()): string | null {
+  const grants = liveGrants(missionId, now);
+  const at = grants.findIndex((g) => g.command === command.trim());
+  if (at < 0) return null;
+  const [grant] = grants.splice(at, 1);
+  if (!grants.length) GRANTS.delete(missionId);
+  return grant!.requestId;
+}
+
 /** What the agent reads once the owner decided. */
 export function commandReply(status: CommandRequestStatus, command: string): string {
   switch (status) {
     case 'allow':
-      return `The user allowed \`${command}\`: run it yourself now with your shell tool `
-        + '(it may still raise its own permission card).';
+      return `The user allowed \`${command}\`: run it yourself now with your shell tool, exactly as written. `
+        + `Their approval covers this exact command once, for the next ${COMMAND_GRANT_TTL_MS / 60_000} minutes: `
+        + 'it raises no second card. Any other command is asked as usual.';
     case 'paste':
       return pasteReply(command);
     case 'done':
@@ -222,6 +293,8 @@ export function createCommandRequest(input: {
   command: string;
   note?: string | null;
   sessionId?: string | null;
+  /** The agent's `message`, posted right above the card (`chat-post.ts`). */
+  message?: string | null;
   /** Of the backend serving the mission: decides whether `allow` is offered. */
   model: PermissionModel | null;
   /** Absent: the mission's agent raised it. A plugin's card offers paste and dismiss only. */
@@ -241,10 +314,11 @@ export function createCommandRequest(input: {
     mission_title: origin.missionTitle,
     task_id: origin.taskId,
     // No agent runs a plugin's command: `allow` has nobody to ask.
-    choices: JSON.stringify(commandChoices(input.origin ? null : input.model)),
+    choices: JSON.stringify(commandChoices(input.origin ? null : input.model, input.command)),
     origin_kind: input.origin ? 'plugin' : 'agent',
     origin_id: input.origin?.id ?? null,
   });
+  if (!input.origin) postCardMessage(mission.id, input.message, 'terminal_propose');
   publish(mission.id, COMMAND_REQUEST_EVENT, commandRequestView(row));
   createNotification({
     type: 'action_required',
@@ -285,9 +359,11 @@ type ModelOf = (missionId: string) => PermissionModel | null;
  */
 export function offeredChoices(row: CommandRequestRow, modelOf: ModelOf = missionPermissionModel): CommandDecision[] {
   const stored = parseChoices(row.choices);
+  // A card raised before the policy read it (or the policy grew since) loses its Allow too.
+  if (stored.includes('allow') && agentForbiddenCommand(row.command)) return stored.filter((d) => d !== 'allow');
   if (row.status !== 'pending' || !stored.includes('allow') || WAITERS.has(row.id)) return stored;
   const reachable = LATE.has(row.id) && agentStillListening(row.mission_id)
-    && commandChoices(modelOf(row.mission_id)).includes('allow');
+    && commandChoices(modelOf(row.mission_id), row.command).includes('allow');
   return reachable ? stored : stored.filter((d) => d !== 'allow');
 }
 
@@ -377,6 +453,8 @@ export function resolveCommandRequest(
   if (!offeredChoices(before, opts.permissionModel).includes(decision)) return { ok: false, error: 'not_offered' };
   if (!dbApi.settleCommandRequest(id, decision)) return { ok: false, error: 'already_decided' };
   const row = dbApi.getCommandRequest(id)!;
+  // Before the agent hears it: the shell call it makes next must find the approval.
+  if (decision === 'allow' && row.origin_kind === 'agent') grantAllowedCommand(row.mission_id, row.command, row.id);
   publish(row.mission_id, COMMAND_REQUEST_RESOLVED_EVENT, {
     id, status: row.status, origin, resolvedAt: row.resolved_at,
   });

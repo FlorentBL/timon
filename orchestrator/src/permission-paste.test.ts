@@ -24,7 +24,7 @@ delete process.env.TIMON_TERMINAL_WEB_ENABLED;
 
 const { dbApi } = await import('./db.js');
 const { registerRoutes } = await import('./plugins-bundled/missions/routes.js');
-const { listPending, requestPermission } = await import('./permissions.js');
+const { listPending, requestPermission, resolvePermission } = await import('./permissions.js');
 const { resetActiveModules, setActiveModules } = await import('./kernel/module-state.js');
 const { permissionHost } = await import('./mission-session.js');
 const { AcpSessionDriver } = await import('./backends/acp/driver.js');
@@ -83,12 +83,12 @@ const ownerBrowser: Fake = { kind: 'session', userId: owner.id };
 
 test.describe('paste on a shell-command card', { concurrency: false }, () => {
   test('a one-line Bash command offers allow, paste and deny, and the event says so', () => {
-    const { card } = ask('m-paste', 'Bash', { command: 'sudo systemctl restart nginx' });
-    assert.equal(card.shell_command, 'sudo systemctl restart nginx');
+    const { card } = ask('m-paste', 'Bash', { command: 'systemctl restart nginx' });
+    assert.equal(card.shell_command, 'systemctl restart nginx');
     assert.deepEqual(card.choices, ['allow', 'paste', 'deny']);
     const ev = dbApi.listEvents('m-paste').filter((e) => e.type === 'permission_request').at(-1)!;
     const payload = JSON.parse(ev.payload) as { shell_command?: string; choices?: string[] };
-    assert.equal(payload.shell_command, 'sudo systemctl restart nginx');
+    assert.equal(payload.shell_command, 'systemctl restart nginx');
     assert.deepEqual(payload.choices, ['allow', 'paste', 'deny']);
   });
 
@@ -202,7 +202,7 @@ test.describe('paste on the shell card of an ACP agent', { concurrency: false },
       const turn = driver.prompt('permshell');
       const card = await until(() => listPending('m-acp').find((p) => p.tool_name === 'Bash'), 'the card');
       assert.equal(card.shell_command, 'sudo systemctl restart nginx', 'ACP execute is a Bash card');
-      assert.deepEqual(card.choices, ['allow', 'paste', 'deny']);
+      assert.deepEqual(card.choices, ['paste', 'deny'], 'sudo is forbidden to every agent: no Allow');
       assert.equal((await resolve(card.id, ownerBrowser, { behavior: 'paste', origin: 'ui_card_paste' })).status, 200);
       await turn;
       turnActive = false;
@@ -235,5 +235,39 @@ test.describe('paste on the shell card of an ACP agent', { concurrency: false },
     }
     await new Promise((r) => setImmediate(r));
     assert.equal(delivered.length, 0);
+  });
+});
+
+test.describe('a shell command no agent may run', { concurrency: false }, () => {
+  const RESTART = 'npm run build && systemctl --user restart timon-orchestrator';
+
+  test('its card offers paste and dismiss only, and an allow sent anyway is refused', async () => {
+    const { card, decision } = ask('m-paste', 'Bash', { command: RESTART });
+    assert.equal(card.shell_command, RESTART);
+    assert.deepEqual(card.choices, ['paste', 'deny']);
+    assert.equal(card.scopes, undefined, 'no wider Allow either');
+    const ev = dbApi.listEvents('m-paste').filter((e) => e.type === 'permission_request').at(-1)!;
+    assert.deepEqual((JSON.parse(ev.payload) as { choices?: string[] }).choices, ['paste', 'deny']);
+
+    const refused = await resolve(card.id, ownerBrowser, { behavior: 'allow' });
+    assert.equal(refused.status, 400);
+    assert.equal(((await refused.json()) as { code?: string }).code, 'allow_not_offered');
+    assert.equal(resolvePermission(card.id, { behavior: 'allow' }), false, 'the daemon refuses it as well');
+    assert.ok(listPending('m-paste').some((p) => p.id === card.id), 'still pending');
+
+    assert.equal((await resolve(card.id, ownerBrowser, { behavior: 'paste', origin: 'ui_card_paste' })).status, 200);
+    const got = await decision;
+    assert.equal(got.behavior, 'deny');
+    assert.match((got as { message: string }).message, /runs `npm run build && systemctl --user restart timon-orchestrator` themselves/);
+  });
+
+  test('with no terminal to paste it in, it is refused at once, without a card', async () => {
+    const got = await requestPermission({
+      mission_id: 'm-noterm', agent: 'timon.coder', tool_name: 'Bash', input: { command: RESTART }, tool_use_id: 'tu-forbidden-noterm',
+    });
+    assert.equal(got.behavior, 'deny');
+    assert.match((got as { message: string }).message, /^Timon never lets an agent run `systemctl --user restart timon-orchestrator\*`/);
+    assert.match((got as { message: string }).message, /do not paste it in the chat/);
+    assert.equal(listPending('m-noterm').some((p) => p.tool_use_id === 'tu-forbidden-noterm'), false);
   });
 });

@@ -10,7 +10,7 @@ import { randomLook } from '@/components/mascot/random-look';
 import { mainAgentOf, mainSeatCandidates } from '@/lib/main-agent';
 import type { BackendCatalog } from '@/lib/backends';
 import {
-  AGENT_VIEWS, AUTONOMY_PERMISSION, creationName, DEV_ROLES, roleLine, creationPatch, directivesOf, initialDraft, lookOf, missionsOf,
+  AGENT_VIEWS, AUTONOMY_PERMISSION, creationName, DEV_ROLES, roleLine, creationPatch, directivesOf, draftPermission, initialDraft, lookOf, missionsOf,
   modelOptions, namePool, nextQuestion, randomName, readyToCreate, shownModel, templateLook, TEMPLATE_IDS,
   type AgentDraft, type CreationContext,
 } from './agent-draft';
@@ -112,6 +112,17 @@ test('the interview sends its autonomy as a permission mode and every answer as 
   ]);
   assert.equal(AUTONOMY_PERMISSION.ask, 'default');
   assert.equal(AUTONOMY_PERMISSION.silent, 'auto', 'silence never bypasses the checks');
+});
+
+test('a new agent starts in auto, written as acceptEdits on an engine with no judge of its own', () => {
+  const noJudge = { ...NO_CONTEXT, supportedModes: ['default', 'acceptEdits', 'plan', 'bypassPermissions'] };
+  assert.equal(initialDraft().permission, 'auto');
+  assert.equal(creationPatch('sheet', draft(), NO_CONTEXT).permission_mode, 'auto');
+  assert.equal(creationPatch('sheet', draft(), noJudge).permission_mode, 'acceptEdits');
+  assert.equal(creationPatch('interview', draft({ autonomy: 'report' }), noJudge).permission_mode, 'acceptEdits');
+  assert.equal(creationPatch('interview', draft({ autonomy: 'ask' }), noJudge).permission_mode, 'default');
+  assert.equal(creationPatch('sheet', draft({ permission: 'plan' }), noJudge).permission_mode, 'plan', 'a listed mode is kept');
+  assert.equal(draftPermission('auto', ['plan', 'bypassPermissions']), 'plan', 'no acceptEdits either: read-only');
 });
 
 test('the sheet sends model, exact permission mode, folder, skills, MCP servers, its line of work and rules', () => {

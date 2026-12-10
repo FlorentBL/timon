@@ -121,8 +121,10 @@ async function loadInitialMe(): Promise<{ scheme: ColorScheme; owner: string | n
     // another machine, whatever the active one.
     const res = await fetchForRender('/api/auth/me', localTarget());
     if (!res.ok) return { scheme: DEFAULT_USER_PREFS.scheme, owner: null, theme: DEFAULT_USER_PREFS.theme };
-    const body = (await res.json()) as { prefs?: { scheme?: unknown; theme?: unknown }; user?: { id?: unknown } | null };
-    const owner = typeof body.user?.id === 'string' ? body.user.id : null;
+    const body = (await res.json()) as { prefs?: { scheme?: unknown; theme?: unknown }; user?: { id?: unknown } | null; emailCodeRequired?: unknown };
+    // An invited person who still owes the mailed code reaches no workspace:
+    // the page is painted as for a visitor, around the code screen.
+    const owner = typeof body.user?.id === 'string' && body.emailCodeRequired !== true ? body.user.id : null;
     // The theme the page is painted with before the plugins mount (`ThemeFloor`).
     const theme = typeof body.prefs?.theme === 'string' && body.prefs.theme ? body.prefs.theme : DEFAULT_USER_PREFS.theme;
     return {

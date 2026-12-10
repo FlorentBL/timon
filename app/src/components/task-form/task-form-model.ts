@@ -5,6 +5,7 @@
  */
 
 import type { TaskRunBy } from '@/lib/task-runner';
+import { effectivePermissionMode, offeredPermissionModes } from '@/lib/backends';
 import type { PendingPermission } from '@/lib/kanban-card';
 
 export type TaskType = 'code' | 'review' | 'merge' | 'research' | 'doc' | 'chore';
@@ -86,8 +87,28 @@ export const PRIORITIES: readonly { value: number; key: string }[] = [
   { value: 1, key: 'someday' },
 ];
 
-/** `default` inherits the agent's mode; edition also sends the clear sentinel. */
-export const PERMISSION_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+/**
+ * `default` inherits the agent's mode; edition also sends the clear sentinel.
+ * The others are offered as the task's backend honours them
+ * (`taskPermissionOptions`): `auto` only where the CLI has a judge of its own.
+ */
+export const PERMISSION_MODES: readonly string[] = ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'];
+
+/**
+ * The permission choices of a task running on a backend that honours
+ * `supported` (null = every mode), and the one to show checked: a stored
+ * override the backend does not honour shows the mode it runs in
+ * (`auto` → acceptEdits), and a value the form does not know is kept, raw,
+ * rather than lost.
+ */
+export function taskPermissionOptions(
+  supported: readonly string[] | null,
+  stored: string,
+): { modes: string[]; shown: string } {
+  const modes = offeredPermissionModes(PERMISSION_MODES, supported, ['default']);
+  const shown = stored === 'default' ? stored : effectivePermissionMode(supported, stored);
+  return { modes: modes.includes(shown) ? modes : [...modes, shown], shown };
+}
 
 export const PIPELINES: readonly TaskPipeline[] = ['full', 'code-self', 'code-group'];
 

@@ -53,16 +53,20 @@ export function createWindowPolicy(opts: { dev: boolean; source?: EgressSource }
     if (wantsFreshPolicy(req.method, req.headers)) await source.refresh();
     const host = typeof req.headers.host === 'string' ? req.headers.host : null;
     const inlineScripts = inlineScriptsAllowed(req.url);
+    // Conversation documents and file previews need same-origin framing.
+    const denyFraming = new URL(req.url ?? '/', 'http://localhost').pathname.startsWith('/oauth/');
     const policy = contentSecurityPolicy({
       egressHosts: source.hosts(),
       dev: opts.dev,
       selfHost: host,
       nonce: inlineScripts ? null : createScriptNonce(),
       inlineScripts,
+      denyFraming,
     });
     req.headers[CSP_HEADER.toLowerCase()] = policy;
     // Next falls back to it when the other is missing: never the client's.
     delete req.headers['content-security-policy-report-only'];
+    if (denyFraming) res.setHeader('X-Frame-Options', 'DENY');
     enforceContentSecurityPolicy(res, policy);
   };
 }

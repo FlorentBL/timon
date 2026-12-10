@@ -10,9 +10,13 @@ Whatever backend an agent runs on, Timon hands it its built-in MCP servers. You 
 | `timon` | Acting on Timon: the Kanban, missions, other agents, memory, this documentation. |
 | `timon_ask` | Asking **you**: forms that open in the chat and wait for your answer. |
 | `timon-browser` | Driving the project's built-in browser, while it is running. |
-| `grepai` | Searching the project's semantic index, when the project has one. |
+| `grepai` | Searching the project's semantic index, when the project has one. The agent editor names it only while the grepai module is on. |
 
 They do not appear in the list of the agent editor's **MCP** tab, which only holds the servers you added: the tab shows them on a separate, read-only line. Nothing you select there, and no MCP override on a Kanban task or a mission (`extra_mcp_servers`, an empty list included), removes them. What an agent may do with some `timon` tools (creating agents or projects, declaring MCP servers) depends on the permissions of the account it acts for, set in **Settings → Users**, not on the agent's MCP servers.
+
+## When an agent asks you
+
+An agent acts by default: it does what its permission mode and your request allow, then reports. It asks you a `question` only for a product or design choice you have not settled, or before a public or irreversible gesture (a push, a publication, a message sent, a deletion) you have not already agreed to in the conversation or the project's instructions; never to confirm what you just asked for, and never for a tool's permission, which its permission mode decides. A Kanban task, a routine or a mission another agent started never asks you: its doubts go to the agent that started it.
 
 ## How the names appear
 
@@ -82,6 +86,12 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Ask you for a password, a code or an API key it must never see | `secret_request` |
 | Set up itself during the setup conversation: write its character, recruit its two teammates, create another TIM, finish (and ask for a picture) | `setup_set_soul`, `setup_recruit_team`, `setup_create_tim`, `setup_finish`, `setup_request_avatar` |
 
+### The explanation above a card
+
+Every tool that shows you a card takes an optional `message`, like the two forms of the [`timon_ask` server](#the-explanation-before-the-form): `terminal_propose`, `ui_render`, `secret_request`, `computer_use_propose`, `widgets_propose`, `islands_propose`, `nav_propose`, `ui_navigate`, `workflow_propose`, and `trigger_create` when the trigger runs a script. Timon posts it as an ordinary agent message, in markdown, right above the card and before you decide: why the agent asks, what the command or the change does, what to check. A card that does not open (a refused call, a secret already asked for, a page opened at once during a guided tour) posts no message, and a message is never posted twice.
+
+Agents are told to put every explanation there rather than in their reply: text an agent writes just before a card can stay in its reasoning, and text written after a card that waits for you only arrives once you answered. A card a plugin raises has no such message: it is not the agent speaking.
+
 `kanban_list` returns short rows (id, title, status, type, agent, project,
 priority, dependencies) of the agent's own project, unfinished tasks first, at
 most 100. It leaves out descriptions and closing comments: the agent reads one
@@ -92,15 +102,31 @@ match than were returned, the answer says so with `truncated`, `shown` and
 `total`, so the agent never takes a partial list for the whole board.
 
 `terminal_propose` is for a command the agent may not run itself: one that needs
-`sudo` or a password, or that would stop its own mission (restarting Timon's
-service, for instance). Everything else, the agent runs on its own. The command,
+`sudo` or a password, one that would stop its own mission (restarting Timon's
+service, for instance), or one the task needs that its sandbox, the mission
+fence or its permission mode refused. Such a refusal shows you no Allow/Deny
+card, so this card is how you decide: the agent first looks for a way to do the
+work within its scope, then proposes the command once, its note saying what
+refused it and why it needs it. A command you refused on a card, an Allow/Deny
+card included, is not proposed again. Everything else, the agent runs on its
+own. On an unattended mission (a Kanban task, a routine), the card waits for
+you and the agent names the command in its report. The command,
 on a single line, shows as a card in the mission's conversation, with the agent,
 its project and its note, and a notification leads you to it from anywhere in
 the app. Choose:
 
 - **Allow**: the agent runs it itself. Offered only while the agent can still
   act on your answer, and never on a backend that fixes its permissions when
-  the mission starts (Codex, Grok, Copilot).
+  the mission starts (Codex, Grok, Copilot). Your answer covers that exact
+  command once, for the next five minutes: running it does not show you a
+  second Allow / Deny card. Any other command is asked as usual. Never offered
+  for a command Timon forbids to every agent, in every permission mode:
+  restarting or stopping Timon's service (`systemctl --user restart
+  timon-orchestrator`, also at the end of a one-line rebuild), `timon service`,
+  `timon update`, `timon daemon`, `timon app restart`, `sudo`, `mkfs`,
+  `shutdown`, `reboot`, or deleting the whole disk or home folder. The agent's
+  own tools would refuse it after your click, so the card offers only to paste
+  it or dismiss it, and says in one line why the agent cannot run it.
 - **Paste into a terminal**: the command is typed, without Enter, in the
   terminal of the mission's project, also from a multichat cell. Read it,
   then press Enter yourself. The agent is told you run it. Nothing comes back
@@ -280,6 +306,10 @@ project's agents then report to it, and it to your main agent.
 changes only the fields you pass and never moves the `cwd` of a project that
 already has one. All three need `projects:manage` on the account that launched
 the mission.
+`project_set_role` pins the agent that runs a task type on a project, with the
+same permission. It refuses an agent whose working directory is not the
+project's; pass `force: true` when the agent is meant to serve several projects
+(a researcher or an ops agent, for example).
 
 What a message does depends on its `kind`. A `request` wakes the agent it is
 addressed to and expects an answer; a `response` that answers a request goes
@@ -381,6 +411,8 @@ The agent asks, you click. When it asks several questions, each one has its tab:
 
 Under the choices of each question, a free-text field takes your own words: a remark on the choice you ticked, or your answer when none of the choices fits — tick nothing and write it there. A question needs a ticked choice or some text before you can move on. Nothing is ticked for you in advance.
 
+Once sent, the form stays in the conversation with your answers on it: the choices you ticked and the text you typed, tab by tab, also after you reload the page.
+
 When a choice is something to do, a badge in front of it says who does it: **Agent** means the agent will do it once you pick it, **You** means it is yours to do.
 
 For an open question — the name of a new agent, a phrase — the agent sends no choices and you get one text field instead: type your answer and press Enter. Cancelling the form is not a refusal: the agent is told you did not decide, and may rephrase or go on while stating the assumption it made.
@@ -412,6 +444,21 @@ When the parts differ in difficulty, the agent can sort them into named groups (
 
 The commands the agent gets back carry it all: `timon series role set --group <name>` and `timon series fallback set --group <name>` for the group's choices, `timon task create --plan-group <name>` on the group's tasks. See [Which agent and model run a task](kanban.md#which-agent-and-model-run-a-task) for the order in which these choices are read.
 
+#### Default plan and skipping the dialog
+
+If you pick the same mode and models every time, save them once in **Settings → Missions → Default series plan**: an execution mode and, optionally, one of your model presets for the primary models and one for the fallbacks (the presets you save from the planner itself). The default belongs to your account, like the presets: another account on the same installation has its own.
+
+The switch **Skip the series plan dialog and launch with this plan** is off by default, so nothing changes until you turn it on. Once it is on, `kanban_plan` does not wait for you: it returns the default plan at once, in the same shape as an answer you would have submitted (`plan`, `commands`, and `integration` when the project lands through a pull request). `plan.note` says the plan was applied without asking, so the agent does not take it for a choice you just made. This works in unattended missions too, which is what it is for.
+
+The dialog still opens when:
+
+- no default mode is saved, even if the switch was on;
+- the mission belongs to no account (a mission started with the daemon token only);
+- you ask to choose this time ("let me pick the models for this one"): the agent then calls `kanban_plan` with `ask: true`;
+- the default cannot be applied, for example because the project refuses its branch.
+
+A preset deleted since is simply left out: that column then follows the project's roles. Groups of workstreams and the branch field are not part of the default; the project's own landing rules apply exactly as after a submitted plan.
+
 ### Getting the right form
 
 Ask in the words of what you want: "plan this on the Kanban", "create the tasks for this", "run these in parallel", "which models for this job" lead to `kanban_plan`; "ask me before you…" leads to `question`.
@@ -424,7 +471,7 @@ These tools were called `ask_user` and `ask_series_plan`, on a server named `tim
 
 The Allow / Deny card that appears when an agent wants to run something sensitive is raised by the backend, not chosen by the agent. How it behaves depends on the backend: see [Agents](agents.md#skills-and-tools).
 
-When the request is a one-line shell command and your account may open a terminal, the card offers a third choice between **Allow** and **Deny**: **Paste into a terminal** refuses the command to the agent and types it, without Enter, in the terminal of the mission's project, for you to run.
+When the request is a one-line shell command and your account may open a terminal, the card reads like a command request: "*agent* asks to run a command", the agent's description of it, then the command alone on its line with a copy button, instead of the raw input of the call. Besides **Allow**, **Always allow** (with what it covers) and **Deny**, it offers **Paste into a terminal**, which refuses the command to the agent and types it, without Enter, in the terminal of the mission's project, for you to run. For a command Timon forbids to every agent (see the list under **Allow** above), the card offers no Allow at all; when you cannot open a terminal, the agent is refused it without a card and names the command in its report.
 
 ## The guided tour
 

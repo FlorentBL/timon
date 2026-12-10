@@ -27,7 +27,7 @@ export { Field, PAPER_CLASS } from '@/components/form-field';
 export { AttachmentsField, type AttachmentItem } from '@/components/attachments-field';
 
 export const INPUT_CLASS =
-  'w-full rounded-lg bg-muted/50 px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
+  'w-full rounded-lg bg-muted/50 px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
 
 /** A control of the right column: white on the block's tint in the light theme, a shade darker on hover. */
 export const FIELD_PAPER_CLASS = 'bg-white hover:bg-white/60 dark:bg-muted/50 dark:hover:bg-muted/80';
@@ -136,6 +136,8 @@ export type ChoiceOption<V extends string | number> = {
   color?: string;
   /** Colours the label (a text utility), e.g. a high priority. */
   textClass?: string;
+  /** One line under the label in the list, for a choice whose name is not enough. */
+  hint?: string;
 };
 
 /**
@@ -230,7 +232,14 @@ export function ChoiceSelect<V extends string | number>({ id, label, value, opti
                 )}
               >
                 {OptionIcon && <OptionIcon className="size-3.5 flex-none" style={{ color: o.color }} />}
-                <span className={cn('min-w-0 flex-1 truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                {o.hint ? (
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn('truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                    <span data-choice-hint="" className="text-[11.5px] leading-snug text-muted-foreground">{o.hint}</span>
+                  </span>
+                ) : (
+                  <span className={cn('min-w-0 flex-1 truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                )}
                 {selected && <Check className="size-3.5 flex-none text-primary" aria-hidden />}
               </button>
             );
@@ -312,7 +321,7 @@ export function AgentPicker({ agents, value, onChange, invalid }: {
             data-agent-search=""
             aria-label={t('taskForm.agentFilter')}
             placeholder={t('taskForm.agentFilter')}
-            className="h-7 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70"
+            className="h-7 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
           />
         </div>
         <div id={listId} role="listbox" aria-label={t('taskForm.agent')} className="min-h-0 flex-1 overflow-y-auto p-1.5">

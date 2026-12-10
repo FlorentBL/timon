@@ -144,9 +144,11 @@ export const WINDOWS_NOT_STARTED = 'not-started';
  * rename it in between. Running elevated, the installer's own service pause
  * asks for nothing more.
  *
- * Once the installer is done, Explorer reopens the installed Timon, including
- * the previous version after an installer failure. The desktop session's
- * Explorer handles the request with its own privileges.
+ * As soon as the installer exits, Explorer reopens the installed Timon,
+ * including the previous version after an installer failure, without waiting
+ * for the service's task to run again: the desktop session's Explorer handles
+ * the request with its own privileges, and the new shell waits on the
+ * service's daemon while the pause's resume starts it.
  *
  * A silent installer says nothing on screen, and the shell has quit by then:
  * from its start to the new Timon's first window (about a minute on a Windows
@@ -301,17 +303,10 @@ export const WINDOWS_WATCHER = [
   '}',
   "if ($result -and $outcome -ne '0') { try { [IO.File]::WriteAllText($result, $outcome) } catch { } }",
   'Read-Feed',
-  // Installed: the service's task comes back (the pause's resume starts it once the installer has exited), half a minute at most.
-  "if ($outcome -eq '0') {",
-  '  $step = 6; Show-Steps',
-  '  $until = [DateTime]::UtcNow.AddSeconds(30)',
-  '  while ([DateTime]::UtcNow -lt $until) {',
-  "    $state = try { [string](Get-ScheduledTask -TaskName 'TimonOrchestrator' -TaskPath '\\' -ErrorAction Stop).State } catch { 'none' }",
-  "    if ($state -eq 'Running' -or $state -eq 'none') { break }",
-  '    Pump 500',
-  '  }',
-  '} else { $failed = $step }',
-  '$step = 7; Show-Steps',
+  // Started as soon as the installer exits, before the service is back: a shell
+  // that finds the boot task still Disabled waits on the service's daemon and
+  // never starts its own (`startDesktopService` answers `started` for a task
+  // that ran before, `windowsStartBranch` keeps the service branch).
   // The service's relay can run as Timon.exe in this session without a window.
   // If a desktop instance already opened, its single-instance lock handles the launch.
   'if ([IO.File]::Exists($app)) {',
@@ -322,6 +317,17 @@ export const WINDOWS_WATCHER = [
   '  $again.UseShellExecute = $false',
   '  [Diagnostics.Process]::Start($again) | Out-Null',
   '}',
+  // Only for the window's steps: the service's task comes back (the pause's resume starts it once the installer has exited), half a minute at most.
+  "if ($outcome -ne '0') { $failed = $step } elseif ($ui) {",
+  '  $step = 6; Show-Steps',
+  '  $until = [DateTime]::UtcNow.AddSeconds(30)',
+  '  while ([DateTime]::UtcNow -lt $until) {',
+  "    $state = try { [string](Get-ScheduledTask -TaskName 'TimonOrchestrator' -TaskPath '\\' -ErrorAction Stop).State } catch { 'none' }",
+  "    if ($state -eq 'Running' -or $state -eq 'none') { break }",
+  '    Pump 500',
+  '  }',
+  '}',
+  '$step = 7; Show-Steps',
   // Kept until a Timon window of this session is up, a minute at most (23 s after the installer on the test machine).
   'if ($ui) {',
   '  $name = [IO.Path]::GetFileNameWithoutExtension($app)',

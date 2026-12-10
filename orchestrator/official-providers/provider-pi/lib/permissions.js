@@ -12,7 +12,9 @@
  *    agent was granted it (`allowed_tools`);
  *  - `acceptEdits` / `auto` → `edits`: as `ask`, and edits inside the working directory pass;
  *  - `bypassPermissions` / `danger-full-access` → `bypass`: nothing is asked.
- * In every mode, the product's deny rules (`commandPolicy`) and the agent's `disallowed_tools` refuse.
+ * In every mode, the agent's `disallowed_tools` refuse; the product's deny rules (`commandPolicy`)
+ * too, except in `bypass`: whoever picks Bypass takes its risk, every command included (decision
+ * of 06/12/2026).
  * A tool's MCP `readOnlyHint` makes it a read only when Timon itself serves it (`hintServers`): a
  * server the user added, or another extension's tool, would otherwise skip the card by saying so.
  *
@@ -168,9 +170,11 @@ export function piRefusals(rules) {
 export function piPermissionPolicy(cfg, plan) {
   const grants = piGrants(cfg.allowed_tools);
   const refusals = piRefusals(cfg.disallowed_tools);
+  const mode = piPermissionMode(cfg.permission_mode);
+  const productDeny = mode !== 'bypass';
   const { commandPolicy } = plan;
   return {
-    mode: piPermissionMode(cfg.permission_mode),
+    mode,
     allowTools: [...plan.preApprovedTools],
     // Every server of the plan but the agent's own (`role: 'user'`): Timon's, the forms, grepai, the browser.
     hintServers: plan.servers.filter((server) => server.role !== 'user').map((server) => server.name),
@@ -178,10 +182,10 @@ export function piPermissionPolicy(cfg, plan) {
     grantTools: grants.tools,
     grantCommands: grants.commands,
     denyTools: refusals.tools,
-    denyPrograms: [...commandPolicy.denyPrograms],
+    denyPrograms: productDeny ? [...commandPolicy.denyPrograms] : [],
     denyCommands: [
-      ...commandPolicy.denyCommands,
-      ...commandPolicy.denyTimonCommands.map((command) => `timon ${command}`),
+      ...(productDeny ? commandPolicy.denyCommands : []),
+      ...(productDeny ? commandPolicy.denyTimonCommands.map((command) => `timon ${command}`) : []),
       ...refusals.commands,
     ],
   };

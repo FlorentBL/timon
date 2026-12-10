@@ -4,7 +4,7 @@
 //   2. "Add to this profile" (profile 1): the daemon opens THAT profile on the install page and waits; the extension is then added
 //      (simulated: the browser restarts with it and its folder appears on disk) and the profile turns "connected" with no click;
 //   3. the same for profile 2;
-//   4. the single autonomy switch needs the explicit consent once, and both profiles then apply it;
+//   4. autonomous agents are on by default; the single switch can be turned off, and back on with the explicit consent, and both profiles apply it;
 //   5. an agent acts in profile 2 (a window of its own opens there, not in profile 1);
 //   6. an extension installed on its own finds Timon, asks to connect, and a person approves in one click.
 // Screenshots (light and dark) go to $CAPTURE_DIR (default /tmp/timon-captures) as O-*.png.
@@ -215,16 +215,20 @@ try {
     step(`the extension appeared in ${name}: paired by itself, the row is "connected"`);
   }
 
-  // 4. One switch. Off by default; consent needed once; both profiles apply it.
-  const consentless = await api("PUT", "/autonomy", { enabled: true });
-  check(consentless.status === 400 && consentless.json.code === "consent_required", `no consent, no switch: ${JSON.stringify(consentless)}`);
-  check((await profiles()).every((p) => p.autonomy === false), "autonomy is off in both profiles by default");
+  // 4. One switch. On by default; switching it off, then on again, needs the explicit consent; both profiles apply it.
+  await until("both profiles to be on by default", async () => (await profiles()).every((p) => p.autonomy === true), 120_000);
+  step("autonomous agents are on by default in both profiles");
+  const off = await api("PUT", "/autonomy", { enabled: false });
+  check(off.status === 200 && off.json.enabled === false, `switch off: ${JSON.stringify(off)}`);
+  // The extensions read the shared settings on their next 30-second tick.
+  await until("both profiles to apply the switch off", async () => (await profiles()).every((p) => p.autonomy === false), 120_000);
   const refused = await tool("switch_profile", { profile: "Second" });
   const attempt = await tool("tabs_create", { url: `${siteUrl}/` });
   check(attempt.error && /switched off/.test(attempt.text), `the agent is refused while it is off: ${attempt.text}`);
+  const consentless = await api("PUT", "/autonomy", { enabled: true });
+  check(consentless.status === 400 && consentless.json.code === "consent_required", `no consent, no switch: ${JSON.stringify(consentless)}`);
   const on = await api("PUT", "/autonomy", { enabled: true, consent: true });
   check(on.status === 200 && on.json.enabled === true && typeof on.json.consented_at === "number", `switch on: ${JSON.stringify(on)}`);
-  // The extensions read the shared settings on their next 30-second tick.
   await until("both profiles to apply the switch", async () => (await profiles()).every((p) => p.autonomy === true), 120_000);
   step("one switch, one consent: both profiles apply autonomous agents");
   void refused;

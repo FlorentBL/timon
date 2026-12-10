@@ -32,11 +32,15 @@
     },
     "permission": "autorisation",
     "permissionToUse": "L'agent demande l'autorisation d'utiliser {tool}",
+    "lateAnswerHint": "Expiré — vous pouvez encore répondre ; votre réponse parviendra à l'agent sous forme de nouveau message",
+    "lateAnswerSent": "Réponse envoyée à l'agent dans un nouveau message.",
+    "lateAnswerNotified": "La tâche est close : votre réponse n'a pas été envoyée à l'agent, une notification vous a été adressée.",
     "permissionState": {
       "pending": "en attente",
       "allowed": "autorisé",
       "denied": "refusé",
       "expired": "expiré",
+      "late": "expiré, réponse possible",
       "pasted": "collé"
     },
     "unexpectedReaderResult": "Résultat de lecture de fichier inattendu",

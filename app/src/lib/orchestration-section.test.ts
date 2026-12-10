@@ -2,7 +2,9 @@
  * The "Orchestration" tab of the agent editor
  * (`components/agent-editor/orchestration-section.tsx`), mounted in jsdom:
  * the inherited list shown as such, the override, "all" / "none", and the
- * daemon's refusal put on screen. The daemon is a stubbed `fetch`.
+ * refusal the editor's Save hands back. The section holds no selection of its
+ * own: a small host keeps it, as the editor's draft does. The daemon is a
+ * stubbed `fetch`, for `writeOrchestrates`.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +23,7 @@ const ROSTER = [
 
 type Call = { url: string; method: string; body: unknown };
 
-async function mount(agent: Agent | null, reply?: (call: Call) => Response, extra: { roster?: typeof ROSTER; teams?: { id: string; name: string; color: string | null }[]; onDirtyChange?: (dirty: boolean) => void } = {}) {
+async function mount(agent: Agent | null, reply?: (call: Call) => Response, extra: { roster?: typeof ROSTER; teams?: { id: string; name: string; color: string | null }[]; error?: string | null } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/agents', pretendToBeVisual: true });
   const install = (key: string, value: unknown) => {
@@ -43,17 +45,27 @@ async function mount(agent: Agent | null, reply?: (call: Call) => Response, extr
   const React = await import('react');
   install('React', React);
   const { createRoot } = await import('react-dom/client');
-  const { OrchestrationSection } = await import('../components/agent-editor/orchestration-section');
+  const { OrchestrationSection, writeOrchestrates } = await import('../components/agent-editor/orchestration-section');
+  type Picked = Parameters<typeof writeOrchestrates>[1];
 
-  const saved: unknown[] = [];
+  // Stands for the editor: holds the pick, and drops it when another agent opens.
+  const picks: (Picked | null)[] = [];
+  function Host({ shown }: { shown: Agent | null }) {
+    const [picked, setPicked] = React.useState<Picked | null>(null);
+    const [prev, setPrev] = React.useState(shown?.name);
+    if (prev !== shown?.name) { setPrev(shown?.name); setPicked(null); }
+    picks.push(picked);
+    return React.createElement(OrchestrationSection, { agent: shown, roster: extra.roster ?? ROSTER, teams: extra.teams ?? [], selection: picked, onSelectionChange: setPicked, error: extra.error });
+  }
   const root = createRoot(document.getElementById('root')!);
   await React.act(async () => {
-    root.render(React.createElement(OrchestrationSection, { agent, roster: extra.roster ?? ROSTER, teams: extra.teams ?? [], onDirtyChange: extra.onDirtyChange, onSaved: (a: unknown) => { saved.push(a); } }));
+    root.render(React.createElement(Host, { shown: agent }));
   });
 
   const rerender = (next: Agent | null) => React.act(async () => {
-    root.render(React.createElement(OrchestrationSection, { agent: next, roster: extra.roster ?? ROSTER, teams: extra.teams ?? [], onDirtyChange: extra.onDirtyChange, onSaved: (a: unknown) => { saved.push(a); } }));
+    root.render(React.createElement(Host, { shown: next }));
   });
+  const write = (name: string) => writeOrchestrates(name, picks.at(-1)!);
   const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
   const $$ = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel));
   const rows = () => $$('[data-orchestration-row]').map((el) => el.getAttribute('data-orchestration-row'));
@@ -75,13 +87,13 @@ async function mount(agent: Agent | null, reply?: (call: Call) => Response, extr
     dom.window.close();
     install('fetch', realFetch);
   };
-  return { $, $$, rows, options, search, add, remove, click, state, calls, saved, rerender, unmount };
+  return { $, $$, rows, options, search, add, remove, click, state, calls, picks, write, rerender, unmount };
 }
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-test('an inherited list is shown as such, from the daemon\'s answer, with nothing to apply', async () => {
+test('an inherited list is shown as such, from the daemon\'s answer, with no button of its own to write it', async () => {
   const r = await mount({ name: 'boss', orchestrates: null, effective_orchestrates: ['alice', 'bob'], orchestrates_source: 'reports_to' });
   try {
     assert.equal(r.state(), 'inherited');
@@ -89,23 +101,27 @@ test('an inherited list is shown as such, from the daemon\'s answer, with nothin
     assert.match(document.body.textContent!, /Inherited: the agents that report to it/);
     await r.search('boss');
     assert.deepEqual(r.options(), [], 'an agent is never offered itself');
-    assert.equal((r.$('[data-orchestration-apply]') as HTMLButtonElement).disabled, true);
+    assert.equal(r.$('[data-orchestration-apply]'), null, 'the editor\'s Save writes the list');
+    assert.ok(!/\bApply\b/.test(document.body.textContent!));
     assert.equal((r.$('[data-orchestration-restore]') as HTMLButtonElement).disabled, true);
+    assert.deepEqual(r.calls.filter((c) => c.method !== 'GET'), [], 'showing the tab writes nothing');
   } finally { await r.unmount(); }
 });
 
-test('adding an agent from the search overrides the inheritance, and Apply writes the list through the protected route', async () => {
-  const r = await mount(
-    { name: 'boss', orchestrates: null, effective_orchestrates: ['alice'], orchestrates_source: 'reports_to' },
-    () => json({ name: 'boss', orchestrates: ['alice', 'carol'], effective_orchestrates: ['alice', 'carol'], orchestrates_source: 'explicit' }),
-  );
+test('adding an agent from the search overrides the inheritance in the host\'s draft, and writes nothing by itself', async () => {
+  const r = await mount({ name: 'boss', orchestrates: null, effective_orchestrates: ['alice'], orchestrates_source: 'reports_to' });
   try {
     await r.add('carol');
     assert.equal(r.state(), 'unsaved');
     assert.deepEqual(r.rows(), ['alice', 'carol']);
-    await r.click(r.$('[data-orchestration-apply]')!);
-    assert.deepEqual(r.calls, [{ url: '/api/ui/agents/boss/orchestrates', method: 'PUT', body: { orchestrates: ['alice', 'carol'] } }]);
-    assert.equal(r.saved.length, 1);
+    assert.deepEqual(r.picks.at(-1), { kind: 'list', names: ['alice', 'carol'] });
+    assert.deepEqual(r.calls.filter((c) => c.method !== 'GET'), []);
+  } finally { await r.unmount(); }
+});
+
+test('the list the daemon stores after a save shows as set by hand', async () => {
+  const r = await mount({ name: 'boss', orchestrates: ['alice', 'carol'], effective_orchestrates: ['alice', 'carol'], orchestrates_source: 'explicit' });
+  try {
     assert.equal(r.state(), 'explicit');
     assert.match(document.body.textContent!, /Set by hand/);
     assert.equal((r.$('[data-orchestration-restore]') as HTMLButtonElement).disabled, false);
@@ -137,7 +153,7 @@ test('an orchestrator inheriting "everybody" shows no list; None then lets one c
   } finally { await r.unmount(); }
 });
 
-test('"All" writes "*", "None" writes an empty list, and restoring the inheritance writes null', async () => {
+test('"All" writes "*", "None" an empty list, and restoring the inheritance null, through the protected route', async () => {
   const r = await mount(
     { name: 'boss', orchestrates: ['alice'], effective_orchestrates: ['alice'], orchestrates_source: 'explicit' },
     (call) => json({ name: 'boss', orchestrates: (call.body as { orchestrates: Raw }).orchestrates, effective_orchestrates: [], orchestrates_source: 'explicit' }),
@@ -145,31 +161,33 @@ test('"All" writes "*", "None" writes an empty list, and restoring the inheritan
   try {
     await r.click(r.$('[data-orchestration-all]')!);
     assert.ok(r.$('[data-orchestration-everyone]'));
-    await r.click(r.$('[data-orchestration-apply]')!);
+    await r.write('boss');
     await r.click(r.$('[data-orchestration-none]')!);
     assert.deepEqual(r.rows(), []);
     assert.match(document.body.textContent!, /Nobody/);
-    await r.click(r.$('[data-orchestration-apply]')!);
+    await r.write('boss');
     await r.click(r.$('[data-orchestration-restore]')!);
-    assert.equal(r.state(), 'unsaved', 'back on the default, still to be written');
-    await r.click(r.$('[data-orchestration-apply]')!);
-    assert.deepEqual(r.calls.map((c) => c.body), [{ orchestrates: '*' }, { orchestrates: [] }, { orchestrates: null }]);
+    assert.equal(r.state(), 'unsaved', 'back on the default, still to be saved');
+    const back = await r.write('boss');
+    assert.equal(back.ok, true);
+    assert.deepEqual(r.calls.filter((c) => c.method !== 'GET'), [
+      { url: '/api/ui/agents/boss/orchestrates', method: 'PUT', body: { orchestrates: '*' } },
+      { url: '/api/ui/agents/boss/orchestrates', method: 'PUT', body: { orchestrates: [] } },
+      { url: '/api/ui/agents/boss/orchestrates', method: 'PUT', body: { orchestrates: null } },
+    ]);
   } finally { await r.unmount(); }
 });
 
-test('a refusal from the daemon is shown with its reason, and the edit stays pending', async () => {
+test('a refusal from the daemon comes back as a sentence with its reason, never as a throw', async () => {
   const r = await mount(
     { name: 'boss', orchestrates: null, effective_orchestrates: [], orchestrates_source: 'reports_to' },
     () => json({ error: 'forbidden', reason: 'an agent cannot change who orchestrates whom' }, 403),
   );
   try {
     await r.add('alice');
-    await r.click(r.$('[data-orchestration-apply]')!);
-    const alert = r.$('[role="alert"]')!;
-    assert.match(alert.textContent!, /The daemon refused the change: an agent cannot change who orchestrates whom/);
-    assert.equal(r.state(), 'unsaved');
-    assert.equal(r.saved.length, 0);
-    assert.equal((r.$('[data-orchestration-apply]') as HTMLButtonElement).disabled, false, 'can be retried');
+    const back = await r.write('boss');
+    assert.deepEqual(back, { ok: false, message: 'The daemon refused the change: an agent cannot change who orchestrates whom' });
+    assert.equal(r.state(), 'unsaved', 'the pick stays pending');
   } finally { await r.unmount(); }
 });
 
@@ -180,8 +198,16 @@ test('another failure, or an answer without a reason, is not passed off as a ref
   );
   try {
     await r.add('alice');
-    await r.click(r.$('[data-orchestration-apply]')!);
-    assert.match(r.$('[role="alert"]')!.textContent!, /Could not update the list: no reason given/);
+    const back = await r.write('boss');
+    assert.equal(back.ok, false);
+    assert.match(back.ok ? '' : back.message, /Could not update the list: no reason given/);
+  } finally { await r.unmount(); }
+});
+
+test('the reason a save could not write the list is shown on the tab', async () => {
+  const r = await mount({ name: 'boss', orchestrates: null, effective_orchestrates: [], orchestrates_source: 'reports_to' }, undefined, { error: 'The daemon refused the change: no' });
+  try {
+    assert.match(r.$('[role="alert"]')!.textContent!, /The daemon refused the change: no/);
   } finally { await r.unmount(); }
 });
 
@@ -209,56 +235,19 @@ test('the search finds by name, role or project, and offers only agents not chos
     await r.search('zzz');
     assert.match(document.body.textContent!, /No agent matches/);
     await r.add('bob');
-    await r.click(r.$('[data-orchestration-apply]')!);
-    assert.deepEqual(r.calls[0]!.body, { orchestrates: ['bob', 'carol'] });
+    await r.write('boss');
+    assert.deepEqual(r.calls.find((c) => c.method === 'PUT')!.body, { orchestrates: ['bob', 'carol'] });
   } finally { await r.unmount(); }
 });
 
-test('an unapplied selection is reported as dirty, and Apply or another agent clears it', async () => {
-  const reports: boolean[] = [];
-  const r = await mount(
-    { name: 'boss', orchestrates: null, effective_orchestrates: ['alice'], orchestrates_source: 'reports_to' },
-    () => json({ name: 'boss', orchestrates: ['alice', 'carol'], effective_orchestrates: ['alice', 'carol'], orchestrates_source: 'explicit' }),
-    { onDirtyChange: (d) => { reports.push(d); } },
-  );
+test('another agent starts from its own stored list', async () => {
+  const r = await mount({ name: 'boss', orchestrates: null, effective_orchestrates: ['alice'], orchestrates_source: 'reports_to' });
   try {
-    assert.equal(reports.at(-1), false, 'nothing picked yet');
     await r.add('carol');
-    assert.equal(reports.at(-1), true);
-    await r.click(r.$('[data-orchestration-apply]')!);
-    assert.equal(reports.at(-1), false, 'a successful Apply clears it');
-
-    await r.remove('carol');
-    assert.equal(reports.at(-1), true);
+    assert.equal(r.state(), 'unsaved');
     await r.rerender({ name: 'alice', orchestrates: ['bob'], effective_orchestrates: ['bob'], orchestrates_source: 'explicit' });
-    assert.equal(reports.at(-1), false, 'another agent starts clean');
+    assert.equal(r.state(), 'explicit');
     assert.deepEqual(r.rows(), ['bob']);
-  } finally { await r.unmount(); }
-});
-
-test('a refused Apply keeps the selection dirty', async () => {
-  const reports: boolean[] = [];
-  const r = await mount(
-    { name: 'boss', orchestrates: null, effective_orchestrates: [], orchestrates_source: 'reports_to' },
-    () => json({ error: 'forbidden', reason: 'no' }, 403),
-    { onDirtyChange: (d) => { reports.push(d); } },
-  );
-  try {
-    await r.add('alice');
-    await r.click(r.$('[data-orchestration-apply]')!);
-    assert.equal(reports.at(-1), true);
-  } finally { await r.unmount(); }
-});
-
-test('the host re-sending the same agent with other fields does not drop a pending selection', async () => {
-  const reports: boolean[] = [];
-  const agent = { name: 'boss', orchestrates: null, effective_orchestrates: ['alice'], orchestrates_source: 'reports_to' as const };
-  const r = await mount(agent, undefined, { onDirtyChange: (d) => { reports.push(d); } });
-  try {
-    await r.add('carol');
-    await r.rerender({ ...agent, model: 'other' } as Agent);
-    assert.equal(reports.at(-1), true);
-    assert.deepEqual(r.rows(), ['alice', 'carol']);
   } finally { await r.unmount(); }
 });
 

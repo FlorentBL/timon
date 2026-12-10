@@ -5,7 +5,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBody, buildInitial, formProblems, matchesFilter, tabCounts, tabOfProblem, type TaskFormSource } from './task-form-model';
+import {
+  buildBody, buildInitial, formProblems, matchesFilter, tabCounts, tabOfProblem, taskPermissionOptions, type TaskFormSource,
+} from './task-form-model';
 
 const TASK: TaskFormSource = {
   id: 't1', title: 'Ship it', agent_name: 'coder', priority: 4, deps: '["a","b"]', type: 'code',
@@ -104,4 +106,13 @@ test('a filter ignores case and accents', () => {
   assert.equal(matchesFilter('ECHEANCE', 'Échéance du lot'), true); // french-ok: an accented label, the folding under test
   assert.equal(matchesFilter('', 'anything'), true);
   assert.equal(matchesFilter('zz', 'abc', null), false);
+});
+
+test('the permission choices are the backend\'s, inherit always first, a stored mode shown as it runs', () => {
+  const noJudge = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+  assert.deepEqual(taskPermissionOptions(null, 'default'), { modes: ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'], shown: 'default' });
+  assert.deepEqual(taskPermissionOptions(noJudge, 'auto'), { modes: noJudge, shown: 'acceptEdits' });
+  assert.deepEqual(taskPermissionOptions(['plan'], 'default').modes, ['default', 'plan']);
+  // A value the form does not know stays visible rather than lost.
+  assert.deepEqual(taskPermissionOptions(null, 'dontAsk').modes.at(-1), 'dontAsk');
 });

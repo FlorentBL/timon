@@ -13,7 +13,7 @@ import type { TerminalOpenRequest } from '@/lib/terminal-web';
 const request = (over: Partial<CommandRequestView> = {}): CommandRequestView => ({
   id: 'r1', missionId: 'm1', agent: 'timon.coder', command: 'sudo systemctl restart nginx', note: null,
   sessionId: null, project: 'timon', missionTitle: 'Fix nginx', taskId: null,
-  choices: ['allow', 'paste', 'deny'], status: 'pending', createdAt: 1, resolvedAt: null, ...over,
+  choices: ['allow', 'paste', 'deny'], agentForbidden: null, status: 'pending', createdAt: 1, resolvedAt: null, ...over,
 });
 
 type Call = { method: string; url: string; body?: unknown };
@@ -88,6 +88,26 @@ test('three choices where the agent can run the command itself, two on a sandbox
 
   await w.render(request({ id: 'r2', choices: ['paste', 'deny'] }));
   assert.deepEqual(w.buttons(), ['paste', 'deny']);
+});
+
+test('a command no agent may run offers no allow and says why in one line', async (t) => {
+  const w = await mount(t);
+  await w.render(request());
+  assert.ok(!document.querySelector('[data-agent-forbidden]'), 'an ordinary command has no such line');
+
+  await w.render(request({
+    id: 'r-restart', command: 'systemctl --user restart timon-orchestrator', choices: ['paste', 'deny'], agentForbidden: 'timon',
+  }));
+  assert.deepEqual(w.buttons(), ['paste', 'deny']);
+  assert.ok(w.ran(), '"I ran it" stays offered');
+  const line = document.querySelector('[data-agent-forbidden]');
+  assert.equal(line?.textContent, 'The agent cannot run this command: it would restart Timon.');
+
+  await w.render(request({ id: 'r-sudo', choices: ['paste', 'deny'], agentForbidden: 'machine' }));
+  assert.match(document.querySelector('[data-agent-forbidden]')?.textContent ?? '', /acts on the whole machine/);
+
+  await w.render(request({ id: 'r-done', choices: ['paste', 'deny'], agentForbidden: 'timon', status: 'paste', resolvedAt: 2 }));
+  assert.ok(!document.querySelector('[data-agent-forbidden]'), 'a decided card drops it');
 });
 
 test('a replayed card takes the buttons the daemon offers now', async (t) => {

@@ -267,6 +267,9 @@ export function registerRoutes(router: Router): void {
   router.put('/api/plugins/:id/settings', (req, res) => {
     const id = String(req.params.id ?? '');
     if (!visiblePlugin(req, id)) return void res.status(404).json(apiError('plugin_unknown', 'unknown plugin'));
+    // A setting holds for the whole instance, and one may widen what missions reach (a provider's
+    // switch that opens Unix sockets to its launches): the operator's, like enabling a plugin.
+    if (rejectIfNotSuperadmin(req, res)) return;
     const status = loaderFromApp(req.app)?.list().find((p) => p.id === id);
     const key = typeof req.body?.key === 'string' ? req.body.key : '';
     const setting = status?.manifest?.settings.find((candidate) => candidate.key === key);

@@ -25,6 +25,7 @@ import {
   createTerminalSession,
   fetchTerminalStatus,
   TERMINAL_OPEN_EVENT,
+  TERMINAL_SHOWN_EVENT,
   type TerminalOpenEventDetail,
 } from '@/lib/terminal-web';
 import { useTerminalScope } from './use-terminal-scope';
@@ -48,13 +49,14 @@ export function TerminalOpener(): null {
       // No workspace on this view yet: nothing to show a terminal in.
       if (!present.current) return;
       detail.accepted = true;
-      void openTerminalSession(target.scope,{ cwd: detail.cwd, sessionId: detail.sessionId, insert: detail.insert }, {
+      detail.settled = openTerminalSession(target.scope, { cwd: detail.cwd, sessionId: detail.sessionId, insert: detail.insert }, {
         status: () => fetchTerminalStatus(),
         create: (input) => createTerminalSession(input),
         show: (content) => openInIsland(content, { edge: 'float' }),
         insert: queueTerminalInsert,
       }).then((outcome) => {
-        if (outcome.kind === 'unavailable') toast.error(t(`terminal.unavailable.${outcome.reason}`, { settingsPath: settingsPath('interface', 'terminal') }));
+        if (outcome.kind === 'opened') window.dispatchEvent(new Event(TERMINAL_SHOWN_EVENT));
+        else if (outcome.kind === 'unavailable') toast.error(t(`terminal.unavailable.${outcome.reason}`, { settingsPath: settingsPath('interface', 'terminal') }));
       }).catch((err: Error) => {
         toast.error(t('terminal.errors.create', { error: err.message }));
       });

@@ -400,6 +400,43 @@ test('settingStatus never returns a secret value, and a cleartext row is reseale
   });
 });
 
+test('a plugin\'s settings: an anonymous caller stops at the daemon\'s auth, a member cannot write them, the operator can', async () => {
+  const token = 'plugin-settings-test-daemon-token';
+  await withDaemon(['ok'], () => ({}), async ({ d, loader }) => {
+    await loader.update();
+    const url = d.url('/api/plugins/fixture-ok/settings');
+    const put = (headers: Record<string, string>) => fetch(url, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ key: 'greeting', value: 'hijacked' }),
+    });
+    assert.equal((await fetch(url)).status, 401, 'anonymous GET');
+    const anonymous = await put({});
+    assert.equal(anonymous.status, 401, 'anonymous PUT');
+    assert.deepEqual(await anonymous.json(), { error: 'unauthorized' });
+    assert.equal((await put({ authorization: 'Bearer not-the-token' })).status, 401);
+    assert.equal(dbApi.pluginKvGet('fixture-ok', '@settings/greeting'), undefined, 'nothing written');
+    const operator = await put({ authorization: `Bearer ${token}` });
+    assert.equal(operator.status, 200);
+    assert.equal(dbApi.pluginKvGet('fixture-ok', '@settings/greeting'), JSON.stringify('hijacked'));
+  }, token);
+  dbApi.pluginKvSet('fixture-ok', '@settings/greeting', JSON.stringify('bonjour'));
+});
+
+test('a member who sees a plugin cannot change its settings: they hold for the whole instance', async () => {
+  await withDaemon(['ok'], () => ({}), async ({ d, loader }) => {
+    await loader.update();
+    const before = dbApi.pluginKvGet('fixture-ok', '@settings/greeting');
+    const res = await fetch(d.url('/api/plugins/fixture-ok/settings'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-test-permissions': 'plugin:fixture-ok' },
+      body: JSON.stringify({ key: 'greeting', value: 'member' }),
+    });
+    assert.equal(res.status, 403, 'refused as not the operator');
+    assert.equal(dbApi.pluginKvGet('fixture-ok', '@settings/greeting'), before, 'nothing written');
+  });
+});
+
 test('PUT of a secret setting stores a sealed envelope and GET still returns empty', async () => {
   await withDaemon(['ok'], () => ({}), async ({ d, loader }) => {
     await loader.update();

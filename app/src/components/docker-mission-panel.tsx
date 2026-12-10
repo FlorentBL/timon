@@ -1,15 +1,15 @@
 'use client';
 
 /**
- * Docker block of the chat's right rail, next to the Grepai and Git blocks.
+ * Docker block of the chat's right rail, next to the Git block.
  *
  * What one wants to see without leaving the conversation: is the project's
  * stack up, on which local URL, and which service fell. The three gestures
  * (start / restart / stop) are there too — they are nearly always the first
  * thing done when an agent reports "the site does not answer".
  *
- * The block disappears when the project has no container: unlike a missing
- * grepai index, not using Docker is not a gap worth flagging.
+ * The block disappears when the project has no container: not using Docker
+ * is not a gap worth flagging.
  *
  * Markup modelled on the Mission block of `chat-client` (same `<section>`,
  * same 68px/1fr grid) so that the rail's blocks stay aligned.
@@ -47,7 +47,7 @@ type Docker = {
   build_error: string | null;
 };
 
-/** Same cadence as the neighbouring Grepai block. */
+/** How often the block rereads the stack. */
 const POLL_MS = 4000;
 
 export function DockerMissionPanel({ slug }: { slug: string | null }) {

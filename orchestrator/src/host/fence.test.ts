@@ -33,6 +33,31 @@ test('the policy refuses a relative path or a NUL, which the launcher would misr
   assert.throws(() => encodeFencePolicy({ readOnly: [], readWrite: ['/a\0/b'], unixSockets: 'allow' }), /NUL/);
 });
 
+test('an unguarded mission\'s policy reaches the launcher with sockets allowed and the home writable, the Timon home never', { skip: process.platform === 'win32' && 'Linux paths' }, async () => {
+  const { TimonConfigSchema } = await import('../config/schema.js');
+  const { resolveFence } = await import('./isolation.js');
+  const { renderLandlockPolicy } = await import('./landlock.js');
+  const dirs: Record<string, string[]> = { '/': ['usr', 'home'], '/home': ['u'], '/home/u': ['.timon', '.ssh', 'code'], '/home/u/.timon': ['daemon-token'] };
+  const child = (dir: string, name: string) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+  const known = new Set(['/', ...Object.entries(dirs).flatMap(([dir, names]) => names.map((name) => child(dir, name)))]);
+  const realpath = (path: string): string => {
+    if (!known.has(path)) throw new Error(`ENOENT ${path}`);
+    return path;
+  };
+  const policy = resolveFence(TimonConfigSchema.parse({ host: { isolation: {} } }), {
+    timonHome: '/home/u/.timon', home: '/home/u', platform: 'linux', unguarded: true, realpath,
+  });
+  const rules = renderLandlockPolicy(policy, {
+    realpath,
+    list: (dir: string) => dirs[dir]?.map((name) => ({ name, kind: Object.hasOwn(dirs, child(dir, name)) ? 'dir' as const : 'other' as const })) ?? null,
+  });
+  const fields = encodeFencePolicy(rules).toString('utf8').split('\0');
+  assert.deepEqual(fields.slice(0, 3), [FENCE_POLICY_HEADER, 'unix-sockets', 'allow']);
+  const rw = fields.flatMap((field, i) => (field === 'rw' ? [fields[i + 1]] : []));
+  for (const path of ['/usr', '/home/u/.ssh', '/home/u/code']) assert.ok(rw.includes(path), `${path} is writable`);
+  assert.ok(!fields.some((field) => field.startsWith('/home/u/.timon')), 'nothing of the Timon home reaches the launcher');
+});
+
 test('the packaged launcher comes before the build folder of a checkout', () => {
   const root = join(tmpdir(), 'checkout', 'orchestrator');
   assert.deepEqual(fenceBinaryCandidates(root, 'arm64'), [

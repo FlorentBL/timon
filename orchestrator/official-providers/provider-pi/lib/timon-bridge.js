@@ -85,7 +85,8 @@ const MAX_ERROR_CHARS = 300;
  *  - `allowTools`, `allowCommands`: the product's own, in every mode (Timon's pre-approved MCP tools,
  *    the `timon` CLI commands a mission needs);
  *  - `grantTools`, `grantCommands`: the agent's grants, outside `read-only`;
- *  - `denyTools`, `denyPrograms`, `denyCommands`: refused in every mode, `bypass` included;
+ *  - `denyTools`, `denyPrograms`, `denyCommands`: refused in every mode, `bypass` included (the
+ *    daemon side leaves the product's own rules out of a `bypass` policy, `permissions.js`);
  *  - `hintServers`: the servers whose MCP `readOnlyHint` the gate believes (Timon's own); a server the
  *    user added, or a tool of another extension, says what it likes and still gets a card.
  * @typedef {'read-only' | 'ask' | 'edits' | 'bypass'} PermissionMode

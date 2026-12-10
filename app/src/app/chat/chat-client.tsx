@@ -104,6 +104,7 @@ import {
 import { scriptChangedOf, scriptPreviewsOf, type ScriptPreview } from '@/lib/script-preview';
 import { ScriptChangedNotice, ScriptPreviewList } from '@/components/chat/script-preview-list';
 import { CrossProjectNotice } from '@/components/chat/cross-project-notice';
+import { ShellPermissionBody } from '@/components/chat/shell-permission-body';
 import { crossProjectTargetsOf, projectsOf, type CrossProjectTarget } from '@/lib/cross-project-writes';
 import { scopeOfView, type TerminalScope } from '@/lib/terminal-web';
 import { CommandRequestCard } from '@/components/chat/command-request-card';
@@ -232,8 +233,8 @@ import {
   belowHistoryFloor, contextWindowsWithShortKeys, cursorAfterPage, historyPageUrl, mergeOlderMessages, NO_HISTORY,
   OLDER_PAGES_MAX, parseHistoryEvents, parseHistoryPrelude, type HistoryCursor, type HistoryEvent,
 } from '@/lib/chat-history-page';
-import { spokenAnswer, turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
-import { answerSince, relayStep, type UndelegatedWatch } from '@/lib/gpt-live/relay';
+import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
+import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
 import { GptLiveStage } from '@/components/chat/gpt-live-stage';
@@ -303,6 +304,8 @@ import { applyMissionTitleChange, parseMissionTitleChange } from '@/lib/mission-
 import { nextHeaderScrollState } from '@/lib/header-scroll';
 import { projectSlugOf } from '@/lib/project-slug';
 import {
+  askAnswersOf,
+  askFormStateFromAnswers,
   buildAskAnswers,
   type AskUserQuestion,
 } from '@/lib/ask-user-answers';
@@ -359,8 +362,10 @@ const PASTILLE_COLONNE =
   'chat-column-toggle pointer-events-auto fixed top-[calc(var(--timon-topbar-h)+16px)] z-20 hidden size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-muted-foreground/40 hover:text-foreground lg:grid';
 
 /** `pasted`: a shell command card answered "Paste into a terminal" — refused
- *  to the agent, typed (without Enter) in the user's terminal instead. */
-type PermissionState = 'pending' | 'allowed' | 'denied' | 'expired' | 'pasted';
+ *  to the agent, typed (without Enter) in the user's terminal instead.
+ *  `late`: the card expired but can still be answered; the answer reaches the
+ *  mission as a new message (#142). */
+type PermissionState = 'pending' | 'allowed' | 'denied' | 'expired' | 'pasted' | 'late';
 
 
 /** Tool invocation rendered inside an assistant bubble. We keep the raw id
@@ -583,6 +588,8 @@ type Msg = {
     script_changed?: string[];
     /** The other projects' files this call would write: the card says so before its buttons. */
     cross_project?: CrossProjectTarget[];
+    /** A question form's answers, as its resolution stored them (cf. `askAnswersOf`). */
+    answers?: Record<string, unknown>;
   };
   /** A command the agent asks the user to decide (role === 'command'). */
   cmd?: CommandRequestView;
@@ -628,6 +635,14 @@ type Msg = {
  *  startup context. */
 const LIVE_HISTORY_MESSAGES = 20;
 const LIVE_HISTORY_CHARS = 1500;
+
+/** A streamed agent bubble holds its prose as markdown in `text`, not in
+ *  `content`: the relay and the session history both render it before
+ *  reading it, or the voice hears nothing until a reload fills `content`. */
+const LIVE_RELAY_READER: RelayReader = {
+  markdown: (text) => agentTextHtml(text, currentHighlighterVersion()),
+  plain: (html) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '',
+};
 
 function voiceBubbleHtml(text: string): string {
   return `<p>${escapeHtml(text.replace(/\s+/g, ' ').trim())}</p>`;
@@ -4086,14 +4101,16 @@ export function ChatClient({
     }
     if (meta.type === 'permission_resolved') {
       // A paste keeps `behavior: 'deny'` for older readers; `choice` says what was clicked.
-      const p = payload as { id?: string; behavior?: 'allow' | 'deny'; choice?: string; script_changed?: unknown };
+      const p = payload as { id?: string; behavior?: 'allow' | 'deny'; choice?: string; script_changed?: unknown; decision?: unknown };
       if (!p.id) return;
       const changed = scriptChangedOf(p.script_changed);
+      // What the person answered to a question form: the card keeps showing it.
+      const answers = askAnswersOf(p.decision);
       setMessages((m) =>
         m.map((x) => {
           if (!x.perm || x.perm.request_id !== p.id) return x;
           const state: PermissionState = p.choice === 'paste' ? 'pasted' : p.behavior === 'allow' ? 'allowed' : 'denied';
-          return { ...x, perm: { ...x.perm, state, ...(changed.length ? { script_changed: changed } : {}) } };
+          return { ...x, perm: { ...x.perm, state, ...(changed.length ? { script_changed: changed } : {}), ...(answers ? { answers } : {}) } };
         }),
       );
       // Clear the "action requise" badge in the sidebar as soon as the
@@ -4283,14 +4300,26 @@ export function ChatClient({
     // still pending → the agent can no longer act on it. We flip the
     // card to `expired` so the user doesn't click a ghost.
     if (meta.type === 'permission_expired') {
-      const p = payload as { id?: string };
+      const p = payload as { id?: string; late_answerable?: boolean };
       if (!p.id) return;
+      const state: PermissionState = p.late_answerable === true ? 'late' : 'expired';
       setMessages((m) =>
         m.map((x) =>
           x.perm && x.perm.request_id === p.id
-            ? { ...x, perm: { ...x.perm, state: 'expired' } }
+            ? { ...x, perm: { ...x.perm, state } }
             : x,
         ),
+      );
+      refreshRailLive();
+      return;
+    }
+    // An expired card answered later: it now shows the answer, like a resolved one.
+    if (meta.type === 'permission_late_answered') {
+      const p = payload as { id?: string; behavior?: 'allow' | 'deny' };
+      if (!p.id) return;
+      const state: PermissionState = p.behavior === 'allow' ? 'allowed' : 'denied';
+      setMessages((m) =>
+        m.map((x) => (x.perm && x.perm.request_id === p.id ? { ...x, perm: { ...x.perm, state } } : x)),
       );
       refreshRailLive();
       return;
@@ -5803,7 +5832,6 @@ export function ChatClient({
   useEffect(() => { if (currentMissionId) void flushJournal(); }, [currentMissionId, flushJournal]);
 
   const liveHistory = useCallback((): LiveHistoryMessage[] => {
-    const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
     const out: LiveHistoryMessage[] = [];
     const thread = messagesRef.current;
     // From the end: only the last messages are sent, and the agent's ones
@@ -5813,8 +5841,8 @@ export function ChatClient({
       if (message.role !== 'user' && message.role !== 'agent') continue;
       // A peer agent's injected turn is not the user speaking.
       if (message.role === 'user' && message.origin) continue;
-      const html = message.content + (message.text ? agentTextHtml(message.text, currentHighlighterVersion()) : '');
-      const text = plain(html).replace(/\s+/g, ' ').trim().slice(0, LIVE_HISTORY_CHARS);
+      const html = message.content + (message.text ? LIVE_RELAY_READER.markdown(message.text) : '');
+      const text = LIVE_RELAY_READER.plain(html).replace(/\s+/g, ' ').trim().slice(0, LIVE_HISTORY_CHARS);
       if (text) out.push({ role: message.role === 'user' ? 'user' : 'assistant', text });
     }
     return out.reverse();
@@ -5883,7 +5911,7 @@ export function ChatClient({
     if (!head.started) return;
     liveDelegations.current.shift();
     undelegatedTurn.current = null;
-    const text = spokenAnswer(answerSince(messages, head.before), (fragment) => new DOMParser().parseFromString(fragment, 'text/html').body.textContent ?? '');
+    const text = delegationAnswer(messages, head.before, LIVE_RELAY_READER);
     gptLiveReply(head.id, text || i18n('chatSurface.noWrittenAnswer'), !!text);
   }, [thinking, messages, gptLiveReply]);
 
@@ -5893,7 +5921,7 @@ export function ChatClient({
       thinking,
       delegationPending: liveDelegations.current.length > 0,
       messages,
-    }, (fragment) => new DOMParser().parseFromString(fragment, 'text/html').body.textContent ?? '');
+    }, LIVE_RELAY_READER);
     undelegatedTurn.current = step.watch;
     if (step.relay) gptLiveInform(step.relay);
   }, [thinking, messages, gptLiveState, gptLiveInform]);
@@ -6619,55 +6647,6 @@ export function ChatClient({
             </BlockResizeContext.Provider>
           </div>
 
-          {/* Narrow chat: one trigger per column that holds something, on its
-              own side, plus the missions list when no column holds it. Sat
-              right under the thread, above the running-tool and delegation
-              bars so it never covers them, out of the thread's way: the zero-height
-              row costs no layout, and the thread's bottom padding keeps its
-              last line clear of them. */}
-          {tiroir && !compact && (
-            <div className="relative z-20 h-0">
-              {(rails.left.visible || accesMissions) && (
-                // This strip sits in the column's flow, past its nav padding:
-                // adding `--timon-nav-w` again pushed the buttons 56px in on desktop.
-                <div className="absolute bottom-1 left-1.5 flex gap-1">
-                  {rails.left.visible && (
-                    <DeclencheurPanneau
-                      cible="chat-panel-left"
-                      label={i18n('chatPage.openLeftColumn')}
-                      ouvert={panneau === 'left'}
-                      onClick={() => ouvrirPanneau('left')}
-                    >
-                      <PanelLeftOpen className="size-4" />
-                    </DeclencheurPanneau>
-                  )}
-                  {accesMissions && (
-                    <DeclencheurPanneau
-                      cible="chat-panel-missions"
-                      label={i18n('chatPage.openMissions')}
-                      ouvert={panneau === 'missions'}
-                      onClick={() => ouvrirPanneau('missions')}
-                    >
-                      <Menu className="size-4" />
-                    </DeclencheurPanneau>
-                  )}
-                </div>
-              )}
-              {rails.right.visible && (
-                <div className="absolute bottom-1 right-1.5 md:right-[calc(var(--timon-island-gap)+6px)]">
-                  <DeclencheurPanneau
-                    cible="chat-panel-right"
-                    label={i18n('chatPage.openRightColumn')}
-                    ouvert={panneau === 'right'}
-                    onClick={() => ouvrirPanneau('right')}
-                  >
-                    <PanelRightOpen className="size-4" />
-                  </DeclencheurPanneau>
-                </div>
-              )}
-            </div>
-          )}
-
           {llmProgress && <LlmSwitchProgressBar progress={llmProgress} compact={dense} />}
 
           {/* What is running, docked on the composer's tab: the tool in
@@ -6758,6 +6737,46 @@ export function ChatClient({
               stopTurn,
               onNewConversation: newConversation,
               newMission,
+              // Narrow chat: one trigger per column that holds something, on
+              // its own side of the composer's tab, plus the missions list
+              // when no column holds it. Floating over the thread, they
+              // covered its last line and crowded the composer on a phone.
+              columnToggles: tiroir && !compact ? {
+                left: (rails.left.visible || accesMissions) ? (
+                  <>
+                    {rails.left.visible && (
+                      <DeclencheurPanneau
+                        cible="chat-panel-left"
+                        label={i18n('chatPage.openLeftColumn')}
+                        ouvert={panneau === 'left'}
+                        onClick={() => ouvrirPanneau('left')}
+                      >
+                        <PanelLeftOpen className="size-4" />
+                      </DeclencheurPanneau>
+                    )}
+                    {accesMissions && (
+                      <DeclencheurPanneau
+                        cible="chat-panel-missions"
+                        label={i18n('chatPage.openMissions')}
+                        ouvert={panneau === 'missions'}
+                        onClick={() => ouvrirPanneau('missions')}
+                      >
+                        <Menu className="size-4" />
+                      </DeclencheurPanneau>
+                    )}
+                  </>
+                ) : null,
+                right: rails.right.visible ? (
+                  <DeclencheurPanneau
+                    cible="chat-panel-right"
+                    label={i18n('chatPage.openRightColumn')}
+                    ouvert={panneau === 'right'}
+                    onClick={() => ouvrirPanneau('right')}
+                  >
+                    <PanelRightOpen className="size-4" />
+                  </DeclencheurPanneau>
+                ) : null,
+              } : null,
             }}
           />
         </div>
@@ -7792,6 +7811,9 @@ function PermissionCard({
   // ourselves to make it obvious the click was a no-op.
   const [localState, setLocalState] = useState<PermissionState | null>(null);
   const effectiveState: PermissionState = localState ?? perm.state;
+  // An expired card the person may still answer: same form and buttons, no countdown, no wider scope.
+  const lateAnswer = effectiveState === 'late';
+  const answerable = effectiveState === 'pending' || lateAnswer;
   const agentShown = useAgentLabel(agentName);
 
   // Specialised AskUserQuestion form state: per-question selected labels.
@@ -7838,8 +7860,17 @@ function PermissionCard({
   });
   // Free text typed in each question's own field (its answer, or a remark on the pick).
   const [custom, setCustom] = useState<Record<string, string>>(() => draft?.custom ?? {});
+  // A decided card shows the answers its resolution stored, not this state:
+  // the state is empty again after a reload, or in another window.
+  const sentAnswers = perm.answers;
+  const sent = useMemo(
+    () => (isAskUser && !answerable && sentAnswers ? askFormStateFromAnswers(askQuestions, sentAnswers) : null),
+    // `askQuestions` is rebuilt every render; it only changes with the payload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isAskUser, answerable, sentAnswers, perm.input, recovered],
+  );
   useEffect(() => {
-    if (!isAskUser || effectiveState !== 'pending') return;
+    if (!isAskUser || !answerable) return;
     saveAskDraft(sessionDraftStorage(), missionId, askQuestions, { picks, custom });
     // `askQuestions` is rebuilt every render; the draft follows what the user changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -7888,7 +7919,7 @@ function PermissionCard({
     behavior: 'allow' | 'deny' | 'paste',
     opts: { origin: DecisionOrigin; message?: string; updatedInput?: unknown; scope?: ApprovalScope },
   ): Promise<boolean> {
-    if (busy || effectiveState !== 'pending') return false;
+    if (busy || !answerable) return false;
     setBusy(true);
     try {
       const r = await fetch(`/api/ui/permissions/${encodeURIComponent(perm.request_id)}/resolve`, {
@@ -7900,6 +7931,8 @@ function PermissionCard({
           message: behavior === 'deny' ? opts.message : undefined,
           updatedInput: opts.updatedInput,
           scope: behavior === 'allow' ? opts.scope : undefined,
+          // Only read for a card that expired: the daemon finds it through its mission.
+          ...(lateAnswer && missionId ? { mission_id: missionId } : {}),
         }),
       });
       if (r.status === 404) {
@@ -7918,6 +7951,10 @@ function PermissionCard({
       }
       // The orchestrator will emit a permission_resolved event over SSE
       // which flips state in our store. No optimistic update needed.
+      if (lateAnswer) {
+        const done = (await r.json().catch(() => ({}))) as { delivery?: string };
+        toast.info(i18n(done.delivery === 'notified' ? 'chatSurface.lateAnswerNotified' : 'chatSurface.lateAnswerSent'));
+      }
       return true;
     } finally {
       setBusy(false);
@@ -7981,6 +8018,11 @@ function PermissionCard({
     try { return JSON.stringify(perm.input, null, 2); } catch { return String(perm.input); }
   })();
   const request = permissionRequestText(perm.tool_name, perm.input);
+  // Bash's own description, not the generic sentence: the command is already shown.
+  const shellIntent = (() => {
+    const d = (perm.input as { description?: unknown } | null)?.description;
+    return typeof d === 'string' && d.trim() ? d.trim() : null;
+  })();
   return (
     <div
       // Trailing 34px column: no avatar on this side, but the message rows
@@ -7996,12 +8038,17 @@ function PermissionCard({
           <span className="tabular-nums text-[11.5px] font-medium text-foreground">{agentShown}</span>
           {!hideToolNoise && (
             <span className="rounded border border-[hsl(var(--warning)/0.3)] bg-[hsl(var(--warning)/0.08)] px-1.5 py-0.5 tabular-nums text-[10px] lowercase text-[hsl(var(--warning))]">
-              {i18n('chatSurface.permission')}
+              {perm.shell_command ? i18n('terminal.request.badge') : i18n('chatSurface.permission')}
             </span>
           )}
           <span className="text-[10.5px] tabular-nums text-muted-foreground/60">{msg.t}</span>
           {effectiveState === 'pending' && perm.expires_at !== undefined && (
             <PermissionCountdown expiresAt={perm.expires_at} />
+          )}
+          {lateAnswer && (
+            <span className="rounded border border-muted-foreground/30 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {i18n('chatSurface.lateAnswerHint')}
+            </span>
           )}
         </div>
         <div
@@ -8016,7 +8063,7 @@ function PermissionCard({
               ? 'border-[hsl(var(--warning)/0.5)]'
               : effectiveState === 'allowed' || effectiveState === 'pasted'
                 ? 'border-[hsl(var(--success)/0.5)]'
-                : effectiveState === 'expired'
+                : effectiveState === 'expired' || lateAnswer
                   ? 'border-muted-foreground/40'
                   : 'border-destructive/40',
             highlighted
@@ -8077,7 +8124,7 @@ function PermissionCard({
             <SeriesPlanForm
               form={seriesForm}
               missionId={missionId}
-              pending={effectiveState === 'pending'}
+              pending={answerable}
               busy={busy}
               onSubmit={(plan) =>
                 resolve('allow', { origin: 'ui_form_submit', updatedInput: { plan, note: plan.note } })
@@ -8089,11 +8136,11 @@ function PermissionCard({
           ) : isAskUser ? (
             <AskUserForm
               questions={askQuestions}
-              picks={picks}
+              picks={sent?.picks ?? picks}
               setPicks={setPicks}
-              custom={custom}
+              custom={sent?.custom ?? custom}
               setCustom={setCustom}
-              state={effectiveState}
+              state={lateAnswer ? 'pending' : effectiveState}
               busy={busy}
               onSubmit={submitAnswers}
               onCancel={() =>
@@ -8101,6 +8148,25 @@ function PermissionCard({
               }
               preamble={!hideToolNoise}
             />
+          ) : perm.shell_command ? (
+            <ShellPermissionBody
+              agentName={agentName}
+              command={perm.shell_command}
+              intent={shellIntent}
+              state={lateAnswer ? 'pending' : effectiveState}
+              busy={busy}
+              offersAllow={offersAllow}
+              scopes={lateAnswer ? [] : (perm.scopes ?? [])}
+              motif={perm.motif}
+              offersPaste={offersPaste && !lateAnswer}
+              onAllow={(scope) => void resolve('allow', { origin: 'ui_card_allow', ...(scope ? { scope } : {}) })}
+              onPaste={() => void paste()}
+              onDeny={() => void resolve('deny', { origin: 'ui_card_deny', message: DENY_USER_DENIED })}
+            >
+              {perm.cross_project && <CrossProjectNotice targets={perm.cross_project} />}
+              {perm.script_previews && <ScriptPreviewList previews={perm.script_previews} />}
+              {perm.script_changed && <ScriptChangedNotice paths={perm.script_changed} />}
+            </ShellPermissionBody>
           ) : (
             <>
               <div className="font-medium">{request.heading}</div>
@@ -8119,14 +8185,11 @@ function PermissionCard({
                 </pre>
               )}
               {perm.script_previews && (
-                <ScriptPreviewList
-                  previews={perm.script_previews}
-                  remembered={offersAllow && effectiveState === 'pending' && (perm.scopes ?? []).length > 0}
-                />
+                <ScriptPreviewList previews={perm.script_previews} />
               )}
               {perm.script_changed && <ScriptChangedNotice paths={perm.script_changed} />}
               <div className="mt-3 flex items-center gap-2">
-                {effectiveState === 'pending' ? (
+                {answerable ? (
                   <>
                     {offersAllow && (
                       <Button
@@ -8138,7 +8201,7 @@ function PermissionCard({
                         {i18n('terminal.request.allow')}
                       </Button>
                     )}
-                    {offersAllow && (perm.scopes ?? []).map((scope) => (
+                    {offersAllow && !lateAnswer && (perm.scopes ?? []).map((scope) => (
                       <Button
                         key={scope}
                         size="sm"
@@ -8146,12 +8209,16 @@ function PermissionCard({
                         disabled={busy}
                         onClick={() => resolve('allow', { origin: 'ui_card_allow', scope })}
                         title={perm.motif ? i18n('chatPage.allowCovers', { motif: perm.motif }) : undefined}
-                        className="h-7 gap-1.5"
+                        className="h-7 min-w-0 gap-1.5"
                       >
                         {scope === 'session' ? i18n('chatPage.allowSession') : i18n('chatPage.allowAlways')}
+                        {/* What "always" will answer from now on, said before the click (`npm test …`). */}
+                        {scope === 'always' && perm.motif && (
+                          <span data-approval-motif className="min-w-0 max-w-[16rem] truncate opacity-70">{perm.motif}</span>
+                        )}
                       </Button>
                     ))}
-                    {offersPaste && (
+                    {offersPaste && !lateAnswer && (
                       <Button
                         size="sm"
                         variant="outline"

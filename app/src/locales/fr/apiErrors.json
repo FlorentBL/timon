@@ -18,6 +18,8 @@
     "daemon_html_response": "Le daemon a répondu HTTP {status} avec une page web au lieu de données.",
     "not_found": "Introuvable.",
     "invalid_request": "La requête est invalide.",
+    "host_required": "La requête ne nomme aucun hôte : Timon ne peut pas savoir à quelle adresse il a été joint.",
+    "authorize_refused": "Timon a refusé cette demande de connexion : l'app n'est pas enregistrée, ou a demandé une adresse qu'elle n'a pas enregistrée. Ajoutez de nouveau Timon à l'app.",
     "invalid_id": "Identifiant invalide.",
     "invalid_scope": "Portée invalide.",
     "background_image_invalid": "Cette image de fond a été refusée : {detail}",
@@ -168,6 +170,7 @@
     "approval_scope_invalid": "Choisissez une portée : cette session, ou toujours.",
     "approval_scope_allow_only": "Une portée ne va qu'avec Autoriser.",
     "approval_scope_not_offered": "Cette demande ne propose pas la portée {scope}.",
+    "allow_not_offered": "Cette demande ne propose pas de laisser l'agent lancer la commande.",
     "paste_not_offered": "Cette demande ne propose pas de coller une commande.",
     "already_dismissed": "Introuvable, ou déjà écarté.",
     "mcp_not_found": "Serveur MCP introuvable.",
@@ -402,6 +405,7 @@
     "trigger_proposal_webhook_refused": "Un agent ne peut pas proposer un webhook qui lance un script : demandez à l'utilisateur de le créer.",
     "trigger_source_invalid": "Source inconnue. Choisissez {expected}.",
     "trigger_definition_invalid": "Ce déclencheur n'est pas valide : {detail}",
+    "trigger_message_invalid": "Le message affiché au-dessus de cette carte doit être un texte de 20 000 caractères au plus.",
     "trigger_note_invalid": "La note d'une proposition compte 300 caractères au plus, et une proposition ne porte aucun secret.",
     "trigger_note_not_allowed": "Une note n'accompagne qu'un déclencheur proposé par un agent.",
     "trigger_secret_invalid": "Un secret compte de 16 à 256 caractères, et seul un webhook authentifié en prend un.",
@@ -750,6 +754,7 @@
     "elicitation_answer_invalid": "Cette réponse n'est pas valide : choisissez accepter, refuser ou annuler.",
     "elicitation_content_invalid": "Cette réponse ne correspond pas à ce que le connecteur a demandé. Vérifiez les champs et réessayez.",
     "elicitation_gone": "Cette demande n'attend plus de réponse : elle a déjà reçu une réponse ou elle a expiré.",
+    "elicitation_withdrawn": "L'agent n'attendait plus cette réponse : elle n'a pas été envoyée.",
     "agent_display_name_refused": "{reason, select, control {Un nom tient sur une seule ligne, sans caractère de contrôle.} bidi {Un nom ne peut pas contenir de caractère qui change le sens du texte.} invisible {Un nom doit contenir au moins un caractère visible.} too_long {Ce nom est trop long : 64 caractères au maximum.} other {Ce nom ne peut pas être utilisé.}}"
   }
 }

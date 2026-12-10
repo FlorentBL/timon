@@ -522,6 +522,10 @@
       "label": "Obsidian vault folder",
       "description": "Empty = automatic detection in the usual locations."
     },
+    "TIMON_VAULT_AGENT_WRITE": {
+      "label": "Let agents write in the vault",
+      "description": "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches."
+    },
     "TIMON_VAULT_MCP_SERVER": {
       "label": "Notes connector kept for task agents",
       "description": "Id of one external MCP server, as the MCP page lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none."

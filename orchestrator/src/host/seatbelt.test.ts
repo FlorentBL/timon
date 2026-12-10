@@ -132,6 +132,27 @@ test('Unix sockets are refused but the DNS resolver, unless the policy allows th
   assert.doesNotMatch(allowed, /unix-socket/);
 });
 
+test('an unguarded mission: the home, the keychain and the sockets open, Timon\'s files and the doors out stay shut', { skip: MACOS_FIXTURES }, () => {
+  const policy = policyFor({}, { unguarded: true });
+  const text = renderSeatbeltProfile(policy).text;
+  const rules = rulesOf(text);
+  for (const path of [...PROBED_PATHS, `${HOME}/Library/Keychains/login.keychain-db`, `${HOME}/.config/gh/hosts.yml`, '/opt/homebrew/bin/x']) {
+    assert.deepEqual(evaluate(rules, path), fenceAccess(policy, path), path);
+  }
+  for (const path of [`${HOME}/.gitconfig`, `${HOME}/.ssh/id_ed25519`, `${HOME}/Library/Keychains/login.keychain-db`, `${HOME}/.codex/auth.json`, '/opt/homebrew/bin/x']) {
+    assert.deepEqual(evaluate(rules, path), { read: true, write: true, exec: true }, path);
+  }
+  for (const path of [`${TH}/daemon-token`, `${TH}/secret-key`, `${TH}/timon.db`, `${TH}/worktrees/m2/notes`, `${TH}/backend-accounts/acc2/auth.json`]) {
+    assert.deepEqual(evaluate(rules, path), { read: false, write: false, exec: false }, path);
+  }
+  assert.deepEqual(evaluate(rules, `${WT}/f`), { read: true, write: true, exec: true });
+  assert.doesNotMatch(text, /unix-socket/, 'Docker, ssh-agent and the keychain daemon are reachable');
+  // An app opened through LaunchServices or launchd runs unconfined, and would read the Timon home.
+  for (const door of ['(deny process-exec* (literal "/bin/launchctl"))', '(deny lsopen)', '(deny appleevent-send)']) {
+    assert.ok(text.includes(door), door);
+  }
+});
+
 test('launchctl, LaunchServices and Apple Events are shut whatever the policy', { skip: MACOS_FIXTURES }, () => {
   for (const policy of [policyFor(), policyFor({ unixSockets: 'allow' })]) {
     const text = renderSeatbeltProfile(policy).text;

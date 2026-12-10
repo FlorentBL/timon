@@ -186,7 +186,7 @@ export function hostMachine(): Machine {
   return { platform: process.platform, packageManager: linux?.packageManager ?? null };
 }
 
-function tailscaleReport(): TailscaleReport {
+export function tailscaleReport(): TailscaleReport {
   const base = { platform: process.platform, installCommand: installCommandFor('tailscale', hostMachine()) };
   const { path } = whichBin('tailscale', config().host.binaries);
   if (!path) return { installed: false, ...base, state: null, dnsName: null, addresses: [], serve: [], error: null };

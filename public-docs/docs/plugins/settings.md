@@ -11,7 +11,7 @@ import TabItem from '@theme/TabItem';
 <Tabs>
 <TabItem value="auto" label="Generated form">
 
-Declare `timon.settings` entries with `key`, `type`, `label` and optional `default`. Supported types are `string`, `number`, `boolean` and `secret`. No browser code is needed. Timon creates a tab for the plugin under **Plugins** and renders a form, saving through the plugin settings endpoint. The host reads values with `ctx.settings.get(key)` and the `settings` permission.
+Declare `timon.settings` entries with `key`, `type`, `label` and optional `default`. Supported types are `string`, `number`, `boolean` and `secret`. No browser code is needed. Timon creates a tab for the plugin under **Plugins** and renders a form, saving through the plugin settings endpoint. The values hold for the whole instance: a member who sees the plugin can read them, and only the operator can change them. The host reads values with `ctx.settings.get(key)` and the `settings` permission.
 
 </TabItem>
 <TabItem value="graft" label="Existing category">

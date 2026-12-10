@@ -37,7 +37,7 @@ GLM is never chosen automatically when another provider runs out of quota. You c
 
 ## What agents can do
 
-A GLM mission is a Claude Code mission: the same permission cards, tools, session resume and usage-limit detection. Claude Code keeps the mission's sessions and settings in a folder of its own, kept by Timon, never in your `~/.claude`: your own Claude Code settings and sign-in are not used.
+A GLM mission is a Claude Code mission: the same permission cards, tools, session resume and usage-limit detection. The **Auto** permission mode is not offered: Claude Code's Auto needs a Claude model. A GLM agent set to Auto, or given no mode, runs in **Accept edits**: it edits the files of its project without asking ([Auto mode needs the CLI's own judge](agents.md#auto-mode-needs-the-clis-own-judge)). Claude Code keeps the mission's sessions and settings in a folder of its own, kept by Timon, never in your `~/.claude`: your own Claude Code settings and sign-in are not used.
 
 ## Limitations
 

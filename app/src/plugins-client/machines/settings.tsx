@@ -28,7 +28,7 @@ import { onAddRequest, refreshFleet, takeAddRequest, updateFleetMachine, useFlee
 import { StatusDot } from './status-dot';
 import { ComputerSharing } from './computer-sharing';
 
-const INPUT = 'h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-[12.5px]';
+const INPUT = 'h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]';
 
 function errorMessage(failure: FleetFailure): string {
   return t(`machines.errors.${fleetErrorKind(failure)}`);

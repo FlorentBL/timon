@@ -15,7 +15,8 @@ process.env.TIMON_ELICITATION_TIMEOUT_MS = '60';
 const { dbApi } = await import('./db.js');
 const { bus } = await import('./bus.js');
 const {
-  answerElicitation, cancelMissionElicitations, elicitationFields, listElicitations, routeHostRequest, startElicitationExpiry,
+  answerElicitation, cancelMissionElicitations, ELICITATION_WITHDRAWN_MESSAGE, elicitationFields, listElicitations, routeHostRequest,
+  startElicitationExpiry, withdrawHostRequest, withdrawnElicitationMission,
 } = await import('./elicitations.js');
 const { onQuestionEvent } = await import('./question-bus.js');
 const { pluginQuestionEventFromBus } = await import('./plugins/question-events.js');
@@ -217,6 +218,44 @@ test('a stopped turn or an ended mission cancels the open cards', () => {
   } finally {
     stop();
   }
+});
+
+test('TODO #1310: the CLI gives a request up, the card closes unanswered and a late answer is told why', () => {
+  const events: BusEvent[] = [];
+  const stop = onQuestionEvent((ev) => events.push(ev));
+  const before = audits('m-chat').length;
+  const { heard, requestId } = ask('m-chat');
+  const other = ask('m-task');
+  const card = lastCard('m-chat');
+
+  // Another mission's id, or an unreadable payload, retires nothing.
+  assert.equal(withdrawHostRequest('m-task', { type: 'host_request_cancelled', requestId }), false);
+  assert.equal(withdrawHostRequest('m-chat', { type: 'host_request_cancelled' }), false);
+  assert.equal(withdrawHostRequest('m-chat', null), false);
+  assert.equal(listElicitations('m-chat').length, 1);
+
+  assert.equal(withdrawHostRequest('m-chat', { type: 'host_request_cancelled', requestId }), true);
+  assert.equal(listElicitations('m-chat').length, 0);
+  assert.deepEqual(heard, [], 'nothing is written to a CLI that stopped waiting');
+  assert.equal(withdrawnElicitationMission(card.id), 'm-chat');
+  const line = auditSince('m-chat', before);
+  assert.equal(line.action, 'cancel');
+  assert.equal(line.origin, 'withdrawn');
+  assert.equal(line.card, true);
+  stop();
+  const resolved = events.find((e) => e.type === 'resolved' && e.question.id === card.id);
+  assert.ok(resolved?.type === 'resolved' && resolved.status === 'expired' && resolved.decisionOrigin === 'client_disconnected');
+
+  // The person answers from a page that still shows it.
+  assert.deepEqual(answerElicitation(card.id, { action: 'accept', content: { confirm: true } }, user),
+    { ok: false, code: 'withdrawn', message: ELICITATION_WITHDRAWN_MESSAGE });
+  assert.equal(heard.length, 0);
+  assert.equal(withdrawHostRequest('m-chat', { type: 'host_request_cancelled', requestId }), false, 'once only');
+
+  // The other mission's card was left alone.
+  assert.equal(listElicitations('m-task').length, 1);
+  cancelMissionElicitations('m-task', 'interrupted');
+  assert.deepEqual(other.heard[0]?.answer, { action: 'cancel' });
 });
 
 test('a process that throws on the answer does not break the daemon', () => {

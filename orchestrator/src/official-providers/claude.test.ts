@@ -2,7 +2,7 @@ import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderContext, dialectConformance, defineConformanceTests } from '../../../packages/provider-testing/src/index.js';
-import { createClaudeProvider, extraDirArgs, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
+import { commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
 // The contract the plugin's manifest declares, which `scratch.profile` needs.
@@ -136,6 +136,27 @@ test('a control request of a subtype Timon does not handle is answered with an e
   io.stdin.destroy(); io.stdout.destroy();
 });
 
+test('TODO #1310: a control_cancel_request is relayed as host_request_cancelled, and an unhandled request it gives up is forgotten', async () => {
+  // As the CLI writes it when the call that raised the elicitation is aborted.
+  assert.deepEqual(definition.codec.parseLine(JSON.stringify({ type: 'control_cancel_request', request_id: 'req-elic-1' })),
+    [{ type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId: 'req-elic-1' } }]);
+
+  // An unhandled subtype the CLI withdraws: its id no longer answers with an error.
+  definition.codec.parseLine(JSON.stringify({ type: 'control_request', request_id: 'req-hook-2', request: { subtype: 'hook_callback' } }));
+  definition.codec.parseLine(JSON.stringify({ type: 'control_cancel_request', request_id: 'req-hook-2' }));
+  const io = await pipes();
+  definition.codec.answerHostRequest!(io, 'req-hook-2', { action: 'cancel' });
+  await io.flush();
+  assert.deepEqual(io.frames, [{ type: 'control_response', response: {
+    subtype: 'success', request_id: 'req-hook-2', response: { action: 'cancel' },
+  } }]);
+  io.stdin.destroy(); io.stdout.destroy();
+
+  // Without an id it names nothing: it stays a raw event.
+  assert.deepEqual(definition.codec.parseLine(JSON.stringify({ type: 'control_cancel_request' })),
+    [{ type: 'control_cancel_request', payload: { type: 'control_cancel_request' } }]);
+});
+
 test('an elicitation with a field of the wrong type leaves it out, so the daemon declines it as unreadable', () => {
   const [event] = definition.codec.parseLine(JSON.stringify({
     type: 'control_request', request_id: 'req-bad', request: { subtype: 'elicitation', mcp_server_name: 42, message: 'm', requested_schema: [1] },
@@ -229,6 +250,24 @@ test('#1104: the `claude` subscription profile keeps the CLI\'s own config folde
   assert.equal(spec.env?.CLAUDE_CONFIG_DIR, undefined);
 });
 
+test('tool search is off on an endpoint other than Anthropic\'s, which leaves deferred tool schemas unexpanded', async () => {
+  const spawnEnv = async (id: string, env: Record<string, string>) => (await dialect.buildSpawn({
+    agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-tool-search-${id}`,
+    cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
+  } as never, { id, cmd: 'claude', env } as never)).env;
+  // A compatible endpoint (a local server, Z.ai, Kimi): every tool declared in full.
+  assert.equal((await spawnEnv('local', { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' }))?.[TOOL_SEARCH_ENV], 'false');
+  assert.equal((await spawnEnv('zai', { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic' }))?.[TOOL_SEARCH_ENV], 'false');
+  // Anthropic's own API expands the references: the CLI keeps its default.
+  assert.equal((await spawnEnv('direct', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }))?.[TOOL_SEARCH_ENV], undefined);
+  // A profile that sets the switch itself keeps its value.
+  assert.equal((await spawnEnv('proxy', { ANTHROPIC_BASE_URL: 'https://proxy.test', [TOOL_SEARCH_ENV]: 'true' }))?.[TOOL_SEARCH_ENV], 'true');
+  // The base URL may come from the daemon's environment rather than the profile.
+  assert.deepEqual(withToolSearchEnv(undefined, { ANTHROPIC_BASE_URL: 'https://llm.test' }), { [TOOL_SEARCH_ENV]: 'false' });
+  assert.equal(withToolSearchEnv(undefined, {}), undefined);
+  assert.equal(withToolSearchEnv({ ANTHROPIC_BASE_URL: 'not a url' }, {})?.[TOOL_SEARCH_ENV], 'false');
+});
+
 test('an agent\'s extra folders: --add-dir for each, an Edit rule refused on a read one, no read one without a fence', async () => {
   const dirs = [{ path: '/srv/notes', mode: 'write' }, { path: '/srv/library/', mode: 'read' }, { path: '/srv/my books', mode: 'read' }];
   assert.deepEqual(extraDirArgs(dirs, 'linux'), {
@@ -258,4 +297,90 @@ test('the write guard runs the forms server\'s Node on the hook script beside it
     '"C:/Program Files/Timon/node.exe" "C:/Program Files/Timon/bin/write-guard-hook.mjs"');
   // No forms server (a launch without Timon's MCP): no guard.
   assert.equal(writeGuardSettings([], 'linux'), null);
+});
+
+/** The settings a launch passes inline (`--settings`), parsed: what the CLI reads of hooks and rules. */
+async function launchSettings(permission_mode: string, extra: Record<string, unknown> = {}): Promise<{
+  hooks?: { PreToolUse?: unknown[] };
+  permissions?: { allow?: string[]; deny?: string[] };
+}> {
+  const spec = await dialect.buildSpawn({
+    agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null,
+    missionId: `mission-claude-settings-${permission_mode}-${Object.keys(extra).join('-')}`,
+    cfg: { cwd: scratch.path, permission_mode, mcp_servers: [] }, ...extra,
+  } as never, { id: 'claude', cmd: 'claude', env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } } as never);
+  const at = spec.args.indexOf('--settings');
+  return at < 0 ? {} : JSON.parse(spec.args[at + 1]!) as never;
+}
+
+test('bypassPermissions installs no write-guard hook; every guarded mode keeps it', async () => {
+  assert.equal((await launchSettings('bypassPermissions')).hooks, undefined, 'no HTTP round trip before each command in bypass');
+  for (const mode of ['auto', 'acceptEdits', 'default', 'plan']) {
+    assert.equal((await launchSettings(mode)).hooks?.PreToolUse?.length, 1, `${mode} keeps the hook`);
+  }
+});
+
+test('auto pre-allows edits in the project folders, never the shell; other modes add no allow rule', async () => {
+  const root = scratch.path.replace(/\/+$/, '');
+  const auto = await launchSettings('auto', {
+    memoryDir: '/srv/agent-memory',
+    tmpDir: '/srv/home/tmp/missions/m-1',
+    extraDirs: [{ path: '/srv/notes/', mode: 'write' }, { path: '/srv/library', mode: 'read' }, { path: '/srv/odd(dir)', mode: 'write' }],
+  });
+  assert.deepEqual(auto.permissions?.allow, [
+    `Edit(/${root}/**)`, 'Edit(//srv/agent-memory/**)', 'Edit(//srv/home/tmp/missions/m-1/**)', 'Edit(//srv/notes/**)',
+  ]);
+  assert.ok(!auto.permissions?.allow?.some((rule) => rule.startsWith('Bash')), 'a Bash rule cannot be bounded to a folder');
+  for (const mode of ['acceptEdits', 'default', 'plan', 'bypassPermissions']) {
+    assert.equal((await launchSettings(mode)).permissions?.allow, undefined, `${mode} gets no allow rule`);
+  }
+});
+
+test('the mission\'s temporary folder is part of claude\'s workspace (--add-dir), in every mode', async () => {
+  for (const permission_mode of ['auto', 'acceptEdits', 'default', 'plan', 'bypassPermissions']) {
+    const spec = await dialect.buildSpawn({
+      agentName: 'claude.contract', systemPrompt: '', message: 'ping', resumeSession: null,
+      missionId: `mission-claude-tmp-${permission_mode}`,
+      cfg: { cwd: scratch.path, permission_mode, mcp_servers: [] }, tmpDir: '/srv/home/tmp/missions/m-2',
+    } as never, { id: 'claude', cmd: 'claude', env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } } as never);
+    const at = spec.args.indexOf('/srv/home/tmp/missions/m-2');
+    assert.ok(at > 0 && spec.args[at - 1] === '--add-dir', permission_mode);
+  }
+});
+
+/** The file a launch passes with `--append-system-prompt-file`, as the CLI reads it. */
+async function appendedPrompt(permission_mode: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const spec = await dialect.buildSpawn({
+    agentName: 'claude.contract', systemPrompt: 'Agent preamble.\n', message: 'ping', resumeSession: null,
+    missionId: `mission-claude-prompt-${permission_mode}-${Object.keys(extra).join('-')}`,
+    cfg: { cwd: scratch.path, permission_mode, mcp_servers: [] }, ...extra,
+  } as never, { id: 'claude', cmd: 'claude', env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } } as never);
+  const at = spec.args.indexOf('--append-system-prompt-file');
+  assert.ok(at >= 0, 'the launch appends a system prompt file');
+  return readFileSync(spec.args[at + 1]!, 'utf8');
+}
+
+test('the appended system prompt contradicts auto mode\'s reminder to edit files through the shell, in every mode with tools', async () => {
+  const auto = await appendedPrompt('auto');
+  assert.ok(auto.startsWith('Agent preamble.\n\n'), 'the agent\'s own prompt comes first, untouched');
+  assert.ok(auto.includes(FILE_EDIT_GUIDANCE));
+  assert.match(auto, /sed, heredocs or short scripts/);
+  assert.match(auto, /Read, Edit, Write and MultiEdit/);
+  for (const mode of ['acceptEdits', 'default', 'plan', 'bypassPermissions']) {
+    assert.ok((await appendedPrompt(mode)).includes(FILE_EDIT_GUIDANCE), `${mode} carries it too`);
+  }
+  // A mission with no built-in tool has nothing to edit with: its prompt stays the agent's.
+  assert.equal(await appendedPrompt('auto', { readOnlyTools: true }), 'Agent preamble.\n');
+});
+
+test('the product\'s deny list reaches claude in every guarded mode, never in bypass', async () => {
+  for (const mode of ['auto', 'acceptEdits', 'default', 'plan']) {
+    const deny = (await launchSettings(mode)).permissions?.deny ?? [];
+    for (const rule of ['Bash(sudo)', 'Bash(sudo *)', 'Bash(rm -rf ~*)', 'Bash(systemctl --user restart timon-orchestrator*)', 'Bash(timon service *)', 'Bash(timon app restart)']) {
+      assert.ok(deny.includes(rule), `${mode}: ${rule}`);
+    }
+  }
+  // Whoever picks Bypass takes its risk: no command is blocked (decision of 06/12/2026).
+  assert.equal((await launchSettings('bypassPermissions')).permissions?.deny, undefined, 'bypass carries no deny rule');
+  assert.deepEqual(commandPolicyDenyRules(undefined), []);
 });

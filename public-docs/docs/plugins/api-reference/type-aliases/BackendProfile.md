@@ -269,6 +269,20 @@ Show the "use plan max" toggle (option specific to the Claude Code
 
 ***
 
+### supportedPermissionModes?
+
+> `optional` **supportedPermissionModes?**: readonly `PermissionMode`[]
+
+The only permission modes THIS profile honours, for a profile whose models
+cannot run every mode its dialect offers (`kimi` on the claude CLI: Claude
+Code's `auto` needs a Claude model). Read before the dialect's
+`supportedPermissionModes` and narrows it: a mode the dialect leaves out
+stays out. Same rules as `PermissionStrategy.supportedModes`: known modes,
+each once, `plan` included; `auto` left out (or an unset mode) runs in
+`acceptEdits` when listed. Absent = the dialect's list.
+
+***
+
 ### vendor?
 
 > `optional` **vendor?**: `string`

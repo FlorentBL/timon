@@ -44,6 +44,11 @@ export type PluginProviderAccount = {
     isSuperadmin: boolean;
     createdAt: number;
     lastLoginAt: number | null;
+    /**
+     * API 27 — the address still waits for its mailed code: nobody proved they
+     * read it. Absent on an older host.
+     */
+    emailUnverified?: boolean;
 };
 /**
  * What the account provider may change on an account that is not a superadmin.
@@ -87,7 +92,12 @@ export type PluginAccountProvider = {
     findByEmail(email: string): PluginProviderAccount | undefined;
     /** Changes an account that is not a superadmin; a superadmin is refused whole. */
     update(userId: string, patch: PluginProviderAccountPatch): PluginProviderAccount;
-    /** Opens a browser session for an active account that is not a superadmin, as a login would. */
+    /**
+     * Opens a browser session for an active account that is not a superadmin, as a login would.
+     * An account whose address was never confirmed by its mailed code (every account
+     * `provision` creates) gets a session limited to confirming it: until the code is in,
+     * that account reaches only the core's email-verification routes, even after a new sign-in.
+     */
     openSession(userId: string, req: PluginSessionRequest, res: PluginSessionResponse): void;
     /**
      * Reads one of the core's former account tables, whole, to migrate it into the
@@ -120,6 +130,16 @@ export type PluginAccountProvider = {
      * Released with the provider when the plugin unloads.
      */
     serveDirectory(fn: (viewer: PluginDirectoryViewer) => readonly PluginDirectoryEntry[]): () => void;
+    /**
+     * API 27 — confirms the address of an account that is not a superadmin, for when its
+     * mailed code cannot arrive (an offline install, the mail service down): the
+     * account's sessions stop being limited to confirming it. Offer it to a
+     * superadmin only, as a person's gesture. Already confirmed: nothing changes.
+     * Timon's mail service is not told, so a password reset by email stays refused
+     * for that address until its owner confirms it with a code. Audited as
+     * `user.email_confirmed_by_admin`. Absent on an older host: test `typeof` or declare 27.
+     */
+    confirmEmail(userId: string): PluginProviderAccount;
 };
 /** Who reads the directory: the account behind the request, `null` when the request carries none. */
 export type PluginDirectoryViewer = {

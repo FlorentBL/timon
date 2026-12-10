@@ -40,13 +40,24 @@ Timon does not pick a model for Qwen Code: the default is Qwen Code's own. The m
 
 ## What agents can do
 
-Qwen Code **asks before it edits a file or runs a command**. The request appears as an **Allow / Deny** card, like on the other backends, and the agent's permission mode applies to it. Timon starts Qwen Code in its `default` approval mode, whatever its own settings say, so that its `auto` and `yolo` modes never let a tool through without that card. The **Plan** permission mode switches Qwen Code to its own plan mode, which analyses without changing anything. When Qwen Code offers it, **Always allow** lets Qwen Code remember the approval on its side.
+Timon starts Qwen Code in the approval mode of its own that matches the agent's permission mode, whatever `tools.approvalMode` says in your Qwen Code settings:
 
-Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation; after a restart, the mission reopens its Qwen Code session. Timon's own tools (Kanban, questions, missions, memory) and the stdio MCP servers configured for the agent reach Qwen Code.
+| Permission mode | Qwen Code mode | What reaches Timon |
+|---|---|---|
+| **Plan** | `plan` | Nothing changes: Qwen Code analyses without editing files or running commands |
+| **Default** | `default` | Every file edit and every command |
+| **Accept edits** | `auto-edit` | Commands; file edits go through |
+| **Auto** | `auto` | Only what Qwen Code's own classifier cannot settle |
+| **Bypass permissions** | `yolo` | Nothing |
+
+In **Auto**, Qwen Code's own judge decides. Reads and edits inside the project go through. Each command, web fetch, MCP tool call, and edit outside the project is reviewed by an LLM classifier that blocks when in doubt. A blocked call fails with its reason, the agent carries on without it, and nothing reaches you. After three blocks in a row, or when the classifier cannot be reached, Qwen Code asks instead. Timon shows that request as a card in a chat you are following, and refuses it on a mission nobody watches. The classifier runs on the fast model set in Qwen Code (`/model --fast`), or on the session model, and its calls count against your Qwen Code sign-in. You can tune it in Qwen Code's own settings (`permissions.autoMode`).
+
+What Qwen Code asks about appears as an **Allow / Deny** card, or is settled by Timon's permission mode without one, like on the other backends. When Qwen Code offers it, **Always allow** lets Qwen Code remember the approval on its side.
+
+Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation; after a restart, the mission reopens its Qwen Code session. Timon's own tools (Kanban, questions, missions, memory) and the MCP servers configured for the agent, stdio and HTTP, reach Qwen Code.
 
 ## Limitations
 
-- **Not yet tried on a tester's own account.** Timon was checked against Qwen Code 0.28.4 and a scripted stand-in, not a full session on a Qwen OAuth or Coding Plan account, so a first mission may still fail. Report what you see.
-- **HTTP MCP servers are not passed on.** MCP servers you added over HTTP do not reach Qwen Code agents.
+- **Not yet tried on a tester's own account.** Timon was checked against Qwen Code 0.28.4 and a scripted stand-in, not a full session on a Qwen OAuth or Coding Plan account, so a first mission may still fail. How Qwen Code's **Auto** classifier behaves when Timon drives it follows Qwen Code's documentation and has not been measured yet. Report what you see.
 - **No live model switch.** A model change applies from the next session.
 - **No quota gauge.** Timon does not display your remaining usage.

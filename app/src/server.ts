@@ -1,11 +1,9 @@
 /**
  * The cockpit's HTTP server.
  *
- * Next handles everything, with one exception: the WebSocket upgrades of the
- * built-in terminal (`lib/ui/terminal-ws-proxy.ts`). A Next route handler
- * never sees them (the `Request`/`Response` API does not expose the upgrade)
- * — hence this custom server, which relays those upgrades and hands
- * everything else to the Next handler.
+ * The custom server relays terminal WebSocket upgrades, which Next route
+ * handlers cannot see, and remote MCP writes, whose bodies must be bounded
+ * before the Next proxy reads them. Next handles the other requests.
  *
  * Started by `npm start` / `npm run dev` through tsx.
  */
@@ -17,6 +15,7 @@ import { TIMON_HOME } from './lib/paths';
 import { useStandaloneConfig } from './lib/standalone-config';
 import { handleTerminalUpgrade, matchTerminalWsPath } from './lib/ui/terminal-ws-proxy';
 import { createWindowPolicy } from './lib/ui/window-csp';
+import { relayIncomingWrite } from './lib/ui/mcp-relay';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number(process.env.PORT ?? 3100);
@@ -55,10 +54,15 @@ function createServer(): http.Server {
       return;
     }
     // No policy, no page: a response never leaves without it.
-    void windowPolicy(req, res).then(() => handle(req, res), () => {
-      res.statusCode = 500;
-      res.end();
-    });
+    void windowPolicy(req, res)
+      .then(() => relayIncomingWrite(req, res) ?? handle(req, res))
+      .catch(() => {
+        if (res.headersSent) res.destroy();
+        else {
+          res.statusCode = 500;
+          res.end();
+        }
+      });
   });
 
   server.on('upgrade', (req, socket, head) => {

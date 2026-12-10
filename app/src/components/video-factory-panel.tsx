@@ -1,8 +1,7 @@
 'use client';
 
 /**
- * The "Video production" block of the chat's right rail, modelled on the
- * Grepai block.
+ * The "Video production" block of the chat's right rail.
  *
  * Shows the progress WITHIN the current stage of each video-factory job. The
  * job status places the production between stages, it says nothing of what

@@ -24,6 +24,7 @@ import { triggersClient } from './triggers';
 import { memoryClient } from './memory';
 import { dreamsClient } from './dreams';
 import { mcpAppsClient } from './mcp-apps';
+import { remoteAccessClient } from './mcp-remote-access';
 import { googleConnectorClient } from './google-connector';
 import { agentChatClient } from './agent-chat';
 import { coreSettingsClient } from './settings';
@@ -67,6 +68,7 @@ export const BUNDLED_CLIENT_PLUGINS: readonly BundledClientPlugin[] = [
   routinesClient,
   memoryClient,
   dreamsClient,
+  remoteAccessClient,
   mcpAppsClient,
   googleConnectorClient,
   agentChatClient,

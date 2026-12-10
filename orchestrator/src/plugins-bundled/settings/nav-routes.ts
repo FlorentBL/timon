@@ -8,6 +8,7 @@
 import type { Response, Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { splitCardMessage } from '../../chat-post.js';
 import { dbApi, type MissionRow } from '../../db.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { forbidden } from '../../users/identity.js';
@@ -59,8 +60,10 @@ export function proposeNav(
   audit: AuditFn,
   origin?: ProposalOrigin,
 ): Reply {
-  if (Buffer.byteLength(JSON.stringify(raw)) > NAV_PROPOSAL_MAX_BYTES) return { status: 413, body: { error: 'too_large' } };
-  const { note: rawNote, ...rest } = raw;
+  const card = splitCardMessage(raw);
+  if (!card.ok) return { status: 400, body: { error: 'invalid_request', message: card.defect } };
+  if (Buffer.byteLength(JSON.stringify(card.rest)) > NAV_PROPOSAL_MAX_BYTES) return { status: 413, body: { error: 'too_large' } };
+  const { note: rawNote, ...rest } = card.rest;
   const note = z.string().max(300).optional().safeParse(rawNote);
   const parsed = NavProposal.safeParse(rest);
   if (!parsed.success || !note.success) {
@@ -82,6 +85,7 @@ export function proposeNav(
     owner: caller.owner,
     payload: parsed.data,
     note: note.data ?? null,
+    message: card.message,
     origin,
   });
   audit('nav.propose', row.id);
@@ -104,6 +108,7 @@ function send(res: Response, reply: Reply): void {
 export function registerNavRoutes(app: Router): void {
   registerProposalKind(NAV_KIND, {
     label: 'menu',
+    tool: 'nav_propose',
     revalidate: (payload) => {
       const parsed = NavProposal.safeParse(payload);
       if (!parsed.success) return [{ code: 'invalid_payload', message: 'the stored proposal no longer parses' }];

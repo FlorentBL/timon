@@ -62,6 +62,10 @@ export type AuthMe = {
    *  first admin made offline, a moved login): the profile offers to confirm
    *  it, which a password reset by email needs. Absent on an older daemon. */
   emailUnverified?: boolean;
+  /** An invited person who has not typed the mailed code yet: the daemon
+   *  answers nothing but the code routes, and the app shows `/verify-email`.
+   *  Absent on an older daemon. */
+  emailCodeRequired?: boolean;
 };
 
 export type MeWelcome = 'returning' | 'mascot' | null;
@@ -107,14 +111,14 @@ export function meCan(me: AuthMe | null, permission: MePermission): boolean | nu
 export async function fetchMe(): Promise<AuthMe> {
   const response = await sharedGet('/api/ui/auth/me');
   if (!response.ok) return { user: null, needsSetup: false, prefs: { ...DEFAULT_USER_PREFS }, can: {}, acting: null };
-  const body = await readJsonObject(response, '/api/ui/auth/me') as { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown };
+  const body = await readJsonObject(response, '/api/ui/auth/me') as { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown; emailCodeRequired?: unknown };
   return readAuthMe(body);
 }
 
 /** A `/api/ui/auth/me` body, typed. On a remote machine the permissions are
  *  the acting account's — the routes they grey are relayed there — and none
  *  while that machine has not said who the device is. */
-export function readAuthMe(body: { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown }): AuthMe {
+export function readAuthMe(body: { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown; emailCodeRequired?: unknown }): AuthMe {
   const acting = parseActingAccount(body.acting);
   return {
     user: body.user ?? null,
@@ -127,6 +131,8 @@ export function readAuthMe(body: { user?: PublicUser | null; needsSetup?: boolea
     welcome: parseWelcome(body.welcome),
     // The local session's own address: a remote machine's account is not confirmed from here.
     emailUnverified: !acting && body.emailUnverified === true,
+    // The local session's limit: `/api/auth/*` never leaves this computer.
+    emailCodeRequired: body.emailCodeRequired === true,
   };
 }
 
@@ -135,6 +141,9 @@ const INVITE_PATH = '/invite';
 /** Followed from a mail client, which carries no session cookie of ours — the
  *  token in the URL is the whole credential. */
 const CONFIRM_EMAIL_PATH = '/confirm-email';
+/** The mailed code an invited person types before the app opens. Needs the
+ *  session cookie like any page; the daemon answers it nothing else. */
+export const VERIFY_EMAIL_PATH = '/verify-email';
 /** The onboarding's welcome and account steps come before any account exists:
  *  the page itself holds no data, and every route its later steps call checks
  *  the session on its own. */
@@ -152,13 +161,42 @@ export function isConfirmEmailPath(pathname: string): boolean {
   return pathname === CONFIRM_EMAIL_PATH || pathname.startsWith(`${CONFIRM_EMAIL_PATH}/`);
 }
 
+export function isVerifyEmailPath(pathname: string): boolean {
+  return pathname === VERIFY_EMAIL_PATH || pathname.startsWith(`${VERIFY_EMAIL_PATH}/`);
+}
+
 export function isOnboardingPath(pathname: string): boolean {
   return pathname === ONBOARDING_PATH || pathname.startsWith(`${ONBOARDING_PATH}/`);
+}
+
+/** The consent page an outside MCP client sends a person to (`app/oauth/authorize`). */
+export const OAUTH_AUTHORIZE_PATH = '/oauth/authorize';
+
+/**
+ * An outside MCP client's own steps, relayed to the daemon (`lib/ui/mcp-relay.ts`):
+ * they carry a client's token or nothing, never a page to sign in to.
+ */
+export function isMcpClientPath(pathname: string): boolean {
+  return pathname.startsWith('/.well-known/oauth-')
+    || pathname === '/oauth/register' || pathname === '/oauth/token' || pathname === '/oauth/revoke';
+}
+
+/**
+ * Where the sign-in page goes once signed in, when it was sent there with
+ * `?next=`. Only the consent page, on this origin: anything else is ignored,
+ * so the parameter can never become an open redirect.
+ */
+export function loginReturnPath(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  if (raw !== OAUTH_AUTHORIZE_PATH && !raw.startsWith(`${OAUTH_AUTHORIZE_PATH}?`)) return null;
+  if (/[\\\s]/.test(raw)) return null;
+  return raw;
 }
 
 /** Document routes that must not render without a session cookie. */
 export function pageRequiresLogin(pathname: string): boolean {
   if (isLoginPath(pathname)) return false;
+  if (isMcpClientPath(pathname)) return false;
   if (isInvitePath(pathname)) return false;
   if (isConfirmEmailPath(pathname)) return false;
   if (isOnboardingPath(pathname)) return false;
@@ -176,4 +214,15 @@ export function shouldRedirectOn401(pathname: string, apiPath: string): boolean 
   if (!apiPath.startsWith('/api/ui/')) return false;
   if (apiPath.startsWith('/api/ui/auth/')) return false;
   return true;
+}
+
+/**
+ * A 403 `email_code_required` from the UI proxy: the session belongs to an
+ * invited person who has not typed the mailed code yet. Every page but the
+ * code's own (and the invitation, which shows it in place) goes there.
+ */
+export function shouldRedirectToEmailCode(pathname: string, apiPath: string, code: string | undefined): boolean {
+  if (code !== 'email_code_required') return false;
+  if (isVerifyEmailPath(pathname) || isInvitePath(pathname) || isLoginPath(pathname)) return false;
+  return apiPath.startsWith('/api/ui/');
 }

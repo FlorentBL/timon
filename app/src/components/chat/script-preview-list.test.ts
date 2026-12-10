@@ -31,9 +31,9 @@ async function mount(ctx: TestContext) {
   });
   return {
     act,
-    render: (previews: ScriptPreview[], changed: string[] = [], remembered = false) => act(() => {
+    render: (previews: ScriptPreview[], changed: string[] = []) => act(() => {
       root.render(React.createElement(React.Fragment, null,
-        React.createElement(ScriptPreviewList, { previews, remembered }),
+        React.createElement(ScriptPreviewList, { previews }),
         React.createElement(ScriptChangedNotice, { paths: changed })));
     }),
   };
@@ -84,14 +84,6 @@ test('an unread file gets its reason and no excerpt; a changed one says it was n
   const text = document.body.textContent ?? '';
   assert.match(text, /leads outside the project folder: not read/);
   assert.match(text, /Not run: run_tests\.sh changed/);
-});
-
-test('a card that offers to remember the approval says it lapses when the files change', async (t) => {
-  const w = await mount(t);
-  await w.render([short]);
-  assert.ok(!document.querySelector('[data-script-remembered]'));
-  await w.render([short], [], true);
-  assert.match(document.querySelector('[data-script-remembered]')?.textContent ?? '', /only while these files stay as shown/);
 });
 
 test('a file too large to fingerprint shows its head and says Allow will be refused', async (t) => {

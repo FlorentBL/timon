@@ -81,6 +81,8 @@ export interface PolicyOptions {
   readonly nonce?: string | null;
   /** Inline scripts without a nonce: a conversation document only (`inlineScriptsAllowed`). */
   readonly inlineScripts?: boolean;
+  /** The OAuth consent flow must run as a top-level page. */
+  readonly denyFraming?: boolean;
 }
 
 /** The grammar Next accepts for a nonce (`getScriptNonceFromHeader`): base64, URL-safe or not. */
@@ -112,7 +114,7 @@ export function inlineScriptsAllowed(url: string | undefined): boolean {
   return typeof url === 'string' && INLINE_SCRIPT_ROUTE_RE.test(url);
 }
 
-export function contentSecurityPolicy({ egressHosts, dev, selfHost, nonce, inlineScripts }: PolicyOptions): string {
+export function contentSecurityPolicy({ egressHosts, dev, selfHost, nonce, inlineScripts, denyFraming }: PolicyOptions): string {
   const connect = ["'self'", 'data:', 'blob:'];
   if (selfHost && SELF_HOST_RE.test(selfHost)) connect.push(`ws://${selfHost}`, `wss://${selfHost}`);
   for (const host of egressHosts) connect.push(`https://${host}`, `wss://${host}`);
@@ -132,6 +134,7 @@ export function contentSecurityPolicy({ egressHosts, dev, selfHost, nonce, inlin
     "media-src 'self' data: blob:",
     `connect-src ${connect.join(' ')}`,
     "frame-src 'self'",
+    ...(denyFraming ? ["frame-ancestors 'none'"] : []),
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
     "manifest-src 'self'",

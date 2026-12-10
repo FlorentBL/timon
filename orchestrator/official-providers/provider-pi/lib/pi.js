@@ -49,6 +49,14 @@ const PI = manifestBackend(PI_PROVIDER_ID);
  */
 export const PI_PASSTHROUGH_ENV = Object.freeze(['PI_CODING_AGENT_DIR']);
 
+/**
+ * The only permission modes Timon runs Pi in (`PermissionStrategy.supportedModes`). No `auto`: Pi has no judge
+ * of its own, its gates are extensions, and the bridge's is Timon's rules, not a judge. An agent left on `auto`,
+ * or with no mode, runs in `acceptEdits` (the core's `AUTO_MODE_FALLBACK`), which the bridge already ran `auto`
+ * as; `dontAsk`, which the bridge never told apart from `default`, runs in `plan`.
+ */
+export const PI_SUPPORTED_MODES = Object.freeze(/** @type {import('@timon-ai/sdk/provider').PermissionMode[]} */ (['plan', 'default', 'acceptEdits', 'bypassPermissions']));
+
 /** Where the bridge extension is written in the mission's scratch folder. */
 export const BRIDGE_FILE = 'timon-bridge.js';
 
@@ -236,8 +244,9 @@ export function createPiProvider(services, log, timings = {}) {
         return driver ? driver.setModel(model) : false;
       },
     },
-    // Every tool call passes the bridge's gate; what it asks about becomes the Allow/Deny card.
-    permission: { model: 'protocol', byAgent: false, appliesMode: true },
+    // Every tool call passes the bridge's gate; what it asks about becomes the Allow/Deny card. No `auto`
+    // (`PI_SUPPORTED_MODES`): Pi has no judge of its own.
+    permission: { model: 'protocol', byAgent: false, appliesMode: true, supportedModes: [...PI_SUPPORTED_MODES] },
     // A provider error reaches the stream as text (`500: …`), never as a reopening time.
     limits: { reporting: 'textual' },
     mcp: { timon: true },

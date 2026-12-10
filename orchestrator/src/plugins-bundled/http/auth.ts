@@ -23,10 +23,13 @@ import { viewerFromRequest, type RequestAuth } from '../../users/identity.js';
 import { thirdPartyPluginVisible } from '../../users/surfaces.js';
 import { freeAccountAllowed, FREE_ACCOUNT_RESTRICTED_MESSAGE } from '../../users/free-access.js';
 import { EGRESS_PROXY_TOKEN_SCOPE } from '../../users/permissions.js';
+import { emailCodePending, rejectPendingEmailCode } from '../../users/email-code-gate.js';
 import { INTEGRATION_INBOUND_PATH } from '../../plugins/integration-http-path.js';
 import { TRIGGER_HOOK_PATH } from '../../triggers/hook-path.js';
 import { PLUGIN_HOOK_PATH } from '../../plugins/webhook-path.js';
 import { authenticateRemoteMcp, isRemoteMcpPath } from '../../remote-mcp/auth.js';
+import { OAUTH_PUBLIC_ENDPOINTS } from '../../remote-mcp/oauth-routes.js';
+import { refuseWhileRemoteMcpOff } from '../../remote-mcp/switch.js';
 import { setupListenerExposed } from '../../users/setup-token.js';
 import { isDeviceToken, lookupDevice } from '../../users/devices.js';
 import { rejectConversionRoute } from '../../users/conversion-mission.js';
@@ -88,6 +91,11 @@ const PUBLIC_ENDPOINTS: readonly { method: string; path: RegExp }[] = [
   // Device pairing: the one-time code in the body is the credential, checked,
   // throttled and burnt by the handler (`users/devices-http.ts`).
   { method: 'POST', path: /^\/api\/devices\/redeem$/ },
+  // An outside MCP client's own OAuth steps (`remote-mcp/oauth-routes.ts`):
+  // metadata, registration, the hop to the consent page, the token exchange
+  // and revocation. None grants anything by itself: the code comes from a
+  // person's approval on a session, and is bound to the client's PKCE secret.
+  ...OAUTH_PUBLIC_ENDPOINTS,
 ];
 
 /**
@@ -162,6 +170,7 @@ function authenticateDevice(req: Request, res: Response, given: string): boolean
     res.status(403).json(apiError('free_account_restricted', FREE_ACCOUNT_RESTRICTED_MESSAGE));
     return false;
   }
+  if (rejectPendingEmailCode(req, res, found.user.id)) return false;
   // The relay is the first CSRF barrier; when it forwards the browser's
   // origin headers, the daemon checks them too, as for a cookie.
   if (isCrossSiteMutation(req)) {
@@ -263,6 +272,7 @@ export function missionRequestAuth(missionId: string): RequestAuth | null {
   const live = dbApi.getLiveMissionApiToken(missionId);
   if (!live) return null;
   if (live.user && !freeAccountAllowed(live.user.id)) return null;
+  if (live.user && emailCodePending(live.user.id)) return null;
   dbApi.touchApiToken(live.token.token_hash);
   return apiTokenAuth(live);
 }
@@ -311,6 +321,9 @@ export function createDaemonAuthMiddleware(opts: {
 }): RequestHandler {
   const hostPolicy = opts.hostPolicy ?? (() => daemonHostPolicy(config()));
   return (req: Request, res: Response, next: NextFunction): void => {
+    // MCP access for outside apps switched off (the default): its paths do
+    // not exist, for anyone, whatever credential the request carries.
+    if (refuseWhileRemoteMcpOff(req, res)) return;
     // The remote MCP endpoint takes its own restricted token and nothing else
     // (`remote-mcp/auth.ts`): decided before any other credential is read.
     if (isRemoteMcpPath(req.path)) {
@@ -340,6 +353,7 @@ export function createDaemonAuthMiddleware(opts: {
           res.status(403).json(apiError('free_account_restricted', FREE_ACCOUNT_RESTRICTED_MESSAGE));
           return;
         }
+        if (live.user && rejectPendingEmailCode(req, res, live.user.id)) return;
         req.auth = apiTokenAuth(live);
         dbApi.touchApiToken(live.token.token_hash);
         // Before any route: the token of a conversion mission reaches a closed list (#467).
@@ -379,6 +393,9 @@ export function createDaemonAuthMiddleware(opts: {
           res.status(403).json(apiError('cross_site_refused', 'cross-site request refused'));
           return;
         }
+        // An invited person who has not confirmed their address yet: the
+        // session only reaches the code routes (`users/email-code-gate.ts`).
+        if (rejectPendingEmailCode(req, res, live.user.id)) return;
         req.auth = {
           kind: 'session',
           user: live.user,

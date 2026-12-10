@@ -43,6 +43,9 @@ invalidateSettingsCache();
 // The ACP agents are the release's own plugin: mounted the way the daemon loads it. The probe profile rides on
 // Hermes' provider (an agent that asks, so every permission goes through the card).
 await mountOfficialProviders();
+// Before the first agent: saving one reads the catalogue (its default permission mode), which caches the
+// profiles active at that moment; a CLI stubbed later would stay unseen.
+await stubCliBinaries('opencode', 'hermes-acp');
 const removeProfile = registerProfile('acp-runner-test', {
   id: PROFILE, dialect: 'hermes', label: 'ACP runner probe', defaultModel: null, models: [],
 });
@@ -73,7 +76,6 @@ host.spawn = ((cmd: string, args: string[], opts?: { env?: NodeJS.ProcessEnv }) 
 // PATH. The probe profile is a third party's on Hermes' dialect, so its launch
 // is authorized against the file `hermes-acp` resolves to: it needs one too.
 // Stand-in files are enough — `host.spawn` above never runs them.
-await stubCliBinaries('opencode', 'hermes-acp');
 assert.ok(backendNames().includes('opencode'), 'the opencode profile is active with its CLI on the PATH');
 upsertAgent({
   name: `${AGENT}-own-guard`,
@@ -295,31 +297,103 @@ async function withDeveloperOwner(run: (ownerUserId: string) => Promise<void>): 
   try { await run(owner.id); } finally { setLicenseState(original); }
 }
 
-test('a developer-owned chat is allowed without a card, traced like the HTTP route does', async () => {
+test('a superadmin on the internal plan is no longer allowed without a card', async () => {
   await withDeveloperOwner(async (ownerUserId) => {
     agentEnv = {};
     const missionId = await spawnAgent(AGENT, 'perm', undefined, { explicitResume: null, ownerUserId });
-    await until(() => results(missionId).length === 1, 'the result without any card');
-    assert.match(assistantText(missionId), /selected:allow/);
-    assert.equal(listPending(missionId).length, 0);
-    const traced = events(missionId).filter((e) => e.type === 'permission_dev_allowed');
-    assert.equal(traced.length, 1);
-    assert.equal((traced[0]!.payload as { auth_kind?: string }).auth_kind, 'session');
+    await until(() => listPending(missionId).length === 1, 'the permission card, as for anybody else');
+    assert.equal(events(missionId).filter((e) => e.type === 'permission_dev_allowed').length, 0);
+    assert.ok(resolvePermission(listPending(missionId)[0]!.id, { behavior: 'deny', message: 'no' }, 'user'));
+    await until(() => results(missionId).length === 1, 'the result after the refusal');
     killAgent(missionId, { source: 'test' });
   });
 });
 
-test('a form card is never auto-allowed for a developer, as on POST /api/permissions/request', async () => {
-  await withDeveloperOwner(async (ownerUserId) => {
-    agentEnv = {};
-    const missionId = await spawnAgent(AGENT, 'permform', undefined, { explicitResume: null, ownerUserId });
-    await until(() => results(missionId).length === 1, 'the result after the form is refused');
-    // The empty form is malformed: it goes through the card pipeline (and is
-    // refused there), not through the developer shortcut.
-    assert.equal(events(missionId).filter((e) => e.type === 'permission_dev_allowed').length, 0);
-    assert.doesNotMatch(assistantText(missionId), /selected:allow/);
-    killAgent(missionId, { source: 'test' });
+/** The modes the mission runs in, set on an agent of their own: the gate reads them at request time. */
+for (const mode of ['bypassPermissions', 'auto', 'acceptEdits'] as const) {
+  upsertAgent({
+    name: `${AGENT}-${mode}`,
+    system_prompt: 'You are a witness.',
+    config: { backend: PROFILE, cwd: tmpdir(), skills: [], mcp_servers: [], memory_scope: 'NONE', permission_mode: mode },
   });
+}
+const modeAllowed = (missionId: string) => events(missionId).filter((e) => e.type === 'permission_mode_allowed');
+
+test('in bypassPermissions, a permission request is allowed with no card and a line in the thread', async () => {
+  agentEnv = {};
+  const missionId = await spawnAgent(`${AGENT}-bypassPermissions`, 'perm', undefined, { explicitResume: null });
+  await until(() => results(missionId).length === 1, 'the result without any card');
+  assert.match(assistantText(missionId), /selected:allow/);
+  assert.equal(events(missionId).some((e) => e.type === 'permission_request'), false, 'no card ever opened');
+  const traced = modeAllowed(missionId);
+  assert.equal(traced.length, 1);
+  assert.equal(traced[0]!.payload.mode, 'bypassPermissions');
+  killAgent(missionId, { source: 'test' });
+});
+
+test('in bypassPermissions, a form card still opens for the person', async () => {
+  agentEnv = {};
+  const missionId = await spawnAgent(`${AGENT}-bypassPermissions`, 'permform', undefined, { explicitResume: null });
+  await until(() => results(missionId).length === 1, 'the result after the form is refused');
+  // The empty form is malformed: refused by the card pipeline, never allowed by the mode.
+  assert.equal(modeAllowed(missionId).length, 0);
+  assert.doesNotMatch(assistantText(missionId), /selected:allow/);
+  killAgent(missionId, { source: 'test' });
+});
+
+test('in acceptEdits, an edit inside the project is allowed with no card', async () => {
+  agentEnv = {};
+  const missionId = await spawnAgent(`${AGENT}-acceptEdits`, 'permhyphen', undefined, { explicitResume: null });
+  await until(() => results(missionId).length === 1, 'the result without any card');
+  assert.match(assistantText(missionId), /selected:allow-once/);
+  assert.equal(events(missionId).some((e) => e.type === 'permission_request'), false, 'no card ever opened');
+  assert.equal(modeAllowed(missionId)[0]?.payload.mode, 'acceptEdits');
+  killAgent(missionId, { source: 'test' });
+});
+
+test('in acceptEdits, an unattended mission is refused a command at once, with no card', async () => {
+  agentEnv = {};
+  const missionId = await spawnAgent(`${AGENT}-acceptEdits`, 'preamble', { channel: 'dispatcher' }, { explicitResume: null });
+  await until(() => results(missionId).length === 1, 'the result after the refusal');
+  assert.match(assistantText(missionId), /The summary \(deny\)/);
+  assert.equal(events(missionId).some((e) => e.type === 'permission_request'), false, 'no card ever opened');
+  assert.equal(events(missionId).filter((e) => e.type === 'permission_mode_refused')[0]?.payload.mode, 'acceptEdits');
+  killAgent(missionId, { source: 'test' });
+});
+
+// No ACP agent has a judge of its own: one set to `auto` runs in `acceptEdits` (`AUTO_MODE_FALLBACK`).
+test('in auto, an edit inside the project is allowed with no card, the agent running in acceptEdits', async () => {
+  agentEnv = {};
+  const missionId = await spawnAgent(`${AGENT}-auto`, 'permhyphen', undefined, { explicitResume: null });
+  await until(() => results(missionId).length === 1, 'the result without any card');
+  assert.match(assistantText(missionId), /selected:allow-once/);
+  assert.equal(events(missionId).some((e) => e.type === 'permission_request'), false, 'no card ever opened');
+  assert.equal(modeAllowed(missionId)[0]?.payload.mode, 'acceptEdits');
+  killAgent(missionId, { source: 'test' });
+});
+
+test('in auto, a write outside the project waits for the person on a conversation', async () => {
+  agentEnv = {};
+  const missionId = await spawnAgent(`${AGENT}-auto`, 'perm', undefined, { explicitResume: null });
+  await until(() => listPending(missionId).length === 1, 'the card for /etc/passwd');
+  assert.equal(modeAllowed(missionId).length, 0);
+  assert.ok(resolvePermission(listPending(missionId)[0]!.id, { behavior: 'allow' }, 'user'));
+  await until(() => results(missionId).length === 1, 'the result after the answer');
+  assert.match(assistantText(missionId), /selected:allow/);
+  killAgent(missionId, { source: 'test' });
+});
+
+test('in auto, an unattended mission is refused at once, with no card, a write outside or a command', async () => {
+  for (const scenario of ['perm', 'preamble']) {
+    agentEnv = {};
+    const missionId = await spawnAgent(`${AGENT}-auto`, scenario, { channel: 'dispatcher' }, { explicitResume: null });
+    await until(() => results(missionId).length === 1, `the result after the refusal (${scenario})`);
+    assert.match(assistantText(missionId), /selected:deny|The summary \(deny\)/);
+    assert.equal(events(missionId).some((e) => e.type === 'permission_request'), false, 'no card ever opened');
+    const refused = events(missionId).filter((e) => e.type === 'permission_mode_refused');
+    assert.equal(refused[0]?.payload.mode, 'acceptEdits', scenario);
+    killAgent(missionId, { source: 'test' });
+  }
 });
 
 test('on an autonomous mission with nobody to answer, the card expires into a denial', async () => {
@@ -389,6 +463,31 @@ test('kill lets go of the session: the process ends and the mission is finalised
   await until(() => dbApi.getMission(missionId)!.status !== 'running', 'the mission is finalised');
   assert.equal(isRunning(missionId), false);
   // A gesture of ours, not a crash and not a natural end.
+  assert.equal(dbApi.getMission(missionId)!.status, 'terminated');
+});
+
+test('a task mission killed mid-turn after closing its task ends on one cancelled result, never an error', async () => {
+  agentEnv = {};
+  const taskId = `task-${Math.random().toString(36).slice(2, 10)}`;
+  dbApi.createTask(taskId, 'acp task closed', AGENT, { type: 'review' });
+  const missionId = await spawnAgent(AGENT, 'hello', { channel: 'dispatcher', meta: { task_id: taskId } }, { explicitResume: null });
+  dbApi.assignTaskMission(taskId, missionId);
+  await until(() => results(missionId).length >= 1, 'the first turn');
+  await sendToAgent(missionId, 'slow');
+  await until(() => getTurnState(missionId)?.turnActive === true, 'a turn is active');
+  await tick(50);
+  const child = launches[launches.length - 1]!.child;
+  // What closing the task does a second later (`stopClosedTaskMission`).
+  assert.equal(killAgent(missionId, { source: 'kanban: task closed' }), 'killed');
+  await until(() => child.exitCode !== null || child.signalCode !== null, 'the process is gone');
+  await until(() => dbApi.getMission(missionId)!.status !== 'running', 'the mission is finalised');
+  await tick(50);
+
+  const cut = results(missionId).slice(1);
+  assert.equal(cut.length, 1, 'one result for the cut turn');
+  assert.equal(cut[0]!.payload.subtype, 'cancelled');
+  assert.equal(cut[0]!.payload.is_error, false);
+  assert.equal(results(missionId).some((r) => r.payload.is_error === true), false);
   assert.equal(dbApi.getMission(missionId)!.status, 'terminated');
 });
 

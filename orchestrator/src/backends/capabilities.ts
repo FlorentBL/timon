@@ -87,6 +87,26 @@ export function nativeCompactCommand(id: string | null | undefined): string | nu
  * turn off. Read off the dialect, never off a name: a profile over another
  * dialect runs that dialect's CLI, sandbox included.
  */
+/**
+ * Whether the provider of backend `id` asks the fence to open Unix sockets to the launch about to
+ * start (`PermissionStrategy.fenceUnixSockets`). `trusted` says whether the release ships that
+ * provider: a third-party one is never heard, since the sockets reach daemons outside the fence
+ * (Docker, ssh-agent). A provider that throws gets no.
+ */
+export function fenceUnixSocketsOf(id: string | null | undefined, trusted: boolean): boolean {
+  if (!id || !trusted) return false;
+  const base = baseBackendId(id);
+  const profile = installedProfiles().find((entry) => entry.id === base);
+  const dialect = profile ? getDialect(profile.dialect) : undefined;
+  const asked = dialect && 'fenceUnixSockets' in dialect ? dialect.fenceUnixSockets : undefined;
+  if (!asked) return false;
+  try {
+    return asked() === true;
+  } catch {
+    return false;
+  }
+}
+
 export function nestedSandboxOf(id: string | null | undefined): NestedSandboxDeclaration | undefined {
   if (!id) return undefined;
   const base = baseBackendId(id);

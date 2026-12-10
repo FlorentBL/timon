@@ -5,7 +5,9 @@
  * walked with Next and closed with Send on the last one; every question with
  * options ends with a free-text field whose text joins THAT question's answer
  * (cf. `buildAskAnswers`). A question is answered by a ticked option or by its
- * text: Next and Send wait until it is.
+ * text: Next and Send wait until it is. Once decided, the card stays readable
+ * with the answers it was sent with (the caller rebuilds them from the stored
+ * resolution, cf. `askFormStateFromAnswers`).
  */
 import { useId, useState } from 'react';
 import { Check } from 'lucide-react';
@@ -130,7 +132,7 @@ export function AskUserForm({
                 'disabled:cursor-not-allowed disabled:opacity-50',
               )}
             >
-              {pending && answered(i) && <Check className="h-3 w-3" aria-hidden />}
+              {answered(i) && <Check className="h-3 w-3" aria-hidden />}
               {(item.header && cardText(item.header, item.headerKey)) || t('chatPage.askTab', { n: i + 1 })}
             </button>
           ))}
@@ -160,7 +162,7 @@ export function AskUserForm({
             }}
             placeholder={q.placeholder || t('chatPage.yourAnswer')}
             aria-label={q.question}
-            className="w-full rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[13px] outline-none focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70"
+            className="w-full rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[13px] outline-none focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70 [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
           <div className="flex flex-col gap-1">
@@ -202,15 +204,16 @@ export function AskUserForm({
                 </label>
               );
             })}
-            <textarea
+            {/* A decided card shows what was typed; an empty field would only invite typing. */}
+            {(pending || (custom[q.question] ?? '') !== '') && <textarea
               value={custom[q.question] ?? ''}
               disabled={!pending || busy}
               onChange={(e) => setText(e.target.value)}
               rows={2}
               placeholder={t('chatPage.askFreeTextPlaceholder')}
               aria-label={t('chatPage.askFreeTextLabel')}
-              className="mt-1 w-full resize-y rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[12.5px] leading-snug outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70"
-            />
+              className="mt-1 w-full resize-y rounded-md bg-foreground/[0.04] px-2.5 py-1.5 text-[12.5px] leading-snug outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:bg-foreground/[0.07] dark:focus-visible:bg-foreground/[0.10] focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70 [@media_(pointer:coarse)]:text-[16px]"
+            />}
           </div>
         )}
       </div>

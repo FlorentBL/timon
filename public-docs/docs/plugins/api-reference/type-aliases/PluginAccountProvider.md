@@ -54,6 +54,30 @@ The latest lines of the install's audit log, newest first (1 to 1000, default 20
 
 ***
 
+### confirmEmail()
+
+> **confirmEmail**(`userId`): [`PluginProviderAccount`](PluginProviderAccount.md)
+
+API 27 — confirms the address of an account that is not a superadmin, for when its
+mailed code cannot arrive (an offline install, the mail service down): the
+account's sessions stop being limited to confirming it. Offer it to a
+superadmin only, as a person's gesture. Already confirmed: nothing changes.
+Timon's mail service is not told, so a password reset by email stays refused
+for that address until its owner confirms it with a code. Audited as
+`user.email_confirmed_by_admin`. Absent on an older host: test `typeof` or declare 27.
+
+#### Parameters
+
+##### userId
+
+`string`
+
+#### Returns
+
+[`PluginProviderAccount`](PluginProviderAccount.md)
+
+***
+
 ### findByEmail()
 
 > **findByEmail**(`email`): [`PluginProviderAccount`](PluginProviderAccount.md) \| `undefined`
@@ -123,6 +147,9 @@ Called when an account's status changes (disabled, enabled again). Returns the u
 > **openSession**(`userId`, `req`, `res`): `void`
 
 Opens a browser session for an active account that is not a superadmin, as a login would.
+An account whose address was never confirmed by its mailed code (every account
+`provision` creates) gets a session limited to confirming it: until the code is in,
+that account reaches only the core's email-verification routes, even after a new sign-in.
 
 #### Parameters
 

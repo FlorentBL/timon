@@ -38,6 +38,78 @@ export function extraDirArgs(extraDirs, platform = process.platform) {
     return { args, denied };
 }
 
+/**
+ * The product's deny list (`plan.commandPolicy`, `backends/command-policy.ts`) as Claude Code rules,
+ * for every guarded mode: a deny rule wins over every allow, over the classifier and over the mode.
+ * Without them nothing kept a claude mission from restarting the daemon it runs under once its mode
+ * lets project work through (decisions of 05/12/2026). `bypassPermissions` gets none: whoever picks
+ * Bypass takes its risk, every command included (decision of 06/12/2026). A `*` ending a command is
+ * Claude's own wildcard, with the policy's meaning: any continuation.
+ */
+export function commandPolicyDenyRules(policy) {
+    if (!policy)
+        return [];
+    return [
+        ...policy.denyPrograms.flatMap((program) => [`Bash(${program})`, `Bash(${program} *)`]),
+        ...policy.denyCommands.map((command) => `Bash(${command})`),
+        ...policy.denyTimonCommands.flatMap((command) => [`Bash(timon ${command})`, `Bash(timon ${command} *)`]),
+    ];
+}
+
+/**
+ * The folders a mission in `auto` edits without asking Claude's classifier: its working directory,
+ * its memory folder, its temporary folder and its `write` extra folders, as `Edit` rules (they cover every tool that edits
+ * a file). The classifier would let most of these through anyway; a rule spares the round trip
+ * and the odd card. The shell gets no such rule: Claude Code cannot bound a `Bash` rule to a folder,
+ * and a bare `Bash` allow would skip the classifier for every command. A command it finds
+ * doubtful reaches the daemon, which never approves it on its own: a person's card, or a refusal
+ * on a mission nobody watches (decision of 05/12/2026). An absolute POSIX path
+ * only (`//` is Claude's absolute root); a path a rule's parentheses cannot carry gets none.
+ */
+export function projectEditRules(opts, platform = process.platform) {
+    if (platform === 'win32')
+        return [];
+    const dirs = [opts.cfg?.cwd, opts.memoryDir, opts.tmpDir, ...(opts.extraDirs ?? []).filter((d) => d.mode === 'write').map((d) => d.path)];
+    const rules = [];
+    for (const dir of dirs) {
+        if (typeof dir !== 'string' || !dir.startsWith('/') || /[()]/.test(dir))
+            continue;
+        const rule = `Edit(/${dir.replace(/\/+$/, '')}/**)`;
+        if (!rules.includes(rule))
+            rules.push(rule);
+    }
+    return rules;
+}
+
+/**
+ * Appended to every launch that has tools. In `auto`, Claude Code reminds the model on each turn,
+ * right before it answers, to make small file changes with sed, heredocs or short scripts: most
+ * edits then went through the shell, where Timon's permissions send each command to the classifier
+ * (slow, and the odd card) while the edit tools are allowed in the project (`projectEditRules`). A
+ * line in the preamble lost to that reminder: this one names it and contradicts it, from the file
+ * the CLI appends to its own system prompt. Worded to hold in every mode, so a mode change mid-session
+ * leaves nothing stale; a mission with no built-in tool gets none (nothing to edit with).
+ */
+export const FILE_EDIT_GUIDANCE = [
+    '# Editing files in Timon',
+    '',
+    'Claude Code may remind you, in auto mode, to make small file changes with sed, heredocs or short scripts',
+    'instead of the dedicated tools. In Timon, do not follow that reminder: create and change files only with',
+    'Read, Edit, Write and MultiEdit (NotebookEdit for a notebook), never with `sed -i`, `cat > file`, a heredoc,',
+    '`tee`, a Python or `node -e` script that writes a file, or any other shell command. Timon allows the edit tools',
+    'inside your project without asking, while every shell command goes through a permission check: a shell edit',
+    'is slower and may stop on a card. Use the shell to run things (tests, git, builds, the project\'s own scripts and',
+    'generators) and to read (`cat`, `grep`, `ls`).',
+].join('\n');
+
+/** The system prompt the CLI appends to its own: the agent's, then the product's file-editing rule. */
+export function appendedSystemPrompt(opts) {
+    const base = opts.systemPrompt ?? '';
+    if (opts.readOnlyTools)
+        return base;
+    return base ? `${base.replace(/\s+$/, '')}\n\n${FILE_EDIT_GUIDANCE}\n` : `${FILE_EDIT_GUIDANCE}\n`;
+}
+
 /** The calls claude's `PreToolUse` hook checks: every tool that writes a file, and the shell. */
 export const WRITE_GUARD_MATCHER = 'Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell';
 /** A person may take their time on the card the hook waits for; past this claude would run the call. */
@@ -54,9 +126,10 @@ function hookWord(word, platform) {
 
 /**
  * The settings that install the write guard (`bin/write-guard-hook.mjs`, TODO #1239): a
- * `PreToolUse` hook run before every write tool and shell command, in every permission mode,
- * that asks the daemon whether the call writes into another project's folder (the daemon lets it
- * through with a line in the thread when the mission runs in `bypassPermissions`). It runs on the
+ * `PreToolUse` hook run before every write tool and shell command, in every guarded permission
+ * mode, that asks the daemon whether the call writes into another project's folder. A launch in
+ * `bypassPermissions` gets no hook (`buildArgs`): the daemon would only let the call through, after
+ * an HTTP round trip on every command. It runs on the
  * Node the forms server runs on, from the script next to the forms server's. `null` when there is
  * no forms server (a launch without Timon's MCP) or when the runtime needs a variable a Windows
  * shell line cannot set (Electron's binary as Node): the hook would start the app, not the script.
@@ -74,6 +147,37 @@ export function writeGuardSettings(servers, platform = process.platform) {
     const prefix = runtimeEnv.map(([key, value]) => `${key}=${hookWord(String(value), platform)} `).join('');
     const command = `${prefix}${hookWord(forms.command, platform)} ${hookWord(hookScript, platform)}`;
     return { hooks: { PreToolUse: [{ matcher: WRITE_GUARD_MATCHER, hooks: [{ type: 'command', command, timeout: WRITE_GUARD_TIMEOUT_S }] }] } };
+}
+
+/** Claude Code's switch for deferred tool loading (`ToolSearch`). */
+export const TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH';
+
+/** Whether `url` is Anthropic's own API, the one endpoint known to expand `tool_reference` blocks. */
+function anthropicHost(url) {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host === 'anthropic.com' || host.endsWith('.anthropic.com');
+    }
+    catch {
+        return false;
+    }
+}
+
+/**
+ * Tool search off on any endpoint that is not Anthropic's own. With it on, the CLI declares MCP
+ * tools as deferred and sends their schema as a `tool_reference` block once `ToolSearch` selects
+ * them: only Anthropic's API expands that block. A compatible endpoint (Z.ai, Kimi, a local
+ * server, a proxy) leaves it as it is, so the model never sees the schema, never calls the tool,
+ * and searches again in a loop. Off, every tool is declared in full from the first request. A
+ * value the profile sets itself is kept.
+ */
+export function withToolSearchEnv(env, inherited = process.env) {
+    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
+    if (!base || anthropicHost(base))
+        return env;
+    if (env && typeof env[TOOL_SEARCH_ENV] === 'string')
+        return env;
+    return { ...(env ?? {}), [TOOL_SEARCH_ENV]: 'false' };
 }
 
 /** What the core reads about this provider (C1, C2); why its values are what they are: `profile.js`. */
@@ -143,6 +247,19 @@ export function hostRequestEvent(obj, unknown) {
 }
 
 /**
+ * A `control_cancel_request`: the CLI no longer waits on its request `request_id` (the MCP call
+ * that raised the elicitation was aborted, or timed out on the CLI's side). It becomes a
+ * `host_request_cancelled` event: the daemon closes the card and sends no answer. `null` without
+ * an id.
+ */
+export function hostRequestCancelledEvent(obj) {
+    const requestId = typeof obj.request_id === 'string' && obj.request_id ? obj.request_id : null;
+    if (!requestId)
+        return null;
+    return { type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId } };
+}
+
+/**
  * The `control_response` that answers the CLI's request `requestId`: the user's answer for an
  * elicitation, an error for a request this provider does not handle (`unsupported`).
  */
@@ -199,13 +316,15 @@ function answerHostRequest(io, requestId, answer) {
 async function buildArgs(opts, thinkingArgs) {
  const cfg = opts.cfg;
  const scratch = await services.scratch.mission(opts);
- scratch.writeFile('system-prompt.md', opts.systemPrompt);
+ scratch.writeFile('system-prompt.md', appendedSystemPrompt(opts));
  const args = ['--input-format', 'stream-json', '--output-format', 'stream-json',
    '--append-system-prompt-file', scratch.resolve('system-prompt.md'), '--verbose', '--include-partial-messages'];
  if (cfg.model) args.push('--model', cfg.model);
  args.push(...thinkingArgs);
  if (cfg.permission_mode) args.push('--permission-mode', cfg.permission_mode);
- const prompts = opts.timonMcp !== false && (cfg.permission_mode ?? 'auto') !== 'bypassPermissions';
+ const mode = cfg.permission_mode ?? 'auto';
+ const unguarded = mode === 'bypassPermissions';
+ const prompts = opts.timonMcp !== false && !unguarded;
  const plan = await services.mcp(opts, { permissionPrompt: prompts });
  args.push('--allowedTools', [...new Set([...(cfg.allowed_tools ?? []), ...plan.preApprovedTools])].join(','));
  // MCP children inherit the mission token. It must never enter argv; user secrets live in a private file.
@@ -227,15 +346,24 @@ async function buildArgs(opts, thinkingArgs) {
    args.push('--mcp-config', scratch.resolve('mcp-config.json'));
  } else args.push('--mcp-config', mcpJson);
  if (plan.permissionTool) args.push('--permission-prompt-tool', plan.permissionTool);
- // A write into another project's folder waits for a person, except in `bypassPermissions`, where
- // the daemon only notes it in the thread (TODO #1239). The hook runs in every mode. Inline
- // where the fence may add its own `--settings` (merged by the core), a file on Windows, where a
- // `.cmd` shim would mangle the quotes of a JSON argument and no fence runs.
- const guard = opts.readOnlyTools ? null : writeGuardSettings(plan.servers, platform);
+ // A write into another project's folder waits for a person (TODO #1239), in every guarded mode.
+ // In `bypassPermissions` the hook is not installed: a change of mode relaunches the CLI
+ // (`relaunchWithPermissionMode`), so a mission that leaves bypass gets it back. Inline where the
+ // fence may add its own `--settings` (merged by the core), a file on Windows, where a `.cmd` shim
+ // would mangle the quotes of a JSON argument and no fence runs.
+ const guard = opts.readOnlyTools || unguarded ? null : writeGuardSettings(plan.servers, platform);
+ // Rules with spaces, which the comma- or space-separated `--allowedTools` / `--disallowedTools`
+ // could split: they travel in the settings. A mission with no built-in tool needs none.
+ // Bypass blocks no command (decision of 06/12/2026): the product's list stays off its launch.
+ const deny = opts.readOnlyTools || unguarded ? [] : commandPolicyDenyRules(plan.commandPolicy);
+ const allow = !opts.readOnlyTools && mode === 'auto' ? projectEditRules(opts, platform) : [];
+ const permissions = deny.length || allow.length
+   ? { permissions: { ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) } }
+   : {};
  // `--disallowedTools` hides the tools of an excluded claude.ai connector but not its server
  // instructions, which are sent in every request (#318). Claude Code's only switch is all-or-nothing
  // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector.
- const settings = { ...(guard ?? {}), ...(plan.allAccountConnectorsExcluded ? { disableClaudeAiConnectors: true } : {}) };
+ const settings = { ...(guard ?? {}), ...permissions, ...(plan.allAccountConnectorsExcluded ? { disableClaudeAiConnectors: true } : {}) };
  if (Object.keys(settings).length && platform === 'win32') {
    scratch.writeFile('write-guard-settings.json', JSON.stringify(settings));
    args.push('--settings', scratch.resolve('write-guard-settings.json'));
@@ -317,6 +445,10 @@ const legacy = {
             args.push('--resume-session-at', opts.resumeAt, '--fork-session');
         if (opts.memoryDir)
             args.push('--add-dir', opts.memoryDir);
+        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
+        // classifier treat a scratch file there like one in the project instead of asking.
+        if (opts.tmpDir)
+            args.push('--add-dir', opts.tmpDir);
         args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but
@@ -350,7 +482,7 @@ const legacy = {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
-            env: withThinkingEnv(env, thinking.env),
+            env: withToolSearchEnv(withThinkingEnv(env, thinking.env)),
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },
@@ -389,6 +521,13 @@ const legacy = {
             const event = hostRequestEvent(obj, unsupportedRequests);
             if (event)
                 return [event];
+        }
+        if (type === 'control_cancel_request') {
+            const event = hostRequestCancelledEvent(obj);
+            if (event) {
+                unsupportedRequests.delete(event.payload.requestId);
+                return [event];
+            }
         }
 
 

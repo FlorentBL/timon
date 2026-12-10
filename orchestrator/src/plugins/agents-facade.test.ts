@@ -357,8 +357,10 @@ test('examples/plugin-agent-sync: creates, then refreshes, and never touches a p
 
 test('a backend a plugin registered: per-call arbitration for any manager, sandbox for a superadmin only', async () => {
   const { plugin, dispose } = await pluginWith(['agents:manage']);
+  // A program of its own: a third party's profile that would run `claude` or `codex` is kept
+  // inactive at registration, so it would never reach the arbitration this test is about.
   const profile = (id: string, dialect: string) => ({
-    id, dialect, label: id, defaultModel: 'acme-1', models: [{ slug: 'acme-1', label: 'acme-1' }], env: {},
+    id, dialect, label: id, cmd: 'acme-cli', defaultModel: 'acme-1', models: [{ slug: 'acme-1', label: 'acme-1' }], env: {},
   });
   const offBridge = registerProfile('acme-provider', profile('acme-bridge', 'claude'));
   const offSandbox = registerProfile('acme-provider', profile('acme-sandbox', 'codex'));

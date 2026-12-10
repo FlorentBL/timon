@@ -91,83 +91,86 @@ function grokAuthSource() {
 }
 
 /**
- * The only two modes this CLI can honour headless. Declared to Timon as
- * `permission.supportedModes`: the screens offer only these, the permission
- * ceiling judges the mode an agent really runs in, and any other mode reaches
- * `launch` already resolved to `plan`.
+ * The modes Timon runs this CLI in. Declared to Timon as `permission.supportedModes`: the
+ * screens offer only these, the permission ceiling judges the mode an agent really runs in,
+ * and any other mode (`dontAsk`, a typo) reaches `launch` already resolved to `plan`.
+ *
+ * No `auto`: grok's own judge is unusable headless (see below), and Timon has none
+ * to put behind it. The daemon runs an agent left on `auto` in `acceptEdits`
+ * (`AUTO_MODE_FALLBACK`), so it keeps working in its project, and the screens no
+ * longer offer a judge this provider does not have.
  */
-const GROK_SUPPORTED_MODES = ['plan', 'bypassPermissions'];
+const GROK_SUPPORTED_MODES = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
+/** Timon modes that let an agent work in its project: grok runs them in always-approve. */
+const GROK_PROJECT_MODES = new Set(['default', 'acceptEdits']);
 /**
  * `agent.permission_mode` → grok's `--permission-mode`.
  *
- * ── Why only `plan` and `bypassPermissions` ("always-approve") ─────────────
+ * ── Why grok only ever runs `plan` or `bypassPermissions` ("always-approve") ──
  *
- * The CLI's other modes send every batch of tool calls through its approval
- * pipeline. Headless, that pipeline has nobody to talk to (no
- * `--permission-prompt-tool`, and its ACP mode never sends
- * `session/request_permission` either), and it does not merely fail politely:
+ * The CLI's other modes send tool calls through its approval pipeline.
+ * Headless, that pipeline has nobody to talk to (no `--permission-prompt-tool`,
+ * and its ACP mode never sends `session/request_permission` either), and a call
+ * it wants to ask about does not merely fail politely: the call is cancelled
+ * (`User cancelled the execution for tool`, stderr `permission required: … was
+ * not run, as a headless run cannot ask for approval`) AND the whole turn stops
+ * (`result.stop_reason = "cancelled"`, `error_during_execution`), so the mission
+ * ends on an error with no card and no resume. In `default`, a plain
+ * `git push` does it.
  *
- *  1. LATENCY. In `auto`, the CLI submits the batch to its safety check before
- *     running it. Measured on grok 1.0.5 (gap between
- *     `shell.turn.inference_done` and `shell.tool.exec_done` in
- *     `<GROK_HOME>/logs/unified.jsonl`): 6 to 12 s per batch, for tools that
- *     then run in 0–200 ms. Over a four-batch turn, that is ~40 s of pure
- *     latency.
- *  2. KILLED TURNS. When that check hits a call it cannot decide on, the call
- *     is cancelled (`User cancelled the execution for tool`) AND the whole turn
- *     stops: `result.stop_reason = "cancelled"`, exit 1, mission
- *     `failed`/`crash`. No Allow/Deny card, no resume. Reproduced outside TIMON
- *     with a dummy MCP server — three parallel `use_tool` calls are enough to
- *     trigger the cancellation, a single one goes through.
+ * The CLI's own judge, `auto` ("Auto-review", a classifier), measured on grok
+ * 1.0.77 (05/12/2026, `<GROK_HOME>/logs/unified.jsonl`), is out too:
  *
- * So no guarded mode is usable as such, and raising one to always-approve
- * would hand the agent more than it was given. The mapping is fail-closed, the
- * same rule the daemon applies to `supportedModes`: an explicit
- * `bypassPermissions` gets always-approve, everything else (`default`, `auto`,
- * `acceptEdits`, `dontAsk`, another dialect's word, nothing) runs in `plan`,
- * which runs no tool and so has nothing to get approved. Applied here too so
- * the plugin stays read-only on a daemon that does not resolve the mode. The
- * `--deny` rules below stay in force under always-approve (deny wins over
- * everything else).
+ *  - it sits behind `[auto_mode] enabled = true` (or `GROK_AUTO_PERMISSION_MODE=1`);
+ *    without it, `--permission-mode auto` silently runs as `default`;
+ *  - a reviewed call waits 3 to 12 s (a batch of three MCP calls, which is what
+ *    Timon's own tools are, took 12 s);
+ *  - what it routes to a prompt rather than judging (an edit of `~/.bashrc`)
+ *    kills the turn as above, as grok 1.0.5 already did.
+ *
+ * So Timon's guarded modes (`acceptEdits`, `default`) mean "work freely in the
+ * project": they run in always-approve, and what keeps the agent inside its
+ * project is Timon's mission fence (Landlock on Linux, Seatbelt on macOS), which
+ * lets a fenced launch write only in its working directory, its git folders and
+ * the folders the agent was given. Windows has no fence: there the `--deny`
+ * rules below are the only limit, as they are on a machine where the fence is
+ * switched off (the user documentation says so).
+ *
+ * `plan` and every other name (`auto`, which the daemon resolves to `acceptEdits`
+ * before launch, `dontAsk`, another dialect's word, nothing) run in `plan`, which
+ * runs no tool: the plugin alone never raises a mode. In the guarded modes the
+ * `--deny` rules stay in force under always-approve (deny wins over everything
+ * else); Timon's own `bypassPermissions` gets none (see `grokDenyRules`).
  */
 function permissionModeForGrok(permissionMode) {
-    if (permissionMode === 'bypassPermissions')
+    if (permissionMode === 'bypassPermissions' || GROK_PROJECT_MODES.has(permissionMode))
         return 'bypassPermissions';
     return 'plan';
 }
 /**
- * Hard guardrails, applied whatever the mode — a `deny` wins over automatic
- * approval, over `allow` rules and over remembered grants. This is the
- * counterpart of automatic approval: we no longer arbitrate case by case, so we
- * forbid outright what no agent has a legitimate reason to do.
+ * The product's deny list (`plan.commandPolicy`, `backends/command-policy.ts`) as
+ * grok `--deny` rules (user-guide/22, "Rule Matching Reference"). A `deny` wins
+ * over automatic approval, over `allow` rules and over remembered grants: it is
+ * the counterpart of always-approve in the guarded modes, and on Windows or with
+ * the fence off it is their only limit. `bypassPermissions` gets none: whoever
+ * picks Bypass takes its risk, every command included (decision of 06/12/2026).
+ * Same shapes as Claude's: a program alone or with arguments, a command line
+ * whose `*` is grok's own wildcard with the policy's meaning (any continuation).
  *
- * Deliberately short: every superfluous rule removes a capability with no right
- * of appeal (there is no channel to ask for an exception). Syntax: that of
- * `--deny` (user-guide/22, "Rule Matching Reference").
+ * @param {string | undefined} permissionMode the agent's Timon mode
+ * @param {import('@timon-ai/sdk/provider').ProviderMcpPlan['commandPolicy'] | undefined} policy
+ * @returns {string[]}
  */
-const GROK_DENY_RULES = [
-    // Recursive destruction outside the project's perimeter.
-    'Bash(rm -rf /*)',
-    'Bash(rm -rf ~*)',
-    'Bash(rm -rf $HOME*)',
-    // Privilege escalation and machine-level operations.
-    'Bash(sudo *)',
-    'Bash(mkfs*)',
-    'Bash(shutdown*)',
-    'Bash(reboot*)',
-    // A task runs UNDER the orchestrator: restarting it kills its own mission
-    // mid-flight (see AGENTS.md rule 1). That is ops, never agent work.
-    'Bash(systemctl --user restart timon-orchestrator*)',
-    'Bash(systemctl --user stop timon-orchestrator*)',
-    // The ancestor's unit, for the opposite reason: it is stopped and disabled,
-    // but still `loaded`, so an explicit start would bring it back up and let it
-    // write into the archive's home, frozen because it holds data no other
-    // copy has (AGENTS.md rule 3). public-name-ok: the archive guard refuses it by name
-    'Bash(systemctl --user restart pkos-orchestrator*)',
-    'Bash(systemctl --user stop pkos-orchestrator*)',
-    'Bash(systemctl --user start pkos-orchestrator*)',
-];
-export { permissionModeForGrok, GROK_DENY_RULES, GROK_SUPPORTED_MODES };
+function grokDenyRules(permissionMode, policy) {
+    if (permissionMode === 'bypassPermissions' || !policy)
+        return [];
+    return [
+        ...policy.denyPrograms.flatMap((program) => [`Bash(${program})`, `Bash(${program} *)`]),
+        ...policy.denyCommands.map((command) => `Bash(${command})`),
+        ...policy.denyTimonCommands.flatMap((command) => [`Bash(timon ${command})`, `Bash(timon ${command} *)`]),
+    ];
+}
+export { permissionModeForGrok, grokDenyRules, GROK_SUPPORTED_MODES };
 
 /**
  * Turns off discovery of the host's Claude Code and Cursor configurations.
@@ -422,7 +425,7 @@ export function createGrokProvider(services, log) {
         // System prompt: `$GROK_HOME/rules/` is always scanned, across all projects.
         // A single file, rewritten on every turn.
         scratch.writeFile('rules/timon.md', opts.systemPrompt);
-        return scratch;
+        return { scratch, commandPolicy: plan.commandPolicy };
     }
 
     return {
@@ -468,7 +471,7 @@ export function createGrokProvider(services, log) {
         /* No `maxPromptBytes`: the message goes out through `--prompt-file`, never
            through argv (see `launch`). */
         async launch(opts, profile) {
-            const grokHome = await ensureGrokHome(opts);
+            const { scratch: grokHome, commandPolicy } = await ensureGrokHome(opts);
             const args = [
                 '--output-format', 'streaming-messages-json',
                 // Text deltas during generation (same role as on the claude side:
@@ -487,7 +490,8 @@ export function createGrokProvider(services, log) {
             // 28/10/2026: `system/compact_boundary`, then the thread still remembers).
             if (!opts.agentCommand)
                 args.push('--verbatim');
-            for (const rule of GROK_DENY_RULES)
+            // Bypass blocks no command (decision of 06/12/2026): the product's list stays off its launch.
+            for (const rule of grokDenyRules(opts.cfg.permission_mode, commandPolicy))
                 args.push('--deny', rule);
             if (opts.cfg.model)
                 args.push('-m', opts.cfg.model);
@@ -532,8 +536,8 @@ export function createGrokProvider(services, log) {
         },
         // No approval round trip during the turn: rights are frozen at spawn time by
         // `--permission-mode` plus the `--deny` rules (see permissionModeForGrok and
-        // GROK_DENY_RULES). No Allow/Deny card, no classifier — exactly codex's
-        // situation, with two modes only: read-only or run-everything.
+        // grokDenyRules), and the mission fence keeps the project modes inside the
+        // project. No Allow/Deny card, no classifier — exactly codex's situation.
         permission: { model: 'sandbox', supportedModes: GROK_SUPPORTED_MODES },
         // Two shapes, and only one of them is structured. An API error travels as
         // JSON inside `errors[]` and carries its `http_status`, which `parseLine`

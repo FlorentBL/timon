@@ -45,6 +45,9 @@
     "hideHiddenProjects": "Masquer à nouveau les projets mis de côté",
     "showHiddenProjects": "Afficher les projets masqués",
     "hiddenProjects": "masqués · {count}",
+    "hideArchivedProjects": "Masquer à nouveau les projets archivés",
+    "showArchivedProjects": "Afficher les projets archivés",
+    "archivedProjects": "archivés · {count}",
     "loading": "Chargement…",
     "noMatchingProject": "Aucun projet ne correspond au filtre.",
     "workspaceBar": {
@@ -61,6 +64,7 @@
       "actions": "Actions du projet {name}",
       "edit": "Modifier le projet",
       "hidden": "Masqué de la grille",
+      "archived": "Archivé",
       "activeAgo": "actif il y a {age}",
       "noActivity": "aucune activité",
       "agentTip": "{name} · {role}",

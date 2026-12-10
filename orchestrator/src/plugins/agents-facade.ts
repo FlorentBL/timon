@@ -48,6 +48,7 @@ import { mainSeatRemovalRefusal, renameAgentKeepingSeat } from '../main-agent.js
 import { agentConfigRefusal, RESTRICTED } from '../users/privileged-overrides.js';
 import { withWriteOrigin } from '../write-origin.js';
 import { pluginAgentOrigin } from './agent-origin.js';
+import { currentPluginCallerMission } from './als.js';
 
 import type {
   PluginAgent, PluginAgentInput, PluginAgentPatch, PluginAgentErrorCode, PluginAgentAvatar,
@@ -348,7 +349,7 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
       const { name: target, config: current } = resolveOwnAgent(scope, name);
       if (fields.skills) checkSkills(fields.skills);
       const cfg = configOf(fields, current, target);
-      const { getAgent, killRunningForAgent, patchAgentConfig, upsertAgent } = await import('../agent.js');
+      const { getAgent, patchAgentConfig, restartAgentSparingCaller, upsertAgent } = await import('../agent.js');
       if (fields.systemPrompt !== undefined) {
         upsertAgent({ name: target, system_prompt: fields.systemPrompt, config: { ...current, ...cfg } });
       } else if (Object.keys(cfg).length > 0) {
@@ -356,7 +357,8 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
       }
       if (fields.skills) setAgentSkills(target, fields.skills, { prune: true });
       if (fields.systemPrompt !== undefined || fields.skills !== undefined || RESPAWN_KEYS.some((k) => k in cfg)) {
-        killRunningForAgent(target);
+        // A mission whose request led here waits for the answer: spared.
+        restartAgentSparingCaller(target, currentPluginCallerMission());
       }
       return view(getAgent(target)!);
     },

@@ -74,6 +74,25 @@ export function openSettingsFromAnywhere(target: SettingsTarget = DEFAULT_TARGET
   window.history.pushState(window.history.state, '', settingsHref(target));
 }
 
+/**
+ * Reads where the dialog stands now (tab, provider page, "Add a provider")
+ * and returns what opens it there again later, over whatever page is on
+ * screen by then. For a dialog that steps aside and offers a way back.
+ */
+export function captureSettingsReturn(): () => void {
+  const now = currentUrl().searchParams;
+  const kept = [SETTINGS_PARAM, PROVIDER_PARAM, ADD_PROVIDER_PARAM].flatMap((key) => {
+    const value = now.get(key);
+    return value === null ? [] : [[key, value] as const];
+  });
+  return () => {
+    if (typeof window === 'undefined' || kept.length === 0) return;
+    const url = currentUrl();
+    for (const [key, value] of kept) url.searchParams.set(key, value);
+    window.history.pushState(window.history.state, '', relative(url));
+  };
+}
+
 export function useSettingsNavigation(): {
   open: (target?: SettingsTarget) => void;
   select: (target: SettingsTarget) => void;

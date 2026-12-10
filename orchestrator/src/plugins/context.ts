@@ -232,6 +232,7 @@ import {
 import type { WebhookFormatId } from './webhook-format-ids.js';
 import {
   isPluginPermission,
+  PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION,
   type PluginManifest,
   type PluginPermission,
   type PluginSetting,
@@ -656,7 +657,7 @@ export type PluginHost = {
     registerCollector(pluginId: string, backend: string, collect: UsageCollector): () => void;
   };
   backends: {
-    registerProfile(pluginId: string, profile: RegisteredProfile, trusted: boolean): () => void;
+    registerProfile(pluginId: string, profile: RegisteredProfile, options: { trusted: boolean; strict: boolean }): () => void;
     registerDialect(pluginId: string, id: string, dialect: Dialect | RemoteDialect, options?: { strict?: boolean }): () => void;
   };
 };
@@ -1942,7 +1943,11 @@ export function createPluginContext(
               `\`${dir}\` is not a folder this plugin's manifest declares (\`provider.credentialDirs\`): the operator authorizes what the manifest lists`);
           }
         }
-        return ctx.effect(() => host.backends.registerProfile(id, profile, spec.builtin === true));
+        // A profile that could never launch is refused from API 28 on; before, it is logged and kept inactive.
+        return ctx.effect(() => host.backends.registerProfile(id, profile, {
+          trusted: spec.builtin === true,
+          strict: spec.manifest.apiVersion >= PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION,
+        }));
       },
       registerDialect(dialectId: string, dialect: Dialect | RemoteDialect): () => void {
         assert('backends:register');
@@ -2298,7 +2303,7 @@ export function daemonHost(ctx: Context): PluginHost {
       registerCollector: (pluginId, backend, collect) => registerUsageCollector(pluginId, backend, collect),
     },
     backends: {
-      registerProfile: (pluginId, profile, trusted) => registerProfile(pluginId, profile, { trusted }),
+      registerProfile: (pluginId, profile, options) => registerProfile(pluginId, profile, options),
       registerDialect: (pluginId, dialectId, dialect, options) => registerDialect(pluginId, dialectId, dialect, options),
     },
   };

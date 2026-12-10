@@ -1,7 +1,7 @@
 import { scopedDb } from '../../users/scoped-db.js';
 import type { Request, Router } from 'express';
 import { z } from 'zod';
-import { dbApi } from '../../db.js';
+import { dbApi, type DbViewer } from '../../db.js';
 import { loadConfig } from '../../agent-config.js';
 import { isValidAgentName, normalizeAgentName } from '../../agent-name.js';
 import { resolveBrowserProject } from '../../browser-project.js';
@@ -88,6 +88,31 @@ function missionProfile(req: Request): BrowserProfile {
   const authorized = resolveMissionBrowserProfile(mission, { workflowSlug });
   if (!authorized) throw new NativeBrowserError(apiError('browser_access_disabled', 'Browser access is disabled.'), 403);
   return authorized;
+}
+
+/** Whose sign-ins a profile holds, as the panel names it: a superadmin lists every account's profiles. */
+export type BrowserProfileOwner = { kind: 'you' | 'user' | 'plugin' | 'system'; name: string | null };
+
+export function browserProfileOwner(profile: BrowserProfile, viewer: DbViewer | null): BrowserProfileOwner {
+  const owner = profile.owner_user_id;
+  if (owner === (viewer?.id ?? null)) return { kind: 'you', name: null };
+  if (owner === null) return { kind: 'system', name: null };
+  if (owner.startsWith('plugin:')) return { kind: 'plugin', name: owner.slice('plugin:'.length) || null };
+  return { kind: 'user', name: dbApi.getUserById(owner)?.name ?? null };
+}
+
+function withOwner(profile: BrowserProfile, viewer: DbViewer | null): BrowserProfile & { owner: BrowserProfileOwner } {
+  return { ...profile, owner: browserProfileOwner(profile, viewer) };
+}
+
+/** The viewer's own profile for an agent (its project, or the one asked), as the agent's next mission gets it. */
+function agentProfile(req: Request, agentQuery: string | undefined): BrowserProfile | null {
+  const agentName = agentQuery !== undefined ? normalizeAgentName(agentQuery) : undefined;
+  if (agentName && !isValidAgentName(agentName)) throw new NativeBrowserError(apiError('browser_agent_invalid', 'Invalid agent.'));
+  const cfg = agentName ? loadConfig(agentName) : undefined;
+  const project = resolveBrowserProject({ agentProject: cfg?.project, agentCwd: cfg?.cwd,
+    requested: typeof req.query.project === 'string' ? req.query.project : null });
+  return resolveBrowserProfile({ ownerUserId: viewerFromRequest(req)?.id ?? null, agentName, project });
 }
 
 /** Dependencies are injected in HTTP tests; production never accepts a caller-selected endpoint. */
@@ -263,7 +288,8 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
   }));
   app.get('/api/native-browser/profiles', handle((req) => {
     if (req.auth?.kind === 'api-token') return { profiles: [missionProfile(req)] };
-    return { profiles: listBrowserProfiles(viewerFromRequest(req)) };
+    const viewer = viewerFromRequest(req);
+    return { profiles: listBrowserProfiles(viewer).map((profile) => withOwner(profile, viewer)) };
   }));
   app.post('/api/native-browser/profiles', handle((req) => {
     operatorOnly(req);
@@ -272,21 +298,26 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
   }));
   app.get('/api/native-browser/resolve', handle((req) => {
     if (req.auth?.kind === 'api-token') return { profile: missionProfile(req) };
+    const viewer = viewerFromRequest(req);
+    let agentQuery = typeof req.query.agent === 'string' ? req.query.agent : undefined;
     if (typeof req.query.mission === 'string') {
-      const viewer = viewerFromRequest(req);
       const mission = scopedDb(viewer).getMission(req.query.mission);
       if (!mission) throw new NativeBrowserError(apiError('mission_not_found', 'Mission not found.'), 404);
-      if (!mission.browser_profile_resolved || !mission.browser_profile_id) return { profile: null };
-      const profile = getBrowserProfile(mission.browser_profile_id, viewer);
-      if (!profile || profile.owner_user_id !== mission.owner_user_id) throw new NativeBrowserError(apiError('browser_profile_unavailable', 'Browser profile unavailable.'), 403);
-      return { profile };
+      // A superadmin reads every mission, a plugin's included, but its profile holds that owner's
+      // sign-ins: the panel never binds to it in silence. It shows the viewer's own profile for the
+      // same agent, and says why (TODO #1321).
+      if (mission.owner_user_id === (viewer?.id ?? null)) {
+        if (!mission.browser_profile_resolved || !mission.browser_profile_id) return { profile: null };
+        const profile = getBrowserProfile(mission.browser_profile_id, viewer);
+        if (!profile || profile.owner_user_id !== mission.owner_user_id) throw new NativeBrowserError(apiError('browser_profile_unavailable', 'Browser profile unavailable.'), 403);
+        return { profile: withOwner(profile, viewer) };
+      }
+      agentQuery ??= mission.agent_name;
+      const profile = agentProfile(req, agentQuery);
+      return { profile: profile ? withOwner(profile, viewer) : null, missionForeign: true };
     }
-    const agentName = typeof req.query.agent === 'string' ? normalizeAgentName(req.query.agent) : undefined;
-    if (agentName && !isValidAgentName(agentName)) throw new NativeBrowserError(apiError('browser_agent_invalid', 'Invalid agent.'));
-    const cfg = agentName ? loadConfig(agentName) : undefined;
-    const project = resolveBrowserProject({ agentProject: cfg?.project, agentCwd: cfg?.cwd,
-      requested: typeof req.query.project === 'string' ? req.query.project : null });
-    return { profile: resolveBrowserProfile({ ownerUserId: viewerFromRequest(req)?.id ?? null, agentName, project }) };
+    const profile = agentProfile(req, agentQuery);
+    return { profile: profile ? withOwner(profile, viewer) : null };
   }));
   app.post('/api/native-browser/mission/command', handle(async (req) => {
     const profile = missionProfile(req);

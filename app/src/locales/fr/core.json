@@ -1335,6 +1335,8 @@
   },
   "settingsDialog": {
     "backToSettings": "Retour aux réglages",
+    "terminalAside": "Réglages fermés pour vous laisser le terminal.",
+    "terminalBehind": "Le terminal s'est ouvert derrière les réglages. Enregistrez ou abandonnez votre modification, puis fermez les réglages pour l'atteindre.",
     "navGroup": {
       "agents": "Agents",
       "machine": "Cet ordinateur"
@@ -1576,6 +1578,7 @@
     "interruptionStopped": "tour interrompu à la main depuis le chat (la conversation reste reprenable)",
     "interruptionTimeout": "mission tuée : tour silencieux trop longtemps",
     "interruptionTurnBudget": "mission arrêtée : budget de durée du tour atteint, alors qu'elle travaillait encore",
+    "interruptionToolLoop": "mission arrêtée : l'agent répétait le même appel d'outil",
     "interruptionCrash": "mission tuée : arrêt inattendu",
     "interruptionUnknown": "mission tuée : cause indéterminée (aucun signal exploitable)",
     "interruptionDefault": "mission interrompue",
@@ -1853,6 +1856,9 @@
     "fenceRefusedTimonHomeKept": "La clôture des missions ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}) ne laisse pas cette mission {access, select, write {écrire dans} other {lire}} {path}. C’est voulu : la clôture tient toujours les fichiers de Timon (sa configuration, ses secrets et ses jetons) hors de portée des missions ; rien n’est à changer.",
     "fenceRefusedGrantable": "{stage, select, launch {Mission non lancée : la} other {La}} clôture des missions ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}) ne laisse pas cette mission {access, select, write {écrire dans} other {lire}} {path}, dont sa CLI {backend} a besoin. Pour l’autoriser, ajoutez le dossier aux exceptions en écriture de cet agent dans {settingsPath} ; cela vaut dès la mission suivante.",
     "fenceRefusedProtected": "{stage, select, launch {Mission non lancée : la} other {La}} clôture des missions ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}) ne laisse pas cette mission {access, select, write {écrire dans} other {lire}} {path}, dont sa CLI {backend} a besoin. La clôture tient toujours ce dossier hors de portée des missions (identifiants, ou chemin listé dans host.isolation.deny) ; voir {settingsPath}.",
+    "fenceRefusedTimonFiles": "La protection des fichiers de Timon ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}) ne laisse pas cette mission {access, select, write {écrire dans} other {lire}} {path}. En accès complet, une mission atteint tout le reste ; les fichiers de Timon (sa configuration, ses secrets et ses jetons) restent hors de sa portée. Passer l’isolation des missions sur Désactivé dans {settingsPath} la lève, pour toutes les missions.",
+    "fenceRefusedProtectedUnguarded": "{stage, select, launch {Mission non lancée : la} other {La}} clôture des missions ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}) ne laisse pas cette mission {access, select, write {écrire dans} other {lire}} {path}, dont sa CLI {backend} a besoin. Même en accès complet, la clôture tient ce dossier hors de portée des missions (un autre home de Timon, ou un chemin listé dans host.isolation.deny) ; voir {settingsPath}.",
+    "fenceSuspectedUnguarded": "La CLI {backend} s’est arrêtée sur « {said} » sans nommer de chemin. Cette mission tourne en accès complet : la clôture des missions ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}) ne tient hors de sa portée que les fichiers de Timon, ce qui n’est la cause que si la commande y a touché. Passer l’isolation des missions sur Désactivé dans {settingsPath} lève aussi cette protection.",
     "fenceSuspected": "La CLI {backend} s’est arrêtée sur « {said} » sans nommer de chemin. Cette mission tourne dans la clôture des missions ({mechanism, select, seatbelt {le bac à sable de macOS} other {Landlock}}), qui l’a peut-être refusé : ajoutez le dossier dont l’agent a besoin à ses dossiers supplémentaires, sur la page de l’agent, ou voyez l’isolation des missions dans {settingsPath}.",
     "backendFailed": "Le backend {backend} s'est arrêté sans répondre (code de sortie {code}). Vérifie qu'il est connecté et autorisé à tourner sur cette machine.",
     "backendFailedDetail": "Ses derniers mots : {detail}",
@@ -1944,7 +1950,6 @@
     "backendModelOfConv": "Backend + modèle de cette conversation",
     "currentlyRunning": "en cours : {model}",
     "perMissionOverride": "Override per-mission ; n'affecte pas la config de l'agent",
-    "thinkingLevelIcon": "Niveau de raisonnement",
     "composerProject": "Projet {name}",
     "projectSettings": "Réglages du projet…",
     "copyMarkdown": "Copier en Markdown",
@@ -1977,7 +1982,7 @@
       "changed": "Mode de permission : {mode}, à partir de votre prochain message",
       "changeFailed": "Impossible de changer le mode de permission",
       "bypassTitle": "Contourner les permissions ?",
-      "bypassConfirm": "L'agent lancera tous les outils sans demander, sans carte Autoriser/Refuser ni classifieur, jusqu'à ce que vous choisissiez un autre mode.",
+      "bypassConfirm": "L'agent lancera tous les outils sans demander, sans carte Autoriser/Refuser ni juge, jusqu'à ce que vous choisissiez un autre mode.",
       "bypassCancel": "Annuler",
       "bypassAccept": "Contourner les permissions",
       "label": {
@@ -1992,7 +1997,7 @@
         "plan": "Lecture seule : l'agent planifie et propose, il ne modifie rien",
         "default": "Demande avant chaque outil non pré-autorisé",
         "acceptEdits": "Modifie les fichiers librement, demande pour le reste",
-        "auto": "Le classifieur autorise les actions sûres et ne demande qu'en cas de doute",
+        "auto": "Le juge du LLM décide de chaque action et ne vous demande qu'en cas de doute",
         "bypassPermissions": "Lance tous les outils sans demander",
         "dontAsk": "Refuse tout outil non pré-autorisé"
       }
@@ -2109,7 +2114,6 @@
       },
       "controls": "Contrôles de la saisie",
       "model": "Modèle",
-      "effort": "Effort de réflexion",
       "permission": "Mode de permission",
       "branch": "Branche git",
       "context": "Contexte utilisé",
@@ -2217,9 +2221,6 @@
     "count": "{count, plural, one {# agent} other {# agents}} sur {total}",
     "empty": "Il n'y a aucun autre agent.",
     "noMatch": "Aucun agent ne correspond.",
-    "apply": "Appliquer",
-    "applying": "Application…",
-    "saved": "Orchestration mise à jour",
     "denied": "Le daemon a refusé la modification : {reason}",
     "failed": "Impossible de mettre à jour la liste : {reason}",
     "reasonUnknown": "aucune raison donnée",
@@ -2411,7 +2412,10 @@
     "permissionsSelfBadgeHint": "Cet agent décide seul de ses tool uses : c'est le bac à sable de sa propre configuration qui s'applique, et TIMON n'affiche aucune carte Allow/Deny pour lui.",
     "permissionModeLabel": "Mode de permission",
     "permissionModeIgnored": "Ce mode est ignoré : le backend applique sa propre configuration de permissions. Pour opencode, modifiez la clé permission de son fichier opencode.json.",
-    "permissionModeRunsAsPlan": "Ce backend ne sait pas exécuter {mode} : l'agent tourne en plan (lecture seule). Choisissez l'un des modes qu'il prend en charge."
+    "permissionModeRunsAsPlan": "Ce backend ne sait pas exécuter {mode} : l'agent tourne en plan (lecture seule). Choisissez l'un des modes qu'il prend en charge.",
+    "permissionModeRunsAsAcceptEdits": "Ce backend n'a pas de juge à lui : l'agent tourne en Accepter les modifs.",
+    "permissionModeFencedAuto": "Auto tourne en Accepter les modifs : sous l'isolation de Timon, le relecteur de {backend} n'est jamais consulté.",
+    "permissionModeFencedBackend": "le CLI"
   },
   "route": {
     "unknown": "Aucune page n'est enregistrée pour {path}.",
@@ -4153,10 +4157,10 @@
     "lostConversation": "Toute sa conversation et sa trace.",
     "lostSearch": "Les agents ne la retrouvent plus dans les missions passées.",
     "lostFiles": "Ses pièces jointes et les fichiers qu’elle a produits dans Timon.",
+    "lostCliHistory": "L’historique que le CLI de l’agent a gardé de ses sessions, sauf une session qu’une autre mission utilise encore.",
     "keptTasks": "Ses tâches restent sur le tableau.",
     "keptChildren": "Les missions qu’elle a lancées restent.",
     "keptLearnings": "Ce que les agents en ont appris reste dans leur mémoire.",
-    "keptCliHistory": "L'historique que le CLI de l'agent garde de ses propres sessions n'est pas effacé.",
     "deleteAction": "Supprimer"
   },
   "setupChat": {

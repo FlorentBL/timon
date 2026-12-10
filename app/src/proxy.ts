@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { pageRequiresLogin } from './lib/auth';
+import { OAUTH_AUTHORIZE_PATH, pageRequiresLogin } from './lib/auth';
+import { MCP_CLIENT_HOST_HEADER, mcpRelayRewrite } from './lib/ui/mcp-client-paths';
 import { clientOrigin } from './lib/client-origin';
 import { SESSION_COOKIE } from './lib/ui/proxy-auth';
 import { URL_HEADER } from './lib/workspace-route';
@@ -49,9 +50,19 @@ function withUrl(req: NextRequest): NextResponse {
 }
 
 export function proxy(req: NextRequest): NextResponse {
+  const relay = mcpRelayRewrite(req, req.nextUrl.pathname);
+  if (relay) {
+    const headers = new Headers(req.headers);
+    headers.set(MCP_CLIENT_HOST_HEADER, req.headers.get('host') ?? '');
+    return NextResponse.rewrite(new URL(relay, req.nextUrl), { request: { headers } });
+  }
   if (!pageRequiresLogin(req.nextUrl.pathname)) return withUrl(req);
   const session = req.cookies.get(SESSION_COOKIE)?.value?.trim();
   if (session) return withUrl(req);
+  // The consent page comes back to itself once signed in, with the client's request intact.
+  if (req.nextUrl.pathname === OAUTH_AUTHORIZE_PATH) {
+    return redirectTo(req, `/login?next=${encodeURIComponent(OAUTH_AUTHORIZE_PATH + req.nextUrl.search)}`);
+  }
   return redirectTo(req, '/login');
 }
 

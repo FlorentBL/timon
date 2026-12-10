@@ -29,6 +29,8 @@ export type UserEventOrigin = {
   /** Timon's replay `n` of a turn the provider dropped (TODO #459): the same
    *  turn going on, not a new input. */
   turn_retry?: number;
+  /** `chrome` turns: the browser window whose side panel the person typed in (the agent's tabs open there). */
+  window_id?: number;
 };
 
 /** Daemon pseudo-sender used when a digest mixes several senders. */

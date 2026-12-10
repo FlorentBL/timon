@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} vraagt je een opdracht uit te voeren",
       "titleFrom": "{agent} · {project} vraagt je een opdracht uit te voeren",
+      "permissionTitle": "{agent} wil een opdracht uitvoeren",
       "badge": "opdracht",
       "allow": "Toestaan",
       "paste": "In een terminal plakken",

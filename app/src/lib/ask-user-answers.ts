@@ -87,6 +87,54 @@ export function askFormComplete(
   return questions.every((q) => askQuestionAnswered(q, picks, custom));
 }
 
+/**
+ * The answers a resolved card carries (`decision.updatedInput.answers` of its
+ * `permission_resolved` event), or null when it holds none: a refusal, a card
+ * that is not a form, a payload written before the answers were kept.
+ */
+export function askAnswersOf(decision: unknown): Record<string, unknown> | null {
+  if (!decision || typeof decision !== 'object') return null;
+  const d = decision as { behavior?: unknown; updatedInput?: unknown };
+  if (d.behavior !== 'allow' || !d.updatedInput || typeof d.updatedInput !== 'object') return null;
+  const answers = (d.updatedInput as { answers?: unknown }).answers;
+  return answers && typeof answers === 'object' && !Array.isArray(answers) ? (answers as Record<string, unknown>) : null;
+}
+
+/**
+ * The form as it was sent, rebuilt from its answers: the reverse of
+ * `buildAskAnswers`. A decided card shows what the person answered, also
+ * after a reload, where the state they filled in is gone. The answers come
+ * from a stored event: a label the question does not offer is dropped, and on
+ * a question with options a bare string that is no label was typed text (the
+ * answer of another surface, or of an older form).
+ */
+export function askFormStateFromAnswers(
+  questions: AskUserQuestion[],
+  answers: Record<string, unknown>,
+): { picks: Record<string, string | string[]>; custom: Record<string, string> } {
+  const picks: Record<string, string | string[]> = {};
+  const custom: Record<string, string> = {};
+  const strings = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  for (const q of questions) {
+    const raw = answers[q.question];
+    const structured = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as { choice?: unknown; choices?: unknown; text?: unknown })
+      : null;
+    let text = structured && typeof structured.text === 'string' ? structured.text : '';
+    const given = structured ? [...strings(structured.choice), ...strings(structured.choices)] : strings(raw);
+    if (isFreeTextQuestion(q)) {
+      custom[q.question] = text || given[0] || '';
+      continue;
+    }
+    const picked = pickedLabels(q, given);
+    if (!structured && !text && picked.length === 0 && typeof raw === 'string') text = raw;
+    picks[q.question] = q.multiSelect ? picked : (picked[0] ?? '');
+    if (text) custom[q.question] = text;
+  }
+  return { picks, custom };
+}
+
 /** The answers, keyed by the text of each question (cf. `AskAnswerValue`). */
 export function buildAskAnswers(
   questions: AskUserQuestion[],

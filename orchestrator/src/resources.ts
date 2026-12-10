@@ -88,7 +88,7 @@ import { nodeRuntime } from './host/node-runtime.js';
 import { daemonRuntimePaths } from './mission-fence-target.js';
 import { FENCE_EXIT, fenceLaunchDecision, launcherCpuIncompatible, type FenceStatus } from './host/fence.js';
 import {
-  agentPackageCacheDir, fenceConfigWritesCredentialStore, fenceWritesCredentialStore, isFenceAgent, isFenceSegment, missionTmpDir,
+  agentPackageCacheDir, fenceConfigWritesCredentialStore, fenceRefusesUnixSockets, fenceWritesCredentialStore, isFenceAgent, isFenceSegment, missionTmpDir,
   providerSharedCacheDir, resolveFence, SERIES_WORKTREES_ENTRY,
   type FenceMode, type FencePolicy, type FenceTarget, type IsolationTarget,
 } from './host/isolation.js';
@@ -654,6 +654,20 @@ function throughInterpreter(cmd: string, args: string[], interpreter: LaunchInte
 }
 
 /**
+ * Whether the next mission launch on this machine runs inside the fence at all,
+ * whatever its agent: the configuration and the probe `fenceMissionCommand`
+ * decides on. False with isolation `off` and wherever the host has no working
+ * mechanism (Windows, a kernel without Landlock). Read by the catalogue, which
+ * withdraws the modes a fenced launch cannot honour
+ * (`PermissionStrategy.unfencedOnlyModes`), and by the launch itself.
+ */
+export function missionFenceApplies(on: { cfg?: TimonConfig; fence?: HostFence | undefined } = {}): boolean {
+  const cfg = on.cfg ?? config();
+  const fence = 'fence' in on ? on.fence : getHost().fence;
+  return cfg.host.isolation.filesystem !== 'off' && hostFenceStatus(fence).state === 'ready';
+}
+
+/**
  * Whether the next launch of a mission of `target` will run inside a fence that
  * keeps the OS credential store read-only, asked before the provider builds its
  * command: `fenceMissionCommand` then decides for real, on the same configuration
@@ -664,13 +678,32 @@ function throughInterpreter(cmd: string, args: string[], interpreter: LaunchInte
  * that launch's CLI is not running yet, and once it runs, it is recorded as what it is.
  */
 export function missionFenceExpected(
-  target: { agent?: string; project?: string } = {},
+  target: { agent?: string; project?: string; unguarded?: boolean } = {},
   on: { cfg?: TimonConfig; fence?: HostFence | undefined; platform?: NodeJS.Platform; home?: string } = {},
 ): boolean {
   const cfg = on.cfg ?? config();
   const fence = 'fence' in on ? on.fence : getHost().fence;
   if (cfg.host.isolation.filesystem === 'off' || hostFenceStatus(fence).state !== 'ready') return false;
   return !fenceConfigWritesCredentialStore(cfg, target, on.platform ?? getHost().platform, on.home ?? homedir());
+}
+
+/**
+ * Whether the next launch of a mission of `target` will run inside a fence that
+ * refuses Unix sockets, asked before the provider builds its command
+ * (`BuildSpawnOpts.unixSocketsDenied`): `fenceMissionCommand` then decides for
+ * real, on the same configuration and the same probe. False when no fence
+ * applies (`off`, no mechanism on this machine), for an unguarded mission, for
+ * a launch its provider asked them for, and under a sockets exception of its
+ * agent or project.
+ */
+export function missionUnixSocketsDenied(
+  target: { agent?: string; project?: string; unguarded?: boolean; providerUnixSockets?: boolean } = {},
+  on: { cfg?: TimonConfig; fence?: HostFence | undefined } = {},
+): boolean {
+  const cfg = on.cfg ?? config();
+  const fence = 'fence' in on ? on.fence : getHost().fence;
+  if (cfg.host.isolation.filesystem === 'off' || hostFenceStatus(fence).state !== 'ready') return false;
+  return fenceRefusesUnixSockets(cfg, target);
 }
 
 /**

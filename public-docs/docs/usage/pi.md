@@ -25,7 +25,7 @@ The `pi-acp` adapter earlier versions of Timon needed is no longer used; you can
 
 ## Models
 
-Timon does not pick a model for Pi: the default is Pi's own. Pi routes to several providers, so the model picker lists what your Pi setup offers, read from `pi --list-models` and refreshed at most every 12 hours. You can switch model during a conversation, between two replies. Images you attach are sent when the selected model accepts them; otherwise the agent is told they were left out.
+Timon does not pick a model for Pi: the default is Pi's own. Pi routes to several providers, so the model picker lists what your Pi setup offers, read from `pi --list-models` and refreshed at most every 12 hours. The context gauge takes each model's window from the `context` column of that list (Pi rounds it, `184.3K` for 184,320 tokens); a window you type for the model in **Settings → AI models → Providers** wins over it. You can switch model during a conversation, between two replies. Images you attach are sent when the selected model accepts them; otherwise the agent is told they were left out.
 
 ## What agents can do
 
@@ -40,10 +40,10 @@ Every tool call Pi makes goes through Timon first, and follows the agent's **per
 | Mode | What passes on its own | What asks you |
 |---|---|---|
 | `plan` | Reads, Timon's own tools and `timon` commands | Nothing: any edit or other command is refused |
-| `acceptEdits`, `auto` | The same, plus edits inside the working folder | Every other command or edit, as an **Allow / Deny** card |
+| `acceptEdits` | Every command and edit that stays in the project: the working folder, the agent's extra folders with write access, the temporary folder | A write elsewhere, as an **Allow / Deny** card; a mission nobody watches is refused it at once |
 | `bypassPermissions` | Everything | Nothing |
 
-Tools you allowed or disallowed for the agent are respected in every mode, and a few commands are always refused (`sudo`, shutting the machine down, restarting Timon). A refused call does not run: the agent is told why. A tool from an MCP server you added does not skip the card by describing itself as read-only.
+Tools you allowed or disallowed for the agent are respected in every mode, and a few commands are refused in every mode but `bypassPermissions` (`sudo`, shutting the machine down, restarting Timon). Bypass blocks no command: whoever picks it takes the risk. A refused call does not run: the agent is told why. A tool from an MCP server you added does not skip the card by describing itself as read-only.
 
 ## Limitations
 
@@ -52,4 +52,4 @@ Tools you allowed or disallowed for the agent are respected in every mode, and a
 - **No web tools in background jobs.** When Timon summarizes a conversation or runs Dreaming on Pi, Pi gets no tool at all: it answers from the text alone.
 - **No quota gauge.** Timon does not display your remaining usage.
 - **An MCP server's confirmation requests are declined.** When a server asks you to confirm an action (before sending a mail or trashing a file, for example), Pi answers no for you: the tool call ends at once with a refusal the agent reads, instead of waiting.
-- **`auto` and `acceptEdits` behave the same** on Pi: both let edits inside the working folder through and ask about the rest.
+- **Auto mode is Accept edits.** Auto hands each action to the CLI's own judge, and Pi has none: a Pi agent set to Auto, or given no mode, runs in **Accept edits**, and new Pi agents start there.

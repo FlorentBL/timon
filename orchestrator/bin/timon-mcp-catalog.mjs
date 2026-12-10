@@ -115,6 +115,35 @@ async function call(method, path, body) {
   return httpCaller(ORCH, headers)(method, path, body);
 }
 
+/**
+ * Tools whose call shows a card in the chat: `CARD_TOOLS` of
+ * `orchestrator/src/chat-post.ts`, kept equal by `chat-post.test.ts`. Each
+ * gets the `message` field below, added once to its schema, and its value
+ * rides on the tool's POST: the daemon posts it as a normal chat message
+ * right above the card, only when the card really opens.
+ */
+const CARD_TOOLS = new Set([
+  'terminal_propose', 'ui_render', 'secret_request', 'computer_use_propose',
+  'widgets_propose', 'islands_propose', 'nav_propose', 'ui_navigate',
+  'workflow_propose', 'trigger_create',
+]);
+
+const CARD_MESSAGE_PROPERTY = {
+  type: 'string',
+  maxLength: 20000,
+  description:
+    'Optional, and where your explanation goes. A normal message (markdown: lists, tables) posted in the chat right '
+    + 'ABOVE the card, before the user decides: why you ask, what it changes, what to check. Text you write in your '
+    + 'turn right before this call may never reach the user, and text written after it arrives after their click. '
+    + 'Max 20000 characters.',
+};
+
+/** The call of a card tool, its `message` added to the body of its POST. */
+function withCardMessage(call, message) {
+  return (method, path, body) => call(method, path,
+    method === 'POST' && body && typeof body === 'object' && !Array.isArray(body) ? { ...body, message } : body);
+}
+
 /** `kanban_list` bounds: short rows, or whole tasks with `full`. */
 const KANBAN_LIST_DEFAULT = 100;
 const KANBAN_LIST_MAX = 500;
@@ -1297,6 +1326,7 @@ const TOOLS = [
         workspace: { type: 'string', description: 'Workspace to move the project to; empty string removes it.' },
         cwd: { type: 'string', description: 'Absolute existing path. Only accepted while the project has no cwd yet.' },
         speech: { type: 'string', description: 'Short pitch of the project, shown on its card.' },
+        status: { type: 'string', enum: ['active', 'archived'], description: 'Set `archived` to archive the project (its card is badged and hidden by default on the Projects screen), `active` to bring it back. Any other value is refused.' },
         create_workspace: { type: 'boolean', description: 'Create `workspace` when it does not exist yet. Default false.' },
       },
       required: ['slug'],
@@ -1432,6 +1462,10 @@ const DEPRECATED_TOOL_ALIASES = {
 const EXTRA_MODULES = [agentTools, missionTools, kanbanTools, projectTools, systemTools, widgetTools, computerUseTools, islandTools, navigateTools, onboardingTools, setupTools, uiDocumentTools, chromeTools];
 const EXTRA_HANDLERS = Object.assign({}, ...EXTRA_MODULES.map((m) => m.handlers));
 for (const m of EXTRA_MODULES) TOOLS.push(...m.tools);
+for (const tool of TOOLS) {
+  if (!CARD_TOOLS.has(tool.name)) continue;
+  tool.inputSchema = { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, message: CARD_MESSAGE_PROPERTY } };
+}
 
 /** Columns of a `kanban_list` row: enough to pick a task, never its long texts. */
 const KANBAN_LIST_COLUMNS = [
@@ -1482,8 +1516,9 @@ function stdioContext() {
 }
 
 async function runTool(rawName, args, ctx) {
-  const { call, env } = ctx;
   const name = DEPRECATED_TOOL_ALIASES[rawName] ?? rawName;
+  const { env } = ctx;
+  const call = CARD_TOOLS.has(name) && args?.message !== undefined ? withCardMessage(ctx.call, args.message) : ctx.call;
   if (name !== rawName) {
     process.stderr.write(`[timon-mcp] ${rawName} is deprecated, use ${name}\n`);
   }
@@ -1891,8 +1926,11 @@ async function runTool(rawName, args, ctx) {
       return r.warnings?.length ? { ...out, warnings: r.warnings } : out;
     }
     case 'project_update': {
+      if (args.status !== undefined && args.status !== 'active' && args.status !== 'archived') {
+        throw new Error(`status must be "active" or "archived" (got ${JSON.stringify(args.status)})`);
+      }
       const body = { workspace_policy: args.create_workspace === true ? 'create' : 'existing' };
-      for (const key of ['name', 'color', 'icon', 'workspace', 'cwd', 'speech']) {
+      for (const key of ['name', 'color', 'icon', 'workspace', 'cwd', 'speech', 'status']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       const r = await call('PUT', `/api/projects/${encodeURIComponent(args.slug)}/meta`, body);
@@ -1957,4 +1995,4 @@ function readHostAvatar(ctx, file) {
   return readAvatarFile(file);
 }
 
-export { TOOLS, httpCaller, runTool, stdioContext, TextResult };
+export { CARD_TOOLS, TOOLS, httpCaller, runTool, stdioContext, TextResult };

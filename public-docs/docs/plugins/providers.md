@@ -18,7 +18,7 @@ row that fits.
 | An endpoint that speaks the Anthropic API or OpenAI Responses, for your own installation | Nothing: a form or a JSON file | [Add a provider](../usage/add-a-provider.md) |
 | The same endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
 | An agent that is in the official ACP registry | Nothing: install it from Settings | [Agents from the ACP registry](#agents-from-the-acp-registry) |
-| An endpoint whose key must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
+| An OpenAI Responses endpoint whose token must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
 | An agent that speaks ACP and is not in the registry | One row of data on the daemon's ACP engine | [Write it with the SDK's provider kit](#write-it-with-the-sdks-provider-kit) |
 | A CLI that prints one JSON object per line | A provider definition: launch line and line parser | [Build a provider on the engine](#build-a-provider-on-the-engine) |
 | An agent reached over HTTP or WebSocket, no local process | A remote provider | [Drive a remote agent](#drive-a-remote-agent-with-no-local-process) |
@@ -494,33 +494,67 @@ published checksum · verified 1.5.0 available to replace it*.
 
 ## Add code for dynamic credentials
 
-Use a host entry point when a token must be refreshed. Declare `main` in the
-package, omit `timon.backends`, and keep `backends:register`, a secret setting,
-and the `settings` permission. For example, `lib/index.ts`:
+Use a host entry point when a token must be refreshed, for an endpoint that
+speaks the **OpenAI Responses API**: Timon's Codex provider runs it, and your
+code only supplies the token. Declare `main` in the package, omit
+`timon.backends`, require API 28 (`"apiVersion": 28`), and keep
+`backends:register`, a secret setting, and the `settings` permission. For
+example, `lib/index.ts`:
 
 ```ts
 import type { PluginContext, RegisteredProfile, EnvResolver } from '@timon-ai/sdk';
 
+const TOKEN_VARIABLE = 'BACKEND_ACME_GATEWAY_TOKEN';
+
 export function apply(ctx: PluginContext) {
-  const env: EnvResolver = () => {
-    const apiKey = ctx.settings.get('apiKey');
-    if (typeof apiKey !== 'string' || !apiKey) throw new Error('Missing provider key');
-    return { ANTHROPIC_AUTH_TOKEN: apiKey };
+  const env: EnvResolver = async () => {
+    const clientSecret = ctx.settings.get('clientSecret');
+    if (typeof clientSecret !== 'string' || !clientSecret) throw new Error('Missing client secret');
+    const token = await exchangeForAccessToken(clientSecret); // your OIDC or OAuth exchange
+    return { [TOKEN_VARIABLE]: token };
   };
   const profile: RegisteredProfile = {
-    id: 'acme-dynamic',
-    dialect: 'claude',
-    label: 'Acme dynamic credentials',
-    env: async () => ({
-      ...await env(),
-      ANTHROPIC_BASE_URL: 'https://anthropic.example.test',
-    }),
+    id: 'acme-gateway',
+    dialect: 'codex',
+    label: 'Acme gateway',
+    providerConfig: {
+      id: 'acme-gateway',
+      name: 'Acme gateway',
+      baseUrl: 'https://gateway.example.com/v1',
+      envKey: TOKEN_VARIABLE,
+      wireApi: 'responses',
+    },
+    env,
     defaultModel: 'example-model',
     models: [{ slug: 'example-model', label: 'Example model' }],
   };
   ctx.backends.registerProfile(profile);
 }
 ```
+
+The rules of such a profile:
+
+- **`env` returns the token and nothing else.** The object must hold exactly
+  one entry, named by `providerConfig.envKey`, with a non-empty value. Any
+  other key refuses the launch. The name must start with `OPENAI_` or
+  `BACKEND_`: the Codex CLI reads it, and other names are refused.
+- **`env` is a function.** It is called at every launch, so a token that lives
+  a few minutes is fresh for each mission. A literal value is refused.
+- **No `cmd`, no `credentialDirs`.** Timon's Codex provider chooses, checks and
+  launches its own program; your profile cannot replace it.
+- **`providerConfig.wireApi` is `'responses'`**, `providerConfig.id` is 1 to 40
+  letters, digits, `-` or `_`, and `baseUrl` is an http(s) URL.
+- **What your profile does not get.** Its missions receive no Timon token, no
+  secrets-vault entry, no subscription sign-in and no sign-in folder. Your
+  plugin's own `ctx.host.exec` still cannot run `codex`.
+
+A profile on Claude's or Codex's provider that breaks one of these rules can
+never launch. From API 28 `registerProfile` throws and names every rule it
+breaks. A plugin that declares an older API registers it, but the profile is
+never offered: the reason appears in the daemon's log and in Settings ›
+AI models. For an Anthropic-compatible endpoint, use the form or a backend file
+in [Add a provider](../usage/add-a-provider.md) instead, or write a provider of
+your own.
 
 Compile TypeScript to JavaScript and point `main` at that output before
 packaging. The file only imports types, so `@timon-ai/sdk` is a development
@@ -572,6 +606,10 @@ const env: EnvResolver = async (launch) => {
 };
 ```
 
+This example is for a provider of your own. On Timon's Codex provider, return
+only the variable `providerConfig.envKey` names: the endpoint is fixed in
+`providerConfig`, so it cannot change per user.
+
 What the function returns on a probe is not always thrown away: the profile's
 usage probe and the daemon's one-shot prompts (summaries, dreaming) start the
 CLI with it. A **local** per-user profile that returns `{}` there will see those
@@ -595,27 +633,23 @@ inside the function instead.
 
 ### Put a profile on a provider Timon ships
 
-Kimi is a profile on the Claude provider and Ollama Cloud a profile on Codex's:
-they bring an endpoint, a key and a model list, and inherit everything else. You
-can do the same. Register a profile whose `dialect` is `claude` or `codex` (the
-IDs of those providers) and your endpoint gets the launch line, the event
-decoding, the permission cards, session resume, usage-limit detection and the
-thinking controls of the provider it rides on, with no protocol code of yours.
+Ollama Cloud is a profile on the Codex provider: it brings an endpoint, a key
+and a model list, and inherits everything else. A plugin can do the same for an
+endpoint that speaks the OpenAI Responses API. Register a profile whose
+`dialect` is `codex`, following the rules of
+[Add code for dynamic credentials](#add-code-for-dynamic-credentials), and your
+endpoint gets the launch line, the event decoding, the permission cards,
+session resume and the thinking controls of the Codex provider, with no
+protocol code of yours.
 
-```ts
-ctx.backends.registerProfile({
-  id: 'acme-claude',
-  dialect: 'claude',
-  label: 'Acme (Anthropic API)',
-  env: async () => ({ ANTHROPIC_BASE_URL: 'https://anthropic.example.test', ANTHROPIC_AUTH_TOKEN: await freshToken() }),
-  defaultModel: 'example-model',
-  models: [{ slug: 'example-model', label: 'Example model' }],
-})
-```
+The Claude provider runs Claude Code, which a plugin's profile never launches:
+Kimi and GLM (Z.ai) are profiles shipped with Timon, not a recipe for plugins.
+For an endpoint that speaks the Anthropic API, use the form or a backend file in
+[Add a provider](../usage/add-a-provider.md).
 
 What to expect:
 
-- **Your profile waits for its provider.** If the Claude or Codex provider is not
+- **Your profile waits for its provider.** If the Codex provider is not
   loaded yet, or is switched off, your profile registers and stays inactive until
   it is back. A dialect that no provider supplies is refused with a reason, so a
   typo is not mistaken for a wait.
@@ -626,11 +660,22 @@ What to expect:
   and cannot choose the program to run: the provider you ride on launches its
   own CLI, and a provider you write yourself is refused if it launches `claude`,
   `codex`, `timon`, a shell or an interpreter. The subscription login of the underlying
-  provider is not yours either: your profile authenticates with the credentials
-  its `env` returns.
+  provider is not yours either: your profile authenticates with the token
+  its `env` returns, and its missions get no Timon token and no vault entry.
 - **Fallback.** Give a profile a `fallbackRank` only if you want Timon to pick it
   automatically when a quota runs out; leave it out for a provider of unknown
   quality.
+- **Permission modes.** A profile inherits the modes its provider honours. When
+  your models cannot run one of them, list the modes the profile honours in
+  `supportedPermissionModes`, with the same rules as the provider's
+  `permission.supportedModes`: known modes, each once, `plan` among them. Timon
+  reads the profile's list first, and only keeps the modes the provider also
+  honours: a profile can narrow its provider's modes, never add one. Claude
+  Code's Auto needs a Claude model, so a profile on the `claude` dialect that
+  serves other models leaves `auto` out, as Kimi and GLM (Z.ai) do:
+  `['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']`. Its
+  agents set to Auto, or given no mode, then run in `acceptEdits`. A list that
+  breaks these rules is refused when the profile registers.
 
 When the protocol is genuinely different from Claude's or Codex's, write a
 provider of your own, below. Do not copy a shipped provider: describe yours, and
@@ -686,12 +731,12 @@ Decide in this order:
 | Strategy | Required | Says |
 | --- | --- | --- |
 | `session` | yes | `store` (`global`: the CLI keeps the conversation in its own home; `per-mission`: Timon gives it a private folder), `resumable`, and optionally `notFound(stderr)` (this error means the session to resume is gone: Timon replays the turn on a new conversation and does not count it against the backend; declare it even when `resumable` is `false`, since the next turn of a mission still resumes), `maxPromptBytes`, `setModel` (switch the model of a live process) and `compact: { command }` (see below). A provider that reports no session id keeps no conversation: once a turn has ended without one, Timon starts each following turn from the user's message alone, whatever `resumable` says, and a single line in the chat tells the user. |
-| `permission` | yes | `model`: `mcp-bridge` (the CLI asks an injected tool before each tool use), `sandbox` (privileges are frozen at launch from `permission_mode`; there is no card) or `protocol` (the agent asks through its protocol and the driver forwards it). `none` is an admission that the CLI runs everything unguarded; the interface says so. `byAgent` for an agent that decides alone; `appliesMode` for a `protocol` provider that enforces the agent's permission mode itself before it asks (the agent editor then says the mode applies). |
+| `permission` | yes | `model`: `mcp-bridge` (the CLI asks an injected tool before each tool use), `sandbox` (privileges are frozen at launch from `permission_mode`; there is no card) or `protocol` (the agent asks through its protocol and the driver forwards it). `none` is an admission that the CLI runs everything unguarded; the interface says so. `byAgent` for an agent that decides alone; `appliesMode` for a `protocol` provider that enforces the agent's permission mode itself before it asks (the agent editor then says the mode applies). `supportedModes` lists the only permission modes the CLI can honour, `plan` among them: every mode left out runs in `plan`, except `auto`, which runs in `acceptEdits` when you list it. An agent with no mode set runs as if set to `auto`. List `auto` only when the CLI has a judge of its own (a classifier or a reviewing model that decides each action and only sends up the doubtful ones), and turn that judge on at launch when the agent's mode is `auto`. A CLI without one leaves `auto` out and lists `acceptEdits`: Timon then offers no Auto mode for it, and agents it creates on it start in `acceptEdits`. `unfencedOnlyModes` lists the modes whose judge lives in the CLI's own sandbox, which Timon's isolation turns off (it requires `nestedSandbox`): where the isolation applies (Linux and macOS, isolation not off), Timon withdraws them as if `supportedModes` left them out, so `auto` runs in `acceptEdits`. Each must be one the provider supports, never `plan`. |
 | `limits` | yes | `reporting`: `structured` (a typed rate-limit event), `textual` (a message to read) or `none`. It tells "no limit hit" from "we have no idea". |
 | `mcp` | yes | `timon: true` if Timon's own MCP servers can be handed to the provider. |
 | `launch(spawn, profile)` | when you own a process | Returns `cmd`, `args`, `initialStdin`, and optionally `env` and `cwd`. The daemon spawns it. |
 | `usage` | no | The account's consumption gauge: [see below](#report-the-accounts-usage). Absent means "no gauge", never zero. |
-| `models` | no | `discover(profile)`: the model IDs the CLI offers to the signed-in account. It rejects when the CLI cannot tell. |
+| `models` | no | `discover(profile)`: the model IDs the CLI offers to the signed-in account, or [`DiscoveredModel`](api-reference/provider/type-aliases/DiscoveredModel.md) objects that add a model's thinking levels and its `contextWindow` in tokens (API 27). A window fills the context gauge of a model the profile gives none; the profile's figure and the one the user typed in Settings win over it, and a value that is not a positive integer is dropped. It rejects when the CLI cannot tell. |
 | `reasoning` | no | `controls`: which thinking controls you can send for a custom model (`levels`, `budget`, `toggle`). |
 | `lifecycle` | no | `dispose(missionId)` and `enrich(event, missionId)`. |
 | `declares` | no | What the rest of Timon reads about the provider: [the table below](#register-a-provider-not-just-a-dialect). |
@@ -784,6 +829,20 @@ when the mission runs unattended (a task, a routine) or when your codec has no
 `answerHostRequest`. It answers `cancel` when nobody answers in time, when the
 turn is stopped and when the process exits. A request of a kind Timon does not
 know is declined. `answerHostRequest` must never throw.
+
+When your CLI gives a request up itself (the tool call that raised it was
+aborted, or timed out on the CLI's side), say so with a
+`host_request_cancelled` event (`HOST_REQUEST_CANCELLED`) carrying the same
+`requestId`. Timon closes the request in the conversation and sends no answer
+for it; a person who answers it afterwards is told the agent stopped waiting.
+
+```js
+// in parseLine, for the CLI's own "request withdrawn" frame
+return [{ type: HOST_REQUEST_CANCELLED, payload: { type: HOST_REQUEST_CANCELLED, requestId } }];
+```
+
+Without that event, the request stays open in the conversation until its delay
+runs out.
 
 
 ## Write it with the SDK's provider kit
@@ -948,6 +1007,21 @@ agent announced, and is never tried ahead of time because a method can open a
 browser. `modelProbe` costs an empty session in the agent's own history; Timon
 caches the answer for 12 hours.
 
+`env(spawn)` adds variables to the agent's process at each launch. `spawn` says
+what that launch is: `spawn.oneShot` for one of Timon's own short prompts, and
+`spawn.unixSocketsDenied` when the mission's isolation refuses Unix sockets, so
+that an agent which reaches its sign-in over one (a keychain behind the D-Bus
+session bus) can be pointed at a file of its own instead, and left alone
+otherwise. `signIn.socketsDenied` is the sentence read instead of the others
+when that refusal is why the agent asks to sign in.
+
+A provider the release ships can also ask for the sockets itself:
+`permission.fenceUnixSockets` is a function asked at each launch, and when it
+answers `true` (typically after a person turned on a switch on the provider's
+page) the isolation allows Unix sockets to that launch and `unixSocketsDenied`
+stays unset. A third-party provider's answer is ignored: the sockets reach
+programs outside the isolation, such as Docker or ssh-agent.
+
 An agent that announces session modes in `session/new` (`modes`, or a `mode`
 config option) can follow the agent's permission mode. `sessionModes` maps each
 Timon permission mode to the id of one of the agent's own modes:
@@ -965,6 +1039,28 @@ mode Timon selected last time. Map every permission mode you can to keep it in
 step. Every permission request the agent sends still reaches the card and the
 classifier.
 
+An entry can also be a list of ids, in order of preference: Timon selects the
+first one the agent announced. Use it when versions of the agent name the same
+mode differently, or to fall back on a stricter mode the agent may not have:
+
+```js
+sessionModes: { plan: ['plan', 'ask'], default: 'ask', acceptEdits: 'accept-edits' },
+```
+
+A daemon released before lists were accepted (Timon 0.1.14 and earlier) refuses
+one when the provider is defined, naming the entry: a single id works on every
+version.
+
+Some agents take part of their behaviour only as a flag of the process, such as
+one that lifts their own sandbox. `launchArgs(spawn)` returns arguments added
+after `args` for one launch, and sees the launch's permission mode in
+`spawn.cfg.permission_mode`. An ACP session keeps the mode it was launched
+with, so the flag holds for the whole process. The model probe never gets
+these arguments. Prefer a session mode whenever the agent has one: a flag that
+approves the agent's tools inside it hides them from Timon's gate, so the
+agent's denied tools can no longer refuse them. Antigravity's row passes no
+flag, even under `bypassPermissions`, for that reason.
+
 Timon declares the HTTP MCP servers of a session (ACP's `McpServerHttp`) only to
 an agent that announces `mcpCapabilities.http` when it starts, because an entry
 an agent refuses fails the whole `session/new`. Some agents announce nothing yet
@@ -974,6 +1070,18 @@ server with environment variables itself and hand it to the agent over HTTP,
 the variables kept out of the agent's configuration. Leave it unset
 (`'announced'`) unless you checked that your agent takes them: an older Timon
 ignores it and declares stdio servers only.
+
+Some agents declare only a byte budget of MCP tool schemas to their model and
+leave the tools past it unreachable. `mcpCatalog: 'compact'` asks Timon's own
+servers (`timon`, `timon_ask`, the built-in browser, Chrome) for their compact
+catalogue: every tool under the same name, with a short description and a
+schema without parameter descriptions, bounds or patterns. What the tools do
+does not change, and `tool_help` gives back a tool's full description. The
+servers of the agent's own list are not touched. A provider written without the
+ACP row passes `{ compactCatalog: true }` to `ctx.provider.mcp(spawn, …)`.
+Antigravity's row sets it: agy 1.5.25 declares about 57 KB of tool schemas for
+all servers together, and the full catalogue weighs about 160 KB. An older
+Timon ignores it and serves the full catalogue.
 
 An agent that decides its tool uses alone (`permissionsByAgent: true`) never
 asks Timon, so Timon cannot refuse anything to it. When Timon runs one of its
@@ -1206,13 +1314,14 @@ see [Answer a request your CLI makes to Timon](#answer-a-request-your-cli-makes-
 session error detection and disposal; see
 [Dialect](api-reference/interfaces/Dialect.md). `discoverModels(profile)`
 returns the model IDs the CLI itself offers for the signed-in account (or
-`{ slug, supportedReasoningLevels }` objects, when the CLI declares thinking
-levels per model), when the
+`{ slug, supportedReasoningLevels, contextWindow }` objects, when the CLI
+declares thinking levels or a context window per model), when the
 provider has no public model listing to put in `modelsEndpoint`; it rejects
 when the CLI cannot tell, and Timon keeps the profile's `models` meanwhile.
 Returning objects requires `"apiVersion": 6` in the manifest: an older Timon
 reads every entry as a model ID, so a plugin that must also run there returns
-plain strings.
+plain strings. A Timon older than API 27 drops `contextWindow` and keeps the
+rest of the entry.
 Each model of the catalogue Timon serves also carries `reasoning`
 ([ModelReasoning](api-reference/type-aliases/ModelReasoning.md)): how its
 thinking is set (`levels`, `budget` or `toggle`) and where that comes from —
@@ -1331,6 +1440,21 @@ trip, the sign-in message, and the agent's own requests (`extensions`: the reque
 answers on the card, the reply the agent must get, and `unanswered`, the reply when nobody can be asked). The Cursor template (`examples/plugin-provider-cursor`, see the [cookbook](examples.md#provider-cursor))
 is the worked example. **Record the script from the real agent**; a script written from its documentation proves only that
 your provider speaks the protocol as documented.
+
+For an agent that announces session modes, add `modes` to the expectation: the ids it announces (`announced`), the one it
+opens a session in (`opensIn`), the permission modes your provider offers (`offered`, your definition's
+`permission.supportedModes`, every mode when you declare none) and, for each of them, the agent mode the session must run in
+(`runsIn`). The bench fails on an offered mode with no entry, then opens a session in each mode and checks where it ends. An
+agent left in a mode of its own that approves edits by itself never asks Timon about them: Read-only would then promise what
+the agent does not do.
+
+```js
+modes: {
+  announced: ['default', 'accept-edits', 'plan'], opensIn: 'accept-edits',
+  offered: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  runsIn: { plan: 'plan', default: 'default', acceptEdits: 'accept-edits', bypassPermissions: 'default' },
+},
+```
 
 ## Drive a remote agent with no local process
 
@@ -1473,10 +1597,16 @@ applies to any provider; the sections after it are what each CLI taught.
 - **On Windows, an npm-installed CLI is a `.cmd` shim.** Resolve and start it
   through `ctx.provider.binary`, never with a hand-written `spawn`. The bench's
   fake CLI writes a shim on Windows so you can test this.
-- **A copy of a credential file does not follow a token refresh.** If you give a
-  CLI a copy of its `auth.json` in a private folder, the CLI may refresh the token
-  in the copy only. Prefer `scratch.link` (symlink, then hard link, then copy; a
-  symlink needs a privilege on Windows) and re-link when the account changes.
+- **A copy of a credential file does not follow a token refresh, and a hard link
+  can break one.** If you give a CLI a copy of its `auth.json` in a private folder,
+  the CLI may refresh the token in the copy only. Prefer `scratch.link` (symlink,
+  then hard link, then copy; a symlink needs a privilege on Windows) and re-link
+  when the account changes. A CLI usually saves a refresh by renaming a temporary
+  file over the original, which replaces the link with a plain file, and some
+  (Codex) refuse to save a credential file that has more than one link: turn a
+  hard link into a copy, and when the sign-in rotates its refresh token, copy a
+  credential the CLI refreshed in the mission back to its source at the end of the
+  turn. The Codex provider does both (`provider-codex/lib/auth-link.js`).
 
 ### Claude Code
 
@@ -1519,24 +1649,44 @@ applies to any provider; the sections after it are what each CLI taught.
 
 - Both run one process per turn and resume by id. Grok's stream is the same
   vocabulary as Claude's; Copilot prints the session id only in its final result.
-- Neither can ask mid-turn, so permissions are a sandbox: Grok turns every mode
-  but plan into bypass (an approval nobody can answer kills the turn) and relies
-  on explicit deny rules; Copilot takes allow and deny lists of tools.
+- Neither can ask mid-turn, so permissions are a sandbox: Grok runs plan as plan
+  and the project modes (`acceptEdits`, `default`) in always-approve (an
+  approval nobody can answer kills the turn), with explicit deny rules and
+  Timon's fence keeping writes in the project. It declares
+  `['plan', 'default', 'acceptEdits', 'bypassPermissions']` in
+  `permission.supportedModes` and leaves `auto` out: the CLI's own judge cannot
+  run headless, so an agent set to `auto` reaches `launch` already resolved to
+  `acceptEdits`, and `dontAsk` reaches it as plan. Copilot takes
+  allow and deny lists of tools, plus its own judge in `auto`
+  (`--assisted-approval` over the workspace allowlist). It reads the CLI's
+  version with `ctx.provider.binary.version` and, on a CLI older than 1.0.104,
+  replaces its definition (`ctx.provider.replaceProvider`) with
+  `permission.supportedModes` without `auto`: a provider whose modes depend on
+  the installed CLI can declare them that way.
 - Copilot's model list and quota come from the CLI's own protocol server, started
   on demand: use `ctx.provider.binary.converse` or `serve`, which stop the process
   and its children.
 
 ### ACP agents (opencode, Hermes, Qwen Code, Cursor)
 
+- **An ACP row has no field for `supportedModes`.** To declare the modes an
+  agent honours, add `permission.supportedModes` to the definition
+  `ctx.provider.runtime.acp.defineProvider` returns, before you register it.
+  The official ACP plugin does so for opencode, Hermes and Antigravity, none of
+  which lists `auto`: their own approval rules are not a judge Timon can put
+  behind it.
 - **MCP servers go in `session/new`, and only stdio ones.** An agent may ignore
   them: then a mission has none of Timon's tools. Check on a real agent before
   you promise Timon's tools; the Cursor template says plainly that it is
   unverified.
 - **An agent may open its session in a mode that never asks.** Qwen Code starts
   in its own `auto` mode, or in the `yolo` mode a user's settings name, and then
-  runs tools without a `session/request_permission`. Pin the mode that asks on
-  the command line (`args`), and map only the modes that do not widen what runs
-  (`sessionModes`, such as `plan`).
+  runs tools without a `session/request_permission`. Pin the mode the mission's
+  permission mode maps to on the command line (`launchArgs`, which reads
+  `spawn.cfg.permission_mode`), and map the session modes from the same table
+  (`sessionModes`). Map **Auto** to the agent's own mode only when that mode is
+  a judge (Qwen Code's `auto` classifier), give an unknown mode the agent's
+  `plan`, and keep a daemon one-shot (`spawn.oneShot`) in `plan`.
 - **The model probe is not free.** It opens a session that stays in the agent's
   own history. It is cached, and it runs only through the program your manifest
   declares.

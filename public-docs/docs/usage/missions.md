@@ -103,13 +103,13 @@ Through the API, `POST /api/missions/<id>/pin` and `POST /api/missions/<id>/unpi
 
 To take a mission out of your list without stopping or deleting it, right-click it and choose **Archive**. A dialog says what it does first: the mission leaves your list, but its conversation stays in the database, what the agents learned from it stays in their memory, agents still find it when they search past missions, and if it is running, it keeps running. Tick **Don't show this message again** to archive directly the next times; **Show closed cards again**, in the **…** menu of **Settings › System › Updates**, brings the message back.
 
-Archiving is yours alone: another account that sees the mission keeps it in its list. A chat opened on an agent no longer lands on a mission you archived. To find one again, choose **Archives** under **Show** in the filter menu: you can open it from there, and **Restore** in its right-click menu puts it back in your list.
+Archiving is yours alone: another account that sees the mission keeps it in its list. A chat opened on an agent no longer lands on a mission you archived. To find one again, choose **Archives** under **Show** in the filter menu: you can open it from there, and **Restore** in its right-click menu puts it back in your list. A search in the list finds archived missions too, with an **Archived** badge: right-click one to **Restore** it from the results.
 
 Through the API, `POST /api/missions/<id>/archive` and `POST /api/missions/<id>/unarchive` archive and restore a mission for the signed-in account. An anonymous request is refused, and so is an agent's or the command line's, which have no archive.
 
 ### Deleting a mission for good
 
-To remove a mission for good, stop it first, then right-click it and choose **Delete**. A red warning says Timon cannot bring the mission back afterwards, and lists what goes: its whole conversation and trace, its place in the agents' search of past missions, and its attachments and the files it produced in Timon. It also lists what stays: its tasks remain on the board, the missions it launched remain (they simply no longer have a parent), what the agents learned from it remains in their memory, and the history the agent's CLI keeps of its own sessions, outside the Timon home, is not erased. **Archive**, next to **Delete**, takes it out of your list and keeps everything instead.
+To remove a mission for good, stop it first, then right-click it and choose **Delete**. A red warning says Timon cannot bring the mission back afterwards, and lists what goes: its whole conversation and trace, its place in the agents' search of past missions, its attachments and the files it produced in Timon, and the history the agent's CLI kept of its sessions outside the Timon home (a session another mission still uses stays with that mission). It also lists what stays: its tasks remain on the board, the missions it launched remain (they simply no longer have a parent), and what the agents learned from it remains in their memory. **Archive**, next to **Delete**, takes it out of your list and keeps everything instead.
 
 **Delete** appears only for a mission that is not running, and only for its owner or a superadmin.
 
@@ -144,7 +144,7 @@ A mission shown as "running" is only an open conversation: the agent's process s
 | **Working** | The agent's process is alive and a turn is running. |
 | **Turn done** | The process is alive, but the last turn is over: the agent waits for your next message. |
 | **Open** | The mission is still open but nothing is running: no process, or no finished turn yet. |
-| **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached or crashed. |
+| **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached, same tool call repeated or crashed. |
 
 A finished mission shows no badge. Next to the badge, a letter icon counts the messages still waiting in the agent's inbox and an arrow icon the requests it received and has not answered yet.
 
@@ -156,7 +156,7 @@ When the mission waits on a permission or a question, `GET /api/missions/:id` an
 
 A conversation left idle for a long time (an hour by default) has its process closed to free a slot; it stays in the list and keeps its session. Your next message, even one sent while that process is still shutting down, reopens the same mission with its context: the conversation never splits into a second mission on the same session.
 
-To interrupt work deliberately, use the mission's stop control or `timon kill MISSION_ID`. Interruption does not mean the requested work was completed: check files and task status before retrying.
+To interrupt work deliberately, use the mission's stop control or `timon kill MISSION_ID`. In the chat, the send button turns into a stop square while a turn runs and the message box is empty; once you type, it sends again (your message waits for the turn) and the stop square sits just before it. Interruption does not mean the requested work was completed: check files and task status before retrying.
 
 A tool call that had not finished when its turn ended (stopped, killed, or cut by a restart) is marked **interrupted** in the conversation, with a dashed outline in the compact view of tool calls. It is not running any more, even while the next turn is being prepared.
 
@@ -377,6 +377,10 @@ An agent's conversation can also sit **next to the page** you are on — the Kan
 - On a page other than the chat, the columns of a chat start with the widgets of the chat page, then are arranged for that page on their own. A widget you take out of them stays out.
 - A chat in a tab you are not looking at is closed until you come back to it, and reloads its conversation then.
 
+## A mission's temporary files
+
+Each mission gets its own temporary folder, `tmp/missions/<mission id>` in Timon's data folder, on every system and whether [mission isolation](mission-isolation.md) is on or not. Its agent's CLI finds it in `TMPDIR` (and in `TEMP` and `TMP` on Windows), so `mktemp` and the temporary files of the programs it runs land there, and agents are told to keep their scratch files in it. Timon deletes the folder once the mission is over: nothing is left behind, and the agent has nothing to clean up. A write in this folder counts as one in the mission's project: in **Auto** and **Accept edits** it needs no card.
+
 ## A mission's network activity
 
 Timon can record the outbound connections a mission makes through its proxy: which hosts it reached, when, how much it sent and received, and whether the connection failed. Nothing is blocked; this is a record you can check. It is off by default: [turn it on](network-activity.md#turn-it-on) to use what follows.
@@ -409,6 +413,8 @@ The **Copy selection** and **Paste into page** buttons of the options menu, and 
 ### How agents use it
 
 Agents drive the built-in browser with the `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…), the same tools as chrome-devtools-mcp, not with the `timon` tools. Each project keeps its own persistent profile, so logins survive between missions and when you quit and reopen Timon, including on sites that only keep you signed in until the browser closes. By default, each project has its own profile, and the browser panel and the agents of that project use the same one; a project is recognised from the agent's project field, the task it runs, or the folder it works in (including a folder registered outside a `projects` directory). Timon never takes over the name `chrome-devtools`: if you declare your own Chrome server, it keeps working next to the built-in browser, and stays available if the built-in one ever breaks. The browser needs no start: when it does not answer, `timon doctor --browser` says who should run it on that machine and how to repair it.
+
+An agent's browser panel follows the conversation the chat shows for that agent: the profile of that conversation's mission, or the agent's own profile on **New conversation** and when the chat is not on screen. Its options menu names the profile and its owner. A conversation started by someone else, another account or a plugin, never opens their profile, which holds their sign-ins: the panel shows your own profile for that agent and says so. Sign in there to share a session with your own missions.
 
 Agents can also debug the page you share with them: `list_console_messages` and `get_console_message` read the console and uncaught errors, `list_network_requests` and `get_network_request` inspect requests and responses, `emulate` throttles the network or the CPU, and `performance_start_trace` / `performance_stop_trace` return a summary of load timing and Core Web Vitals. Recording starts the first time an agent asks for it on a tab. Cookie and authorization headers are always hidden from the agent. A throttled page is throttled for you too, until the agent sets `emulate` back to `No emulation`.
 
@@ -463,7 +469,7 @@ A backend or account that is out of quota is refused at once, with the time it r
 
 ## Compacting a conversation
 
-The ring beside the send button, under the message box, shows how full the model's context window is, its size in the centre; it turns red from 40 %. Click it to open its panel: the window used (`132k / 200k (66 %)`) with a bar, the model, the backend or account, the window's size and the tokens the conversation has used so far. Near the limit (80 %) the panel advises compacting, and a notice offers it once.
+The ring at the end of the pills under the message box, after the permission shield, shows how full the model's context window is, its size in the centre; it turns red from 40 %. Click it to open its panel: the window used (`132k / 200k (66 %)`) with a bar, the model, the backend or account, the window's size and the tokens the conversation has used so far. Near the limit (80 %) the panel advises compacting, and a notice offers it once.
 
 **Compact** works in one click, on the same model:
 
@@ -476,17 +482,27 @@ The steps show in the panel (summarising, opening the new conversation, compacti
 
 In the conversation, a compaction is one quiet line: the tokens before and after, **Show the summary** for the summary the agent continues from, or **Open the new conversation** after a summary into a new one.
 
+## Answering a card after it expired
+
+A permission or question card of an unattended mission expires when nobody answers it in time (**Delay before auto-deny** in Settings), when the agent stops waiting for it, or when the mission ends. The agent then goes on without the answer, but the card is not lost: it shows **Expired, you can still answer**, with its usual buttons or form.
+
+When you answer it, your answer reaches the same mission as a new message, in the same session. The message restates what the agent asked, says that the request expired, and gives your answer. Allowing a permission means "you may do it now", not that the earlier call went through: the agent repeats the action if it is still needed. Answering twice delivers once.
+
+A mission that belongs to a Kanban task which is no longer in progress is not reopened: you get a notification with your answer instead. Turn the whole behaviour off with **Answer an expired card later** in Settings (`TIMON_PERMISSION_LATE_ANSWER`). It only covers Timon's own timers: an agent that cuts its own call (for example a provider with its own approval timeout) still stops waiting on its side, and your late answer then arrives as the message above.
+
 ## Permission mode of a conversation
 
-Under the message box, at the left, three pills show the model, its thinking level behind a brain icon, and a shield with the conversation's permission mode. Click the model pill to switch model, the brain pill to pick another thinking level, and the shield to pick another mode:
+Under the message box, at the left, the model pill, a shield with the conversation's permission mode, and the context ring. Click the model pill to switch model or pick another thinking level, and the shield to pick another mode. On a narrow screen the shield shows its icon alone:
 
 | Mode | What the agent does |
 |---|---|
 | **Plan** | Reads and proposes, changes nothing. |
 | **Ask** | Asks before every tool that is not pre-approved. |
-| **Accept edits** | Edits files freely, asks for the rest. |
-| **Auto** | The classifier allows safe actions and asks you only when in doubt. |
-| **Bypass** | Runs every tool without asking: no Allow/Deny card, no classifier. The agent is told so: it runs its commands itself instead of asking you for permission, and keeps its questions for real decisions. A trigger that runs a script is created without a card too, if your account may run scripts ([Triggers](./triggers.md#when-an-agent-asks-for-a-script)), and a trigger without a script or a routine is saved switched on instead of waiting for you ([Triggers](./triggers.md#for-agents)). |
+| **Accept edits** | Edits the project's files without asking, and asks you for everything else, commands included. |
+| **Auto** | File edits inside the project go through without a card. For everything else, the agent's own permission judge decides, alone: it runs what it finds safe and asks you for what it finds doubtful (a push, a deploy, data sent out, a publication), which Timon never approves on its own. Timon adds no check of its own to it. Meant for agents whose CLI has such a judge, such as Claude Code. |
+| **Bypass** | Runs every tool without asking: no Allow/Deny card, no classifier, and on Claude Code, Pi and Copilot no forbidden command (`sudo` or a restart of the Timon service run too): whoever picks Bypass takes the risk. The agent is told so: it runs its commands itself instead of asking you for permission, and keeps its questions for real decisions. A trigger that runs a script is created without a card too, if your account may run scripts ([Triggers](./triggers.md#when-an-agent-asks-for-a-script)), and a trigger without a script or a routine is saved switched on instead of waiting for you ([Triggers](./triggers.md#for-agents)). |
+
+On every backend that asks Timon before a tool runs (Claude Code, which Timon checks before each write or command, Antigravity, Hermes, Pi), the mode means the same thing. **Bypass** never shows a card: the thread notes each request it allowed, and only the agent's own denied tools still refuse. **Auto** and **Accept edits** let through a file edit whose files all stay in the project (the mission's folder, the project's own folder, also when a Kanban task works in a worktree of it, the agent's extra folders with write access, your Obsidian vault unless you turned that off in its settings, the worktree a pull-request job gave the mission or that checks out one of its projects, and the temporary folder). For anything else, **Auto** leaves the decision to the agent's own judge: what it asks Timon about is what it found doubtful, a command or an edit elsewhere, so Timon never allows it by itself; you get a card, whose **Always allow** covers the command and its subcommand. Timon adds no rule of its own to the judge: what the judge lets through runs, a write into another project or outside any project included. On an agent whose CLI has no judge of its own, everything else it asks about gets a card. **Accept edits** shows a card for anything else: a command, or an edit elsewhere, such as another project or your home folder. Timon reads where an edit goes from the files the request names, not from its title, and an edit that names none Timon can read counts as one elsewhere. A mission nobody watches (a Kanban task, a routine, a delegated mission) is refused at once what would need a card in these two modes, and the agent is told to report it rather than reach the same result another way; a request an **Always allow** you gave earlier covers still goes through. On Antigravity and Hermes, a command or an MCP tool the agent's allowed tools cover goes through without a card in **Ask** and **Accept edits**, and one its denied tools cover is refused before any card in every mode, **Bypass** included ([Pre-allowed tools](./agents.md#pre-allowed-tools)). The questions and plans an agent submits to you are not permissions: they open in every mode.
 
 The new mode applies from your next message, and the conversation goes on where it was. A turn already running finishes in the mode it started with. **Bypass** asks for confirmation, and is offered only to accounts allowed to give agents any permission level (`agents:privileged-config`, held by administrators); an agent can never raise a conversation above its own level. Backends that only know three levels (Codex) offer **Plan**, **Auto** and **Bypass**, and the shield names the level the conversation really runs in: an agent set to **Ask** or **Accept edits** shows **Auto** there. The shield reads the mode again when you open it, when you come back to the window and at the end of each turn, so a change made in the agent's editor shows up without reloading the page. Backends whose permissions cannot change during a conversation show no shield, and neither does a conversation that has not started yet: the agent's own mode applies until then. **Composer controls**, in the chat appearance menu shown while you edit the layout, hides the shield.
 

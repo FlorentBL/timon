@@ -146,7 +146,7 @@ test.describe('command requests', { concurrency: false }, () => {
   });
 
   test('an unattended mission is answered at once; its card names project, mission and task', async () => {
-    const res = await propose(agentOf('m-task'), { command: 'sudo systemctl restart nginx', note: 'reload the proxy' });
+    const res = await propose(agentOf('m-task'), { command: 'systemctl restart nginx', note: 'reload the proxy' });
     assert.equal(res.status, 202);
     const body = await res.json() as { id: string; status: string; message: string; choices: string[] };
     assert.equal(body.status, 'pending');
@@ -157,7 +157,7 @@ test.describe('command requests', { concurrency: false }, () => {
     assert.equal(ev.type, 'command_request');
     assert.equal(ev.missionId, 'm-task');
     assert.equal(ev.payload.id, body.id);
-    assert.equal(ev.payload.command, 'sudo systemctl restart nginx');
+    assert.equal(ev.payload.command, 'systemctl restart nginx');
     assert.equal(ev.payload.note, 'reload the proxy');
     assert.equal(ev.payload.agent, 'acme.coder');
     assert.equal(ev.payload.project, 'project-onboarding');
@@ -225,7 +225,7 @@ test.describe('command requests', { concurrency: false }, () => {
   });
 
   test('a backend that asks mid-turn is offered allow; deny comes back as a refusal', async () => {
-    const allowed = await openCard('m-claude', 'sudo make install');
+    const allowed = await openCard('m-claude', 'make install');
     assert.deepEqual(seen.at(-1)!.payload.choices, ['allow', 'paste', 'deny']);
     assert.equal((await decide(allowed.id, ownerBrowser, { decision: 'allow' })).status, 200);
     assert.match(((await (await allowed.reply).json()) as { message: string }).message, /run it yourself now/);
@@ -237,10 +237,55 @@ test.describe('command requests', { concurrency: false }, () => {
     assert.match(agent.message, /dismissed/);
   });
 
+  test('a command no agent may run is never offered allow, even on a backend that asks mid-turn', async () => {
+    const rebuild = 'cd ~/timon/orchestrator && npm run build && systemctl --user restart timon-orchestrator';
+    const card = await openCard('m-claude', rebuild);
+    const raised = seen.at(-1)!;
+    assert.deepEqual(raised.payload.choices, ['paste', 'deny'], 'the CLI would refuse it after the click');
+    assert.equal(raised.payload.agentForbidden, 'timon', 'the card can say why');
+    assert.equal((await decide(card.id, ownerBrowser, { decision: 'allow' })).status, 400, 'allow is not accepted either');
+
+    const list = await (await send('GET', '?mission_id=m-claude&status=pending', ownerBrowser)).json() as
+      { requests: Array<{ id: string; choices: string[]; agentForbidden: string | null }> };
+    const listed = list.requests.find((r) => r.id === card.id)!;
+    assert.deepEqual(listed.choices, ['paste', 'deny']);
+    assert.equal(listed.agentForbidden, 'timon');
+
+    assert.equal((await decide(card.id, ownerBrowser, { decision: 'paste' })).status, 200);
+    const agent = await (await card.reply).json() as { status: string; message: string };
+    assert.equal(agent.status, 'paste');
+    assert.match(agent.message, /themselves, in their own terminal/);
+
+    const allowed = await openCard('m-claude', 'npm run build');
+    assert.equal(seen.at(-1)!.payload.agentForbidden, null);
+    assert.equal((await decide(allowed.id, ownerBrowser, { decision: 'deny' })).status, 200);
+    await allowed.reply;
+  });
+
+  test('the agent is told at once that it may never run a forbidden command', async () => {
+    waitMs = 0;
+    try {
+      const body = await (await propose(agentOf('m-late'), { command: 'systemctl --user restart timon-orchestrator' })).json() as
+        { id: string; message: string; choices: string[] };
+      assert.deepEqual(body.choices, ['paste', 'deny']);
+      assert.match(body.message, /^Timon never lets an agent run `systemctl --user restart timon-orchestrator\*`/);
+      assert.match(body.message, /no "Allow"/);
+      assert.match(body.message, /never paste it again as text in the chat/);
+      assert.ok(body.message.endsWith(PENDING_REPLY), 'the usual instruction follows');
+      assert.equal((await decide(body.id, ownerBrowser, { decision: 'deny' })).status, 200);
+
+      const plain = await (await propose(agentOf('m-late'), { command: 'make check' })).json() as { id: string; message: string };
+      assert.equal(plain.message, PENDING_REPLY, 'an ordinary command gets no notice');
+      assert.equal((await decide(plain.id, ownerBrowser, { decision: 'deny' })).status, 200);
+    } finally {
+      waitMs = 10_000;
+    }
+  });
+
   test('no answer in time: the agent is told so, and the late answer goes out as a message', async () => {
     waitMs = 30;
     try {
-      const res = await propose(agentOf('m-late'), { command: 'sudo reboot' });
+      const res = await propose(agentOf('m-late'), { command: 'make reboot' });
       assert.equal(res.status, 202);
       const body = await res.json() as { id: string; status: string; message: string };
       assert.equal(body.status, 'pending');
@@ -250,7 +295,7 @@ test.describe('command requests', { concurrency: false }, () => {
       assert.equal((await decide(body.id, ownerBrowser, { decision: 'paste' })).status, 200);
       assert.equal(late.length, 1);
       assert.equal(late[0]!.missionId, 'm-late');
-      assert.match(late[0]!.text, /^\[command request\] The user runs `sudo reboot` themselves/);
+      assert.match(late[0]!.text, /^\[command request\] The user runs `make reboot` themselves/);
       assert.equal(dbApi.listActiveNotificationsByMission('m-late', 'action_required').length, 0, 'decided: notification gone');
     } finally {
       waitMs = 10_000;
@@ -260,7 +305,7 @@ test.describe('command requests', { concurrency: false }, () => {
   test('an unattended mission answered at once still gets each decision, once, while it runs', async () => {
     const ids: Record<string, string> = {};
     for (const decision of ['allow', 'paste', 'deny'] as const) {
-      const res = await propose(agentOf('m-task-live'), { command: `sudo ${decision}-it` });
+      const res = await propose(agentOf('m-task-live'), { command: `make ${decision}-it` });
       assert.equal(res.status, 202);
       const body = await res.json() as { id: string; message: string; choices: string[] };
       assert.equal(body.message, UNATTENDED_REPLY);
@@ -275,8 +320,8 @@ test.describe('command requests', { concurrency: false }, () => {
     const sent = late.slice(before);
     assert.equal(sent.length, 2, 'one message per decision, never two — and none for a dismissal, which must not wake the agent');
     assert.ok(sent.every((m) => m.missionId === 'm-task-live'));
-    assert.match(sent[0]!.text, /^\[command request\] The user allowed `sudo allow-it`: run it yourself now/);
-    assert.match(sent[1]!.text, /^\[command request\] The user runs `sudo paste-it` themselves/);
+    assert.match(sent[0]!.text, /^\[command request\] The user allowed `make allow-it`: run it yourself now/);
+    assert.match(sent[1]!.text, /^\[command request\] The user runs `make paste-it` themselves/);
   });
 
   test('allow is neither offered nor accepted once no agent can run it', async () => {
@@ -290,8 +335,8 @@ test.describe('command requests', { concurrency: false }, () => {
         { requests: Array<{ id: string; choices: string[] }> };
       return list.requests.find((r) => r.id === id)!.choices;
     };
-    const gone = await card('sudo systemctl restart app');
-    const closed = await card('sudo make deploy');
+    const gone = await card('systemctl restart app');
+    const closed = await card('make deploy');
     assert.deepEqual(await listed(gone), ['allow', 'paste', 'deny']);
 
     // The backend stopped serving the mission: nobody would run an allowed command.

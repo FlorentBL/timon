@@ -265,6 +265,30 @@ test('the server wiring refreshes on a document only and fails closed with no da
   assert.equal(CSP_HEADER.toLowerCase(), 'content-security-policy');
 });
 
+test('the HTTP response for OAuth consent denies framing while conversation documents stay embeddable', async () => {
+  const policy = createWindowPolicy({ dev: false, source: { hosts: () => [], refresh: async () => {} } });
+  const app = await serve((req, res) => {
+    void policy(req, res).then(() => {
+      res.setHeader('content-type', 'text/html');
+      res.end('<!doctype html><title>Timon</title>');
+    });
+  });
+  try {
+    for (const path of ['/oauth/authorize?client_id=test', '/oauth/authorize/']) {
+      const response = await fetch(app.url + path);
+      await response.text();
+      assert.equal(response.headers.get('x-frame-options'), 'DENY');
+      assert.deepEqual(directive(response.headers.get('content-security-policy') ?? '', 'frame-ancestors'), ["'none'"]);
+    }
+    const document = await fetch(app.url + '/api/ui/ui-documents/abc/document');
+    await document.text();
+    assert.equal(document.headers.get('x-frame-options'), null);
+    assert.doesNotMatch(document.headers.get('content-security-policy') ?? '', /frame-ancestors/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('the server wiring hands Next a fresh nonce per request, in the policy it sends', async () => {
   const seen: Array<{ request: string; reportOnly: unknown }> = [];
   const handler = createWindowPolicy({ dev: false, source: { hosts: () => [], refresh: async () => {} } });

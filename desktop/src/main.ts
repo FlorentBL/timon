@@ -10,7 +10,7 @@
  * replace Timon.app during an update. In embedded mode (§5.2) the daemon is our child and dies with us,
  * which is why the window says so.
  */
-import { checkWithWindow, verifyReleaseInWorker } from './release-check.js';
+import { checkWithWindow, describeCheck, verifyReleaseInWorker, type CheckedRelease } from './release-check.js';
 import { assignBootstrapPorts } from './bootstrap.js';
 import { spawn } from 'node:child_process';
 import { accessSync, constants, createReadStream, mkdirSync, realpathSync, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
@@ -21,8 +21,8 @@ import { fileURLToPath } from 'node:url';
 import {
   controlDesktopService, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
   restartDesktopService, serviceStoppedByUser, startDesktopService, startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
-  endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning, windowsTaskState,
-  readWindowsTaskShape, disableWindowsTask,
+  endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning,
+  readWindowsTask, disableWindowsTask, type WindowsTaskReading,
 } from './service.js';
 import { HELD_OUT_WINDOW_MS, windowsStartBranch, type WindowsRewrite, type WindowsStartVerdict } from './windows-branch.js';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, clipboard, dialog, shell, nativeImage, ipcMain, screen, session, systemPreferences, webContents } from 'electron';
@@ -69,6 +69,7 @@ import {
   DEFAULT_UI_ZOOM, UI_ZOOM_CHANNELS, UI_ZOOM_STEPS, parseUiZoomSetRequest, parseUiZoomStepRequest, readUiZoom, stepUiZoom,
   writeUiZoom, zoomShortcut, type UiZoomFactor,
 } from './ui-zoom.js';
+import { forgetLoginItemDecision, registerLoginItemOnce } from './login-item.js';
 import { externalUrl, navigationAction } from './external-links.js';
 import { keepDictionariesLocal } from './spellcheck.js';
 import {
@@ -1503,6 +1504,18 @@ function showReleaseCheckWindow(): () => void {
 }
 
 /**
+ * Started by `startShell` on Windows, as soon as this shell holds its home:
+ * the schtasks lookups of the boot task took 1.4 to 2.2 s after the release
+ * check (VM, 10/12/2026), and overlap it from there. They read the task and
+ * run no file of the release. Never rejects. The check itself stays in
+ * main(): started here, before Electron was ready, it gained nothing
+ * measurable (verdict 3.36 to 3.51 s after the process start, 3.21 to
+ * 3.54 s from main(), three runs each, 10/12/2026): its reads of files
+ * Defender has never seen compete with Electron's own.
+ */
+let earlyWindowsTask: Promise<WindowsTaskReading> | null = null;
+
+/**
  * The trust key lives inside app.asar, independently of the daemon files.
  * Hashing every file of the release in a worker leaves the main thread free
  * to show the check window; the verdict and its messages stay those of
@@ -1512,14 +1525,15 @@ async function verifyInstalledRelease(): Promise<void> {
   const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
   const started = Date.now();
   releasePending = true;
+  let stats: CheckedRelease['stats'] | null = null;
   try {
-    await checkWithWindow({
+    ({ stats } = await checkWithWindow({
       verify: () => verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey),
       show: showReleaseCheckWindow,
-    });
+    }));
   } finally {
     releasePending = false;
-    console.log(`[desktop] release check: ${Date.now() - started} ms`);
+    console.log(`[desktop] ${describeCheck(Date.now() - started, stats)}`);
   }
 }
 
@@ -1672,6 +1686,12 @@ async function main(): Promise<void> {
   // Verify before any service startup or native browser side effects.
   // Known before the release check: its window, the first one shown, already takes the onboarding's look.
   firstRun = packagedFirstRun(desktopHome, app.isPackaged);
+  // Read-only questions to Task Scheduler, asked while the check hashes the
+  // files (`earlyWindowsTask`). Used below only if no update or restore was
+  // approved in between, the two gestures that may move the task.
+  const winService = app.isPackaged && process.platform === 'win32';
+  const earlyTask = winService ? earlyWindowsTask ?? readWindowsTask() : null;
+  earlyWindowsTask = null;
   if (app.isPackaged) await verifyInstalledRelease();
   if (process.platform === 'darwin') applyDockIcon(readDockIcon(desktopHome));
   const cfg = loadDesktopConfig(desktopHome, { packaged: app.isPackaged });
@@ -1752,11 +1772,11 @@ async function main(): Promise<void> {
   const restoreId = await offerDataRestore(cfg.home);
   // Asked before anything reads the revision file: a task deleted outside
   // Timon leaves it behind, and everything below would believe in a service.
-  const winService = app.isPackaged && process.platform === 'win32';
   const launchedAt = Date.now();
-  const taskState = winService ? await windowsTaskState() : null;
+  const taskReading = winService ? await (earlyTask && !updateApproved && restoreId === null ? earlyTask : readWindowsTask()) : null;
+  const taskState = taskReading?.state ?? null;
   if (taskState) {
-    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ScheduledTasks says ${taskState.lookup}`);
+    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ScheduledTasks ${taskState.lookup === 'not asked' ? 'not asked' : `says ${taskState.lookup}`}`);
     if (taskState.confirmedAbsent) {
       const forgotten = forgetMissingWindowsService(cfg.home);
       if (forgotten.length > 0) console.log(`[desktop] the boot task was deleted outside Timon: forgot ${forgotten.join(', ')}`);
@@ -1764,7 +1784,7 @@ async function main(): Promise<void> {
   }
   // What the task runs: one changed by hand to the interactive token opens a
   // console at every start (#116), and is rewritten below.
-  const taskShape = taskState?.exists ? await readWindowsTaskShape() : null;
+  const taskShape = taskReading?.shape ?? null;
   if (taskShape) {
     console.log(`[desktop] boot task: logon ${taskShape.logon}, program ${taskShape.program ?? 'none'}, triggers ${taskShape.triggers.join('+') || 'none'}${taskShape.consoleVisible ? ', opens a console' : ''}`);
   }
@@ -1961,9 +1981,8 @@ async function main(): Promise<void> {
     void dialog.showMessageBox({ type: 'warning', title: DISPLAY_NAME, ...snapshotFailureDialog(unshown, uiLocale()) });
   }
 
-  // Opening at login is what makes the tray useful; the user can undo it in
-  // their OS settings, and we never fight that choice back.
-  app.setLoginItemSettings({ openAtLogin: true });
+  // Asked once per data directory; the person's later choice in the OS stays theirs (`login-item.ts`).
+  console.log(`[desktop] open at login: ${registerLoginItemOnce(app, desktopHome, process.platform)}`);
 }
 
 // The Windows logon task's launch (`windows-service-shell.ts`): nothing of the application runs.
@@ -2037,6 +2056,8 @@ function refuseIncompleteInstall(problem: RuntimeProblem): void {
 }
 
 function startShell(): void {
+  // First, before Electron is ready: only the shell that holds the home asks.
+  if (app.isPackaged && process.platform === 'win32') earlyWindowsTask = readWindowsTask();
   const restartAfterSetup = setupRestarter({
     validate: () => {
       if (!existsSync(join(desktopHome, 'timon.config.json'))) {
@@ -2400,7 +2421,7 @@ function startShell(): void {
           await nativeBrowser?.close(); nativeBrowser = null;
         },
         verifyStopped: () => verifyStopped(cfg),
-        disableLogin: () => app.setLoginItemSettings({ openAtLogin: false }),
+        disableLogin: () => { app.setLoginItemSettings({ openAtLogin: false }); forgetLoginItemDecision(desktopHome); },
         armCleanup: () => helper!.arm(),
         quit: () => { uninstallReadyToQuit = true; app.quit(); },
       });

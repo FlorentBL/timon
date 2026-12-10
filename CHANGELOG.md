@@ -44,6 +44,184 @@ ask for it. Electron builds are made far more often than that — one is
 regularly produced just to check that everything holds — and those carry no
 bump. Until a release is called, everything accumulates in `changes/`.
 
+## [0.1.14] — 2026-12-06
+
+### Highlights
+- **A new Agents canvas:** arrange workspaces as a circle, a line or an org chart, find any agent with a search, see live glints between agents at work, and give agents free names with capitals, spaces and emoji.
+- **A smoother chat:** queue messages while the agent works, edit a message you sent, and quote a passage of a reply into your draft.
+- **Partner program:** agencies can apply from the setup or Settings › License, with the same form as on the website.
+- **Plugins go further:** they can publish and listen to business events, provide their own MCP server and add a style to the Agents canvas; the SDK installs from npm.
+
+### Added
+- Right-click an agent in the Canvas, Projects view or a chat card, or press Shift+F10 on a focused Canvas node, to rename it in place, download its ZIP archive or open it in TIMs.
+- An agent can have a free name with capitals, spaces, punctuation and emoji: **Rename…** and the **Name** field of the editor set it, every screen shows it, and the identifier stays editable as **Technical identifier** in the Identity tab.
+- Buttons at the bottom left of the Agents canvas lay the workspaces out as a circle around the main agent, on one line, or as an org chart from top to bottom with right-angle reporting lines, slightly rounded at the turns; on the circle the agents keep their spot on a ring of light in the theme's primary colour, which grows when unfolded agents need room, and an agent or a workspace you drag glides back to its spot once dropped, and **Free constellation** goes back to the reporting graph from any of them.
+- On the Agents canvas, a thin glint travels between two agents while one runs a mission or a task the other delegated, and after a message between them, and a thin ring opens once around the receiving agent as it arrives.
+- Buttons at the top right of the Agents canvas (in the menu of the bottom bar's options button on a phone) fold or unfold every project's sub-agents at once, show all workspaces, and recentre on the workspace in force; choosing a workspace now frames it without fading the others.
+- On the Agents canvas, a dragged agent lights the target it would attach to with a pulsing round ring and asks you to confirm the change before it applies; a dragged group pushes the others aside, and on a touch screen a finger moves the agent it lands on, while a long press without moving opens its menu.
+- On the Agents canvas, the links between the agents of a workspace take the workspace's colour, and links that cross between workspaces are drawn in grey.
+- A plugin can add a style to the Agents canvas: once one is installed, a **Canvas style** menu beside the arrangement buttons at the bottom left of the canvas switches between it and the reporting graph, and Timon remembers the choice.
+- On the Agents canvas, while you drag an agent, a soft glow in the colour of the workspace it would land in fades in around that workspace, and fades out when you leave the target or let go. An empty workspace shows as a small turning globe.
+- A **?** button above the **+** of the Agents page opens a short help card, with a sketch, on workspaces, projects, agents and the canvas gestures.
+- A magnifier above the **+** of the Agents page finds an agent by name, identifier, project or workspace, then centres the canvas on it and opens its card (`/`, F3, Ctrl/Cmd+F or Ctrl/Cmd+K opens it on the canvas; on the Projects view these keys go to the project search).
+- On a phone, the workspace chip in the Agents page's bottom bar opens the canvas's workspaces in a drawer, with a tap or a swipe up: first the wheel of cards, then, swiped further up, the whole page with one workspace card at a time to swipe through. Each card lists its projects, the most recently active first with when each was last active, and selecting one opens the project.
+- **Plugins**: the `agents.workspace.menu` slot and `useAgentsWorkspaceMenu()` in `@timon/ui` let a plugin add an entry to a workspace's menu on the Agents canvas (API 23).
+- A backend sidelined by its usage limit now shows in `timon health` (and `timon health --json`) with its reopening time, and a signed-in account out of quota reads "Usage limit reached until HH:MM" in Settings.
+- Chat: **Edit** (the pencil) under one of your messages opens it in place; sending the new version removes the old one and everything after it, and the agent forgets them, without restoring files.
+- Messages you queue while the agent works now appear in a "Queued" panel above the message box, where you can edit, remove, reorder or send them now, and they are kept when you change conversation or reload the page.
+- Select a passage in an agent's message and use Quote in chat or Alt+Shift+C to add it to your draft with its formatting.
+- `timon notify list` and `timon notify dismiss <id>|--all` list and clear notifications from a terminal.
+- In `auto` mode, a Codex agent working outside its project now asks Codex's own automatic reviewer, which allows or refuses the action (where missions are not fenced), and a refused command shows as declined in the chat.
+- An agent on a server can now ask to drive your computer: the proposal names the machine, and on that computer the allow request carries the applications the agent asked for, so you no longer type its name.
+- A ready task that Timon holds back because the machine is busy (load, mission or task cap, disk almost full) now says why and since when on its Kanban card, in `timon task get` and in `timon health`.
+- When macOS keeps the Accessibility or Screen Recording permission of an older Timon version, the computer-use card now explains how to remove and add Timon again, and a "Reset the permission" button on this computer does it for you.
+- When an MCP server asks you to confirm an action or fill in a few fields (before sending a mail or trashing a file, for example), a card in the conversation shows its message and form, with Accept, Decline and Cancel and the time left to answer; in a Kanban task or a routine, where nobody can answer, the request is declined at once instead of leaving the agent stuck.
+- Agencies can apply to the partner program from a side panel, opened from the agency card of the setup or from Settings › License, with the same form as on the website: agency name, contact name, email, country, and an optional phone and message.
+- Plugins can publish business events for your account from background jobs (plugin API 22). Event triggers and plugin listeners can receive them even with Workflows switched off.
+- Plugins can listen to the business events of other plugins (plugin API 22), and event triggers can now start from a plugin's event, such as a received mail: pick it in the Triggers page, Events tab, or name it from the command line and agent tools. Only the account the event was published for receives it.
+- A plugin can provide an MCP server of its own: agents reach it through Timon, which tells the plugin which agent and conversation is calling without handing it any key, and it shows read-only on the MCP servers page. It works for the agents of any account allowed to use the plugin.
+- Plugins can add a line to every project of the Projects view, on its card and in its panel, with its own buttons and the problems it reports to the project's health and the To do band (`project.signal` slot, plugin API 24).
+- The Projects view of the Agents page opens on a To do band, spread over the whole width above the workspaces, that counts what your projects need; select a box to show only those projects and restart, index or start them all at once. Projects can also be sorted by activity, urgency or name from the funnel beside the search, and shown as a list.
+- The Projects view of the Agents page has a workspace bar on its left that shows all your workspaces or only the one you select, and an **Indications** button that hides or shows every project's state lines at once.
+- You can now set the reasoning effort with `timon agent create|update --reasoning-effort <level>` and `timon task create --reasoning-effort <level>`, and the `kanban_add` and agent tools accept a `reasoning_effort` too.
+- A computer that shares its screen with a remote agent can now allow every application except a list you choose, instead of naming each one, from that machine's Computer sharing settings.
+- Plugin authors install the SDK from npm with `npm install --save-dev @timon-ai/sdk`, and provider and dictation authors test their plugin with the conformance bench `@timon-ai/provider-testing`.
+- `timon task retry` (and the `kanban_retry` tool for agents) runs a blocked task again right away instead of waiting for a usage limit to reopen, optionally on another agent or on another backend and model, keeping its chain.
+
+### Fixed
+- In Auto and Accept edits modes, Antigravity and Hermes can no longer write to another project or your home folder without a card, or without being refused when nobody watches the mission.
+- Antigravity and Hermes now run in the mode of their own that matches the agent's permission mode, so they no longer ask before every edit and command under Bypass permissions, Auto or Accept edits.
+- An agent moved to another project, or made its orchestrator, no longer stays drawn in another project's group: the agent editor's Orchestration tab shows who it reports to, warns when that agent is outside its project, and puts it back on its default line.
+- `timon agent update` now exits with a clear error if the daemon or a piped prompt stalls, with a 60-second limit you can adjust using `--timeout`.
+- An account allowed the former Projects page but not the Agents page opens the Projects view of the Agents page again, from a Projects entry in the side menu, and the cards and named arrangements kept on the former Projects page carry over to the Agents page.
+- "Always allow" now holds: it covers the command and its subcommand (`npm test`, `git push`), any file of the project, or the whole MCP tool, shows what it covers on the card, and is offered on the shell commands and edits of Antigravity and the other agents Timon drives over ACP.
+- Antigravity in Bypass permissions runs its commands outside its own sandbox, so `npm install`, `git commit` or `docker` work on the first try.
+- Antigravity uses the sign-in you made by running `agy`: on Linux, a mission protected by the file isolation reaches it once you turn on "Let Antigravity use the system keychain" on the Antigravity provider page.
+- In **auto** mode, agents on Grok can edit files and run commands instead of staying read-only, agents on GitHub Copilot can run any command in their project (npm, node, python, mkdir, git push…) instead of a short allowlist, and agents on Codex can write their own memory folder even where missions are not fenced.
+- An unknown model or malformed request blocks only the affected task and leaves the other agents on the same backend available.
+- A nightly backup that cannot be confirmed now backs off and gives up after a few attempts instead of retrying every 30 seconds for days. Timon then raises one alert with the cause and the date of the last successful backup, and the error names the file that failed.
+- Deleting a blocked task now clears its "Task blocked" alert, including alerts left open by tasks deleted before this update.
+- Use `timon worktree detach` to remove a blocked task's worktree and keep its commits, with explicit confirmation to discard uncommitted work. Generated caches no longer block worktree cleanup.
+- On Linux, `timon service install` now installs the built-in browser service for a dedicated account with no desktop, even when another account of the machine has one.
+- In a Bypass conversation whose account may run scripts on the host, an agent can now re-approve the scripts of an existing script trigger instead of removing and re-creating it, so the trigger keeps its id and run journal; in every other mode only you can approve.
+- An image you sent in the chat now opens enlarged when you click it. Clicking it used to do nothing.
+- The Chrome extension no longer offers to connect to the web app's address when Timon's daemon listens on another port.
+- Creating the Claude long-lived token no longer fails with "The provider's command-line tool failed during the sign-in" when the browser that Claude Code opens finishes the sign-in by itself: the token is kept with no code to paste.
+- The return of a task created from the terminal no longer wakes a coder or a reviewer of the project: it goes to the project's orchestrator, or to the main one when the project has none, and `timon agent create` and `timon agent update` take `--role` so an agent made there is not an orchestrator by default.
+- When Codex reports a usage limit with "try again at 1:56 AM", Timon now uses Codex again from that time instead of setting it aside for five hours.
+- Allowing a command an agent proposes no longer shows a second permission card for the same command when the agent runs it.
+- A command card an agent proposed and nobody answered for a week now closes as dismissed, instead of counting forever in the project's "commands waiting for your decision" badge.
+- Computer use now always refuses an agent's clicks, typing and accessibility actions in the Timon desktop window, on Windows, macOS and Linux.
+- GitHub Copilot agents in Bypass mode can access files outside their working folder, subject to Timon's mission isolation.
+- Agents on the Copilot backend are now told not to add a `Copilot-Session:` trailer to their commits, which used to make the final pull request step fail.
+- On Windows, `timon doctor` and the support diagnostic no longer report a port conflict when Timon's own daemon is busy: they wait a little longer for it and recognise it as Timon.
+- An agent that excludes all its claude.ai connectors no longer pays for their server instructions in every request.
+- On Windows, a folder on another disk than your home folder (for example `D:\Work\site`) can now be added to an agent's or a project's extra folders; it was refused with a message about a missing or too wide folder.
+- Missions and delegations of an agent that forbids reading one of Timon's own files in its denied tools no longer fail to start under mission isolation.
+- When the mission fence keeps a running mission from Timon's configuration, secrets, tokens or databases, the notice now says the protection is intended instead of calling it a defect and suggesting to turn mission isolation off.
+- A command card no longer offers Allow for a command agents may never run, such as restarting Timon's service: it offers to paste it or dismiss it, and says in one line why the agent cannot run it.
+- Git widgets and worktree cleanup start fewer Git processes in the background, reducing load while agents are active.
+- On a project that merges locally, the Pull requests and Issues tabs of the Git stack no longer send a refused request every 15 seconds while hidden behind another tab.
+- Manually blocking a task stops it from restarting automatically when its provider recovers or a fallback becomes available.
+- Timon rejects code and merge tasks assigned to an agent in the wrong project workspace.
+- Research tasks use the project's Research agent and its role directives, including agents created automatically by Timon.
+- Missions can list and write their provider's shared cache under Linux isolation, and `timon doctor` verifies access to that cache while checking that private profile folders stay protected.
+- On Linux, the daemon log and `timon doctor` no longer warn that mission filesystem masking is inert when missions run inside the Landlock fence.
+- On Windows and macOS, turning off Timon's start at login (Task Manager, Settings or Login Items) now sticks: the app no longer turns it back on at its next start.
+- Icons and check marks in menus stay readable on the highlighted entry: the active machine's check, the TIMs rail menu, the branch picker and the sub-menu arrows take the entry's color instead of fading into it.
+- Claude mission costs carry over when the process restarts and include an estimate for work reported before an interrupted turn.
+- A mission whose agent has no folder now opens in its project's folder, when the project has one, instead of Timon's own program folder.
+- Bypass mode no longer shows permission cards on Antigravity, Hermes or Pi.
+- Pi models now show their context window in the context gauge, read from the `context` column of `pi --list-models`; a window typed in Settings still takes precedence.
+- On Pi, a tool call to an MCP server that asks you to confirm an action no longer hangs or fails with an odd error: the request is declined and the agent is told so.
+- A pull request whose checks the GitHub account cannot read (a fine-grained token), or read with a `gh` older than 2.72.0, now shows everything else instead of failing whole, says when its checks are not readable, and `timon doctor` warns about a `gh` that is too old.
+- Choosing **Auto** for a project's colour now puts it back on the colour drawn from its name, instead of keeping the colour picked before.
+- On Windows, Timon accepts different slash styles and drive-letter casing when an agent and its project use the same folder.
+- The Qwen Code and Mistral Vibe pages no longer claim that HTTP MCP servers are not passed on: those agents receive the HTTP MCP servers configured for them, like the stdio ones.
+- A renamed librarian is no longer recreated as a second `TIMON.librarian` when Timon restarts, and it keeps documenting long chats under its new name.
+- Planning a job again on the branch it already runs on now takes that branch as an existing one when it has been created since the first plan, so the job's tasks start instead of staying blocked as "already exists… planned on a new branch".
+- A Kanban chain blocked after its third review round no longer starts a fourth round when an agent puts its last code task back in Pending: the chain waits until you unblock its first task.
+- A code task blocked when its review reaches the round cap, or blocked by hand, keeps the report its agent wrote instead of showing an empty one.
+- Schedule triggers that were missed while Timon was off now fire once its API answers, so scripts that call the `timon` CLI no longer fail and raise a "Script failed" alert at every start.
+- Sequential job pilots can use the worktree returned by `pr_branch` with mission isolation enabled.
+- You are no longer signed out after a week of use with "Your session has expired" when the session was actually renewed.
+- A terminal opened from Settings, such as a provider's **Sign in**, no longer opens hidden behind Settings: Settings closes so you can type in it, and a notification brings you back to where you were.
+- A Kanban task is no longer blocked with a false "no worktree" alert when git is slow to answer: it waits and starts on the next pass.
+- `timon task mark-as-done` and `timon task done` no longer print "→ DONE" when a merge guard keeps the task blocked: they show the real status and its reason, and exit with an error.
+- A Kanban task whose provider stays unreachable, or answers 529 Overloaded, now moves to its fallback backend instead of being retried on the same backend forever.
+- The trigger editor now words plugin events correctly: the chosen event names its plugin, examples and placeholders use `payload.…` paths, "Send an example" starts from that event's payload, and a trigger whose plugin is off shows a warning dot and a plain explanation instead of looking active.
+- In Accept edits mode, agents now edit files in your Obsidian vault and in the worktree of a pull-request job without a card, and without being refused when nobody watches the mission.
+- Mistral Vibe agents now follow their permission mode instead of asking before every command and Timon tool, and their permission cards name the tool.
+- Windows missions retain the system folders and platform information needed by .NET and NuGet without inheriting the daemon's secrets.
+- On Windows, the commands Timon runs in the background (git first of all) no longer open a hidden console each, which loaded the machine and the antivirus while tasks ran.
+- On Windows, Timon reopens with your normal desktop permissions after an in-app update, so drag and drop, global hotkeys and paste from other apps still work.
+- A workflow run that fails now says why: it carries the error of the first node that failed, where it used to show "failed" with no cause.
+- Workflow missions on a backend that runs one turn at a time, such as Codex, no longer stay running after their workflow has finished, and their pilot no longer receives leftover returns from its steps.
+- A retried workflow agent node with explicit completion can now be closed by the mission of its retry attempt.
+- Retrying a reserved workflow start after a lost response returns the original run.
+- The workspace edit dialog of the Agents page no longer spills past its right edge when its buttons are long, as in French.
+- Renaming a workspace twice no longer moves its projects to a new workspace named after its previous name.
+
+### Changed
+- The agency card of the "Who do you use Timon for?" setup step now lists early access to the agency offers and the partner program, without a plan name or a discount.
+- Agents: the editor's **MCP** tab lists the code index among Timon's built-in servers only while the grepai module is on.
+- In the agent editor, the Orchestration tab no longer has its own Apply button: the agents you add or remove are saved with Save, like every other tab, and stay selected when you switch tabs.
+- Agents interrupt you less: they do what their permission mode and your request allow, then report, and only ask for a choice you have not made or before a public or irreversible step such as a push, a publication or a deletion.
+- Hovering an agent on the Agents canvas now opens a card beside it instead of a tooltip over it: the agent's face, name, project, workspace, what it is working on, its role and model, with buttons to change the model, open its chat or open its full settings; on a touch screen, a tap opens it.
+- On the **Circle** arrangement of the Agents canvas, the workspaces now sit on a slowly moving halo of fine, sharp threads of light in the theme's colour, with drifting sparkles, and a thin smoke on a dark theme, instead of a thin trembling line; it stays still when the system asks for less motion.
+- The Agents canvas no longer shows its node, link and sub-agent counter under the top bar.
+- On the Agents canvas, you choose the workspace on a wheel of cards at the bottom of the page instead of the row of chips at the top: turn it with the mouse wheel, a drag, a swipe or the arrow keys, edit a workspace from the pencil at the foot of its card, and create one from the **+** card. A card shows the lead agent of each of its projects, the most recently active project first. The canvas fades out behind the cards, so no agent reads through them, and in each corner of the page, behind its buttons. The arrow above the wheel, or a vertical swipe on a touch screen, lowers the cards to their tops and raises them again.
+- Open the Agents page action menu with the floating + button or a background right-click in any view, and create projects and workspaces directly from it.
+- Agents and Projects are one page: the Agents page has a view selector at the top, in the middle, in the same place in every view and on a phone (Canvas, Projects), the side menu keeps a single Agents entry, and `/projects` opens the Projects view. A plugin can add a view of its own to the selector. On a phone, the workspace, the help, the canvas layouts and the **+** menu share one bar at the bottom of the screen, and the workspace wheel opens in a drawer. The canvas draws smaller nodes on long branches there, so neighbouring names no longer overlap.
+- In Auto mode, the agent's own permission judge alone decides: Timon no longer refuses or asks about a write into another project or outside the project that the judge let through, and only what the judge flags still gets a card, or a refusal when nobody watches the mission.
+- In Auto mode, file edits inside the project go through without a card, a Kanban task's edits in its project's folder included, and Timon no longer approves on its own anything else the agent's permission judge flags (a `git push`, a deploy, data sent out, an `npm publish`): you get a card, with "Always allow", and a mission nobody watches is refused and reports it. Accept edits now lets through only file edits inside the project, and every command asks.
+- Auto mode is only offered for providers whose CLI has its own judge of each action; elsewhere an agent set to Auto runs and shows Accept edits instead of read-only, and new agents on such a provider start in Accept edits.
+- Auto is only offered for providers whose CLI has its own judge: Antigravity, Hermes, opencode, Pi, Kimi and GLM (Z.ai) no longer offer it, and their agents set to Auto or given no mode run in Accept edits.
+- The TIMs view now also lists the agents of your projects, one foldable section per project after your TIMs, and a `/bots?agent=<name>` link to an agent it does not list opens the view with nothing selected.
+- Bypass no longer blocks any command: an agent in Bypass permissions on Claude Code, Kimi, GLM, Pi, GitHub Copilot or Grok can run `sudo` or restart the Timon service, at the risk of whoever picked the mode; in the other modes, Grok now also refuses `timon service`, `timon update`, `timon daemon` and `timon app restart`, like the other backends.
+- Claude Code missions in Bypass mode no longer wait on Timon before each command, Auto mode edits the project's files without asking Claude's classifier, and an agent refused by a sandbox or the mission fence first looks for another way, then hands you the command once, saying what refused it, for you to run or refuse; Claude Code now refuses the few commands forbidden on every backend (`sudo`, restarting the Timon service), Bypass included.
+- When the machine an agent runs on has no Timon screen, its computer-use card now explains how to control another computer and offers a one-click "Control" button for a computer that already shares its screen; the agent gets the same guidance in its error message.
+- In **auto** mode, GitHub Copilot agents now rely on Copilot's own assisted approval: commands, files and web pages outside the usual list are allowed only when Copilot's safety review judges them safe, and **Auto** is offered only with Copilot CLI 1.0.104 or later.
+- The memory capture model now defaults to `haiku`, so it follows the current small Claude model instead of a dated one.
+- A mission in the Bypass permission mode now runs in a fence that only keeps Timon's own files from it: it can write your home folder, use Docker, `ssh-agent` and the keychain, and read the credentials `git push`, `gh` and cloud tools need; a refusal in the chat names the protection of Timon's files and the setting that lifts it.
+- The folder browser that opens in a web browser or on another machine is simpler: a clickable path at the top, one list of folders, and the keyboard to move (arrows, Enter to open, Backspace to go up, Escape to cancel).
+- Auto is no longer offered for Grok agents, since Grok has no judge Timon can use: a Grok agent set to Auto works in Accept edits, free in its project as before.
+- Accepting an invitation now asks for the code Timon mails to the invited address, and the app opens only once it is typed, as when the first account is created.
+- Deleting a mission for good now also erases the history the agent's CLI kept of its sessions outside the Timon home, unless another mission still uses that session.
+- The permission pickers of an agent, a task and a role offer only the modes the chosen AI can run: **Auto (LLM judge)** appears only where its CLI has a judge of its own, a new agent starts in Auto there and in Accept edits elsewhere, and an agent saved in a mode its AI cannot run shows the mode it really runs in.
+- Only the operator can change a plugin's settings; other members still see them.
+- Creating or editing a project now opens a side panel instead of a popup, where the project's form, its agents, what waits for you, its Git and services lines and its integrations follow in one scroll, a section with nothing to show being left out; the form's fields are all open and each change is saved by itself (a workspace is picked from a menu), and a refused change shows its reason under the field. It opens over the chat too, from the chat's project menu, and becomes a drawer from the bottom on a phone. Clicking an agent in it opens that agent's conversation.
+- On the Projects view, git and the containers show as lines on each project's card and in its Status section, each with its own buttons, and the code index line only appears while the grepai module is on.
+- Project cards on the Projects view are sober and compact: the project's agents under its name (a click on a face opens that agent's conversation), one line per state with its own buttons and one muted mark for a problem, no coloured dot beside the last activity, the "…" menu always shown, real tooltips on every button, and a click on the card opens the project.
+- The Projects view of the Agents page now groups projects by workspace, each section on a surface of its own with the workspace's activity in its header, folds projects idle for more than 30 days, and moves a project to another workspace when you drag its card onto that section; a section's header now edits or deletes its workspace, and **Create workspace** in the page's **+** menu adds one. A click on a section's header, or on the arrow at its end, collapses the section, a choice Timon remembers, and a workspace whose projects all sleep comes last, collapsed.
+- Agents on Qwen Code now run in Qwen Code's own mode that matches their permission mode: in **Auto**, its classifier decides each command and only what it cannot settle reaches you, and **Accept edits** and **Bypass permissions** no longer ask before every edit and command.
+- When an agent asks permission to run a one-line shell command, the card now reads as a command request: the command alone on its line with a copy button, the agent's description of it, and Allow, Always allow, Paste into a terminal and Deny.
+- The Agents page, the multichat search, the CLI and the documentation call a group of projects a workspace everywhere, with one term per language: the word "pole" is gone, and French no longer mixes "workspace" with "espace de travail".
+
+### Known issues
+- A Kanban task that depends on a `code` task which never gets a merge (no changes to review, or no reviewer) waits indefinitely; remove that dependency to release it.
+- An agent's island card applied to a page other than the one on screen removes the tabs it replaces, but a replaced terminal keeps running: end it from the Terminal page.
+- Chat: pressing Escape to close a dialog while dictating also cancels the dictation and puts the message back as it was before you clicked the mic.
+- Linux: a Hermes agent stops with "Gateway could not start" in a fenced mission; an exception that allows Unix sockets for its agent lets it answer, but then opens every Unix socket of your session to that mission.
+- If your organisation disables third-party MCP servers in Copilot, agents on Copilot cannot use Timon's tools and fall back to the `timon` command.
+- macOS: with mission isolation on, a Claude sign-in made in a terminal without a long-lived token can end up revoked ("OAuth token revoked") once missions have run; create the long-lived token or sign in from Claude's page in the app.
+- macOS: while Timon runs with no session open, Git over HTTPS and `gh` fail in missions; Git over SSH works.
+- Onboarding form details are still in English outside English, French and Simplified Chinese; the step titles are translated.
+- opencode and Hermes have not yet been tried on a tester's own account, so a first mission (Hermes especially) may still fail.
+- opencode decides its own tool permissions: Timon shows no Allow/Deny card for it and cannot restrict what it does. The agent editor says so.
+- Opening the model list of opencode or Hermes leaves one empty session per agent in that agent's own history.
+- Pi has not been tried with a tester's own model provider yet, so a first mission may fail.
+- **Sign in with Chrome** copies cookies only: a site that keeps its sign-in in the page's own storage (many apps built on Firebase) is not signed in by it.
+- **Sign in with Chrome** copies the sign-in into the built-in browser; whether Google keeps it valid there over time has not been verified, and a password or 2FA step has not been tried. Run it again if the session is lost.
+- **TIM-0034** — The installers are not code-signed: Windows SmartScreen or Smart App Control and macOS Gatekeeper warn about them or block them. On Windows, choose **More info → Run anyway** (turn Smart App Control off in Windows Security if it blocks); on macOS, allow the app in **System Settings → Privacy & Security**.
+- Windows: a CLI installed with pnpm or yarn can keep running after Timon stops or crashes; end it from Task Manager, or install it with npm.
+- Windows: a Codex agent in auto or acceptEdits mode cannot `git commit` (Codex keeps `.git` read-only); give its code and merge tasks the bypassPermissions mode, or run them on another backend.
+- Windows: where your organisation blocks Windows PowerShell, the installer cannot update or reinstall Timon and stops on "The check that Timon is stopped in the background did not run"; it stops a new installation the same way when an earlier Timon left its background service on the computer.
+- Windows: installing a new version of the app closes the built-in terminal's shells.
+- Windows, and Linux without Landlock: missions are not fenced and can read Timon's private files; on an installation with several accounts, set the mission isolation to Required, or give the Spawn missions permission only to people you trust with the whole installation.
+- Windows: on a work or school account of a PC joined to Microsoft Entra ID, Windows may refuse to run Timon's background task; Timon then runs only while its window is open.
+- With Pi as the only backend, conversations keep their default title.
+
 ## [0.1.13] — 2026-12-01
 
 ### Highlights

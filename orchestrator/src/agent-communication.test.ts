@@ -262,8 +262,7 @@ test('verified developer-owner missions inherit full rights; ordinary users and 
     const child = token('independent');
     assert.equal(dbApi.getLiveApiToken(hashApiToken(child.bearer))!.isSuperadmin, true);
     assert.equal(dbApi.getLiveApiToken(hashApiToken(token('_main', employee.id).bearer))!.isSuperadmin, false);
-    const allowed = await post('/api/permissions/request', { mission_id: main.id, tool_name: 'Bash', tool_use_id: randomUUID(), input: { command: 'echo test' } });
-    assert.equal(allowed.status, 200); assert.equal((await allowed.json()).behavior, 'allow');
+    // Full rights are not a skipped card: the permission cards are the mode's (conversion-cards.test.ts).
     // General spawn now passes the auth gate: an invalid body returns 400, not 403.
     assert.equal((await post('/api/missions', {})).status, 400);
     setLicenseState({ ...dev, expiresAt: new Date(0).toISOString() });
@@ -289,21 +288,6 @@ test('communication denials cover actions and wildcards; developer authority ove
     setLicenseState({ ...original, status: 'valid', planId: 'internal', expiresAt: new Date(Date.now() + 60000).toISOString() });
     assert.equal(agentCommunicationAllowed(owner, ['-*'], 'missions:spawn'), true);
     assert.equal(agentCommunicationAllowed(employee, ['-*'], 'missions:spawn'), false);
-  } finally { setLicenseState(original); }
-});
-
-test('developer auto-allow covers tool uses but never a form card, on every path that asks', async () => {
-  const { developerAutoAllows } = await import('./users/agent-permissions.js');
-  const { licenseState, setLicenseState } = await import('./license/runtime.js');
-  const original = licenseState();
-  try {
-    setLicenseState({ ...original, status: 'valid', planId: 'internal', expiresAt: new Date(Date.now() + 60000).toISOString() });
-    assert.equal(developerAutoAllows(owner, 'Bash'), true);
-    assert.equal(developerAutoAllows(owner, 'ask_user'), false);
-    assert.equal(developerAutoAllows(owner, 'ask_series_plan'), false);
-    // The public names are NOT form cards: opencode has its own `question` tool.
-    assert.equal(developerAutoAllows(owner, 'question'), true);
-    assert.equal(developerAutoAllows(employee, 'Bash'), false);
   } finally { setLicenseState(original); }
 });
 

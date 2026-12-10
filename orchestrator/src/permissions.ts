@@ -34,7 +34,7 @@ import { getTurnState, respawnWithResume, sendToAgent, isAutonomousMission } fro
 import { notifyUser } from './notify.js';
 import { daemonMessage } from './daemon-message.js';
 import { closePushFor, createNotification } from './notifications.js';
-import { settingNum } from './settings.js';
+import { settingBool, settingNum } from './settings.js';
 import {
   validateSeriesPlanForm,
   validateSeriesPlanAnswer,
@@ -46,17 +46,19 @@ import {
   type SeriesPlanVolet,
 } from './series-plan.js';
 import { seriesPlanDefaults } from './series-plan-defaults.js';
+import { defaultSeriesPlanFor } from './series-plan-default.js';
 import { planLanding, planLandingForm } from './plan-landing.js';
 import type { ApprovalScope } from './backends/types.js';
-import { approvalMotif, findApproval, motifLabel, rememberApproval, rememberableScopes, shellCommandOfTool } from './approval-rules.js';
+import { findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, type ApprovalCall } from './approval-rules.js';
+import { agentForbiddenCommand, agentForbiddenReason } from './backends/command-policy.js';
 import { loadConfig } from './agent-config.js';
 import { missionProjectSlug, projectCardTimeoutMs } from './project-card-timeout.js';
 import {
   MAX_HASH_BYTES, scriptPreviews, scriptsChanged, type ScriptCheck, type ScriptPreview, type ScriptPreviews,
 } from './script-preview.js';
 import type { PushFanoutResult } from './notifications.js';
-import { ownerCanPaste, pasteReply, shellCommandOf } from './plugins-bundled/terminal-web/command-requests.js';
-import { emitQuestionEvent, type FormQuestionKind, type FormQuestionSnapshot, type QuestionActor } from './question-bus.js';
+import { ownerCanPaste, pasteReply, shellCommandOf, takeCommandGrant } from './plugins-bundled/terminal-web/command-requests.js';
+import { emitQuestionEvent, type FormQuestionKind, type FormQuestionSnapshot, type QuestionActor, type QuestionSnapshot } from './question-bus.js';
 import { formMessageOf, postAgentMessage, withoutFormMessage } from './chat-post.js';
 
 /**
@@ -150,6 +152,18 @@ export type PasteDecision = { behavior: 'paste' };
 export type PermissionAnswer = PermissionDecision | PasteDecision;
 /** Buttons of a shell-command card, in display order. Other cards keep Allow / Deny. */
 export const SHELL_CARD_CHOICES = ['allow', 'paste', 'deny'] as const;
+/** A shell command the product forbids to every agent (`agentForbiddenCommand`): the person runs it, or nobody. */
+export const FORBIDDEN_SHELL_CARD_CHOICES = ['paste', 'deny'] as const;
+
+/**
+ * What the agent reads when it calls a command no agent may run and its owner
+ * has no terminal to run it in: refused at once, no card. A card would offer
+ * only "Deny", and an "Allow" would be refused by the agent's own CLI anyway.
+ */
+export function forbiddenShellMessage(rule: string): string {
+  return `${agentForbiddenReason(rule)} Nothing ran. Do not retry it and do not paste it in the chat: `
+    + 'write the command in your final report for the user to run themselves.';
+}
 
 type Pending = {
   id: string;
@@ -174,8 +188,8 @@ type Pending = {
   script_previews?: ScriptPreview[];
   /** Their fingerprints, read again on approval. Never leaves the daemon. */
   script_checks?: ScriptCheck[];
-  /** The digest a remembered approval of this card is bound to (`ScriptPreviews.state`). */
-  script_state?: string;
+  /** Cf. `RequestInput.acp`: what Timon remembers of an ACP call. Never leaves the daemon. */
+  acp?: ApprovalCall['acp'];
   /** Files too large to fingerprint: an Allow is refused. */
   script_too_large?: string[];
   /** Cf. `RequestInput.crossProject`: the other projects' files this call would write. */
@@ -227,11 +241,11 @@ function resolvedKey(missionId: string, toolUseId: string): string {
 }
 
 /** A pending card as it can be shown: no callback, no host path. */
-type PendingView = Omit<Pending, 'resolve' | 'onPaste' | 'script_checks' | 'script_state' | 'script_too_large'>;
+type PendingView = Omit<Pending, 'resolve' | 'onPaste' | 'script_checks' | 'acp' | 'script_too_large'>;
 
 function viewOf(p: Pending): PendingView {
   const {
-    resolve: _, onPaste: _onPaste, script_checks: _checks, script_state: _state, script_too_large: _large, ...rest
+    resolve: _, onPaste: _onPaste, script_checks: _checks, acp: _acp, script_too_large: _large, ...rest
   } = p;
   return rest;
 }
@@ -688,11 +702,16 @@ export type RequestInput = {
   scopes?: readonly ApprovalScope[];
   /**
    * Timon keeps session / always approvals for this request (`approval-rules.ts`).
-   * Set by the claude shim's route only: its tool names are known (`Bash` carries
-   * the command), whereas an ACP agent names a call after its kind or title, and
-   * a shell call named otherwise would be remembered as "any command".
+   * Set by the claude shim's route, and by the session gate of an ACP agent,
+   * which adds `acp`.
    */
   timonScopes?: boolean;
+  /**
+   * The request comes from an ACP agent, which names a call after its kind or
+   * its title: only its shell calls (kind `execute`) and its edits (kind
+   * `edit`, with the files it names) can be remembered.
+   */
+  acp?: ApprovalCall['acp'];
   /**
    * Called once, with the command, when the owner answers "Paste into a
    * terminal". For a caller whose agent never reads the deny message: an ACP
@@ -760,6 +779,35 @@ function formLanding(input: RequestInput, form: Record<string, unknown>): { land
   }
 }
 
+/**
+ * The decision `kanban_plan` gets without a dialog when the mission's account
+ * has a default plan with the skip switch on, else null (the dialog opens).
+ *
+ * It goes through `withSeriesPlan` like a plan the person submitted, so the
+ * commands, the integration branch and the landing record are built by the same
+ * code. A plan that code refuses (a branch the project cannot take) falls back
+ * to the dialog rather than to a refusal nobody asked for.
+ */
+function defaultPlanDecision(input: RequestInput): PermissionDecision | null {
+  const form = (input.input as { form?: unknown } | undefined)?.form;
+  if (!isRecord(form) || form.kind !== 'series_plan') return null;
+  try {
+    const owner = dbApi.getMission(input.mission_id)?.owner_user_id;
+    const plan = defaultSeriesPlanFor(owner, form.ask === true);
+    if (!plan) return null;
+    const decision = withSeriesPlan(
+      { input: { form }, mission_id: input.mission_id, agent: input.agent },
+      { behavior: 'allow', updatedInput: { plan } },
+    );
+    if (decision.behavior !== 'allow') return null;
+    console.log(`[permissions] series plan applied from the account default (mission ${input.mission_id.slice(0, 8)})`);
+    return decision;
+  } catch (err) {
+    console.error(`[permissions] default series plan unavailable: ${(err as Error).message}`);
+    return null;
+  }
+}
+
 /** Why a `series_plan` form must not open in this mission, or null. */
 export function seriesPlanRefusal(input: RequestInput): string | null {
   const form = (input.input as { form?: unknown } | undefined)?.form;
@@ -817,10 +865,9 @@ export function userQuestionRefusal(input: RequestInput): string | null {
  * The local files a shell command of this mission would run, read from the
  * mission's folder (`script-preview.ts`), null when it runs none, or `failed`
  * when they could not be read. A preview that cannot be built never keeps the
- * card from opening: it loses the reading aid, and no remembered approval
- * answers in its place, since nothing says what the command runs.
+ * card from opening: it only loses the reading aid.
  */
-function missionScriptPreviews(input: RequestInput): ScriptPreviews | 'failed' | null {
+function missionScriptPreviews(input: Pick<RequestInput, 'mission_id' | 'tool_name' | 'input'>): ScriptPreviews | 'failed' | null {
   const command = shellCommandOfTool(input.tool_name, input.input);
   if (!command) return null;
   try {
@@ -939,6 +986,15 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
     return Promise.resolve(decision);
   }
 
+  // 2 ter bis. The account's default series plan, when it asked for the dialog
+  //    to be skipped (issue #203): answered here, before the question refusal,
+  //    since an unattended job is the very case the setting is for.
+  const defaultPlan = defaultPlanDecision(input);
+  if (defaultPlan) {
+    RESOLVED.set(key, defaultPlan);
+    return Promise.resolve(defaultPlan);
+  }
+
   // 2 quater. An unattended mission never asks the human: its question goes to
   //    the agent that spawned it or pilots its series.
   const questionRefusal = userQuestionRefusal(input);
@@ -964,28 +1020,43 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
     }
   }
 
-  // 3 bis. An approval the human already widened to this session, or to every
-  //    mission of this agent, answers in their place. Only where Timon keeps
-  //    them (`timonScopes`, claude): an agent with scopes of its own would not
-  //    be asking.
-  //    Nothing here reaches past the human click — the classifier's refusals
-  //    never come this far (cf. `approval-rules.ts`).
   const crossProject = input.crossProject?.length ? input.crossProject : null;
+  // A command no agent may run (restarting the daemon…) is never allowed here,
+  // by a grant, a remembered rule or a click: only the person can run it.
+  const forbiddenLine = shellCommandOfTool(input.tool_name, input.input);
+  const forbiddenRule = forbiddenLine ? agentForbiddenCommand(forbiddenLine) : null;
+
+  // 3 bis. The owner just allowed this exact command on a `terminal_propose`
+  //    card of this mission: the shell call that carries it out is that same
+  //    decision, not a new one, so it gets no second card. Once, for a few
+  //    minutes (`COMMAND_GRANT_TTL_MS`). A call that also writes another
+  //    project's files still asks: the command card never said so.
+  if (!crossProject && !forbiddenRule) {
+    const line = shellCommandOfTool(input.tool_name, input.input);
+    const grantedBy = line ? takeCommandGrant(input.mission_id, line) : null;
+    if (grantedBy) {
+      const decision: PermissionDecision = { behavior: 'allow', updatedInput: input.input };
+      RESOLVED.set(key, decision);
+      dbApi.insertEvent(input.mission_id, 'permission_auto_allowed', {
+        tool_name: input.tool_name, tool_use_id: input.tool_use_id,
+        reason: 'command_request_allowed', command_request_id: grantedBy,
+      });
+      return Promise.resolve(decision);
+    }
+  }
+
+  // 3 ter. An approval the human already widened to this session, or to every
+  //    mission of this agent, answers in their place. Only where Timon keeps
+  //    them (`timonScopes`: claude, ACP): an agent with scopes of its own
+  //    would not be asking.
+  //    Nothing here reaches past the human click — the classifier's refusals
+  //    never come this far (cf. `approval-rules.ts`). The scripts a command
+  //    runs no longer bind it (05/12/2026): their preview is for the card.
   const nativeScopes = !crossProject && !!input.scopes?.length;
-  // A command that runs a local file is answered by a remembered approval only
-  // while every file it names is in the state the approval was given for (the
-  // same fingerprint, or still absent): the command alone says nothing of a
-  // content that can be rewritten after the click. One whose content cannot
-  // be checked (outside the folder, unresolved, too large, past the depth the
-  // scripts are followed to, or no preview at all) gets no remembered
-  // answer, and neither do an agent's own scopes, which Timon cannot bind.
-  const read = missionScriptPreviews(input);
-  const scripts = read === 'failed' ? null : read;
-  const runsLocalFile = read !== null;
-  const scriptState = scripts?.state ?? null;
-  const timonKeeps = !crossProject && input.timonScopes === true && !nativeScopes && (!runsLocalFile || scriptState !== null);
+  const call: ApprovalCall = { tool_name: input.tool_name, input: input.input, ...(input.acp ? { acp: input.acp } : {}) };
+  const timonKeeps = !crossProject && !forbiddenRule && input.timonScopes === true && !nativeScopes;
   if (timonKeeps) {
-    const rule = findApproval(input.mission_id, input.tool_name, input.input, scriptState);
+    const rule = findApproval(input.mission_id, call);
     if (rule) {
       const decision: PermissionDecision = { behavior: 'allow', updatedInput: input.input };
       RESOLVED.set(key, decision);
@@ -1008,10 +1079,19 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
   // show a button its owner cannot use.
   const shellCommand = shellCommandOf(input.tool_name, effectiveInput);
   const pasteable = !crossProject && shellCommand !== null && ownerCanPaste(dbApi.getMission(input.mission_id));
-  const timonScopes = timonKeeps ? rememberableScopes(input.mission_id, input.tool_name, input.input) : [];
-  const scopes = nativeScopes ? (runsLocalFile ? undefined : input.scopes) : timonScopes.length ? timonScopes : undefined;
-  const motif = timonScopes.length ? approvalMotif(input.tool_name, input.input) : null;
-  const remembers = motif ? motifLabel(motif) : undefined;
+  if (forbiddenRule && !pasteable) {
+    const decision: PermissionDecision = { behavior: 'deny', message: forbiddenShellMessage(forbiddenRule) };
+    RESOLVED.set(key, decision);
+    return Promise.resolve(decision);
+  }
+  const shellChoices = forbiddenRule ? FORBIDDEN_SHELL_CARD_CHOICES : SHELL_CARD_CHOICES;
+  const read = missionScriptPreviews(input);
+  const scripts = read === 'failed' ? null : read;
+  // A file too large to fingerprint refuses any Allow: no wider one to offer.
+  const allowable = !scripts?.tooLarge.length;
+  const coverage = timonKeeps && allowable ? rememberableCoverage(input.mission_id, call) : null;
+  const scopes = forbiddenRule ? undefined : nativeScopes ? (allowable ? input.scopes : undefined) : coverage?.scopes;
+  const remembers = coverage?.label;
 
   // Known before the card goes out: the UI shows the countdown from the
   // request event itself, a replay included.
@@ -1032,10 +1112,10 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       tool_use_id: input.tool_use_id,
       ...(scopes ? { scopes } : {}),
       ...(remembers ? { remembers } : {}),
-      ...(pasteable ? { shell_command: shellCommand, choices: SHELL_CARD_CHOICES } : {}),
+      ...(pasteable ? { shell_command: shellCommand, choices: shellChoices } : {}),
       ...(pasteable && input.onPaste ? { onPaste: input.onPaste } : {}),
       ...(scripts ? { script_previews: scripts.previews, script_checks: scripts.checks } : {}),
-      ...(scriptState !== null ? { script_state: scriptState } : {}),
+      ...(remembers && input.acp ? { acp: input.acp } : {}),
       ...(scripts?.tooLarge.length ? { script_too_large: scripts.tooLarge } : {}),
       ...(crossProject ? { cross_project: crossProject.map((w) => ({ project: w.project, path: w.path })) } : {}),
       created_at: Date.now(),
@@ -1054,7 +1134,7 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       tool_use_id: input.tool_use_id,
       ...(scopes ? { scopes } : {}),
       ...(remembers ? { approval_motif: remembers } : {}),
-      ...(pasteable ? { shell_command: shellCommand, choices: SHELL_CARD_CHOICES } : {}),
+      ...(pasteable ? { shell_command: shellCommand, choices: shellChoices } : {}),
       ...(scripts ? { script_previews: scripts.previews } : {}),
       ...(crossProject ? { cross_project: crossProject.map((w) => ({ project: w.project, path: w.path })) } : {}),
       ...(timeoutMs > 0 ? { expires_at: pending.created_at + timeoutMs } : {}),
@@ -1224,7 +1304,7 @@ function autoTimeoutPending(id: string): void {
     `Continue with a safe alternative that does not need it, or if the action is ` +
     `essential, close out cleanly via \`timon task block --reason "..."\` to escalate.`;
   try { p.resolve({ behavior: 'deny', message: msg }); } catch { /* */ }
-  const payload = { id, behavior: 'expired' as const, origin: 'auto_timeout' satisfies DecisionOrigin };
+  const payload = { id, behavior: 'expired' as const, origin: 'auto_timeout' satisfies DecisionOrigin, ...lateAnswerFlag() };
   const row = dbApi.insertEvent(p.mission_id, 'permission_expired', payload);
   recordPermissionSpan(p.mission_id, row.id, row.timestamp, payload, 'timeout');
   bus.publish({ kind: 'event', missionId: p.mission_id, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1269,7 +1349,7 @@ function detachPending(id: string, waiter: (d: PermissionDecision) => void): voi
   // a shim that reconnects after all get this refusal instead of a new card.
   try { p.resolve({ behavior: 'deny', message }); } catch { /* */ }
   RESOLVED.set(resolvedKey(p.mission_id, p.tool_use_id), { behavior: 'deny', message });
-  const payload = { id, behavior: 'expired' as const, origin: 'client_disconnected' satisfies DecisionOrigin };
+  const payload = { id, behavior: 'expired' as const, origin: 'client_disconnected' satisfies DecisionOrigin, ...lateAnswerFlag() };
   const row = dbApi.insertEvent(p.mission_id, 'permission_expired', payload);
   recordPermissionSpan(p.mission_id, row.id, row.timestamp, payload, 'timeout');
   bus.publish({ kind: 'event', missionId: p.mission_id, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1299,7 +1379,7 @@ export function expirePendingForMission(missionId: string): void {
     PENDING.delete(id);
     clearTimer(id);
     try { p.resolve({ behavior: 'deny', message: 'mission ended — permission expired' }); } catch { /* */ }
-    const payload = { id, behavior: 'expired' as const, origin: 'mission_end' satisfies DecisionOrigin };
+    const payload = { id, behavior: 'expired' as const, origin: 'mission_end' satisfies DecisionOrigin, ...lateAnswerFlag() };
     const row = dbApi.insertEvent(missionId, 'permission_expired', payload);
     recordPermissionSpan(missionId, row.id, row.timestamp, payload, 'timeout');
     bus.publish({ kind: 'event', missionId, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1334,7 +1414,7 @@ export function startPermissionExpiry(): () => void {
  * invalid answer is not silently corrected: it goes back as a `deny` with the
  * named defect, otherwise the agent would apply a config the user never saw.
  */
-function withSeriesPlan(p: Omit<Pending, 'resolve'>, final: PermissionDecision): PermissionDecision {
+function withSeriesPlan(p: Pick<Pending, 'input' | 'mission_id' | 'agent'>, final: PermissionDecision): PermissionDecision {
   const form = (p.input as { form?: unknown } | undefined)?.form;
   if (!isRecord(form) || form.kind !== 'series_plan') return final;
   if (final.behavior !== 'allow') return final;
@@ -1418,6 +1498,163 @@ function withSeriesPlan(p: Omit<Pending, 'resolve'>, final: PermissionDecision):
   };
 }
 
+/* ────────────────────────────────────────────────────────────────────────────
+   Late answers (#142)
+   A card that expired (autonomous timeout, abandoned call, mission end, or a
+   restart that lost it) is not dead: the person who comes back hours later can
+   still answer it, and the answer reaches the SAME mission as a new turn, in
+   its own session — it is not dropped. Nothing is held in memory for this: the
+   persisted `permission_request` says what was asked, the absence of a
+   `permission_resolved` / `permission_late_answered` says it is still open.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/** `late_answerable` of a `permission_expired` payload: the card keeps its buttons in the UI. */
+function lateAnswerFlag(): { late_answerable?: true } {
+  return settingBool('TIMON_PERMISSION_LATE_ANSWER') ? { late_answerable: true } : {};
+}
+
+/** Longest input quoted back to the agent in a late-answer message. */
+const LATE_INPUT_QUOTE_MAX = 800;
+
+function quoteInput(input: unknown): string {
+  let text: string;
+  try { text = typeof input === 'string' ? input : JSON.stringify(input) ?? ''; } catch { text = ''; }
+  return text.length > LATE_INPUT_QUOTE_MAX ? `${text.slice(0, LATE_INPUT_QUOTE_MAX)}… (truncated)` : text;
+}
+
+/**
+ * What the agent reads when an expired card is answered. It states the original
+ * request, that it timed out, and the answer. An approval is NOT a retroactive
+ * allow: the call it covered was refused, nothing ran, so it says "you may now".
+ */
+export function buildLateAnswerMessage(
+  p: Pick<Pending, 'tool_name' | 'input' | 'mission_id' | 'agent' | 'id' | 'tool_use_id' | 'created_at' | 'timeout_ms'>,
+  final: PermissionDecision,
+  remembered: boolean,
+): string {
+  const asked = new Date(p.created_at).toISOString();
+  if (p.tool_name === 'ask_user') {
+    const head = `[late answer] A question you asked on ${asked} expired before anyone answered it, so you went on without it. The user has now come back to it.`;
+    if (final.behavior === 'allow') return `${head}\n${buildContinuation(p, final)}`;
+    return `${head} They dismissed it without answering${final.message ? ` (${final.message})` : ''}. Do not ask it again unless you truly cannot proceed.`;
+  }
+  const request = `permission to use \`${p.tool_name}\` with input ${quoteInput(p.input)}`;
+  const head = `[late answer] On ${asked} you asked for ${request}. That request expired before anyone answered it (nobody was there in time), so the call was refused and nothing ran.`;
+  if (final.behavior === 'allow') {
+    return `${head}\nThe user has now ALLOWED it. This is not a retroactive allow: that call did not happen. `
+      + `You may now do it: repeat the call if the action is still needed, skip it if it no longer is.`
+      + (remembered ? ' It is approved for the rest of this session, so repeating it will not ask again.' : ' If you are asked again, the user has already agreed.');
+  }
+  return `${head}\nThe user has now DENIED it${final.message ? ` (${final.message})` : ''}. Do not do it; pick another way or say what you could not do.`;
+}
+
+export type LateAnswerOutcome =
+  | { ok: true; delivery: 'sent' | 'resumed' | 'notified' }
+  | { ok: false; reason: 'gone' | 'unsupported' };
+
+/** Whether an expired card of this mission can still be answered. */
+export function isLateAnswerable(missionId: string, id: string): boolean {
+  return settingBool('TIMON_PERMISSION_LATE_ANSWER') && !PENDING.has(id) && dbApi.findUnsettledPermission(missionId, id) !== null;
+}
+
+/**
+ * Answers a card that is no longer pending. Claims the card first, synchronously
+ * (the `permission_late_answered` event), so a second answer — a double click, two
+ * tabs — finds it settled and gets `gone`: one answer, one delivery.
+ *
+ * Delivery follows the follow-up rules: the mission is written to like any
+ * follow-up turn (live process, else resumed in place from its session). One
+ * exception, a Kanban task that is no longer IN_PROGRESS: reopening a closed
+ * task's mission would let a stale answer undo what its closing decided, so the
+ * answer goes to the user's notifications instead and the task stays as it is.
+ */
+export async function answerLatePermission(
+  missionId: string,
+  id: string,
+  answer: PermissionAnswer,
+  origin: DecisionOrigin = 'unknown',
+  resolvedBy?: QuestionActor,
+): Promise<LateAnswerOutcome> {
+  if (answer.behavior === 'paste') return { ok: false, reason: 'unsupported' };
+  if (!isLateAnswerable(missionId, id)) return { ok: false, reason: 'gone' };
+  const found = dbApi.findUnsettledPermission(missionId, id);
+  const m = dbApi.getMission(missionId);
+  if (!found || !m) return { ok: false, reason: 'gone' };
+  const p = {
+    id, mission_id: missionId, agent: m.agent_name, tool_name: found.tool_name, input: found.input,
+    tool_use_id: found.tool_use_id, created_at: found.created_at, timeout_ms: 0,
+  };
+  let final: PermissionDecision = answer.behavior === 'allow'
+    ? { behavior: 'allow', updatedInput: answer.updatedInput === undefined ? p.input : answer.updatedInput }
+    : answer;
+  final = withSeriesPlan(p, final);
+  // Kept for the rest of the session where Timon can: the agent repeats the call
+  // and it goes through, instead of a second card for the same decision. Never for a
+  // command that runs local files — what they hold now is not what the person saw.
+  let remembered = false;
+  const coverage = rememberableCoverage(missionId, { tool_name: p.tool_name, input: p.input });
+  if (final.behavior === 'allow' && p.tool_name !== 'ask_user' && coverage?.scopes.includes('session')) {
+    const files = missionScriptPreviews({ mission_id: missionId, tool_name: p.tool_name, input: p.input });
+    if (files === null) {
+      try { remembered = rememberApproval(missionId, { tool_name: p.tool_name, input: p.input }, 'session') !== null; } catch (err) {
+        console.warn(`[permissions] late approval not remembered (${missionId.slice(0, 8)}): ${(err as Error).message}`);
+      }
+    }
+  }
+  const message = buildLateAnswerMessage(p, final, remembered);
+  const task = dbApi.getTaskByMission(missionId);
+  const closedTask = task && task.status !== 'IN_PROGRESS' ? task : null;
+  // Claim and trace before the first await.
+  const payload = {
+    id, behavior: final.behavior, tool_use_id: p.tool_use_id, origin,
+    ...(resolvedBy ? { resolved_by: resolvedBy } : {}),
+    ...(remembered ? { remembered: { scope: 'session' as const } } : {}),
+    ...(closedTask ? { delivery: 'notified' as const } : {}),
+  };
+  const row = dbApi.insertEvent(missionId, 'permission_late_answered', payload);
+  bus.publish({ kind: 'event', missionId, type: 'permission_late_answered', timestamp: row.timestamp, payload });
+
+  if (closedTask) {
+    notifyUser(
+      `Late answer not delivered: ${p.tool_name}`,
+      `You answered \`${p.tool_name}\` after it expired, but its task "${closedTask.title}" is already ${closedTask.status}, `
+        + `so the mission was not reopened. The answer was: ${final.behavior === 'allow' ? 'allowed' : 'denied'}. `
+        + `Create or requeue a task if the action is still needed.`,
+      { taskId: closedTask.id, fromMission: missionId },
+    );
+    return { ok: true, delivery: 'notified' };
+  }
+  const delivery = await lateDelivery(missionId, message, p.tool_name, task?.id, final.behavior === 'allow' ? 'allowed' : 'denied');
+  return { ok: true, delivery };
+}
+
+type LateDelivery = typeof deliverLateAnswer;
+let lateDelivery: LateDelivery = (...args) => deliverLateAnswer(...args);
+/** Test seam: the tests record what would reach the agent instead of spawning one. */
+export function setLateDeliveryForTests(fn: LateDelivery | null): void {
+  lateDelivery = fn ?? ((...args) => deliverLateAnswer(...args));
+}
+
+async function deliverLateAnswer(
+  missionId: string, message: string, toolName: string, taskId: string | undefined, answerWord: string,
+): Promise<'sent' | 'resumed' | 'notified'> {
+  try {
+    const outcome = await sendToAgent(missionId, message);
+    if (outcome === 'delivered') return 'sent';
+    // A process that is gone resumes in place from its session. A turn in flight
+    // on a one-shot backend has no input channel: nothing to resume, say so below.
+    if (outcome === 'no_live_process' && await respawnWithResume(missionId, message)) return 'resumed';
+  } catch (err) {
+    console.error(`[permissions] late answer ${missionId.slice(0, 8)}: ${(err as Error).message}`);
+  }
+  notifyUser(
+    `Late answer could not be replayed: ${toolName}`,
+    `You answered \`${toolName}\` for mission ${missionId.slice(0, 8)} after it expired, but it could not be delivered (busy turn, or no live process and no resumable session). The answer was: ${answerWord}. Relaunch the mission if the action is still needed.`,
+    { taskId, fromMission: missionId },
+  );
+  return 'notified';
+}
+
 export function resolvePermission(
   id: string,
   answer: PermissionAnswer,
@@ -1429,6 +1666,8 @@ export function resolvePermission(
   if (!p) return false;
   // `paste` only where the card offered it: elsewhere there is no command to paste.
   if (answer.behavior === 'paste' && !(p.shell_command && p.choices?.includes('paste'))) return false;
+  // Nor `allow` on a card that did not offer it (a command no agent may run).
+  if (answer.behavior === 'allow' && p.choices && !p.choices.includes('allow')) return false;
   const decision: PermissionDecision = answer.behavior === 'paste'
     ? { behavior: 'deny', message: pasteReply(p.shell_command!) }
     : answer;
@@ -1464,8 +1703,7 @@ export function resolvePermission(
     const { scope, ...plain } = final;
     final = plain;
     try {
-      // Bound to the files' state the click was given for, checked just above.
-      const rule = rememberApproval(p.mission_id, p.tool_name, p.input, scope, p.script_state ?? null);
+      const rule = rememberApproval(p.mission_id, { tool_name: p.tool_name, input: p.input, ...(p.acp ? { acp: p.acp } : {}) }, scope);
       if (rule) remembered = { scope, rule_id: rule.id };
     } catch (err) {
       // The Allow stands: only its reach is lost, and the next card says so.

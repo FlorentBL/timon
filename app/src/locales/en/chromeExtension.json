@@ -84,7 +84,7 @@
       },
       "autonomy": {
         "title": "Let my agents browse on their own",
-        "intro": "One switch for all your connected profiles. Off by default.",
+        "intro": "One switch for all your connected profiles. On by default; switch it off at any time.",
         "on": "Agents may browse on their own in every connected profile.",
         "off": "Agents cannot browse on their own.",
         "applied": "{count} of {total} connected profiles apply it.",
@@ -100,7 +100,7 @@
       },
       "advanced": {
         "title": "Advanced",
-        "hint": "Pairing by extension ID or one-time code, and the paired extensions to revoke. Most people never need this."
+        "hint": "Authorization by extension ID, and the paired extensions to revoke. Most people never need this."
       },
       "card": {
         "title": "Connect Chrome",
@@ -123,6 +123,20 @@
         "label": "{name} · on another computer ({origin})",
         "note": "This Chrome is on another computer: only its connected profiles can be driven. Timon cannot open or add profiles there."
       }
+    },
+    "pair": {
+      "title": "Connect a browser",
+      "connected": "A browser is connected.",
+      "another": "Connect another browser",
+      "step1": "1. Generate a code.",
+      "step2": "2. In the Timon extension, enter this address and this code.",
+      "step2Wait": "The address and the code appear here.",
+      "regenerate": "New code",
+      "addressLabel": "Address:",
+      "codeLabel": "Code:",
+      "copy": "Copy",
+      "copied": "Copied.",
+      "copyError": "Could not copy."
     }
   }
 }

@@ -20,6 +20,12 @@ export type PluginTask = {
   blocked_reason: string | null;
   done_comment: string | null;
   done_summary: string | null;
+  /** Task this one was created for (a review or merge points at its code task); `null` for a root. */
+  parent_task_id: string | null;
+  /** Head of the verification chain this task belongs to; `null` when it heads none. */
+  verification_root_id: string | null;
+  /** Review iteration, 1-based. */
+  iteration: number;
   group_id: string | null;
   /** Group of the series plan this task belongs to; `null` = none. */
   plan_group: string | null;

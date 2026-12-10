@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdtempSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,7 +7,9 @@ import { test } from 'node:test';
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-host-test-'));
 
 const { TimonConfigSchema } = await import('../config/schema.js');
-const { createGenericHost, serviceSpawnOptions, unresolvedBinaryPath } = await import('./generic.js');
+const { createGenericHost, hiddenWindow, serviceSpawnOptions, unresolvedBinaryPath } = await import('./generic.js');
+const { HOST_CACHE_TTL_MS, setHostCacheClockForTest } = await import('./host-cache.js');
+const { invalidateBackendBinaryAvailability } = await import('../backends/binary-check.js');
 
 const host = createGenericHost(TimonConfigSchema.parse({}));
 
@@ -15,6 +17,47 @@ test('sync exec never reports a process killed by a signal as successful', { ski
   const result = host.exec(process.execPath, ['-e', 'process.kill(process.pid, "SIGKILL")']);
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /SIGKILL/);
+});
+
+// What a name resolves to is kept for one cache window (`host-cache.ts`). A
+// removed binary, a changed PATH or pin, and "Check again" count at once; a
+// binary installed by hand once the window has passed.
+test('a resolved binary follows a removal, a PATH, a pin and a recheck at once, an install within one window', { skip: process.platform === 'win32' }, async (t) => {
+  let now = 10_000;
+  setHostCacheClockForTest(() => now);
+  const path = process.env.PATH;
+  t.after(() => { setHostCacheClockForTest(null); process.env.PATH = path; });
+  const root = mkdtempSync(join(tmpdir(), 'timon-bin-cache-'));
+  const [first, second] = ['first', 'second'].map((name) => join(root, name));
+  for (const dir of [first, second]) mkdirSync(dir);
+  const install = (dir: string, name = 'timon-cache-probe') => {
+    const file = join(dir, name);
+    writeFileSync(file, '#!/bin/sh\n');
+    chmodSync(file, 0o755);
+    return file;
+  };
+  let pins: Record<string, string | null> = {};
+  const live = createGenericHost(TimonConfigSchema.parse({}), {}, () => pins);
+  process.env.PATH = first;
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/);
+  const installed = install(first);
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/, 'installed by hand: within the window, still missing');
+  now += HOST_CACHE_TTL_MS;
+  assert.equal(live.bin('timon-cache-probe'), installed, 'the window passed: found');
+  rmSync(installed);
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/, 'removed: searched again at once');
+  const other = install(second);
+  process.env.PATH = second;
+  assert.equal(live.bin('timon-cache-probe'), other, 'a new PATH: searched at once');
+  const pinned = install(first, 'timon-cache-pinned');
+  pins = { 'timon-cache-probe': pinned };
+  assert.equal(live.bin('timon-cache-probe'), pinned, 'a new pin: resolved at once');
+  pins = {};
+  process.env.PATH = first;
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/);
+  const again = install(first);
+  invalidateBackendBinaryAvailability();
+  assert.equal(live.bin('timon-cache-probe'), again, '"Check again" or the end of an install: found at once');
 });
 
 test('generic confine keeps the command and its arguments', () => {
@@ -296,4 +339,71 @@ test('services: the pid of a started unit is known until it is stopped', async (
 
 test('services are started detached, without stdio and without a console window', () => {
   assert.deepEqual(serviceSpawnOptions('/some/dir'), { cwd: '/some/dir', detached: true, stdio: 'ignore', windowsHide: true });
+});
+
+/**
+ * Records the options every launch of the host hands to node, then runs the
+ * real call: the named imports of `generic.ts` follow the builtin once synced.
+ */
+async function recordingLaunches(run: () => Promise<void>): Promise<Array<{ fn: string; windowsHide: unknown }>> {
+  const cp = (await import('node:child_process')).default;
+  const { syncBuiltinESMExports } = await import('node:module');
+  const real = { spawnSync: cp.spawnSync, execFile: cp.execFile, spawn: cp.spawn };
+  const seen: Array<{ fn: string; windowsHide: unknown }> = [];
+  const optionsOf = (rest: unknown[]): unknown => rest.find((a) => typeof a === 'object' && a !== null && !Array.isArray(a));
+  const record = (fn: string, rest: unknown[]) => {
+    const opts = optionsOf(rest) as { windowsHide?: unknown } | undefined;
+    seen.push({ fn, windowsHide: opts?.windowsHide });
+  };
+  cp.spawnSync = ((...a: Parameters<typeof real.spawnSync>) => { record('spawnSync', a.slice(1)); return real.spawnSync(...a); }) as typeof cp.spawnSync;
+  cp.execFile = ((...a: unknown[]) => { record('execFile', a.slice(1)); return (real.execFile as (...b: unknown[]) => unknown)(...a); }) as typeof cp.execFile;
+  cp.spawn = ((...a: unknown[]) => { record('spawn', a.slice(1)); return (real.spawn as (...b: unknown[]) => unknown)(...a); }) as typeof cp.spawn;
+  syncBuiltinESMExports();
+  try {
+    await run();
+  } finally {
+    Object.assign(cp, real);
+    syncBuiltinESMExports();
+  }
+  return seen;
+}
+
+const exited = (child: import('node:child_process').ChildProcess) => new Promise<void>((resolve) => {
+  child.on('error', () => resolve());
+  child.on('close', () => resolve());
+});
+
+test('every launch of the host hides its console by default (#343)', async () => {
+  const quiet = ['-e', 'process.exit(0)'];
+  const seen = await recordingLaunches(async () => {
+    host.exec(process.execPath, quiet);
+    await host.execAsync(process.execPath, quiet);
+    await exited(host.spawn(process.execPath, quiet, { stdio: 'ignore' }));
+    // git goes through its configuration scan first: the scan and the command both hide.
+    host.exec('git', ['-C', tmpdir(), 'rev-parse', '--git-dir']);
+    await host.execAsync('git', ['-C', tmpdir(), 'rev-parse', '--git-dir']);
+  });
+  assert.deepEqual(new Set(seen.map((s) => s.fn)), new Set(['spawnSync', 'execFile', 'spawn']));
+  assert.ok(seen.length >= 5, `every launch recorded: ${JSON.stringify(seen)}`);
+  assert.deepEqual(seen.filter((s) => s.windowsHide !== true), [], 'no launch leaves its console visible');
+});
+
+test('a caller that asks for a console window still gets one', async () => {
+  const quiet = ['-e', 'process.exit(0)'];
+  const seen = await recordingLaunches(async () => {
+    host.exec(process.execPath, quiet, { windowsHide: false });
+    await host.execAsync(process.execPath, quiet, { windowsHide: false });
+    await exited(host.spawn(process.execPath, quiet, { stdio: 'ignore', windowsHide: false }));
+  });
+  assert.deepEqual(seen, [
+    { fn: 'spawnSync', windowsHide: false },
+    { fn: 'execFile', windowsHide: false },
+    { fn: 'spawn', windowsHide: false },
+  ]);
+});
+
+test('hiddenWindow: hidden unless the caller chose', () => {
+  assert.deepEqual(hiddenWindow({ cwd: '/x' }), { cwd: '/x', windowsHide: true });
+  assert.deepEqual(hiddenWindow({ windowsHide: undefined }), { windowsHide: true });
+  assert.deepEqual(hiddenWindow({ windowsHide: false }), { windowsHide: false });
 });

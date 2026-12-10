@@ -11,7 +11,7 @@
  * profiles themselves are in `profiles.js`. Pi has a plugin of its own (`provider-pi`).
  */
 import { join } from 'node:path'
-import { ACP_AGENTS, antigravityUsage } from './agents.js'
+import { ACP_AGENTS, ACP_SUPPORTED_MODES, antigravityReadings } from './agents.js'
 import { ANTIGRAVITY_PROFILE, HERMES_PROFILE, OPENCODE_PROFILE } from './profiles.js'
 
 export const name = 'provider-acp'
@@ -68,13 +68,59 @@ export function quotaGaugeOn(ctx) {
   return ctx.settings.get('quotaGauge') !== false
 }
 
+/**
+ * The `systemKeychain` setting, off unless a person turned it on from the Antigravity provider page, read at
+ * each launch. On Linux only: there `agy` keeps its sign-in in the Secret Service, behind the D-Bus session
+ * bus, a Unix socket the mission fence refuses by default. macOS keeps the keychain reachable, Windows has no
+ * such bus, so nothing is opened there.
+ *
+ * @param {import('@timon-ai/sdk/provider').ProviderPluginContext} ctx
+ * @param {NodeJS.Platform} [platform]
+ */
+export function systemKeychainOpen(ctx, platform = process.platform) {
+  return platform === 'linux' && ctx.settings.get('systemKeychain') === true
+}
+
+/**
+ * Antigravity's definition: its quota reading and its sign-in check, which share that reading
+ * (`antigravityReadings`), and the fence opening Unix sockets to its launches once a person allowed the
+ * keychain (`PermissionStrategy.fenceUnixSockets`). The core then tells the row that nothing refuses them
+ * (`BuildSpawnOpts.unixSocketsDenied` unset), and `agy` keeps the session bus.
+ *
+ * @param {import('@timon-ai/sdk/provider').ProviderPluginContext} ctx
+ * @param {import('@timon-ai/sdk/provider').NativeProviderDefinition} definition
+ * @returns {import('@timon-ai/sdk/provider').NativeProviderDefinition}
+ */
+export function withAntigravityKeychain(ctx, definition) {
+  const { usage, authStatus } = antigravityReadings(ctx.provider, () => quotaGaugeOn(ctx))
+  return {
+    ...definition,
+    permission: { ...definition.permission, fenceUnixSockets: () => systemKeychainOpen(ctx) },
+    usage,
+    declares: { ...definition.declares, authStatus },
+  }
+}
+
+/**
+ * The agent's definition with the only permission modes it is run in (`ACP_SUPPORTED_MODES`), which an ACP row
+ * cannot carry. An agent with no entry is left as defined: every mode is honoured.
+ *
+ * @template {import('@timon-ai/sdk/provider').ProviderDefinition} D
+ * @param {D} definition
+ * @returns {D}
+ */
+export function withSupportedModes(definition) {
+  const modes = Object.hasOwn(ACP_SUPPORTED_MODES, definition.id) ? ACP_SUPPORTED_MODES[definition.id] : undefined
+  return modes ? { ...definition, permission: { ...definition.permission, supportedModes: [...modes] } } : definition
+}
+
 /** @param {import('@timon-ai/sdk/provider').ProviderPluginContext} ctx */
 export function apply(ctx) {
   const { acp } = ctx.provider.runtime
   for (const agent of ACP_AGENTS) {
-    const definition = acp.defineProvider(ctx.provider, agent)
+    const definition = withSupportedModes(acp.defineProvider(ctx.provider, agent))
     // Only Antigravity reports a quota; the row has no field for it (`agents.js`).
-    if (agent.id === 'antigravity') ctx.provider.registerProvider({ ...definition, usage: antigravityUsage(ctx.provider, () => quotaGaugeOn(ctx)) })
+    if (agent.id === 'antigravity') ctx.provider.registerProvider(withAntigravityKeychain(ctx, definition))
     else if (agent.id === 'opencode') ctx.provider.registerProvider(withOpencodeStateFolders(definition, ctx.provider.scratch))
     else ctx.provider.registerProvider(definition)
   }

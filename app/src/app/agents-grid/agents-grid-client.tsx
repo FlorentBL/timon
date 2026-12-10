@@ -40,7 +40,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { EyeOff, Search } from 'lucide-react';
+import { Archive, EyeOff, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAgentsContentClass } from '@/app/agents/agents-widget-rails';
 import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
@@ -50,6 +50,7 @@ import { Input } from '@/components/ui/input';
 import { useActiveAgents } from '@/lib/active-agents';
 import { type ActiveState } from '@/lib/agent-state';
 import { ProjectCard } from './project-card';
+import { isArchivedProject } from './project-status';
 import { ProjectSignalReporters } from '@/components/project-signal/project-signal';
 import { useReportedProblemsOf } from '@/components/project-signal/problems';
 import { commandsProblem, isAsleep, readProject, type ProjectReading } from './project-health';
@@ -79,6 +80,7 @@ import {
 import { WorkspaceBar } from './workspace-bar';
 import { chosenSection, inWorkspace, resolveWorkspaceChoice, workspaceBarEntries, WORKSPACE_STORAGE_KEY } from './workspace-filter';
 import { WorkspaceSection, startProjectDrag, type SectionGroup, type SectionStats } from './workspace-section';
+import { sharedGet } from '@/lib/shared-read';
 
 const CORE_POLL_MS = 15_000;
 /** Display order of the secondary roles: the pipeline in reading order (code,
@@ -123,6 +125,8 @@ export const isGlobalAgent = (name: string) => name === '_main' || name.startsWi
  *  agents. Deleting for good stays an explicit gesture, in the identity popup
  *  opened by the card's pencil. */
 const HIDDEN_LS = 'timon.agents-grid.hidden';
+/** Whether archived projects (`status: archived`) are listed: off by default. */
+const SHOW_ARCHIVED_LS = 'timon.agents-grid.show-archived';
 
 function loadHidden(): Set<string> {
   try {
@@ -178,6 +182,7 @@ export function AgentsGridClient() {
   // reading it in the initialiser would break hydration.
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [showHidden, setShowHidden] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('activity');
   const [layout, setLayout] = useState<Layout>('cards');
   const [signals, setSignals] = useState<SignalsMode>('hidden');
@@ -204,11 +209,18 @@ export function AgentsGridClient() {
   useEffect(() => setHidden(loadHidden()), []);
   // After mount, for the same reason as `hidden`.
   useEffect(() => {
+    setShowArchived(readStored(SHOW_ARCHIVED_LS) === '1');
     setSortMode(parseSortMode(readStored(SORT_STORAGE_KEY)));
     setLayout(parseLayout(readStored(LAYOUT_STORAGE_KEY)));
     setSignals(parseSignals(readStored(SIGNALS_STORAGE_KEY)));
     setWorkspaceChoice(readStored(WORKSPACE_STORAGE_KEY) || null);
     setFolds(parseFoldChoices(readStored(FOLD_STORAGE_KEY)));
+  }, []);
+  const toggleArchived = useCallback(() => {
+    setShowArchived((prev) => {
+      writeStored(SHOW_ARCHIVED_LS, prev ? '0' : '1');
+      return !prev;
+    });
   }, []);
   const chooseFold = useCallback((key: string, folded: boolean) => {
     setFolds((prev) => {
@@ -264,7 +276,7 @@ export function AgentsGridClient() {
       // sort falls back on `projects.last_activity`, less precise but never missing.
       const [pr, ar, wr] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
         fetch('/api/ui/workspaces', { cache: 'no-store' }),
       ]);
       if (pr.ok) {
@@ -376,8 +388,8 @@ export function AgentsGridClient() {
 
   /** Every project the hidden list lets through, whatever the search: what the bar counts. */
   const listed = useMemo(
-    () => sorted.filter((g) => showHidden || !hidden.has(g.project.slug)),
-    [sorted, hidden, showHidden],
+    () => sorted.filter((g) => (showHidden || !hidden.has(g.project.slug)) && (showArchived || !isArchivedProject(g.project))),
+    [sorted, hidden, showHidden, showArchived],
   );
   const barEntries = useMemo(
     () => workspaceBarEntries(buildProjectSections(listed, poles, { now, searching: false })),
@@ -404,6 +416,7 @@ export function AgentsGridClient() {
     return sorted.filter((g) => {
       if (focus && !focus.slugs.has(g.project.slug)) return false;
       if (!showHidden && hidden.has(g.project.slug)) return false;
+      if (!showArchived && isArchivedProject(g.project)) return false;
       if (!q) return true;
       return (
         g.project.slug.toLowerCase().includes(q) ||
@@ -411,7 +424,7 @@ export function AgentsGridClient() {
         (g.project.workspace ?? '').toLowerCase().includes(q)
       );
     });
-  }, [sorted, query, hidden, showHidden, focus]);
+  }, [sorted, query, hidden, showHidden, showArchived, focus]);
 
   const laid = useMemo(
     () => buildProjectSections(visible, poles, { now, searching }),
@@ -505,6 +518,8 @@ export function AgentsGridClient() {
     () => groups.filter((g) => hidden.has(g.project.slug)).length,
     [groups, hidden],
   );
+
+  const archivedCount = useMemo(() => groups.filter((g) => isArchivedProject(g.project)).length, [groups]);
 
   const toggleFocus = useCallback((box: BandBox) => {
     setFocus((prev) => (prev?.key === box.key ? null : { key: box.key, slugs: new Set(box.slugs) }));
@@ -628,6 +643,23 @@ export function AgentsGridClient() {
             <SortMenu value={sortMode} onChange={chooseSort} />
             <SignalsToggle value={signals} onChange={chooseSignals} />
             <LayoutToggle value={layout} onChange={chooseLayout} />
+            {archivedCount > 0 && (
+              <button
+                type="button"
+                onClick={toggleArchived}
+                aria-pressed={showArchived}
+                title={showArchived ? t('agentsGrid.hideArchivedProjects') : t('agentsGrid.showArchivedProjects')}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-[10px] transition-colors',
+                  showArchived
+                    ? 'border-primary/60 bg-primary/10 text-primary'
+                    : 'border-border/60 bg-[var(--timon-step-1)] text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Archive className="size-3.5" />
+                {t('agentsGrid.archivedProjects', { count: archivedCount })}
+              </button>
+            )}
             {hiddenCount > 0 && (
               <button
                 type="button"

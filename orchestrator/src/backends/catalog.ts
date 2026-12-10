@@ -32,7 +32,8 @@ import type { ProviderModelCache, UnverifiedSubject } from './provider-declarati
 import { BUILTIN_DECLARATIONS, signInLine } from './builtin-declarations.js';
 import { baseBackendId } from './instance-id.js';
 import { resolveCapabilities } from './capabilities.js';
-import { resolveSupportedPermissionMode } from './permission-models.js';
+import { AUTO_MODE_FALLBACK, PERMISSION_MODES, resolveSupportedPermissionMode, type PermissionMode } from './permission-models.js';
+import { missionFenceApplies } from '../resources.js';
 import { isRemoteDialect, type BackendCapabilities, type BackendProfile, type PermissionModel, type RateLimitReporting } from './types.js';
 
 export type { CatalogModel } from './catalog-model.js';
@@ -91,9 +92,16 @@ export type CatalogBackend = {
    *  Present only when true. */
   permissionModeApplied?: boolean;
   /** The only permission modes the provider honours (`PermissionStrategy.supportedModes`):
-   *  the selectors offer only these, and any other mode runs in `plan`.
-   *  Absent = every mode is honoured. */
+   *  the selectors offer only these, `auto` left out (or an unset mode) runs in
+ *  `acceptEdits` when listed, and any other mode runs in `plan`.
+   *  Absent = every mode is honoured. Where Timon's fence applies, the modes the
+   *  provider honours only unfenced (`PermissionStrategy.unfencedOnlyModes`) are
+   *  already left out, and named in `modeUnavailable`. */
   supportedPermissionModes?: string[];
+  /** Modes this machine leaves out of `supportedPermissionModes`, and why: `fenced`
+   *  = the fence turns off the CLI's own sandbox, where their judge lives. The
+   *  screens say so instead of offering the mode. Present only when one is. */
+  modeUnavailable?: { [mode: string]: 'fenced' };
   /** The agent is served by a remote session: Timon starts no process on this
    *  machine for it (`isRemoteDialect`). Present only when true. What it does
    *  runs on someone else's host, so it cannot widen what a mission may do HERE
@@ -359,8 +367,18 @@ function currentBackends(): CatalogBackend[] {
     const selected = preferences?.defaultModel === undefined ? fallbackDefault : preferences.defaultModel;
     // A chosen default the account no longer offers falls back on the account's own.
     const defaultModel = [selected, account?.defaultSlug].find(visible) ?? models[0]?.slug ?? null;
-    return { ...b, models, defaultModel };
+    return { ...b, models, defaultModel, ...fencedModes(b) };
   });
+}
+
+/** The modes `b` loses where the fence applies, taken out of its list and named with their reason. */
+function fencedModes(b: CatalogBackend): Pick<CatalogBackend, 'supportedPermissionModes' | 'modeUnavailable'> {
+  const lost = unfencedOnly.get(b.id) ?? [];
+  if (!lost.length || !fenceAppliesNow()) return {};
+  return {
+    supportedPermissionModes: [...withoutUnfencedOnly(b.supportedPermissionModes, lost)],
+    modeUnavailable: Object.fromEntries(lost.map((mode) => [mode, 'fenced' as const])),
+  };
 }
 
 /**
@@ -418,6 +436,44 @@ let baseUrls = new Map<string, string | null>();
  *  `openai-responses` provider speaks the same dialect but has nothing to do
  *  with the account's model cache. */
 let modelCaches = new Map<string, ProviderModelCache>();
+/** The modes each profile honours only outside the fence (`Dialect.unfencedOnlyModes`,
+ *  among its supported ones). Kept beside the static view, not in it: whether they
+ *  are withdrawn depends on this machine's fence, read again on every view. */
+let unfencedOnly = new Map<string, readonly string[]>();
+
+/**
+ * How long a fence answer stands for the screens. The probe runs a launcher on
+ * Linux, and the catalogue is read many times a second; a launch asks for its
+ * own answer and hands it here (`noteMissionFenceAnswer`), so what the screens
+ * show follows the last launch.
+ */
+const FENCE_ANSWER_TTL_MS = 15_000;
+let fenceAnswer: { applies: boolean; at: number } | null = null;
+let fenceProbe: () => boolean = () => missionFenceApplies();
+
+function fenceAppliesNow(): boolean {
+  const now = Date.now();
+  if (fenceAnswer && now - fenceAnswer.at < FENCE_ANSWER_TTL_MS) return fenceAnswer.applies;
+  let applies = false;
+  try {
+    applies = fenceProbe();
+  } catch (err) {
+    console.warn(`[catalog] the mission fence could not be probed: ${(err as Error).message}`);
+  }
+  fenceAnswer = { applies, at: now };
+  return applies;
+}
+
+/** The fence answer a launch was given, kept for the screens: the mode they show is the one it ran. */
+export function noteMissionFenceAnswer(applies: boolean): void {
+  fenceAnswer = { applies, at: Date.now() };
+}
+
+/** Replaces the fence probe; `null` puts the real one back. Either way the kept answer is dropped. */
+export function setMissionFenceProbeForTest(probe: (() => boolean) | null): void {
+  fenceProbe = probe ?? (() => missionFenceApplies());
+  fenceAnswer = null;
+}
 
 function staticCatalogEntries(): CatalogBackend[] {
   // Keyed on the identity of the registry's answer: visibility is re-evaluated
@@ -431,6 +487,10 @@ function staticCatalogEntries(): CatalogBackend[] {
       ? dialectDeclarations(profile.dialect)?.modelCache
       : undefined;
     return cache ? [[profile.id, cache] as const] : [];
+  }));
+  unfencedOnly = new Map(source.flatMap(({ profile, dialect }) => {
+    const lost = unfencedOnlyOf(profileSupportedModes(profile, dialect), dialect.unfencedOnlyModes);
+    return lost.length ? [[profile.id, lost] as const] : [];
   }));
   staticCatalog = source.map(({ profile, dialect, account }): CatalogBackend => ({
     id: profile.id,
@@ -450,7 +510,7 @@ function staticCatalogEntries(): CatalogBackend[] {
     accountUsage: !!dialect.accountUsage && !profile.custom,
     ...(dialect.permissionsByAgent?.(profile.id) ? { selfManagedPermissions: true } : {}),
     ...(dialect.appliesPermissionMode ? { permissionModeApplied: true } : {}),
-    ...(dialect.supportedPermissionModes ? { supportedPermissionModes: [...dialect.supportedPermissionModes] } : {}),
+    ...withSupportedModes(profileSupportedModes(profile, dialect)),
     ...(isRemoteDialect(dialect) ? { remote: true } : {}),
     ...(profile.custom && dialect.thinkingControls ? { thinkingControls: [...dialect.thinkingControls] } : {}),
     ...(profile.vendor ? { vendor: profile.vendor } : {}),
@@ -498,31 +558,98 @@ export function catalogBackend(id: string | null | undefined): CatalogBackend | 
 }
 
 /**
- * The only permission modes `backend` honours (`PermissionStrategy.supportedModes`),
+ * The only permission modes `backend` honours (its profile's
+ * `supportedPermissionModes`, else its dialect's `PermissionStrategy.supportedModes`),
  * or undefined when it honours every one. The catalogue lists active profiles
  * only, so an installed profile that is inactive right now (its CLI not found,
- * disabled in settings, no credentials) is read from its dialect: the guards
+ * disabled in settings, no credentials) is read from its declarations: the guards
  * judge an agent stored on it by what it runs there once it is back, and the
  * declaration belongs to the provider, not to the binary being on this machine.
+ *
+ * Where Timon's fence applies, the modes the provider honours only unfenced
+ * (`PermissionStrategy.unfencedOnlyModes`) are left out. `fenced` is the answer
+ * of a launch that already asked (`spawnTurn`); without it, this machine's
+ * current answer, probed only for a provider that declares such modes.
  */
-export function supportedPermissionModesOf(backend: string | null | undefined): readonly string[] | undefined {
+export function supportedPermissionModesOf(backend: string | null | undefined, fenced?: boolean): readonly string[] | undefined {
+  const declared = declaredPermissionModesOf(backend);
+  if (!declared?.unfencedOnly.length || !(fenced ?? fenceAppliesNow())) return declared?.supported;
+  return withoutUnfencedOnly(declared.supported, declared.unfencedOnly);
+}
+
+/** Whether `backend` honours a mode only outside the fence: a launch on it must know its fence before its mode. */
+export function losesModesUnderFence(backend: string | null | undefined): boolean {
+  return (declaredPermissionModesOf(backend)?.unfencedOnly.length ?? 0) > 0;
+}
+
+/** What the provider of `backend` declares, before this machine's fence is asked. */
+function declaredPermissionModesOf(backend: string | null | undefined): { supported: readonly string[] | undefined; unfencedOnly: readonly string[] } | undefined {
   if (!backend) return undefined;
-  const entry = catalogBackend(backend);
-  if (entry) return entry.supportedPermissionModes;
+  const entry = staticCatalogEntries().find((b) => b.id === backend);
+  if (entry) return { supported: entry.supportedPermissionModes, unfencedOnly: unfencedOnly.get(entry.id) ?? [] };
   const base = baseBackendId(backend);
   const profile = installedProfiles().find((p) => p.id === base);
-  return profile ? getDialect(profile.dialect)?.supportedPermissionModes : undefined;
+  if (!profile) return undefined;
+  const dialect = getDialect(profile.dialect);
+  const supported = profileSupportedModes(profile, dialect);
+  return { supported, unfencedOnly: unfencedOnlyOf(supported, dialect?.unfencedOnlyModes) };
+}
+
+/** The declared unfenced-only modes the profile still supports: one it narrowed away is not lost to the fence. */
+function unfencedOnlyOf(supported: readonly string[] | undefined, declared: readonly string[] | undefined): readonly string[] {
+  if (!declared?.length) return [];
+  return supported ? declared.filter((mode) => supported.includes(mode)) : declared;
+}
+
+/** `supported` (every mode when absent) without the modes lost to the fence. */
+function withoutUnfencedOnly(supported: readonly string[] | undefined, lost: readonly string[]): readonly string[] {
+  return (supported ?? PERMISSION_MODES).filter((mode) => !lost.includes(mode));
+}
+
+/**
+ * The modes `profile` honours: its own list (`BackendProfile.supportedPermissionModes`)
+ * before its dialect's, and never wider. A mode the dialect leaves out stays out,
+ * so a profile cannot hand its agents a mode the CLI behind it does not run.
+ * Undefined when neither declares one: every mode is honoured.
+ */
+function profileSupportedModes(
+  profile: Pick<BackendProfile, 'supportedPermissionModes'>,
+  dialect: { readonly supportedPermissionModes?: readonly string[] } | undefined,
+): readonly string[] | undefined {
+  const own = profile.supportedPermissionModes;
+  const inherited = dialect?.supportedPermissionModes;
+  if (!own) return inherited;
+  return inherited ? own.filter((mode) => inherited.includes(mode)) : own;
+}
+
+function withSupportedModes(modes: readonly string[] | undefined): Pick<CatalogBackend, 'supportedPermissionModes'> {
+  return modes ? { supportedPermissionModes: [...modes] } : {};
 }
 
 /**
  * The permission mode an agent asking for `mode` really runs in on `backend`:
  * on a provider that declares the only modes it honours
- * (`PermissionStrategy.supportedModes`), any other mode is `plan`
- * (`resolveSupportedPermissionMode`). Untouched on a backend that honours
- * every mode, and on one no installed provider knows.
+ * (`PermissionStrategy.supportedModes`), `auto` it leaves out is `acceptEdits`
+ * and any other mode is `plan` (`resolveSupportedPermissionMode`). Untouched on
+ * a backend that honours every mode, and on one no installed provider knows.
+ * Under the fence, a mode the provider honours only unfenced resolves the same
+ * way (`auto` → `acceptEdits`); `fenced` as in `supportedPermissionModesOf`.
  */
-export function resolvedPermissionModeFor(backend: string | null | undefined, mode: string | null | undefined): string | undefined {
-  return resolveSupportedPermissionMode(mode, supportedPermissionModesOf(backend));
+export function resolvedPermissionModeFor(backend: string | null | undefined, mode: string | null | undefined, fenced?: boolean): string | undefined {
+  return resolveSupportedPermissionMode(mode, supportedPermissionModesOf(backend, fenced));
+}
+
+/**
+ * The mode the daemon gives an agent it creates on `backend` without being told
+ * one: `auto` where the provider has a judge behind it (it lists `auto`, or
+ * lists nothing, as claude), else `acceptEdits`. Never `plan`: an agent seeded
+ * on a provider without a judge must still be able to work in its project.
+ * The fence is not asked: the mode is stored, and an `auto` the fence withdraws
+ * runs as `acceptEdits` only while the fence applies.
+ */
+export function defaultPermissionModeFor(backend: string | null | undefined): PermissionMode {
+  const supported = supportedPermissionModesOf(backend, false);
+  return !supported || supported.includes('auto') ? 'auto' : AUTO_MODE_FALLBACK;
 }
 
 /**

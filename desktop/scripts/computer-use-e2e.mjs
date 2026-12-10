@@ -3,7 +3,8 @@
  *
  * Electron starts the real service (the same `startComputerUse` the app runs), opens a window with a
  * textarea, then acts as the AGENT over the private HTTP transport: screenshot, click, type, shortcut,
- * and reads what really landed in the textarea. It then reads the window as an accessibility tree, finds
+ * and reads what really landed in the textarea. Taking the test's own process for Timon's, it checks
+ * that an agent's click and typing on that window are refused whatever its title. It then reads the window as an accessibility tree, finds
  * a field and a button by name, writes the field and presses the button without touching the mouse,
  * and reads the real values back. The field's bounds are compared with its real place in the window,
  * and a click at their centre must reach it. A window capture is checked too: its size, and a click and typed text
@@ -53,6 +54,8 @@ let exitCode = 1;
 let home = null;
 let desktop = null;
 let win = null;
+/** The processes the service takes for Timon's: none, except during the guard case. */
+let ownPids = [];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -80,7 +83,9 @@ async function main() {
   app.setAccessibilitySupportEnabled(true);
 
   const { startComputerUse, COMPUTER_STOP_SHORTCUT } = await import('../dist-e2e/computer-use-electron.js');
-  desktop = await startComputerUse(home, (key) => key);
+  // The test window lives in this process, next to the service: the app would rightly refuse it as
+  // one of Timon's. Its windows are not Timon's here, until the guard case below says they are.
+  desktop = await startComputerUse(home, (key) => key, undefined, { ownPids: () => ownPids });
   const provider = JSON.parse(await readFile(join(home, 'computer-native', 'provider.json'), 'utf8'));
 
   async function send(command, args, actor = 'agent', label = command, allowedApps = ALLOWED, mode) {
@@ -213,6 +218,19 @@ async function main() {
   await agent('click', { x: target.x, y: target.y }, 'click');
   await agent('type', { text: TYPED }, 'type');
   await expectValue(TYPED, 'full text');
+
+  log('Timon guard: a window of an own process is refused, whatever its title');
+  // The same window, its title still neutral ("timon e2e", lower case): only the owning process changes.
+  ownPids = [process.pid];
+  try {
+    for (const [label, command, args] of [['click', 'click', { x: target.x, y: target.y }], ['type', 'type', { text: 'LEAK' }]]) {
+      const refused = await send(command, args, 'agent', `${label} (own process)`);
+      if (refused.status !== 403 || refused.body.code !== 'computer_timon_page') throw fail(`On a window of an own process, ${label} must get computer_timon_page, got ${JSON.stringify(refused)}`);
+    }
+  } finally {
+    ownPids = [];
+  }
+  await expectValue(TYPED, 'nothing was typed in the own-process window');
 
   log('allowed applications: the guard refuses what is not listed');
   for (const [label, list] of [['empty list', []], ['other application', ['definitely-not-this-app']]]) {

@@ -1097,7 +1097,9 @@ test('a card past its ceiling is refused and retired; the turn\'s silence timer 
 /* ── The provider's policy ────────────────────────────────────────────── */
 
 test('the provider routes Pi\'s permissions to Timon\'s card', () => {
-  assert.deepEqual(provider.permission, { model: 'protocol', byAgent: false, appliesMode: true });
+  assert.deepEqual(provider.permission, {
+    model: 'protocol', byAgent: false, appliesMode: true, supportedModes: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  });
   // The agent is told its mode holds, and how a refusal reads (the preamble's backend block).
   assert.match(String(provider.declares?.permissionsHint), /permission_mode[\s\S]*Timon did not allow/);
 });
@@ -1151,5 +1153,16 @@ test('the launch hands the bridge the mission\'s policy: its mode, the product\'
   assert.equal(bridge.permissionVerdict(coder, { toolName: 'bash', input: { command: 'git push origin main' } }, WHERE).verdict, 'deny', 'a refusal beats a grant');
   assert.equal((await policyOf({ permission_mode: 'plan' })).mode, 'read-only');
   assert.equal((await policyOf({})).mode, 'ask');
-  assert.equal((await policyOf({ permission_mode: 'bypassPermissions' })).mode, 'bypass');
+  for (const permission_mode of ['default', 'acceptEdits', 'plan']) {
+    const guarded = await policyOf({ permission_mode });
+    assert.ok(guarded.denyPrograms.includes('sudo'), `${permission_mode}: the product's programs`);
+    assert.ok(guarded.denyCommands.includes('timon service') && guarded.denyCommands.includes('rm -rf /*'), `${permission_mode}: the product's commands`);
+  }
+  // Whoever picks Bypass takes its risk: the product's list is left out, the agent's own refusals stay (decision of 06/12/2026).
+  const bypass = await policyOf({ permission_mode: 'bypassPermissions', disallowed_tools: ['Bash(git push:*)'] });
+  assert.equal(bypass.mode, 'bypass');
+  assert.deepEqual(bypass.denyPrograms, []);
+  assert.deepEqual(bypass.denyCommands, ['git push']);
+  assert.equal(bridge.permissionVerdict(bypass, { toolName: 'bash', input: { command: 'timon service status' } }, WHERE).verdict, 'allow');
+  assert.equal(bridge.permissionVerdict(bypass, { toolName: 'bash', input: { command: 'git push origin main' } }, WHERE).verdict, 'deny');
 });

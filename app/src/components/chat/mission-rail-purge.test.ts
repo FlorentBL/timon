@@ -115,7 +115,8 @@ test('Delete warns in red, offers Archive beside it, and only purges on the answ
     assert.ok(box.hasAttribute('data-danger'), 'the warning is the red one');
     assert.match(box.textContent ?? '', /Delete this mission for good\?/);
     assert.match(box.textContent ?? '', /cannot bring it back/);
-    assert.match(box.textContent ?? '', /CLI keeps of its own sessions is not erased/, 'the warning does not promise to erase what lives outside Timon');
+    assert.match(box.textContent ?? '', /CLI kept of its sessions, except a session another mission still uses/, 'the CLI\'s own history is listed among what goes');
+    assert.doesNotMatch(box.textContent ?? '', /is not erased/);
     assert.match(box.textContent ?? '', /Doomed one/);
     assert.ok(ui.choice('archive'), 'Archive is offered beside Delete');
     assert.equal(ui.choice('delete')?.className.includes('destructive'), true);

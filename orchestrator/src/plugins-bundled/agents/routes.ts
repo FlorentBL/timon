@@ -9,7 +9,7 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, killRunningForAgent, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, spawnAgent, upsertAgent } from '../../agent.js';
+import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
@@ -423,6 +423,11 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
   return null;
 }
 
+/** The mission whose token made this request, or null (a person, the CLI outside a mission). */
+function callerMissionId(req: express.Request): string | null {
+  return req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+}
+
 /**
  * The team of the agent a mission-bound caller runs, or null. Agents belong to
  * no user: the team is their only boundary, so the trash keeps the one
@@ -430,7 +435,7 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
  * restores the trashed agents of its team only.
  */
 function callerTeam(req: express.Request): string | null {
-  const missionId = req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+  const missionId = callerMissionId(req);
   if (!missionId) return null;
   const mission = scopedDb(viewerFromRequest(req)).getMission(missionId);
   if (!mission) return null;
@@ -585,8 +590,12 @@ export function registerRoutes(app: express.IRouter): void {
   // look). The working directory, tools, MCP servers and directives are
   // configuration, read behind the permission like the detail route.
   app.get('/api/agents', (req, res) => {
+    // One read of the agents folder for the list and the seat: each read loads
+    // every agent's configuration. The seat is the install's, so it is taken
+    // from the whole list, never from what a mission in a team may see.
+    const roster = listAgents();
     const agents = teamVisibleAgents(
-      listAgents(),
+      roster,
       req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null,
     );
     // `main` names the agent one talks to, whatever it was called at
@@ -594,7 +603,7 @@ export function registerRoutes(app: express.IRouter): void {
     // second hand-made orchestrator took its place on the Company canvas.
     // `main_seat` says when nobody holds the seat, and who may take it: with
     // every `main` false, the UI could only guess (TIM-0142).
-    const seat = mainSeatState();
+    const seat = mainSeatState(roster);
     const main = seat.holder;
     const main_seat = { holder: seat.holder, empty: seat.empty, candidates: seat.candidates };
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {
@@ -1206,9 +1215,10 @@ export function registerRoutes(app: express.IRouter): void {
       // command line. PATCH /api/agents/:name/config already does this
       // for partial updates; the POST path used to skip it which is why
       // changing the model mid-chat didn't take effect.
-      const killed = killRunningForAgent(body.name);
+      // A mission saving its own agent is spared: it waits for this answer.
+      const { killed, spared } = restartAgentSparingCaller(body.name, callerMissionId(req));
       const notices = agentConfigNotices(body.name, agent);
-      res.json({ ...agent, _killed: killed, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...agent, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       res.status(400).json(apiError('agent_save_refused', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -1490,10 +1500,13 @@ export function registerRoutes(app: express.IRouter): void {
         'computer_use_all_apps', 'computer_use_excluded_apps', 'memory_scope', 'reasoningEffort',
       ] as const;
       const needsRespawn = respawnTriggers.some((k) => k in patch);
-      let killed = 0;
-      if (needsRespawn) killed = killRunningForAgent(req.params.name);
+      // A mission updating its own agent is spared: it waits for this answer,
+      // and picks the change up on its next turn.
+      const { killed, spared } = needsRespawn
+        ? restartAgentSparingCaller(req.params.name, callerMissionId(req))
+        : { killed: 0, spared: 0 };
       const notices = agentConfigNotices(req.params.name, next);
-      res.json({ ...next, _killed: killed, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...next, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.startsWith('agent not found')) {

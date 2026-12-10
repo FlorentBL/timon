@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Claude Code `PreToolUse` hook: asks the daemon whether a write tool or a
- * shell command lands in ANOTHER project's folder (TODO #1239).
+ * shell command lands in ANOTHER project's folder (TODO #1239) or, in `auto`
+ * and `acceptEdits`, anywhere outside the mission's project.
  *
  * WHY A HOOK. The `--permission-prompt-tool` (`permission-mcp.mjs`) is only
  * consulted when claude's own rules decide to ask; in `auto` or `acceptEdits`
@@ -12,7 +13,7 @@
  *
  * Protocol: the call arrives as JSON on stdin; the answer is JSON on stdout.
  *   - nothing printed, exit 0: no opinion, claude decides as usual (the answer
- *     for every call that writes into no other project, and for every call of
+ *     for every call that stays in the mission's ground, and for every call of
  *     a mission in `bypassPermissions`, which the daemon only notes in the
  *     mission's thread);
  *   - `permissionDecision: "allow"`: a person allowed this very call in Timon;
@@ -99,7 +100,7 @@ async function main() {
         await new Promise((r) => setTimeout(r, BACKOFFS_MS[attempt]));
         continue;
       }
-      answer('deny', `Timon could not check whether this writes into another project (${err.message}). Try again in a moment.`);
+      answer('deny', `Timon could not check where this writes (${err.message}). Try again in a moment.`);
       return;
     }
     const body = parse(res.body);

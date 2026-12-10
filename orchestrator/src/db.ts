@@ -1,5 +1,6 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
@@ -12,8 +13,9 @@ import {
   LastSuperadminError,
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
-import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions } from './users/permissions.js';
+import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
+import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
 import { addDismissedNotice, parseStoredDismissedNotices } from './users/dismissed-notices.js';
 import {
@@ -1312,6 +1314,12 @@ if (!cols.includes('parent_agent')) db.exec(`ALTER TABLE missions ADD COLUMN par
 if (!cols.includes('task_id')) db.exec(`ALTER TABLE missions ADD COLUMN task_id TEXT`);
 if (!cols.includes('routine_id')) db.exec(`ALTER TABLE missions ADD COLUMN routine_id TEXT`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_parent ON missions(parent_mission_id)`);
+// Missions once written as their own parent are made roots again: see
+// `mission-lineage-repair.ts`.
+{
+  const repaired = repairSelfParentedMissions(db);
+  if (repaired > 0) console.log(`[db] ${repaired} mission(s) named as their own parent: parent cleared`);
+}
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_task ON missions(task_id)`);
 // — a mission_complete retry (e.g. zombie sweep at boot) finds the flag set and does
 // not re-spawn. MCP override: when set (JSON array), replaces cfg.mcp_servers instead
@@ -1468,6 +1476,9 @@ CREATE TABLE IF NOT EXISTS user_prefs (
   // The account's model presets for the series planner (`users/plan-presets.ts`):
   // a JSON array of `{id, name, roles, updatedAt}`, the account's like the stars.
   if (!prefCols.includes('plan_presets')) db.exec(`ALTER TABLE user_prefs ADD COLUMN plan_presets TEXT`);
+  // The account's default series plan (`users/series-plan-default.ts`, issue #203):
+  // a JSON object `{mode, primaryPresetId, fallbackPresetId, skipDialog}`; NULL = none.
+  if (!prefCols.includes('series_plan_default')) db.exec(`ALTER TABLE user_prefs ADD COLUMN series_plan_default TEXT`);
   // The notices the account closed for good (`users/dismissed-notices.ts`): a
   // JSON array of `<pluginId>:<noticeId>`, so a card closed on one client stays closed on the others.
   if (!prefCols.includes('dismissed_notices')) db.exec(`ALTER TABLE user_prefs ADD COLUMN dismissed_notices TEXT`);
@@ -1555,6 +1566,53 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
 CREATE INDEX IF NOT EXISTS idx_mcp_tokens_mission ON mcp_tokens(mission_id);
 `);
 
+// OAuth 2.1 authorization server of the MCP endpoint (`remote-mcp/oauth-store.ts`):
+// an outside MCP client (Claude, ChatGPT, Cursor…) registers itself, a person
+// approves it, and it then acts as that person through the MCP tools only.
+// Own tables again, never read by the REST auth middleware; hashes only.
+db.exec(`
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  access_hash TEXT NOT NULL UNIQUE,
+  access_expires_at INTEGER NOT NULL,
+  refresh_hash TEXT NOT NULL UNIQUE,
+  refresh_expires_at INTEGER NOT NULL,
+  previous_refresh_hash TEXT,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_user ON oauth_grants(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_previous ON oauth_grants(previous_refresh_hash);
+CREATE TABLE IF NOT EXISTS oauth_spent_refresh_tokens (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_spent_refresh_grant ON oauth_spent_refresh_tokens(grant_id);
+
+-- Earlier versions kept only the immediately preceding refresh hash.
+INSERT OR IGNORE INTO oauth_spent_refresh_tokens (token_hash, grant_id)
+  SELECT previous_refresh_hash, id FROM oauth_grants WHERE previous_refresh_hash IS NOT NULL;
+`);
+
 // Self-service profile — the avatar a user picks for themselves. Additive and
 // nullable: an account without one falls back to its initials, so no backfill
 // is needed. Holds the service URL of an upload, never the bytes.
@@ -1598,6 +1656,18 @@ CREATE INDEX IF NOT EXISTS idx_mcp_tokens_mission ON mcp_tokens(mission_id);
       db.exec(`ALTER TABLE users ADD COLUMN email_unverified INTEGER NOT NULL DEFAULT 0`);
       db.exec(`UPDATE users SET email_unverified = 1 WHERE is_superadmin = 0`);
     })();
+  }
+}
+
+// An invited person who accepted holds a session limited to confirming their
+// address (`users/email-code-gate.ts`): set when the account provider opens a
+// session for an unconfirmed address, cleared with `email_unverified`. On the
+// account, not the session, so a reload or a new sign-in keeps the limit.
+// Starts at 0: the accounts that exist already keep the access they had.
+{
+  const userCols = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[]).map((c) => c.name);
+  if (!userCols.includes('email_code_required')) {
+    db.exec(`ALTER TABLE users ADD COLUMN email_code_required INTEGER NOT NULL DEFAULT 0`);
   }
 }
 
@@ -1806,10 +1876,10 @@ for (const col of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools']) 
 // still here are dropped (their owner gets the card again, with what the new
 // rule will cover). A `session` rule dies with its mission (`finishMission`);
 // one left behind by a daemon that stopped before the mission ended goes here.
-// `content_state` binds the rule of a command that runs local files to their
-// fingerprints (`script-preview.ts`). A rule written before it stays NULL and
-// no longer answers such a command: its owner gets the card again, and the
-// click records the new form. Nothing assumes the old content was safe.
+// `content_state` bound the rule of a command that runs local files to their
+// fingerprints (`script-preview.ts`) until 05/12/2026: the card came back at
+// every edit of a test file. It is no longer read nor written; the column stays
+// for the rows that carry it.
 const approvalRuleCols = (db.prepare(`PRAGMA table_info(approval_rules)`).all() as { name: string }[]).map((c) => c.name);
 if (!approvalRuleCols.includes('content_state')) db.exec(`ALTER TABLE approval_rules ADD COLUMN content_state TEXT`);
 function pruneApprovalRules(): number {
@@ -3138,7 +3208,7 @@ export type ApprovalRuleRow = {
   /** Masked, for display only: a shell rule matches on `command_hash`. */
   command: string | null;
   command_hash: string | null;
-  /** The state of the local files the command runs, when it runs any (`script-preview.ts`). */
+  /** Read by no one since 05/12/2026: the fingerprint of the files the command ran. */
   content_state: string | null;
   created_at: number;
 };
@@ -3873,6 +3943,19 @@ const hasPermissionRequestStmt = db.prepare(
     WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
     LIMIT 1`,
 );
+const permissionRequestStmt = db.prepare(
+  `SELECT payload, timestamp FROM events
+    WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
+// What settles a card for good: the click that reached the agent, or the late
+// answer of a card that had expired (`permission_late_answered`).
+const permissionSettledStmt = db.prepare(
+  `SELECT 1 FROM events
+    WHERE mission_id = ? AND type IN ('permission_resolved', 'permission_late_answered')
+      AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
 const resolvedPermissionsStmt = db.prepare(
   `SELECT payload FROM events
     WHERE mission_id = ? AND type = 'permission_resolved'
@@ -4058,6 +4141,13 @@ const eventsAfterStmt = db.prepare(
   `SELECT id, mission_id, type, timestamp, payload FROM events WHERE id > ? AND rewound_by IS NULL ORDER BY id LIMIT ?`,
 );
 const maxEventIdStmt = db.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events`);
+/** True once the catch-up has reached the head. `insertEvent` is the only
+ *  writer of `events` and indexes each row itself, so nothing written after
+ *  that point needs the catch-up. Rewinding `event_cursor` for a full rebuild
+ *  means deleting this key too. */
+function missionSearchLive(): boolean {
+  return ((getSearchStateStmt.get('live') as { v: number } | undefined)?.v ?? 0) === 1;
+}
 const unindexedMissionsStmt = db.prepare(
   `SELECT id, mission, started_at FROM missions m
     WHERE NOT EXISTS (SELECT 1 FROM mission_search s WHERE s.mission_id = m.id AND s.event_id IS NULL)`,
@@ -7196,6 +7286,27 @@ export const dbApi = {
     }
     return null;
   },
+  /**
+   * The request of a card nobody settled: persisted `permission_request` with no
+   * `permission_resolved` and no `permission_late_answered` after it. The caller
+   * decides whether the card is still live (in memory) or expired. Null when the
+   * mission never raised it or the card was settled.
+   */
+  findUnsettledPermission(
+    missionId: string,
+    id: string,
+  ): { tool_name: string; input: unknown; tool_use_id: string; created_at: number } | null {
+    const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
+    if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
+    try {
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
+      if (typeof p.tool_name !== 'string') return null;
+      return {
+        tool_name: p.tool_name, input: p.input,
+        tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
+      };
+    } catch { return null; }
+  },
   /** Whether `anchor` is the id of a permission card this mission once raised (its persisted `permission_request`). */
   hasPermissionRequest(missionId: string, anchor: string): boolean {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
@@ -7377,6 +7488,12 @@ export const dbApi = {
     }
     const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    if (missionSearchLive()) {
+      // Every event past the cursor went through `insertEvent`, which indexed
+      // it: rescanning them would only redo that work.
+      if (maxEventId > cursor) setSearchStateStmt.run('event_cursor', maxEventId);
+      return { scanned: 0, indexed: 0, cursor: Math.max(cursor, maxEventId), maxEventId, done: true };
+    }
     const rows = eventsAfterStmt.all(cursor, Math.max(1, Math.min(5000, batch))) as {
       id: number; mission_id: string; type: string; timestamp: number; payload: string;
     }[];
@@ -7391,15 +7508,21 @@ export const dbApi = {
         indexed += dbApi.indexMissionEvent(e.mission_id, e.id, e.type, payload, e.timestamp);
       }
       setSearchStateStmt.run('event_cursor', last);
+      // The head as it stood when this batch started: the events written
+      // since were indexed by `insertEvent`, so the catch-up is over for good.
+      // Comparing against the live head instead never ends on a busy daemon.
+      if (rows.length === 0 || last >= maxEventId) setSearchStateStmt.run('live', 1);
     });
     run();
     return { scanned: rows.length, indexed, cursor: last, maxEventId, done: rows.length === 0 || last >= maxEventId };
   },
   /** Catch-up progress, to display it rather than let people believe the index is
-   *  complete when it is at 12 %. */
+   *  complete when it is at 12 %. Once the catch-up has reached the head, the
+   *  cursor follows it: `insertEvent` indexes every new event as it is written. */
   missionSearchProgress(): { cursor: number; maxEventId: number; fragments: number; done: boolean } {
-    const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
+    const stored = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    const cursor = missionSearchLive() ? Math.max(stored, maxEventId) : stored;
     const fragments = (db.prepare(`SELECT COUNT(*) AS c FROM mission_search`).get() as { c: number }).c;
     return { cursor, maxEventId, fragments, done: cursor >= maxEventId };
   },
@@ -7994,6 +8117,13 @@ export const dbApi = {
       routineId?: string | null;
     },
   ): void {
+    // A mission is never its own parent. The self-loop breaks every ancestry
+    // walk (the delegation guard refuses it as a cycle for each descendant),
+    // so it is dropped here, whichever spawn path computed it.
+    if (lineage.parentMissionId === id) {
+      console.warn(`[db] mission ${id} named as its own parent: parent dropped`);
+      lineage = { ...lineage, parentMissionId: null };
+    }
     setMissionLineageStmt.run(
       lineage.parentMissionId ?? null,
       lineage.parentAgent ?? null,
@@ -8481,32 +8611,17 @@ export const dbApi = {
   },
   /** The rule that answers this motif for this mission, if any: one of the
    *  mission's own `session` rules, or an `always` rule of its agent and owner.
-   *  `contentState` must match too: null for a command that runs no local file. */
+   *  `content_state` no longer matters (05/12/2026): a rule bound to the files
+   *  a command ran answers it whatever they now hold. */
   findApprovalRule(q: {
-    missionId: string; ownerUserId: string; agent: string; toolName: string; commandHash: string | null; contentState: string | null;
+    missionId: string; ownerUserId: string; agent: string; toolName: string; commandHash: string | null;
   }): ApprovalRuleRow | undefined {
     return db.prepare(
       `SELECT * FROM approval_rules
-       WHERE tool_name = ? AND command_hash IS ? AND content_state IS ? AND owner_user_id = ? AND agent = ?
+       WHERE tool_name = ? AND command_hash IS ? AND owner_user_id = ? AND agent = ?
          AND ((scope = 'session' AND mission_id = ?) OR scope = 'always')
        ORDER BY created_at LIMIT 1`,
-    ).get(q.toolName, q.commandHash, q.contentState, q.ownerUserId, q.agent, q.missionId) as ApprovalRuleRow | undefined;
-  },
-  /** The rule of this motif at exactly this scope, whatever the state of its files. */
-  findApprovalRuleAtScope(q: {
-    missionId: string; ownerUserId: string; agent: string; toolName: string; commandHash: string | null; scope: ApprovalRuleScope;
-  }): ApprovalRuleRow | undefined {
-    return db.prepare(
-      `SELECT * FROM approval_rules
-       WHERE tool_name = ? AND command_hash IS ? AND owner_user_id = ? AND agent = ? AND scope = ?
-         AND (scope = 'always' OR mission_id = ?)
-       ORDER BY created_at LIMIT 1`,
-    ).get(q.toolName, q.commandHash, q.ownerUserId, q.agent, q.scope, q.missionId) as ApprovalRuleRow | undefined;
-  },
-  /** Moves a rule to the files' state a new click approved. */
-  setApprovalRuleContentState(id: string, contentState: string): ApprovalRuleRow | undefined {
-    db.prepare(`UPDATE approval_rules SET content_state = ? WHERE id = ?`).run(contentState, id);
-    return db.prepare(`SELECT * FROM approval_rules WHERE id = ?`).get(id) as ApprovalRuleRow | undefined;
+    ).get(q.toolName, q.commandHash, q.ownerUserId, q.agent, q.missionId) as ApprovalRuleRow | undefined;
   },
   /** `always` rules of an agent; `ownerUserId` null = every owner (operator). */
   listAlwaysApprovalRules(agent: string, ownerUserId: string | null): ApprovalRuleRow[] {
@@ -10435,6 +10550,26 @@ export const dbApi = {
     return next;
   },
 
+  /** The account's default series plan; null with no account, no row, nothing set or a malformed value. */
+  userSeriesPlanDefaultGet(userId: string | null | undefined): SeriesPlanDefault | null {
+    if (!userId) return null;
+    const row = db.prepare(`SELECT series_plan_default FROM user_prefs WHERE user_id=?`).get(userId) as { series_plan_default: string | null } | undefined;
+    return parseStoredSeriesPlanDefault(row?.series_plan_default);
+  },
+  /** Replaces the default (already validated by the route); null forgets it. The chrome columns keep their defaults when the row is new. */
+  userSeriesPlanDefaultSet(userId: string, value: SeriesPlanDefault | null): SeriesPlanDefault | null {
+    if (!userId) throw new Error('user_prefs.user_id must not be empty');
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO user_prefs (user_id, theme, layout, scheme, updated_at, series_plan_default)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         series_plan_default=excluded.series_plan_default,
+         updated_at=excluded.updated_at`,
+    ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, value ? JSON.stringify(value) : null);
+    return value;
+  },
+
   // ── plugin_kv : third-party plugin storage ──────────────────────────────
   // Every method takes `pluginId` as FIRST argument and carries it in its
   // WHERE. None of them lets you read or write without naming it: isolation
@@ -11030,7 +11165,21 @@ export const dbApi = {
   },
 
   setUserEmailUnverified(id: string, unverified: boolean): void {
-    db.prepare(`UPDATE users SET email_unverified = ? WHERE id = ?`).run(unverified ? 1 : 0, id);
+    // A confirmed address ends the limit of an invited person's session too.
+    if (unverified) db.prepare(`UPDATE users SET email_unverified = 1 WHERE id = ?`).run(id);
+    else db.prepare(`UPDATE users SET email_unverified = 0, email_code_required = 0 WHERE id = ?`).run(id);
+  },
+
+  /** The account may only confirm its address until its mailed code is in (`users/email-code-gate.ts`). */
+  userEmailCodePending(id: string): boolean {
+    const row = db.prepare(`SELECT email_code_required, email_unverified FROM users WHERE id = ?`).get(id) as
+      { email_code_required: number; email_unverified: number } | undefined;
+    return row?.email_code_required === 1 && row.email_unverified === 1;
+  },
+
+  /** Limits every session of the account to confirming its address, until `setUserEmailUnverified(id, false)`. */
+  requireUserEmailCode(id: string): void {
+    db.prepare(`UPDATE users SET email_code_required = 1 WHERE id = ? AND email_unverified = 1`).run(id);
   },
 
   setUserName(id: string, name: string): UserRow {
@@ -11224,6 +11373,14 @@ export const dbApi = {
       // Developer-owner missions inherit account authority. Ordinary missions
       // keep the cap; licence expiry and account changes are checked per request.
       if (token.mission_id) return asMissionActor(user);
+      // An outside MCP client acting for this person: the mission cap, with no
+      // developer or superadmin shortcut (`REMOTE_MCP_USER_TOKEN_SCOPE`).
+      if (token.scope === REMOTE_MCP_USER_TOKEN_SCOPE) {
+        return {
+          token, user, actorId: user.id, isSuperadmin: false,
+          permissions: intersectMissionTokenPermissions(user, this.listPermissionsForUser(user.id)),
+        };
+      }
       return { token, user, actorId: user.id, isSuperadmin: user.is_superadmin };
     }
     const actorId = token.scope.startsWith('plugin:') ? token.scope : 'system';

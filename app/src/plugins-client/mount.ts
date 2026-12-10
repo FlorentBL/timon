@@ -10,6 +10,7 @@
 
 import {
   isLayoutSurfaceAllowed,
+  isModuleExplicitlyOn,
   isModuleOn,
   isThemeSurfaceAllowed,
   isZoneVisible,
@@ -26,20 +27,11 @@ import type { BundledClientPlugin } from './types';
 import { UI_LAYOUT_MODULE } from './ui-layout';
 import { UI_THEME_MODULE } from './ui-theme';
 
-/**
- * Off-by-default modules are not shown on a guess: capabilities not loaded
- * yet, or silent about the module, would flash their surfaces in on every
- * install where they are off.
- */
-function explicitlyOn(caps: Capabilities | null, module: string): boolean {
-  return caps?.modules.find((entry) => entry.id === module)?.active === true;
-}
-
 export function mountBundledClients(caps: Capabilities | null, plugins: readonly BundledClientPlugin[] = BUNDLED_CLIENT_PLUGINS): () => void {
   const disposers: Array<() => void> = [];
   const remote = activeMachineId() !== LOCAL_MACHINE_ID;
   for (const plugin of plugins) {
-    const on = plugin.anchoredLocally ? remote || explicitlyOn(caps, plugin.module) : isModuleOn(caps, plugin.module);
+    const on = plugin.anchoredLocally ? remote || isModuleExplicitlyOn(caps, plugin.module) : isModuleOn(caps, plugin.module);
     if (!on) continue;
     // The product palette is a theme like any other: a viewer whose theme
     // surfaces are restricted must be able to leave the `theme` slot empty,

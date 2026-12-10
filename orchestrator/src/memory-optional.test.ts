@@ -75,7 +75,7 @@ test('module off: the spawn preamble is well formed, without its memory section'
 
   const off = withMemory(false, () => buildEffectivePrompt(agent, cfg, backend, 'une mission quelconque'));
   assert.match(off, /# Runtime context — Timon/, 'the head of the preamble stays');
-  assert.match(off, /## Asking the user — hard rule/, 'the tail of the preamble stays');
+  assert.match(off, /## Acting and asking the user/, 'the tail of the preamble stays');
   // The preamble only talks about Timon: the test command is the
   // user's, it lives in their memory rules or the project AGENTS.md.
   assert.doesNotMatch(off, /npm test/);
@@ -83,7 +83,7 @@ test('module off: the spawn preamble is well formed, without its memory section'
   assert.doesNotMatch(off, /timon memory rule add/, 'no memory gesture prescribed any more');
   assert.doesNotMatch(off, /🧠/, 'no recall block injected');
   // Order: the tail follows the head without a gap or a duplicate.
-  assert.ok(off.indexOf('# Runtime context — Timon') < off.indexOf('## Asking the user — hard rule'));
+  assert.ok(off.indexOf('# Runtime context — Timon') < off.indexOf('## Acting and asking the user'));
 
   const on = withMemory(true, () => buildEffectivePrompt(agent, cfg, backend, 'une mission quelconque'));
   assert.match(on, /## Timon memory/, 'module on: the section comes back');

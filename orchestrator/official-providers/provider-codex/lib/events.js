@@ -133,6 +133,15 @@ function retryKind(cause) {
         return 'server';
     return 'transport';
 }
+/**
+ * What a tool refused by Codex's Auto-review shows. The JSON stream gives only `status: "declined"`,
+ * no output and no exit code; the reviewer's reason goes to the model and to stderr, not here. Without
+ * this, the refusal read as a command that succeeded with an empty output.
+ */
+function declinedText(output) {
+    const text = String(output ?? '').trim();
+    return text || "Declined by Codex's automatic approval review: it did not run.";
+}
 function mapCodexItem(item) {
     switch (item.type) {
         case 'agent_message':
@@ -164,9 +173,10 @@ function mapCodexItem(item) {
                 }];
         case 'command_execution': {
             const cmd = String(item.command ?? '');
-            const out = String(item.aggregated_output ?? '');
+            const declined = item.status === 'declined';
+            const out = declined ? declinedText(item.aggregated_output) : String(item.aggregated_output ?? '');
             const exit = item.exit_code ?? null;
-            const failed = item.status === 'failed' || (exit !== null && exit !== 0);
+            const failed = declined || item.status === 'failed' || (exit !== null && exit !== 0);
             return [
                 {
                     type: 'assistant',
@@ -242,9 +252,11 @@ function mapCodexItem(item) {
         }
         case 'file_change': {
             const changes = item.changes;
-            const summary = (changes ?? [])
+            const declined = item.status === 'declined';
+            const listed = (changes ?? [])
                 .map((c) => `${c.kind}: ${c.path}`).join('\n');
-            const failed = item.status === 'failed';
+            const summary = declined ? `${declinedText('')}${listed ? `\n${listed}` : ''}` : listed;
+            const failed = declined || item.status === 'failed';
             // `item.completed` = patch already applied (or already failed) by the
             // time of the event: unlike `command_execution`, this case used to emit
             // only the `tool_use` with no paired `tool_result`. On the UI side, a

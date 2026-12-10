@@ -230,3 +230,28 @@ test('a plan opened again while a task of the job runs on the branch offers it, 
   assert.equal(same.integration?.branch, 'feat/existing');
   assert.equal(same.integration?.kind, 'existing');
 });
+
+test('the job under way on a new branch: new while it is still to be cut, existing once the repository has it', async () => {
+  const p = mkProject({ pr: true });
+  const first = await open('held-new', p.agent).answer({ branch: { kind: 'new', name: 'held-topic' } });
+  assert.equal(first.integration?.kind, 'new');
+  dbApi.createTask('held-new-task', 'Front', p.agent, { type: 'code', project: p.slug, seriesId: 'held-new', creatorMissionId: 'held-new', baseBranch: 'feat/held-topic' });
+  dbApi.setTaskIntegration('held-new-task', 'pr', 'origin/main');
+  // Not cut yet: the form's "carry on" (existing) leaves it new, for the dispatcher to cut.
+  const waiting = open('held-new', p.agent);
+  assert.equal(waiting.landing?.continues, true);
+  assert.equal(waiting.landing?.kind, 'new');
+  const carried = await waiting.answer({ branch: { kind: 'existing', name: 'feat/held-topic' } });
+  assert.equal(carried.behavior, 'allow');
+  assert.equal(carried.integration?.kind, 'new');
+  assert.match(carried.integration!.note, /which the daemon cuts from origin\/main/);
+  assert.equal(dbApi.getSeriesPlanLanding('held-new')?.branch_kind, 'new');
+  // Made since, by the pilot or the dispatcher: the job's own, taken as it is.
+  git(p.repo, 'branch', 'feat/held-topic');
+  const made = open('held-new', p.agent);
+  assert.equal(made.landing?.kind, 'existing');
+  const taken = await made.answer({ branch: { kind: 'existing', name: 'feat/held-topic' } });
+  assert.equal(taken.integration?.kind, 'existing');
+  assert.match(taken.integration!.note, /existing branch `feat\/held-topic`/);
+  assert.equal(dbApi.getSeriesPlanLanding('held-new')?.branch_kind, 'existing');
+});

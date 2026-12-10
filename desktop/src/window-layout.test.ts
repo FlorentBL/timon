@@ -188,12 +188,12 @@ test('TODO #760: a layout written before routes, or a route that is not a page, 
   const h = home();
   const { route: _omitted, ...older } = saved({ machineId: 'vps' });
   writeFileSync(join(h, 'window-layout.json'), JSON.stringify({
-    windows: [older, ...['https://evil.example/', '//evil.example', '/\\evil.example', '/\t/evil', '/setup', '/login?next=/', '/api/ui/tasks', 42]
+    windows: [older, ...['https://evil.example/', '//evil.example', '/\\evil.example', '/\t/evil', '/setup', '/login?next=/', '/verify-email', '/api/ui/tasks', 42]
       .map((route) => ({ ...saved(), route }))],
   }));
   const read = readWindowLayout(h).windows;
-  assert.equal(read.length, 9, 'the windows are kept, only their page is dropped');
-  assert.deepEqual(read.map((w) => w.route), Array(9).fill(null));
+  assert.equal(read.length, 10, 'the windows are kept, only their page is dropped');
+  assert.deepEqual(read.map((w) => w.route), Array(10).fill(null));
   assert.equal(read[0]!.machineId, 'vps');
 });
 

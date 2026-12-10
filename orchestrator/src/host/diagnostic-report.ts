@@ -129,8 +129,9 @@ export function diagnosticFindings(facts: DiagnosticFacts): Finding[] {
     // A Timon (or Node) process that holds the port without replying is a
     // daemon still booting or stuck in a long synchronous task, not an
     // intruder: say so, or the reader kills it and starts over (21/10/2026).
-    findings.push(/\[(timon(\.exe)?|node|electron)\]/i.test(port.detail)
-      ? { id: 'port-held', text: `Nothing answers on ${origin}, yet a Timon process holds its port (${port.detail}): `
+    // Windows names carry `.exe`: the daemon itself shows as `[node.exe]` (#345).
+    findings.push(TIMON_PROCESS_NAME.test(port.detail)
+      ? { id: 'port-held', text: `Nothing answers on ${origin}, yet a Timon or Node process holds its port (${port.detail}): `
         + 'the daemon is still starting, or busy with a long task. Wait a few minutes and run this diagnostic again; '
         + 'if it persists, the end of the daemon log says what it was doing.' }
       : { id: 'port-held', text: `Nothing answers on ${origin}, yet its port is taken — ${port.detail}.` });
@@ -149,15 +150,27 @@ export function diagnosticFindings(facts: DiagnosticFacts): Finding[] {
   return findings;
 }
 
+/** Executable names the daemon runs under, on every system (`[node.exe]` on Windows). */
+const TIMON_PROCESS_NAME = /\[(timon|node|electron)(\.exe)?\]/i;
+
+/**
+ * How long the doctor waits for `/api/health`. A healthy daemon answers in
+ * milliseconds and nothing listening is refused at once, so only a daemon
+ * busy with a long synchronous task ever waits this long: 1.5 s called a
+ * loaded daemon dead (#345, event-loop stalls of 2.4 s), 4 s still bounds a
+ * wedged one.
+ */
+export const DAEMON_PROBE_TIMEOUT_MS = 4000;
+
 /** The daemon's public probe, read as the desktop reads it (`desktop/src/health.ts`). */
-export async function probeDaemon(origin: string, home: string, timeoutMs = 1500): Promise<Health> {
+export async function probeDaemon(origin: string, home: string, timeoutMs = DAEMON_PROBE_TIMEOUT_MS): Promise<Health> {
   try {
     const res = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' });
     const body = await res.json().catch(() => null) as { service?: unknown; instance?: unknown } | null;
     if (!res.ok || body?.service !== 'timon') return { kind: 'foreign', status: res.status };
     return body.instance === instanceId(home) ? { kind: 'ours' } : { kind: 'other-timon' };
   } catch (error) {
-    return { kind: 'none', error: probeFailureReason(error) };
+    return { kind: 'none', error: probeFailureReason(error, timeoutMs) };
   }
 }
 
@@ -167,10 +180,10 @@ export async function probeDaemon(origin: string, home: string, timeoutMs = 1500
  * daemon holds the port and does not reply". Same wording as
  * `desktop/src/health.ts` (two packages, no shared module).
  */
-export function probeFailureReason(e: unknown): string {
+export function probeFailureReason(e: unknown, timeoutMs?: number): string {
   const error = e as { name?: string; message?: string; cause?: { code?: string; message?: string; errors?: { code?: string }[] } } | null;
   if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-    return 'connected, but no reply in time: the daemon is still starting, or busy';
+    return `connected, but no reply ${timeoutMs === undefined ? 'in time' : `within ${timeoutMs} ms`}: the daemon is still starting, or busy`;
   }
   // `localhost` resolves to two addresses: undici then wraps both failures in
   // an AggregateError whose own `code` is empty.

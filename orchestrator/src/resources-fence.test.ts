@@ -21,13 +21,13 @@ import { createSeatbeltFence } from './host/darwin.js';
 import { SANDBOX_EXEC } from './host/seatbelt.js';
 import { createLinuxHost } from './host/linux.js';
 import { hasSystemd } from './host/systemd.js';
-import { systemWritableFolders, type FencePolicy } from './host/isolation.js';
+import { resolveFence, systemWritableFolders, type FencePolicy } from './host/isolation.js';
 import { TIMON_HOME, WORKSPACE_DIR, agentDir } from './paths.js';
 import { configuredAgentCwd } from './agent-config.js';
 import type { HostFence, HostFenceProbe, HostFenceWitness } from './host/types.js';
 import {
   fenceLaunchFailure, launchErrorStatus, missionLaunchErrorBody, fenceMissionCommand, fencePolicyFile, fenceWitnessFailure, hostFenceStatus, MissionFenceRefusedError, noteFenceLaunchFailure,
-  missionFenceExpected, resetFenceLaunchFailureForTest, watchFencedLaunch, wrapMissionLaunch, type MissionFenceOutcome,
+  missionFenceExpected, missionUnixSocketsDenied, resetFenceLaunchFailureForTest, watchFencedLaunch, wrapMissionLaunch, type MissionFenceOutcome,
 } from './resources.js';
 
 // The fence checks every grant on the path it resolves to: the tree exists,
@@ -106,6 +106,20 @@ test('a fence that answers wraps the CLI, with the policy under the folder no mi
   assert.equal(fence.policies[0]?.enabled, true);
   assert.ok(fence.policies[0]?.rw.includes(TARGET.cwd), 'the policy is the daemon\'s own projection of the target');
   assert.deepEqual(warnings, []);
+});
+
+test('an unguarded launch hands the launcher the fence that keeps only Timon\'s own files', () => {
+  const fence = fakeFence({ available: true, abi: 6 });
+  const launch = fenceMissionCommand('/usr/bin/claude', ['-p'], 'unit-u1', { ...TARGET, unguarded: true }, { mode: 'auto', fence, warn: () => {} });
+  const policy = fence.policies[0];
+  assert.equal(policy?.unguarded, true);
+  assert.equal(policy?.unixSockets, 'allow');
+  assert.ok(policy?.deny.includes(TH), 'the Timon home stays refused');
+  assert.equal(launch.fence?.state === 'fenced' && launch.fence.policy, policy, 'a refusal is checked against that very policy');
+  const guarded = fakeFence({ available: true, abi: 6 });
+  fenceMissionCommand('/usr/bin/claude', ['-p'], 'unit-u2', TARGET, { mode: 'auto', fence: guarded, warn: () => {} });
+  assert.equal(guarded.policies[0]?.unguarded, undefined);
+  assert.equal(guarded.policies[0]?.unixSockets, 'deny');
 });
 
 /* ── A CLI's own sandbox under the fence (`PermissionStrategy.nestedSandbox`) ── */
@@ -1027,6 +1041,43 @@ test('a launch is expected fenced against the keychain only with a ready fence a
   assert.equal(missionFenceExpected({ agent: 'coder' }, on(isolation('auto', { writable: ['~/'] }))), false, 'the whole home, globally');
   assert.equal(missionFenceExpected({ agent: 'coder' }, on(isolation('auto', { writable: ['~/Library/Caches'] }))), true, 'a sibling folder');
   assert.equal(missionFenceExpected({ agent: 'coder' }, { ...on(byAgent), platform: 'linux' }), true, 'no such store off macOS');
+  // An unguarded mission's fence writes the whole home: the CLI renews its entry in place.
+  assert.equal(missionFenceExpected({ agent: 'other', unguarded: true }, on(isolation('auto'))), false, 'an unguarded mission');
+  assert.equal(missionFenceExpected({ agent: 'other', unguarded: false }, on(isolation('auto'))), true);
+});
+
+test('a launch is told its fence refuses Unix sockets only when a ready fence refuses them to that mission', () => {
+  const isolation = (filesystem: 'auto' | 'off', extra: Record<string, unknown> = {}) =>
+    TimonConfigSchema.parse({ host: { isolation: { filesystem, ...extra } } });
+  const ready = fakeFence({ available: true, abi: 6 });
+  const on = (cfg: ReturnType<typeof isolation>, fence: HostFence | undefined = ready) => ({ cfg, fence });
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, on(isolation('auto'))), true, 'the default refuses them');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, on(isolation('off'))), false, 'isolation off');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, on(isolation('auto'), fakeFence({ available: false, reason: 'no Landlock' }))), false,
+    'a machine without the mechanism launches unfenced in `auto`');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, { ...on(isolation('auto')), fence: undefined }), false, 'no fence on this OS');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder', unguarded: true }, on(isolation('auto'))), false, 'an unguarded mission');
+
+  const cases: Array<[ReturnType<typeof isolation>, { agent: string; project?: string; unguarded?: boolean; providerUnixSockets?: boolean }, boolean]> = [
+    [isolation('auto'), { agent: 'coder' }, true],
+    [isolation('auto', { unixSockets: 'allow' }), { agent: 'coder' }, false],
+    [isolation('auto', { exceptions: { agents: { coder: { unixSockets: 'allow' } } } }), { agent: 'coder' }, false],
+    [isolation('auto', { exceptions: { agents: { coder: { unixSockets: 'allow' } } } }), { agent: 'other' }, true],
+    [isolation('auto', { exceptions: { projects: { site: { unixSockets: 'allow' } } } }), { agent: 'coder', project: 'site' }, false],
+    // The agent's exception wins over its project's.
+    [isolation('auto', { exceptions: { projects: { site: { unixSockets: 'allow' } }, agents: { coder: { unixSockets: 'deny' } } } }), { agent: 'coder', project: 'site' }, true],
+    [isolation('auto', { unixSockets: 'deny' }), { agent: 'coder', unguarded: true }, false],
+    // The provider asked for them on this launch (`PermissionStrategy.fenceUnixSockets`), over any exception.
+    [isolation('auto'), { agent: 'coder', providerUnixSockets: true }, false],
+    [isolation('auto', { exceptions: { agents: { coder: { unixSockets: 'deny' } } } }), { agent: 'coder', providerUnixSockets: true }, false],
+    [isolation('auto'), { agent: 'coder', providerUnixSockets: false }, true],
+  ];
+  for (const [cfg, target, denied] of cases) {
+    const said = JSON.stringify(target);
+    assert.equal(missionUnixSocketsDenied(target, on(cfg)), denied, said);
+    // What the provider is told is what the launch then resolves.
+    assert.equal(resolveFence(cfg, { ...TARGET, ...target }).unixSockets === 'deny', denied, `policy, ${said}`);
+  }
 });
 
 test('an exception on a folder that does not exist is said once, naming the setting', async () => {

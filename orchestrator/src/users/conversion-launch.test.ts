@@ -129,7 +129,11 @@ test('a codex conversion runs in a read-only sandbox with its shell switched off
   assert.equal(run.error, undefined);
   assert.ok(run.spawned);
   const level = run.args[run.args.indexOf('--sandbox') + 1];
-  if (run.policy !== null) {
+  if (run.args[0] === '--policy') {
+    // Under the Landlock fence (a Linux machine with the fence launcher built) codex's
+    // own sandbox cannot start either: switched off, the fence applies the level instead.
+    assert.equal(level, 'danger-full-access');
+  } else if (run.policy !== null) {
     // Under the Seatbelt fence (macOS) codex's own sandbox cannot start: it is
     // switched off, and the fence keeps the working tree read-only instead.
     assert.equal(level, 'danger-full-access');

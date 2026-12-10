@@ -155,7 +155,8 @@ function levelOf(mode: string | null | undefined): number | null {
  * The level a caller really runs in, as a mode name.
  *
  * First the mode the backend really honours (`resolvedPermissionModeFor`): on a
- * provider that declares its supported modes, any other one runs in `plan`.
+ * provider that declares its supported modes, an `auto` it leaves out runs in
+ * `acceptEdits` and any other one in `plan`.
  * Then a sandbox dialect freezes privileges at spawn and has no card: its `default`
  * (and an unset mode, which reads as `default`) is the workspace-write sandbox,
  * not the lowest rung of Claude's ladder. Taking the label at face value would

@@ -52,18 +52,26 @@ export function useMissionSearch(q: string | null): MissionSearchState {
  * The results of the Missions widget's search: one row per mission, the
  * information across the width — title, highlighted excerpt, agent, date —
  * and the one action as an icon on hover. A click reopens the mission in the
- * chat, as a row of the normal list does.
+ * chat, as a row of the normal list does; a right-click opens the row's menu,
+ * where an archived result offers its restore without a detour through the
+ * Archives view.
  */
 export function MissionSearchResults({
   state,
   currentMissionId,
   identityOf,
   onPick,
+  onMenu,
+  archivedNow,
 }: {
   state: Exclude<MissionSearchState, { phase: 'idle' }>;
   currentMissionId: string | null;
   identityOf: (name: string) => AgentIdentity;
   onPick: (id: string) => void;
+  /** Right-click on a row; absent = the browser's own menu. */
+  onMenu?: (result: MissionSearchResult, x: number, y: number) => void;
+  /** Archives and restores made since the answer was read: they win over its `archived`. */
+  archivedNow?: Readonly<Record<string, boolean>>;
 }) {
   const answer = state.phase === 'done' ? state.answer : state.phase === 'loading' ? state.previous : null;
   const results = answer?.results ?? [];
@@ -87,28 +95,35 @@ export function MissionSearchResults({
       {results.map((r) => (
         <ResultRow
           key={r.mission_id}
-          result={r}
+          result={archivedNow && r.mission_id in archivedNow ? { ...r, archived: archivedNow[r.mission_id] } : r}
           q={state.q}
           on={r.mission_id === currentMissionId}
           agentLabel={identityOf(r.agent_name).name || r.agent_name}
           onPick={onPick}
+          onMenu={onMenu}
         />
       ))}
     </div>
   );
 }
 
-function ResultRow({ result: r, q, on, agentLabel, onPick }: {
+function ResultRow({ result: r, q, on, agentLabel, onPick, onMenu }: {
   result: MissionSearchResult;
   q: string;
   on: boolean;
   agentLabel: string;
   onPick: (id: string) => void;
+  onMenu?: (result: MissionSearchResult, x: number, y: number) => void;
 }) {
   const title = missionDisplayTitle({ id: r.mission_id, title: r.title, task_title: r.task_title, mission: r.mission }, i18n('missionRail.emptyTitle'));
   const shortTaskId = r.task_id ? r.task_id.slice(0, 8) : null;
   return (
-    <div className="group relative mb-px" data-mission-search-row={r.mission_id} data-mission-archived={r.archived ? '' : undefined}>
+    <div
+      className="group relative mb-px"
+      data-mission-search-row={r.mission_id}
+      data-mission-archived={r.archived ? '' : undefined}
+      onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(r, e.clientX, e.clientY); } : undefined}
+    >
       <button
         type="button"
         onClick={() => onPick(r.mission_id)}

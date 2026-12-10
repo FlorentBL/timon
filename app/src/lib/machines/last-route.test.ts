@@ -48,7 +48,7 @@ test('safeRoute refuses anything that could leave the origin', () => {
 });
 
 test('safeRoute drops pages that are not a place to land on, and the Settings overlay', () => {
-  for (const raw of ['/login', '/login?next=/chat', '/setup', '/setup/agent', '/invite?token=x', '/confirm-email/abc', '/api/ui/agents', '/_next/static/x.js']) {
+  for (const raw of ['/login', '/login?next=/chat', '/setup', '/setup/agent', '/invite?token=x', '/confirm-email/abc', '/verify-email', '/api/ui/agents', '/_next/static/x.js']) {
     assert.equal(safeRoute(raw), null, raw);
   }
   // Prefixes are whole segments: `/settings-like` is not `/setup`.

@@ -77,12 +77,17 @@ function listDocs(dir, base = dir) {
   return out.sort();
 }
 
-/** Reads every page of the docs tree: file, route, title, description, body. */
+/**
+ * Reads every page of the docs tree: file, route, title, description, body.
+ * A `draft: true` page is left out, as the production build of the site
+ * leaves it out: a feature not released yet is documented nowhere.
+ */
 export function collectPages(docsDir = DOCS_DIR) {
-  return listDocs(docsDir).map(file => {
+  return listDocs(docsDir).flatMap(file => {
     const {data, body} = parseFrontMatter(readFileSync(join(docsDir, ...file.split('/')), 'utf8'));
+    if (data.draft === 'true') return [];
     const route = routeOf(file, data);
-    return {file, route, title: data.title || firstHeading(body) || file, description: data.description ?? '', body};
+    return [{file, route, title: data.title || firstHeading(body) || file, description: data.description ?? '', body}];
   });
 }
 
