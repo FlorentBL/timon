@@ -315,7 +315,8 @@
       "origin": {
         "upload": "une archive envoyée depuis ce navigateur",
         "path": "un fichier de cet ordinateur",
-        "detected": "le dossier des plugins"
+        "detected": "le dossier des plugins",
+        "catalog": "le catalogue de plugins de Timon"
       },
       "alreadyInstalled": "La version {version} est déjà installée. L'installation la remplace.",
       "replacesPackage": "Cet identifiant appartenait à {pkg}, un autre paquet qui n'est plus installé. Installer celui-ci retire ce qui avait été accordé à {pkg} : secrets du coffre, hôtes ouverts, approbations. Ses réglages et ses données sont effacés (les réglages secrets devront être ressaisis) et son dossier de données part en corbeille. Les connexions des utilisateurs repassent en attente d'approbation et leurs clés sont effacées.",
@@ -415,6 +416,116 @@
       "pickArchiveRemote": "Choisir une archive de plugin sur la machine connectée…",
       "uploadArchive": "Envoyer une archive depuis cet ordinateur…",
       "hintRemote": "Un dossier de plugin ou son archive .tgz ou .zip sur la machine à laquelle cette fenêtre est connectée, ou une archive envoyée depuis cet ordinateur. Vous verrez sa fiche avant que quoi que ce soit ne soit installé."
+    },
+    "catalog": {
+      "publisher": "Publié par {publisher}",
+      "beta": "Bêta",
+      "trust": {
+        "official": "Officiel",
+        "verified": "Vérifié",
+        "community": "Communauté"
+      },
+      "trustHint": {
+        "official": "Fait par l'équipe de Timon.",
+        "verified": "Une personne a relu son code, et l'identité de l'éditeur a été vérifiée.",
+        "community": "Contrôles automatiques seulement : personne n'a encore relu son code."
+      },
+      "disclaimerTitle": {
+        "official": "Plugin de Timon",
+        "verified": "Plugin tiers, relu"
+      },
+      "disclaimer": {
+        "official": "Fait par l'équipe de Timon. Une fois installé, il s'exécute dans Timon avec les droits de votre compte.",
+        "verified": "Une personne a relu ce plugin avant son entrée au catalogue, mais Timon ne garantit pas ce qu'il fait. Une fois installé, il s'exécute dans Timon avec les droits de votre compte."
+      },
+      "checksTitle": "Vérifié sur cet ordinateur",
+      "checks": {
+        "indexSigned": "La liste du catalogue est signée par Timon et à jour",
+        "archiveDigest": "Le téléchargement est identique à celui que le catalogue a signé",
+        "packageSignature": "Les fichiers portent la signature du catalogue ({keyId})",
+        "publisherSignature": "L'éditeur a signé ce qu'il a envoyé",
+        "notRevoked": "Non révoqué",
+        "compatible": "Fonctionne avec ce Timon (Node {node})",
+        "reviewed": "Son code a été relu par une personne",
+        "automated": "Pas relu par une personne : contrôles automatiques seulement"
+      },
+      "permissionsTitle": "Ce qu'il pourra faire",
+      "permissionsNone": "Rien au-delà de sa propre surface.",
+      "sensitive": "(sensible)",
+      "permission": {
+        "httpOutbound": "Accéder à internet",
+        "httpPublic": "Ouvrir des pages accessibles à tous, sans connexion",
+        "httpPublicImages": "Afficher des images d'adresses publiques",
+        "hostExec": "Lancer des programmes sur cet ordinateur",
+        "mcpIssue": "Donner aux agents l'accès aux outils de Timon",
+        "missions": "Lancer, lire ou piloter des missions d'agents",
+        "kanban": "Lire ou modifier les tâches du Kanban",
+        "todos": "Lire ou modifier le carnet TO DO",
+        "triggers": "Lire, modifier ou déclencher des déclencheurs",
+        "routines": "Lire ou modifier des routines",
+        "pipelines": "Lire, modifier ou lancer des pipelines",
+        "notify": "Vous envoyer des notifications",
+        "storage": "Garder ses propres données sur cet ordinateur",
+        "settings": "Avoir ses propres réglages",
+        "secrets": "Utiliser des secrets du coffre",
+        "accounts": "Lire ou gérer des comptes",
+        "plugins": "Lire ou gérer d'autres plugins",
+        "system": "Lire l'état et les journaux de Timon",
+        "backup": "Lire ou gérer les sauvegardes",
+        "browser": "Utiliser le navigateur intégré",
+        "docs": "Lire la documentation de Timon",
+        "license": "Lire la licence",
+        "users": "Lire la liste des utilisateurs",
+        "events": "Écouter ou publier des événements de Timon",
+        "realtime": "Envoyer des mises à jour en direct à l'interface",
+        "usage": "Lire ou enregistrer la consommation",
+        "backends": "Lire ou ajouter des fournisseurs d'IA",
+        "workflows": "Lire ou lancer des workflows",
+        "transports": "Ajouter un moyen d'acheminer des messages",
+        "connections": "Lire ou gérer des connexions à des services extérieurs",
+        "webhooks": "Recevoir des appels de services extérieurs",
+        "agents": "Lire ou gérer des agents",
+        "messages": "Lire ou envoyer des messages entre agents",
+        "skills": "Lire ou modifier des skills",
+        "mcpServers": "Lire ou modifier des serveurs MCP",
+        "uiDocuments": "Lire ou afficher des documents dans le chat",
+        "questions": "Lire ou répondre à des questions",
+        "notifications": "Lire ou modifier des notifications",
+        "memory": "Lire ou modifier la mémoire des agents",
+        "projects": "Lire ou gérer des projets",
+        "series": "Lire ou gérer des séries de tâches",
+        "worktrees": "Lire ou gérer des worktrees",
+        "layout": "Lire ou proposer des dispositions de l'interface",
+        "chat": "Ajouter des médias ou des commandes au chat",
+        "onboarding": "Lire vos réponses d'accueil",
+        "dictation": "Fournir un moteur de dictée",
+        "forge": "Lire ou proposer des changements sur des forges de code",
+        "google": "Utiliser votre connexion Google"
+      },
+      "childrenTitle": "Installés aussi depuis le catalogue",
+      "childGrantsLater": "Rien ne lui est accordé par ce clic : ce dont il a besoin se demande sur sa propre page.",
+      "childAbsent": "Absent du catalogue : le bundle s'installe sans lui.",
+      "childRefused": {
+        "revoked": "Révoqué par le catalogue : non installé.",
+        "other": "Non proposé sur cet ordinateur : non installé."
+      },
+      "requires": {
+        "api": "Nécessite un Timon plus récent que {version}.",
+        "node": "Nécessite Node {range} ; ce Timon fait tourner les plugins sur Node {node}."
+      },
+      "errors": {
+        "catalog-off": "Le catalogue de plugins est désactivé sur ce Timon.",
+        "catalog-empty": "Le catalogue de plugins n'a pas encore été lu. Réessayez dans un instant.",
+        "not-in-catalog": "Ce plugin n'est pas dans le catalogue.",
+        "version-not-found": "Le catalogue ne propose pas cette version.",
+        "yanked": "Son éditeur a retiré cette version.",
+        "revoked": "Le catalogue a révoqué ce plugin : il n'est pas installé.",
+        "incompatible": "Cette version ne fonctionne pas avec ce Timon.",
+        "download-failed": "Le plugin n'a pas pu être téléchargé. Vérifiez la connexion et réessayez.",
+        "size-mismatch": "Le téléchargement n'a pas la taille annoncée par le catalogue : il a été jeté.",
+        "sha256-mismatch": "Le téléchargement n'est pas celui que le catalogue a signé : il a été jeté.",
+        "catalog-mismatch": "Le paquet n'est pas celui que le catalogue a signé : il a été jeté."
+      }
     },
     "team": {
       "unsigned": "Non signé",
