@@ -17,7 +17,7 @@ const OPEN_APP_RULE = 'To launch or bring back an application, use computer_open
 // Waiting for a change beats a fixed pause: it returns as soon as the condition holds, and says when it never did.
 const WAIT_FOR_RULE = ' After an action, prefer computer_wait_for to a fixed computer_wait: it returns as soon as the window, the element or the screen is ready.';
 // What the client puts in the agent's instructions while this server is attached.
-const INSTRUCTIONS = `Computer use drives the user's screen through Timon, application by application, as the user allowed. If an action is refused with computer_screen_locked, the screen is locked, asleep or taken by another user's session: stop, tell the user, and never try to unlock it or type a password. ${OPEN_APP_RULE} Read a window with computer_a11y_tree and act by element first; take a screenshot and click in pixels only when the element is missing from the tree. Never type a password, a one-time code or a payment detail: ask the user to do it.${WAIT_FOR_RULE}`;
+const INSTRUCTIONS = `Computer use drives the user's screen through Timon, application by application, as the user allowed. If an action is refused with computer_screen_locked, the screen is locked, asleep or taken by another user's session: stop, tell the user, and never try to unlock it or type a password. ${OPEN_APP_RULE} Read a window with computer_a11y_tree and act by element first; when you need to see the screen, take the screenshot with marks: true and click by mark number rather than by guessed pixels. Never type a password, a one-time code or a payment detail: ask the user to do it.${WAIT_FOR_RULE}`;
 // The steps computer_actions accepts: the commands that act or wait, never one that reads.
 const BATCH_ACTIONS = ['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll', 'wait', 'wait_for', 'focus_window', 'open_app', 'a11y_action'];
 const A11Y_ACTIONS = ['press', 'focus', 'set_value', 'select', 'expand', 'collapse', 'show_menu', 'scroll_into_view'];
@@ -29,26 +29,31 @@ const MAX_STEPS = 20;
 // A wide screen (32:9) shrunk to 1024 px is unreadable: one window keeps its text at the same cost.
 const ONE_WINDOW = ' Pass windowId (an id from computer_list_windows, or "front" for the window in front) to capture only that window: on a wide screen it stays readable at 1024 px. Its application must be allowed in the foreground mode, and the coordinates of the next actions are pixels of that capture.';
 const WINDOW_ID = { type: 'string', minLength: 1, maxLength: 64, description: 'An id from computer_list_windows, or "front".' };
+// Numbers on the picture: the agent names an element instead of guessing its coordinates.
+const MARKS = ' Set marks: true to number the elements you can act on (buttons, fields, links...) on the picture: the answer lists them as marks [{n, id, role, name, x, y, w, h}] in the capture\'s pixels, and computer_click, computer_double_click, computer_move, computer_scroll and computer_a11y_action then take mark: n instead of x and y or an id. A number holds until the next capture, and computer_mark_stale means take a new annotated capture. maxMarks caps them (80 by default). marksUnavailable: true means this window has no numbers (a game, a canvas, or no helper on this machine): use coordinates.';
+const MARKS_ARGS = { marks: { type: 'boolean' }, maxMarks: { type: 'integer', minimum: 1, maximum: 200 } };
+const MARK = { type: 'integer', minimum: 1, maximum: 200, description: 'The number of a mark of the last annotated screenshot.' };
+const BY_MARK = ' Or give mark (the number of the last screenshot taken with marks: true) instead of x and y: its centre is used.';
 const tools = [
   { name: 'computer_a11y_tree', description: `Read a window as a tree of elements (buttons, fields, menus...), with no screenshot. One line per element, indented by depth: #id role "name" = value [actions] @x,y. The id is what follows the first "#". Without windowId it reads the window in front. Use query to find an element by part of its name, value or role (case does not matter): the answer keeps the matches and the elements that contain them, and only those count against maxNodes, so a query is the way to search a large window. Roles: button, textfield, textarea, checkbox, radio, combobox, list, listitem, menu, menuitem, menubar, tab, tablist, link, image, text, group, window, toolbar, table, row, cell, slider, scrollbar, other. Ids last as long as the interface does not change: an a11y_element_stale error means read the tree again. Set withBounds only if you need the positions (in screenshot pixels); an element whose position the system cannot give has no @x,y.${A11Y_FIRST}`, inputSchema: schema({
     windowId: { type: 'string', minLength: 1, maxLength: 64 }, query: { type: 'string', maxLength: 200 },
     maxDepth: { type: 'integer', minimum: 1, maximum: 15 }, maxNodes: { type: 'integer', minimum: 1, maximum: 1500 }, withBounds: { type: 'boolean' },
   }) },
-  { name: 'computer_a11y_action', description: `Act on one element by the id computer_a11y_tree returned, without moving the mouse or the keyboard. action: ${A11Y_ACTIONS.join(', ')}. press clicks a button or link, set_value writes the value into a field (at most 2000 characters, never log a password: ask the user to do it), select picks a list item or tab, expand and collapse open or close a group, show_menu opens the context menu, scroll_into_view brings the element into sight. An element only accepts the actions in its [brackets]; otherwise the error lists the possible ones.${A11Y_FIRST}${NO_PASSWORD}`, inputSchema: schema({
-    id: { type: 'string', minLength: 1, maxLength: 120 }, action: { type: 'string', enum: A11Y_ACTIONS }, value: { type: 'string', maxLength: 2000 },
-  }, ['id', 'action']) },
-  { name: 'computer_screenshot', description: `Capture the main screen as a JPEG, 1024 px wide by default. Ask for a larger maxWidth only to read small text, a smaller one (768) for a quick look.${ONE_WINDOW}${THRIFT}`, inputSchema: schema({ maxWidth: { type: 'integer', minimum: 64, maximum: 4096 }, windowId: WINDOW_ID }) },
-  { name: 'computer_actions', description: `Run several steps in a row, then return one screenshot (unless screenshot is false; windowId limits it to one window, as for computer_screenshot). Each step is an object with an "action" (${BATCH_ACTIONS.join(', ')}) and that action's arguments (an a11y_action step names the element action as \"do\": {\"action\":\"a11y_action\",\"id\":\"...\",\"do\":\"press\"}), for example [{"action":"open_app","app":"TextEdit"},{"action":"key","keys":"cmd+n"},{"action":"type","text":"Hello"},{"action":"wait_for","condition":"window","match":"Untitled"}]. A wait_for step that times out does not stop the steps: its result is listed under "waits" ({step, met, waitedMs}), check it before relying on what it waited for. Stops at the first failing step and says which. ${OPEN_APP_RULE}${A11Y_FIRST}${SEE_FIRST}${NO_PASSWORD}`, inputSchema: schema({
+  { name: 'computer_a11y_action', description: `Act on one element by the id computer_a11y_tree returned (or by the mark number of the last annotated screenshot, instead of id), without moving the mouse or the keyboard. action: ${A11Y_ACTIONS.join(', ')}. press clicks a button or link, set_value writes the value into a field (at most 2000 characters, never log a password: ask the user to do it), select picks a list item or tab, expand and collapse open or close a group, show_menu opens the context menu, scroll_into_view brings the element into sight. An element only accepts the actions in its [brackets]; otherwise the error lists the possible ones.${A11Y_FIRST}${NO_PASSWORD}`, inputSchema: schema({
+    id: { type: 'string', minLength: 1, maxLength: 120 }, mark: MARK, action: { type: 'string', enum: A11Y_ACTIONS }, value: { type: 'string', maxLength: 2000 },
+  }, ['action']) },
+  { name: 'computer_screenshot', description: `Capture the main screen as a JPEG, 1024 px wide by default. Ask for a larger maxWidth only to read small text, a smaller one (768) for a quick look.${ONE_WINDOW}${MARKS}${THRIFT}`, inputSchema: schema({ maxWidth: { type: 'integer', minimum: 64, maximum: 4096 }, windowId: WINDOW_ID, ...MARKS_ARGS }) },
+  { name: 'computer_actions', description: `Run several steps in a row, then return one screenshot (unless screenshot is false; windowId limits it to one window and marks numbers its elements, as for computer_screenshot). A click, double_click, move, scroll or a11y_action step may name a mark of the last annotated capture instead of x and y or an id. Each step is an object with an "action" (${BATCH_ACTIONS.join(', ')}) and that action's arguments (an a11y_action step names the element action as \"do\": {\"action\":\"a11y_action\",\"id\":\"...\",\"do\":\"press\"}), for example [{"action":"open_app","app":"TextEdit"},{"action":"key","keys":"cmd+n"},{"action":"type","text":"Hello"},{"action":"wait_for","condition":"window","match":"Untitled"}]. A wait_for step that times out does not stop the steps: its result is listed under "waits" ({step, met, waitedMs}), check it before relying on what it waited for. Stops at the first failing step and says which. ${OPEN_APP_RULE}${A11Y_FIRST}${SEE_FIRST}${NO_PASSWORD}`, inputSchema: schema({
     steps: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', properties: { action: { type: 'string', enum: [...BATCH_ACTIONS] } }, required: ['action'] } },
-    screenshot: { type: 'boolean' }, maxWidth: { type: 'integer', minimum: 64, maximum: 4096 }, windowId: WINDOW_ID,
+    screenshot: { type: 'boolean' }, maxWidth: { type: 'integer', minimum: 64, maximum: 4096 }, windowId: WINDOW_ID, ...MARKS_ARGS,
   }, ['steps']) },
-  { name: 'computer_click', description: `Click at a point of the screen.${SEE_FIRST}`, inputSchema: schema({ x: num, y: num, button: { type: 'string', enum: ['left', 'right', 'middle'] } }, ['x', 'y']) },
-  { name: 'computer_double_click', description: `Double-click at a point of the screen.${SEE_FIRST}`, inputSchema: schema({ x: num, y: num }, ['x', 'y']) },
-  { name: 'computer_move', description: `Move the mouse pointer to a point of the screen.${SEE_FIRST}`, inputSchema: schema({ x: num, y: num }, ['x', 'y']) },
+  { name: 'computer_click', description: `Click at a point of the screen.${SEE_FIRST}${BY_MARK}`, inputSchema: schema({ x: num, y: num, mark: MARK, button: { type: 'string', enum: ['left', 'right', 'middle'] } }) },
+  { name: 'computer_double_click', description: `Double-click at a point of the screen.${SEE_FIRST}${BY_MARK}`, inputSchema: schema({ x: num, y: num, mark: MARK }) },
+  { name: 'computer_move', description: `Move the mouse pointer to a point of the screen.${SEE_FIRST}${BY_MARK}`, inputSchema: schema({ x: num, y: num, mark: MARK }) },
   { name: 'computer_drag', description: `Press at one point, drag, and release at another.${SEE_FIRST}`, inputSchema: schema({ fromX: num, fromY: num, toX: num, toY: num }, ['fromX', 'fromY', 'toX', 'toY']) },
   { name: 'computer_type', description: `Type text with the keyboard into the focused field (at most 2000 characters). Click the field first.${NO_PASSWORD}`, inputSchema: schema({ text: { type: 'string', minLength: 1, maxLength: 2000 } }, ['text']) },
   { name: 'computer_key', description: `Press a key or a shortcut, such as "Enter", "cmd+c" or "ctrl+shift+t".${NO_PASSWORD}`, inputSchema: schema({ keys: { type: 'string', minLength: 1, maxLength: 100 } }, ['keys']) },
-  { name: 'computer_scroll', description: `Scroll the wheel at a point of the screen; a positive deltaY scrolls down.${SEE_FIRST}`, inputSchema: schema({ x: num, y: num, deltaX: num, deltaY: num }, ['x', 'y', 'deltaY']) },
+  { name: 'computer_scroll', description: `Scroll the wheel at a point of the screen; a positive deltaY scrolls down.${SEE_FIRST}${BY_MARK}`, inputSchema: schema({ x: num, y: num, mark: MARK, deltaX: num, deltaY: num }, ['deltaY']) },
   { name: 'computer_list_windows', description: 'List the open windows as [{ id, title, app, focused }]. Use it to find a window id for computer_a11y_tree, or the window to bring to the front with computer_focus_window; an application that is not open yet is started with computer_open_app. The user allows only some applications, each in the foreground or the background mode: screenshots, the mouse and the keyboard are refused unless the application in front is allowed in the foreground mode (computer_app_not_allowed if it is not listed, computer_background_only if it is background-only, computer_app_excluded if the user allowed all applications but excluded this one); computer_a11y_tree and computer_a11y_action work for any allowed application. The mouse, the keyboard and computer_a11y_action are always refused on a window showing Timon itself, the desktop app or a Timon page in a browser (computer_timon_page): only the user approves what Timon asks.', inputSchema: schema() },
   { name: 'computer_focus_window', description: 'Bring a window to the front, by the id computer_list_windows returned. Refused when its application is not allowed in the foreground mode (computer_background_only if it is allowed in the background only). Take a screenshot afterwards: the windows may have moved. It takes the focus from the user: prefer computer_a11y_tree with a windowId. An application with no open window is started with computer_open_app.', inputSchema: schema({ id: { type: 'string', minLength: 1, maxLength: 64 } }, ['id']) },
   { name: 'computer_open_app', description: `${OPEN_APP_RULE} Launches an application, or brings it to the front when it already runs. app is its name as the Dock shows it ("TextEdit"), its bundle identifier ("com.apple.TextEdit") or the absolute path of its .app. Answers { name, bundleId, pid, launched, windowId? }: windowId is its first window, ready for computer_a11y_tree or computer_screenshot; without it, wait a moment and call computer_list_windows. Judged like computer_focus_window: refused when the application is not allowed in the foreground mode (computer_app_not_allowed, computer_background_only, computer_app_excluded), and always for Timon itself (computer_timon_page). app_not_found: check the name with the user. macOS only for now (open_app_unsupported elsewhere: ask the user to open it).`, inputSchema: schema({ app: { type: 'string', minLength: 1, maxLength: 1024 } }, ['app']) },
@@ -102,7 +107,10 @@ async function runActions(args) {
   const waited = waits.length ? { waits } : {};
   if (args.screenshot === false) return { steps: done, ...waited };
   let shot;
-  const shotArgs = { ...(args.maxWidth === undefined ? {} : { maxWidth: args.maxWidth }), ...(args.windowId === undefined ? {} : { windowId: args.windowId }) };
+  const shotArgs = {
+    ...(args.maxWidth === undefined ? {} : { maxWidth: args.maxWidth }), ...(args.windowId === undefined ? {} : { windowId: args.windowId }),
+    ...(args.marks === undefined ? {} : { marks: args.marks }), ...(args.maxMarks === undefined ? {} : { maxMarks: args.maxMarks }),
+  };
   try { shot = await command('screenshot', shotArgs); } catch (error) {
     // A background agent never gets a capture of the user's screen: the steps are done, so say so.
     if (error.code === 'computer_background_only') return { steps: done, ...waited, note: error.message };
@@ -132,8 +140,16 @@ function renderTree(tree, withBounds) {
 /** An element id may be pasted with the "#" it is shown with. */
 const bareId = id => typeof id === 'string' && id.startsWith('#') ? id.slice(1) : id;
 /** In a step, "action" names the step, so the element action travels as "do": {"action":"a11y_action","id":"...","do":"press"}. */
-function a11yStep({ id, do: what, value }) {
-  return { id: bareId(id), action: what, ...(value === undefined ? {} : { value }) };
+function a11yStep({ id, mark, do: what, value }) {
+  return { ...(mark === undefined ? { id: bareId(id) } : { mark }), action: what, ...(value === undefined ? {} : { value }) };
+}
+/** What the text beside a capture says: its size, its window, the steps and waits, and its marks when it was annotated. */
+function captureFacts(value) {
+  return {
+    width: value.width, height: value.height, ...(value.window?.id === undefined ? {} : { windowId: value.window.id }),
+    ...(value.steps === undefined ? {} : { steps: value.steps }), ...(value.waits === undefined ? {} : { waits: value.waits }),
+    ...(value.marks === undefined ? {} : { marks: value.marks }), ...(value.marksUnavailable === true ? { marksUnavailable: true } : {}),
+  };
 }
 async function run(name, args) {
   if (name === 'computer_actions') return runActions(args);
@@ -141,7 +157,7 @@ async function run(name, args) {
     const { withBounds, ...rest } = args;
     return { text: renderTree(await command('a11y_tree', rest), withBounds === true) };
   }
-  if (name === 'computer_a11y_action') return command('a11y_action', { ...args, id: bareId(args.id) });
+  if (name === 'computer_a11y_action') return command('a11y_action', { ...args, ...(args.id === undefined ? {} : { id: bareId(args.id) }) });
   const mapped = COMMANDS[name];
   if (!mapped) throw new Error(`Unknown tool: ${name}`);
   return command(mapped, args);
@@ -162,7 +178,7 @@ lines.on('line', async line => {
       result = { content: typeof value?.text === 'string' && Object.keys(value).length === 1 ? [{ type: 'text', text: value.text }]
         : typeof value?.data === 'string'
         ? [{ type: 'image', data: value.data, mimeType: value.mimeType || 'image/jpeg' },
-          { type: 'text', text: JSON.stringify({ width: value.width, height: value.height, ...(value.window?.id === undefined ? {} : { windowId: value.window.id }), ...(value.steps === undefined ? {} : { steps: value.steps }), ...(value.waits === undefined ? {} : { waits: value.waits }) }) }]
+          { type: 'text', text: JSON.stringify(captureFacts(value)) }]
         : [{ type: 'text', text: JSON.stringify(value) }] };
     } else return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
     send({ jsonrpc: '2.0', id: msg.id, result });

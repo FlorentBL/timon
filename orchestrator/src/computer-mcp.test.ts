@@ -196,6 +196,34 @@ test('computer_a11y_action reaches its command, with or without the # an id is s
   ]);
 });
 
+test('click by number: an annotated capture lists its marks beside the image, and the actions take a mark', async (t) => {
+  const marks = [{ n: 1, id: '10:1#0.2', role: 'button', name: 'Save', x: 10, y: 20, w: 30, h: 12 }];
+  const { requests, call } = await harness(t, (path) => path.endsWith('/screenshot')
+    ? { body: { ok: true, result: { mimeType: 'image/jpeg', data: 'AAAA', width: 10, height: 5, marks, marksMs: 40 } } }
+    : { body: { ok: true, result: {} } });
+  const tools = (await call('tools/list')).result.tools;
+  const screenshot = tools.find((tool: any) => tool.name === 'computer_screenshot');
+  assert.deepEqual(Object.keys(screenshot.inputSchema.properties).sort(), ['marks', 'maxMarks', 'maxWidth', 'windowId']);
+  assert.match(screenshot.description, /mark: n instead of x and y/);
+  for (const name of ['computer_click', 'computer_double_click', 'computer_move', 'computer_scroll', 'computer_a11y_action']) {
+    assert.ok(tools.find((tool: any) => tool.name === name).inputSchema.properties.mark, name);
+  }
+  const shot = await call('tools/call', { name: 'computer_screenshot', arguments: { marks: true } });
+  assert.deepEqual(JSON.parse(shot.result.content[1].text), { width: 10, height: 5, marks });
+  await call('tools/call', { name: 'computer_click', arguments: { mark: 1 } });
+  await call('tools/call', { name: 'computer_a11y_action', arguments: { mark: 1, action: 'press' } });
+  const batch = await call('tools/call', { name: 'computer_actions', arguments: { marks: true, maxMarks: 20, steps: [{ action: 'click', mark: 1 }, { action: 'a11y_action', mark: 1, do: 'press' }] } });
+  assert.deepEqual(JSON.parse(batch.result.content[1].text).marks, marks);
+  assert.deepEqual(requests.map((r) => [r.path, r.body]), [
+    ['/api/computer/screenshot', { marks: true }],
+    ['/api/computer/click', { mark: 1 }],
+    ['/api/computer/a11y_action', { mark: 1, action: 'press' }],
+    ['/api/computer/click', { mark: 1 }],
+    ['/api/computer/a11y_action', { mark: 1, action: 'press' }],
+    ['/api/computer/screenshot', { marks: true, maxMarks: 20 }],
+  ]);
+});
+
 test('computer_wait_for reaches wait_for, also as a step whose timeout is reported, and computer_wait points to it', async (t) => {
   let met = true;
   const { requests, call } = await harness(t, (path) => path.endsWith('/wait_for')

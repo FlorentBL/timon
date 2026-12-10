@@ -13,7 +13,7 @@ import { agentConfig, agentDir } from '../../paths.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
-import { registerComputerRoutes } from './routes.js';
+import { journalArgs, registerComputerRoutes } from './routes.js';
 import { callNativeComputer, computerUnavailableHint, NativeComputerError } from '../../native-computer-provider.js';
 import { apiError } from '../../api-error.js';
 import { agentWideningRefusal } from '../../users/privileged-overrides.js';
@@ -624,4 +624,46 @@ test('the journal keeps the command, its condition and how long it waited', asyn
   assert.equal(entry.command, 'wait_for');
   assert.deepEqual(entry.args, { condition: 'element', query: 'Save', windowId: '1:2', timeoutMs: 3000 });
   assert.equal(typeof entry.duration_ms, 'number');
+});
+
+test('click by number: marks on a capture, a mark instead of x and y, never both, and nothing invalid reaches the desktop', async () => {
+  const before = calls.length;
+  for (const [command, body] of [
+    ['screenshot', { marks: 'yes' }], ['screenshot', { maxMarks: 10 }], ['screenshot', { marks: true, maxMarks: 0 }], ['screenshot', { marks: true, maxMarks: 201 }],
+    ['click', {}], ['click', { mark: 0 }], ['click', { mark: 1.5 }], ['click', { mark: 1, x: 2, y: 3 }], ['click', { mark: 1, x: 2 }], ['move', { x: 1 }],
+    ['scroll', { mark: 2 }], ['a11y_action', { action: 'press' }], ['a11y_action', { mark: 1, id: '1:2#0', action: 'press' }],
+  ] as const) assert.equal((await post(command, body)).json.code, 'computer_args_invalid', `${command} ${JSON.stringify(body)}`);
+  assert.equal(calls.length, before);
+  assert.equal((await post('screenshot', { marks: true, maxMarks: 30, windowId: 'front' })).status, 200);
+  assert.deepEqual(calls.at(-1)?.args, { marks: true, maxMarks: 30, windowId: 'front' });
+  for (const [command, body] of [['click', { mark: 3, button: 'right' }], ['double_click', { mark: 3 }], ['move', { mark: 3 }], ['scroll', { mark: 3, deltaY: 2 }], ['a11y_action', { mark: 3, action: 'press' }]] as const) {
+    assert.equal((await post(command, body)).status, 200, command);
+    assert.deepEqual(calls.at(-1)?.args, body, command);
+  }
+  // A value written by number is journaled by its length only, as by id.
+  assert.deepEqual(journalArgs('a11y_action', { mark: 3, action: 'set_value', value: 'secret' }), { mark: 3, action: 'set_value', valueLength: 6 });
+});
+
+test('a stale mark from the desktop keeps a code of its own (409) and tells the agent to take a new annotated capture', async () => {
+  const server = (await import('node:http')).createServer((_req, res) => {
+    res.statusCode = 409;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: false, code: 'mark_stale', error: 'No annotated capture is current.' }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { mkdtempSync, mkdirSync: mk, writeFileSync: write } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  mk(join(home, 'computer-native'));
+  write(join(home, 'computer-native', 'provider.json'), JSON.stringify({ version: 1, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'x'.repeat(40), pid: 1 }));
+  try {
+    await assert.rejects(callNativeComputer('click', { mark: 4 }, 'agent', { home, allowedApps: [{ app: 'TextEdit', mode: 'foreground' }] }), (error: NativeComputerError) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.body.code, 'computer_mark_stale');
+      assert.match(error.body.error, /marks: true/);
+      return true;
+    });
+  } finally { server.close(); }
 });
