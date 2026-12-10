@@ -58,6 +58,21 @@ export function groupComputerCalls<T extends ComputerCallLike>(tools: readonly T
   return out;
 }
 
+export type StackedSegment<T> = { kind: 'stack'; tools: T[] } | { kind: 'computer'; tools: T[] };
+
+/** The stacked mode's layout: each contiguous block of computer calls is a card, the other calls
+ *  between them stay in a stack of chips each, in message order. No empty stack is produced. */
+export function splitStackedCalls<T extends ComputerCallLike>(tools: readonly T[]): StackedSegment<T>[] {
+  const out: StackedSegment<T>[] = [];
+  for (const block of groupComputerCalls(tools)) {
+    if (block.kind === 'computer') { out.push({ kind: 'computer', tools: block.tools }); continue; }
+    const last = out[out.length - 1];
+    if (last?.kind === 'stack') last.tools.push(block.tool);
+    else out.push({ kind: 'stack', tools: [block.tool] });
+  }
+  return out;
+}
+
 /** One action as the card counts and lists it. `detail` never holds typed text. */
 export interface ComputerAction { command: string; detail: string }
 

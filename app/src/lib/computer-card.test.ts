@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  actionDetail, callOfResult, computerCommandOf, entriesOfGroup, computerThumbUrl, groupComputerCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
+  actionDetail, callOfResult, computerCommandOf, entriesOfGroup, computerThumbUrl, groupComputerCalls, splitStackedCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
   type ComputerCallLike, type ComputerCardEntry,
 } from './computer-card';
 
@@ -23,6 +23,21 @@ test('consecutive computer calls make one block; another tool splits them', () =
   const bash = { id: 'b', name: 'Bash' };
   const blocks = groupComputerCalls([call('click'), call('type'), bash, call('key'), call('click')]);
   assert.deepEqual(blocks.map((b) => (b.kind === 'computer' ? b.tools.length : 'tool')), [2, 'tool', 2]);
+});
+
+test('stacked mode: stack, card, stack around Codex computer calls', () => {
+  const segments = splitStackedCalls([
+    { id: 'a', name: 'Bash' },
+    { id: 'b', name: 'Read' },
+    { id: 'c1', name: 'mcp__timon_computer__computer_open_app' },
+    { id: 'c2', name: 'mcp__timon_computer__computer_click' },
+    { id: 'c3', name: 'mcp__timon_computer__computer_type' },
+    { id: 'd', name: 'Bash' },
+  ]);
+  assert.deepEqual(segments.map((s) => [s.kind, s.tools.map((t) => t.id)]), [
+    ['stack', ['a', 'b']], ['computer', ['c1', 'c2', 'c3']], ['stack', ['d']],
+  ]);
+  assert.deepEqual(splitStackedCalls([{ id: 'c1', name: `${T}click` }]).map((s) => s.kind), ['computer']);
 });
 
 test('the title names the application and counts the actions', () => {
