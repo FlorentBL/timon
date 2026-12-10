@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  actionDetail, computerCommandOf, computerThumbUrl, groupComputerCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
+  actionDetail, callOfResult, computerCommandOf, entriesOfGroup, computerThumbUrl, groupComputerCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
   type ComputerCallLike, type ComputerCardEntry,
 } from './computer-card';
 
@@ -94,4 +94,31 @@ test('thumbnail addresses accept only what the daemon writes', () => {
   assert.equal(computerThumbUrl('abc-123', THUMB), `/api/ui/computer/thumb/abc-123/${THUMB}`);
   assert.equal(uiComputerThumbPath('abc-123', '../x.jpg'), null);
   assert.equal(uiComputerThumbPath('../x', THUMB), null);
+});
+
+test('two groups close in time list only the lines of their own calls', () => {
+  const line = (id: number, call_key: string | null, at: number): ComputerCardEntry =>
+    ({ id, at, command: 'key', args: { keys: 'a' }, result: 'ok', duration_ms: 5, thumb: null, call_key });
+  const first = [call('actions', { steps: [{ action: 'key', keys: 'a' }] }, '{"steps":1,"call":"ab12cd.1"}', 10_000)];
+  const second = [call('actions', { steps: [{ action: 'key', keys: 'a' }] }, '{"steps":1,"call":"ab12cd.3"}', 10_400)];
+  const lines = [line(1, 'ab12cd.1', 10_100), line(2, 'ab12cd.2', 10_200), line(3, 'ab12cd.3', 10_500)];
+  assert.deepEqual(entriesOfGroup(first, lines).map((e) => e.id), [1]);
+  assert.deepEqual(entriesOfGroup(second, lines).map((e) => e.id), [3]);
+});
+
+test('a call without a number in the middle of numbered ones keeps its lines, and a running call gets the lines after the last number', () => {
+  const line = (id: number, call_key: string): ComputerCardEntry =>
+    ({ id, at: 10_100, command: 'click', args: {}, result: 'ok', duration_ms: 5, thumb: null, call_key });
+  const lines = [line(1, 'ab12cd.1'), line(2, 'ab12cd.2'), line(3, 'ab12cd.3'), line(4, 'ab12cd.4')];
+  const done = [call('click', {}, '{"call":"ab12cd.1"}', 10_000), call('a11y_tree', {}, 'tree', 10_050), call('click', {}, '{"call":"ab12cd.3"}', 10_060)];
+  assert.deepEqual(entriesOfGroup(done, lines).map((e) => e.id), [1, 2, 3]);
+  const running = [...done, call('click', {})];
+  assert.deepEqual(entriesOfGroup(running, lines).map((e) => e.id), [1, 2, 3, 4]);
+});
+
+test('lines written before calls were numbered still match by time', () => {
+  const old: ComputerCardEntry = { id: 1, at: 10_050, command: 'click', args: {}, result: 'ok', duration_ms: 5, thumb: null };
+  assert.equal(entriesOfGroup([call('click', {}, 'ok', 10_000)], [old]).length, 1);
+  assert.equal(callOfResult('{"call":"ab12cd.12"}'), 'ab12cd.12');
+  assert.equal(callOfResult('no number'), null);
 });
