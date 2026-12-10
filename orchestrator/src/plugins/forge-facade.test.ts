@@ -199,8 +199,9 @@ test('reads issues, pull requests and checks with the project account, which the
   assert.equal(list.env?.GH_CONFIG_DIR, ghFolder, 'gh runs with the project config folder');
 
   const one = await as(token, () => plugin.forge.issues.get('acme', 7));
-  assert.equal(one?.body.length, 8_000);
-  assert.equal(one?.bodyTruncated, true);
+  // An issue read on its own arrives whole, up to GitHub's own ceiling: only a pull request's description is cut at 8,000.
+  assert.equal(one?.body, LONG);
+  assert.equal(one?.bodyTruncated, false);
   assert.equal(await as(token, () => plugin.forge.issues.get('acme', 404)), undefined, 'a number that names nothing');
 
   const pulls = await plugin.forge.pulls.list('acme');
