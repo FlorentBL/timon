@@ -214,6 +214,72 @@ Only a computer that belongs to your own account can be chosen as an agent's tar
 
 **Wayland is not supported**: under Wayland the system does not let an application inject mouse and keyboard events, so Computer use reports itself as unavailable. Log in to an X11 session instead. The same happens when `xdotool` is missing or when macOS permissions are not granted yet; the agent's settings tell you which.
 
+## Use Cua Driver as the engine
+
+[Cua Driver](https://github.com/trycua/cua) (MIT licence) is a free tool that reads and drives the windows of other applications **in the background**: it presses a button through accessibility instead of moving your mouse, so you keep your pointer, your keyboard focus and the window in front. When Cua Driver is installed on the computer, Timon uses it for windows, accessibility trees, screenshots and input. When it is not, Timon keeps using its own helper, scripts or `xdotool`, as described above: nothing stops working.
+
+Cua Driver only does the work. Everything that decides what an agent may do stays in Timon, in front of it: the [allowed applications and their mode](#choose-the-applications-it-may-use), the Timon pages that are always refused, the locked screen, **Stop** and the action journal. Timon never runs `cua-driver connect` and never gives Cua's own tool server to an agent. It also switches Cua's usage statistics off the first time it uses it (`cua-driver telemetry disable`) and refuses to use the driver if they cannot be switched off.
+
+### Install Cua Driver
+
+Version **0.73.7 or newer** is required. Timon looks for the program in the folders where its installer puts it, and in the file named by the `TIMON_CUA_DRIVER` environment variable.
+
+| System | Install | Where Timon looks |
+|---|---|---|
+| macOS | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, which installs `CuaDriver.app` | `/Applications/CuaDriver.app`, `~/Applications/CuaDriver.app`, `~/.local/bin/cua-driver` |
+| Windows | Follow the Windows instructions in the [Cua repository](https://github.com/trycua/cua) | `%LOCALAPPDATA%\Programs\cua-driver`, `%LOCALAPPDATA%\cua-driver`, `%USERPROFILE%\.local\bin` |
+| Linux | Follow the Linux instructions in the [Cua repository](https://github.com/trycua/cua) | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
+
+To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own engine.
+
+### Allow Cua Driver
+
+| System | What to do |
+|---|---|
+| macOS | Allow **Cua Driver** (not Timon) under **Accessibility** and **Screen Recording** in **System Settings › Privacy & Security**. The simplest way is `cua-driver permissions grant`, a short guide that walks you through both switches and checks them with a test screenshot; `cua-driver permissions status` only reports them. Cua Driver is signed and notarized by its authors, so the permissions stay valid when it updates. |
+| Windows | Nothing to grant. As elsewhere on Windows, an application running as administrator cannot be driven unless Cua Driver runs as administrator too. |
+| Linux | It depends on the desktop. Run `cua-driver doctor` on the machine: it lists what is missing. Wayland desktops have their own rules for capturing the screen; read the Linux guide with `cua-driver call --text get_guide '{"topic":"overview"}'`. |
+
+Timon does not install Cua Driver and does not approve its prompts for you.
+
+### The agent's pointer
+
+When an agent acts in the background, your real pointer does not move. Timon draws the agent's own pointer where it acts, as described in [Watch the agent's pointer](#watch-the-agents-pointer). The cursor overlay of Cua Driver itself is not used.
+
+### Virtual screen
+
+Cua Driver can create a **virtual display**, an extra screen that exists only for the agent, and windows can be moved onto it so that the work does not show on your screen at all. Timon does not create or use a virtual display yet: agents work on your real windows, in the background. The trial script below has an optional `--virtual-display` switch that creates one and moves the calculator onto it, to try it on a given machine.
+
+### Limits
+
+- **Hover in the background (macOS).** Hovering and tooltips follow the real pointer, which the agent does not move: most applications in the background see no hover. Cua Driver reveals the hover-only controls that an application declares through accessibility, but nothing else. To hover over a web page, the agent uses the [built-in browser](missions.md#the-built-in-browser).
+- **Clicks at a point need a visible window.** Pressing an element found in the accessibility tree works on a covered, minimized or other-Space window; a click at a point of the picture (a canvas, a video, a custom-drawn area) needs the window to be on screen.
+- **Browsers.** A web drop-down list in Chrome, Edge or Brave is not opened in the background, because its menu would bring the browser in front; the agent sets its value directly instead.
+- **Speed.** One action takes about half a second to one second. The agent chains the steps it can predict to keep a task short.
+
+### Try it on your machine
+
+`desktop/scripts/computer-use-cua-trial.mjs` checks that Cua Driver does what this page says on a given computer. It opens the system calculator, computes 12 × 7 in the background, and checks that the result is 84, that your **mouse pointer did not move** and that the **application in front did not change**. It prints the time of each action. It talks to Cua Driver only: it needs neither a running Timon nor an agent, and it switches Cua's statistics off first.
+
+```bash
+node desktop/scripts/computer-use-cua-trial.mjs
+```
+
+| Option | Effect |
+|---|---|
+| `--driver <path>` | Use this `cua-driver` program instead of looking for one. |
+| `--virtual-display` | Create a virtual display, move the calculator onto it, remove it at the end. |
+| `--keep-open` | Leave the calculator open at the end. |
+| `--no-wait` | On a system where the calculator opens in front, do not wait for you to click another window. |
+| `--json` | Print the report as JSON. |
+
+Run it in a **real, unlocked graphical session** of the computer to test: in the window of a virtual machine for Linux or Windows, not through a text-only remote shell. The checks are `PASS`, `FAIL`, or `SKIP` when the system cannot tell (for example a desktop that does not report which window is in front); a `SKIP` is never a pass. The exit code is `0` when no check failed, `1` when one failed, and `2` when the trial could not run (driver missing, permission missing, calculator not found).
+
+- **macOS**: nothing else to do; the calculator opens behind your windows.
+- **Windows and Linux**: the calculator opens in front. The script then waits up to 20 seconds for you to click another window, which becomes the application that must stay in front. Linux needs a calculator Cua Driver can read (`gnome-calculator`). The keys are found by their accessibility id or label: if a calculator uses other names, adjust the `PROFILES` table at the top of the script.
+
+On 10 December 2026, on macOS with Cua Driver 0.73.7, the script passed: 12 × 7 gave 84, the pointer and the front application did not change, and each key press took 0.7 to 0.95 s. The Windows and Linux profiles have not been run yet.
+
 ## Watch the agent's pointer
 
 You see where the agent goes. Before a click, a double-click or a move, the mouse pointer glides to its target in about 200 ms instead of jumping there. While the agent is in control, Timon also draws its pointer over the screen: an arrow with the agent's name, the path it just took and a ring on each click. When the agent acts on an element through accessibility (as it does in the background, without moving the mouse), a frame shows the element it touched, when the application gives its position.
