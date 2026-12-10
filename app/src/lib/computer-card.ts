@@ -37,6 +37,8 @@ const THUMB_NAME = /^[0-9a-f-]{36}\.(?:jpg|png)$/;
 const MARK_THUMB = /"thumb"\s*:\s*"([0-9a-f-]{36}\.(?:jpg|png))"/;
 const CALL_KEY = /^([a-z0-9]{4,16})\.(\d{1,9})$/;
 const MARK_CALL = /"call"\s*:\s*"([a-z0-9]{4,16}\.\d{1,9})"/;
+/** The readable name an `open_app` answer reports (`"name":"Calculator"`). */
+const MARK_NAME = /"name"\s*:\s*"((?:[^"\\]|\\.){1,100})"/;
 const MARK_APP = /"app"\s*:\s*"((?:[^"\\]|\\.){1,100})"/;
 
 /** The daemon command behind a tool name (`click` for `mcp__timon-computer__computer_click`, Claude, or `mcp__timon_computer__computer_click`, Codex, which turns the dash into an underscore); null for any other tool. */
@@ -122,8 +124,8 @@ function actionsOf(tool: ComputerCallLike): ComputerAction[] {
 }
 
 /** The application's name from a result's text (the daemon's facts), a launch, or null. */
-function appFromText(text: string): string | null {
-  const m = MARK_APP.exec(text);
+function appFromText(text: string, key: RegExp = MARK_APP): string | null {
+  const m = key.exec(text);
   if (!m?.[1]) return null;
   try { return JSON.parse(`"${m[1]}"`) as string; } catch { return null; }
 }
@@ -197,7 +199,8 @@ export function summarizeComputerCalls(tools: readonly ComputerCallLike[], entri
   if (!app) {
     for (const tool of tools) {
       const fromInput = computerCommandOf(tool.name) === 'open_app' && typeof tool.input?.app === 'string' ? baseName(tool.input.app) : null;
-      const fromResult = tool.result ? appFromText(tool.result.text) : null;
+      const isOpen = computerCommandOf(tool.name) === 'open_app';
+      const fromResult = tool.result ? (isOpen ? appFromText(tool.result.text, MARK_NAME) : appFromText(tool.result.text)) : null;
       const found = [fromResult, fromInput].find((n) => n && !looksLikeBundleId(n)) ?? null;
       app = found ?? app;
       bundleApp ??= fromResult ?? fromInput;
@@ -248,7 +251,8 @@ export function entriesOfGroup(tools: readonly ComputerCallLike[], entries: read
   const ranges = new Map<string, { min: number; max: number }>();
   // The calls before the first and after the last numbered one: an image answer (Codex's screenshot) or a
   // tree carries no number, yet its journal line is numbered. Such a line is claimed only when its number
-  // is within reach of the range AND its command is one of those calls' own.
+  // is within reach of the range AND its command is one of those calls' own. Kept on purpose after the
+  // multi-block fix: results stored before it, or a failed/interrupted call, still lack their number.
   const numbered = tools.map((tool) => parsedCall(callOfResult(tool.result?.text)));
   const first = numbered.findIndex((c) => c !== null);
   const last = numbered.length - 1 - [...numbered].reverse().findIndex((c) => c !== null);

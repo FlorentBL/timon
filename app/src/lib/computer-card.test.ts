@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { textOfBlocksString } from './tool-result-blocks';
 import {
   actionDetail, callOfResult, computerCommandOf, entriesOfGroup, computerThumbUrl, groupComputerCalls, splitStackedCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
   type ComputerCallLike, type ComputerCardEntry,
@@ -196,4 +197,52 @@ test('Cua 19: a Codex image screenshot gets its thumbnail, and the title uses th
   assert.ok(view.title.startsWith('Calculatrice'));
   // Bundle id only: still shown rather than nothing.
   assert.equal(summarizeComputerCalls([tools[0]!], [journal[0]!]).app, 'com.apple.calculator');
+});
+
+test('Cua 20: the raw Codex events (results stored as a JSON string of blocks) give the thumbnail and a readable title', () => {
+  const C = 'mcp__timon_computer__computer_';
+  const thumb = '2a2fb3aa-991f-49e9-987a-4eb784940f17.png';
+  // As stored: the tool_result content is a string holding the JSON of the blocks.
+  const stored = (blocks: unknown[]): string => JSON.stringify(blocks);
+  const text = (o: unknown) => ({ type: 'text', text: typeof o === 'string' ? o : JSON.stringify(o) });
+  const raw: Array<[string, Record<string, unknown>, string]> = [
+    ['open_app', { app: 'com.apple.calculator' }, stored([text({ name: 'Calculator', bundleId: 'com.apple.calculator', launched: true, pid: 91224, windowId: '4009', call: 'zdxxbn.1' })])],
+    ['a11y_tree', { windowId: '4009' }, stored([text('window #4009 "Calculatrice" (Calculatrice)\n#4009#0 window "Calculatrice"')])],
+    ['actions', { screenshot: false, steps: Array.from({ length: 7 }, (_, i) => ({ action: 'a11y_action', id: `4009#${i}`, do: 'press' })) }, stored([text({ steps: 7, call: 'zdxxbn.3' })])],
+    ['a11y_tree', { windowId: '4009' }, stored([text('window #4009 "Calculatrice" (Calculatrice) - unchanged since your last read')])],
+    ['screenshot', { windowId: '4009', marks: true }, stored([
+      { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+      text({ width: 460, height: 816, windowId: '4009', app: 'Calculatrice', thumb, call: 'zdxxbn.5', marks: [] }),
+    ])],
+  ];
+  const tools = raw.map(([command, input, content], i): ComputerCallLike =>
+    ({ id: `r${i}`, name: `${C}${command}`, input, startedAt: 1000 + i * 100, result: { text: textOfBlocksString(content), isError: false } }));
+  const row = (id: number, command: string, key: string, args: Record<string, unknown>, th: string | null = null): ComputerCardEntry =>
+    ({ id, at: 1000 + id * 100, command, args, result: 'ok', duration_ms: 5, thumb: th, call_key: key });
+  const journal = [
+    row(1, 'open_app', 'zdxxbn.1', { app: 'Calculator' }),
+    row(2, 'a11y_tree', 'zdxxbn.2', { app: 'Calculatrice' }),
+    ...Array.from({ length: 7 }, (_, i) => row(3 + i, 'a11y_action', 'zdxxbn.3', { id: `4009#${i}`, action: 'press' })),
+    row(10, 'a11y_tree', 'zdxxbn.4', { app: 'Calculatrice' }),
+    row(11, 'screenshot', 'zdxxbn.5', { app: 'Calculatrice' }, thumb),
+  ];
+  assert.equal(callOfResult(tools[4]!.result?.text), 'zdxxbn.5');
+  for (const withJournal of [journal, []]) {
+    const view = summarizeComputerCalls(tools, withJournal);
+    assert.equal(view.thumb, thumb);
+    assert.ok(!/com\.apple/.test(view.title), view.title);
+    assert.ok(view.title.startsWith('Calcul'), view.title);
+  }
+  assert.equal(entriesOfGroup(tools, journal).length, journal.length);
+});
+
+test('textOfBlocksString keeps every text block, drops images, leaves other strings alone', () => {
+  assert.equal(textOfBlocksString('[{"type":"image","data":"x"},{"type":"text","text":"a"},{"type":"text","text":"b"}]'), 'a\nb');
+  assert.equal(textOfBlocksString('plain'), 'plain');
+  assert.equal(textOfBlocksString('[1,2]'), '[1,2]');
+  assert.equal(textOfBlocksString('[{"type":"text"'), '[{"type":"text"');
+  // Typed records that are not MCP content must reach the chat untouched, never '(empty)'.
+  for (const s of ['[{"type":"file","name":"a"}]', '[{"type":"PushEvent","id":"1"}]', '[{"type":"image","data":"x"}]']) {
+    assert.equal(textOfBlocksString(s), s);
+  }
 });

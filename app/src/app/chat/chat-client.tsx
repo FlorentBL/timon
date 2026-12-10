@@ -12,6 +12,7 @@ import {
 } from '@/lib/chat-mission-cache';
 import { GOOGLE_CONTENT_FIELD, googleContentGone, holdsGoogleContent, readGoogleContentMark, type GoogleContentMark } from '@/lib/google-content';
 import { openChat } from '@/lib/chat-navigation';
+import { textOfBlocksString } from '@/lib/tool-result-blocks';
 import { sharedGet } from '@/lib/shared-read';
 import { markConversationShown, useAfterConversation } from '@/lib/load-priority';
 import { useGlassBubble } from '@/components/chat/glass-bubbles';
@@ -1030,7 +1031,9 @@ const TOOL_RESULT_MAX = 1200;
 function toolResultText(content: unknown): string {
   let text = '';
   if (typeof content === 'string') {
-    text = decodeGrokRawToolOutput(content);
+    // Codex stores an MCP answer as a string of JSON blocks: read the text of all of them (the computer card
+    // needs the second block of a screenshot, after the image).
+    text = decodeGrokRawToolOutput(textOfBlocksString(content));
   } else if (Array.isArray(content) && content.length > 0 && content.every((b) => b && typeof b === 'object' && typeof b.type === 'string')) {
     for (const b of content as Array<{ type?: string; text?: string }>) {
       if (b?.type === 'text' && typeof b.text === 'string') text += decodeGrokRawToolOutput(b.text);
