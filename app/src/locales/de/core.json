@@ -2882,6 +2882,8 @@
     "enable": "{name} aktivieren",
     "disable": "{name} deaktivieren",
     "notInLicence": "Nicht in deiner Lizenz enthalten",
+    "revoked": "Von Timon widerrufen: Es läuft nicht mehr, seine Daten bleiben erhalten.",
+    "revokedReason": "Von Timon widerrufen ({reason}): Es läuft nicht mehr, seine Daten bleiben erhalten.",
     "coreLocked": "Kernmodul — der Daemon läuft nicht ohne es.",
     "themeLocked": "Trägt alle Farbtokens — ohne es hätte die App keine Palette. Ändere das Design unter Darstellung.",
     "layoutLocked": "Zeichnet die gesamte Oberfläche — ohne es bliebe die App leer. Ändere das Layout unter Darstellung.",

@@ -212,8 +212,20 @@ import { parseIntegrationId } from './integration-primitives.js';
  * no plugin may run (`claude`, `codex`) and does not qualify is refused at
  * registration from 28 on, and kept inactive with its reason before
  * (docs/SDK-COMPAT.md §160).
+ *
+ * 29 — the plugin marketplace, foundations. The manifest's presentation
+ * fields (`title`, `summary`, `categories`, `keywords`, `homepage`,
+ * `repository`, `support`), read by the daemon and by the marketplace's
+ * worker, and the loader's `skipped:revoked` state, the refusal of a plugin
+ * the marketplace revoked. Additive and not gated: an older Timon drops the
+ * fields, and a manifest declaring less than 29 sees an invalid presentation
+ * field dropped rather than refused, so a plugin written before them never
+ * breaks on a key it happened to carry (docs/SDK-COMPAT.md §162).
  */
-export const PLUGIN_API_VERSION = 28;
+export const PLUGIN_API_VERSION = 29;
+
+/** First contract that validates the presentation fields; a manifest declaring less sees an invalid one dropped. */
+export const PRESENTATION_API_VERSION = 29;
 
 /** First contract whose `registerProfile` refuses, rather than keeps inactive, a profile that could never launch. */
 export const PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION = 28;
@@ -697,6 +709,84 @@ const TeamSchema = z.object({
     ),
 });
 
+/** A control character (newline, tab, escape…) has no place in a line a catalogue prints. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTER_RE = /[\u0000-\u001f\u007f]/;
+
+/** One line of text: trimmed, bounded, no control character. */
+function oneLine(max: number) {
+  return z.string().trim().min(1).max(max)
+    .refine((text) => !CONTROL_CHARACTER_RE.test(text), 'expected one line of text, without control characters');
+}
+
+/**
+ * An `https://` address with a host and no credentials. Never `http:` nor a
+ * script scheme: the marketplace and the app render these as links a person
+ * clicks, so a manifest must not be able to hand them anything else.
+ */
+function isHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname !== '' && url.username === '' && url.password === '';
+  } catch {
+    return false;
+  }
+}
+const HttpsUrlSchema = z.string().trim().max(2048).refine(isHttpsUrl, 'expected an `https://` address');
+
+/** Deliberately loose: an address a person writes to, not a deliverability check. */
+const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
+
+/**
+ * Presentation fields (API 29): what the marketplace and the plugin's page show
+ * about it, beside `label`, `description`, `author`, `cover`, `icon` and
+ * `screenshots`. Read by the daemon and by the marketplace's worker, so they
+ * live in the manifest; a price never does. All optional and not defaulted: a
+ * manifest written before them parses to the same object.
+ *
+ * `categories` is a SHAPE, not a closed list: the catalogue owns the list and
+ * may grow it without a daemon release; it files an unknown one under its own
+ * default. Kept in one record so `readManifest` can drop them one by one for an
+ * older contract (`withoutInvalidPresentation`).
+ */
+export const PRESENTATION_FIELDS = {
+  /** Long title of the plugin's page; `label` stays the short name of cards. */
+  title: oneLine(100),
+  /** One sentence for the catalogue's cards and search results. */
+  summary: oneLine(200),
+  categories: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,31}$/, 'invalid category (expected a lowercase slug, e.g. `productivity`)'))
+    .min(1).max(3)
+    .refine((list) => new Set(list).size === list.length, 'duplicate category'),
+  keywords: z.array(oneLine(32)).min(1).max(10)
+    .refine((list) => new Set(list.map((k) => k.toLowerCase())).size === list.length, 'duplicate keyword'),
+  homepage: HttpsUrlSchema,
+  /** The plugin's source repository, a page a person opens (not npm's `{ type, url }` object). */
+  repository: HttpsUrlSchema,
+  /** Where a user asks for help: an `https://` page or an e-mail address. */
+  support: z.string().trim().max(320).refine((value) => isHttpsUrl(value) || EMAIL_RE.test(value),
+    'expected an `https://` address or an e-mail address'),
+} as const;
+export type PluginPresentationField = keyof typeof PRESENTATION_FIELDS;
+
+/**
+ * Before contract 29 these keys meant nothing to the daemon, and an unknown key
+ * is ignored (`PluginManifestSchema`). A plugin that declares less keeps that
+ * promise: a presentation field it carries is kept when valid and dropped when
+ * not, never a refusal. From 29 on, an invalid one refuses the manifest.
+ */
+function withoutInvalidPresentation(field: unknown): unknown {
+  if (typeof field !== 'object' || field === null || Array.isArray(field)) return field;
+  const record = field as Record<string, unknown>;
+  if (typeof record.apiVersion === 'number' && record.apiVersion >= PRESENTATION_API_VERSION) return field;
+  let kept: Record<string, unknown> | null = null;
+  for (const [key, schema] of Object.entries(PRESENTATION_FIELDS)) {
+    if (!(key in record) || schema.safeParse(record[key]).success) continue;
+    kept ??= { ...record };
+    delete kept[key];
+  }
+  return kept ?? field;
+}
+
 const PluginSettingSchema = z.object({
   key: z.string().min(1),
   type: z.enum(['string', 'number', 'boolean', 'secret']),
@@ -951,6 +1041,14 @@ export const PluginManifestSchema = z.object({
    * first, then these, de-duplicated.
    */
   screenshots: z.array(CoverSchema).default([]),
+  /** API 29 — presentation for the marketplace and the plugin's page; see `PRESENTATION_FIELDS`. */
+  title: PRESENTATION_FIELDS.title.optional(),
+  summary: PRESENTATION_FIELDS.summary.optional(),
+  categories: PRESENTATION_FIELDS.categories.optional(),
+  keywords: PRESENTATION_FIELDS.keywords.optional(),
+  homepage: PRESENTATION_FIELDS.homepage.optional(),
+  repository: PRESENTATION_FIELDS.repository.optional(),
+  support: PRESENTATION_FIELDS.support.optional(),
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
   client: PluginClientSchema.optional(),
   /**
@@ -1299,7 +1397,7 @@ export function readManifest(
     return fail('manifest', `no \`${BRAND.manifestKey}\` field in package.json — this package is not a ${BRAND.displayName} plugin`);
   }
 
-  const parsed = PluginManifestSchema.safeParse(field);
+  const parsed = PluginManifestSchema.safeParse(withoutInvalidPresentation(field));
   if (!parsed.success) {
     const details = parsed.error.issues
       .map((i) => `${i.path.length ? i.path.join('.') : '<root>'}: ${i.message}`)

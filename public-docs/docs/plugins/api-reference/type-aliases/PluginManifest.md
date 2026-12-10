@@ -28,6 +28,14 @@ package omits it.
 
 ***
 
+### categories?
+
+> `optional` **categories?**: `string`[]
+
+API 29 — one to three lowercase slugs (`productivity`); the marketplace owns the list and files an unknown one under its default.
+
+***
+
 ### client?
 
 > `optional` **client?**: `object`
@@ -84,6 +92,14 @@ API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google
 
 ***
 
+### homepage?
+
+> `optional` **homepage?**: `string`
+
+API 29 — the plugin's website, an `https://` address.
+
+***
+
 ### http?
 
 > `optional` **http?**: [`PluginHttpDecl`](PluginHttpDecl.md)
@@ -99,6 +115,14 @@ API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google
 ### id
 
 > **id**: `string`
+
+***
+
+### keywords?
+
+> `optional` **keywords?**: `string`[]
+
+API 29 — one to ten search words, at most 32 characters each.
 
 ***
 
@@ -183,6 +207,14 @@ sign-in in. At most 16 for the whole plugin; more than 4 needs `apiVersion: 20`.
 
 ***
 
+### repository?
+
+> `optional` **repository?**: `string`
+
+API 29 — the plugin's source repository, an `https://` address (not npm's `{ type, url }` object).
+
+***
+
 ### route?
 
 > `optional` **route?**: `string`
@@ -215,6 +247,22 @@ API 15 — routes reachable without a session, under the plugin prefix. Requires
 
 ***
 
+### summary?
+
+> `optional` **summary?**: `string`
+
+API 29 — one sentence for the marketplace's cards and search results, at most 200 characters.
+
+***
+
+### support?
+
+> `optional` **support?**: `string`
+
+API 29 — where a user asks for help: an `https://` address or an e-mail address.
+
+***
+
 ### team?
 
 > `optional` **team?**: `object`
@@ -224,6 +272,14 @@ API 21 — `kind: team` only: the package file holding its `timon-agent-import` 
 #### manifest
 
 > **manifest**: `string`
+
+***
+
+### title?
+
+> `optional` **title?**: `string`
+
+API 29 — long title of the plugin's page, one line of at most 100 characters; `label` stays the short name of cards.
 
 ***
 

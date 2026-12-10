@@ -41,6 +41,7 @@ import { z } from 'zod';
 import { CONFIG_FILE } from '../config/load.js';
 import { ModuleSettingSchema, type ModuleSetting } from '../config/schema.js';
 import { PLUGINS_DIR } from '../paths.js';
+import type { Assert } from '../type-equality.js';
 import { fixedComposition, withCompositionWrite } from '../license/capabilities.js';
 import { licenseState } from '../license/runtime.js';
 import { BundleRegistry } from './bundles.js';
@@ -70,8 +71,20 @@ import { beginProviderSwap, HotUpdateRefusedError, inactiveProfiles, installedPr
  * `id`, so two packages claiming the same id would silently trample each other;
  * the second is rejected, never merged. `node-engine`: the package's
  * `engines.node` excludes the Node the daemon runs on (TODO #763).
+ * `migration`: the plugin's own database could not be brought to its version.
+ * `revoked` (API 29): the marketplace's signed revocation list names the
+ * package, its version, its publisher key or its hash; it stays installed and
+ * keeps its data, it just never runs.
+ *
+ * The SDK publishes these as `PluginSkipReason`, held equal at compilation
+ * (`manifest-contract-guards.ts`): renaming one changes `/api/capabilities`.
  */
-export type PluginSkipCode = ManifestErrorCode | 'import' | 'duplicate-id' | 'unsigned' | 'tampered' | 'unlicensed' | 'node-engine';
+export const PLUGIN_SKIP_CODES = [
+  'manifest', 'api-version', 'forbidden-inject', 'import', 'duplicate-id', 'unsigned', 'tampered', 'unlicensed',
+  'node-engine', 'migration', 'revoked',
+] as const;
+export type PluginSkipCode = (typeof PLUGIN_SKIP_CODES)[number];
+type _ManifestCodesAreSkipCodes = Assert<ManifestErrorCode extends PluginSkipCode ? true : false>;
 
 export type PluginState = 'active' | 'failed' | 'disabled' | 'skipped';
 
