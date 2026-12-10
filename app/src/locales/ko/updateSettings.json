@@ -33,7 +33,16 @@
       "lockedConfig": "timon.config.json이 결정합니다.",
       "showClosedNotices": "닫은 카드 다시 표시",
       "closedNoticesShown": "닫은 카드가 다시 표시됩니다.",
-      "closedNoticesFailed": "닫은 카드를 다시 표시할 수 없습니다."
+      "closedNoticesFailed": "닫은 카드를 다시 표시할 수 없습니다.",
+      "channel": {
+        "title": "업데이트 채널",
+        "stable": "안정",
+        "beta": "베타",
+        "status": {
+          "stable": "베타에서 검증된 버전",
+          "beta": "게시되는 즉시 새 버전"
+        }
+      }
     }
   }
 }

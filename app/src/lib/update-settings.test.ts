@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CHANGELOG_URL, INSTALL_PAGE_URL, installerLink, manualInstallerLink, noticesSettingValue, noticesSwitchView, releaseNotesUrl,
+  CHANGELOG_URL, INSTALL_PAGE_URL, channelRowView, channelSettingValue, installerLink, manualInstallerLink, noticesSettingValue, noticesSwitchView, releaseNotesUrl,
   settingLockedBy, updateRowView,
 } from './update-settings';
 import type { UpdateStatus } from './updates';
@@ -105,6 +105,23 @@ test('the announcements switch follows its setting, and the update check off tur
   assert.deepEqual(noticesSwitchView({ updatesEnabled: true, notices: false }), { on: false, disabled: false });
   assert.deepEqual(noticesSwitchView({ updatesEnabled: true, notices: null }), { on: true, disabled: false });
   assert.deepEqual(noticesSwitchView({ updatesEnabled: false, notices: true }), { on: false, disabled: true });
+});
+
+test('the channel row shows the channel the check reads, never on a source build nor an older daemon', () => {
+  const stableBuild: UpdateStatus = { ...BASE, channel: 'stable', buildChannel: 'stable', channelSetting: 'auto' };
+  assert.deepEqual(channelRowView(stableBuild), { channel: 'stable', buildChannel: 'stable' });
+  assert.deepEqual(channelRowView({ ...stableBuild, channel: 'beta', channelSetting: 'beta' }), { channel: 'beta', buildChannel: 'stable' });
+  assert.deepEqual(channelRowView({ ...stableBuild, state: 'off' }), { channel: 'stable', buildChannel: 'stable' }, 'kept while the check is off');
+  assert.equal(channelRowView({ ...stableBuild, state: 'dev', channel: 'dev', buildChannel: 'dev' }), null);
+  assert.equal(channelRowView(BASE), null, 'a daemon that does not report the setting cannot honour it');
+  assert.equal(channelRowView(null), null);
+});
+
+test('choosing the build\'s own channel clears the setting back to auto; the other one is written', () => {
+  assert.equal(channelSettingValue('stable', 'stable'), null);
+  assert.equal(channelSettingValue('beta', 'stable'), 'beta');
+  assert.equal(channelSettingValue('beta', 'beta'), null);
+  assert.equal(channelSettingValue('stable', 'beta'), 'stable');
 });
 
 test('the announcements value is read from the settings list', () => {

@@ -60,6 +60,7 @@ import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import { taskAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
+import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-tmp.js';
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
@@ -119,6 +120,7 @@ import {
   backgroundDescendants, cliBaseline, cliProcessPid, readProcessTable, type ProcessEntry,
 } from './host/process-tree.js';
 import { MissionSession, permissionHost, questionHost, type PermissionGate } from './mission-session.js';
+import type { AgentToolRules } from './approval-rules.js';
 import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHandle } from './mission-handle.js';
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
@@ -1099,6 +1101,10 @@ ${ctx.timonMcp ? timonBrowserBullet() : timonBrowserBulletBare()}${ctx.chrome ? 
   \`docker compose up\` without \`-d\`, \`tail -f\`, daemon), even "in the background": the turn stays
   attached to its output and freezes. That is ops: give the user the command, check whether it
   runs (process listing), bound a one-off with a timeout, use one-shot requests to check a service.
+- **Temporary files and folders** go in \`$TMPDIR\` (\`mktemp\`, \`mktemp -d\`; \`%TEMP%\` on Windows),
+  never at a hard-coded path of the system's shared temporary folder: it is this mission's own
+  folder, which Timon removes when the mission ends. Nothing to clean up yourself: no \`rm -rf\`
+  on a temporary path.
 ${NATIVE_EDITS_BULLET}${ctx.pilot && ctx.timonMcp ? pilotSection() : ''}
 ${ctx.timonMcp ? timonOfficialTools() : ''}`;
 }
@@ -1499,6 +1505,42 @@ export function resolveSpawnSkills(agentName: string, cfg: AgentConfig, forcedSk
     role: cfg.role ?? null,
     draft,
   }, forcedSkills);
+}
+
+/**
+ * The grants a spawn adds to the agent's own `allowed_tools`: its skills'
+ * frontmatter and the mission's `extra_allowed_tools`. A skill (timon-task…)
+ * thus carries its own permission prerequisites without being copied on every
+ * agent.
+ */
+function missionGrants(agentName: string, cfg: AgentConfig, forcedSkills: string[], extraAllowedJson: string | null | undefined): string[] {
+  const skillAllowed = readSkillsAllowedTools(resolveSpawnSkills(agentName, cfg, forcedSkills).map((sk) => sk.id));
+  let extraAllowed: string[] = [];
+  if (extraAllowedJson) {
+    try {
+      const arr: unknown = JSON.parse(extraAllowedJson);
+      if (Array.isArray(arr)) extraAllowed = arr.filter((v): v is string => typeof v === 'string');
+    } catch { /* malformed JSON — ignore */ }
+  }
+  return [...skillAllowed, ...extraAllowed];
+}
+
+/**
+ * The agent's `allowed_tools` and `disallowed_tools` for one mission, resolved
+ * as its spawn resolves them, for the gate that applies them to an ACP agent's
+ * calls (`sessionPermissionGate`): such an agent is never told of them.
+ * Read at each request, so an edit of the agent's rules holds from its next
+ * call.
+ */
+export function missionToolRules(missionId: string, agentName: string): AgentToolRules {
+  const cfg = loadConfig(agentName);
+  const row = dbApi.getMission(missionId);
+  if (row?.cwd_override) cfg.cwd = row.cwd_override;
+  const grants = missionGrants(agentName, cfg, parseExtraSkills(row?.extra_skills), row?.extra_allowed_tools);
+  return {
+    allowed: [...new Set([...(cfg.allowed_tools ?? []), ...grants])],
+    disallowed: cfg.disallowed_tools ?? [],
+  };
 }
 
 /** What one skill shows in the prompt: its body (`import`) or its catalogue line (`include`). */
@@ -2464,9 +2506,15 @@ async function spawnMissionProcess(
   // What the CLI starts inherits this mark, so that it can be found and ended with the mission
   // (`endMissionLeftovers`). A systemd scope already does that; Windows has `killProcessTree`.
   if (host.platform !== 'win32' && !missionScopeActive()) procEnv[MISSION_MARK] = newMissionMark(missionId);
+  // A `mktemp` lands in the mission's own folder, not in a /tmp every other
+  // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
+  // Fenced, it is the folder the fence granted; it is the same path.
+  const tmpDir = launch.fence?.state === 'fenced'
+    ? launch.fence.tmpDir
+    : spawnOpts.tmpDir ?? prepareMissionTmpDir(TIMON_HOME, missionId);
+  if (tmpDir) Object.assign(procEnv, missionTempEnv(tmpDir, host.platform));
   if (launch.fence?.state === 'fenced') {
-    // A `mktemp` lands in the mission's own folder, not in a /tmp every other
-    // mission shares. And a CLI that updates itself writes where the fence
+    // A CLI that updates itself writes where the fence
     // keeps the home read-only: the update is the user's, outside a mission.
     // Traced under the fence (`strace -f -e trace=%file`, claude, codex and
     // grok answering a turn and writing in their worktree): the only refusals
@@ -2474,7 +2522,6 @@ async function spawnMissionProcess(
     // `~/.local/state/claude/locks`, `~/.npm/_logs`) and, on the host's own
     // claude sign-in, the rewrite of `~/.claude.json`, which the CLI survives;
     // none of them earned a place on the write list.
-    if (launch.fence.tmpDir) procEnv.TMPDIR = launch.fence.tmpDir;
     procEnv.DISABLE_AUTOUPDATER = '1';
     // `npx -y`, `pnpm dlx` and `uvx` write their caches, which the read-only
     // home refuses: they get the agent's own. The CLI hands its environment
@@ -2745,17 +2792,8 @@ async function spawnTurn(args: {
   // per-spawn extras. This way a skill (e.g. timon-task) carries its own
   // permission prerequisites without duplicating them on every agent.
   {
-    const skillAllowed = readSkillsAllowedTools(resolveSpawnSkills(agentName, cfg, forcedSkills).map((sk) => sk.id));
-    let extraAllowed: string[] = [];
-    if (missionRow?.extra_allowed_tools) {
-      try {
-        const arr = JSON.parse(missionRow.extra_allowed_tools);
-        if (Array.isArray(arr)) extraAllowed = arr.filter((v) => typeof v === 'string');
-      } catch { /* malformed JSON — ignore */ }
-    }
-    if (skillAllowed.length || extraAllowed.length) {
-      cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...skillAllowed, ...extraAllowed])];
-    }
+    const grants = missionGrants(agentName, cfg, forcedSkills, missionRow?.extra_allowed_tools);
+    if (grants.length) cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...grants])];
   }
   // Backend resolved BEFORE the prompt: the preamble describes its
   // capabilities (permissions, connectors) and so must know who will
@@ -2786,6 +2824,8 @@ async function spawnTurn(args: {
     memoryDir = GLOBAL_MEMORY_DIR;
     mkdirSync(memoryDir, { recursive: true });
   }
+  // Fenced or not: what a mission leaves in its temporary folder goes with it (`mission-tmp.ts`).
+  const tmpDir = backend.openRemoteSession ? null : prepareMissionTmpDir(TIMON_HOME, missionId);
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
@@ -2797,7 +2837,8 @@ async function spawnTurn(args: {
     cfg,
     missionId,
     memoryDir,
-    // A mission that reads no file is handed no folder either.
+    // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
+    ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
     ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
     ...(backendCapabilities(backend.name).timonMcp ? {} : { timonMcp: false }),
@@ -2838,6 +2879,7 @@ async function spawnTurn(args: {
       projects: scopeProjects(missionRow?.task_id ?? null, cfg.project, agentCwd, cfg.cwd ?? null),
       extraDirs: spawnOpts.extraDirs ?? [],
       seriesId: pilotSeriesOf(missionId) ?? null,
+      tmpDir: missionTmpPath(TIMON_HOME, missionId),
     },
   };
   running.set(missionId, agent);
@@ -5019,6 +5061,7 @@ export function missionWriteScope(missionId: string): WriteScope | null {
     projects: scopeProjects(mission.task_id, cfg.project, cfg.cwd ?? null, cwd),
     extraDirs: missionExtraDirs(mission.agent_name, agentProject),
     seriesId: pilotSeriesOf(missionId) ?? null,
+    tmpDir: missionTmpPath(TIMON_HOME, missionId),
   };
 }
 
@@ -7095,6 +7138,11 @@ function guardToolLoop(agent: RunningAgent, type: string, payload: unknown): voi
  * left becomes an Allow/Deny card, refused at once on a mission nobody watches
  * when the mode is `auto` or `acceptEdits`. A conversion mission is never allowed by its mode, and its shell or
  * write tools are denied before any card (TODO #469).
+ *
+ * Before the mode, the agent's own `allowed_tools` and `disallowed_tools`,
+ * which an ACP agent is never told of (`agentRulesVerdict`): a refusal comes
+ * first, in `bypassPermissions` too (no card, as claude's `--disallowedTools`),
+ * a grant after the guard on another project's folders.
  */
 export const sessionPermissionGate: PermissionGate = async (input) => {
   // A conversion mission is never auto-allowed, and its shell or write cards never open (TODO #469).
@@ -7102,21 +7150,29 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
   const refusal = conversion ? conversionToolCardRefusal(input.tool_name) : null;
   if (refusal) return { behavior: 'deny', message: refusal };
   if (!conversion) {
-    const { crossProjectWriteGuard, permissionModeVerdict } = await import('./cross-project-guard.js');
+    const {
+      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict,
+    } = await import('./cross-project-guard.js');
     // An ACP request is named after its title: its kind and the files it names say what it writes.
     const call = input.acp ?? null;
+    const asked = {
+      missionId: input.mission_id, toolName: input.tool_name, input: input.input, toolUseId: input.tool_use_id, call,
+    };
+    // The agent's allowed_tools / disallowed_tools, which an ACP agent never sees: a refusal before any card.
+    const byRules = agentRulesVerdict({ ...asked, agent: input.agent });
+    if (byRules.decision === 'deny') return { behavior: 'deny', message: byRules.message };
     // A write into another project's folder is a person's call, outside bypass and auto (TODO #1239).
     const verdict = await crossProjectWriteGuard({
-      missionId: input.mission_id, agent: input.agent, toolName: input.tool_name, input: input.input,
-      toolUseId: input.tool_use_id, call, ...(input.signal ? { signal: input.signal } : {}),
+      ...asked, agent: input.agent, ...(input.signal ? { signal: input.signal } : {}),
       ...(input.retireAtOnce ? { retireAtOnce: true } : {}),
     });
     if (verdict.decision === 'allow') return { behavior: 'allow' };
     if (verdict.decision === 'deny') return { behavior: 'deny', message: verdict.message };
-    const byMode = permissionModeVerdict({
-      missionId: input.mission_id, toolName: input.tool_name, input: input.input, toolUseId: input.tool_use_id, call,
-      ...(input.timonScopes ? { timonScopes: true } : {}),
-    });
+    if (byRules.decision === 'allow') {
+      journalAgentGrant(asked, byRules);
+      return { behavior: 'allow' };
+    }
+    const byMode = permissionModeVerdict({ ...asked, ...(input.timonScopes ? { timonScopes: true } : {}) });
     if (byMode.decision === 'allow') return { behavior: 'allow' };
     if (byMode.decision === 'deny') return { behavior: 'deny', message: byMode.message };
   }

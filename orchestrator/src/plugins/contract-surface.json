@@ -2321,6 +2321,7 @@
         "cfg": "ProviderAgentConfig",
         "missionId": "string",
         "memoryDir?": "string | undefined",
+        "tmpDir?": "string | undefined",
         "extraDirs?": "readonly { path: string; mode: \"read\" | \"write\"; }[] | undefined",
         "timonMcp?": "boolean | undefined",
         "readOnlyTools?": "boolean | undefined",
@@ -3732,7 +3733,8 @@
       "since": 12,
       "signature": "ProviderMcpOptions",
       "members": {
-        "permissionPrompt?": "boolean | undefined"
+        "permissionPrompt?": "boolean | undefined",
+        "compactCatalog?": "boolean | undefined"
       }
     },
     "ProviderEnvPlan": {
@@ -3968,9 +3970,10 @@
         "env?": "((spawn: BuildSpawnOpts) => Record<string, string>) | undefined",
         "launchArgs?": "((spawn: BuildSpawnOpts) => readonly string[]) | undefined",
         "oneShotEnv?": "Readonly<Record<string, string>> | undefined",
-        "sessionModes?": "Readonly<Partial<Record<\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\", string>>> | undefined",
+        "sessionModes?": "Readonly<Partial<Record<\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\", string | readonly string[]>>> | undefined",
         "extensionRequests?": "Readonly<Record<string, AcpExtensionHandler>> | undefined",
-        "mcpHttp?": "\"announced\" | \"always\" | undefined"
+        "mcpHttp?": "\"announced\" | \"always\" | undefined",
+        "mcpCatalog?": "\"full\" | \"compact\" | undefined"
       }
     },
     "AcpSignIn": {

@@ -90,8 +90,12 @@ export type AcpAgentSpec = {
      * the agent announced it, through `session/set_mode` (or the config option). A permission mode left
      * out, a mode the agent did not announce, or no table at all: the session keeps the mode the agent
      * opened it in, and every request it does send still reaches the card and the classifier.
+     *
+     * A list of ids is an order of preference: the first one the session announces is selected
+     * (`{ plan: ['plan', 'ask'] }`), for an agent whose versions name the same mode differently, or a
+     * table that must hold any agent in whichever restrictive mode it has.
      */
-    readonly sessionModes?: Readonly<Partial<Record<PermissionMode, string>>>;
+    readonly sessionModes?: Readonly<Partial<Record<PermissionMode, string | readonly string[]>>>;
     /**
      * The agent's own blocking requests this provider answers, by method (`cursor/ask_question`): each handler
      * translates the request into a card the daemon lends (`cards.ask`, `cards.approvePlan`) and the answer into
@@ -108,6 +112,13 @@ export type AcpAgentSpec = {
      * the daemon may hand it a stdio server with variables through its relay, the variables kept in the daemon.
      */
     readonly mcpHttp?: 'announced' | 'always';
+    /**
+     * Which catalogue Timon's own MCP servers list to the agent. `'full'`, the default: every tool with its whole
+     * manual. `'compact'`: the same tools under the same names, with short descriptions and pared-down schemas, for
+     * an agent that declares only a byte budget of tool schemas to its model and leaves the rest unreachable (agy
+     * 1.5.25: about 57 KB for all servers together). Passed to `services.mcp` as `compactCatalog`.
+     */
+    readonly mcpCatalog?: 'full' | 'compact';
 };
 /** What the session needs: the MCP servers of the mission, and for a `'session-new'` model probe the declared program's pipes. */
 export type AcpProviderServices = {

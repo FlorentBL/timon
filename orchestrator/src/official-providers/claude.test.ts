@@ -324,12 +324,27 @@ test('auto pre-allows edits in the project folders, never the shell; other modes
   const root = scratch.path.replace(/\/+$/, '');
   const auto = await launchSettings('auto', {
     memoryDir: '/srv/agent-memory',
+    tmpDir: '/srv/home/tmp/missions/m-1',
     extraDirs: [{ path: '/srv/notes/', mode: 'write' }, { path: '/srv/library', mode: 'read' }, { path: '/srv/odd(dir)', mode: 'write' }],
   });
-  assert.deepEqual(auto.permissions?.allow, [`Edit(/${root}/**)`, 'Edit(//srv/agent-memory/**)', 'Edit(//srv/notes/**)']);
+  assert.deepEqual(auto.permissions?.allow, [
+    `Edit(/${root}/**)`, 'Edit(//srv/agent-memory/**)', 'Edit(//srv/home/tmp/missions/m-1/**)', 'Edit(//srv/notes/**)',
+  ]);
   assert.ok(!auto.permissions?.allow?.some((rule) => rule.startsWith('Bash')), 'a Bash rule cannot be bounded to a folder');
   for (const mode of ['acceptEdits', 'default', 'plan', 'bypassPermissions']) {
     assert.equal((await launchSettings(mode)).permissions?.allow, undefined, `${mode} gets no allow rule`);
+  }
+});
+
+test('the mission\'s temporary folder is part of claude\'s workspace (--add-dir), in every mode', async () => {
+  for (const permission_mode of ['auto', 'acceptEdits', 'default', 'plan', 'bypassPermissions']) {
+    const spec = await dialect.buildSpawn({
+      agentName: 'claude.contract', systemPrompt: '', message: 'ping', resumeSession: null,
+      missionId: `mission-claude-tmp-${permission_mode}`,
+      cfg: { cwd: scratch.path, permission_mode, mcp_servers: [] }, tmpDir: '/srv/home/tmp/missions/m-2',
+    } as never, { id: 'claude', cmd: 'claude', env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } } as never);
+    const at = spec.args.indexOf('/srv/home/tmp/missions/m-2');
+    assert.ok(at > 0 && spec.args[at - 1] === '--add-dir', permission_mode);
   }
 });
 

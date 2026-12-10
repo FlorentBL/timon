@@ -43,6 +43,8 @@ export type WriteScope = {
   extraDirs: readonly AgentExtraDir[];
   /** The series this mission pilots: its worktree folder (`timon pr branch`) is the mission's ground. */
   seriesId?: string | null;
+  /** The mission's own temporary folder (`mission-tmp.ts`): its `TMPDIR`, removed with it, so its ground. */
+  tmpDir?: string | null;
 };
 
 /** One write into another project's folder. */
@@ -562,7 +564,8 @@ export function toolCallProjectWrites(scope: WriteScope, toolName: string, input
  * The paths a tool call writes outside the mission's own ground: its working
  * directory, the folders of its projects, its `write` extra folders (the vault
  * among them, `vaultWriteDirs`), the worktree of the series it pilots or of a
- * series of its projects' repository (`series-ground.ts`), and the system's
+ * series of its projects' repository (`series-ground.ts`), its own temporary
+ * folder (`mission-tmp.ts`), and the system's
  * temporary folder (where scripts and tests make their scratch homes), save
  * another project's folder that would live there. A call for which this is
  * not empty is what claude's write-guard hook holds back in `auto` and
@@ -600,6 +603,7 @@ export function outsideProjectPaths(
     ...(scope.cwd ? [scope.cwd] : []),
     ...scope.extraDirs.filter((d) => d.mode === 'write').map((d) => d.path),
     ...(scope.seriesId && isFenceSegment(scope.seriesId) ? [join(seriesRoot, scope.seriesId)] : []),
+    ...(scope.tmpDir ? [scope.tmpDir] : []),
   ]);
   const scratch = spellings([temp]);
   const ownRoots = roots.filter((r) => scope.projects.includes(r.slug) || r.slug === cwdProject).map((r) => r.root);

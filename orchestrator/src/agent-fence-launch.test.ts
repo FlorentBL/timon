@@ -246,7 +246,7 @@ test('fenced, codex runs without its own sandbox and the fence applies the agent
   assert.ok(reading.policy.rw.includes(join(REAL_HOME, 'provider-runs', 'provider-codex', reading.missionId)), 'the CLI\'s own home stays writable');
 });
 
-test('without a fence on the machine, auto launches the bare CLI with the plain TMPDIR', async () => {
+test('without a fence on the machine, auto launches the bare CLI, still with its own TMPDIR', async () => {
   const host = getHost();
   const original = { spawn: host.spawn, fence: host.fence };
   const seen = { cmd: '', args: [] as string[], env: {} as NodeJS.ProcessEnv };
@@ -268,7 +268,10 @@ test('without a fence on the machine, auto launches the bare CLI with the plain 
   assert.equal(sandboxLevel(seen.args), 'workspace-write', 'unfenced, codex keeps its own sandbox');
   assert.ok(seen.args.includes('approvals_reviewer="auto_review"'), 'and Auto keeps its reviewer');
   assert.equal(seen.env.DISABLE_AUTOUPDATER, undefined);
-  assert.notEqual(seen.env.TMPDIR?.includes(join('tmp', 'missions')), true);
+  // Unfenced too, a mission's scratch files go with it (`purgeMissionTmpDirs`).
+  const tmp = join(TIMON_HOME, 'tmp', 'missions', missionId);
+  assert.equal(seen.env.TMPDIR, tmp);
+  assert.ok(existsSync(tmp), 'the folder exists before the CLI starts');
   // Unfenced, the package managers keep the user's own caches.
   for (const name of ['npm_config_cache', 'npm_config_cache_dir', 'npm_config_store_dir', 'UV_CACHE_DIR']) {
     assert.notEqual(seen.env[name]?.includes('.agents'), true, name);

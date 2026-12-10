@@ -93,12 +93,12 @@ test('the mode is frozen with a warning only when the backend ignores it', async
       }));
     });
     assert.ok(!document.querySelector('[data-permission-mode-runs-as]'));
-    // No list (claude): every mode, no note, named for a person, Auto as the LLM's judge.
+    // No list (claude): every mode, no note, named for a person; Auto's hint names the LLM's judge.
     await show('auto', null);
     assert.deepEqual(offered(), ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions']);
     assert.ok(!document.querySelector('[data-permission-mode-runs-as]'));
     const auto = document.querySelector<HTMLButtonElement>('button[data-mode="auto"]')!;
-    assert.match(auto.textContent ?? '', /LLM judge/);
+    assert.match(auto.textContent ?? '', /^Auto$/);
     assert.match(auto.title, /judge decides/);
     // An agent with no stored mode runs in claude's `default`: that is what is checked.
     await show(agentPermissionMode(undefined), null);
