@@ -1504,49 +1504,36 @@ function showReleaseCheckWindow(): () => void {
 }
 
 /**
+ * Started by `startShell` on Windows, as soon as this shell holds its home:
+ * the schtasks lookups of the boot task took 1.4 to 2.2 s after the release
+ * check (VM, 10/12/2026), and overlap it from there. They read the task and
+ * run no file of the release. Never rejects. The check itself stays in
+ * main(): started here, before Electron was ready, it gained nothing
+ * measurable (verdict 3.36 to 3.51 s after the process start, 3.21 to
+ * 3.54 s from main(), three runs each, 10/12/2026): its reads of files
+ * Defender has never seen compete with Electron's own.
+ */
+let earlyWindowsTask: Promise<WindowsTaskReading> | null = null;
+
+/**
  * The trust key lives inside app.asar, independently of the daemon files.
  * Hashing every file of the release in a worker leaves the main thread free
  * to show the check window; the verdict and its messages stay those of
  * `verifyRelease`.
  */
-function startReleaseCheck(): { verdict: Promise<CheckedRelease>; startedAt: number } {
-  const startedAt = Date.now();
-  // A missing key rejects the verdict instead of throwing here: main() reports it as before.
-  const verdict = Promise.resolve().then(() => {
-    const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
-    return verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey);
-  });
-  // Handled where main() awaits it; until then a failure must not count as unhandled.
-  verdict.catch(() => undefined);
-  return { verdict, startedAt };
-}
-
-/**
- * Started by `startShell`, as soon as this shell holds its home: reading
- * 1 203 files Defender has never seen took 2.9 s on the first launch after a
- * Windows update (VM, 10/12/2026), and Electron is not ready yet for part of
- * it. Nothing of the release runs before main() has the verdict.
- */
-let earlyReleaseCheck: ReturnType<typeof startReleaseCheck> | null = null;
-/**
- * Started with the check, on Windows: the schtasks and PowerShell lookups of
- * the boot task took 1.4 to 2.2 s after the check (VM, 10/12/2026). They read
- * the task and run no file of the release. Never rejects.
- */
-let earlyWindowsTask: Promise<WindowsTaskReading> | null = null;
-
 async function verifyInstalledRelease(): Promise<void> {
-  const check = earlyReleaseCheck ?? startReleaseCheck();
-  earlyReleaseCheck = null;
-  const waiting = Date.now();
+  const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
+  const started = Date.now();
   releasePending = true;
   let stats: CheckedRelease['stats'] | null = null;
   try {
-    ({ stats } = await checkWithWindow({ verify: () => check.verdict, show: showReleaseCheckWindow }));
+    ({ stats } = await checkWithWindow({
+      verify: () => verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey),
+      show: showReleaseCheckWindow,
+    }));
   } finally {
     releasePending = false;
-    const now = Date.now();
-    console.log(`[desktop] ${describeCheck(now - check.startedAt, stats, now - waiting)}`);
+    console.log(`[desktop] ${describeCheck(Date.now() - started, stats)}`);
   }
 }
 
@@ -2069,8 +2056,7 @@ function refuseIncompleteInstall(problem: RuntimeProblem): void {
 }
 
 function startShell(): void {
-  // First, before Electron is ready: only the shell that holds the home checks.
-  if (app.isPackaged) earlyReleaseCheck = startReleaseCheck();
+  // First, before Electron is ready: only the shell that holds the home asks.
   if (app.isPackaged && process.platform === 'win32') earlyWindowsTask = readWindowsTask();
   const restartAfterSetup = setupRestarter({
     validate: () => {

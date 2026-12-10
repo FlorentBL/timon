@@ -6,18 +6,13 @@ export type ReleaseManifest = { version: number; files: Record<string, string> }
 /** The worker's verdict, with what it cost. */
 export type CheckedRelease = { manifest: ReleaseManifest; stats: Partial<ReleaseCheckStats> };
 
-/**
- * The desktop log's line: where a slow check spent its time (inventory,
- * reads, hashing), and how long the startup waited on it, since it starts
- * before the startup needs its verdict.
- */
-export function describeCheck(elapsedMs: number, stats: Partial<ReleaseCheckStats> | null, waitedMs?: number): string {
-  const ms = (value: number | undefined) => `${Math.round(value ?? 0)} ms`;
-  const waited = waitedMs === undefined ? '' : `, the startup waited ${ms(waitedMs)}`;
-  const line = `release check: ${ms(elapsedMs)}`;
-  if (!stats || stats.files === undefined) return line + waited;
+/** The desktop log's line: where a slow check spent its time (inventory, reads, hashing). */
+export function describeCheck(elapsedMs: number, stats: Partial<ReleaseCheckStats> | null): string {
+  const line = `release check: ${Math.round(elapsedMs)} ms`;
+  if (!stats || stats.files === undefined) return line;
   const mib = ((stats.bytes ?? 0) / (1024 * 1024)).toFixed(1);
-  return `${line} (${stats.files} files, ${mib} MiB: inventory ${ms(stats.inventoryMs)}, reads ${ms(stats.readMs)} of which hashing ${ms(stats.hashMs)})${waited}`;
+  const ms = (value: number | undefined) => `${Math.round(value ?? 0)} ms`;
+  return `${line} (${stats.files} files, ${mib} MiB: inventory ${ms(stats.inventoryMs)}, reads ${ms(stats.readMs)} of which hashing ${ms(stats.hashMs)})`;
 }
 
 /**
