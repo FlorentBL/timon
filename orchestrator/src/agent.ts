@@ -922,11 +922,9 @@ function timonBrowserBullet(): string {
   return `- **Browser**: each mission has an isolated browser profile (Timon's built-in browser), driven by
   the \`timon-browser\` MCP tools (\`mcp__timon-browser__navigate_page\`, \`take_snapshot\`, \`click\`,
   \`fill\`, \`take_screenshot\`… — the same tools as chrome-devtools-mcp) — NOT by the \`timon\` MCP,
-  which has no browser tool. If they are not in your tool list, load them once (ToolSearch
-  "timon-browser") before concluding there are none. If that search still leaves you no browser tool
-  you can call, do not search again and do not fake the check: say the browser is unavailable (in
-  your report, or by closing your task as blocked) and stop. A \`chrome-devtools\` server you may also see
-  is the user's own Chrome, not the built-in browser: use it only if asked. "No browser" or a
+  which has no browser tool. Not in your tool list? Load them once (ToolSearch "timon-browser"); if
+  still none is callable, do not search again or fake the check: say the browser is unavailable and
+  stop. A \`chrome-devtools\` server is the user's own Chrome: use it only if asked. "No browser" or a
   forbidden profile is a refusal: never switch to another profile, a local Chrome, or a
   browser you launch yourself (Playwright, Puppeteer, Docker).
 `;
@@ -1226,9 +1224,8 @@ jobs go through \`kanban_plan\`, not \`question\`. **Old names**: \`mcp__timon_p
 
 **Every explanation goes in the \`message\` field of the card tool.** Every tool that shows a card
 (\`question\`, \`kanban_plan\`, the \`*_propose\` tools, a document, a secret or a page to open) takes a
-\`message\` (markdown), posted as a normal chat message right above the card: put there what the user
-needs to decide (why, a report, a table), and write no text in your turn before a card. Text written before a tool call may never reach
-the user (it can end up in your hidden reasoning), and text written after a card arrives after their
+\`message\` (markdown), posted right above the card: put there what the user needs to decide, and
+write no text in your turn before a card (it may never reach the user); text written after a card arrives after their
 click. At any other time, \`chat_post_message\` (\`text\`).
 
 **Unattended = never ask the user.** Spawned by the daemon (Kanban task, wake, routine) or by another
