@@ -144,3 +144,28 @@ export function fileTargetElement(ref) {
   if (ref) return window.__timonRefs?.get(ref)?.deref() || null;
   return document.querySelector('input[type=file]');
 }
+
+// What wait_for looks at, once per frame and per poll. `spec` is { text, selector, ref } (each optional); the answer says,
+// for each one given, whether it is visible now. Visible means in the layout and not hidden: the text is the one the page
+// shows (innerText), compared without regard to case or spacing. A ref no longer in the document is "not visible".
+export function waitProbe(spec) {
+  const shown = (el) => {
+    if (!el || !el.isConnected) return false;
+    const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden' && el.getClientRects().length > 0;
+  };
+  const out = {};
+  if (typeof spec.text === 'string') {
+    const squash = (t) => t.replace(/\s+/g, ' ').trim().toLowerCase();
+    out.text = squash(document.body?.innerText || '').includes(squash(spec.text));
+  }
+  if (typeof spec.selector === 'string') {
+    try { out.selector = [...document.querySelectorAll(spec.selector)].some(shown); } catch { return { error: `Invalid CSS selector: ${spec.selector}` }; }
+  }
+  if (typeof spec.ref === 'string') {
+    const el = window.__timonRefs?.get(spec.ref)?.deref();
+    out.ref = shown(el);
+    out.refKnown = !!window.__timonRefs?.has(spec.ref);
+  }
+  return out;
+}

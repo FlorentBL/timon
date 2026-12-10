@@ -4,10 +4,14 @@
 
 export const IDLE_DETACH_MS = 30_000;
 export const COMMAND_TIMEOUT_MS = 25_000;
+const MAIN = 'main';
+// Only the frames of the page: workers are of no use to an agent. The same call is made in every frame session, for nested ones.
+const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }, { exclude: true }] };
 
 export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   const attached = new Map(); // tabId -> idle timer
-  const worlds = new Map(); // tabId -> execution context id of the isolated world
+  const worlds = new Map(); // tabId -> Map(world key -> execution context id of the isolated world); the key is MAIN or a frame id
+  const oopifs = new Map(); // tabId -> Map(frameId -> sessionId) of the frames that live in another process (cross-site iframes)
   const dialogs = new Map(); // tabId -> the JavaScript dialog (alert, confirm, prompt, beforeunload) open on the tab
   const dialogWaiters = new Set(); // callbacks of the commands that wait for a dialog to open
 
@@ -23,6 +27,7 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     clearTimer(attached.get(tabId));
     attached.delete(tabId);
     worlds.delete(tabId);
+    oopifs.delete(tabId);
     dialogs.delete(tabId);
     await api.detach({ tabId }).catch(() => {});
   }
@@ -35,6 +40,8 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
       // A window behind the person's own is occluded: Chrome then holds every input event until its 5 s timer fires
       // (a click took 5 s, a ten-step drag a minute). With focus emulation the page behaves as the focused one.
       await api.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+      // Iframes of another site live in another process: only a session of their own can read them (see frames()).
+      await api.sendCommand({ tabId }, 'Target.setAutoAttach', AUTO_ATTACH).catch(() => {});
     }
     idle(tabId);
   }
@@ -48,20 +55,21 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     start().then((v) => { dialogWaiters.delete(opened); resolve(v); }, (e) => { dialogWaiters.delete(opened); reject(e); });
   });
   // A page that stops answering (a dialog we did not see, a hung renderer) ends in an error naming the command, not in a silent wait.
-  const command = (tabId, method, params) => new Promise((resolve, reject) => {
+  const command = (tabId, method, params, sessionId) => new Promise((resolve, reject) => {
     const timer = setTimer(() => reject(new Error(`Chrome did not answer ${method} within ${COMMAND_TIMEOUT_MS / 1000} s: the page may be blocked (a dialog, a hung script).`)), COMMAND_TIMEOUT_MS);
     timer?.unref?.();
-    api.sendCommand({ tabId }, method, params).then((v) => { clearTimer(timer); resolve(v); }, (e) => { clearTimer(timer); reject(e); });
+    api.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params).then((v) => { clearTimer(timer); resolve(v); }, (e) => { clearTimer(timer); reject(e); });
   });
-  const send = async (tabId, method, params = {}) => {
+  /** `sessionId` addresses a frame that lives in another process (frames()); without it the command goes to the page itself. */
+  const send = async (tabId, method, params = {}, sessionId = null) => {
     await ensure(tabId);
-    if (!method.startsWith('Input.dispatch') && method !== 'Input.insertText') return command(tabId, method, params);
+    if (!method.startsWith('Input.dispatch') && method !== 'Input.insertText') return command(tabId, method, params, sessionId);
     if (dialogs.has(tabId)) return { dialogOpened: true };
-    return inputRace(tabId, () => command(tabId, method, params));
+    return inputRace(tabId, () => command(tabId, method, params, sessionId));
   };
 
   // DevTools closed the session, or the tab went: what was cached is stale.
-  const onDetach = (source) => { clearTimer(attached.get(source.tabId)); attached.delete(source.tabId); worlds.delete(source.tabId); dialogs.delete(source.tabId); };
+  const onDetach = (source) => { clearTimer(attached.get(source.tabId)); attached.delete(source.tabId); worlds.delete(source.tabId); oopifs.delete(source.tabId); dialogs.delete(source.tabId); };
 
   /** The dialog open on the tab ({ type, message, defaultPrompt, url }), or null. Only tabs we are attached to are known. */
   const dialog = (tabId) => dialogs.get(tabId) ?? null;
@@ -77,56 +85,110 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     return new Error(`A ${d.type} dialog is open on this tab: "${message}". Answer it with handle_dialog (accept or dismiss) first.`);
   }
 
+  const worldsOf = (tabId) => { let m = worlds.get(tabId); if (!m) { m = new Map(); worlds.set(tabId, m); } return m; };
+  const oopifsOf = (tabId) => { let m = oopifs.get(tabId); if (!m) { m = new Map(); oopifs.set(tabId, m); } return m; };
+
   /**
-   * Runs code in an isolated world of the page: it sees the DOM, but not the page's own JavaScript variables, and the
+   * Runs code in an isolated world of a frame: it sees the DOM, but not the page's own JavaScript variables, and the
    * page's scripts cannot see or alter it. Inspection, not a way to drive the page's code. The world is gone after
-   * a navigation: it is made again once.
+   * a navigation: it is made again once. `frame` is an entry of frames() (null: the page's main frame); a frame of
+   * another process is reached through its own session.
    */
-  async function evaluate(tabId, expression, { byValue = true } = {}) {
+  async function evaluate(tabId, expression, { byValue = true, frame = null } = {}) {
+    const key = frame?.id ?? MAIN;
+    const sessionId = frame?.sessionId ?? null;
     for (let attempt = 0; ; attempt += 1) {
-      let contextId = worlds.get(tabId);
+      let contextId = worldsOf(tabId).get(key);
       if (contextId === undefined) {
-        const { frameTree } = await send(tabId, 'Page.getFrameTree');
-        ({ executionContextId: contextId } = await send(tabId, 'Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'timon-agent', grantUniveralAccess: false /* sic: CDP spells it this way */ }));
-        worlds.set(tabId, contextId);
+        const frameId = frame?.id ?? (await send(tabId, 'Page.getFrameTree')).frameTree.frame.id;
+        ({ executionContextId: contextId } = await send(tabId, 'Page.createIsolatedWorld', { frameId, worldName: 'timon-agent', grantUniveralAccess: false /* sic: CDP spells it this way */ }, sessionId));
+        worldsOf(tabId).set(key, contextId);
       }
       try {
-        return await send(tabId, 'Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: byValue, replMode: true, timeout: 15000 });
+        return await send(tabId, 'Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: byValue, replMode: true, timeout: 15000 }, sessionId);
       } catch (err) {
-        worlds.delete(tabId);
+        worldsOf(tabId).delete(key);
         if (attempt === 1 || !/context|world|not found/i.test(String(err?.message))) throw err;
       }
     }
   }
 
   /**
-   * Runs a self-contained function (agents/page-scripts.js) in the same isolated world and returns its value. This is
-   * what chrome.scripting.executeScript used to do, but over the debugger: scripting needs a host permission for the
-   * site (the extension holds none beyond loopback, and never asks for <all_urls>), the debugger does not.
-   * A function that throws is an error for the agent, not a silent undefined.
+   * Runs a self-contained function (agents/page-scripts.js) in the isolated world of `frame` (null: the main frame) and
+   * returns its value. This is what chrome.scripting.executeScript used to do, but over the debugger: scripting needs a
+   * host permission for the site (the extension holds none beyond loopback, and never asks for <all_urls>), the debugger
+   * does not. A function that throws is an error for the agent, not a silent undefined.
    */
-  async function inPage(tabId, func, ...args) {
-    const r = await evaluate(tabId, `(${func.toString()})(...${JSON.stringify(args)})`);
+  async function inFrame(tabId, frame, func, ...args) {
+    const r = await evaluate(tabId, `(${func.toString()})(...${JSON.stringify(args)})`, { frame });
     if (r.exceptionDetails) throw new Error(`Page script failed: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     return r.result?.value;
   }
+  const inPage = (tabId, func, ...args) => inFrame(tabId, null, func, ...args);
 
   /**
    * The DOM node (backendNodeId) a page script returns, for the commands that name a node instead of a coordinate
-   * (DOM.setFileInputFiles). The script runs in the same isolated world, so it finds the elements behind a ref.
+   * (DOM.setFileInputFiles). The script runs in the same isolated world, so it finds the elements behind a ref. The
+   * node id only means something to the session of its frame: send the command with `frame.sessionId`.
    * Null when it returns nothing.
    */
-  async function nodeOf(tabId, func, ...args) {
-    const r = await evaluate(tabId, `(${func.toString()})(...${JSON.stringify(args)})`, { byValue: false });
+  async function nodeIn(tabId, frame, func, ...args) {
+    const r = await evaluate(tabId, `(${func.toString()})(...${JSON.stringify(args)})`, { byValue: false, frame });
     if (r.exceptionDetails) throw new Error(`Page script failed: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     const objectId = r.result?.objectId;
     if (!objectId) return null;
+    const sessionId = frame?.sessionId ?? null;
     try {
-      const { node } = await send(tabId, 'DOM.describeNode', { objectId });
+      const { node } = await send(tabId, 'DOM.describeNode', { objectId }, sessionId);
       return node?.backendNodeId ?? null;
     } finally {
-      await send(tabId, 'Runtime.releaseObject', { objectId }).catch(() => {});
+      await send(tabId, 'Runtime.releaseObject', { objectId }, sessionId).catch(() => {});
     }
+  }
+  const nodeOf = (tabId, func, ...args) => nodeIn(tabId, null, func, ...args);
+
+  /**
+   * Every frame of the page: { mainId, list: [{ id, parentId, url, origin, name, sessionId, rootId }] }. The page's own
+   * tree holds the frames of its process; a frame of another site (a payment form, an editor) is in no tree of the
+   * page and has a session of its own (Target.setAutoAttach, see ensure), whose tree starts at that frame. `sessionId`
+   * is null for the page's session; `rootId` is the frame that starts the tree the frame belongs to.
+   */
+  async function frames(tabId) {
+    const found = new Map();
+    const take = (node, sessionId, rootId) => {
+      const f = node.frame;
+      found.set(f.id, { id: f.id, parentId: f.parentId ?? null, url: f.url ?? '', origin: f.securityOrigin ?? '', name: f.name ?? '', sessionId, rootId });
+      for (const child of node.childFrames ?? []) take(child, sessionId, rootId);
+    };
+    const { frameTree } = await send(tabId, 'Page.getFrameTree');
+    take(frameTree, null, frameTree.frame.id);
+    const known = oopifsOf(tabId);
+    await Promise.all([...known].map(async ([frameId, sessionId]) => {
+      try {
+        const r = await send(tabId, 'Page.getFrameTree', {}, sessionId);
+        take(r.frameTree, sessionId, r.frameTree.frame.id);
+      } catch { known.delete(frameId); } // the frame navigated away or went: its session is gone
+    }));
+    return { mainId: frameTree.frame.id, list: [...found.values()] };
+  }
+
+  /**
+   * Where the frame's top-left corner is in the page's viewport (CSS px), to turn a point of the frame into a point the
+   * mouse can be sent to. The corner of the <iframe> is measured in the viewport of the frame's own process root
+   * (the page, or the cross-site frame that holds it), which is then placed in the page the same way.
+   */
+  async function frameOffset(tabId, frame, all = null) {
+    const byId = all ?? new Map((await frames(tabId)).list.map((f) => [f.id, f]));
+    const measure = async (f, depth) => {
+      if (!f.parentId || depth > 16) return { x: 0, y: 0 };
+      const parent = byId.get(f.parentId);
+      if (!parent) throw new Error('The frame left the page: read the page again with read_page or find.');
+      const { backendNodeId } = await send(tabId, 'DOM.getFrameOwner', { frameId: f.id }, parent.sessionId);
+      const { model } = await send(tabId, 'DOM.getBoxModel', { backendNodeId }, parent.sessionId);
+      const base = parent.sessionId ? await measure(byId.get(parent.rootId) ?? parent, depth + 1) : { x: 0, y: 0 };
+      return { x: model.content[0] + base.x, y: model.content[1] + base.y };
+    };
+    return measure(frame, 0);
   }
 
   // Events of the debugger (Page.fileChooserOpened): chrome.debugger has one listener for every tab.
@@ -136,13 +198,25 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
       dialogs.set(source.tabId, { type: params?.type ?? 'alert', message: params?.message ?? '', defaultPrompt: params?.defaultPrompt ?? '', url: params?.url ?? '' });
       for (const w of [...dialogWaiters]) if (w.tabId === source.tabId) w();
     } else if (method === 'Page.javascriptDialogClosed') dialogs.delete(source.tabId);
-    for (const w of [...waiters]) w(source.tabId, method, params);
+    else if (method === 'Target.attachedToTarget' && params?.targetInfo?.type === 'iframe' && params.sessionId) {
+      // A frame of another site: remembered by its frame id (the target id is the frame id), and its own children, which may
+      // be of yet another site, are attached to in turn.
+      oopifsOf(source.tabId).set(params.targetInfo.targetId, params.sessionId);
+      api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, 'Target.setAutoAttach', AUTO_ATTACH)?.catch?.(() => {});
+    } else if (method === 'Target.detachedFromTarget' && params?.sessionId) {
+      const known = oopifs.get(source.tabId);
+      for (const [frameId, sessionId] of known ?? []) if (sessionId === params.sessionId) known.delete(frameId);
+    }
+    for (const w of [...waiters]) w(source.tabId, method, params, source.sessionId ?? null);
   });
-  /** Resolves with the params of the next `method` event of the tab; rejects after `ms`. `cancel()` abandons it silently. */
+  /**
+   * Resolves with the params of the next `method` event of the tab (plus `sessionId`: the frame of another process it
+   * came from, null for the page); rejects after `ms`. `cancel()` abandons it silently.
+   */
   function waitForEvent(tabId, method, ms, timeoutMessage = `${method} did not happen in time.`) {
     let cancel = () => {};
     const promise = new Promise((resolve, reject) => {
-      const listener = (id, name, params) => { if (id === tabId && name === method) { cancel(); resolve(params ?? {}); } };
+      const listener = (id, name, params, sessionId) => { if (id === tabId && name === method) { cancel(); resolve({ ...(params ?? {}), sessionId }); } };
       const timer = setTimer(() => { cancel(); reject(new Error(timeoutMessage)); }, ms);
       cancel = () => { clearTimer(timer); waiters.delete(listener); };
       waiters.add(listener);
@@ -150,5 +224,5 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
     return { promise, cancel: () => cancel() };
   }
 
-  return { send, detach, onDetach, dialog, dialogError, watch, closeDialog, evaluate, inPage, nodeOf, waitForEvent, attached: () => [...attached.keys()] };
+  return { send, detach, onDetach, dialog, dialogError, watch, closeDialog, evaluate, inPage, inFrame, nodeOf, nodeIn, frames, frameOffset, waitForEvent, attached: () => [...attached.keys()] };
 }
