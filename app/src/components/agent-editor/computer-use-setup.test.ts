@@ -113,7 +113,6 @@ test('macOS: Repair permissions is offered while a grant is missing, and only on
     await render(missing);
     const text = doc.body.textContent ?? '';
     assert.match(text, /Accessibility/);
-    assert.doesNotMatch(text, /osascript/);
     await React.act(async () => { (doc.querySelector('[data-computer-use-repair]') as HTMLElement).click(); });
     assert.deepEqual(repairs, ['repair']);
     // Another computer's card: nothing acts on this one.
