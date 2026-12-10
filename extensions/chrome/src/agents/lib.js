@@ -74,6 +74,19 @@ export function frameOriginOf(frame) {
   return null;
 }
 
+/**
+ * What read_page, find and get_page_text call an iframe: its origin when it has one a person can read. An about:srcdoc or
+ * about:blank frame has the opaque-looking origin "://" (it inherits its parent's), shown as "same-origin (about:srcdoc)".
+ */
+export function frameSiteOf(frame) {
+  const origin = frameOriginOf(frame);
+  if (origin) return origin;
+  const real = /^[a-z][a-z0-9+.-]*:\/\/[^/]+/i.test(frame.origin ?? '') ? frame.origin : null;
+  if (real) return real;
+  const address = /^about:/i.test(frame.url ?? '') ? frame.url : 'about:blank';
+  return `same-origin (${address})`;
+}
+
 export function truncate(text, max) {
   return text.length > max ? text.slice(0, max) + `\n… [truncated: ${text.length - max} more characters]` : text;
 }
