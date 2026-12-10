@@ -136,3 +136,20 @@ test('a display answer without a position is a protocol error, and a refused rem
   await assert.rejects(again.create());
   assert.deepEqual(frameOnDisplay({ id: 1, x: 0, y: 0, width: 100, height: 100 }), { x: 0, y: 0, width: 100, height: 100 });
 });
+
+test('a saved change keeps the file\'s other keys and is read back', async () => {
+  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { writeAgentCursorSettings, readAgentCursorSettings } = await import('./computer-use-cua-cursor.js');
+  const home = mkdtempSync(join(tmpdir(), 'timon-cursor-'));
+  try {
+    writeFileSync(join(home, 'computer-pointer.json'), JSON.stringify({ ghost: false, motionMs: 300 }));
+    writeAgentCursorSettings(home, { style: 'signature_arc', virtualDisplay: true, displayWidth: 2560 });
+    const file = JSON.parse(readFileSync(join(home, 'computer-pointer.json'), 'utf8'));
+    assert.equal(file.ghost, false);
+    assert.equal(file.motionMs, 300);
+    const read = readAgentCursorSettings(home, {});
+    assert.deepEqual([read.style, read.virtualDisplay, read.displayWidth, read.enabled], ['signature_arc', true, 2560, true]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

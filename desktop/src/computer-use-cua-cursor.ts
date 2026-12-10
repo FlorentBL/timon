@@ -16,11 +16,11 @@
  */
 import { CuaError, type CuaSession, type CuaToolResult } from './computer-use-cua.js';
 import { POINTER_SETTINGS_FILE } from './computer-use-pointer.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The subset of a Cua session these helpers need; a fake in the tests. */
-export type CuaCaller = Pick<CuaSession, 'label' | 'call'>;
+export type CuaCaller = Pick<CuaSession, 'call'> & { label?: string };
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
@@ -108,6 +108,66 @@ export function readAgentCursorSettings(home: string, env: NodeJS.ProcessEnv = p
   let text: string | null = null;
   try { text = readFileSync(join(home, POINTER_SETTINGS_FILE), 'utf8'); } catch { /* never written */ }
   return resolveAgentCursorSettings(env, text);
+}
+
+/** The keys of `computer-pointer.json` the cursor settings use, by setting. */
+const FILE_KEYS = {
+  enabled: 'agentCursor', style: 'cursorStyle', timing: 'cursorTiming', glideMs: 'cursorGlideMs',
+  virtualDisplay: 'virtualDisplay', displayWidth: 'displayWidth', displayHeight: 'displayHeight',
+} as const satisfies Record<keyof AgentCursorSettings, string>;
+
+/**
+ * Writes the given settings into `computer-pointer.json`, keeping every other key (the free-pointer
+ * glide, the ghost, keep-awake live in the same file). The caller has validated the values.
+ */
+export function writeAgentCursorSettings(home: string, patch: Partial<AgentCursorSettings>): void {
+  let file: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(home, POINTER_SETTINGS_FILE), 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) file = parsed as Record<string, unknown>;
+  } catch { /* never written, or damaged: start again from the patch */ }
+  for (const key of Object.keys(FILE_KEYS) as Array<keyof AgentCursorSettings>) {
+    if (patch[key] !== undefined) file[FILE_KEYS[key]] = patch[key];
+  }
+  const target = join(home, POINTER_SETTINGS_FILE);
+  const temporary = `${target}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temporary, target);
+}
+
+/**
+ * Validates what a person sends from Settings: unknown keys and out-of-range values are errors here
+ * (unlike the file, which is read leniently). Returns the message of the first problem, or the patch.
+ */
+export function parseCursorSettingsPatch(args: Record<string, unknown>): { patch: Partial<AgentCursorSettings> } | { error: string } {
+  const patch: Partial<AgentCursorSettings> = {};
+  for (const key of Object.keys(args)) {
+    if (!Object.hasOwn(FILE_KEYS, key)) return { error: `Unknown setting "${key}".` };
+  }
+  for (const key of ['enabled', 'virtualDisplay'] as const) {
+    if (args[key] === undefined) continue;
+    if (typeof args[key] !== 'boolean') return { error: `"${key}" must be true or false.` };
+    patch[key] = args[key] as boolean;
+  }
+  if (args.style !== undefined) {
+    const style = oneOf(args.style, CURSOR_STYLES);
+    if (!style) return { error: `"style" must be one of ${CURSOR_STYLES.join(', ')}.` };
+    patch.style = style;
+  }
+  if (args.timing !== undefined) {
+    const timing = oneOf(args.timing, CURSOR_TIMINGS);
+    if (!timing) return { error: `"timing" must be one of ${CURSOR_TIMINGS.join(', ')}.` };
+    patch.timing = timing;
+  }
+  const ranges = { glideMs: [0, MAX_GLIDE_MS], displayWidth: [DISPLAY_MIN, DISPLAY_MAX], displayHeight: [DISPLAY_MIN, DISPLAY_MAX] } as const;
+  for (const key of Object.keys(ranges) as Array<keyof typeof ranges>) {
+    if (args[key] === undefined) continue;
+    const [min, max] = ranges[key];
+    const value = args[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) return { error: `"${key}" must be a whole number from ${min} to ${max}.` };
+    patch[key] = value;
+  }
+  return { patch };
 }
 
 // ── The cursor ──────────────────────────────────────────────────────────────

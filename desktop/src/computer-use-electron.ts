@@ -15,6 +15,7 @@ import { createSystemExecutor } from './computer-use-exec.js';
 import { MacHelperClient, installMacHelper, macHelperPaths, macHelperSource, openCommand } from './computer-use-mac-helper.js';
 import type { DisplayInfo, ImageSize, Region } from './computer-use-geometry.js';
 import { readPointerSettings } from './computer-use-pointer.js';
+import { readAgentCursorSettings, writeAgentCursorSettings } from './computer-use-cua-cursor.js';
 import { GhostPointer } from './computer-use-overlay.js';
 import { loadDesktopConfig, originOf } from './config.js';
 
@@ -225,6 +226,8 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     ...(macHelper ? { macHelper } : {}),
     // The engine that drives other apps' windows when it is installed; its absence leaves the scripts in charge.
     cua: new CuaClient(),
+    // Settings → Computer use: the agent's cursor and virtual screen, read at each session start.
+    cursorSettings: { read: () => readAgentCursorSettings(home), write: (patch) => writeAgentCursorSettings(home, patch) },
     openSettings: openSettingsPane,
     overlayWindows: () => [windowNumber(ghost.current), windowNumber(indicator?.current ?? null)].filter((n): n is number => n !== null),
     platform: process.platform,

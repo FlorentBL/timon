@@ -673,3 +673,16 @@ test('a stale mark from the desktop keeps a code of its own (409) and tells the 
     });
   } finally { server.close(); }
 });
+
+test('the cursor settings are a person\'s: an agent and an anonymous caller are refused, bad values are not forwarded', async () => {
+  const body = { style: 'signature_arc', virtualDisplay: true };
+  assert.equal((await post('cursor_settings', body, 'enabled')).json.code, 'computer_command_user_only');
+  assert.equal((await post('cursor_settings', body, 'anonymous')).status, 401);
+  assert.equal((await post('cursor_settings', body, 'daemon')).status, 403);
+  const before = calls.length;
+  assert.equal((await post('cursor_settings', { style: 'wild' }, 'user')).json.code, 'computer_args_invalid');
+  assert.equal((await post('cursor_settings', { displayWidth: 10 }, 'user')).json.code, 'computer_args_invalid');
+  assert.equal(calls.length, before);
+  assert.equal((await post('cursor_settings', body, 'user')).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'cursor_settings', args: body, actor: 'human' });
+});
