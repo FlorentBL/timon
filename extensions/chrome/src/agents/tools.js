@@ -413,7 +413,8 @@ export function createAgentTools({ sessions, access, cdp, halo, chromeApi = chro
         clearTimeout(timer);
         if (focused) throw new Error(PASSWORD_REFUSAL);
       }
-      await cdp.send(tab.id, 'Page.handleJavaScriptDialog', { accept: action === 'accept', ...(promptText !== undefined ? { promptText } : {}) });
+      // A dialog a frame of another site opened is answered in that frame's session: the page's own does not know it.
+      await cdp.send(tab.id, 'Page.handleJavaScriptDialog', { accept: action === 'accept', ...(promptText !== undefined ? { promptText } : {}) }, d.sessionId ?? null);
       cdp.closeDialog(tab.id);
       await sleep(200);
       const next = cdp.dialog(tab.id); // a page may open another one at once

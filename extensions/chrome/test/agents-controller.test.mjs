@@ -28,7 +28,8 @@ function fakeChrome({ passwordFocused = false } = {}) {
   const frameNode = (c) => ({ frame: { id: c.id, parentId: c.parentId ?? 'f', url: c.url, securityOrigin: c.url ? new URL(c.url).origin : '' }, childFrames: (c.children ?? []).map(frameNode) });
   // dialogState.next: a dialog the page opens on the next click; dialogState.native: data of a native drag the page starts.
   const dialogState = { open: false, next: null, handled: [], native: null, dragged: false };
-  const openDialog = (tabId, dialog) => { dialogState.open = true; debuggerEvents.fire({ tabId }, 'Page.javascriptDialogOpening', dialog); };
+  // `sessionId`: the frame of another process the dialog opens in (absent: the page itself).
+  const openDialog = (tabId, dialog, sessionId) => { dialogState.open = true; debuggerEvents.fire({ tabId, ...(sessionId ? { sessionId } : {}) }, 'Page.javascriptDialogOpening', dialog); };
   const api = {
     sent, sentTo, frames, page, debuggerEvents, wins, tabMap: tabs, groups, local, session, flags: { passwordFocused },
     storage: { local, session },
@@ -61,7 +62,7 @@ function fakeChrome({ passwordFocused = false } = {}) {
         if (method === 'Page.handleJavaScriptDialog') {
           dialogState.handled.push(params);
           dialogState.open = false;
-          debuggerEvents.fire({ tabId: target.tabId }, 'Page.javascriptDialogClosed', { result: params.accept });
+          debuggerEvents.fire({ tabId: target.tabId, ...(target.sessionId ? { sessionId: target.sessionId } : {}) }, 'Page.javascriptDialogClosed', { result: params.accept });
           return {};
         }
         if (method === 'Page.getFrameTree') {
@@ -880,4 +881,52 @@ test('wait_for: another agent\'s tab, and a site the person blocked, are refused
   assert.match((await run('ada', 'wait_for', { text: 'x', tabId: bobTab })).error, /does not belong to ada/);
   [...chromeApi.tabMap.values()][0].url = 'https://bank.com/';
   assert.match((await run('ada', 'wait_for', { text: 'x' })).error, /blocked bank\.com/);
+});
+
+// ── dialogs opened by a frame of another site (its own process, its own session) ──
+
+test('dialogs: the page domain is switched on in the session of a frame of another site, as in the page itself', async () => {
+  const { chromeApi, tabId } = await pageWithFrames();
+  const enables = chromeApi.sent.map((e, i) => [e, chromeApi.sentTo[i]]).filter(([[m]]) => m === 'Page.enable').map(([, target]) => target.sessionId ?? null);
+  assert.deepEqual(enables, [null, 'S1'], 'the page, then the frame that was attached to');
+  chromeApi.debuggerEvents.fire({ tabId }, 'Target.attachedToTarget', { sessionId: 'S2', targetInfo: { type: 'iframe', targetId: 'deep' } });
+  assert.ok(chromeApi.sentTo.some((t, i) => chromeApi.sent[i][0] === 'Page.enable' && t.sessionId === 'S2'), 'a frame inside a frame too');
+});
+
+test('dialogs: a dialog opened by a frame of another site blocks the tab, is reported, and is answered in that frame\'s session', async () => {
+  const { run, chromeApi, tabId } = await pageWithFrames();
+  chromeApi.openDialog(tabId, { type: 'confirm', message: 'Pay 10 EUR?', url: 'https://pay.example/form', defaultPrompt: '' }, 'S1');
+  const blocked = await Promise.race([run('ada', 'get_page_text'), new Promise((resolve) => setTimeout(() => resolve('HUNG'), 500))]);
+  assert.notEqual(blocked, 'HUNG');
+  assert.match(blocked.error, /A confirm dialog is open on this tab: "Pay 10 EUR\?"/);
+  const r = await run('ada', 'handle_dialog', { action: 'accept' });
+  assert.equal(r.ok, true, r.error);
+  const handled = chromeApi.sent.map((e, i) => [e, chromeApi.sentTo[i]]).find(([[m]]) => m === 'Page.handleJavaScriptDialog');
+  assert.equal(handled[1].sessionId, 'S1', 'the answer goes to the frame that asked');
+  assert.equal((await run('ada', 'get_page_text')).ok, true, 'the tab works again');
+});
+
+test('dialogs: a dialog of a frame ends wait_for, and the closing event of another session does not forget it', async () => {
+  const { run, chromeApi, tabId } = await pageWithFrames({ extra: fakeClock() });
+  let calls = 0;
+  chromeApi.page.waitProbe = () => {
+    if (++calls === 2) chromeApi.openDialog(tabId, { type: 'alert', message: 'From the frame', url: 'https://pay.example/form', defaultPrompt: '' }, 'S1');
+    return { text: false };
+  };
+  const r = await Promise.race([run('ada', 'wait_for', { text: 'Never', timeout_s: 30 }), new Promise((resolve) => setTimeout(() => resolve('HUNG'), 1000))]);
+  assert.notEqual(r, 'HUNG');
+  assert.match(r.error, /A alert dialog is open on this tab: "From the frame"/);
+  chromeApi.debuggerEvents.fire({ tabId }, 'Page.javascriptDialogClosed', { result: true }); // the page's own session: not the one that opened it
+  assert.match((await run('ada', 'find', { query: 'x' })).error, /dialog is open/);
+  chromeApi.debuggerEvents.fire({ tabId, sessionId: 'S1' }, 'Page.javascriptDialogClosed', { result: true });
+  chromeApi.dialogState.open = false;
+  assert.equal((await run('ada', 'find', { query: 'x' })).ok, true);
+});
+
+test('dialogs: a frame that goes away takes its dialog with it', async () => {
+  const { run, chromeApi, tabId } = await pageWithFrames();
+  chromeApi.openDialog(tabId, { type: 'alert', message: 'Bye', url: 'https://pay.example/form', defaultPrompt: '' }, 'S1');
+  chromeApi.debuggerEvents.fire({ tabId }, 'Target.detachedFromTarget', { sessionId: 'S1' });
+  chromeApi.dialogState.open = false; // the fake page's thread was blocked by the dialog: it is free with the frame gone
+  assert.equal((await run('ada', 'find', { query: 'x' })).ok, true);
 });

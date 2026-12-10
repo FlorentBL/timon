@@ -12,7 +12,7 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
   const attached = new Map(); // tabId -> idle timer
   const worlds = new Map(); // tabId -> Map(world key -> execution context id of the isolated world); the key is MAIN or a frame id
   const oopifs = new Map(); // tabId -> Map(frameId -> sessionId) of the frames that live in another process (cross-site iframes)
-  const dialogs = new Map(); // tabId -> the JavaScript dialog (alert, confirm, prompt, beforeunload) open on the tab
+  const dialogs = new Map(); // tabId -> the JavaScript dialog (alert, confirm, prompt, beforeunload) open on the tab, with the session it opened in
   const dialogWaiters = new Set(); // callbacks of the commands that wait for a dialog to open
 
   const idle = (tabId) => {
@@ -195,17 +195,24 @@ export function createAgentCdp({ api = chrome.debugger, setTimer = setTimeout, c
   const waiters = new Set();
   api.onEvent?.addListener((source, method, params) => {
     if (method === 'Page.javascriptDialogOpening') {
-      dialogs.set(source.tabId, { type: params?.type ?? 'alert', message: params?.message ?? '', defaultPrompt: params?.defaultPrompt ?? '', url: params?.url ?? '' });
+      // `sessionId` is the frame of another process the dialog opened in (null: the page itself): it is the one to answer it.
+      dialogs.set(source.tabId, { type: params?.type ?? 'alert', message: params?.message ?? '', defaultPrompt: params?.defaultPrompt ?? '', url: params?.url ?? '', sessionId: source.sessionId ?? null });
       for (const w of [...dialogWaiters]) if (w.tabId === source.tabId) w();
-    } else if (method === 'Page.javascriptDialogClosed') dialogs.delete(source.tabId);
-    else if (method === 'Target.attachedToTarget' && params?.targetInfo?.type === 'iframe' && params.sessionId) {
+    } else if (method === 'Page.javascriptDialogClosed') {
+      // Only the session that opened it closes it: a stale event of another frame must not forget a dialog still open.
+      if ((dialogs.get(source.tabId)?.sessionId ?? null) === (source.sessionId ?? null)) dialogs.delete(source.tabId);
+    } else if (method === 'Target.attachedToTarget' && params?.targetInfo?.type === 'iframe' && params.sessionId) {
       // A frame of another site: remembered by its frame id (the target id is the frame id), and its own children, which may
       // be of yet another site, are attached to in turn.
       oopifsOf(source.tabId).set(params.targetInfo.targetId, params.sessionId);
       api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, 'Target.setAutoAttach', AUTO_ATTACH)?.catch?.(() => {});
+      // Page events (a dialog the frame opens) only flow from a session whose page domain is on, as for the page itself.
+      api.sendCommand({ tabId: source.tabId, sessionId: params.sessionId }, 'Page.enable', {})?.catch?.(() => {});
     } else if (method === 'Target.detachedFromTarget' && params?.sessionId) {
       const known = oopifs.get(source.tabId);
       for (const [frameId, sessionId] of known ?? []) if (sessionId === params.sessionId) known.delete(frameId);
+      // A frame that goes takes its dialog with it: nobody could answer it any more.
+      if (dialogs.get(source.tabId)?.sessionId === params.sessionId) dialogs.delete(source.tabId);
     }
     for (const w of [...waiters]) w(source.tabId, method, params, source.sessionId ?? null);
   });
