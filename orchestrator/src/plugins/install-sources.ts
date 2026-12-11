@@ -484,6 +484,16 @@ export class PluginInstallSources {
     }
   }
 
+  /**
+   * Where a staged preview came from; `null` for a token unknown or expired.
+   * The confirmation route reads it: the operator's CLI confirms only what the
+   * catalog staged.
+   */
+  stagedOrigin(token: string): PluginOrigin | null {
+    const staged = TOKEN_RE.test(token) ? this.staged.get(token) : undefined;
+    return staged?.origin ?? null;
+  }
+
   /** Throws away a preview nobody confirmed. Unknown tokens are a no-op. */
   discard(token: string): void {
     const staged = TOKEN_RE.test(token) ? this.staged.get(token) : undefined;

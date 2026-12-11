@@ -1,8 +1,9 @@
 /**
  * Who may see and apply plugin updates: the listing is for a signed-in
- * person, every route that changes the code the daemon runs for a superadmin
- * signed in to the app. Anonymous is 401, the daemon and mission tokens 403,
- * a member 403 on a change. The service behind is a double that counts calls.
+ * person or the operator's CLI, every route that changes the code the daemon
+ * runs for a superadmin signed in to the app or the operator's CLI (the daemon
+ * token). Anonymous is 401, a mission token 403, a member 403 on a change. The
+ * service behind is a double that counts calls.
  */
 import { createTestAccount } from '../../../tests/helpers/accounts.js';
 import { test } from 'node:test';
@@ -114,18 +115,25 @@ test('accounts exist from here on', async () => {
   missionToken = issueMissionApiToken(missionId);
 });
 
-test('anonymous, a forged cookie, the daemon token or a mission token change nothing', async () => {
+test('anonymous, a forged cookie or a mission token change nothing', async () => {
   const anonymous = [{}, { cookie: `${SESSION_COOKIE}=forged` }] as Record<string, string>[];
-  const tokens = [{ authorization: `Bearer ${DAEMON_TOKEN}` }, { authorization: `Bearer ${missionToken}` }];
   for (const headers of anonymous) {
     assert.equal((await call('GET', '/api/marketplace/updates', undefined, headers)).status, 401);
     for (const [method, path, body] of CHANGES) assert.equal((await call(method, path, body, headers)).status, 401, path);
   }
-  for (const headers of tokens) {
-    assert.equal((await call('GET', '/api/marketplace/updates', undefined, headers)).status, 403);
-    for (const [method, path, body] of CHANGES) assert.equal((await call(method, path, body, headers)).status, 403, path);
-  }
+  const mission = { authorization: `Bearer ${missionToken}` };
+  assert.equal((await call('GET', '/api/marketplace/updates', undefined, mission)).status, 403);
+  for (const [method, path, body] of CHANGES) assert.equal((await call(method, path, body, mission)).status, 403, path);
   assert.deepEqual(calls, []);
+});
+
+test('the daemon token (`timon plugin outdated|update|rollback`) reaches the service', async () => {
+  const operator = { authorization: `Bearer ${DAEMON_TOKEN}` };
+  assert.equal((await call('GET', '/api/marketplace/updates', undefined, operator)).status, 200);
+  assert.equal((await call('POST', '/api/marketplace/updates/acme-notes/prepare', {}, operator)).status, 404);
+  assert.equal((await call('POST', '/api/marketplace/updates/acme-notes/rollback', {}, operator)).status, 404);
+  assert.deepEqual(calls, ['list', 'prepare:acme-notes', 'rollback:acme-notes']);
+  calls.length = 0;
 });
 
 test('a member reads the listing, and may not change anything', async () => {

@@ -1,9 +1,10 @@
 /**
- * `POST /api/marketplace/install` through the real routes: only a superadmin
- * signed in to the app stages from the catalog (anonymous 401; a member, the
- * daemon token and a mission token 403); the body names an id, never an
- * address; and the token it hands back is installed by the gallery's own
- * `POST /api/plugins/-/install/confirm`, the one way in.
+ * `POST /api/marketplace/install` through the real routes: a superadmin
+ * signed in to the app, or the operator's CLI (the daemon token), stages from
+ * the catalog (anonymous 401; a member and a mission token 403); the body names
+ * an id, never an address; and the token it hands back is installed by the
+ * gallery's own `POST /api/plugins/-/install/confirm`, the one way in, which
+ * takes the daemon token for a catalog preview only.
  */
 import { createTestAccount } from '../../../tests/helpers/accounts.js';
 import '../../test-home.js';
@@ -55,7 +56,8 @@ const IDENTITIES: Record<string, RequestAuth> = {
 const pkg = catalogPackage({ id: 'kanban-stats', permissions: ['usage:read'] });
 const revoked = catalogPackage({ id: 'revoked-plugin' });
 const future = catalogPackage({ id: 'future-plugin' });
-const index = CatalogIndexPayloadSchema.parse(indexPayload([indexPlugin(pkg), indexPlugin(revoked), indexPlugin(future, { apiVersion: 30 })]));
+const other = catalogPackage({ id: 'queue-stats' });
+const index = CatalogIndexPayloadSchema.parse(indexPayload([indexPlugin(pkg), indexPlugin(revoked), indexPlugin(future, { apiVersion: 30 }), indexPlugin(other)]));
 const revocations = RevocationIndex.fromPayload({
   schema: 1, kind: 'revocations', seq: 3, generatedAt: '2026-12-11T00:00:00Z', expiresAt: '2026-12-18T00:00:00Z',
   entries: [{ id: 'rev-00000000000a', target: { type: 'plugin', pluginId: 'revoked-plugin', version: '*' }, reason: 'malware', message: 'Malicious.', revokedAt: '2026-12-11T01:00:00Z' }],
@@ -67,6 +69,7 @@ const installer = new CatalogInstaller({
   download: async (url) => {
     downloads.push(url);
     if (url === archiveUrl(pkg)) return pkg.tgz;
+    if (url === archiveUrl(other)) return other.tgz;
     throw new Error('unexpected download');
   },
   online: () => true,
@@ -122,8 +125,8 @@ test('anonymous is refused (401), before anything is downloaded', async () => {
   assert.deepEqual(downloads, []);
 });
 
-test('a member, the daemon token and a superadmin mission token are refused (403): an agent never installs', async () => {
-  for (const as of ['bob', 'daemon', 'mission'] as const) {
+test('a member and a superadmin mission token are refused (403): an agent never installs', async () => {
+  for (const as of ['bob', 'mission'] as const) {
     const res = await post('/api/marketplace/install', { id: 'kanban-stats' }, as);
     assert.equal(res.status, 403, as);
     assert.match(String(res.json.hint), /person/);
@@ -167,7 +170,7 @@ test('a superadmin stages from the catalog, and the gallery confirmation install
   assert.doesNotMatch(JSON.stringify(staged.json), new RegExp(root.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')), 'no path of this machine');
   assert.equal(npmCalls.length, 0, 'nothing installed before the click');
 
-  // Not the daemon token, not a mission: the same door as every gallery install.
+  // Not a mission: the same door as every gallery install.
   assert.equal((await post('/api/plugins/-/install/confirm', { token: preview.token, confirm: true }, 'mission')).status, 403);
   const done = await post('/api/plugins/-/install/confirm', { token: preview.token, confirm: true });
   assert.equal(done.status, 200, JSON.stringify(done.json));
@@ -176,4 +179,22 @@ test('a superadmin stages from the catalog, and the gallery confirmation install
   assert.deepEqual(done.json.signature, { state: 'signed', keyId: CATALOG_KEYS[0]?.keyId });
   assert.equal(npmCalls.length, 1);
   assert.ok(npmCalls[0]?.includes('--ignore-scripts'));
+});
+
+test('the operator\'s CLI (daemon token) stages and confirms a catalog package, never another preview', async () => {
+  const uploaded = sources.stageUpload(other.tgz);
+  assert.equal((await post('/api/plugins/-/install/confirm', { token: uploaded.token, confirm: true }, 'daemon')).status, 403, 'an upload stays the app\'s');
+  const unknown = 'a'.repeat(48);
+  assert.equal((await post('/api/plugins/-/install/confirm', { token: unknown, confirm: true }, 'daemon')).status, 403);
+  sources.discard(uploaded.token);
+
+  const staged = await post('/api/marketplace/install', { id: 'queue-stats' }, 'daemon');
+  assert.equal(staged.status, 201, JSON.stringify(staged.json));
+  const preview = staged.json.preview as { token: string; origin: string };
+  assert.equal(preview.origin, 'catalog');
+  assert.equal((await post('/api/plugins/-/install/confirm', { token: preview.token, confirm: true }, 'mission')).status, 403);
+  const done = await post('/api/plugins/-/install/confirm', { token: preview.token, confirm: true }, 'daemon');
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.equal(done.json.id, 'queue-stats');
+  assert.equal(npmCalls.length, 2);
 });

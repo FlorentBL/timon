@@ -1,6 +1,7 @@
 /**
- * Who may read the plugin catalog: a signed-in person, never anonymous, never
- * the daemon token, never a mission token. The auth middleware runs in its
+ * Who may read the plugin catalog: a signed-in person, the daemon token (the
+ * operator's CLI) and a mission token (an agent's read-only tools), never
+ * anonymous. The auth middleware runs in its
  * permissive mode (`required: false`) and the first test runs before any
  * account exists, so its refusals are the routes' own. The service behind is
  * the real one, its network a stub that counts the requests.
@@ -129,12 +130,11 @@ test('anonymous or a forged cookie: 401 on every route', async () => {
   assert.deepEqual(requested, []);
 });
 
-test('the daemon token and a mission token are not a person: 403', async () => {
+test('the daemon token (the CLI) and a mission token (an agent\'s tools) read the catalog held, nothing requested', async () => {
   for (const headers of [{ authorization: `Bearer ${DAEMON_TOKEN}` }, { authorization: `Bearer ${missionToken}` }]) {
-    for (const path of ROUTES) {
+    for (const path of ['/api/marketplace', '/api/marketplace/plugins']) {
       const res = await get(path, headers);
-      assert.equal(res.status, 403, path);
-      assert.equal(res.body.code, 'person_required');
+      assert.equal(res.status, 200, path);
     }
   }
   assert.deepEqual(requested, []);
@@ -153,6 +153,9 @@ test('a signed-in member reads the catalog, a plugin page and its signed entry',
   const status = await get('/api/marketplace', { cookie });
   assert.equal((status.body.index as { seq: number }).seq, 42);
   assert.equal(status.body.origin, 'https://catalog.example.com');
+  const viaMission = await get('/api/marketplace/plugins/kanban-stats', { authorization: `Bearer ${missionToken}` });
+  assert.equal(viaMission.status, 200);
+  assert.equal((viaMission.body.page as { label: string }).label, 'Kanban statistics');
 });
 
 test('queries are strict, failures map to statuses without a cause', async () => {

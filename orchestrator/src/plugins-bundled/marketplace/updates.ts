@@ -53,9 +53,14 @@ export class UpdateError extends Error {
   }
 }
 
-/** The part of `PluginInstallSources` an update uses: the gallery's own staging and confirmation. */
+/**
+ * The part of `PluginInstallSources` an update uses: the gallery's own staging
+ * and confirmation. Staged as a catalog package: its size and SHA-256 were
+ * checked against the signed index (`fetchArchive`), which is what lets the
+ * operator's CLI confirm it (`install-routes.ts`).
+ */
 export type UpdateInstallPath = {
-  stageUpload(archive: Buffer): PluginPreview;
+  stageCatalog(archive: Buffer): PluginPreview;
   installStaged(token: string): Promise<AddResult>;
   discard(token: string): void;
 };
@@ -299,7 +304,7 @@ export class MarketplaceUpdates {
     return this.exclusive(id, async () => {
       const { plugin, update } = this.find(id);
       const { archive, diff } = await this.fetchAndJudge(plugin, update);
-      const preview = this.deps.installPath().stageUpload(archive);
+      const preview = this.deps.installPath().stageCatalog(archive);
       if (!this.deps.store.snapshot(id, { pkg: plugin.pkg, version: plugin.version }, update.to.version, this.deps.pluginsRoot)) {
         this.log(`${id}: no archive of ${plugin.version} to keep, this update will have no rollback`);
       }
@@ -316,7 +321,7 @@ export class MarketplaceUpdates {
         // Decision 13: never without consent when the version asks for more.
         if (update.addedPermissions.length > 0 || diff.requiresConsent) return 'consent';
         const path = this.deps.installPath();
-        const preview = path.stageUpload(archive);
+        const preview = path.stageCatalog(archive);
         if (!preview.installable) {
           path.discard(preview.token);
           this.log(`${update.id} ${update.to.version} not applied: ${preview.blocked ?? 'not installable'}`);
