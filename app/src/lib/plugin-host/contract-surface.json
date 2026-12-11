@@ -1,5 +1,5 @@
 {
-  "apiVersion": 24,
+  "apiVersion": 29,
   "clientContext": {
     "api": {
       "type": "function",
@@ -820,6 +820,14 @@
       "useChatMission": {
         "type": "export",
         "since": 24
+      },
+      "useMarketplaceCard": {
+        "type": "export",
+        "since": 29
+      },
+      "useMarketplacePage": {
+        "type": "export",
+        "since": 29
       }
     },
     "api.js": {
