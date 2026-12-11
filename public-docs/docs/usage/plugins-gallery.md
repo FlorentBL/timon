@@ -49,6 +49,28 @@ Updates are **manual by default**: nothing is installed until you confirm it, on
 
 With several accounts, a restricted role sees a card of the chat's columns only if it holds the card's permission: `widget:missions` for the missions list, mission details and agent tasks, `widget:workflows` for Trace, and `widget:git`, `widget:files-widget`, `widget:skills-widget`, `widget:mcp-widget`, `widget:docker-supervision`, `widget:orchestrator-self` or `widget:video-factory` for the others. It opens the card, not the plugin's page. Without `widget:git`, the branch shown above the message box is hidden too, and the project's branches, changes and commits cannot be read. Driving containers from a card also takes `projects:manage`, and restarting the daemon `settings:write`.
 
+## Discover plugins
+
+With the Marketplace module on, **Plugins** has two tabs: **Installed**, the gallery above, and **Discover**, the plugins of Timon's catalog. Everything in the catalog is free. When updates are waiting, the **Installed** tab shows how many.
+
+**Discover** shows one card per plugin, the same card as the installed ones. Search by name or word, and filter by trust level and by what is on this computer (**Not installed**, **Installed**, **Updates**). Each card carries a trust badge:
+
+- **Official**: made by the Timon team;
+- **Verified**: a person read its code, and the publisher's identity was checked;
+- **Community**: automated checks only, no person has read its code yet.
+
+A card says **Installed** for a plugin you already have, and **Update** with the version when a newer one this Timon can run is out. A plugin Timon revoked has a red card with the reason, a version withdrawn by its publisher or one that needs a newer Timon an amber line: none of them can be installed. Offline, or when the catalog cannot be refreshed, the tab shows the copy this computer kept and says so.
+
+Click a card to open the plugin's page:
+
+- its README, shown on your computer: Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser;
+- the permissions it asks for, in plain words;
+- its details (version, size, licence, links to its website, source code and support) and its versions;
+- **Install**, or **Update to** the newer version. Both open the same consent sheet as an install from your computer; an update that asks for more than you granted says so first;
+- **Revert to** the version an update replaced, when Timon kept it. It comes back with its data and settings.
+
+Only a superadmin signed in to the app sees these buttons. The publisher's name leads to their page: the plugins they publish in the catalog, their website, and a link to their page on timon-ai.com.
+
 ## Team packs
 
 A team pack brings a whole team of agents. The **Team** filter lists them; a pack's card names its agents and the projects it is installed in. Turning one on for the first time opens its assistant on the **Agents** page: see [Add a team](import-agents.md#add-a-team).

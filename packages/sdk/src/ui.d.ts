@@ -2273,6 +2273,140 @@ declare module '@timon/ui' {
    */
   export const ProjectSignalAction: PlatformComponent;
 
+  /** How far Timon vouches for a catalog plugin's publisher (client API 29). */
+  export type MarketplaceTrust = 'official' | 'verified' | 'community';
+  /**
+   * Where a catalog plugin stands on this machine (client API 29): `available`
+   * (not installed, offered), `installed`, `update` (installed, a newer version
+   * runs here), `refused` (revoked, withdrawn, or needing another Timon).
+   */
+  export type MarketplaceState = 'available' | 'installed' | 'update' | 'refused';
+  /** Why a version is not offered here; `message` is the daemon's English sentence. */
+  export type MarketplaceRefusal = {
+    code: 'yanked' | 'revoked' | 'incompatible';
+    message: string;
+    requires:
+      | { kind: 'api'; apiVersion: number; daemonApiVersion: number; timonVersion: string }
+      | { kind: 'node'; range: string; node: string }
+      | null;
+  };
+  /** A plugin as the signed catalog index lists it, with the words of its page when cached. */
+  export type MarketplaceEntry = {
+    id: string;
+    publisher: string;
+    trust: MarketplaceTrust;
+    latest: { stable: string | null; beta: string | null };
+    /** The version offered on the channel read. */
+    version: string;
+    channel: 'stable' | 'beta';
+    apiVersion: number;
+    compatible: boolean;
+    refusal: MarketplaceRefusal | null;
+    permissions: string[];
+    size: number;
+    publishedAt: string;
+    label: string | null;
+    description: string | null;
+  };
+  /** The words the product's card draws, already in the reader's language. */
+  export type MarketplaceCardData = {
+    id: string;
+    label: string;
+    description: string | null;
+    author: string | null;
+    version: string | null;
+    trust?: MarketplaceTrust;
+    update?: { version: string } | null;
+    /** The refusal as a sentence of the reader's language; `null` when offered. */
+    blockedReason: string | null;
+    revoked?: boolean;
+  };
+  /**
+   * The plugin a `marketplace.card` occupant is painted for (client API 29):
+   * one card of the gallery's Discover tab or of a publisher's page. Never
+   * load an address of the catalog from the card (its page's icon included):
+   * everything the catalog says reaches the browser through the daemon.
+   */
+  export type MarketplaceCardValue = {
+    entry: MarketplaceEntry;
+    card: MarketplaceCardData;
+    state: MarketplaceState;
+    installedVersion: string | null;
+    /** The plugin's page in the app, and its publisher's. */
+    href: string;
+    publisherHref: string;
+    /** Opens the plugin's page. */
+    open(): void;
+    /** Stages the plugin and opens the consent sheet; `null` when not offered here or not the reader's to install. */
+    install: (() => void) | null;
+    installing: boolean;
+  };
+  /** The card of `marketplace.card` (client API 29); `null` outside the slot. */
+  export function useMarketplaceCard(): MarketplaceCardValue | null;
+  /** A plugin's page as the catalog serves it (client API 29). Links are `https:` or `null`. */
+  export type MarketplacePluginPage = {
+    id: string;
+    publisher: { handle: string; displayName: string; verified: boolean };
+    trust: MarketplaceTrust;
+    label: string;
+    description: string;
+    /** A remote address: do not load it. */
+    icon: string | null;
+    categories: string[];
+    keywords: string[];
+    homepage: string | null;
+    repository: string | null;
+    support: string | null;
+    license: string | null;
+    latest: { stable: string | null; beta: string | null };
+    permissions: string[];
+    installs: number | null;
+  };
+  export type MarketplaceVersion = {
+    version: string;
+    channel: 'stable' | 'beta';
+    publishedAt: string;
+    apiVersion: number;
+    permissions: string[];
+    size: number;
+    yanked: { at: string | null; reason: string | null } | null;
+    releaseNotes: string | null;
+  };
+  /**
+   * The page a `marketplace.page` occupant draws, and a `marketplace.plugin.section`
+   * block reads (client API 29). The gestures are the host's: `install`,
+   * `updateNow` and `revert` open the product's consent sheet or ask the
+   * daemon; offer them only when `canManage`. `readme.html` is already
+   * sanitised and loads nothing: render it as is.
+   */
+  export type MarketplacePageValue = {
+    id: string;
+    loading: boolean;
+    error: { failure: 'off' | 'offline' | 'not_found' | 'unauthorized' | 'unavailable'; message: string } | null;
+    plugin: MarketplacePluginPage | null;
+    indexed: unknown;
+    entry: MarketplaceEntry | null;
+    /** The copy this machine kept: the catalog could not be reached. */
+    stale: boolean;
+    fetchedAt: string | null;
+    readme: { version: string; html: string } | null;
+    versions: MarketplaceVersion[];
+    state: MarketplaceState | null;
+    installedVersion: string | null;
+    update: { version: string; consent: 'required' | 'none' | 'unknown' } | null;
+    /** The previous version kept here, which `revert` puts back. */
+    rollback: string | null;
+    canManage: boolean;
+    busy: 'install' | 'update' | 'rollback' | null;
+    install(): void;
+    updateNow(): void;
+    revert(): void;
+    publisherHref: string | null;
+    back(): void;
+  };
+  /** The page of `marketplace.page` and `marketplace.plugin.section` (client API 29); `null` elsewhere. */
+  export function useMarketplacePage(): MarketplacePageValue | null;
+
   /**
    * What a widget hands its tab when it is one tab of a stack (client API 19).
    * Register it with `widget.liveCount` so it stays mounted, hidden, behind
