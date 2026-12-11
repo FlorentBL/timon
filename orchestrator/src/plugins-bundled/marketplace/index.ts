@@ -37,7 +37,7 @@ import { currentNodeRuntime } from '../../plugins/node-engine.js';
 import { PLUGIN_PUBLIC_KEYS } from '../../plugins/pubkey.js';
 import { loaderFromApp } from '../../plugins/runtime.js';
 import { settingBool, settingStr } from '../../settings.js';
-import { sourcesOf } from '../plugins/install-routes.js';
+import { pluginInstallSourcesOf } from '../plugins/install-routes.js';
 import { pluginUpdatesNotification, type UpdatesNotification } from './notification.js';
 import { registerRoutes } from './routes.js';
 import { MarketplaceService, type RefreshOutcome } from './service.js';
@@ -117,7 +117,7 @@ export function createUpdates(app: AppStore): MarketplaceUpdates {
     node: currentNodeRuntime().node,
     isRevoked: (subject) => store.isRevoked(subject),
     fetchArchive: (entry) => fetchCatalogArchive(entry, { allowed: catalogOnline }),
-    installPath: () => sourcesOf(app),
+    installPath: () => pluginInstallSourcesOf(app),
     pluginsRoot: PLUGINS_DIR,
     addPlugin: (spec) => addPlugin(spec, PLUGINS_DIR),
     notify: (wave) => { raiseNotification(pluginUpdatesNotification(wave)); },
