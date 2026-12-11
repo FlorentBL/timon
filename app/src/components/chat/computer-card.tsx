@@ -97,13 +97,17 @@ function journalRows(tools: readonly ComputerCallLike[], journal: ComputerCardEn
 }
 
 /** One journal read per conversation and per change of its calls, shared by every card of a bubble. */
-export function useMissionComputerJournal(missionId: string | null, enabled: boolean, version: unknown): ComputerCardEntry[] | null {
+export function useMissionComputerJournal(missionId: string | null, enabled: boolean, version: unknown, pollMs = 0): ComputerCardEntry[] | null {
   const [entries, setEntries] = useState<ComputerCardEntry[] | null>(null);
   useEffect(() => {
     if (!enabled || !missionId) return;
     let live = true;
-    void fetchMissionComputerJournal(missionId).then((next) => { if (live && next) setEntries(next); });
-    return () => { live = false; };
-  }, [missionId, enabled, version]);
+    const read = () => { void fetchMissionComputerJournal(missionId).then((next) => { if (live && next) setEntries(next); }); };
+    read();
+    // While a call is still running (a batch of steps is one call), the journal keeps growing: read it again so the
+    // card's picture follows the steps instead of waiting for the call's answer.
+    const timer = pollMs > 0 ? setInterval(read, pollMs) : null;
+    return () => { live = false; if (timer) clearInterval(timer); };
+  }, [missionId, enabled, version, pollMs]);
   return entries;
 }

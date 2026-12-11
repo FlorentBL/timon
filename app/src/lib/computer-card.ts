@@ -207,9 +207,13 @@ export function summarizeComputerCalls(tools: readonly ComputerCallLike[], entri
     }
   }
   app ??= bundleApp;
-  let thumb: string | null = null;
-  for (const tool of tools) thumb = thumbOfResult(tool.result?.text) ?? thumb;
-  if (!thumb) for (const e of mine) thumb = e.thumb ?? thumb;
+  // The latest picture wins: the journal also holds the live thumbnail of each action, which no call's text
+  // names. A capture a call returned that the journal has not listed yet is newer than any journal line.
+  let toolThumb: string | null = null;
+  for (const tool of tools) toolThumb = thumbOfResult(tool.result?.text) ?? toolThumb;
+  let journalThumb: string | null = null;
+  for (const e of mine) journalThumb = e.thumb ?? journalThumb;
+  const thumb = toolThumb && (!journalThumb || !mine.some((e) => e.thumb === toolThumb)) ? toolThumb : journalThumb;
   const running = tools.some((tool) => !tool.result && !tool.interrupted);
   const lastEntry = mine[mine.length - 1];
   const refusedByJournal = lastEntry !== undefined && lastEntry.result !== 'ok';
