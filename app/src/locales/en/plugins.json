@@ -329,7 +329,8 @@
       "origin": {
         "upload": "an archive sent from this browser",
         "path": "a file on this computer",
-        "detected": "the plugins folder"
+        "detected": "the plugins folder",
+        "catalog": "the Timon plugin catalog"
       },
       "alreadyInstalled": "Version {version} is already installed. Installing replaces it.",
       "replacesPackage": "This id belonged to {pkg}, a different package that is no longer installed. Installing this one withdraws what {pkg} was granted: vault secrets, opened hosts, approvals. Its settings and stored data are deleted (secret settings must be typed again) and its data folder is moved to the trash. User connections go back to approval and their keys are deleted.",
@@ -429,6 +430,116 @@
       "pickArchiveRemote": "Choose a plugin archive on the connected machine…",
       "uploadArchive": "Send an archive from this computer…",
       "hintRemote": "A plugin folder or its .tgz or .zip archive on the machine this window is connected to, or an archive sent from this computer. You will see its details before anything is installed."
+    },
+    "catalog": {
+      "publisher": "Published by {publisher}",
+      "beta": "Beta",
+      "trust": {
+        "official": "Official",
+        "verified": "Verified",
+        "community": "Community"
+      },
+      "trustHint": {
+        "official": "Made by the Timon team.",
+        "verified": "A person read its code, and the publisher's identity was checked.",
+        "community": "Automated checks only: no person has read its code yet."
+      },
+      "disclaimerTitle": {
+        "official": "Plugin by Timon",
+        "verified": "Third-party plugin, reviewed"
+      },
+      "disclaimer": {
+        "official": "Made by the Timon team. Once installed it runs inside Timon with the rights of your account.",
+        "verified": "A person reviewed this plugin before it entered the catalog, but Timon does not guarantee what it does. Once installed it runs inside Timon with the rights of your account."
+      },
+      "checksTitle": "Checked on this computer",
+      "checks": {
+        "indexSigned": "The catalog listing is signed by Timon and up to date",
+        "archiveDigest": "The download is identical to the one the catalog signed",
+        "packageSignature": "The files carry the catalog's signature ({keyId})",
+        "publisherSignature": "The publisher signed what they sent",
+        "notRevoked": "Not revoked",
+        "compatible": "Works with this Timon (Node {node})",
+        "reviewed": "Its code was reviewed by a person",
+        "automated": "Not reviewed by a person: automated checks only"
+      },
+      "permissionsTitle": "What it may do",
+      "permissionsNone": "Nothing beyond its own surface.",
+      "sensitive": "(sensitive)",
+      "permission": {
+        "httpOutbound": "Reach the internet",
+        "httpPublic": "Open pages anyone can reach, without signing in",
+        "httpPublicImages": "Show images from public addresses",
+        "hostExec": "Run programs on this computer",
+        "mcpIssue": "Give agents access to Timon's tools",
+        "missions": "Start, read or steer agent missions",
+        "kanban": "Read or change Kanban tasks",
+        "todos": "Read or change the TO DO notebook",
+        "triggers": "Read, change or fire triggers",
+        "routines": "Read or change routines",
+        "pipelines": "Read, change or run pipelines",
+        "notify": "Send you notifications",
+        "storage": "Keep its own data on this computer",
+        "settings": "Have settings of its own",
+        "secrets": "Use secrets from the vault",
+        "accounts": "Read or manage accounts",
+        "plugins": "Read or manage other plugins",
+        "system": "Read the state and logs of Timon",
+        "backup": "Read or manage backups",
+        "browser": "Use the built-in browser",
+        "docs": "Read Timon's documentation",
+        "license": "Read the licence",
+        "users": "Read the list of users",
+        "events": "Listen to or publish Timon's events",
+        "realtime": "Push live updates to the interface",
+        "usage": "Read or record usage",
+        "backends": "Read or add AI providers",
+        "workflows": "Read or run workflows",
+        "transports": "Add a way to carry messages",
+        "connections": "Read or manage connections to outside services",
+        "webhooks": "Receive calls from outside services",
+        "agents": "Read or manage agents",
+        "messages": "Read or send messages between agents",
+        "skills": "Read or change skills",
+        "mcpServers": "Read or change MCP servers",
+        "uiDocuments": "Read or show documents in the chat",
+        "questions": "Read or answer questions",
+        "notifications": "Read or change notifications",
+        "memory": "Read or change the agents' memory",
+        "projects": "Read or manage projects",
+        "series": "Read or manage task series",
+        "worktrees": "Read or manage worktrees",
+        "layout": "Read or propose interface layouts",
+        "chat": "Add media or commands to the chat",
+        "onboarding": "Read your onboarding answers",
+        "dictation": "Provide a dictation engine",
+        "forge": "Read or propose changes on code forges",
+        "google": "Use your Google connection"
+      },
+      "childrenTitle": "Also installed from the catalog",
+      "childGrantsLater": "Nothing is granted to it on this click: what it needs is asked for on its own page.",
+      "childAbsent": "Not in the catalog: the bundle installs without it.",
+      "childRefused": {
+        "revoked": "Revoked by the catalog: not installed.",
+        "other": "Not offered on this computer: not installed."
+      },
+      "requires": {
+        "api": "Requires a Timon newer than {version}.",
+        "node": "Requires Node {range}; this Timon runs plugins on Node {node}."
+      },
+      "errors": {
+        "catalog-off": "The plugin catalog is off on this Timon.",
+        "catalog-empty": "The plugin catalog has not been read yet. Try again in a moment.",
+        "not-in-catalog": "This plugin is not in the catalog.",
+        "version-not-found": "The catalog does not offer this version.",
+        "yanked": "Its publisher withdrew this version.",
+        "revoked": "The catalog revoked this plugin: it is not installed.",
+        "incompatible": "This version does not work with this Timon.",
+        "download-failed": "The plugin could not be downloaded. Check the connection and try again.",
+        "size-mismatch": "The download is not the size the catalog announced: it was discarded.",
+        "sha256-mismatch": "The download is not the one the catalog signed: it was discarded.",
+        "catalog-mismatch": "The package is not the one the catalog signed: it was discarded."
+      }
     },
     "team": {
       "unsigned": "Unsigned",

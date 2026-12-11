@@ -22,6 +22,7 @@ import {
 } from '../../plugins/marketplace/client.js';
 import type { MarketplacePageCache, PageKey, PageOf } from '../../plugins/marketplace/pages.js';
 import { isMarketplaceVersion } from '../../plugins/marketplace/contract.js';
+import type { OfferRefusal } from '../../plugins/marketplace/install.js';
 
 /** A page fresher than this is not requested again. */
 export const PAGE_TTL_MS = 15 * 60_000;
@@ -37,8 +38,10 @@ export type CatalogEntry = {
   version: string;
   channel: MarketplaceChannel;
   apiVersion: number;
-  /** False when the version needs a newer plugin API than this daemon's: shown, never offered. */
+  /** False when the version needs a newer plugin API, or another Node, than this daemon's: shown, never offered. */
   compatible: boolean;
+  /** Why the Install button stays off (revoked, withdrawn, incompatible); `null`: it is offered. Same answer as an install. */
+  refusal: OfferRefusal | null;
   permissions: string[];
   size: number;
   publishedAt: string;
@@ -76,6 +79,8 @@ export type MarketplaceServiceDeps = {
   online: () => boolean;
   /** The plugin API this daemon implements (`PLUGIN_API_VERSION`). */
   apiVersion: number;
+  /** Whether a version may be installed here (`CatalogInstaller.offer`); absent, only the plugin API is compared. */
+  offer?: (pluginId: string, entry: IndexVersion) => OfferRefusal | null;
   now?: () => Date;
   /** A newer index was accepted. */
   onIndexChanged?: (seq: number) => void;
@@ -168,6 +173,7 @@ export class MarketplaceService {
       const version = entryVersion(plugin, channel);
       if (!version) continue;
       const page = this.deps.pages.read({ kind: 'plugin', id: plugin.id })?.page ?? null;
+      const refusal = this.deps.offer?.(plugin.id, version) ?? null;
       const entry: CatalogEntry = {
         id: plugin.id,
         publisher: plugin.publisher,
@@ -176,7 +182,8 @@ export class MarketplaceService {
         version: version.version,
         channel: version.channel,
         apiVersion: version.apiVersion,
-        compatible: version.apiVersion <= this.deps.apiVersion,
+        compatible: version.apiVersion <= this.deps.apiVersion && refusal?.code !== 'incompatible',
+        refusal,
         permissions: version.permissions,
         size: version.size,
         publishedAt: version.publishedAt,

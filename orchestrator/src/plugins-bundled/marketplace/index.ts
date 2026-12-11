@@ -21,8 +21,12 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { bus } from '../../bus.js';
 import { TIMON_HOME } from '../../paths.js';
+import { timonVersion } from '../../data-version.js';
+import { PLUGIN_UPLOAD_MAX_BYTES } from '../../plugins/install-path.js';
 import { PLUGIN_API_VERSION } from '../../plugins/manifest.js';
+import { currentNodeRuntime } from '../../plugins/node-engine.js';
 import { MarketplaceClient } from '../../plugins/marketplace/client.js';
+import { CatalogInstaller } from '../../plugins/marketplace/install.js';
 import { MarketplacePageCache } from '../../plugins/marketplace/pages.js';
 import { sharedMarketplaceStore } from '../../plugins/marketplace/shared.js';
 import { marketplaceCacheDir } from '../../plugins/marketplace/store.js';
@@ -56,21 +60,34 @@ export function catalogOnline(): boolean {
   return !settingBool(OFFLINE_SETTING);
 }
 
-export function createService(): MarketplaceService {
+export function createService(): { service: MarketplaceService; installer: CatalogInstaller } {
   const client = new MarketplaceClient({ baseUrl: () => settingStr(URL_SETTING), allowed: catalogOnline });
-  return new MarketplaceService({
-    store: sharedMarketplaceStore(),
+  const store = sharedMarketplaceStore();
+  const installer = new CatalogInstaller({
+    index: () => store.index(),
+    revocations: store,
+    download: (url, max) => client.archive(url, max),
+    online: catalogOnline,
+    apiVersion: PLUGIN_API_VERSION,
+    timonVersion: timonVersion(),
+    node: () => currentNodeRuntime().node,
+    maxArchiveBytes: PLUGIN_UPLOAD_MAX_BYTES,
+  });
+  const service = new MarketplaceService({
+    store,
     client,
     pages: new MarketplacePageCache(marketplaceCacheDir(TIMON_HOME)),
     online: catalogOnline,
     apiVersion: PLUGIN_API_VERSION,
+    offer: (id, entry) => installer.offer(id, entry),
     onIndexChanged: (seq) => { bus.publish({ kind: 'marketplace_changed', seq }); },
   });
+  return { service, installer };
 }
 
 export function apply(ctx: Context): void {
-  const service = createService();
-  registerRoutes(ctx.http.router(), service);
+  const { service, installer } = createService();
+  registerRoutes(ctx.http.router(), service, installer);
 
   // Not under the test runner: a suite that boots the kernel must not reach timon-ai.com.
   if (process.env.NODE_TEST_CONTEXT) return;

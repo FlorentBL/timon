@@ -80,7 +80,8 @@ export type SignatureVerdict =
   | { state: 'unsigned'; loads: boolean }
   | { state: 'tampered' };
 
-export type PluginOrigin = 'upload' | 'path' | 'detected';
+/** `catalog`: an archive the daemon downloaded from the plugin catalog and checked against its signed index. */
+export type PluginOrigin = 'upload' | 'path' | 'detected' | 'catalog';
 
 /**
  * One `contains` entry of a bundle, before anything is installed (TODO #660):
@@ -362,6 +363,30 @@ export class PluginInstallSources {
   stageUpload(archive: Buffer): PluginPreview {
     this.sweep();
     return this.stageArchive(archive, 'upload');
+  }
+
+  /**
+   * An archive downloaded from the plugin catalog, whose SHA-256 the caller
+   * already compared with the signed index (`marketplace/install.ts`). Staged
+   * exactly as an upload: same readers, same preview, same `installStaged`.
+   */
+  stageCatalog(archive: Buffer): PluginPreview {
+    this.sweep();
+    return this.stageArchive(archive, 'catalog');
+  }
+
+  /**
+   * The `SIGNATURE` of a staged package, as the admission reads it, or `null`
+   * when it has none that verifies. What the catalog compares with the signed
+   * index (content hash, signing key) and with its revocation list (publisher
+   * key); never a path.
+   */
+  stagedSignature(token: string): { hash: string; keyId: string; publisherKeyId: string | null } | null {
+    const staged = TOKEN_RE.test(token) ? this.staged.get(token) : undefined;
+    if (!staged) return null;
+    const verdict = verifyPluginDirectory(staged.dir, this.keys);
+    if (!verdict.ok) return null;
+    return { hash: verdict.signature.hash, keyId: verdict.signature.keyId, publisherKeyId: verdict.signature.publisher?.keyId ?? null };
   }
 
   private stageArchive(archive: Buffer, origin: PluginOrigin): PluginPreview {
