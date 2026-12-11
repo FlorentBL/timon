@@ -77,6 +77,11 @@ export type PluginPublic = {
   settings: { key: string; type: string; label: string }[];
   /** `kind: dictation` only: where each engine sends the voice. Absent from older daemons. */
   dictation?: unknown;
+  /**
+   * A newer version on the catalog that this daemon can run (`@timon/marketplace`).
+   * Absent when there is none, for a bundled module, while the module is off, and from older daemons.
+   */
+  update?: { version: string; channel: 'stable' | 'beta'; consent: 'required' | 'none' | 'unknown' };
 };
 
 /** `/plugins/<id>/cover?rev=x` → `/api/ui/plugin-covers/<id>?rev=x`. */
@@ -191,6 +196,7 @@ export function toCardData(plugin: PluginPublic): PluginCardData {
     note: bundled && !unlicensed ? bundledNote(plugin, active) : null,
     blockedReason: unlicensed ? t('pluginsPage.notInLicence') : !bundled && refused ? refusalText(plugin) : null,
     revoked: !bundled && plugin.reason === 'skipped:revoked',
+    update: !bundled && plugin.update ? { version: plugin.update.version } : null,
   };
 }
 

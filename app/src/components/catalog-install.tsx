@@ -34,6 +34,7 @@ import {
   type VaultConsent,
 } from '@/lib/plugin-install';
 import { t } from '@/lib/i18n';
+import { addedByUpdate, prepareUpdate } from '@/lib/marketplace';
 import { openTeamAssistantOnFirstEnable } from '@/lib/team-packs';
 
 export type CatalogInstallOptions = { version?: string; channel?: 'stable' | 'beta' };
@@ -41,6 +42,11 @@ export type CatalogInstallOptions = { version?: string; channel?: 'stable' | 'be
 export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise<void> | void } = {}): {
   /** Stages `id` and opens the sheet; a refusal (revoked, incompatible, off…) is a toast. */
   start: (id: string, opts?: CatalogInstallOptions) => Promise<void>;
+  /**
+   * Stages the update of an installed `id` and opens the same sheet, saying
+   * first what the version adds to what was granted (CDC F-UPD-2).
+   */
+  startUpdate: (id: string) => Promise<void>;
   /** The id being read from the catalog, to show on its button. */
   staging: string | null;
   dialog: React.ReactElement;
@@ -50,15 +56,16 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
   const [staging, setStaging] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const last = useRef<{ id: string; opts: CatalogInstallOptions } | null>(null);
+  const last = useRef<{ stage: () => Promise<PluginPreview> } | null>(null);
 
-  const start = useCallback(async (id: string, opts: CatalogInstallOptions = {}): Promise<void> => {
+  /** Runs `stage`, opens the sheet on its preview with `notice` above it. */
+  const open_ = useCallback(async (id: string, stage: () => Promise<{ preview: PluginPreview; notice: string | null }>): Promise<void> => {
     setStaging(id);
     try {
-      const next = await stageFromCatalog(id, opts);
-      last.current = { id, opts };
-      setNotice(null);
-      setPreview(next);
+      const next = await stage();
+      last.current = { stage: async () => (await stage()).preview };
+      setNotice(next.notice);
+      setPreview(next.preview);
       setOpen(true);
     } catch (err) {
       toast.error(t('pluginsPage.install.previewFailed'), { description: err instanceof Error ? err.message : String(err) });
@@ -66,6 +73,22 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
       setStaging(null);
     }
   }, []);
+
+  const start = useCallback(
+    (id: string, opts: CatalogInstallOptions = {}): Promise<void> => open_(id, async () => ({ preview: await stageFromCatalog(id, opts), notice: null })),
+    [open_],
+  );
+
+  const startUpdate = useCallback((id: string): Promise<void> => open_(id, async () => {
+    const prepared = await prepareUpdate(id);
+    const added = addedByUpdate(prepared.diff);
+    return {
+      preview: prepared.preview,
+      notice: added.length > 0
+        ? t('pluginsPage.discover.updateAdds', { from: prepared.from, to: prepared.to, list: added.join(', ') })
+        : t('pluginsPage.discover.updateAddsNothing', { from: prepared.from, to: prepared.to }),
+    };
+  }), [open_]);
 
   const close = (next: boolean): void => {
     if (next) return;
@@ -79,7 +102,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
     discardPreviewGroup(stale);
     try {
       if (!last.current) throw new Error(message);
-      setPreview(await stageFromCatalog(last.current.id, last.current.opts));
+      setPreview(await last.current.stage());
       setNotice(t('pluginsPage.install.refreshed', { reason: message }));
     } catch (err) {
       setOpen(false);
@@ -136,5 +159,5 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
       onInstall={(target, authorizeExec, vault, execChildren, vaultChildren) => void install(target, authorizeExec, vault, execChildren, vaultChildren)}
     />
   );
-  return { start, staging, dialog };
+  return { start, startUpdate, staging, dialog };
 }
