@@ -3,7 +3,7 @@ title: Example cookbook
 sidebar_position: 18
 ---
 
-51 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
+52 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
 
 The packages are in the [`examples`](https://github.com/ai-timon/timon/tree/main/examples) folder of the public repository, [github.com/ai-timon/timon](https://github.com/ai-timon/timon). They are unsigned: turn on developer mode first, as [Testing](testing.md) explains; Free is enough. Read a package before you install it, as you would any third-party code.
 
@@ -1131,6 +1131,74 @@ function CompactAppCard() {
 
 export function apply(ctx) {
   return ctx.slots.register({ slot: 'apps.card' }, CompactAppCard)
+}
+```
+
+## Redraw the catalog's cards {#marketplace-card}
+
+Source: `examples/plugin-marketplace-card`. Manifest ID: `example-marketplace-card`. Minimum API: **29**.
+
+API 29. One registration in the single marketplace.card slot replaces every card of the Discover tab of Plugins, and of a publisher's page, with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-marketplace-card` installs this package on the target instance.
+
+From `examples/plugin-marketplace-card/lib/client.js`, line 42 (excerpt):
+
+```js
+function CompactCatalogCard() {
+  const host = useMarketplaceCard()
+  if (!host) return null
+  const { card, state } = host
+  const status = state === 'update' && card.update
+    ? t('update', { version: card.update.version })
+    : state === 'installed' ? t('installed') : state === 'refused' ? (card.blockedReason ?? t('refused')) : card.version
+  return React.createElement('div', {
+    'data-marketplace-card': card.id,
+    className: 'flex items-center gap-3 rounded-lg bg-card px-3 py-2',
+  },
+    React.createElement('button', {
+      type: 'button',
+      onClick: host.open,
+      className: 'flex min-w-0 flex-1 flex-col text-left',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, card.label),
+      React.createElement('span', {
+        className: state === 'refused' && card.revoked ? 'truncate text-xs text-destructive' : 'truncate text-xs text-muted-foreground',
+      }, status)),
+    host.install && React.createElement(Button, {
+      type: 'button',
+      size: 'sm',
+      variant: 'ghost',
+      disabled: host.installing,
+      onClick: host.install,
+      'aria-label': t('install', { name: card.label }),
+      title: t('install', { name: card.label }),
+      'data-marketplace-card-action': 'install',
+    }, '↓'))
+}
+
+/**
+ * A block of a plugin's page (`marketplace.plugin.section`, a list): it reads
+ * the page with `useMarketplacePage()`, as the page itself does. Nothing is
+ * painted before the page is read.
+ */
+function AtAGlance() {
+  const page = useMarketplacePage()
+  if (!page || !page.plugin) return null
+  const permissions = page.entry ? page.entry.permissions : page.plugin.permissions
+  return React.createElement('section', { 'data-marketplace-section': 'at-a-glance', className: 'flex flex-col gap-2' },
+    React.createElement('h2', { className: 'm-0 text-xs font-medium text-muted-foreground' }, t('title')),
+    React.createElement('p', { className: 'm-0 rounded-xl bg-card px-4 py-3 text-sm' }, t('asks', { count: permissions.length })))
+}
+
+export function apply(ctx) {
+  const disposers = [
+    ctx.slots.register({ slot: 'marketplace.card' }, CompactCatalogCard),
+    ctx.slots.register({ slot: 'marketplace.plugin.section', key: 'at-a-glance' }, AtAGlance),
+  ]
+  return () => { for (const dispose of disposers) dispose() }
 }
 ```
 

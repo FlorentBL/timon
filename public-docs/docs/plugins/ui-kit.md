@@ -47,6 +47,8 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `useConfirmDialog` | The `confirm.dialog` occupant's host: `title`, `description`, `confirmLabel`, `cancelLabel`, `destructive`, `confirm`, `cancel` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useUpdateStatus` | Deprecated since API 17: answers `null`, the `updates.banner` slot is no longer painted (see [Slots](slots.md#special-surfaces)) |
 | `useAppCard` | The `apps.card` occupant's host: `app`, `status`, `consentUrl`, `vaultOff`, `connect`, `disconnect` (API 15; see [Slots](slots.md#special-surfaces)) |
+| `useMarketplaceCard` | The `marketplace.card` occupant's host: `entry`, `card`, `state`, `installedVersion`, `href`, `publisherHref`, `open`, `install` (or `null`), `installing` (API 29; see [Slots](slots.md#special-surfaces)) |
+| `useMarketplacePage` | The plugin page a `marketplace.page` or `marketplace.plugin.section` occupant is painted for: `plugin`, `entry`, `readme`, `versions`, `state`, `update`, `rollback`, `canManage`, `busy`, `install`, `updateNow`, `revert`, `back` (API 29; see [Slots](slots.md#special-surfaces)) |
 | `useMcpTab` | The Connectors tab around an `mcp.featured` section: `{ query }`, its search (API 15; see [Slots](slots.md#special-surfaces)) |
 | `usePageToc` | The `page.toc` occupant's host: `entries` (`id`, `label`, `level`, `count`), `active`, `go(id)` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useAgentMascot` | The `agent.mascot` occupant's host: `look` (`shape`, `color`, `eyes`, `acc`), `size`, `live`, `state`, `fit`, `shadow`, `label`, `reducedMotion` (API 15; see [Slots](slots.md#special-surfaces)) |
