@@ -66,6 +66,16 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
 
 From `apiVersion: 29`, an invalid presentation field refuses the manifest, naming the field. A manifest that declares less loads on older versions of Timon, which ignore these fields; on a Timon that implements contract 29 or later, an invalid one is dropped rather than refused, and a valid one is read. `PluginPresentation` in `@timon-ai/sdk` lists every presentation field.
 
+### How the catalog shows your plugin
+
+In Timon's catalog (**Plugins → Discover**, see [Find and install plugins](../usage/find-and-install-plugins.md)):
+
+- the **card** shows your `label`, a short description, your publisher name and a trust badge. The badge (Official, Verified, Community) is given by the catalog's review, never by the manifest;
+- the **plugin's page** shows your package's `README.md`, the permissions your manifest asks for in plain words, its licence, its versions, and links to your `homepage`, `repository` and `support`;
+- `keywords` and `categories` help people find it by search.
+
+Timon renders the README on the user's computer and loads nothing from elsewhere: it drops images, styles and scripts, and opens links in the browser. Write a README that reads well as text and links, and say in it what the plugin does with each permission it asks for. A version whose plugin API is newer than the user's Timon, or whose `engines.node` excludes the Node.js Timon runs plugins on, is not offered to them.
+
 ## Database and migrations
 
 A plugin that declares `storage:sql` gets its own SQLite database as `ctx.sql`: a file of its own in its data folder, never Timon's database. Declare the folder of its migrations in the manifest:

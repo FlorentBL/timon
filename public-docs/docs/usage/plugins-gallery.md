@@ -5,7 +5,7 @@ sidebar_position: 6
 
 Open **Plugins** to see installed extensions, including disabled ones. Account administration is a plugin too: with **Multi-user** installed and on, its **Team** page appears in the menu to invite other people to your Timon, sort them into groups, give them permissions and read the activity log. Cards show the manifest label, description, cover, kind and declared surfaces. A disabled plugin retains its card so it can be enabled again.
 
-The `@timon` family identifies product-authored plugins. Third-party packages appear in the Marketplace family; a verified badge describes signature verification, not the plugin's purpose or whether it is enabled. This view is a local installed catalogue, not a promise of a remote store.
+The `@timon` family identifies product-authored plugins. Third-party packages appear in the Marketplace family; a verified badge describes signature verification, not the plugin's purpose or whether it is enabled. The **Installed** tab lists what is on this computer; the **Discover** tab browses Timon's online catalog, see [Find and install plugins](find-and-install-plugins.md).
 
 ## Enable or disable
 
@@ -31,45 +31,13 @@ A refused plugin displays its reason. An incompatible contract, invalid signatur
 
 A built-in plugin can also run with part of it missing because this machine lacks a tool. Its card then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its card in the gallery shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the Capabilities pages, stay as they are.
 
-### Revoked plugins
-
-Timon can revoke a plugin published on its marketplace, for example when a version turns out to be malicious. Timon keeps a signed list of revoked plugins: it reads the last copy it received when it starts, then asks the marketplace for a newer one every 6 hours. A revoked plugin stops at once, without a restart: its pages, widgets and routes disappear, and its card turns red with the reason Timon gives. It stays installed and **its data is kept**: if the revocation is lifted, it runs again by itself. Timon also sends one notification per batch of revoked plugins, with the command that uninstalls each one (`timon plugin remove <npm name>`); nothing is uninstalled for you.
-
-The list also reaches a plugin installed from a file or a folder when the marketplace signed it. A plugin the marketplace never signed, or one you load unsigned in developer mode, is never affected.
-
-Timon only asks the marketplace for the list while at least one installed plugin comes from it, even if you turned the Marketplace module off. Offline, the last list received stays applied. If Timon has not received a current list for more than 30 days, it warns you with a notification; the list still applies. Set `TIMON_MARKETPLACE_REVOCATION_STALE_DAYS` in the environment or in the `settings` section of `timon.config.json` to change that delay.
-
-### Plugin updates
-
-With the Marketplace module on, Timon compares the plugins you installed from the marketplace with its catalog a minute or so after it starts, then every 6 hours. When newer versions appear, you get **one** notification that lists them all, never one per plugin, and no second one for the same versions. A plugin installed from a file or a folder is not compared, even if the marketplace signed it.
-
-Timon only offers a version it can run: one that needs a newer Timon, or a Node.js version Timon does not run plugins on, is never offered. A version withdrawn or revoked by the marketplace is not offered either. The **Plugin update channel** setting of the Marketplace module chooses between released versions only (`stable`, the default) and pre-releases as well (`beta`).
-
-Updates are **manual by default**: nothing is installed until you confirm it, on the same consent sheet as a first install. A plugin can be set to update by itself, but an update that asks for more than you agreed to — a new permission, a new network host, a new program, a new secret, or taking over the whole screen — always waits for your consent; the notification says which ones do. An update keeps the plugin's data, settings and grants, and applies without a restart. Timon keeps the version an update replaced, one per plugin, so it can be put back with its data and settings; a version you went back from is never installed again by itself.
+A plugin from Timon's catalog can also be **revoked** (red card, plugin stopped, data kept) or have an **update** waiting: see [Revoked plugins](find-and-install-plugins.md#revoked-plugins) and [Updates](find-and-install-plugins.md#updates).
 
 With several accounts, a restricted role sees a card of the chat's columns only if it holds the card's permission: `widget:missions` for the missions list, mission details and agent tasks, `widget:workflows` for Trace, and `widget:git`, `widget:files-widget`, `widget:skills-widget`, `widget:mcp-widget`, `widget:docker-supervision`, `widget:orchestrator-self` or `widget:video-factory` for the others. It opens the card, not the plugin's page. Without `widget:git`, the branch shown above the message box is hidden too, and the project's branches, changes and commits cannot be read. Driving containers from a card also takes `projects:manage`, and restarting the daemon `settings:write`.
 
 ## Discover plugins
 
-With the Marketplace module on, **Plugins** has two tabs: **Installed**, the gallery above, and **Discover**, the plugins of Timon's catalog. Everything in the catalog is free. When updates are waiting, the **Installed** tab shows how many.
-
-**Discover** shows one card per plugin, the same card as the installed ones. Search by name or word, and filter by trust level and by what is on this computer (**Not installed**, **Installed**, **Updates**). Each card carries a trust badge:
-
-- **Official**: made by the Timon team;
-- **Verified**: a person read its code, and the publisher's identity was checked;
-- **Community**: automated checks only, no person has read its code yet.
-
-A card says **Installed** for a plugin you already have, and **Update** with the version when a newer one this Timon can run is out. A plugin Timon revoked has a red card with the reason, a version withdrawn by its publisher or one that needs a newer Timon an amber line: none of them can be installed. Offline, or when the catalog cannot be refreshed, the tab shows the copy this computer kept and says so.
-
-Click a card to open the plugin's page:
-
-- its README, shown on your computer: Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser;
-- the permissions it asks for, in plain words;
-- its details (version, size, licence, links to its website, source code and support) and its versions;
-- **Install**, or **Update to** the newer version. Both open the same consent sheet as an install from your computer; an update that asks for more than you granted says so first;
-- **Revert to** the version an update replaced, when Timon kept it. It comes back with its data and settings.
-
-Only a superadmin signed in to the app sees these buttons. The publisher's name leads to their page: the plugins they publish in the catalog, their website, and a link to their page on timon-ai.com.
+With the **Plugin catalog** plugin on, **Plugins** has a second tab, **Discover**: the plugins of Timon's online catalog, their pages, and the **Install**, **Update to** and **Revert to** buttons. Everything in the catalog is free. See [Find and install plugins](find-and-install-plugins.md).
 
 ## Team packs
 
@@ -140,22 +108,9 @@ timon plugin add ./my-plugin
 
 `timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
 
-### From the marketplace
+### From the catalog
 
-With the Marketplace module on and Timon running, the marketplace is reachable from a terminal on the computer that runs Timon:
-
-```bash
-timon plugin search kanban            # search the catalog
-timon plugin info kanban-stats        # its page: publisher, permissions, versions
-timon plugin install kanban-stats     # or kanban-stats@1.4.1, or --channel beta
-timon plugin outdated                 # updates offered for what you installed from it
-timon plugin update kanban-stats      # or --all
-timon plugin rollback kanban-stats    # put back the version the last update replaced
-```
-
-Timon itself downloads the plugin and checks it against the marketplace's signed catalog, exactly as the **Plugins** page does; the terminal then shows the same facts as the consent sheet — publisher and trust level, the permissions asked, the sensitive ones apart, the checks passed — and asks before installing anything. `--yes` skips the question, except for an update that asks for more than you agreed to: that one is always asked. Programs a plugin launches and secrets it names are granted afterwards from its card in **Plugins**. When the marketplace cannot be reached, or the module is off, the command says so in one sentence.
-
-An agent can search the marketplace and read a plugin's page (`marketplace_search`, `marketplace_get`), never install, update or buy one: it sends you to **Plugins**, or gives you the command to run yourself. A `timon plugin install` started by an agent in a mission is refused.
+`timon plugin search`, `info`, `install`, `outdated`, `update` and `rollback` reach Timon's online catalog from a terminal: see [Find and install plugins](find-and-install-plugins.md#from-the-command-line). An agent can search the catalog and read a plugin's page (`marketplace_search`, `marketplace_get`), never install, update or buy one.
 
 Removing a widget from a layout is different from disabling its plugin: the widget palette can restore a removed card, while an unavailable plugin cannot render it. Themes must also be selected in Appearance before their palette is used.
 
