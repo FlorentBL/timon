@@ -55,7 +55,7 @@ import { apiPort, recordBoundAddress } from './api-url.js';
 import { listenAll, listenHostsFor } from './listen-hosts.js';
 import { loadSecretsAtBoot } from './secrets.js';
 import { setLogLimits } from './log-file.js';
-import { settingInt } from './settings.js';
+import { settingBool, settingInt, settingStr } from './settings.js';
 import {
   authIsRequired,
   createDaemonAuthMiddleware,
@@ -93,7 +93,9 @@ import { SECRETS_MODULE_ID, VAULT_DISABLED_NOTICE } from './secrets/availability
 import { closePluginSecretCards } from './secrets/plugins.js';
 import { attachBundledReconciler, createBundledReconciler } from './kernel/bundled-reload.js';
 import { PluginLoader, fromMarketplace } from './plugins/loader.js';
-import { MarketplaceDocumentStore, marketplaceCacheDir } from './plugins/marketplace/store.js';
+import { marketplaceCacheDir } from './plugins/marketplace/store.js';
+import { sharedMarketplaceStore } from './plugins/marketplace/shared.js';
+import { MarketplaceClient } from './plugins/marketplace/client.js';
 import { ALERTS_FILE, RevocationWatch } from './plugins/marketplace/revocation-watch.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
@@ -245,11 +247,17 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
     // purpose: switching the module off must not switch it off (decision 8).
     // The cached list is read here, before the first plugin mounts.
     const marketplaceDir = marketplaceCacheDir(TIMON_HOME);
+    // The catalog client without the module: the same address and offline switch
+    // the module reads, so a catalog the module would not reach is not reached here either.
+    const revocationClient = new MarketplaceClient({
+      baseUrl: () => settingStr('TIMON_MARKETPLACE_URL'),
+      allowed: () => !settingBool('TIMON_OFFLINE'),
+    });
     const revocationWatch: RevocationWatch = new RevocationWatch({
-      store: new MarketplaceDocumentStore({ dir: marketplaceDir }),
-      // No request of its own: the marketplace client (`plugins/marketplace/client.ts`)
-      // is the source once it lands; until then the cached list alone applies.
-      source: null,
+      // The module's store: one holder of the replay floors in `state.json`,
+      // and an index always checked against the revocations already accepted.
+      store: sharedMarketplaceStore(),
+      source: () => revocationClient.document('revocations'),
       hasMarketplacePlugins: () => loader.list().some((record) => fromMarketplace(record, PLUGIN_PUBLIC_KEYS)),
       apply: () => loader.update(),
       staleAfterDays: () => settingInt('TIMON_MARKETPLACE_REVOCATION_STALE_DAYS'),
