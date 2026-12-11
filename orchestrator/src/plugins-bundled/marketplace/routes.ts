@@ -91,7 +91,7 @@ function sendInstallFailure(res: Response, error: unknown): void {
 }
 
 /** 401 for no identity, 403 for an identity that is not a person. */
-function requirePerson(req: Request, res: Response): boolean {
+export function requirePerson(req: Request, res: Response): boolean {
   if (!requireAuth(req, res)) return false;
   if (isPersonAuth(req.auth)) return true;
   res.status(403).json(apiError('person_required', 'only a signed-in person reads the plugin catalog'));

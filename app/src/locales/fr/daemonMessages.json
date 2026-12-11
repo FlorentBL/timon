@@ -192,6 +192,14 @@
       "title": "{count, plural, one {Un plugin a été révoqué par Timon} other {# plugins ont été révoqués par Timon}}",
       "body": "Ils ne s’exécutent plus, et leurs données sont conservées. Pour en désinstaller un, lancez la commande indiquée à côté.\n{list}"
     },
+    "plugin_updates": {
+      "title": "{count, plural, one {Une mise à jour de plugin est disponible} other {# mises à jour de plugins sont disponibles}}",
+      "body": "Ouvrez la galerie des plugins pour les examiner et les appliquer.\n{list}"
+    },
+    "plugin_updates_applied": {
+      "title": "{count, plural, one {Un plugin a été mis à jour} other {# plugins ont été mis à jour}}",
+      "body": "Leurs données et leurs réglages sont conservés. La galerie des plugins peut remettre la version précédente.\n{list}"
+    },
     "marketplace_revocations_stale": {
       "title": "La liste des plugins révoqués n’est plus à jour",
       "body": "Timon n’a pas reçu de liste à jour des plugins révoqués depuis le {since} ({days, plural, one {# jour} other {# jours}}). La dernière liste reste appliquée. Vérifiez que cette machine peut joindre la marketplace."

@@ -39,6 +39,14 @@ The list also reaches a plugin installed from a file or a folder when the market
 
 Timon only asks the marketplace for the list while at least one installed plugin comes from it, even if you turned the Marketplace module off. Offline, the last list received stays applied. If Timon has not received a current list for more than 30 days, it warns you with a notification; the list still applies. Set `TIMON_MARKETPLACE_REVOCATION_STALE_DAYS` in the environment or in the `settings` section of `timon.config.json` to change that delay.
 
+### Plugin updates
+
+With the Marketplace module on, Timon compares the plugins you installed from the marketplace with its catalog a minute or so after it starts, then every 6 hours. When newer versions appear, you get **one** notification that lists them all, never one per plugin, and no second one for the same versions. A plugin installed from a file or a folder is not compared, even if the marketplace signed it.
+
+Timon only offers a version it can run: one that needs a newer Timon, or a Node.js version Timon does not run plugins on, is never offered. A version withdrawn or revoked by the marketplace is not offered either. The **Plugin update channel** setting of the Marketplace module chooses between released versions only (`stable`, the default) and pre-releases as well (`beta`).
+
+Updates are **manual by default**: nothing is installed until you confirm it, on the same consent sheet as a first install. A plugin can be set to update by itself, but an update that asks for more than you agreed to — a new permission, a new network host, a new program, a new secret, or taking over the whole screen — always waits for your consent; the notification says which ones do. An update keeps the plugin's data, settings and grants, and applies without a restart. Timon keeps the version an update replaced, one per plugin, so it can be put back with its data and settings; a version you went back from is never installed again by itself.
+
 With several accounts, a restricted role sees a card of the chat's columns only if it holds the card's permission: `widget:missions` for the missions list, mission details and agent tasks, `widget:workflows` for Trace, and `widget:git`, `widget:files-widget`, `widget:skills-widget`, `widget:mcp-widget`, `widget:docker-supervision`, `widget:orchestrator-self` or `widget:video-factory` for the others. It opens the card, not the plugin's page. Without `widget:git`, the branch shown above the message box is hidden too, and the project's branches, changes and commits cannot be read. Driving containers from a card also takes `projects:manage`, and restarting the daemon `settings:write`.
 
 ## Team packs

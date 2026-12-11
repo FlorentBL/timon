@@ -144,6 +144,12 @@ export const SETTINGS: SettingDef[] = [
     description: "Origin of the plugin catalog the gallery reads (https, no path beyond the origin's own prefix). "
       + "An enterprise catalog replaces the official one here. Whatever the address, only a catalog signed by a "
       + "marketplace key this build knows is shown." },
+  { key: 'TIMON_MARKETPLACE_CHANNEL', type: 'string', default: 'stable', group: 'Misc', owner: '@timon/marketplace',
+    options: ['stable', 'beta'],
+    label: 'Plugin update channel',
+    description: "Which catalog versions the plugin update check offers. stable: released versions only; beta: "
+      + "pre-releases as well, as soon as their publisher publishes them. A version this Timon cannot run is "
+      + "never offered." },
   // Hidden for the same reason, and because it covers the catalog alone so
   // far: the update check and the usage statistics keep their own switches.
   { key: 'TIMON_OFFLINE', type: 'bool', default: false, group: 'Misc',
