@@ -119,6 +119,10 @@ interface CaptureTarget { region: Region; window: { id: string } }
 
 /** Answered by the Cua branch when a command is not its to run: the usual path takes it. */
 const LEGACY = Symbol('legacy');
+/** The live thumbnail of the card follows the actions, but a window is captured at most this often. */
+const ACTION_THUMB_GAP_MS = 1_500;
+/** A live thumbnail never holds an action's answer back longer than this. */
+const ACTION_THUMB_TIMEOUT_MS = 2_000;
 /** After Cua failed to start, the next attempt waits this long. */
 const CUA_RETRY_MS = 15_000;
 /** `list_apps` is read at most this often: it names the bundle behind each process. */
@@ -169,6 +173,10 @@ interface CuaState {
   /** The overlay was set up for this session (it is set up again after a Stop and a resume). */
   begun: boolean;
   settings: AgentCursorSettings;
+  /** The window the action being run landed in, set only once it succeeded: the card's live thumbnail is taken of it. */
+  touched: CuaWindow | null;
+  /** When each window last got a live thumbnail, to keep to one every `ACTION_THUMB_GAP_MS`. */
+  thumbAt: Map<string, number>;
 }
 
 
@@ -1194,7 +1202,7 @@ export class ComputerUseService {
       state = {
         // The agent's name labels the session, hence the badge under its cursor.
         session: this.deps.cua!.session(key, this.agent), current: null, frame: null, reads: new Map(), marks: null, apps: null,
-        cursor: null, display: null, placed: new Set(), begun: false, settings: DEFAULT_CURSOR_SETTINGS,
+        cursor: null, display: null, placed: new Set(), begun: false, settings: DEFAULT_CURSOR_SETTINGS, touched: null, thumbAt: new Map(),
       };
       this.cuaStates.set(key, state);
     }
@@ -1247,6 +1255,34 @@ export class ComputerUseService {
     try { await state.display.place({ pid: win.pid, windowId: win.windowId }, win.bounds); } catch { /* the work goes on, on the person's screen */ }
   }
 
+  /**
+   * The answer of an action that changed a window, with a small capture of that window beside it (`thumbData`):
+   * the daemon keeps it for the card of the conversation and drops it before the agent reads the answer, so the
+   * model's context does not grow. Nothing for an answer that is not an action's, and never an error: the
+   * action succeeded, the picture is a courtesy.
+   */
+  private async cuaWithThumb(state: CuaState, answer: unknown): Promise<unknown> {
+    const win = state.touched;
+    state.touched = null;
+    if (!win || answer === LEGACY || !answer || typeof answer !== 'object' || !this.deps.thumbnail) return answer;
+    const at = this.now();
+    const last = state.thumbAt.get(win.id);
+    if (last !== undefined && at - last < ACTION_THUMB_GAP_MS) return answer;
+    // Marked before the capture: a window that fails to answer is not asked again at once.
+    state.thumbAt.set(win.id, at);
+    try {
+      const shot = await state.session.call('get_window_state', { pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: THUMBNAIL_WIDTH }, ACTION_THUMB_TIMEOUT_MS);
+      // A locked screen hides the window: no picture of it, and no error either.
+      if (shot.data?.degraded_reason === CUA_SCREEN_LOCKED) return answer;
+      const picture = cuaCapture(shot);
+      if (!picture) return answer;
+      const small = this.deps.thumbnail(picture.data, Math.min(picture.width, THUMBNAIL_WIDTH));
+      return small && small.length > 0 ? { ...answer, thumbData: small.toString('base64') } : answer;
+    } catch {
+      return answer;
+    }
+  }
+
   /** Cua's own grants (its app holds them on macOS); null when it does not answer. */
   private async cuaGrants(): Promise<{ accessibility: boolean; screen: boolean } | null> {
     if (!this.cuaUp) return null;
@@ -1272,17 +1308,18 @@ export class ComputerUseService {
 
   private async cuaCommand(actor: ComputerActor, display: DisplayInfo, command: ComputerCommand, access: AppAccess): Promise<unknown> {
     const state = this.cuaState();
+    state.touched = null;
     try {
       await this.cuaBegin(state);
       switch (command.command) {
         case 'list_windows': return await this.cuaListWindows(state);
         case 'focus_window': return await this.cuaFocus(actor, state, command.id, access);
-        case 'open_app': return await this.cuaOpen(actor, state, command.app, access);
+        case 'open_app': return await this.cuaWithThumb(state, await this.cuaOpen(actor, state, command.app, access));
         case 'wait_for': return command.condition.kind === 'stable' ? LEGACY : await this.cuaWaitFor(actor, state, command, access);
         case 'a11y_tree': return await this.cuaReadTree(actor, state, command, access);
-        case 'a11y_action': return await this.cuaAct(actor, state, display, command, access);
+        case 'a11y_action': return await this.cuaWithThumb(state, await this.cuaAct(actor, state, display, command, access));
         case 'screenshot': return await this.cuaScreenshot(actor, state, command, access);
-        default: return await this.cuaInput(actor, state, display, command, access);
+        default: return await this.cuaWithThumb(state, await this.cuaInput(actor, state, display, command, access));
       }
     } catch (error) {
       // The driver went away before anything was sent: the usual path answers instead.
@@ -1390,6 +1427,7 @@ export class ComputerUseService {
     const windows = parseCuaWindows({ windows: launched?.windows });
     const windowId = windows[0]?.id;
     if (windowId) state.current = windowId;
+    if (windows[0]) state.touched = windows[0];
     const pid = typeof launched?.pid === 'number' ? launched.pid : found.pid;
     return {
       name: typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
@@ -1551,6 +1589,7 @@ export class ComputerUseService {
     if (!call) throw this.a11yFailure(new A11yError('unsupported', 'No such action.', ['press', 'set_value', 'select', 'show_menu']), '');
     this.frameElement(display, win.id, String(row));
     await state.session.call(call.tool, { pid: win.pid, window_id: win.windowId, ...call.args });
+    state.touched = win;
     return { ok: true };
   }
 
@@ -1730,6 +1769,8 @@ export class ComputerUseService {
       this.drawVirtual(drawn);
       if (drawn.kind === 'click') this.pointer({ t: 'click', x: drawn.x, y: drawn.y, n: drawn.count, virtual: true });
     }
+    // A move changes nothing on the screen: only the other gestures leave a picture worth keeping.
+    if (command.command !== 'move') state.touched = win;
     return {};
   }
 }

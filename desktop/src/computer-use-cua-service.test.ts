@@ -495,3 +495,63 @@ test('Cua refusing background keyboard on X11 becomes a typed refusal that never
   }
   assert.ok(cua.calls.every((c) => c.args.delivery_mode === undefined), 'no foreground retry');
 });
+
+// The live thumbnail of the conversation card: a small capture of the window an action changed.
+const smallOf = () => ({ widths: [] as number[], thumbnail(_picture: Buffer, maxWidth: number) { this.widths.push(maxWidth); return Buffer.from('tiny'); } });
+
+test('an action that changes a window answers with a reduced capture of it for the card, never for the agent', async () => {
+  const cua = fakeCua({ get_window_state: () => SHOT() });
+  const small = smallOf();
+  const { run } = setup(cua.port, { thumbnail: (p, w) => small.thumbnail(p, w) });
+  const answer = await run('type', { text: 'hi' }) as { thumbData?: string };
+  assert.equal(Buffer.from(answer.thumbData ?? '', 'base64').toString(), 'tiny');
+  assert.equal(cua.of('type_text').length, 1);
+  const read = cua.of('get_window_state')[0]!;
+  assert.equal(read.args.include_accessibility_tree, false, 'only the picture is read');
+  assert.equal(read.args.max_dimension, 640);
+  assert.deepEqual(small.widths, [460], 'a picture already under 640 px is not enlarged');
+});
+
+test('a window is captured at most once every 1.5 s, and again after that', async () => {
+  const cua = fakeCua({ get_window_state: () => SHOT() });
+  const { run, clock } = setup(cua.port, { thumbnail: () => Buffer.from('tiny') });
+  assert.ok(((await run('type', { text: 'a' })) as { thumbData?: string }).thumbData);
+  clock.now += 500;
+  assert.equal(((await run('type', { text: 'b' })) as { thumbData?: string }).thumbData, undefined);
+  clock.now += 1_100;
+  assert.ok(((await run('key', { keys: 'enter' })) as { thumbData?: string }).thumbData);
+  assert.equal(cua.of('get_window_state').length, 2);
+});
+
+test('a failing or locked capture leaves the action successful, and a window gets no picture without an encoder', async () => {
+  const failing = fakeCua({ get_window_state: () => new CuaError('timeout', 'slow') });
+  const a = setup(failing.port, { thumbnail: () => Buffer.from('tiny') });
+  assert.deepEqual(await a.run('type', { text: 'a' }), {});
+  const locked = fakeCua({ get_window_state: () => ok({ degraded_reason: 'screen_locked' }) });
+  const b = setup(locked.port, { thumbnail: () => Buffer.from('tiny') });
+  assert.deepEqual(await b.run('type', { text: 'a' }), {});
+  const bare = fakeCua({ get_window_state: () => SHOT() });
+  const c = setup(bare.port);
+  assert.deepEqual(await c.run('type', { text: 'a' }), {});
+  assert.equal(bare.of('get_window_state').length, 0);
+});
+
+test('an application that is not allowed is refused before any capture is taken', async () => {
+  const cua = fakeCua({ get_window_state: () => SHOT() });
+  const { run } = setup(cua.port, { thumbnail: () => Buffer.from('tiny') }, [{ app: 'Notes', mode: 'foreground' }]);
+  await assert.rejects(run('type', { text: 'a' }), (e: unknown) => e instanceof ComputerCommandError);
+  assert.equal(cua.of('get_window_state').length, 0);
+});
+
+test('a11y_action and a plain move: the press carries a picture, the move none', async () => {
+  const cua = fakeCua({ get_window_state: (args) => (args.include_accessibility_tree === false ? SHOT() : ok(ELEMENTS)) });
+  const { run, clock } = setup(cua.port, { thumbnail: () => Buffer.from('tiny') });
+  await run('a11y_tree', { windowId: '1726' });
+  const pressed = await run('a11y_action', { id: '1726#3', action: 'press' }) as { ok: boolean; thumbData?: string };
+  assert.equal(pressed.ok, true);
+  assert.ok(pressed.thumbData);
+  clock.now += 2_000;
+  await run('screenshot', { windowId: '1726' });
+  const moved = await run('move', { x: 10, y: 10 }) as { thumbData?: string };
+  assert.equal(moved.thumbData, undefined);
+});
