@@ -118,6 +118,23 @@ timon plugin add ./my-plugin
 
 `timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
 
+### From the marketplace
+
+With the Marketplace module on and Timon running, the marketplace is reachable from a terminal on the computer that runs Timon:
+
+```bash
+timon plugin search kanban            # search the catalog
+timon plugin info kanban-stats        # its page: publisher, permissions, versions
+timon plugin install kanban-stats     # or kanban-stats@1.4.1, or --channel beta
+timon plugin outdated                 # updates offered for what you installed from it
+timon plugin update kanban-stats      # or --all
+timon plugin rollback kanban-stats    # put back the version the last update replaced
+```
+
+Timon itself downloads the plugin and checks it against the marketplace's signed catalog, exactly as the **Plugins** page does; the terminal then shows the same facts as the consent sheet — publisher and trust level, the permissions asked, the sensitive ones apart, the checks passed — and asks before installing anything. `--yes` skips the question, except for an update that asks for more than you agreed to: that one is always asked. Programs a plugin launches and secrets it names are granted afterwards from its card in **Plugins**. When the marketplace cannot be reached, or the module is off, the command says so in one sentence.
+
+An agent can search the marketplace and read a plugin's page (`marketplace_search`, `marketplace_get`), never install, update or buy one: it sends you to **Plugins**, or gives you the command to run yourself. A `timon plugin install` started by an agent in a mission is refused.
+
 Removing a widget from a layout is different from disabling its plugin: the widget palette can restore a removed card, while an unavailable plugin cannot render it. Themes must also be selected in Appearance before their palette is used.
 
 

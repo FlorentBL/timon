@@ -1,14 +1,14 @@
 /**
- * Routes of `@timon/marketplace`, read-only, for the gallery's Discover tab
- * and the plugin and publisher pages of the app. All of them answer a
- * signed-in PERSON only: a browser session, or a paired device relaying one.
+ * Routes of `@timon/marketplace`, read-only, for the gallery's Discover tab,
+ * the plugin and publisher pages of the app, `timon plugin search|info` and
+ * the agents' `marketplace_search` / `marketplace_get` tools:
  *
  *  - anonymous → 401, even during first run;
- *  - the daemon token, a mission token → 403 `person_required`: the browser
- *    never holds the daemon token (the app's proxy forwards the session
- *    cookie alone), and an agent reaches the catalog through its own tools;
- *  - no right beyond being signed in: the catalog is public and signed, the
- *    same for every account. Nothing here is per user, so nothing is scoped.
+ *  - a signed-in person (a browser session, or a paired device relaying one),
+ *    the daemon token (the operator's CLI) and a mission token (an agent's
+ *    tools) read them: the catalog is public and signed, the same for every
+ *    account. Nothing here is per user, so nothing is scoped, and no right
+ *    beyond being authenticated is asked.
  *
  *  - `GET /api/marketplace` — the catalog's state: online, origin, index held;
  *  - `GET /api/marketplace/plugins?q=&channel=&limit=&offset=` — the catalog
@@ -29,11 +29,12 @@
  *    stages it (with the children a bundle does not carry) in the gallery's
  *    staging area. Answers the preview(s), never installs: each token is then
  *    confirmed through `POST /api/plugins/-/install/confirm`, the gallery's
- *    one way in. A superadmin SIGNED IN TO THE APP only, as for every install
- *    from the gallery (`install-routes.ts`): anonymous 401, anyone else 403,
- *    the daemon token and a mission token included. An agent never installs:
- *    it sends the person to the plugin's page, where the person clicks. The
- *    body takes no address: the archive comes from the index, or not at all.
+ *    one way in. A superadmin signed in to the app, or the operator's CLI
+ *    (`timon plugin install`, the daemon token, which a mission never holds:
+ *    `delegation-guard.ts`); anonymous 401, anyone else 403, a mission token
+ *    included. An agent never installs: it sends the person to the plugin's
+ *    page, where the person clicks. The body takes no address: the archive
+ *    comes from the index, or not at all.
  */
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
@@ -60,16 +61,22 @@ const InstallBody = z.object({
   channel: z.enum(CHANNELS).optional(),
 }).strict();
 
-/** The gallery's own rule (`requireAppSuperadmin`), with the way an agent asks a person instead. */
-function requireAppSuperadmin(req: Request, res: Response): boolean {
+/**
+ * A gesture that changes the code the daemon runs: a superadmin signed in to
+ * the app, or the operator at their terminal (the daemon token: the CLI and the
+ * MCP server never fall back to it inside a mission). A mission token, even one
+ * a superadmin started, is refused, with the way an agent asks a person instead.
+ */
+export function requireCatalogOperator(req: Request, res: Response): boolean {
   if (!req.auth) {
     res.status(401).json({ error: 'unauthorized' });
     return false;
   }
+  if (req.auth.kind === 'daemon-token') return true;
   if (!isPersonAuth(req.auth) || !req.auth.isSuperadmin) {
     forbidden(req, res, {
       kind: 'operator',
-      reason: 'only a superadmin signed in to the app may install a plugin from the catalog',
+      reason: 'only a superadmin signed in to the app, or the operator\'s terminal, may install or update a plugin from the catalog',
       hint: 'an agent never installs a plugin: send the person to the plugin page of the app, where they confirm the install',
     });
     return false;
@@ -90,11 +97,21 @@ function sendInstallFailure(res: Response, error: unknown): void {
   res.status(500).json({ error: 'install-failed', message: 'the plugin could not be staged — the daemon log has the details' });
 }
 
-/** 401 for no identity, 403 for an identity that is not a person. */
-export function requirePerson(req: Request, res: Response): boolean {
-  if (!requireAuth(req, res)) return false;
-  if (isPersonAuth(req.auth)) return true;
-  res.status(403).json(apiError('person_required', 'only a signed-in person reads the plugin catalog'));
+/** 401 for no identity; a person, the operator's CLI or an agent's tools read the public catalog. */
+export function requireCatalogReader(req: Request, res: Response): boolean {
+  const auth = requireAuth(req, res);
+  if (!auth) return false;
+  if (isPersonAuth(auth) || auth.kind === 'daemon-token' || auth.kind === 'api-token') return true;
+  res.status(403).json(apiError('catalog_reader_required', 'this credential does not read the plugin catalog'));
+  return false;
+}
+
+/** 401 for no identity; a person or the operator's CLI. What is installed here is not an agent's to list. */
+export function requirePersonOrOperator(req: Request, res: Response): boolean {
+  const auth = requireAuth(req, res);
+  if (!auth) return false;
+  if (isPersonAuth(auth) || auth.kind === 'daemon-token') return true;
+  res.status(403).json(apiError('person_required', 'only a signed-in person or the operator\'s terminal reads the plugin updates'));
   return false;
 }
 
@@ -125,7 +142,7 @@ function param(req: Request, name: string): string {
 export function registerRoutes(app: Router, service: MarketplaceService, installer?: CatalogInstaller): void {
   if (installer) {
     app.post('/api/marketplace/install', (req, res) => {
-      if (!requireAppSuperadmin(req, res)) return;
+      if (!requireCatalogOperator(req, res)) return;
       const body = InstallBody.safeParse(req.body ?? {});
       if (!body.success) {
         res.status(400).json({ error: 'invalid-body', message: 'expected `{ id, version?, channel? }`' });
@@ -141,20 +158,20 @@ export function registerRoutes(app: Router, service: MarketplaceService, install
   }
 
   app.get('/api/marketplace', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requireCatalogReader(req, res)) return;
     if (!NoQuery.safeParse(req.query).success) { badQuery(res); return; }
     res.json(service.status());
   });
 
   app.get('/api/marketplace/plugins', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requireCatalogReader(req, res)) return;
     const query = ListQuery.safeParse(req.query);
     if (!query.success) { badQuery(res); return; }
     res.json(service.list(query.data));
   });
 
   app.get('/api/marketplace/plugins/:id', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requireCatalogReader(req, res)) return;
     if (!NoQuery.safeParse(req.query).success) { badQuery(res); return; }
     const id = param(req, 'id');
     service.plugin(id).then(
@@ -164,20 +181,20 @@ export function registerRoutes(app: Router, service: MarketplaceService, install
   });
 
   app.get('/api/marketplace/plugins/:id/versions', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requireCatalogReader(req, res)) return;
     if (!NoQuery.safeParse(req.query).success) { badQuery(res); return; }
     service.versions(param(req, 'id')).then((answer) => { res.json(answer); }, (error: unknown) => { sendFailure(res, error); });
   });
 
   app.get('/api/marketplace/plugins/:id/readme', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requireCatalogReader(req, res)) return;
     const query = ReadmeQuery.safeParse(req.query);
     if (!query.success) { badQuery(res); return; }
     service.readme(param(req, 'id'), query.data.v ?? null).then((answer) => { res.json(answer); }, (error: unknown) => { sendFailure(res, error); });
   });
 
   app.get('/api/marketplace/publishers/:handle', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requireCatalogReader(req, res)) return;
     if (!NoQuery.safeParse(req.query).success) { badQuery(res); return; }
     service.publisher(param(req, 'handle')).then((answer) => { res.json(answer); }, (error: unknown) => { sendFailure(res, error); });
   });

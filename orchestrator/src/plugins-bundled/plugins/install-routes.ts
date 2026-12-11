@@ -11,10 +11,13 @@
  *
  * Every route is for a superadmin SIGNED IN TO THE APP, and nobody else: an
  * installed plugin runs inside the daemon with the operator's rights
- * (SECURITY.md §10.1). Not the daemon token, not a mission token even when its
- * launcher is a superadmin — the terminal keeps `timon plugin add`, an agent
- * gets no new door to load code. Anonymous is 401 even on a loopback without
- * auth: the first-run hole of `rejectIfNotSuperadmin` does not apply here.
+ * (SECURITY.md §10.1). Not a mission token even when its launcher is a
+ * superadmin — an agent gets no new door to load code. The daemon token is
+ * refused too, with one exception: `/confirm` and `/staged/:token` accept it
+ * for a preview the plugin catalog staged (`timon plugin install|update`, the
+ * operator at their terminal); any other preview, the terminal installs with
+ * `timon plugin add`. Anonymous is 401 even on a loopback without auth: the
+ * first-run hole of `rejectIfNotSuperadmin` does not apply here.
  */
 import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
@@ -120,6 +123,19 @@ export function requireAppSuperadmin(req: Request, res: Response): boolean {
   return true;
 }
 
+/**
+ * The confirmation (or discard) of a staged preview. Besides the app's
+ * superadmin, the operator's own CLI — the daemon token, which a mission never
+ * holds — confirms a preview the CATALOG staged: `timon plugin install` and
+ * `timon plugin update` stage through the catalog routes, checked against the
+ * signed index. Any other preview stays the app's; a terminal installs a file
+ * with `timon plugin add`. A mission token never confirms anything.
+ */
+function requireConfirmer(req: Request, res: Response, token: unknown): boolean {
+  if (req.auth?.kind === 'daemon-token' && typeof token === 'string' && sourcesOf(req.app).stagedOrigin(token) === 'catalog') return true;
+  return requireAppSuperadmin(req, res);
+}
+
 function sendError(res: Response, err: unknown, context: string): void {
   if (err instanceof PluginSourceError) {
     res.status(err.status).json({ error: err.code, message: err.message });
@@ -193,7 +209,7 @@ export function registerInstallRoutes(router: Router): void {
   });
 
   router.post(`${PLUGIN_INSTALL_PREFIX}/confirm`, async (req, res) => {
-    if (!requireAppSuperadmin(req, res)) return;
+    if (!requireConfirmer(req, res, (req.body as { token?: unknown } | undefined)?.token)) return;
     const body = confirmSchema.safeParse(req.body ?? {});
     if (!body.success) return void res.status(400).json({ error: 'invalid-body', message: 'expected `{ token, confirm: true, authorizeExec?: string[], authorizeExecChildren?: [{ id, pkg, version, paths }], vault?: { secrets, hosts }, vaultChildren?: [{ id, pkg, version, secrets, hosts }] }`' });
     try {
@@ -244,7 +260,7 @@ export function registerInstallRoutes(router: Router): void {
   });
 
   router.delete(`${PLUGIN_INSTALL_PREFIX}/staged/:token`, (req, res) => {
-    if (!requireAppSuperadmin(req, res)) return;
+    if (!requireConfirmer(req, res, req.params.token)) return;
     const token = tokenSchema.safeParse(req.params.token);
     if (!token.success) return void res.status(400).json({ error: 'invalid-token' });
     sourcesOf(req.app).discard(token.data);

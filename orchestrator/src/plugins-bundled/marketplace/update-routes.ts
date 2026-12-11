@@ -3,7 +3,7 @@
  *
  *  - `GET  /api/marketplace/updates` — the updates offered, their count for
  *    the navigation, the versions this daemon cannot run, and the per-plugin
- *    switches. A signed-in person (the same door as the catalog);
+ *    switches. A signed-in person, or the operator's CLI (`timon plugin outdated`);
  *  - `POST /api/marketplace/updates/check` — runs a check now;
  *  - `POST /api/marketplace/updates/:id/prepare` — downloads and stages an
  *    update: the gallery's preview, plus what the version adds. The person
@@ -13,9 +13,11 @@
  *  - `POST /api/marketplace/updates/:id/rollback` — puts the previous version back.
  *
  * Every route but the listing changes the code the daemon runs: a superadmin
- * signed in to the app, and nobody else (`requireAppSuperadmin`, the gallery
- * install's door). Anonymous is 401; the daemon token and a mission token are
- * 403 — an agent never updates a plugin on its own.
+ * signed in to the app, or the operator at their terminal (`timon plugin
+ * update|rollback`, the daemon token), and nobody else (`requireCatalogOperator`).
+ * Anonymous is 401; a mission token is 403 — an agent never updates a plugin
+ * on its own. A prepared update is staged as a catalog package, so the CLI can
+ * confirm it on the gallery's confirmation route.
  */
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
@@ -23,8 +25,7 @@ import { apiError } from '../../api-error.js';
 import { LicenseCapabilityError } from '../../license/capabilities.js';
 import { PluginSourceError } from '../../plugins/install-sources.js';
 import { isPluginId } from '../../plugins/marketplace/client.js';
-import { requireAppSuperadmin } from '../plugins/install-routes.js';
-import { requirePerson } from './routes.js';
+import { requireCatalogOperator, requirePersonOrOperator } from './routes.js';
 import { UpdateError, type MarketplaceUpdates, type UpdateErrorCode } from './updates.js';
 
 const NoQuery = z.object({}).strict();
@@ -75,21 +76,21 @@ function pluginId(req: Request, res: Response): string | null {
 
 export function registerUpdateRoutes(app: Router, updates: MarketplaceUpdates): void {
   app.get('/api/marketplace/updates', (req, res) => {
-    if (!requirePerson(req, res)) return;
+    if (!requirePersonOrOperator(req, res)) return;
     if (!NoQuery.safeParse(req.query).success) { res.status(400).json(apiError('invalid_request', 'invalid query')); return; }
     res.setHeader('Cache-Control', 'no-store');
     res.json(updates.list());
   });
 
   app.post('/api/marketplace/updates/check', (req, res) => {
-    if (!requireAppSuperadmin(req, res)) return;
+    if (!requireCatalogOperator(req, res)) return;
     if (!NoBody.safeParse(req.body ?? {}).success) { res.status(400).json(apiError('invalid_request', 'expected an empty body')); return; }
     // Started inside a promise: a throw before the first await still reaches `sendFailure`.
     Promise.resolve().then(() => updates.check()).then((report) => { res.json({ report, ...updates.list() }); }, (error: unknown) => { sendFailure(res, error, 'check'); });
   });
 
   app.post('/api/marketplace/updates/:id/prepare', (req, res) => {
-    if (!requireAppSuperadmin(req, res)) return;
+    if (!requireCatalogOperator(req, res)) return;
     if (!NoBody.safeParse(req.body ?? {}).success) { res.status(400).json(apiError('invalid_request', 'expected an empty body')); return; }
     const id = pluginId(req, res);
     if (!id) return;
@@ -100,7 +101,7 @@ export function registerUpdateRoutes(app: Router, updates: MarketplaceUpdates): 
   });
 
   app.put('/api/marketplace/updates/:id/auto', (req, res) => {
-    if (!requireAppSuperadmin(req, res)) return;
+    if (!requireCatalogOperator(req, res)) return;
     const body = AutoBody.safeParse(req.body ?? {});
     if (!body.success) { res.status(400).json(apiError('invalid_request', 'expected `{ enabled: boolean }`')); return; }
     const id = pluginId(req, res);
@@ -112,7 +113,7 @@ export function registerUpdateRoutes(app: Router, updates: MarketplaceUpdates): 
   });
 
   app.post('/api/marketplace/updates/:id/rollback', (req, res) => {
-    if (!requireAppSuperadmin(req, res)) return;
+    if (!requireCatalogOperator(req, res)) return;
     if (!NoBody.safeParse(req.body ?? {}).success) { res.status(400).json(apiError('invalid_request', 'expected an empty body')); return; }
     const id = pluginId(req, res);
     if (!id) return;

@@ -61,6 +61,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Create, inspect and dispose the worktree of a task | `worktree_info`, `worktree_create`, `worktree_dispose` |
 | Notify you | `notify` |
 | Check the machine | `doctor`, `health`, `plugin_list`, `plugin_set_enabled`, `backup_status`, `backup_enable` (the backup tools are a superadmin's and an agent is refused them, even an agent you started as superadmin: `timon backup` does the same from a terminal) |
+| Search the plugin marketplace and read a plugin's page; read-only, an agent never installs, updates or buys a plugin ([From the marketplace](plugins-gallery.md#from-the-marketplace)) | `marketplace_search`, `marketplace_get` |
 | Look up past missions (`trace_get` returns the latest 500 spans of a trace and says when more exist) | `mission_search`, `trace_get` |
 | Read back the whole message you replied to, by the event id of its `<reply-to>` header, once it has left the agent's context ([Replying to a message](missions.md#replying-to-a-message)) | `mission_message_get` |
 | Read the outbound connections a mission made, and the hosts it was the first of its project to reach; the record is off by default ([What your agents connect to](network-activity.md)) | `mission_egress` |
