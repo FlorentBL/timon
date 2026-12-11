@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { PluginCard } from '@/components/plugin-card';
+import { DiscoverTab } from '@/components/marketplace/discover-tab';
+import { MARKETPLACE_MODULE } from '@/lib/marketplace';
 import { PluginInstallPanel } from '@/components/plugin-install-panel';
 import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
@@ -53,6 +55,16 @@ function parseType(raw: string | null): TypeTab {
   return isGalleryType(first) ? first : 'all';
 }
 
+/** The gallery's two views: what this machine has, and the catalog (`@timon/marketplace`). */
+type View = 'installed' | 'discover';
+
+function writeView(view: View): void {
+  const url = new URL(window.location.href);
+  if (view === 'installed') url.searchParams.delete('v');
+  else url.searchParams.set('v', view);
+  window.history.replaceState(null, '', url.toString());
+}
+
 function writeUrl(next: { p: ProvenanceTab; t: TypeTab; q: string }): void {
   const url = new URL(window.location.href);
   if (next.p === 'all') url.searchParams.delete('p');
@@ -82,6 +94,7 @@ export function PluginsClient(): React.ReactElement {
   });
   const [type, setType] = useState<TypeTab>(() => parseType(params.get('t')));
   const [query, setQuery] = useState(() => params.get('q') ?? '');
+  const [view, setView] = useState<View>(() => (params.get('v') === 'discover' ? 'discover' : 'installed'));
 
   /**
    * `strict` is for the toggle, and only for it. The boot and SSE paths have
@@ -134,6 +147,11 @@ export function PluginsClient(): React.ReactElement {
     () => (plugins ? countByProvenance(plugins, { type, query }) : null),
     [plugins, type, query],
   );
+  // Off, the gallery is the local one again and nothing contacts the catalog (CDC F-APP-2).
+  const catalogOn = plugins?.some((p) => p.id === MARKETPLACE_MODULE && p.state === 'active') === true;
+  const shown: View = catalogOn ? view : 'installed';
+  const updates = plugins?.filter((p) => p.update).length ?? 0;
+  const reload = useCallback(async () => { await Promise.all([load({ strict: true }), syncClientPlugins()]); }, [load]);
 
   const toggle = async (id: string, enabled: boolean): Promise<void> => {
     // Read before the first await: the list is replaced while the toggle runs.
@@ -208,10 +226,33 @@ export function PluginsClient(): React.ReactElement {
       </h1>
       <div className="mt-1 text-[22px] font-semibold -tracking-[0.01em]">{t('pluginsPage.title')}</div>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t('pluginsPage.subtitle')}</p>
-      {canInstall && (
-        <PluginInstallPanel onInstalled={async () => { await Promise.all([load({ strict: true }), syncClientPlugins()]); }} />
+      {catalogOn && (
+        <Tabs
+          value={shown}
+          onValueChange={(v) => { if (v === 'installed' || v === 'discover') { setView(v); writeView(v); } }}
+          className="mt-4"
+        >
+          <TabsList>
+            <TabsTrigger value="installed" className="gap-1.5">
+              {t('pluginsPage.discover.installedTab')}
+              {updates > 0 && (
+                <span className="rounded-full bg-sky-500/[0.14] px-1.5 text-[10px] font-medium tabular-nums text-sky-800 dark:text-sky-300" title={t('pluginsPage.discover.updatesCount', { count: updates })}>
+                  {updates}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="discover">{t('pluginsPage.discover.tab')}</TabsTrigger>
+          </TabsList>
+        </Tabs>
       )}
 
+      {shown === 'discover' && <DiscoverTab installed={plugins} canInstall={canInstall} onInstalled={reload} />}
+
+      {shown === 'installed' && canInstall && (
+        <PluginInstallPanel onInstalled={reload} />
+      )}
+
+      {shown === 'installed' && (<>
       <div className="mt-5 flex flex-col gap-3">
         <div className="flex items-center gap-3">
           <Tabs value={provenance} onValueChange={(v) => isProvenance(v) && setFilter({ p: v })} className="min-w-0">
@@ -296,6 +337,7 @@ export function PluginsClient(): React.ReactElement {
           ))}
         </div>
       )}
+      </>)}
     </div>
   );
 }

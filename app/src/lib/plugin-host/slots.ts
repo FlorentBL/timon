@@ -614,6 +614,32 @@ export const CONFIRM_DIALOG_SLOT = 'confirm.dialog';
 export const APP_CARD_SLOT = 'apps.card';
 
 /**
+ * Slot of a card of the plugin catalog (client API 29, CDC F-APP-7): every
+ * card of the gallery's Discover tab and of a publisher's page paints its
+ * occupant, each with its own plugin, read through `useMarketplaceCard()`.
+ * The product's occupant is the gallery's own `PluginCard`. A boot slot like
+ * `apps.card`: a replacement registers when the plugins load, before the
+ * gallery is open, and the product's card comes back when it leaves.
+ */
+export const MARKETPLACE_CARD_SLOT = 'marketplace.card';
+
+/**
+ * Slot of a plugin's page in the app (client API 29): what the catalog says
+ * of it, its README, its permissions and the Install, Update or Revert
+ * gesture, read through `useMarketplacePage()`. A boot slot like
+ * `apps.card`: the product's page is the fallback.
+ */
+export const MARKETPLACE_PAGE_SLOT = 'marketplace.page';
+
+/**
+ * Blocks a plugin adds to a plugin's page (client API 29), in the column
+ * beside its README: each reads the page through `useMarketplacePage()`. A list
+ * declared at boot, painted by the product's page; nothing shows while none
+ * registers.
+ */
+export const MARKETPLACE_SECTION_SLOT = 'marketplace.plugin.section';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -933,6 +959,9 @@ function declareBootSlots(): void {
   declareSlot(DIRECTORY_PICKER_SLOT, 'single');
   declareSlot(CONFIRM_DIALOG_SLOT, 'single');
   declareSlot(APP_CARD_SLOT, 'single');
+  declareSlot(MARKETPLACE_CARD_SLOT, 'single');
+  declareSlot(MARKETPLACE_PAGE_SLOT, 'single');
+  declareSlot(MARKETPLACE_SECTION_SLOT, 'list');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');
