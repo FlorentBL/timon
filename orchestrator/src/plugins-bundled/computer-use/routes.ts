@@ -338,7 +338,9 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       const answer = withoutThumbData(raw);
       if (ctx) outcome = { app: appOfResult(known ?? '', answer), thumb: saveThumbnail(ctx.missionId, raw) };
       // The card finds its capture by this name, in the text beside the picture the agent reads.
-      return outcome?.thumb && answer && typeof answer === 'object' ? { ...answer, thumb: outcome.thumb } : answer;
+      // An action's live thumbnail (no capture beside it) is for the journal only: the agent's answer stays as it was.
+      const captured = !!raw && typeof raw === 'object' && typeof (raw as { data?: unknown }).data === 'string';
+      return captured && outcome?.thumb && answer && typeof answer === 'object' ? { ...answer, thumb: outcome.thumb } : answer;
     };
     try {
       const command = String(req.params.command);
