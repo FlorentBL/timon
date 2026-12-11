@@ -16,7 +16,7 @@ import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { registerComputerRoutes } from './routes.js';
-import { appOfResult, saveThumbnail, withoutThumbData } from './thumbs.js';
+import { ACTION_THUMBS_KEPT, appOfResult, saveThumbnail, withoutThumbData } from './thumbs.js';
 import { NativeComputerError } from '../../native-computer-provider.js';
 import { apiError } from '../../api-error.js';
 
@@ -30,7 +30,7 @@ dbApi.createMission(missionId, 'thumbs-agent', 'test', undefined, alice.id);
 const token = issueMissionApiToken(missionId);
 
 const PICTURE = Buffer.from('not-really-a-jpeg-but-bytes');
-let next: 'shot' | 'excluded' | 'text' | 'small' | 'batch-click' = 'shot';
+let next: 'shot' | 'excluded' | 'text' | 'small' | 'batch-click' | 'action' = 'shot';
 const SMALL = Buffer.from('reduced-copy');
 const app = express();
 app.use(createDaemonAuthMiddleware({ required: true, token: 'thumbs-daemon' }));
@@ -39,6 +39,7 @@ registerComputerRoutes(app, {
   call: async () => {
     if (next === 'excluded') throw new NativeComputerError(apiError('computer_app_excluded', 'excluded'), 403);
     if (next === 'text') return { ok: true };
+    if (next === 'action') return { ok: true, thumbData: SMALL.toString('base64') };
     if (next === 'small') return { data: PICTURE.toString('base64'), thumbData: SMALL.toString('base64'), mimeType: 'image/png', width: 1024, height: 640 };
     if (next === 'batch-click') return { clicked: true, data: PICTURE.toString('base64'), mimeType: 'image/jpeg', width: 640, height: 400 };
     return { data: PICTURE.toString('base64'), mimeType: 'image/jpeg', width: 640, height: 400, window: { id: '7', title: 'Untitled', app: 'Calculator' } };
@@ -108,6 +109,23 @@ test('a capture returned by any command is kept, with the call number the MCP se
   assert.equal(last.call_key, 'ab12cd.7');
   await fetch(`${base}/click`, { method: 'POST', headers: { ...agentHeaders, 'x-timon-computer-call': '../../x' }, body: JSON.stringify({ x: 1, y: 2 }) });
   assert.equal((await entries()).json.entries.at(-1).call_key, null);
+});
+
+test('the live thumbnail of an action is kept for the card, not named to the agent, and only the newest ones stay on disk', async () => {
+  next = 'action';
+  const names: string[] = [];
+  for (let i = 0; i < ACTION_THUMBS_KEPT + 3; i += 1) {
+    const res = await fetch(`${base}/type`, { method: 'POST', headers: agentHeaders, body: JSON.stringify({ text: 'x' }) });
+    const json = await res.json() as any;
+    assert.deepEqual(json.result, { ok: true }, 'the agent reads neither the picture nor its name');
+    names.push((await entries()).json.entries.at(-1).thumb);
+  }
+  assert.ok(names.every((n) => /^[0-9a-f-]{36}\.jpg$/.test(n)), 'each journal line carries its thumbnail');
+  const dir = join(chatAttachmentsRoot(), missionId, 'computer');
+  assert.equal(existsSync(join(dir, names[0]!)), false, 'the oldest action thumbnails are dropped');
+  assert.equal(existsSync(join(dir, names.at(-1)!)), true);
+  const img = await fetch(`${base}/thumb/${missionId}/${names.at(-1)}`, { headers: person });
+  assert.equal(img.status, 200);
 });
 
 test('a command that is not a screenshot keeps no capture, and typed text stays out of the journal', async () => {

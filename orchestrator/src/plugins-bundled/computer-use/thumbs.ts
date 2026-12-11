@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chatAttachmentsRoot, safeAttachmentName } from '../../chat-attachments.js';
 
@@ -46,10 +46,26 @@ export function saveThumbnail(missionId: string, result: unknown): string | null
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const name = `${randomUUID()}.${extension}`;
     writeFileSync(join(dir, name), bytes, { mode: 0o600 });
+    // An action's live thumbnail (no full capture beside it) is only the card's latest view: a long mission
+    // keeps its newest few, so the folder stays bounded. A capture the agent asked for is never pruned here.
+    if (typeof full !== 'string') pruneActionThumbs(missionId, dir, name);
     return name;
   } catch {
     return null;
   }
+}
+
+/** How many action thumbnails a conversation keeps on disk (the journal's older lines then show none). */
+export const ACTION_THUMBS_KEPT = 20;
+const actionThumbs = new Map<string, string[]>();
+
+function pruneActionThumbs(missionId: string, dir: string, added: string): void {
+  const names = actionThumbs.get(missionId) ?? [];
+  names.push(added);
+  while (names.length > ACTION_THUMBS_KEPT) {
+    try { rmSync(join(dir, names.shift()!), { force: true }); } catch { /* a file already gone is the goal */ }
+  }
+  actionThumbs.set(missionId, names);
 }
 
 /** The answer as the agent reads it: without the reduced copy that only the thumbnail needs. */

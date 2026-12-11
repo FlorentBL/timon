@@ -332,7 +332,7 @@ After a stop, every Computer use action of every agent is refused until you resu
 
 While an agent works on the computer, its consecutive actions appear in the conversation as **one card** instead of one line per call. The title says what it is doing in plain words, such as *Calculator — 4 clicks, 1 entry*, and the card shows whether it is *In progress*, *Done* or *Refused* (with the reason, such as `computer_app_excluded`).
 
-- **Thumbnail**: the latest capture the agent took, refreshed with each screenshot. Click it to enlarge it. The pictures are kept on your computer, in the conversation's own folder, and are deleted with the conversation. A capture is never taken, so never shown, for an application that is excluded or not allowed.
+- **Thumbnail**: the latest picture of the window the agent works in. It follows the agent's actions (a small capture of the window after a click, a key or an element press, at most about once every second and a half) as well as its screenshots, without adding anything to what the agent reads. Click it to enlarge it. The pictures are kept on your computer, in the conversation's own folder, and are deleted with the conversation. A capture is never taken, so never shown, for an application that is excluded or not allowed.
 - **Actions**: open the *N actions* line to read the list: time, action, result and duration.
 - **What is never shown**: text the agent types, or a value it writes into a field. Only its length appears.
 

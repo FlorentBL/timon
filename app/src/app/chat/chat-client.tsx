@@ -7406,7 +7406,8 @@ function MessageBody({
   );
   const computerCalls = (computerBlocks ?? stackedSegments)?.some((block) => block.kind === 'computer') ?? false;
   const computerJournal = useMissionComputerJournal(missionId ?? null, computerCalls,
-    msg.tools?.filter((tool) => tool.result).length ?? 0);
+    msg.tools?.filter((tool) => tool.result).length ?? 0,
+    live && msg.tools?.some((tool) => !tool.result && !tool.interrupted) ? 2_000 : 0);
   const drawTool = (tool: NonNullable<typeof tools>[number]) => (
     <ToolCall key={tool.id} {...tool} icon={toolIconFor(tool.name, tool.detail)} mode={appearance.toolCalls} />
   );

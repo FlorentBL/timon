@@ -83,6 +83,16 @@ test('the thumbnail is the latest capture named in the results', () => {
   assert.equal(thumbOfResult('{"thumb":"../../etc/passwd"}'), null);
 });
 
+test('the card shows the latest picture: an action\'s live thumbnail beats an older capture, a fresh capture beats the journal', () => {
+  const live = '2b9d1d2e-3c4f-4a5b-8c6d-7e8f90a1b2c3.jpg';
+  const tools = [call('screenshot', {}, `{"width":1,"thumb":"${THUMB}"}`, 1000), call('click', { x: 1, y: 1 }, 'ok', 2000)];
+  const line = (id: number, at: number, thumb: string | null): ComputerCardEntry => ({ id, at, command: id === 1 ? 'screenshot' : 'click', args: {}, result: 'ok', duration_ms: 3, thumb });
+  assert.equal(summarizeComputerCalls(tools, [line(1, 1010, THUMB), line(2, 2010, live)]).thumb, live);
+  assert.equal(summarizeComputerCalls(tools, [line(1, 1010, THUMB), line(2, 2010, null)]).thumb, THUMB);
+  const journalBehind = [call('click', { x: 1, y: 1 }, 'ok', 2000), call('screenshot', {}, `{"thumb":"${THUMB}"}`, 3000)];
+  assert.equal(summarizeComputerCalls(journalBehind, [line(2, 2010, live)]).thumb, THUMB, 'the journal has not caught up with the capture yet');
+});
+
 test('a refusal shows its code from the journal, and only while it is the last action', () => {
   const tools = [call('screenshot', {}, 'refused', 5000)];
   const entry = (id: number, result: string): ComputerCardEntry => ({ id, at: 5100, command: 'screenshot', args: {}, result, duration_ms: 3, thumb: null });
