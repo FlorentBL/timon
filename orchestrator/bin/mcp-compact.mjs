@@ -224,6 +224,8 @@ export const TIMON_COMPACT = {
   browser_annotations_resolve: 'Close a browser annotation.',
   plugin_list: 'List plugins.',
   plugin_set_enabled: 'Switch a plugin on or off.',
+  marketplace_search: 'Search the plugin catalog (read-only).',
+  marketplace_get: 'Read a catalog plugin (read-only).',
   doctor: 'Machine diagnostic.',
   health: 'Resource state.',
   backup_status: 'Backup state.',
