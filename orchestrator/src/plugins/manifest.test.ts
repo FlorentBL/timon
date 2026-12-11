@@ -987,6 +987,19 @@ test('the agent folders slot opens in wave 20', () => {
   assert.equal(SLOT_API_VERSIONS['agent.folders'], 20);
 });
 
+test('the three marketplace slots open in wave 29', () => {
+  // `useMarketplaceCard` and `useMarketplacePage` are missing from a host 28:
+  // a manifest naming one of the slots must declare 29, or its browser half
+  // would die there on a missing import.
+  for (const slot of ['marketplace.card', 'marketplace.page', 'marketplace.plugin.section']) {
+    const message = refusal(pkg({ apiVersion: 28, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 29\``), message);
+    const res = readManifest(pkg({ apiVersion: 29, client: { slots: [slot] } }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+    assert.equal(SLOT_API_VERSIONS[slot], 29);
+  }
+});
+
 test('the pull request window slot opens in wave 20', () => {
   // `usePullRequestDialog` is missing from a host 19 (0.1.10, 0.1.11), which
   // only let a bundled occupant take the slot: a manifest naming it must

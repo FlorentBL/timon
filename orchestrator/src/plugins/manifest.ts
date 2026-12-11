@@ -220,7 +220,12 @@ import { parseIntegrationId } from './integration-primitives.js';
  * the marketplace revoked. Additive and not gated: an older Timon drops the
  * fields, and a manifest declaring less than 29 sees an invalid presentation
  * field dropped rather than refused, so a plugin written before them never
- * breaks on a key it happened to carry (docs/SDK-COMPAT.md §162).
+ * breaks on a key it happened to carry (docs/SDK-COMPAT.md §162). And the
+ * three slots of the app's catalog: `marketplace.card` (a card of the
+ * Discover tab and of a publisher's page), `marketplace.page` (a plugin's
+ * page) and `marketplace.plugin.section` (a block added to that page), read
+ * through `useMarketplaceCard` / `useMarketplacePage`: a manifest naming one
+ * must declare 29 (docs/SDK-COMPAT.md §163).
  */
 export const PLUGIN_API_VERSION = 29;
 
@@ -299,6 +304,9 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'agents.workspace.menu': 23,
   'agents.help.item': 23,
   'project.signal': 24,
+  'marketplace.card': 29,
+  'marketplace.page': 29,
+  'marketplace.plugin.section': 29,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */
