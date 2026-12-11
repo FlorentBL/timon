@@ -21,7 +21,7 @@
  */
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
-import { apiError } from '../../api-error.js';
+import { apiError, type ApiErrorBody } from '../../api-error.js';
 import { LicenseCapabilityError } from '../../license/capabilities.js';
 import { PluginSourceError } from '../../plugins/install-sources.js';
 import { isPluginId } from '../../plugins/marketplace/client.js';
@@ -49,9 +49,43 @@ const STATUS: Record<UpdateErrorCode, number> = {
   install_failed: 409,
 };
 
+/**
+ * Every code written out, never computed: `api-error-codes.test.ts` can only
+ * check that a literal code has its English message.
+ */
+function updateErrorBody(error: UpdateError): ApiErrorBody {
+  switch (error.code) {
+    case 'not_installed': return apiError('update_not_installed', error.message);
+    case 'no_update': return apiError('update_no_update', error.message);
+    case 'no_rollback': return apiError('update_no_rollback', error.message);
+    case 'offline': return apiError('update_offline', error.message);
+    case 'network': return apiError('update_network', error.message);
+    case 'timeout': return apiError('update_timeout', error.message);
+    case 'redirect': return apiError('update_redirect', error.message);
+    case 'http_status': return apiError('update_http_status', error.message);
+    case 'too_large': return apiError('update_too_large', error.message);
+    case 'size_mismatch': return apiError('update_size_mismatch', error.message);
+    case 'sha_mismatch': return apiError('update_sha_mismatch', error.message);
+    case 'not_a_package': return apiError('update_not_a_package', error.message);
+    case 'wrong_package': return apiError('update_wrong_package', error.message);
+    case 'install_failed': return apiError('update_install_failed', error.message);
+  }
+}
+
+function licenseErrorBody(error: LicenseCapabilityError): ApiErrorBody {
+  switch (error.code) {
+    case 'plugin_composition_fixed': return apiError('plugin_composition_fixed', error.message);
+    case 'single_superadmin_required': return apiError('single_superadmin_required', error.message);
+    case 'user_limit': return apiError('user_limit', error.message);
+    case 'free_incompatible': return apiError('free_incompatible', error.message);
+    case 'free_account_restricted': return apiError('free_account_restricted', error.message);
+    case 'license_required': return apiError('license_required', error.message);
+  }
+}
+
 function sendFailure(res: Response, error: unknown, what: string): void {
   if (error instanceof UpdateError) {
-    res.status(STATUS[error.code]).json(apiError(`update_${error.code}`, error.message));
+    res.status(STATUS[error.code]).json(updateErrorBody(error));
     return;
   }
   if (error instanceof PluginSourceError) {
@@ -59,7 +93,7 @@ function sendFailure(res: Response, error: unknown, what: string): void {
     return;
   }
   if (error instanceof LicenseCapabilityError) {
-    res.status(403).json(apiError(error.code, error.message));
+    res.status(403).json(licenseErrorBody(error));
     return;
   }
   console.warn(`[marketplace] ${what}: ${error instanceof Error ? error.message : 'unknown error'}`);
