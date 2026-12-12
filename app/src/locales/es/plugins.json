@@ -371,7 +371,8 @@
         "refused": "Un plugin nunca puede ejecutar este programa.",
         "not-provider": "Este plugin no es un proveedor.",
         "not-grantable": "Un secreto marcado no se puede conceder desde esta hoja.",
-        "conflict": "El almacén rechazó la concesión: ya hay allí un secreto con este nombre concedido. Resuélvelo en la página Secretos."
+        "conflict": "El almacén rechazó la concesión: ya hay allí un secreto con este nombre concedido. Resuélvelo en la página Secretos.",
+        "unreviewed-acknowledgement-required": "Nadie revisó este plugin y pide permisos sensibles: acéptalos primero en la ficha de instalación."
       },
       "pickFolderRemote": "Elegir una carpeta de plugin en la máquina conectada…",
       "pickArchiveRemote": "Elegir un archivo de plugin en la máquina conectada…",
@@ -429,6 +430,20 @@
         "research": "Investigación",
         "doc": "Documentación",
         "chore": "Tareas varias"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "No verificado"
+      },
+      "disclaimer": {
+        "community": "Timon comprobó este plugin automáticamente y lo firmó, pero nadie en Timon revisó su código. Una vez instalado, se ejecuta dentro de Timon con los permisos de tu cuenta. Instala solo plugins de autores de confianza."
+      },
+      "unverifiedChild": "Un plugin que trae este paquete no está verificado: Timon lo comprobó automáticamente y lo firmó, pero ninguna persona lo revisó.",
+      "unreviewedRisk": {
+        "title": "Permisos sensibles que nadie revisó",
+        "body": "Nadie en Timon revisó este código y, aun así, pide permisos que actúan sobre tu trabajo, no solo lo leen:",
+        "accept": "He leído estos permisos y los concedo a un plugin que nadie revisó"
       }
     }
   },

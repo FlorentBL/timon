@@ -67,7 +67,7 @@ test('catalog sheet: publisher, trust, checks, plain permissions, bundle childre
     assert.match(text, /carry the catalog's signature \(timon-marketplace-2026-12\)/);
     assert.match(text, /Not reviewed by a person: automated checks only/);
     assert.match(text, /From\s*the Timon plugin catalog/);
-    assert.match(text, /This plugin is not made, reviewed or guaranteed by Timon/, 'community: the third-party warning as it is');
+    assert.match(text, /Unverified.*Timon checked this plugin automatically and signed it, but no person at Timon reviewed its code/, 'community: unverified, said as such');
 
     const lines = Array.from(dialog().querySelectorAll('[data-testid="catalog-consent"] > div:nth-child(3) li'));
     assert.equal(lines[0]?.textContent, 'Run programs on this computer(sensitive)', 'sensitive first, flagged');

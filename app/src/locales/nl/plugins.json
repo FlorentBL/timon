@@ -371,7 +371,8 @@
         "refused": "Dit programma mag nooit door een plug-in worden uitgevoerd.",
         "not-provider": "Deze plug-in is geen provider.",
         "not-grantable": "Een aangevinkt geheim kan niet via dit blad worden toegekend.",
-        "conflict": "De kluis weigerde de toekenning: een geheim met deze naam is daar al toegekend. Los het op via de pagina Geheimen."
+        "conflict": "De kluis weigerde de toekenning: een geheim met deze naam is daar al toegekend. Los het op via de pagina Geheimen.",
+        "unreviewed-acknowledgement-required": "Niemand heeft deze plug-in nagekeken en hij vraagt gevoelige rechten: accepteer ze eerst op het installatievenster."
       },
       "pickFolderRemote": "Een plug-inmap kiezen op de verbonden machine…",
       "pickArchiveRemote": "Een plug-inarchief kiezen op de verbonden machine…",
@@ -429,6 +430,20 @@
         "research": "Onderzoek",
         "doc": "Documentatie",
         "chore": "Klusjes"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "Niet geverifieerd"
+      },
+      "disclaimer": {
+        "community": "Timon heeft deze plug-in automatisch gecontroleerd en ondertekend, maar niemand bij Timon heeft de code nagekeken. Na installatie draait hij in Timon met de rechten van je account. Installeer alleen plug-ins van auteurs die je vertrouwt."
+      },
+      "unverifiedChild": "Een plug-in die deze bundel meebrengt is niet geverifieerd: automatisch gecontroleerd en ondertekend door Timon, maar door niemand nagekeken.",
+      "unreviewedRisk": {
+        "title": "Gevoelige rechten die niemand heeft nagekeken",
+        "body": "Niemand bij Timon heeft deze code nagekeken, en toch vraagt hij rechten die op je werk inwerken in plaats van het alleen te lezen:",
+        "accept": "Ik heb deze rechten gelezen en geef ze aan een plug-in die niemand heeft nagekeken"
       }
     }
   },

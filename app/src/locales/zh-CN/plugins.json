@@ -381,7 +381,8 @@
         "refused": "插件一律不得运行此程序。",
         "not-provider": "此插件不是提供商插件。",
         "not-grantable": "此处无法为勾选的某项机密授权。",
-        "conflict": "保管库拒绝了授权：已有同名机密获得授权。请在“机密”页面解决冲突。"
+        "conflict": "保管库拒绝了授权：已有同名机密获得授权。请在“机密”页面解决冲突。",
+        "unreviewed-acknowledgement-required": "此插件未经人工审阅且请求敏感权限：请先在安装界面中接受这些权限。"
       },
       "pickFolderRemote": "在所连接的设备上选择插件文件夹…",
       "pickArchiveRemote": "在所连接的设备上选择插件压缩包…",
@@ -439,6 +440,20 @@
         "research": "调研",
         "doc": "文档",
         "chore": "杂务"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "未验证"
+      },
+      "disclaimer": {
+        "community": "Timon 已自动检查并签名此插件，但 Timon 没有任何人审阅过它的代码。安装后，插件会以你的账户权限在 Timon 中运行。请仅安装来自可信作者的插件。"
+      },
+      "unverifiedChild": "此插件包带来的某个插件未经验证：已由 Timon 自动检查并签名，但没有人审阅过。",
+      "unreviewedRisk": {
+        "title": "无人审阅的敏感权限",
+        "body": "Timon 没有任何人审阅过这段代码，但它请求的权限会改动你的工作，而不只是读取：",
+        "accept": "我已阅读这些权限，并同意授予这个无人审阅的插件"
       }
     }
   },

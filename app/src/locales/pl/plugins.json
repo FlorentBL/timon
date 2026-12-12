@@ -371,7 +371,8 @@
         "refused": "Ten program nigdy nie może być uruchamiany przez wtyczkę.",
         "not-provider": "Ta wtyczka nie jest dostawcą.",
         "not-grantable": "Zaznaczonego sekretu nie można przyznać z tego arkusza.",
-        "conflict": "Sejf odrzucił przyznanie: sekret o tej nazwie jest już tam przyznany. Rozwiąż to na stronie Sekrety."
+        "conflict": "Sejf odrzucił przyznanie: sekret o tej nazwie jest już tam przyznany. Rozwiąż to na stronie Sekrety.",
+        "unreviewed-acknowledgement-required": "Nikt nie przejrzał tej wtyczki, a prosi ona o wrażliwe uprawnienia: najpierw zaakceptuj je w oknie instalacji."
       },
       "pickFolderRemote": "Wybierz folder wtyczki na połączonej maszynie…",
       "pickArchiveRemote": "Wybierz archiwum wtyczki na połączonej maszynie…",
@@ -429,6 +430,20 @@
         "research": "Research",
         "doc": "Dokumentacja",
         "chore": "Drobne zadania"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "Niezweryfikowana"
+      },
+      "disclaimer": {
+        "community": "Timon sprawdził tę wtyczkę automatycznie i ją podpisał, ale nikt w Timon nie przejrzał jej kodu. Po instalacji działa w Timon z uprawnieniami Twojego konta. Instaluj tylko wtyczki od autorów, którym ufasz."
+      },
+      "unverifiedChild": "Wtyczka dołączona do tego pakietu jest niezweryfikowana: sprawdzona automatycznie i podpisana przez Timon, ale nieprzejrzana przez człowieka.",
+      "unreviewedRisk": {
+        "title": "Wrażliwe uprawnienia, których nikt nie przejrzał",
+        "body": "Nikt w Timon nie przejrzał tego kodu, a mimo to prosi on o uprawnienia, które zmieniają Twoją pracę, a nie tylko ją odczytują:",
+        "accept": "Po przeczytaniu tych uprawnień przyznaję je wtyczce, której nikt nie przejrzał"
       }
     }
   },

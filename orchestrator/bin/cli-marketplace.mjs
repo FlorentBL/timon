@@ -21,7 +21,7 @@ export const CATALOG_SUBCOMMANDS = new Set(['search', 'info', 'install', 'outdat
 const USAGE = {
   search: 'usage: timon plugin search [<text>] [--channel stable|beta] [--limit N] [--json]\n',
   info: 'usage: timon plugin info <id> [--json]\n',
-  install: 'usage: timon plugin install <id>[@<version>] [--channel stable|beta] [--yes] [--json]\n',
+  install: 'usage: timon plugin install <id>[@<version>] [--channel stable|beta] [--yes] [--accept-unreviewed] [--json]\n',
   outdated: 'usage: timon plugin outdated [--json]\n',
   update: 'usage: timon plugin update <id> | --all [--yes] [--json]\n',
   rollback: 'usage: timon plugin rollback <id> [--yes] [--json]\n',
@@ -204,11 +204,29 @@ const CHECK_TEXT = {
   review: (c) => (c.reviewed ? 'code reviewed by a person' : 'automated checks only, no human review'),
 };
 
+/**
+ * What no person reviewed in this install: whether the plugin or a child it
+ * brings is `community`, and the sensitive permissions those ask for, each
+ * once. The daemon refuses to install the latter without an acknowledgement.
+ */
+export function unreviewedRisk(staged) {
+  const children = Array.isArray(staged.children) ? staged.children : [];
+  const facts = [staged.catalog, ...children.filter((child) => child.state === 'staged').map((child) => child.catalog)]
+    .filter((catalog) => catalog?.trust === 'community');
+  const sensitive = [...new Set(facts.flatMap((catalog) => (Array.isArray(catalog.sensitive) ? catalog.sensitive : [])))];
+  return { unreviewed: facts.length > 0, sensitive };
+}
+
+const UNVERIFIED = 'UNVERIFIED: checked automatically and signed by Timon, but no person at Timon reviewed its code.\n';
+
 /** The consent sheet, in text: what the app's sheet shows from the same answer. */
 export function sheetText(staged) {
   const { preview, catalog } = staged;
   let out = `${preview.label ?? catalog.id} — ${catalog.id}@${catalog.version} (${catalog.channel}, ${preview.pkg})\n`;
   out += `publisher: ${catalog.publisher} · ${TRUST[catalog.trust] ?? catalog.trust}\n`;
+  const risk = unreviewedRisk(staged);
+  if (risk.unreviewed) out += UNVERIFIED;
+  if (risk.sensitive.length) out += `UNREVIEWED SENSITIVE PERMISSIONS: ${risk.sensitive.join(', ')}\n`;
   out += `requests: ${catalog.permissions.length ? catalog.permissions.join(', ') : 'no facade permission'}\n`;
   if (catalog.sensitive.length) out += `SENSITIVE: ${catalog.sensitive.join(', ')} (act on your work, not just read it)\n`;
   if (preview.provider?.binaries?.length) out += 'launches programs on this machine: allow them afterwards from its page in the app\n';
@@ -263,8 +281,8 @@ async function discard(io, tokens) {
   }
 }
 
-async function confirmStaged(io, token, what) {
-  const res = await request(io, 'POST', '/api/plugins/-/install/confirm', { token, confirm: true });
+async function confirmStaged(io, token, what, acknowledgeUnreviewed = false) {
+  const res = await request(io, 'POST', '/api/plugins/-/install/confirm', { token, confirm: true, ...(acknowledgeUnreviewed ? { acknowledgeUnreviewed: true } : {}) });
   if (!res.ok) throw failure(res, what);
   return res.body;
 }
@@ -305,6 +323,7 @@ async function info(args, io) {
 async function install(args, io) {
   const json = takeSwitch(args, 'json');
   const yes = takeSwitch(args, 'yes');
+  const acceptUnreviewed = takeSwitch(args, 'accept-unreviewed');
   const channel = channelOf(args, 'install');
   const [spec, ...extra] = args;
   if (!spec || extra.length || spec.startsWith('--')) throw usage('install');
@@ -321,15 +340,27 @@ async function install(args, io) {
     throw new Stop(`${sheetText(staged)}cannot install ${spec}: the package is refused (${staged.preview.blocked ?? 'not installable'}): ${staged.preview.manifestError ?? staged.preview.engineError ?? 'see the daemon log'}\n`, 1);
   }
   io.out(sheetText(staged));
-  const ok = yes || await io.confirm(`${RUNS_IN_DAEMON}Install and activate? [y/N] `);
+  const risk = unreviewedRisk(staged);
+  // `--yes` answers the usual question only: unreviewed sensitive permissions
+  // are accepted by their own flag, or by a second answer at the terminal.
+  if (risk.sensitive.length && yes && !acceptUnreviewed) {
+    await discard(io, tokens);
+    throw new Stop(`not installed: no person reviewed ${spec} and it asks for ${risk.sensitive.join(', ')}. `
+      + 'Read them, then add --accept-unreviewed to install it with --yes.\n', 1);
+  }
+  let ok = yes || await io.confirm(`${RUNS_IN_DAEMON}Install and activate? [y/N] `);
+  if (ok && risk.sensitive.length && !acceptUnreviewed) {
+    ok = await io.confirm(`No person reviewed this plugin, and it asks for ${risk.sensitive.join(', ')}.\nAccept these permissions anyway? [y/N] `);
+  }
   if (!ok) {
     await discard(io, tokens);
     throw new Stop('cancelled, nothing installed\n', 1);
   }
+  const acknowledged = risk.sensitive.length > 0;
   // A bundle's children first, as the app does: the bundle then finds them installed.
   const results = [];
-  for (const child of children) results.push(await confirmStaged(io, child.preview.token, `cannot install ${child.id}`));
-  results.push(await confirmStaged(io, staged.preview.token, `cannot install ${spec}`));
+  for (const child of children) results.push(await confirmStaged(io, child.preview.token, `cannot install ${child.id}`, acknowledged));
+  results.push(await confirmStaged(io, staged.preview.token, `cannot install ${spec}`, acknowledged));
   if (json) return io.out(JSON.stringify(results, null, 2) + '\n');
   for (const done of results) io.out(installedLine(done));
   if (results.some((done) => !done.ok)) throw new Stop('', 1);

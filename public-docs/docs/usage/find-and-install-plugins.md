@@ -17,6 +17,8 @@ Every card carries a trust badge:
 - **Verified**: a person read its code, and the publisher's identity was checked;
 - **Community**: automated checks only, no person has read its code yet.
 
+Every plugin of the catalog is signed by Timon, whatever its trust level: a Community plugin is signed once it passes the automated checks, without anyone reading its code.
+
 A card says **Installed** for a plugin you already have, and **Update** with the version when a newer one this Timon can run is out. A plugin Timon revoked has a red card with the reason. A version its publisher withdrew, or one that needs a newer Timon, has an amber line. None of them can be installed.
 
 Timon keeps a copy of the catalog on this computer. Offline, or when the catalog cannot be refreshed, **Discover** shows that copy and says so.
@@ -42,6 +44,8 @@ When you click **Install**, Timon downloads the plugin and checks that it is exa
 - the checks the plugin passed;
 - the permissions it asks for, in plain words, the sensitive ones first;
 - for a bundle, the other plugins it brings from the catalog, which you confirm with it.
+
+A Community plugin is marked **Unverified** on the sheet: Timon checked it automatically and signed it, but nobody at Timon reviewed it. When it asks for a sensitive permission — one that acts on your work rather than only reading it — the sheet lists those permissions apart, and **Install** stays off until you tick the box accepting them. The same goes for a Community plugin a bundle brings. Official and Verified plugins only carry their badge.
 
 Nothing is installed until you confirm. Programs the plugin launches and secrets it names are granted afterwards, from its card in **Installed**.
 
@@ -84,7 +88,7 @@ timon plugin update kanban-stats      # or --all
 timon plugin rollback kanban-stats    # put back the version the last update replaced
 ```
 
-The terminal shows the same facts as the consent sheet and asks before installing anything. `--yes` skips the question, except for an update that asks for more than you agreed to: that one is always asked. When the catalog cannot be reached, or the **Plugin catalog** plugin is off, the command says so in one sentence. A `timon plugin install` started by an agent in a mission is refused.
+The terminal shows the same facts as the consent sheet and asks before installing anything. `--yes` skips the question, except for an update that asks for more than you agreed to: that one is always asked. A Community plugin is shown as **UNVERIFIED**; if it asks for a sensitive permission, the terminal asks a second time, and `--yes` alone installs nothing: add `--accept-unreviewed` once you have read those permissions. When the catalog cannot be reached, or the **Plugin catalog** plugin is off, the command says so in one sentence. A `timon plugin install` started by an agent in a mission is refused.
 
 ## What the catalog learns
 

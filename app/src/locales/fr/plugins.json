@@ -410,7 +410,8 @@
         "refused": "Ce programme ne peut jamais être lancé par un plugin.",
         "not-provider": "Ce plugin n'est pas un fournisseur.",
         "not-grantable": "Un secret coché ne peut pas être accordé depuis cette fiche.",
-        "conflict": "Le coffre a refusé l’accord : un secret de ce nom y est déjà accordé. Réglez-le sur la page Secrets."
+        "conflict": "Le coffre a refusé l’accord : un secret de ce nom y est déjà accordé. Réglez-le sur la page Secrets.",
+        "unreviewed-acknowledgement-required": "Personne n'a relu ce plugin et il demande des permissions sensibles : acceptez-les d'abord sur la fiche d'installation."
       },
       "pickFolderRemote": "Choisir un dossier de plugin sur la machine connectée…",
       "pickArchiveRemote": "Choisir une archive de plugin sur la machine connectée…",
@@ -432,11 +433,13 @@
       },
       "disclaimerTitle": {
         "official": "Plugin de Timon",
-        "verified": "Plugin tiers, relu"
+        "verified": "Plugin tiers, relu",
+        "community": "Non vérifié"
       },
       "disclaimer": {
         "official": "Fait par l'équipe de Timon. Une fois installé, il s'exécute dans Timon avec les droits de votre compte.",
-        "verified": "Une personne a relu ce plugin avant son entrée au catalogue, mais Timon ne garantit pas ce qu'il fait. Une fois installé, il s'exécute dans Timon avec les droits de votre compte."
+        "verified": "Une personne a relu ce plugin avant son entrée au catalogue, mais Timon ne garantit pas ce qu'il fait. Une fois installé, il s'exécute dans Timon avec les droits de votre compte.",
+        "community": "Timon a contrôlé ce plugin automatiquement et l'a signé, mais personne chez Timon n'a relu son code. Une fois installé, il s'exécute dans Timon avec les droits de votre compte. N'installez que des plugins d'auteurs de confiance."
       },
       "checksTitle": "Vérifié sur cet ordinateur",
       "checks": {
@@ -525,6 +528,12 @@
         "size-mismatch": "Le téléchargement n'a pas la taille annoncée par le catalogue : il a été jeté.",
         "sha256-mismatch": "Le téléchargement n'est pas celui que le catalogue a signé : il a été jeté.",
         "catalog-mismatch": "Le paquet n'est pas celui que le catalogue a signé : il a été jeté."
+      },
+      "unverifiedChild": "Un plugin apporté par ce bundle n'est pas vérifié : contrôlé automatiquement et signé par Timon, mais relu par personne.",
+      "unreviewedRisk": {
+        "title": "Permissions sensibles que personne n'a relues",
+        "body": "Personne chez Timon n'a relu ce code, et pourtant il demande des permissions qui agissent sur votre travail, pas seulement le lire :",
+        "accept": "J'ai lu ces permissions et je les accorde à un plugin que personne n'a relu"
       }
     },
     "discover": {

@@ -111,18 +111,26 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
     }
   };
 
-  const install = async (target: PluginPreview, authorizeExec?: string[], vault?: VaultConsent, execChildren?: ChildExecConsent[], vaultChildren?: ChildVaultConsent[]): Promise<void> => {
+  const install = async (
+    target: PluginPreview,
+    authorizeExec?: string[],
+    vault?: VaultConsent,
+    execChildren?: ChildExecConsent[],
+    vaultChildren?: ChildVaultConsent[],
+    acknowledgeUnreviewed = false,
+  ): Promise<void> => {
     setInstalling(true);
     const pending = stagedCatalogChildren(target);
     try {
       // The children first: the bundle then finds them installed and keeps them.
+      // The one box on the sheet covers every unreviewed package of the group.
       while (pending.length > 0) {
         const child = pending[0]!;
-        const outcome = await confirmInstall(child.preview.token);
+        const outcome = await confirmInstall(child.preview.token, undefined, undefined, undefined, undefined, acknowledgeUnreviewed);
         pending.shift();
         if (!outcome.ok) toast.warning(t('pluginsPage.install.doneRefused', { name: child.preview.label ?? child.id, reason: outcome.refused ?? '' }));
       }
-      const outcome = await confirmInstall(target.token, authorizeExec, vault, execChildren, vaultChildren);
+      const outcome = await confirmInstall(target.token, authorizeExec, vault, execChildren, vaultChildren, acknowledgeUnreviewed);
       setOpen(false);
       setPreview(null);
       setNotice(null);
@@ -156,7 +164,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
       busy={installing}
       notice={notice}
       onOpenChange={close}
-      onInstall={(target, authorizeExec, vault, execChildren, vaultChildren) => void install(target, authorizeExec, vault, execChildren, vaultChildren)}
+      onInstall={(target, authorizeExec, vault, execChildren, vaultChildren, acknowledgeUnreviewed) => void install(target, authorizeExec, vault, execChildren, vaultChildren, acknowledgeUnreviewed)}
     />
   );
   return { start, startUpdate, staging, dialog };

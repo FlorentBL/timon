@@ -5,7 +5,7 @@
  *   GET    /api/plugins/-/install/candidates      packages dropped in ~/.timon/plugins, not installed
  *   POST   /api/plugins/-/install/stage           { source: 'path', path } | { source: 'detected', name } → preview
  *   POST   /api/plugins/-/install/upload          raw .tgz or .zip bytes → preview (sniffed, never the name/MIME)
- *   POST   /api/plugins/-/install/confirm         { token, confirm: true, authorizeExec?, authorizeExecChildren?, vault?, vaultChildren? } → `addPlugin`
+ *   POST   /api/plugins/-/install/confirm         { token, confirm: true, authorizeExec?, authorizeExecChildren?, vault?, vaultChildren?, acknowledgeUnreviewed? } → `addPlugin`
  *   DELETE /api/plugins/-/install/staged/:token   drop a preview
  *   POST   /api/plugins/-/install/error-context   the masked context packet of a failed step, for "Ask an agent to fix this" (#236)
  *
@@ -104,6 +104,11 @@ const confirmSchema = z.object({
     secrets: vaultSecretLines,
     hosts: vaultHostLines,
   }).strict()).max(MAX_BUNDLE_CHILDREN).optional(),
+  /**
+   * A catalog package no person reviewed (`community`) that asks for sensitive
+   * permissions: the person read them and accepts them. Refused (428) without it.
+   */
+  acknowledgeUnreviewed: z.literal(true).optional(),
 }).strict();
 const tokenSchema = z.string().regex(/^[a-f0-9]{48}$/);
 
@@ -211,13 +216,14 @@ export function registerInstallRoutes(router: Router): void {
   router.post(`${PLUGIN_INSTALL_PREFIX}/confirm`, async (req, res) => {
     if (!requireConfirmer(req, res, (req.body as { token?: unknown } | undefined)?.token)) return;
     const body = confirmSchema.safeParse(req.body ?? {});
-    if (!body.success) return void res.status(400).json({ error: 'invalid-body', message: 'expected `{ token, confirm: true, authorizeExec?: string[], authorizeExecChildren?: [{ id, pkg, version, paths }], vault?: { secrets, hosts }, vaultChildren?: [{ id, pkg, version, secrets, hosts }] }`' });
+    if (!body.success) return void res.status(400).json({ error: 'invalid-body', message: 'expected `{ token, confirm: true, authorizeExec?: string[], authorizeExecChildren?: [{ id, pkg, version, paths }], vault?: { secrets, hosts }, vaultChildren?: [{ id, pkg, version, secrets, hosts }], acknowledgeUnreviewed?: true }`' });
     try {
       const result = await sourcesOf(req.app).installStaged(body.data.token, {
         authorizeExec: body.data.authorizeExec,
         authorizeExecChildren: body.data.authorizeExecChildren,
         vault: body.data.vault,
         vaultChildren: body.data.vaultChildren,
+        acknowledgeUnreviewed: body.data.acknowledgeUnreviewed === true,
       });
       // Installed with its permissions agreed, but held back until the licence
       // includes White Label: said like a refusal, or the install card would
