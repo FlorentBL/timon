@@ -38,7 +38,8 @@ export function compactSchema(schema) {
   const out = {};
   if ('type' in schema) out.type = schema.type;
   if (Array.isArray(schema.enum)) out.enum = schema.enum;
-  if (schema.properties && typeof schema.properties === 'object') {
+  // `properties: {}` says nothing a bare `type: object` does not: a tool with no argument drops it.
+  if (schema.properties && typeof schema.properties === 'object' && Object.keys(schema.properties).length) {
     out.properties = Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, compactSchema(value)]));
     if (Array.isArray(schema.required) && schema.required.length) out.required = schema.required;
   }
