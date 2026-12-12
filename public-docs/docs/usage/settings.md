@@ -273,6 +273,10 @@ A conversation you open in the chat gets a short title at the end of its first r
 
 Each generated title is one short call on the quota or credits of the chosen backend, and the first message of the conversation is sent to that backend. Conversations that already exist are not renamed.
 
+## Next-prompt suggestions
+
+With Claude Code, the chat can offer a guess at your next message. **Settings → Missions → Next-prompt suggestions** (`TIMON_PROMPT_SUGGESTIONS`) turns it on; it is off by default, because each turn then costs one more short request on your Claude quota. When an agent's turn ends and the input is empty, the guess appears greyed out in it. **Tab** puts it in the input so you can edit it or send it; any other key hides it, and it is never sent on its own. It disappears when the next turn starts. Only conversations in the chat get suggestions, not Kanban tasks or routines, and only those opened or resumed after you changed the setting. Agents on other providers show none.
+
 ## Appearance and plugin settings
 
 Appearance is laid out like the other settings pages: each section is a card of rows, with what is set now on the left and one action on the right (a switch, a choice, a colour swatch, or **Change** to unfold an editor such as the style cards or the workspace background), the rest in the row's **…** menu.

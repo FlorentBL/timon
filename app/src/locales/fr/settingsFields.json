@@ -1,5 +1,9 @@
 {
   "settingsFields": {
+    "TIMON_PROMPT_SUGGESTIONS": {
+      "label": "Suggestion du message suivant",
+      "description": "Affiche en grisé, dans le champ vide du chat, une proposition de votre prochain message quand le tour de l’agent se termine. Tab l’accepte, toute autre touche la masque, et elle n’est jamais envoyée seule. Claude Code uniquement. Chaque tour coûte une petite requête de plus sur votre quota Claude ; désactivé par défaut. S’applique aux conversations ouvertes ou reprises après le changement."
+    },
     "TIMON_EVENTS_RETENTION_DAYS": {
       "label": "Conservation de l’historique des missions",
       "description": "Les messages, appels d’outils et sorties d’une mission inactive depuis plus longtemps sont effacés pour de bon, archives comprises, une fois par jour. La mission reste dans la liste avec son titre. Une mission en cours, ou dont une tâche ouverte a encore besoin, garde tout son historique. 0 garde tout.",

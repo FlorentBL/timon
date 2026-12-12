@@ -268,6 +268,24 @@ test('tool search is off on an endpoint other than Anthropic\'s, which leaves de
   assert.equal(withToolSearchEnv({ ANTHROPIC_BASE_URL: 'not a url' }, {})?.[TOOL_SEARCH_ENV], 'false');
 });
 
+test('--prompt-suggestions is asked only when the person turned the setting on', async () => {
+  const argsFor = async (id: string, extra: Record<string, unknown>) => (await dialect.buildSpawn({
+    agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-suggest-${id}`,
+    cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] }, ...extra,
+  } as never, { id: 'claude', cmd: 'claude', env: {} } as never)).args;
+  assert.ok(!(await argsFor('off', {})).includes('--prompt-suggestions'));
+  assert.ok((await argsFor('on', { promptSuggestions: true })).includes('--prompt-suggestions'));
+});
+
+test('a prompt_suggestion line decodes to an event with the trimmed text; an empty or malformed one to nothing', () => {
+  const decode = (line: unknown) => definition.codec.parseLine(JSON.stringify(line));
+  assert.deepEqual(decode({ type: 'prompt_suggestion', suggestion: '  run the tests ', uuid: 'u', session_id: 's' }),
+    [{ type: 'prompt_suggestion', payload: { suggestion: 'run the tests' } }]);
+  assert.deepEqual(decode({ type: 'prompt_suggestion', suggestion: '   ' }), []);
+  assert.deepEqual(decode({ type: 'prompt_suggestion', suggestion: 3 }), []);
+  assert.deepEqual(decode({ type: 'prompt_suggestion' }), []);
+});
+
 test('an agent\'s extra folders: --add-dir for each, an Edit rule refused on a read one, no read one without a fence', async () => {
   const dirs = [{ path: '/srv/notes', mode: 'write' }, { path: '/srv/library/', mode: 'read' }, { path: '/srv/my books', mode: 'read' }];
   assert.deepEqual(extraDirArgs(dirs, 'linux'), {

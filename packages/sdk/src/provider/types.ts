@@ -220,6 +220,11 @@ export type BuildSpawnOpts = {
      *  daemon sets it only on a dialect the product declares able to honour it;
      *  absent = the agent's own tools. */
     readOnlyTools?: boolean;
+    /** The person turned on next-prompt suggestions (setting
+     *  `TIMON_PROMPT_SUGGESTIONS`, off by default: each turn costs one more short
+     *  request): a dialect whose CLI can predict the next prompt asks for it and
+     *  reports it as a `prompt_suggestion` event. Others ignore it. Absent = off. */
+    promptSuggestions?: boolean;
     /** The message of this turn is a command of the agent itself, not text for
      *  the model (native compaction, `ProviderDefinition.session.compact`): a
      *  dialect that escapes a leading `/` by default lets this one through.

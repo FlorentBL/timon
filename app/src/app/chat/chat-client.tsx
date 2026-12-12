@@ -159,6 +159,7 @@ import { mergeThinking, readThinking } from '@/lib/thinking';
 import { useChatAppearance } from '@/components/chat/chat-appearance-menu';
 import type { WorkingEnterMode } from '@/components/chat/chat-appearance';
 import { endsStreamingBubble, routeStreamDelta } from '@/lib/stream-delta';
+import { routePromptSuggestion, visiblePromptSuggestion } from '@/lib/prompt-suggestion';
 import { spawnFailureNotice, type SpawnFailedPayload } from '@/lib/spawn-failure-notice';
 import { turnInterruptedNotice, type TurnInterruptedPayload } from '@/lib/turn-interrupted-notice';
 import { chatTroubleSignal, type SetupChatSignal } from '@/components/onboarding/setup-trouble';
@@ -1988,6 +1989,12 @@ export function ChatClient({
     streamPresentation.push(text, mode);
   }, [streamPresentation]);
   useEffect(() => () => streamPresentation.dispose(), [streamPresentation]);
+
+  // The agent's guess at the next prompt (`prompt_suggestion`, off by default):
+  // kept with its mission so another conversation never shows it, and dropped
+  // when a turn starts. Never part of the draft until the person accepts it.
+  const [promptSuggestion, setPromptSuggestion] = useState<{ missionId: string; text: string } | null>(null);
+  useEffect(() => { if (thinking) setPromptSuggestion(null); }, [thinking]);
 
   // "Copy" buttons for code blocks and tool_use citations. These
   // buttons are born from a `dangerouslySetInnerHTML`: React doesn't
@@ -4944,7 +4951,13 @@ export function ChatClient({
     es.addEventListener('event_delta', (e: MessageEvent) => {
       lastStreamAt.current = Date.now();
       try {
-        const action = routeStreamDelta(JSON.parse(e.data), activeMissionId.current);
+        const frame: unknown = JSON.parse(e.data);
+        const suggestion = routePromptSuggestion(frame, activeMissionId.current);
+        if (suggestion !== null && activeMissionId.current) {
+          setPromptSuggestion({ missionId: activeMissionId.current, text: suggestion });
+          return;
+        }
+        const action = routeStreamDelta(frame, activeMissionId.current);
         if (action.kind !== 'push') return;
         pushStreamDelta(action.text, action.mode);
       } catch {}
@@ -5514,6 +5527,17 @@ export function ChatClient({
 
   const agentShown = useAgentLabel(agent.name);
   const placeholder = useMemo(() => i18n('chatPage.messagePlaceholder', { name: agentShown }), [agentShown]);
+  const suggestionShown = visiblePromptSuggestion({
+    suggestion: promptSuggestion && promptSuggestion.missionId === currentMissionId ? promptSuggestion.text : null,
+    input,
+    turnActive: thinking,
+  });
+  const dismissPromptSuggestion = useCallback(() => setPromptSuggestion(null), []);
+  const acceptPromptSuggestion = useCallback(() => {
+    if (!suggestionShown) return;
+    setInput(suggestionShown);
+    setPromptSuggestion(null);
+  }, [suggestionShown, setInput]);
 
   const toggleDictation = useCallback(() => {
     if (recording) {
@@ -6712,6 +6736,9 @@ export function ChatClient({
               narrow: larg,
               input,
               setInput,
+              promptSuggestion: suggestionShown,
+              acceptPromptSuggestion,
+              dismissPromptSuggestion,
               quotes,
               setQuotes,
               placeholder,

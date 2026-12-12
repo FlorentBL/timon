@@ -134,6 +134,12 @@ export type ChatComposerValue = {
   input: string;
   /** `store: false`: shown, not kept as the draft (a recalled prompt). */
   setInput: ComposerDraftSetter;
+  /** The agent's guess at the next prompt, shown greyed in the empty field
+   *  once the turn ends (`lib/prompt-suggestion`). Tab accepts it into the
+   *  field, any edit dismisses it; it is never sent on its own. */
+  promptSuggestion?: string | null;
+  acceptPromptSuggestion?: () => void;
+  dismissPromptSuggestion?: () => void;
   quotes: readonly ComposerQuote[];
   setQuotes: Dispatch<SetStateAction<ComposerQuote[]>>;
   placeholder: string;
@@ -314,7 +320,7 @@ function ChatComposer() {
     slashOpen, slashSuggestions, slashSel, setSlashSel, setSlashDismissed, acceptSlash,
     recording, toggleDictation, dictationUnavailable, audioLevels, visualizerActive, missionCwd,
     gptLive, thinking, stopping, turnResumable, stopTurn, onNewConversation, newMission,
-    columnToggles,
+    columnToggles, promptSuggestion, acceptPromptSuggestion, dismissPromptSuggestion,
   } = c;
   // Declared by the backend: a remote agent cannot open a file announced by
   // its path on this disk. Images still go inline (paste, drop).
@@ -335,7 +341,7 @@ function ChatComposer() {
     ? i18n(appearance.enterWhileWorking === 'steer' ? 'chatPage.workingHintSteer' : 'chatPage.workingHintQueue', {
       mod: detectTerminalPlatform() === 'mac' ? '⌘' : 'Ctrl',
     })
-    : placeholder;
+    : promptSuggestion || placeholder;
   const liveOn = gptLive !== null && gptLive.state !== 'idle';
   // The sphere over the input no longer says what the session is doing: this
   // button, which ends it, is the one place that names its state.
@@ -491,6 +497,7 @@ function ChatComposer() {
         onChange={(e) => {
           // Editing a recalled prompt makes it the new draft.
           promptHistory.reset();
+          dismissPromptSuggestion?.();
           setInput(e.target.value);
           setCaret(e.target.selectionStart);
         }}
@@ -499,6 +506,14 @@ function ChatComposer() {
           const ne = e.nativeEvent as KeyboardEvent;
           const isComposing = e.key === 'Process' || ne.isComposing || ne.keyCode === 229;
           if (e.key === 'Escape' && isComposing) return;
+          // Tab takes the greyed-out suggestion into the field; it is not sent.
+          if (promptSuggestion && acceptPromptSuggestion && e.key === 'Tab' && !e.shiftKey && !isComposing) {
+            e.preventDefault();
+            acceptPromptSuggestion();
+            return;
+          }
+          // Any other key hides it for good, even one that leaves the field empty.
+          if (promptSuggestion && dismissPromptSuggestion && e.key.length === 1) dismissPromptSuggestion();
           // Slash autocomplete popup open: keyboard navigation takes
           // priority (and never triggers send).
           if (slashOpen) {

@@ -107,6 +107,7 @@ import { resolveSupportedPermissionMode } from './backends/permission-models.js'
 import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
 import { settingBool, settingNum } from './settings.js';
+import { PROMPT_SUGGESTION, suggestionText } from './prompt-suggestion.js';
 import { appendCappedLine } from './agent-log.js';
 import {
   MissionFenceBlockedError, missionFenceApplies, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
@@ -2846,6 +2847,8 @@ async function spawnTurn(args: {
     // A backend that cannot use Timon's MCP servers is not handed them.
     ...(backendCapabilities(backend.name).timonMcp ? {} : { timonMcp: false }),
     ...(readOnlyTools ? { readOnlyTools: true } : {}),
+    // A mission nobody reads (no composer to show it in) would only pay for the extra request.
+    ...(settingBool('TIMON_PROMPT_SUGGESTIONS') && !missionRow?.task_id && !readOnlyTools ? { promptSuggestions: true } : {}),
     ...(args.agentCommand ? { agentCommand: true } : {}),
   };
   // A remote backend spawns nothing: its session is opened below, and its
@@ -7376,6 +7379,13 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // a delta carries neither a session ID, usage, nor a rate-limit signal.
   if (type === ASSISTANT_DELTA) {
     bus.publish({ kind: 'event_delta', missionId: agent.missionId, type, payload });
+    return;
+  }
+  // The CLI's guess at the next prompt: ephemeral too, never recorded, and an
+  // empty one is dropped here so the chat never has to.
+  if (type === PROMPT_SUGGESTION) {
+    const suggestion = suggestionText(payload);
+    if (suggestion) bus.publish({ kind: 'event_delta', missionId: agent.missionId, type, payload: { suggestion } });
     return;
   }
   // The CLI holds its turn on a request to its host (an MCP elicitation): it

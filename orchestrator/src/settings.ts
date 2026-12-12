@@ -160,6 +160,12 @@ export const SETTINGS: SettingDef[] = [
       + "a follow-up. Reserved out of what the target CLI accepts, so the wrapping never "
       + "pushes the prompt past the limit. Only bites on a CLI that reads its prompt from argv.",
     advanced: true },
+  { key: 'TIMON_PROMPT_SUGGESTIONS', type: 'bool', default: false, group: 'Missions',
+    label: 'Next-prompt suggestions',
+    description: "Shows a greyed-out guess of your next message in the chat's empty input once the agent's "
+      + "turn ends; Tab accepts it, any key hides it, and it is never sent on its own. Claude Code only. "
+      + "Each turn costs one more short request on your Claude quota; off by default. Applies to "
+      + "conversations opened or resumed after the change." },
   { key: 'TIMON_MISSION_TITLE_MODEL', type: 'string', default: 'auto', group: 'Missions',
     label: 'Title model',
     description: "Model that names the conversations you open, for every account that has not chosen "

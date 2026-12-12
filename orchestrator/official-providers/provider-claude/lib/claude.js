@@ -320,6 +320,8 @@ async function buildArgs(opts, thinkingArgs) {
  const args = ['--input-format', 'stream-json', '--output-format', 'stream-json',
    '--append-system-prompt-file', scratch.resolve('system-prompt.md'), '--verbose', '--include-partial-messages'];
  if (cfg.model) args.push('--model', cfg.model);
+ // Off by default: the CLI makes one more short request after each turn (checked on 2.1.337's `--help`).
+ if (opts.promptSuggestions) args.push('--prompt-suggestions');
  args.push(...thinkingArgs);
  if (cfg.permission_mode) args.push('--permission-mode', cfg.permission_mode);
  const mode = cfg.permission_mode ?? 'auto';
@@ -536,6 +538,12 @@ const legacy = {
 
         if (type === 'stream_event')
             return partialTextDelta(obj);
+        // The CLI's guess at the next prompt (`--prompt-suggestions`). The daemon keeps it off the
+        // record: it only travels to the chat. Anything but a text is no suggestion.
+        if (type === 'prompt_suggestion')
+            return typeof obj.suggestion === 'string' && obj.suggestion.trim()
+                ? [{ type: 'prompt_suggestion', payload: { suggestion: obj.suggestion.trim() } }]
+                : [];
         // The CLI retries a failed API request itself and says so on each
         // attempt. Read as a `provider_retry`, the turn goes on in the chat
         // instead of looking stalled, and the daemon counts what was spent.
