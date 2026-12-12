@@ -240,34 +240,30 @@ test('autonomous: wait_for needs something to wait for, caps its delay at 60 s, 
   stream.off();
 });
 
-test('autonomous: console_messages, network_requests and network_request are validated, and anonymous callers are refused', async () => {
+test('autonomous: console_messages and network_requests (the list, and one request by id) are validated, and anonymous callers are refused', async () => {
   auto.resetAutonomous();
   const { id, token } = await authorize();
   const stream = openStream(id);
   await presence(token);
   assert.equal((await agentCall('console_messages', { level: 'loud' })).status, 400);
-  assert.equal((await agentCall('console_messages', { max: 0 })).status, 400);
-  assert.equal((await agentCall('console_messages', { max: 301 })).status, 400);
   assert.equal((await agentCall('console_messages', { clear: 'yes' })).status, 400);
-  assert.equal((await agentCall('network_requests', { max: 501 })).status, 400);
   assert.equal((await agentCall('network_requests', { filter: '' })).status, 400);
   assert.equal((await agentCall('network_requests', { type: 'xhr; drop' })).status, 400);
   assert.equal((await agentCall('network_requests', { failed_only: 'true' })).status, 400);
-  assert.equal((await agentCall('network_request', {})).status, 400, 'the id is required');
-  assert.equal((await agentCall('network_request', { id: '12' })).status, 400, 'an id is what the list gave: r12');
-  assert.equal((await agentCall('network_request', { id: 'r1; x' })).status, 400);
-  assert.equal((await agentCall('network_request', { id: 'r1', body: 'yes' })).status, 400);
+  assert.equal((await agentCall('network_requests', { id: '12' })).status, 400, 'an id is what the list gave: r12');
+  assert.equal((await agentCall('network_requests', { id: 'r1; x' })).status, 400);
+  assert.equal((await agentCall('network_requests', { id: 'r1', body: 'yes' })).status, 400);
   assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
-  for (const tool of ['console_messages', 'network_requests', 'network_request']) {
+  for (const tool of ['console_messages', 'network_requests']) {
     assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool, args: { id: 'r1' } } })).status, 401, tool);
   }
 
   for (const [tool, args] of [
-    ['console_messages', { tabId: 3, level: 'error', clear: true, max: 300 }],
+    ['console_messages', { tabId: 3, level: 'error', clear: true }],
     ['console_messages', {}],
-    ['network_requests', { filter: '/api/', type: 'xhr', failed_only: true, max: 500 }],
+    ['network_requests', { filter: '/api/', type: 'xhr', failed_only: true }],
     ['network_requests', {}],
-    ['network_request', { id: 'r12', body: true, tabId: 3 }],
+    ['network_requests', { id: 'r12', body: true, tabId: 3 }],
   ] as const) {
     const running = agentCall(tool, args);
     const sent = await stream.next();
@@ -279,35 +275,34 @@ test('autonomous: console_messages, network_requests and network_request are val
   stream.off();
 });
 
-test('autonomous: download_file takes one http(s) address or one ref, downloads_list and max_items are validated, and anonymous callers are refused', async () => {
+test('autonomous: downloads takes one http(s) address or one ref (or neither, to list), and max_items is validated, and anonymous callers are refused', async () => {
   auto.resetAutonomous();
   const { id, token } = await authorize();
   const stream = openStream(id);
   await presence(token);
-  assert.equal((await agentCall('download_file', {})).status, 400);
-  assert.equal((await agentCall('download_file', { url: 'https://a.test/x', ref: 'ref_1' })).status, 400, 'url or ref, not both');
-  assert.equal((await agentCall('download_file', { url: 'blob:https://a.test/3f2a' })).status, 400);
-  assert.equal((await agentCall('download_file', { url: 'data:text/plain;base64,aGk=' })).status, 400);
-  assert.equal((await agentCall('download_file', { url: ' file:///etc/passwd' })).status, 400);
-  assert.equal((await agentCall('download_file', { url: 'ftp://a.test/x' })).status, 400);
-  assert.equal((await agentCall('download_file', { url: 'JavaScript:alert(1)' })).status, 400);
-  assert.equal((await agentCall('download_file', { url: 'https://a.test/x', timeout_s: 91 })).status, 400);
-  assert.equal((await agentCall('download_file', { url: 'https://a.test/x', timeout_s: -1 })).status, 400);
-  assert.equal((await agentCall('download_file', { ref: 5 })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'https://a.test/x', ref: 'ref_1' })).status, 400, 'url or ref, not both');
+  assert.equal((await agentCall('downloads', { url: 'blob:https://a.test/3f2a' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'data:text/plain;base64,aGk=' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: ' file:///etc/passwd' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'ftp://a.test/x' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'JavaScript:alert(1)' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'https://a.test/x', timeout_s: 91 })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'https://a.test/x', timeout_s: -1 })).status, 400);
+  assert.equal((await agentCall('downloads', { ref: 5 })).status, 400);
   assert.equal((await agentCall('get_page_text', { max_items: 0 })).status, 400);
   assert.equal((await agentCall('get_page_text', { max_items: 501 })).status, 400);
   assert.equal((await agentCall('get_page_text', { max_items: 1.5 })).status, 400);
-  assert.equal((await agentCall('downloads_list', { tabId: -1 })).status, 400);
+  assert.equal((await agentCall('downloads', { tabId: -1 })).status, 400);
   assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
-  for (const tool of ['download_file', 'downloads_list']) {
+  for (const tool of ['downloads']) {
     assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool, args: { url: 'https://a.test/x' } } })).status, 401, tool);
   }
 
   for (const [tool, args] of [
-    ['download_file', { url: 'https://a.test/report.pdf', timeout_s: 90 }],
-    ['download_file', { url: '/export.csv' }],
-    ['download_file', { ref: 'ref_f2_15', tabId: 3 }],
-    ['downloads_list', { tabId: 3 }],
+    ['downloads', { url: 'https://a.test/report.pdf', timeout_s: 90 }],
+    ['downloads', { url: '/export.csv' }],
+    ['downloads', { ref: 'ref_f2_15', tabId: 3 }],
+    ['downloads', { tabId: 3 }],
     ['get_page_text', { max_items: 20, max_chars: 5000 }],
   ] as const) {
     const running = agentCall(tool, args);

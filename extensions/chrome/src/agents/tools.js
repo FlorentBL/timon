@@ -17,8 +17,8 @@ const FEED_POLL_MS = 300;
 const DOWNLOAD_POLL_MS = 250;
 const DOWNLOAD_MAX_S = 90; // the daemon gives up on a command at 120 s, and the extension stops 10 s before
 const DOWNLOAD_DEFAULT_S = 30;
-const CONSOLE_DEFAULT = 100;
-const NETWORK_DEFAULT = 50;
+const CONSOLE_SHOWN = 100;
+const NETWORK_SHOWN = 50;
 const NETWORK_KEPT = 500;
 const HIDDEN_BODY = '[hidden]';
 const WAIT_POLL_MS = 250;
@@ -339,6 +339,93 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
     }
   }
 
+  /** The downloads of the agent's own tabs since its session began: never the person's, never another agent's (agents/downloads.js). */
+  async function listDownloads(agent, { tabId } = {}) {
+    const only = tabId === undefined ? undefined : (await sessions.resolve(agent, tabId)).id;
+    const rows = await downloads.list(agent, only === undefined ? {} : { tabId: only });
+    if (!rows.length) return text(`No download has started from ${only === undefined ? 'your tabs' : `tab ${only}`} in this session. Only what a page of yours started within 30 s of your last action, or what downloads fetched, is listed; the person's own downloads never are.`);
+    return text(`${rows.length} download${rows.length > 1 ? 's' : ''} from ${only === undefined ? 'your tabs' : `tab ${only}`} in this session:\n${rows.map(describeDownload).join('\n')}`);
+  }
+
+  /**
+   * Downloads an address, or the link a ref stands for, with the person's browser (its cookies: a file behind a login comes), and
+   * waits for it to end. Only http(s): a blob: or data: address belongs to the page that made it. The site must be one the agent may
+   * visit, and so must the one a redirect leads to (the download is then stopped and removed).
+   */
+  async function downloadFile(agent, { tabId, url, ref, timeout_s: timeoutS }) {
+    if (!url && !ref) throw new Error('Give the url to download, or the ref of a link (from read_page or find).');
+    if (url && ref) throw new Error('Give url or ref, not both.');
+    const tab = await allowedTab(agent, tabId, true);
+    let address = url;
+    if (ref) {
+      const target = await refTarget(agent, tab, ref);
+      const found = await cdp.inFrame(tab.id, target.frame, refLink, target.ref);
+      if (found?.error) throw new Error(found.error.replace(target.ref, ref));
+      address = found.href;
+    }
+    let wanted;
+    try { wanted = new URL(address, tab.url); } catch { throw new Error(`Invalid address: ${String(address).slice(0, 200)}`); }
+    if (wanted.protocol === 'blob:' || wanted.protocol === 'data:') throw new Error(`${wanted.protocol} addresses are refused: they only exist inside the page that made them. Click the link or button with computer instead, then read downloads.`);
+    if (wanted.protocol !== 'https:' && wanted.protocol !== 'http:') throw new Error(`Only http(s) addresses can be downloaded, not ${wanted.protocol}`);
+    await access.check(agent, wanted.href);
+    const seconds = timeoutS === undefined ? DOWNLOAD_DEFAULT_S : Math.min(Math.max(Number(timeoutS) || 0, 0), DOWNLOAD_MAX_S);
+    const started = now();
+    // Chrome answers only once the download has begun, which a server that is slow to reply holds back: that wait is bounded too. The
+    // download is recorded as the agent's whenever it does begin, so downloads finds it later.
+    const begun = downloads.start(agent, tab.id, wanted.href);
+    begun.catch(() => {});
+    let timer;
+    const id = await Promise.race([begun, new Promise((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); })]);
+    clearTimeout(timer);
+    if (id === null) return text(`Not started after ${seconds} s: Chrome has not begun the download (the server is slow to answer). It goes on in Chrome; read downloads later for its final path.`);
+    const checked = new Set([wanted.href]);
+    for (;;) {
+      const d = await downloads.current(agent, id);
+      if (!d || d.gone) throw new Error('The download disappeared before it ended: it was removed from Chrome.');
+      // A redirect may lead to a site the person did not allow: that file is not wanted, and not kept.
+      if (d.finalUrl && !checked.has(d.finalUrl)) {
+        checked.add(d.finalUrl);
+        try { await access.check(agent, d.finalUrl); } catch (e) { await downloads.discard(id); throw e; }
+      }
+      if (d.state === 'complete') return text(`Downloaded: ${describeDownload(d).slice(2)}`);
+      if (d.state === 'interrupted') throw new Error(`The download failed: ${describeDownload(d).slice(2)}`);
+      const waitingForPerson = d.danger && !['safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe'].includes(d.danger);
+      const elapsed = (now() - started) / 1000;
+      if (waitingForPerson || elapsed >= seconds) return text(`${waitingForPerson ? 'Not finished' : `Still downloading after ${elapsed.toFixed(1)} s`}: ${describeDownload(d).slice(2)}. It goes on in Chrome; read downloads later for its final path.`);
+      await sleep(DOWNLOAD_POLL_MS);
+    }
+  }
+
+  /**
+   * One recorded request. What the page SENT in its body is shown only when it cannot be a credential (no password field on the
+   * page or in its frames, not a sign-in address); the answer's body only on request, and the extension's JavaScript switch is
+   * checked by the caller (index.js), as for javascript_exec.
+   */
+  async function networkDetail(agent, { tabId, id, body = false } = {}) {
+    if (!/^r\d+$/i.test(String(id ?? ''))) throw new Error('Give the id of a request listed by network_requests (like r12).');
+    const tab = await allowedTab(agent, tabId);
+    const entry = cdp.debug.requestById(tab.id, id);
+    if (!entry) throw new Error(`Request ${id} is not in the list of this tab (the last ${NETWORK_KEPT} are kept, and only from the first network_requests call). Call network_requests again.`);
+    let bodyHidden = null;
+    if (entry.postData !== null || body) {
+      if (entry.signIn) bodyHidden = 'a sign-in address';
+      else if (await pageHasPassword(agent, tab)) bodyHidden = 'the page has a password field';
+    }
+    const parts = [describeRequestDetail(entry, { bodyHidden })];
+    if (body) {
+      if (bodyHidden) parts.push(`response body: ${HIDDEN_BODY} (${bodyHidden})`);
+      else if (!entry.done) parts.push('response body: the request has not finished yet: ask again in a moment.');
+      else if (entry.error) parts.push('response body: none (the request failed).');
+      else {
+        try {
+          const r = await cdp.responseBody(tab.id, entry);
+          parts.push(`response body:\n${describeBody(r.body ?? '', r.base64Encoded)}`);
+        } catch (e) { parts.push(`response body: not available (${String(e?.message ?? e).slice(0, 160)}). Chrome keeps it only for a while, and not for a redirect.`); }
+      }
+    }
+    return text(parts.join('\n'));
+  }
+
   return {
     async tabs_context(agent) {
       const { entry, tabs } = await sessions.live(agent);
@@ -616,119 +703,39 @@ export function createAgentTools({ sessions, access, cdp, halo, downloads, chrom
       } finally { opening.cancel(); }
     },
 
-    /** The downloads of the agent's own tabs since its session began: never the person's, never another agent's (agents/downloads.js). */
-    async downloads_list(agent, { tabId } = {}) {
-      const only = tabId === undefined ? undefined : (await sessions.resolve(agent, tabId)).id;
-      const rows = await downloads.list(agent, only === undefined ? {} : { tabId: only });
-      if (!rows.length) return text(`No download has started from ${only === undefined ? 'your tabs' : `tab ${only}`} in this session. Only what a page of yours started within 30 s of your last action, or what download_file fetched, is listed; the person's own downloads never are.`);
-      return text(`${rows.length} download${rows.length > 1 ? 's' : ''} from ${only === undefined ? 'your tabs' : `tab ${only}`} in this session:\n${rows.map(describeDownload).join('\n')}`);
-    },
-
-    /**
-     * Downloads an address, or the link a ref stands for, with the person's browser (its cookies: a file behind a login comes), and
-     * waits for it to end. Only http(s): a blob: or data: address belongs to the page that made it. The site must be one the agent may
-     * visit, and so must the one a redirect leads to (the download is then stopped and removed).
-     */
-    async download_file(agent, { tabId, url, ref, timeout_s: timeoutS }) {
-      if (!url && !ref) throw new Error('Give the url to download, or the ref of a link (from read_page or find).');
-      if (url && ref) throw new Error('Give url or ref, not both.');
-      const tab = await allowedTab(agent, tabId, true);
-      let address = url;
-      if (ref) {
-        const target = await refTarget(agent, tab, ref);
-        const found = await cdp.inFrame(tab.id, target.frame, refLink, target.ref);
-        if (found?.error) throw new Error(found.error.replace(target.ref, ref));
-        address = found.href;
-      }
-      let wanted;
-      try { wanted = new URL(address, tab.url); } catch { throw new Error(`Invalid address: ${String(address).slice(0, 200)}`); }
-      if (wanted.protocol === 'blob:' || wanted.protocol === 'data:') throw new Error(`${wanted.protocol} addresses are refused: they only exist inside the page that made them. Click the link or button with computer instead, then read downloads_list.`);
-      if (wanted.protocol !== 'https:' && wanted.protocol !== 'http:') throw new Error(`Only http(s) addresses can be downloaded, not ${wanted.protocol}`);
-      await access.check(agent, wanted.href);
-      const seconds = timeoutS === undefined ? DOWNLOAD_DEFAULT_S : Math.min(Math.max(Number(timeoutS) || 0, 0), DOWNLOAD_MAX_S);
-      const started = now();
-      // Chrome answers only once the download has begun, which a server that is slow to reply holds back: that wait is bounded too. The
-      // download is recorded as the agent's whenever it does begin, so downloads_list finds it later.
-      const begun = downloads.start(agent, tab.id, wanted.href);
-      begun.catch(() => {});
-      let timer;
-      const id = await Promise.race([begun, new Promise((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); })]);
-      clearTimeout(timer);
-      if (id === null) return text(`Not started after ${seconds} s: Chrome has not begun the download (the server is slow to answer). It goes on in Chrome; read downloads_list later for its final path.`);
-      const checked = new Set([wanted.href]);
-      for (;;) {
-        const d = await downloads.current(agent, id);
-        if (!d || d.gone) throw new Error('The download disappeared before it ended: it was removed from Chrome.');
-        // A redirect may lead to a site the person did not allow: that file is not wanted, and not kept.
-        if (d.finalUrl && !checked.has(d.finalUrl)) {
-          checked.add(d.finalUrl);
-          try { await access.check(agent, d.finalUrl); } catch (e) { await downloads.discard(id); throw e; }
-        }
-        if (d.state === 'complete') return text(`Downloaded: ${describeDownload(d).slice(2)}`);
-        if (d.state === 'interrupted') throw new Error(`The download failed: ${describeDownload(d).slice(2)}`);
-        const waitingForPerson = d.danger && !['safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe'].includes(d.danger);
-        const elapsed = (now() - started) / 1000;
-        if (waitingForPerson || elapsed >= seconds) return text(`${waitingForPerson ? 'Not finished' : `Still downloading after ${elapsed.toFixed(1)} s`}: ${describeDownload(d).slice(2)}. It goes on in Chrome; read downloads_list later for its final path.`);
-        await sleep(DOWNLOAD_POLL_MS);
-      }
+    /** With a url or a ref, downloads it and waits for it to end; with neither, lists the agent's downloads. */
+    async downloads(agent, args = {}) {
+      return args.url || args.ref ? downloadFile(agent, args) : listDownloads(agent, args);
     },
 
     /** What the page logged (console.*, uncaught exceptions, CSP and CORS reports, failed loads), oldest first. Recorded since the tab was first used. */
-    async console_messages(agent, { tabId, level = 'all', clear = false, max = CONSOLE_DEFAULT } = {}) {
+    async console_messages(agent, { tabId, level = 'all', clear = false } = {}) {
       if (!['all', 'warning', 'error'].includes(level)) throw new Error('level must be "error", "warning" or "all".');
       const tab = await allowedTab(agent, tabId);
-      const limit = Math.min(Math.max(Math.trunc(Number(max)) || CONSOLE_DEFAULT, 1), 300);
-      const { entries, total, held } = cdp.debug.consoleEntries(tab.id, { level, max: limit });
+      const { entries, total, held } = cdp.debug.consoleEntries(tab.id, { level, max: CONSOLE_SHOWN });
       if (clear) await cdp.clearConsole(tab.id);
       const head = `${tab.url}`;
       if (!entries.length) {
         return text(`${head}\nNo ${level === 'all' ? '' : `${level} `}console message${held && level !== 'all' ? ` (${held} of other levels)` : ''} since this tab was first used by you${clear ? '; the list is cleared' : ''}. Messages from before that are not kept: reload the page to see its start.`);
       }
       const omitted = total - entries.length;
-      return text(`${head}\n${entries.length} console message${entries.length > 1 ? 's' : ''}${omitted ? ` (the ${omitted} older ones are not shown: raise max)` : ''}, oldest first${clear ? '; the list is cleared' : ''}:\n${entries.map(describeConsole).join('\n')}`);
+      return text(`${head}\n${entries.length} console message${entries.length > 1 ? 's' : ''}${omitted ? ` (the ${omitted} older ones are not shown: narrow with level)` : ''}, oldest first${clear ? '; the list is cleared' : ''}:\n${entries.map(describeConsole).join('\n')}`);
     },
 
-    /** The requests of the tab, newest first. The recording starts here, on the first use: Chrome reports every request once it is on. */
-    async network_requests(agent, { tabId, filter, type, failed_only: failedOnly = false, max = NETWORK_DEFAULT } = {}) {
+    /**
+     * With an id, one request in detail; without, the requests of the tab, newest first. The recording starts here, on the first use:
+     * Chrome reports every request once it is on.
+     */
+    async network_requests(agent, { tabId, id, body, filter, type, failed_only: failedOnly = false } = {}) {
+      if (id !== undefined) return networkDetail(agent, { tabId, id, body });
       const tab = await allowedTab(agent, tabId);
       const started = await cdp.startNetwork(tab.id);
-      const limit = Math.min(Math.max(Math.trunc(Number(max)) || NETWORK_DEFAULT, 1), 500);
-      const { entries, total, held } = cdp.debug.requestList(tab.id, { filter, type, failedOnly, max: limit });
+      const { entries, total, held } = cdp.debug.requestList(tab.id, { filter, type, failedOnly, max: NETWORK_SHOWN });
       const notes = [];
       if (started) notes.push('Recording of this tab\'s requests starts now: the ones made before this call are not in the list. Reload the page (navigate to its address) or repeat the action, then call again.');
       if (!entries.length) return text(`${tab.url}\n${held ? `None of the ${held} recorded request${held > 1 ? 's' : ''} matches.` : 'No request recorded yet.'}${notes.map((n) => `\n${n}`).join('')}`);
       const omitted = total - entries.length;
-      return text(`${tab.url}\n${entries.length} request${entries.length > 1 ? 's' : ''}, newest first${omitted ? ` (${omitted} more not shown: raise max)` : ''}; ${held} kept (the last ${NETWORK_KEPT}). Address and headers have their secrets hidden. network_request { id } gives one in detail.\n${entries.map(describeRequest).join('\n')}${notes.map((n) => `\n${n}`).join('')}`);
-    },
-
-    /**
-     * One recorded request. What the page SENT in its body is shown only when it cannot be a credential (no password field on the
-     * page or in its frames, not a sign-in address); the answer's body only on request, and the extension's JavaScript switch is
-     * checked by the caller (index.js), as for javascript_exec.
-     */
-    async network_request(agent, { tabId, id, body = false } = {}) {
-      if (!/^r\d+$/i.test(String(id ?? ''))) throw new Error('Give the id of a request listed by network_requests (like r12).');
-      const tab = await allowedTab(agent, tabId);
-      const entry = cdp.debug.requestById(tab.id, id);
-      if (!entry) throw new Error(`Request ${id} is not in the list of this tab (the last ${NETWORK_KEPT} are kept, and only from the first network_requests call). Call network_requests again.`);
-      let bodyHidden = null;
-      if (entry.postData !== null || body) {
-        if (entry.signIn) bodyHidden = 'a sign-in address';
-        else if (await pageHasPassword(agent, tab)) bodyHidden = 'the page has a password field';
-      }
-      const parts = [describeRequestDetail(entry, { bodyHidden })];
-      if (body) {
-        if (bodyHidden) parts.push(`response body: ${HIDDEN_BODY} (${bodyHidden})`);
-        else if (!entry.done) parts.push('response body: the request has not finished yet: ask again in a moment.');
-        else if (entry.error) parts.push('response body: none (the request failed).');
-        else {
-          try {
-            const r = await cdp.responseBody(tab.id, entry);
-            parts.push(`response body:\n${describeBody(r.body ?? '', r.base64Encoded)}`);
-          } catch (e) { parts.push(`response body: not available (${String(e?.message ?? e).slice(0, 160)}). Chrome keeps it only for a while, and not for a redirect.`); }
-        }
-      }
-      return text(parts.join('\n'));
+      return text(`${tab.url}\n${entries.length} request${entries.length > 1 ? 's' : ''}, newest first${omitted ? ` (${omitted} more not shown: narrow with filter, type or failed_only)` : ''}; ${held} kept (the last ${NETWORK_KEPT}). Address and headers have their secrets hidden. network_requests { id } gives one in detail.\n${entries.map(describeRequest).join('\n')}${notes.map((n) => `\n${n}`).join('')}`);
     },
 
     async javascript_exec(agent, { tabId, code }) {

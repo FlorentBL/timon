@@ -688,11 +688,11 @@ try {
     step("iframes: read_page, find, get_page_text, clicks, typing and wait_for work in a same-origin frame, a cross-origin one and a nested one; blocked frames and password fields stay off limits");
   }
 
-  // 7f. downloads: what the agent's own tabs fetched, download_file, and the person's own downloads left alone
+  // 7f. downloads: what the agent's own tabs fetched, downloads with a url or ref, and the person's own downloads left alone
   {
     const names = () => readdirSync(downloadDir).sort();
     const content = (name) => readFileSync(join(downloadDir, name), "utf8");
-    const listOf = async (agent = "Bob") => textOf(await command(agent, "downloads_list"));
+    const listOf = async (agent = "Bob") => textOf(await command(agent, "downloads"));
     const refOf = async (query) => textOf(await command("Bob", "find", { query })).match(/\[(ref_\d+)\]/)[1];
     r = await command("Bob", "navigate", { url: `${site}/downloads` });
     check(r.ok, `navigate to the downloads page: ${JSON.stringify(r)}`);
@@ -703,11 +703,11 @@ try {
     check(r.ok, `click on the download link: ${JSON.stringify(r)}`);
     const listed = await until("the download started by the click", async () => { const t = await listOf(); return /report\.txt · complete/.test(t) ? t : null; });
     const reported = listed.match(/· (\S*report\.txt) · started by the page/)?.[1];
-    check(reported && realpathSync(reported) === realpathSync(join(downloadDir, "report.txt")), `downloads_list must give the final path: ${listed}`);
+    check(reported && realpathSync(reported) === realpathSync(join(downloadDir, "report.txt")), `downloads (list) must give the final path: ${listed}`);
     check(content("report.txt") === "report.txt body" && /· 15 B ·/.test(listed), `the file or its size is wrong: ${listed}`);
     r = await command("Bob", "computer", { action: "left_click", ref: await refOf("Export later") });
     await until("the download that follows a click", async () => /export\.csv · complete/.test(await listOf()));
-    step("downloads_list: a download a page starts after the agent's click is listed with its name, state, size and final path");
+    step("downloads (list): a download a page starts after the agent's click is listed with its name, state, size and final path");
 
     // the person's own download, from another site, is not the agent's; neither agent is told of it
     await sw.eval(`chrome.downloads.download({ url: 'http://${PAY_HOST}:${paySite.address().port}/other.txt', saveAs: false })`);
@@ -716,37 +716,37 @@ try {
     check(/No download has started/.test(await listOf("Ada")), `another agent's list must be empty: ${await listOf("Ada")}`);
     step("the person's own downloads, and another agent's, are never listed");
 
-    // download_file: an address, a link by ref, a relative address; a name already taken is kept, the new file gets another
-    r = await command("Bob", "download_file", { url: `${site}/files/report.txt` });
-    check(r.ok && /^Downloaded: id \d+ · report \(1\)\.txt · complete · 15 B · \S+report \(1\)\.txt · by download_file/.test(textOf(r)), `download_file by url: ${JSON.stringify(r)}`);
-    check(content("report (1).txt") === "report.txt body" && content("report.txt") === "report.txt body", "download_file must not overwrite a file");
-    r = await command("Bob", "download_file", { ref: await refOf("Download report") });
-    check(r.ok && /report \(2\)\.txt · complete/.test(textOf(r)), `download_file by ref: ${JSON.stringify(r)}`);
-    r = await command("Bob", "download_file", { url: "/files/rel.txt" });
-    check(r.ok && content("rel.txt") === "rel.txt body", `download_file by a relative address: ${JSON.stringify(r)}`);
-    step("download_file: by address, by the ref of a link and by a relative address, without a save window and without overwriting");
+    // downloads with a url or ref: an address, a link by ref, a relative address; a name already taken is kept, the new file gets another
+    r = await command("Bob", "downloads", { url: `${site}/files/report.txt` });
+    check(r.ok && /^Downloaded: id \d+ · report \(1\)\.txt · complete · 15 B · \S+report \(1\)\.txt · asked for by you/.test(textOf(r)), `downloads by url: ${JSON.stringify(r)}`);
+    check(content("report (1).txt") === "report.txt body" && content("report.txt") === "report.txt body", "downloads must not overwrite a file");
+    r = await command("Bob", "downloads", { ref: await refOf("Download report") });
+    check(r.ok && /report \(2\)\.txt · complete/.test(textOf(r)), `downloads by ref: ${JSON.stringify(r)}`);
+    r = await command("Bob", "downloads", { url: "/files/rel.txt" });
+    check(r.ok && content("rel.txt") === "rel.txt body", `downloads by a relative address: ${JSON.stringify(r)}`);
+    step("downloads: by address, by the ref of a link and by a relative address, without a save window and without overwriting");
 
     // a slow one: the answer says it goes on, and the file arrives
-    r = await command("Bob", "download_file", { url: `${site}/files/slow.txt`, timeout_s: 1 });
+    r = await command("Bob", "downloads", { url: `${site}/files/slow.txt`, timeout_s: 1 });
     // Chrome answers "started" only once it has the start of the file, which the slow server holds back: either way the answer says it goes on.
-    check(r.ok && /^(Still downloading after 1\.\d s: id \d+ · slow\.txt · in progress|Not started after 1 s: Chrome has not begun)/.test(textOf(r)) && /read downloads_list later/.test(textOf(r)), `a slow download: ${JSON.stringify(r)}`);
+    check(r.ok && /^(Still downloading after 1\.\d s: id \d+ · slow\.txt · in progress|Not started after 1 s: Chrome has not begun)/.test(textOf(r)) && /read downloads later/.test(textOf(r)), `a slow download: ${JSON.stringify(r)}`);
     await until("the slow download to end", async () => /slow\.txt · complete/.test(await listOf()), 20_000);
     check(content("slow.txt") === "x".repeat(2000), "the slow file is whole");
 
     // what only exists inside the page, and a site the person blocked (redirect included)
-    r = await command("Bob", "download_file", { ref: await refOf("Blob link") });
+    r = await command("Bob", "downloads", { ref: await refOf("Blob link") });
     check(!r.ok && /blob: addresses are refused/.test(r.error), `a blob: link: ${JSON.stringify(r)}`);
-    r = await command("Bob", "download_file", { url: "file:///etc/passwd" });
+    r = await command("Bob", "downloads", { url: "file:///etc/passwd" });
     check(!r.ok && /Only http\(s\) addresses/.test(r.error), `a file: address: ${JSON.stringify(r)}`);
     await sw.eval(`chrome.storage.local.set({ 'timon.agents.blocked': { '${PAY_HOST}': { agent: 'user', at: 'x' } } })`);
-    r = await command("Bob", "download_file", { url: `http://${PAY_HOST}:${paySite.address().port}/secret.txt` });
+    r = await command("Bob", "downloads", { url: `http://${PAY_HOST}:${paySite.address().port}/secret.txt` });
     check(!r.ok && new RegExp(`blocked ${PAY_HOST}`).test(r.error), `a blocked site: ${JSON.stringify(r)}`);
-    r = await command("Bob", "download_file", { url: `${site}/files/go` });
+    r = await command("Bob", "downloads", { url: `${site}/files/go` });
     check(!r.ok && new RegExp(`blocked ${PAY_HOST}`).test(r.error), `a redirect to a blocked site: ${JSON.stringify(r)}`);
     await until("the file of the blocked site to be removed", async () => !names().includes("secret.txt"), 10_000);
     check(!(await listOf()).includes("secret.txt"), "the discarded download is still listed");
     await sw.eval("chrome.storage.local.set({ 'timon.agents.blocked': {} })");
-    step("download_file refuses blob:, file: and blocked sites, and removes the file a redirect led to");
+    step("downloads refuses blob:, file: and blocked sites, and removes the file a redirect led to");
   }
 
   // 7g. feeds: get_page_text reads a timeline drawn by script after the load as a list of posts, and a plain article as before
@@ -768,7 +768,7 @@ try {
     step("get_page_text: a timeline drawn after the load is a list of posts with author, date and link, max_items cuts it, and a single article is unchanged");
   }
 
-  // 7h. console_messages, network_requests, network_request: a site's console and requests, with no credential in what the agent reads
+  // 7h. console_messages, network_requests (the list and one request by id): a site's console and requests, with no credential in what the agent reads
   {
     const SECRET = DEBUG_SECRET;
     const noSecret = (what, text) => check(!text.includes(SECRET) && !text.includes("7c1d9a"), `${what} leaks a credential: ${text}`);
@@ -791,7 +791,7 @@ try {
     check(/info console\.log .* — calling the API with Authorization: Bearer \[hidden\]/.test(everything), `a log line is kept, its credential hidden: ${everything}`);
     noSecret("console_messages", everything);
     check(!/console\.log/.test(textOf(await command("Bob", "console_messages", { level: "error" }))), "level error must leave the logs out");
-    r = await command("Bob", "console_messages", { clear: true, max: 1 });
+    r = await command("Bob", "console_messages", { clear: true });
     check(r.ok && /the list is cleared/.test(textOf(r)), `clear: ${JSON.stringify(r)}`);
     check(/No console message/.test(textOf(await command("Bob", "console_messages"))), "the console must be empty after clear");
 
@@ -809,30 +809,30 @@ try {
     check(/3 requests/.test(fetches) && !/ document /.test(fetches), `type and filter: ${fetches}`);
 
     const secureId = idOf(list, "/api/secure");
-    r = await command("Bob", "network_request", { id: secureId });
+    r = await command("Bob", "network_requests", { id: secureId });
     const detail = textOf(r);
     check(r.ok && /authorization: \[hidden\]/.test(detail) && /x-api-key: \[hidden\]/.test(detail) && !/sid=/.test(detail) && /content-type: application\/json/.test(detail), `headers: ${detail}`);
     check(/status: 200 OK · type: fetch \(application\/json\)/.test(detail) && /request body:\n\{"note":"hello","client_secret":"\[hidden\]"\}/.test(detail), `status and request body: ${detail}`);
-    noSecret("network_request", detail);
-    r = await command("Bob", "network_request", { id: secureId, body: true });
+    noSecret("network_requests", detail);
+    r = await command("Bob", "network_requests", { id: secureId, body: true });
     check(!r.ok && /Response bodies are switched off/.test(r.error), `a body with the JavaScript switch off: ${JSON.stringify(r)}`);
     await sw.eval("chrome.storage.local.set({ 'timon.agents.javascript': true })");
-    r = await command("Bob", "network_request", { id: secureId, body: true });
+    r = await command("Bob", "network_requests", { id: secureId, body: true });
     check(r.ok && /response body:\n\{"name":"ada","access_token":"\[hidden\]"\}/.test(textOf(r)), `the body, text only, secrets hidden: ${JSON.stringify(r)}`);
-    noSecret("network_request body", textOf(r));
-    r = await command("Bob", "network_request", { id: idOf(list, "/api/ok"), body: true });
+    noSecret("network_requests body", textOf(r));
+    r = await command("Bob", "network_requests", { id: idOf(list, "/api/ok"), body: true });
     check(r.ok && /response body:\n\{"ok":true,"items":\[1,2,3\]\}/.test(textOf(r)), `a body with nothing to hide: ${JSON.stringify(r)}`);
     await sw.eval("chrome.storage.local.set({ 'timon.agents.javascript': false })");
     await until("the javascript switch off again", () => presences.at(-1)?.javascript === false);
-    check(!(await command("Bob", "network_request", { id: "r99999" })).ok, "an id that is not in the list must be an error");
+    check(!(await command("Bob", "network_requests", { id: "r99999" })).ok, "an id that is not in the list must be an error");
 
     // a page with a password field: what it sends is not shown at all
     r = await command("Bob", "navigate", { url: `${site}/debug?pw=1` });
     const second = await until("the second load's requests", async () => { const t = textOf(await command("Bob", "network_requests", { filter: "/api/secure" })); return (t.match(/^r\d+ POST 200/gm) ?? []).length === 2 ? t : null; });
     const pwId = second.split("\n").find((l) => /^r\d+ POST/.test(l)).split(" ")[0];
-    r = await command("Bob", "network_request", { id: pwId });
+    r = await command("Bob", "network_requests", { id: pwId });
     check(r.ok && /request body: \[hidden\] \(the page has a password field\)/.test(textOf(r)) && !/hello/.test(textOf(r)), `a page with a password field: ${textOf(r)}`);
-    noSecret("network_request on a page with a password field", textOf(r));
+    noSecret("network_requests (id) on a page with a password field", textOf(r));
     // another agent never reads Bob's console or requests
     check(/No console message|^https?:\S+\n/.test(textOf(await command("Ada", "console_messages")).split("\n").slice(0, 2).join("\n")) && !/E2E console error/.test(textOf(await command("Ada", "console_messages"))), "another agent saw Bob's console");
     r = await command("Ada", "network_requests");

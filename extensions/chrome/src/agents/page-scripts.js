@@ -160,7 +160,7 @@ export function refCenter(ref) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-// The address behind a ref, for download_file: the link the element is in (its href, already absolute), else the source of a
+// The address behind a ref, for downloads: the link the element is in (its href, already absolute), else the source of a
 // file-like element (an image, a video, an audio, an embedded document).
 export function refLink(ref) {
   const el = window.__timonRefs?.get(ref)?.deref();
