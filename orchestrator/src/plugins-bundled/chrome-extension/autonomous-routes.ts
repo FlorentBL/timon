@@ -71,25 +71,26 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
     state: z.enum(['visible', 'hidden']).optional(),
     timeout_s: z.number().finite().min(0).max(60).optional(),
   }).refine((v) => v.text !== undefined || v.selector !== undefined || v.ref !== undefined, { message: 'Give text, selector or ref.' }),
-  downloads_list: z.object({ tabId }),
-  download_file: z.object({
+  // Without url or ref it lists the agent's downloads; with one of them it downloads and waits.
+  downloads: z.object({
     tabId,
     // Absolute or relative to the page, but never another scheme: a blob: or data: address only exists inside the page that made it,
     // and file:, ftp: and the like are not the web. The extension checks again, and the site (redirects too) against the person's rules.
     url: text(4096).min(1).refine((u) => !/^(?!https?:)[a-z][a-z0-9+.-]*:/i.test(u.trim()), { message: 'Only http(s) addresses can be downloaded (not blob:, data:, file:…).' }).optional(),
     ref: text(64).min(1).optional(),
     timeout_s: z.number().finite().min(0).max(90).optional(),
-  }).refine((v) => (v.url !== undefined) !== (v.ref !== undefined), { message: 'Give url or ref, one of the two.' }),
-  console_messages: z.object({ tabId, level: z.enum(['error', 'warning', 'all']).optional(), clear: z.boolean().optional(), max: z.number().int().min(1).max(300).optional() }),
+  }).refine((v) => v.url === undefined || v.ref === undefined, { message: 'Give url or ref, not both.' }),
+  console_messages: z.object({ tabId, level: z.enum(['error', 'warning', 'all']).optional(), clear: z.boolean().optional() }),
+  // With `id` (the one the list gave, "r12"): one request in detail, and `body` asks for the response body, which the extension refuses
+  // unless the person switched JavaScript on. Without `id`: the list.
   network_requests: z.object({
     tabId,
+    id: text(16).regex(/^r\d{1,9}$/).optional(),
+    body: z.boolean().optional(),
     filter: text(500).min(1).optional(),
     type: text(32).regex(/^[A-Za-z][A-Za-z-]*$/).optional(),
     failed_only: z.boolean().optional(),
-    max: z.number().int().min(1).max(500).optional(),
   }),
-  // The id the list gave ("r12"). `body` asks for the response body: the extension refuses it unless the person switched JavaScript on.
-  network_request: z.object({ tabId, id: text(16).regex(/^r\d{1,9}$/), body: z.boolean().optional() }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 

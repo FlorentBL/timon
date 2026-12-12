@@ -67,7 +67,7 @@ machine (loopback address). There is no analytics, no telemetry, no remote code 
   addresses of the sites the agents are on and how many tabs each has, to your own daemon. What an agent reads in its window
   (page text, outline, screenshots, the result of `javascript_exec`) goes to the agent that asked, through your daemon and
   the agent's model provider like any other tool result. So do the name, state, size and path on your computer of the files
-  that agent's own pages downloaded or that it fetched with `download_file` (never your other downloads, nor another agent's).
+  that agent's own pages downloaded or that it fetched with `downloads` (never your other downloads, nor another agent's).
   The same goes for what the agent asks about a page it works on: its console messages and its requests (address, method, status, size, timing, headers), with cookies,
   `Authorization` and anything that looks like a token, key, secret or password hidden before the agent gets them, and the answer's body only if you switched **JavaScript** on.
   The extension keeps this in memory only, for that agent's own tabs, and forgets it when the tab closes or you stop the agent.

@@ -1114,49 +1114,49 @@ async function shopWithDownload(agent = 'ada', extra = {}) {
   return t;
 }
 
-test('downloads_list: a download a page of the agent starts after its click is the agent\'s, with its name, state, size and final path', async () => {
+test('downloads (list): a download a page of the agent starts after its click is the agent\'s, with its name, state, size and final path', async () => {
   const { run, chromeApi } = await shopWithDownload();
-  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started from your tabs/);
+  assert.match(textOf(await run('ada', 'downloads')), /No download has started from your tabs/);
   const id = await chromeApi.beginDownload('https://shop.test/invoice.pdf?token=SECRET', 'https://shop.test/orders');
-  let listed = textOf(await run('ada', 'downloads_list'));
+  let listed = textOf(await run('ada', 'downloads'));
   assert.match(listed, /1 download from your tabs in this session:\n- id \d+ · invoice\.pdf · in progress · 0 B of 2\.0 KB · started by the page on tab \d+ \(https:\/\/shop\.test\/invoice\.pdf\)/);
   assert.doesNotMatch(listed, /SECRET/, 'a signed link is not read back to the agent');
   await chromeApi.moveDownload(id, { filename: '/Users/me/Downloads/invoice.pdf', state: 'complete', bytesReceived: 2048 });
-  listed = textOf(await run('ada', 'downloads_list'));
+  listed = textOf(await run('ada', 'downloads'));
   assert.match(listed, /invoice\.pdf · complete · 2\.0 KB · \/Users\/me\/Downloads\/invoice\.pdf · started by the page/);
 });
 
-test('downloads_list: an interrupted download says why', async () => {
+test('downloads (list): an interrupted download says why', async () => {
   const { run, chromeApi } = await shopWithDownload();
   const id = await chromeApi.beginDownload('https://shop.test/export.csv', 'https://shop.test/orders');
   await chromeApi.moveDownload(id, { state: 'interrupted', error: 'SERVER_FORBIDDEN' });
-  assert.match(textOf(await run('ada', 'downloads_list')), /export\.csv · interrupted: SERVER_FORBIDDEN \(the server refused access \(sign in first\?\)\)/);
+  assert.match(textOf(await run('ada', 'downloads')), /export\.csv · interrupted: SERVER_FORBIDDEN \(the server refused access \(sign in first\?\)\)/);
 });
 
-test('downloads_list: the person\'s downloads, and those of another site or of an agent that did nothing, are never listed', async () => {
+test('downloads (list): the person\'s downloads, and those of another site or of an agent that did nothing, are never listed', async () => {
   const { run, chromeApi } = await shopWithDownload();
   await chromeApi.beginDownload('https://elsewhere.test/song.mp3', 'https://elsewhere.test/'); // the person, on another site
   await run('bob', 'tabs_create', { url: 'https://shop.test/orders' }); // Bob is on the same site, but has done nothing but open it
-  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/);
-  assert.match(textOf(await run('bob', 'downloads_list')), /No download has started/);
+  assert.match(textOf(await run('ada', 'downloads')), /No download has started/);
+  assert.match(textOf(await run('bob', 'downloads')), /No download has started/);
 });
 
-test('downloads_list: a download that two agents could both have started belongs to neither; the closer match wins otherwise', async () => {
+test('downloads (list): a download that two agents could both have started belongs to neither; the closer match wins otherwise', async () => {
   const { run, chromeApi } = await shopWithDownload();
   await run('bob', 'tabs_create', { url: 'https://shop.test/orders' });
   await run('bob', 'computer', { action: 'left_click', ref: 'ref_1' });
   await chromeApi.beginDownload('https://shop.test/a.pdf', 'https://shop.test/orders');
-  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/, 'same page, same referrer: not sure whose it is');
-  assert.match(textOf(await run('bob', 'downloads_list')), /No download has started/);
+  assert.match(textOf(await run('ada', 'downloads')), /No download has started/, 'same page, same referrer: not sure whose it is');
+  assert.match(textOf(await run('bob', 'downloads')), /No download has started/);
   // Bob moves on to another page of the shop: a referrer that is Ada's page is Ada's.
   [...chromeApi.tabMap.values()].find((t) => t.windowId !== [...chromeApi.tabMap.values()][0].windowId).url = 'https://shop.test/cart';
   await run('bob', 'computer', { action: 'left_click', ref: 'ref_1' });
   await chromeApi.beginDownload('https://shop.test/b.pdf', 'https://shop.test/orders');
-  assert.match(textOf(await run('ada', 'downloads_list')), /b\.pdf/);
-  assert.doesNotMatch(textOf(await run('bob', 'downloads_list')), /b\.pdf/);
+  assert.match(textOf(await run('ada', 'downloads')), /b\.pdf/);
+  assert.doesNotMatch(textOf(await run('bob', 'downloads')), /b\.pdf/);
 });
 
-test('downloads_list: a download that starts long after the last action is not the agent\'s, and the other tools do not count as an action', async () => {
+test('downloads (list): a download that starts long after the last action is not the agent\'s, and the other tools do not count as an action', async () => {
   let t = 1_000_000;
   const { run, chromeApi } = setup(settingsOn, {}, { now: () => t });
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
@@ -1165,129 +1165,128 @@ test('downloads_list: a download that starts long after the last action is not t
   await run('ada', 'get_page_text'); // reading is not acting
   await run('ada', 'computer', { action: 'screenshot' }); // nor is a picture
   await chromeApi.beginDownload('https://shop.test/late.zip', 'https://shop.test/orders');
-  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/);
+  assert.match(textOf(await run('ada', 'downloads')), /No download has started/);
 });
 
-test('downloads_list: tabId limits the list to one tab, and another agent\'s tab is refused', async () => {
+test('downloads (list): tabId limits the list to one tab, and another agent\'s tab is refused', async () => {
   const { run, chromeApi } = await shopWithDownload();
   await chromeApi.beginDownload('https://shop.test/a.pdf', 'https://shop.test/orders');
   const adaTab = Number(textOf(await run('ada', 'tabs_context')).match(/tabId=(\d+)/)[1]);
-  assert.match(textOf(await run('ada', 'downloads_list', { tabId: adaTab })), new RegExp(`from tab ${adaTab} in this session:\\n- id .* a\\.pdf`));
+  assert.match(textOf(await run('ada', 'downloads', { tabId: adaTab })), new RegExp(`from tab ${adaTab} in this session:\\n- id .* a\\.pdf`));
   await run('ada', 'tabs_create', { url: 'https://other.test/' });
   const other = Number(textOf(await run('ada', 'tabs_context')).match(/tabId=(\d+) .*other\.test/)[1]);
-  assert.match(textOf(await run('ada', 'downloads_list', { tabId: other })), /No download has started from tab/);
+  assert.match(textOf(await run('ada', 'downloads', { tabId: other })), /No download has started from tab/);
   await run('bob', 'tabs_create', { url: 'https://b.test/' });
   const bobTab = Number(textOf(await run('bob', 'tabs_context')).match(/tabId=(\d+)/)[1]);
-  assert.match((await run('ada', 'downloads_list', { tabId: bobTab })).error, /does not belong to ada/);
+  assert.match((await run('ada', 'downloads', { tabId: bobTab })).error, /does not belong to ada/);
 });
 
-test('downloads_list: it survives the service worker sleeping, and ends with the agent\'s session', async () => {
+test('downloads (list): it survives the service worker sleeping, and ends with the agent\'s session', async () => {
   const { run, chromeApi, agents } = await shopWithDownload();
   await chromeApi.beginDownload('https://shop.test/a.pdf', 'https://shop.test/orders');
   assert.ok(JSON.stringify(chromeApi.session.data).includes('a.pdf'), 'kept in the session storage');
   await agents.stop('ada');
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
-  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/, 'a new session starts with an empty list');
+  assert.match(textOf(await run('ada', 'downloads')), /No download has started/, 'a new session starts with an empty list');
 });
 
-/** download_file ends the way the script says, one poll after it began. */
+/** downloads with a url ends the way the script says, one poll after it began. */
 const finishing = (chromeApiRef, patch) => ({ sleep: async () => { const api = chromeApiRef(); const id = [...api.downloads.items.keys()].at(-1); if (id !== undefined && api.downloads.items.get(id).state === 'in_progress') await api.moveDownload(id, patch); } });
 
-test('download_file: an address is downloaded without a dialog, waited for, and its final path is given', async () => {
+test('downloads (url or ref): an address is downloaded without a dialog, waited for, and its final path is given', async () => {
   let api;
   const t = setup(settingsOn, {}, finishing(() => api, { state: 'complete', filename: '/Users/me/Downloads/report.pdf', bytesReceived: 2048 }));
   api = t.chromeApi;
   await t.run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
-  const r = await t.run('ada', 'download_file', { url: 'https://shop.test/files/report.pdf' });
+  const r = await t.run('ada', 'downloads', { url: 'https://shop.test/files/report.pdf' });
   assert.equal(r.ok, true, r.error);
-  assert.match(textOf(r), /^Downloaded: id \d+ · report\.pdf · complete · 2\.0 KB · \/Users\/me\/Downloads\/report\.pdf · by download_file on tab \d+/);
+  assert.match(textOf(r), /^Downloaded: id \d+ · report\.pdf · complete · 2\.0 KB · \/Users\/me\/Downloads\/report\.pdf · asked for by you on tab \d+/);
   assert.deepEqual(api.downloads.calls, [{ url: 'https://shop.test/files/report.pdf', saveAs: false, conflictAction: 'uniquify' }]);
-  assert.match(textOf(await t.run('ada', 'downloads_list')), /report\.pdf · complete/, 'and it is in the list');
+  assert.match(textOf(await t.run('ada', 'downloads')), /report\.pdf · complete/, 'and it is in the list');
 });
 
-test('download_file: a ref stands for the link it is in, and a relative address is read against the page', async () => {
+test('downloads (url or ref): a ref stands for the link it is in, and a relative address is read against the page', async () => {
   const { run, chromeApi } = setup(settingsOn, {}, { sleep: async () => { const id = [...chromeApi.downloads.items.keys()].at(-1); await chromeApi.moveDownload(id, { state: 'complete', filename: '/d/x' }); } });
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
   chromeApi.page.refLink = (ref) => ({ href: ref === 'ref_4' ? 'https://cdn.shop.test/invoice-4.pdf' : '' });
-  assert.equal((await run('ada', 'download_file', { ref: 'ref_4' })).ok, true);
-  assert.equal((await run('ada', 'download_file', { url: '/export.csv' })).ok, true);
+  assert.equal((await run('ada', 'downloads', { ref: 'ref_4' })).ok, true);
+  assert.equal((await run('ada', 'downloads', { url: '/export.csv' })).ok, true);
   assert.deepEqual(chromeApi.downloads.calls.map((c) => c.url), ['https://cdn.shop.test/invoice-4.pdf', 'https://shop.test/export.csv']);
   chromeApi.page.refLink = () => ({ error: 'Reference ref_9 not found: read the page again with read_page or find.' });
-  assert.match((await run('ada', 'download_file', { ref: 'ref_9' })).error, /ref_9 not found/);
+  assert.match((await run('ada', 'downloads', { ref: 'ref_9' })).error, /ref_9 not found/);
 });
 
-test('download_file: only http(s) from the agent, and nothing that only exists inside the page, nor both url and ref, nor neither', async () => {
+test('downloads: only http(s) from the agent, and nothing that only exists inside the page, nor both url and ref', async () => {
   const { run, chromeApi } = setup();
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
   for (const [url, why] of [['blob:https://shop.test/3f2a', /blob: addresses are refused: they only exist inside the page/], ['data:text/plain;base64,aGk=', /data: addresses are refused/], ['file:///etc/passwd', /Only http\(s\) addresses can be downloaded, not file:/], ['ftp://x.test/a', /not ftp:/], ['http://[', /Invalid address/]]) {
-    assert.match((await run('ada', 'download_file', { url })).error, why, url);
+    assert.match((await run('ada', 'downloads', { url })).error, why, url);
   }
   chromeApi.page.refLink = () => ({ href: 'blob:https://shop.test/zzz' });
-  assert.match((await run('ada', 'download_file', { ref: 'ref_1' })).error, /blob: addresses are refused/, 'a link whose address is a blob too');
-  assert.match((await run('ada', 'download_file', {})).error, /Give the url to download, or the ref/);
-  assert.match((await run('ada', 'download_file', { url: 'https://a.test/x', ref: 'ref_1' })).error, /url or ref, not both/);
+  assert.match((await run('ada', 'downloads', { ref: 'ref_1' })).error, /blob: addresses are refused/, 'a link whose address is a blob too');
+  assert.match((await run('ada', 'downloads', { url: 'https://a.test/x', ref: 'ref_1' })).error, /url or ref, not both/);
   assert.equal(chromeApi.downloads.calls.length, 0, 'nothing refused reached Chrome');
 });
 
-test('download_file: a site the person blocked is refused before anything is fetched, and so is a redirect to one', async () => {
+test('downloads (url or ref): a site the person blocked is refused before anything is fetched, and so is a redirect to one', async () => {
   const { run, chromeApi } = setup({ ...settingsOn, [KEYS.blocked]: { 'bank.test': { agent: 'user' } } });
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
-  assert.match((await run('ada', 'download_file', { url: 'https://bank.test/statement.pdf' })).error, /blocked bank\.test/);
+  assert.match((await run('ada', 'downloads', { url: 'https://bank.test/statement.pdf' })).error, /blocked bank\.test/);
   assert.equal(chromeApi.downloads.calls.length, 0);
   chromeApi.downloadScript.redirectTo = 'https://bank.test/secret.pdf';
-  const r = await run('ada', 'download_file', { url: 'https://shop.test/go' });
+  const r = await run('ada', 'downloads', { url: 'https://shop.test/go' });
   assert.match(r.error, /blocked bank\.test/);
   assert.equal(chromeApi.downloads.items.size, 0, 'the file the redirect led to is cancelled, removed and forgotten');
   assert.equal(chromeApi.downloadRemoved.length, 1);
-  assert.match(textOf(await run('ada', 'downloads_list')), /No download has started/);
+  assert.match(textOf(await run('ada', 'downloads')), /No download has started/);
 });
 
-test('download_file: a failure is an error with its reason, a slow download an answer that says it goes on, a flagged one that the person must confirm', async () => {
+test('downloads (url or ref): a failure is an error with its reason, a slow download an answer that says it goes on, a flagged one that the person must confirm', async () => {
   let api;
   const t = setup(settingsOn, {}, finishing(() => api, { state: 'interrupted', error: 'NETWORK_FAILED' }));
   api = t.chromeApi;
   await t.run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
-  assert.match((await t.run('ada', 'download_file', { url: 'https://shop.test/a.zip' })).error, /The download failed: id \d+ · a\.zip · interrupted: NETWORK_FAILED \(the connection failed or dropped\)/);
+  assert.match((await t.run('ada', 'downloads', { url: 'https://shop.test/a.zip' })).error, /The download failed: id \d+ · a\.zip · interrupted: NETWORK_FAILED \(the connection failed or dropped\)/);
 
   const clock = fakeClock();
   const slow = setup(settingsOn, {}, { now: clock.now, sleep: clock.sleep });
   await slow.run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
-  const r = await slow.run('ada', 'download_file', { url: 'https://shop.test/big.iso', timeout_s: 2 });
+  const r = await slow.run('ada', 'downloads', { url: 'https://shop.test/big.iso', timeout_s: 2 });
   assert.equal(r.ok, true, r.error);
-  assert.match(textOf(r), /^Still downloading after 2\.\d s: id \d+ · big\.iso · in progress · 0 B of 2\.0 KB .* It goes on in Chrome; read downloads_list later/);
-  const capped = await slow.run('ada', 'download_file', { url: 'https://shop.test/huge.iso', timeout_s: 100000 });
+  assert.match(textOf(r), /^Still downloading after 2\.\d s: id \d+ · big\.iso · in progress · 0 B of 2\.0 KB .* It goes on in Chrome; read downloads later/);
+  const capped = await slow.run('ada', 'downloads', { url: 'https://shop.test/huge.iso', timeout_s: 100000 });
   assert.match(textOf(capped), /after 90\.\d s/, 'the wait ends before the daemon gives up');
 
   slow.chromeApi.downloadScript.danger = 'file';
-  const flagged = await slow.run('ada', 'download_file', { url: 'https://shop.test/run.exe' });
+  const flagged = await slow.run('ada', 'downloads', { url: 'https://shop.test/run.exe' });
   assert.match(textOf(flagged), /^Not finished: .* waiting for the person to confirm in Chrome \(flagged: file\)/);
 });
 
-test('download_file: a download Chrome is slow to begin ends the wait with an answer, and is still the agent\'s when it begins', async () => {
+test('downloads (url or ref): a download Chrome is slow to begin ends the wait with an answer, and is still the agent\'s when it begins', async () => {
   const { run, chromeApi } = setup();
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
   const real = chromeApi.downloads.download;
   let begin;
   chromeApi.downloads.download = (options) => new Promise((resolve) => { begin = () => resolve(real(options)); });
-  const r = await run('ada', 'download_file', { url: 'https://shop.test/slow.zip', timeout_s: 0 });
+  const r = await run('ada', 'downloads', { url: 'https://shop.test/slow.zip', timeout_s: 0 });
   assert.equal(r.ok, true, r.error);
-  assert.match(textOf(r), /^Not started after 0 s: Chrome has not begun the download .* read downloads_list later/);
+  assert.match(textOf(r), /^Not started after 0 s: Chrome has not begun the download .* read downloads later/);
   begin();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.match(textOf(await run('ada', 'downloads_list')), /slow\.zip · in progress .* by download_file/);
+  assert.match(textOf(await run('ada', 'downloads')), /slow\.zip · in progress .* asked for by you/);
 });
 
-test('download_file: another agent\'s tab, and a dialog that blocks the tab, are refused as for the other tools', async () => {
+test('downloads (url or ref): another agent\'s tab, and a dialog that blocks the tab, are refused as for the other tools', async () => {
   const { run, chromeApi } = setup();
   await run('ada', 'tabs_create', { url: 'https://shop.test/orders' });
   await run('bob', 'tabs_create', { url: 'https://b.test/' });
   const bobTab = [...chromeApi.tabMap.values()].find((t) => t.url === 'https://b.test/').id;
-  assert.match((await run('ada', 'download_file', { url: 'https://shop.test/a.pdf', tabId: bobTab })).error, /does not belong to ada/);
+  assert.match((await run('ada', 'downloads', { url: 'https://shop.test/a.pdf', tabId: bobTab })).error, /does not belong to ada/);
   chromeApi.openDialog([...chromeApi.tabMap.keys()][0], confirm);
-  assert.match((await run('ada', 'download_file', { url: 'https://shop.test/a.pdf' })).error, /dialog is open on this tab/);
+  assert.match((await run('ada', 'downloads', { url: 'https://shop.test/a.pdf' })).error, /dialog is open on this tab/);
 });
 
-// ── console_messages, network_requests, network_request ──
+// ── console_messages, network_requests (the list, and one request by id) ──
 
 const SECRET = 'S3cr3t-VALUE-9f2c';
 const blockedBank = { ...settingsOn, [KEYS.blocked]: { 'bank.com': { at: '2026-01-01' } } };
@@ -1338,16 +1337,16 @@ test('console_messages: console calls, exceptions and the browser\'s own reports
   assert.equal(chromeApi.sent.filter(([m]) => m === 'Runtime.enable').length, 1, 'attached once');
 });
 
-test('console_messages: max keeps the newest, clear empties the list (and Chrome\'s own copy), and an empty console says what it does not cover', async () => {
+test('console_messages: the newest 100 are shown, clear empties the list (and Chrome\'s own copy), and an empty console says what it does not cover', async () => {
   const { run, fire, chromeApi } = await debugPage();
   assert.match(textOf(await run('ada', 'console_messages')), /No console message since this tab was first used by you/);
-  for (let i = 1; i <= 5; i += 1) fire('Runtime.consoleAPICalled', consoleCall('log', `line ${i}`));
-  const two = textOf(await run('ada', 'console_messages', { max: 2 }));
-  assert.match(two, /2 console messages \(the 3 older ones are not shown/);
-  assert.match(two, /line 4[\s\S]*line 5/);
-  assert.doesNotMatch(two, /line 3/);
+  for (let i = 1; i <= 105; i += 1) fire('Runtime.consoleAPICalled', consoleCall('log', `line ${i}`));
+  const shown = textOf(await run('ada', 'console_messages'));
+  assert.match(shown, /100 console messages \(the 5 older ones are not shown: narrow with level\)/);
+  assert.match(shown, /line 104[\s\S]*line 105/);
+  assert.doesNotMatch(shown, /line 5\n/);
   const cleared = textOf(await run('ada', 'console_messages', { clear: true }));
-  assert.match(cleared, /line 1/);
+  assert.match(cleared, /line 6/);
   assert.match(cleared, /the list is cleared/);
   assert.ok(chromeApi.sent.some(([m]) => m === 'Runtime.discardConsoleEntries'));
   assert.match(textOf(await run('ada', 'console_messages')), /No console message/);
@@ -1357,12 +1356,12 @@ test('console_messages: max keeps the newest, clear empties the list (and Chrome
 test('console_messages: the buffer is bounded to 300 entries per tab, and a long message is cut', async () => {
   const { run, fire } = await debugPage();
   for (let i = 1; i <= 320; i += 1) fire('Runtime.consoleAPICalled', consoleCall('log', `m${i}`));
-  const out = textOf(await run('ada', 'console_messages', { max: 300 }));
-  assert.match(out, /300 console messages/);
-  assert.match(out, / — m21\n/);
-  assert.doesNotMatch(out, / — m20\n/, 'the oldest 20 went');
+  const out = textOf(await run('ada', 'console_messages'));
+  assert.match(out, /100 console messages \(the 200 older ones are not shown/, '300 kept, the newest 100 shown');
+  assert.match(out, / — m320$/);
+  assert.doesNotMatch(out, / — m220\n/, 'the oldest 20 of the buffer went, and 200 more are not shown');
   fire('Runtime.consoleAPICalled', consoleCall('log', 'x'.repeat(5000)));
-  const long = textOf(await run('ada', 'console_messages', { max: 1 }));
+  const long = textOf(await run('ada', 'console_messages', { level: 'all' })).split('\n').at(-1);
   assert.ok(long.length < 1300, `cut (${long.length})`);
 });
 
@@ -1457,8 +1456,6 @@ test('network_requests: a list with method, status, type, size, time and error; 
   const failed = textOf(await run('ada', 'network_requests', { failed_only: true }));
   assert.match(failed, /3 requests/);
   assert.doesNotMatch(failed, /api\/items/);
-  const two = textOf(await run('ada', 'network_requests', { max: 2 }));
-  assert.match(two, /2 requests, newest first \(3 more not shown/);
   assert.match(textOf(await run('ada', 'network_requests', { filter: 'nothing-here' })), /None of the 5 recorded requests matches/);
 });
 
@@ -1466,17 +1463,17 @@ test('network_requests: the buffer is bounded to 500 requests, and a redirect is
   const { run, fire } = await debugPage();
   await run('ada', 'network_requests');
   for (let i = 1; i <= 520; i += 1) traffic(fire, { requestId: `q${i}`, url: `https://site.test/n/${i}` });
-  const out = textOf(await run('ada', 'network_requests', { max: 500 }));
-  assert.match(out, /500 requests, newest first; 500 kept/);
+  const out = textOf(await run('ada', 'network_requests'));
+  assert.match(out, /50 requests, newest first \(450 more not shown: narrow with filter, type or failed_only\); 500 kept/);
   assert.match(out, /\/n\/520\n/);
   assert.doesNotMatch(out, /\/n\/20$/m, 'the oldest ones went');
   fire('Network.requestWillBeSent', { requestId: 'rd', timestamp: 1, type: 'Document', request: { url: 'https://site.test/old', method: 'GET', headers: {} } });
   fire('Network.requestWillBeSent', { requestId: 'rd', timestamp: 1.1, type: 'Document', redirectResponse: { status: 301, statusText: 'Moved', headers: { Location: '/new' } }, request: { url: 'https://site.test/new', method: 'GET', headers: {} } });
-  const tail = textOf(await run('ada', 'network_requests', { filter: 'site.test/old', max: 5 }));
+  const tail = textOf(await run('ada', 'network_requests', { filter: 'site.test/old' }));
   assert.match(tail, / 301 document .*site\.test\/old/);
 });
 
-test('network_request: URL parameters and headers that look like credentials are hidden everywhere, and never reach the agent', async () => {
+test('network_requests (id): URL parameters and headers that look like credentials are hidden everywhere, and never reach the agent', async () => {
   const { run, fire } = await debugPage();
   await run('ada', 'network_requests');
   traffic(fire, {
@@ -1485,7 +1482,7 @@ test('network_request: URL parameters and headers that look like credentials are
     responseHeaders: { 'Set-Cookie': `session=${SECRET}; HttpOnly`, 'Content-Type': 'application/json', Location: `https://site.test/next?password=${SECRET}`, 'X-Request-Id': 'abc' },
   });
   const list = textOf(await run('ada', 'network_requests'));
-  const detail = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  const detail = textOf(await run('ada', 'network_requests', { id: 'r1' }));
   for (const out of [list, detail]) {
     assert.ok(!out.includes(SECRET), out);
     assert.doesNotMatch(out, /user:/);
@@ -1508,32 +1505,32 @@ test('network_request: URL parameters and headers that look like credentials are
   assert.match(textOf(await run('ada', 'network_requests', { filter: SECRET })), /None of the 1 recorded request/);
 });
 
-test('network_request: what the page sent is shown, unless the page holds a password field or the address is a sign-in', async () => {
+test('network_requests (id): what the page sent is shown, unless the page holds a password field or the address is a sign-in', async () => {
   const { run, fire, chromeApi } = await debugPage();
   await run('ada', 'network_requests');
   traffic(fire, { requestId: 'p1', method: 'POST', url: 'https://site.test/api/notes', postData: JSON.stringify({ title: 'hello', password: SECRET }) });
   traffic(fire, { requestId: 'p2', method: 'POST', url: 'https://site.test/account/login', postData: `user=ada&secret=${SECRET}` });
   traffic(fire, { requestId: 'p3', method: 'POST', url: 'https://site.test/oauth/token', postData: `grant=${SECRET}` });
-  const shown = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  const shown = textOf(await run('ada', 'network_requests', { id: 'r1' }));
   assert.match(shown, /request body:\n\{"title":"hello","password":"\[hidden\]"\}/, 'a secret field of an allowed body is still hidden');
   assert.ok(!shown.includes(SECRET));
   for (const id of ['r2', 'r3']) {
-    const out = textOf(await run('ada', 'network_request', { id }));
+    const out = textOf(await run('ada', 'network_requests', { id }));
     assert.match(out, /request body: \[hidden\] \(a sign-in address\)/);
     assert.ok(!out.includes(SECRET));
   }
   chromeApi.page.hasPasswordField = () => true;
-  const withPassword = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  const withPassword = textOf(await run('ada', 'network_requests', { id: 'r1' }));
   assert.match(withPassword, /request body: \[hidden\] \(the page has a password field\)/);
   assert.ok(!withPassword.includes('hello'));
   chromeApi.page.hasPasswordField = () => false;
   // A password field in an iframe counts as well, and so does a frame that cannot be asked.
   chromeApi.frames.children = [{ id: 'c1', url: 'https://site.test/frame' }];
   chromeApi.frames.data.c1 = { hasPasswordField: true };
-  assert.match(textOf(await run('ada', 'network_request', { id: 'r1' })), /the page has a password field/);
+  assert.match(textOf(await run('ada', 'network_requests', { id: 'r1' })), /the page has a password field/);
 });
 
-test('network_request: the response body is text, capped at 20 000 characters, with credentials in it hidden, and only when asked', async () => {
+test('network_requests (id): the response body is text, capped at 20 000 characters, with credentials in it hidden, and only when asked', async () => {
   const { run, fire, chromeApi } = await debugPage({ ...settingsOn, [KEYS.javascript]: true });
   await run('ada', 'network_requests');
   traffic(fire, { requestId: 'b1', url: 'https://site.test/api/me' });
@@ -1545,49 +1542,49 @@ test('network_request: the response body is text, capped at 20 000 characters, w
   chromeApi.bodies.b2 = { body: 'y'.repeat(30_000), base64Encoded: false };
   chromeApi.bodies.b3 = { body: 'iVBORw0KGgo=', base64Encoded: true };
   chromeApi.bodies.b4 = { body: JSON.stringify({ token: SECRET }), base64Encoded: false };
-  const without = textOf(await run('ada', 'network_request', { id: 'r1' }));
+  const without = textOf(await run('ada', 'network_requests', { id: 'r1' }));
   assert.doesNotMatch(without, /response body/);
   assert.ok(!chromeApi.sent.some(([m]) => m === 'Network.getResponseBody'), 'the body is not even fetched');
-  const me = textOf(await run('ada', 'network_request', { id: 'r1', body: true }));
+  const me = textOf(await run('ada', 'network_requests', { id: 'r1', body: true }));
   assert.match(me, /response body:\n\{"name":"Ada","access_token":"\[hidden\]","items":\[1,2\]\}/);
   assert.ok(!me.includes(SECRET));
-  const big = textOf(await run('ada', 'network_request', { id: 'r2', body: true }));
+  const big = textOf(await run('ada', 'network_requests', { id: 'r2', body: true }));
   assert.match(big, /\[truncated: 10000 more characters\]/);
   assert.ok(big.length < 21_500, String(big.length));
-  assert.match(textOf(await run('ada', 'network_request', { id: 'r3', body: true })), /\(binary body: not shown\)/);
-  const login = textOf(await run('ada', 'network_request', { id: 'r4', body: true }));
+  assert.match(textOf(await run('ada', 'network_requests', { id: 'r3', body: true })), /\(binary body: not shown\)/);
+  const login = textOf(await run('ada', 'network_requests', { id: 'r4', body: true }));
   assert.match(login, /response body: \[hidden\] \(a sign-in address\)/);
   assert.ok(!login.includes(SECRET));
-  assert.match(textOf(await run('ada', 'network_request', { id: 'r5', body: true })), /has not finished yet/);
+  assert.match(textOf(await run('ada', 'network_requests', { id: 'r5', body: true })), /has not finished yet/);
   assert.equal(chromeApi.sent.filter(([m]) => m === 'Network.getResponseBody').length, 3, 'the page, the big one and the image; never the sign-in one');
 });
 
-test('network_request: without the JavaScript switch a body is refused with a clear error, and the rest still works', async () => {
+test('network_requests (id): without the JavaScript switch a body is refused with a clear error, and the rest still works', async () => {
   const { run, fire, chromeApi } = await debugPage();
   await run('ada', 'network_requests');
   traffic(fire, { requestId: 'b1', url: 'https://site.test/api/me' });
   chromeApi.bodies.b1 = { body: 'secret answer', base64Encoded: false };
-  const refused = await run('ada', 'network_request', { id: 'r1', body: true });
+  const refused = await run('ada', 'network_requests', { id: 'r1', body: true });
   assert.equal(refused.ok, false);
   assert.match(refused.error, /Response bodies are switched off.*JavaScript.*like javascript_exec/);
   assert.ok(!chromeApi.sent.some(([m]) => m === 'Network.getResponseBody'));
-  assert.equal((await run('ada', 'network_request', { id: 'r1' })).ok, true);
-  assert.equal((await run('ada', 'network_request', { id: 'r1', body: false })).ok, true);
+  assert.equal((await run('ada', 'network_requests', { id: 'r1' })).ok, true);
+  assert.equal((await run('ada', 'network_requests', { id: 'r1', body: false })).ok, true);
 });
 
-test('network_request: an unknown id, a wrong id, another agent\'s tab and a blocked site are errors', async () => {
+test('network_requests (id): an unknown id, a wrong id, another agent\'s tab and a blocked site are errors', async () => {
   const { run, fire, chromeApi, tabId } = await debugPage(blockedBank);
   await run('ada', 'network_requests');
   traffic(fire, { requestId: 'a', url: 'https://site.test/x' });
-  assert.match((await run('ada', 'network_request', { id: 'r99' })).error, /not in the list of this tab/);
-  assert.match((await run('ada', 'network_request', { id: '12' })).error, /Give the id of a request/);
+  assert.match((await run('ada', 'network_requests', { id: 'r99' })).error, /not in the list of this tab/);
+  assert.match((await run('ada', 'network_requests', { id: '12' })).error, /Give the id of a request/);
   await run('bob', 'tabs_create', { url: 'https://other.test/' });
-  assert.match((await run('bob', 'network_request', { id: 'r1', tabId })).error, /does not belong to bob/);
+  assert.match((await run('bob', 'network_requests', { id: 'r1', tabId })).error, /does not belong to bob/);
   assert.match((await run('bob', 'network_requests', { tabId })).error, /does not belong to bob/);
   assert.match(textOf(await run('bob', 'network_requests')), /No request recorded yet/, 'bob\'s own tab shows nothing of ada\'s');
   chromeApi.tabMap.get(tabId).url = 'https://bank.com/';
   assert.match((await run('ada', 'network_requests')).error, /blocked bank\.com/);
-  assert.match((await run('ada', 'network_request', { id: 'r1' })).error, /blocked bank\.com/);
+  assert.match((await run('ada', 'network_requests', { id: 'r1' })).error, /blocked bank\.com/);
 });
 
 test('network_requests: the debugger stays on a tab that records, and the recording goes with a stop or a stop all', async () => {

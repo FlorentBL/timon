@@ -1,6 +1,6 @@
 // What an agent downloads. chrome.downloads reports every download of the browser, the person's included, and says nothing
 // of the tab it came from: an agent may only be told about its own, so a download is attributed to an agent when
-//  - the agent asked for it (download_file): certain; or
+//  - the agent asked for it (downloads with a url or ref): certain; or
 //  - it started while the agent was acting on a tab (a click, a typed key, a navigation: the tab was "touched" at most
 //    ACTION_WINDOW_MS ago) AND it comes from that tab's page: its referrer is the page (or its site), or its address is on
 //    the page's site. The best match wins; two agents matching equally means nobody is told (a download is never given
@@ -48,7 +48,7 @@ export function describeDownload(d) {
       : flagged ? `waiting for the person to confirm in Chrome (flagged: ${d.danger})`
         : d.paused ? 'paused' : 'in progress';
   const size = d.state === 'complete' ? sizeText(d.total ?? d.bytes) : d.total ? `${sizeText(d.bytes)} of ${sizeText(d.total)}` : sizeText(d.bytes);
-  return `- id ${d.id} · ${name} · ${state} · ${size}${d.filename ? ` · ${d.filename}` : ''} · ${d.via === 'download_file' ? 'by download_file' : 'started by the page'} on tab ${d.tabId} (${plainUrl(d.url)})`;
+  return `- id ${d.id} · ${name} · ${state} · ${size}${d.filename ? ` · ${d.filename}` : ''} · ${d.via === 'fetch' ? 'asked for by you' : 'started by the page'} on tab ${d.tabId} (${plainUrl(d.url)})`;
 }
 
 /** `deps`: { chromeApi, now }. Listens to chrome.downloads and chrome.tabs from the moment it is made. */
@@ -86,7 +86,7 @@ export function createDownloads({ chromeApi = chrome, now = Date.now } = {}) {
 
   async function onCreated(item) {
     await load();
-    if (state.items[item.id]) return; // download_file already claimed it
+    if (state.items[item.id]) return; // a fetch by the agent already claimed it
     const t = now();
     let best = [];
     let top = 0;
@@ -117,13 +117,13 @@ export function createDownloads({ chromeApi = chrome, now = Date.now } = {}) {
   downloads?.onChanged?.addListener((delta) => { serial(() => onChanged(delta)).catch(() => {}); });
   tabs?.onRemoved?.addListener((tabId) => { serial(async () => { await load(); delete state.touches[tabId]; }).catch(() => {}); });
 
-  /** Starts a download for the agent (download_file): it is the agent's whatever the page or the other agents did around it. */
+  /** Starts a download for the agent (a fetch by url or ref): it is the agent's whatever the page or the other agents did around it. */
   async function start(agent, tabId, url) {
     const id = await downloads.download({ url, saveAs: false, conflictAction: 'uniquify' });
     await serial(async () => {
       await load();
       const [item] = await downloads.search({ id });
-      state.items[id] = fromItem(item ?? { id, url }, agent, tabId, 'download_file');
+      state.items[id] = fromItem(item ?? { id, url }, agent, tabId, 'fetch');
       prune(agent);
       await save();
     });
