@@ -770,6 +770,8 @@
     "autonomous_off": "Autonomous agents are switched off in Chrome.",
     "paused": "Timon is paused in Chrome.",
     "javascript_off": "Running JavaScript in pages is switched off in Chrome.",
+    "chrome_upload_refused": "Timon refused to attach these files to the page.",
+    "upload_remote": "Files can only be attached when Chrome runs on the same computer as Timon.",
     "unknown_profile": "No Chrome profile has this name.",
     "ambiguous_profile": "Several Chrome profiles have this name.",
     "project_without_orchestrator": "This project has no orchestrator to receive the message.",
