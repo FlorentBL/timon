@@ -368,6 +368,41 @@ test('the card opens on the pipelines the agent proposed, only those the account
   assert.ok(!JSON.stringify(other).includes('erin-flow'), 'the card never names a pipeline the account does not see');
 });
 
+test('a bloc keeps a pipeline the account has, and names one it does not have as not found', async () => {
+  const gina = createTestAccount(dbApi, { email: 'gina@example.test', name: 'Gina', passwordHash: 'x' });
+  grantTestPermissions(dbApi, gina.id, ['kanban:read', 'kanban:write']);
+  const viewer = { id: gina.id, isSuperadmin: false, permissions: dbApi.listPermissionsForUser(gina.id) };
+  // Its fallback names a model the backend's catalogue does not list (yet):
+  // the card used to swap such a pipeline for `full` without a word.
+  const odd = [{ ...steps[0]!, fallbackBackend: 'codex', fallbackModel: 'gpt-not-listed' }, steps[1]!];
+  createKanbanPipeline({ id: 'gina-copy', name: 'Gina copy', steps: odd }, viewer, { checkModels: () => [] });
+
+  dbApi.createMission('gina-pilot', 'acme.main', 'pilot', undefined, gina.id);
+  const volets = [{ title: 'Docs' }, { title: 'Core' }, { title: 'UI' }];
+  const pending = requestPermission({
+    mission_id: 'gina-pilot', agent: 'acme.main', tool_name: 'ask_user', tool_use_id: 'tu-gina-pilot',
+    input: { form: { kind: 'series_plan', chantier: 'Feature', volets, blocs: {
+      Docs: { destination: 'gina-copy' }, Core: { destination: 'ghost-flow' }, UI: { destination: 'code-self' },
+    } } },
+  });
+  const card = listPending('gina-pilot')[0]!;
+  const blocs = (card.input as { form: { blocs: Record<string, unknown> } }).form.blocs;
+  assert.deepEqual(blocs, {
+    Docs: { destination: 'gina-copy', ready: true },
+    Core: { destination: 'full', ready: true, not_found: 'ghost-flow' },
+    UI: { destination: 'code-self', ready: true },
+  });
+  // The answer is still judged: launching on it says why, instead of the
+  // card having picked another pipeline for the person.
+  resolvePermission(card.id, {
+    behavior: 'allow',
+    updatedInput: { plan: { mode: 'kanban-full', roles: {}, blocs: { Docs: { kind: 'pipeline', pipeline: 'gina-copy' } } } },
+  });
+  const decision = await pending;
+  assert.equal(decision.behavior, 'deny');
+  assert.match(decision.behavior === 'deny' ? decision.message : '', /may not use/);
+});
+
 test('a group whose pipeline runs a kind on another role gets the fallback its card shows for that kind', () => {
   // Series `full`: review on `review`, merge on `merge`. The group's
   // `review-on-merge` runs its review on `merge`: the series rule of scope

@@ -69,6 +69,7 @@ import {
   type PlanPipelineLookup,
   type PlanPipelineRole,
   type SeriesPlanAnswer,
+  type SeriesPlanBlocDestination,
   type SeriesPlanRoleConfig,
   type SeriesPlanVolet,
 } from './series-plan.js';
@@ -816,12 +817,20 @@ function formRound(missionId: string): { round?: { number: number; earlier_tasks
   }
 }
 
-/** Whether the account a planner card is for may use a pipeline. */
+/**
+ * Whether the account a planner card is for has a pipeline. Only whether it
+ * sees it: a pipeline it has is kept on the card even when a step's model is
+ * refused right now (a model the backend's catalogue lists only once the
+ * account's models are read, say). The answer is judged again
+ * (`planPipelineRefusal`) and refused with the reason, rather than the card
+ * swapping the pipeline for `full` without a word.
+ */
 function planPipelineUsable(missionId: string): (id: string) => boolean {
+  const owner = dbApi.getMission(missionId)?.owner_user_id ?? null;
   return (id) => {
     if (isBuiltinPipelineId(id)) return true;
     try {
-      return planPipelineRefusal(missionId, id) === null;
+      return getKanbanPipelineForAccount(id, owner) !== null;
     } catch {
       return false;
     }
@@ -830,7 +839,7 @@ function planPipelineUsable(missionId: string): (id: string) => boolean {
 
 /**
  * Every bloc of a planner form as the card opens it (`resolveFormBlocs`): the
- * agent's proposal, a pipeline the account cannot use dropped without a word,
+ * agent's proposal, a pipeline the account does not have named as not found,
  * and the account's default destination where nothing else is proposed.
  * Applying it to a form it already filled changes nothing, which is what
  * lets the answer read the card's blocs again.
@@ -852,9 +861,9 @@ function formBlocs(missionId: string, form: Record<string, unknown>): { blocs?: 
 
 /**
  * The form as the card opens it: the pipelines the agent proposed, kept only
- * when the account the card is for sees them and may use them (the same judge
- * as the answer's, `planPipelineRefusal`). One it may not is dropped without a
- * word, and the card opens on `full`: it must not tell which pipelines exist.
+ * when the account the card is for sees them (`planPipelineUsable`; the answer
+ * is judged again by `planPipelineRefusal`). One it does not is dropped without
+ * a word, and the card opens on `full`: it must not tell which pipelines exist.
  */
 function formWithUsablePipelines(missionId: string, form: Record<string, unknown>): Record<string, unknown> {
   const { pipeline, group_pipelines: groupPipelines, ...rest } = form;
@@ -2415,8 +2424,22 @@ export function buildContinuation(p: Omit<Pending, 'resolve'>, final: Permission
         integration?: { note?: string; mode?: string };
         integrations?: { pipeline?: string; note?: string; mode?: string }[];
         here?: { bloc: string }[]; waiting?: { bloc: string; missing?: string; note?: string }[]; finish_later?: string;
+        launched?: boolean; blocs?: { bloc: string; destination: SeriesPlanBlocDestination; missing?: string }[];
       }
       | undefined;
+    // An answer that launched nothing: what the person said, nothing to apply.
+    if (updated?.plan && updated.launched === false) {
+      const picked = (updated.blocs ?? []).map((b) => {
+        const d = b.destination;
+        const where = d.kind === 'pipeline' ? `pipeline \`${d.pipeline}\`` : d.kind === 'wait' ? 'not ready' : d.kind;
+        return `Bloc \`${b.bloc}\`: ${where}` + (d.kind === 'wait' && d.note ? `; the user answered: ${d.note}` : '') + '\n';
+      }).join('');
+      const note = updated.note?.trim();
+      return '[series plan] The user answered without launching anything.\n'
+        + (note ? `Note: ${note}\n` : '')
+        + picked
+        + 'Revise the blocs from it and call `kanban_plan` again.';
+    }
     // Typed form: the plan has no "questions" to replay, it has a mode and
     // commands. Rendering them as-is is better than the empty Q/A list the
     // generic branch below would have produced.

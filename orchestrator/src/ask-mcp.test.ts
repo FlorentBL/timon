@@ -51,6 +51,20 @@ const INTEGRATIONS = [
   { pipeline: 'careful', mode: 'pr', branch: 'feat/two-branches-careful', base_ref: 'origin/main', note: 'second' },
 ];
 
+/** What the planner hands back for an answer that launched nothing (`launch: false`). */
+const FEEDBACK_BLOCS = [
+  { bloc: 'Docs', volets: ['Docs'], destination: { kind: 'pipeline', pipeline: 'full-copy' } },
+  { bloc: 'Models', volets: ['Models'], destination: { kind: 'wait', note: 'One setting per bloc' }, missing: 'Allow it?' },
+];
+const FEEDBACK_ANSWER = {
+  plan: { mode: 'kanban-full', roles: {}, launch: false, note: 'Split the card in two' },
+  commands: [],
+  launched: false,
+  note: 'Split the card in two',
+  blocs: FEEDBACK_BLOCS,
+  receipt: { round: 2, earlier_tasks: 6, launched: false, blocs: FEEDBACK_BLOCS },
+};
+
 /** Witness daemon: records every card request, answers as the route does once
  *  the human submitted the form. */
 function startWitness(): Promise<{ url: string; seen: Posted[]; close: () => Promise<void> }> {
@@ -62,6 +76,11 @@ function startWitness(): Promise<{ url: string; seen: Posted[]; close: () => Pro
       const body = JSON.parse(raw || '{}') as Posted;
       seen.push(body);
       const form = body.input.form as { pipeline?: string; chantier?: string } | undefined;
+      if (form?.chantier === 'Answer only') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ behavior: 'allow', updatedInput: FEEDBACK_ANSWER }));
+        return;
+      }
       // A form that proposes a pipeline is answered as the planner answers a
       // plan that picked one: with the roles and step models of each. The
       // chantier `Two branches` lands on two pipelines' branches.
@@ -296,6 +315,22 @@ test('the planner hands back one integration per pipeline branch', async () => {
     const payload = JSON.parse(reply.result!.content![0]!.text) as Record<string, unknown>;
     assert.deepEqual(payload.integrations, INTEGRATIONS, 'the agent reads each pipeline\'s branch, not only the commands');
     assert.equal('integration' in payload, false);
+  } finally {
+    await witness.close();
+  }
+});
+
+test('an answer that launched nothing reaches the agent whole: launched, blocs and receipt', async () => {
+  const witness = await startWitness();
+  try {
+    const args = { ...CHANTIER, chantier: 'Answer only' };
+    const reply = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: args }, { TIMON_ORCH_URL: witness.url });
+    assert.notEqual(reply.result?.isError, true);
+    const payload = JSON.parse(reply.result!.content![0]!.text) as Record<string, unknown>;
+    assert.deepEqual(payload, FEEDBACK_ANSWER, 'nothing the daemon built for the pilot is left out');
+    // A launched plan carries no `launched` key: the field only says "nothing left".
+    const launched = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: CHANTIER }, { TIMON_ORCH_URL: witness.url });
+    assert.equal('launched' in (JSON.parse(launched.result!.content![0]!.text) as object), false);
   } finally {
     await witness.close();
   }
