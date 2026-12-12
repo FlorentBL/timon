@@ -154,6 +154,8 @@
         "launchMissions": "{count, plural, one {# mission} other {# missions}}",
         "launchBoth": "Launch {tasks} and {missions}",
         "launchHere": "Start here",
+        "answer": "Answer the pilot without launching",
+        "answerHint": "Write a message, or a note on a bloc that is not ready, to send it to the pilot without launching anything.",
         "hereNext": "{count, plural, one {# bloc done here next.} other {# blocs done here next.}}",
         "nothing": "Nothing to launch",
         "allLeave": "Every bloc leaves.",
@@ -166,7 +168,11 @@
           "heldByYou": "Held back by you.",
           "tagKanban": "On the Kanban",
           "tagHere": "In this mission",
-          "tagNewMission": "New mission"
+          "tagNewMission": "New mission",
+          "notLaunched": "Nothing was launched: your answer went back to the pilot.",
+          "message": "Your message: {note}",
+          "picked": "You picked {destination}",
+          "notReady": "Not ready"
         }
       },
       "fromPipeline": "{value} (from the pipeline)",
