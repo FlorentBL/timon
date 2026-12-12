@@ -299,7 +299,11 @@ export class CatalogInstaller {
         { check: 'compatible', apiVersion: entry.apiVersion, node: ctx.node },
         { check: 'review', reviewed: plugin.trust !== 'community' },
       ];
-      const sensitive = new Set<string>(SENSITIVE_PLUGIN_PERMISSIONS);
+      const known = new Set<string>(SENSITIVE_PLUGIN_PERMISSIONS);
+      const sensitive = entry.permissions.filter((permission) => known.has(permission));
+      // `community` is signed by the catalog after automated checks only: a
+      // sensitive permission it asks for must be accepted in so many words.
+      if (plugin.trust === 'community') sources.requireUnreviewedAcknowledgement(preview.token, sensitive);
       return {
         preview,
         catalog: {
@@ -309,7 +313,7 @@ export class CatalogInstaller {
           publisher: plugin.publisher,
           trust: plugin.trust,
           permissions: [...entry.permissions],
-          sensitive: entry.permissions.filter((permission) => sensitive.has(permission)),
+          sensitive,
           size: entry.size,
           publishedAt: entry.publishedAt,
           checks,

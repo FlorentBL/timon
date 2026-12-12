@@ -57,7 +57,10 @@ const pkg = catalogPackage({ id: 'kanban-stats', permissions: ['usage:read'] });
 const revoked = catalogPackage({ id: 'revoked-plugin' });
 const future = catalogPackage({ id: 'future-plugin' });
 const other = catalogPackage({ id: 'queue-stats' });
-const index = CatalogIndexPayloadSchema.parse(indexPayload([indexPlugin(pkg), indexPlugin(revoked), indexPlugin(future, { apiVersion: 30 }), indexPlugin(other)]));
+const risky = catalogPackage({ id: 'shell-helper', permissions: ['usage:read', 'host:exec'] });
+const index = CatalogIndexPayloadSchema.parse(indexPayload([
+  indexPlugin(pkg), indexPlugin(revoked), indexPlugin(future, { apiVersion: 30 }), indexPlugin(other), indexPlugin(risky, {}, 'community'),
+]));
 const revocations = RevocationIndex.fromPayload({
   schema: 1, kind: 'revocations', seq: 3, generatedAt: '2026-12-11T00:00:00Z', expiresAt: '2026-12-18T00:00:00Z',
   entries: [{ id: 'rev-00000000000a', target: { type: 'plugin', pluginId: 'revoked-plugin', version: '*' }, reason: 'malware', message: 'Malicious.', revokedAt: '2026-12-11T01:00:00Z' }],
@@ -70,6 +73,7 @@ const installer = new CatalogInstaller({
     downloads.push(url);
     if (url === archiveUrl(pkg)) return pkg.tgz;
     if (url === archiveUrl(other)) return other.tgz;
+    if (url === archiveUrl(risky)) return risky.tgz;
     throw new Error('unexpected download');
   },
   online: () => true,
@@ -197,4 +201,27 @@ test('the operator\'s CLI (daemon token) stages and confirms a catalog package, 
   assert.equal(done.status, 200, JSON.stringify(done.json));
   assert.equal(done.json.id, 'queue-stats');
   assert.equal(npmCalls.length, 2);
+});
+
+test('a community plugin with a sensitive permission installs only once that permission is acknowledged', async () => {
+  const staged = await post('/api/marketplace/install', { id: 'shell-helper' }, 'daemon');
+  assert.equal(staged.status, 201, JSON.stringify(staged.json));
+  const catalog = staged.json.catalog as { trust: string; sensitive: string[] };
+  assert.equal(catalog.trust, 'community');
+  assert.deepEqual(catalog.sensitive, ['host:exec']);
+  const token = (staged.json.preview as { token: string }).token;
+
+  const before = npmCalls.length;
+  const plain = await post('/api/plugins/-/install/confirm', { token, confirm: true }, 'daemon');
+  assert.equal(plain.status, 428, '`--yes` alone is not enough');
+  assert.equal(plain.json.error, 'unreviewed-acknowledgement-required');
+  assert.match(String(plain.json.message), /host:exec/);
+  assert.equal((await post('/api/plugins/-/install/confirm', { token, confirm: true, acknowledgeUnreviewed: false }, 'daemon')).status, 400);
+  assert.equal(npmCalls.length, before, 'nothing installed without the acknowledgement');
+
+  // The preview stayed: the same sheet is confirmed again, this time in so many words.
+  const done = await post('/api/plugins/-/install/confirm', { token, confirm: true, acknowledgeUnreviewed: true }, 'daemon');
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.equal(done.json.id, 'shell-helper');
+  assert.equal(npmCalls.length, before + 1);
 });

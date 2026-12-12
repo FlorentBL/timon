@@ -65,7 +65,7 @@ import { extractZip, isZip, ZipError } from './zip-reader.js';
 /** Why a source cannot be staged. `status` is the HTTP answer. */
 export class PluginSourceError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 413 | 422,
+    readonly status: 400 | 404 | 409 | 413 | 422 | 428,
     readonly code: string,
     message: string,
   ) {
@@ -270,6 +270,12 @@ type Staged = {
    * package itself lands there. Empty for every other source.
    */
   siblings?: StagedSibling[];
+  /**
+   * Sensitive permissions of a catalog package no person reviewed
+   * (`community`), set by the catalog installer: the confirmation must say it
+   * read them (`acknowledgeUnreviewed`), whoever confirms.
+   */
+  unreviewedSensitive?: string[];
 };
 
 type StagedSibling = { dir: string; pkg: string; rel: string };
@@ -494,6 +500,18 @@ export class PluginInstallSources {
     return staged?.origin ?? null;
   }
 
+  /**
+   * Marks a staged catalog package as unreviewed with sensitive permissions:
+   * `installStaged` then refuses it unless the confirmation acknowledges them.
+   * Only the catalog sets it, from the SIGNED index's trust level. An empty
+   * list, or a token unknown or expired, changes nothing.
+   */
+  requireUnreviewedAcknowledgement(token: string, sensitive: readonly string[]): void {
+    const staged = TOKEN_RE.test(token) ? this.staged.get(token) : undefined;
+    if (!staged || sensitive.length === 0) return;
+    staged.unreviewedSensitive = [...sensitive];
+  }
+
   /** Throws away a preview nobody confirmed. Unknown tokens are a no-op. */
   discard(token: string): void {
     const staged = TOKEN_RE.test(token) ? this.staged.get(token) : undefined;
@@ -505,11 +523,23 @@ export class PluginInstallSources {
   /** The confirmation click. Same `addPlugin` as `timon plugin add`. */
   async installStaged(
     token: string,
-    opts: { authorizeExec?: readonly string[]; authorizeExecChildren?: readonly ChildExecConsent[]; vault?: VaultConsent; vaultChildren?: readonly ChildVaultConsent[] } = {},
+    opts: {
+      authorizeExec?: readonly string[];
+      authorizeExecChildren?: readonly ChildExecConsent[];
+      vault?: VaultConsent;
+      vaultChildren?: readonly ChildVaultConsent[];
+      /** The person read the sensitive permissions of an unreviewed catalog package and accepts them. */
+      acknowledgeUnreviewed?: boolean;
+    } = {},
   ): Promise<AddResult & { vaultGranted: VaultGranted | null; vaultChildren: ChildVaultOutcome[] | null; authorizeExecChildren: ChildExecOutcome[] | null }> {
     this.sweep();
     const staged = TOKEN_RE.test(token) ? this.staged.get(token) : undefined;
     if (!staged) throw new PluginSourceError(404, 'expired', 'this preview has expired — pick the plugin again');
+    // Before anything is written; the preview stays, so the same sheet can be confirmed again.
+    if (staged.unreviewedSensitive?.length && opts.acknowledgeUnreviewed !== true) {
+      throw new PluginSourceError(428, 'unreviewed-acknowledgement-required',
+        `no person reviewed this plugin and it asks for sensitive permissions (${staged.unreviewedSensitive.join(', ')}): confirm with acknowledgeUnreviewed`);
+    }
     if (staged.blocked) {
       throw new PluginSourceError(422, staged.blocked, staged.blocked === 'tampered'
         ? 'the signature does not match the files: this package was altered'

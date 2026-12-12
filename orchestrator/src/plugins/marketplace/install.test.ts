@@ -104,6 +104,27 @@ test('a catalog plugin is staged from the index address, then installed by the g
   assert.match(call[call.length - 1] ?? '', /kanban-stats-1\.0\.0\.tgz$/, 'the archive laid in the plugins folder, as an upload');
 });
 
+test('only a community package asking for a sensitive permission needs the acknowledgement', async () => {
+  const risky = catalogPackage({ id: 'shell-helper', permissions: ['usage:read', 'host:exec'] });
+  const quiet = catalogPackage({ id: 'quiet-helper', permissions: ['usage:read'] });
+  const env = setup({ plugins: [indexPlugin(risky, {}, 'community'), indexPlugin(quiet, {}, 'community')], served: serve(risky, quiet) });
+
+  const staged = await env.installer.stage('shell-helper', {}, env.sources);
+  assert.deepEqual(staged.catalog.checks.find((c) => c.check === 'review'), { check: 'review', reviewed: false });
+  await assert.rejects(env.sources.installStaged(staged.preview.token), (error: unknown) => {
+    assert.ok(error instanceof Error && 'code' in error && 'status' in error);
+    assert.equal(error.status, 428);
+    assert.equal(error.code, 'unreviewed-acknowledgement-required');
+    return true;
+  });
+  assert.equal(env.npmCalls.length, 0);
+  assert.equal((await env.sources.installStaged(staged.preview.token, { acknowledgeUnreviewed: true })).refused, null);
+
+  // Community without a sensitive permission: the warning is the sheet's, the click is a plain one.
+  const plain = await env.installer.stage('quiet-helper', {}, env.sources);
+  assert.equal((await env.sources.installStaged(plain.preview.token)).refused, null);
+});
+
 test('the same bytes uploaded and downloaded from the catalog give the same preview', async () => {
   const pkg = catalogPackage({ id: 'same-path' });
   const env = setup({ plugins: [indexPlugin(pkg)], served: serve(pkg) });
