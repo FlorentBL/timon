@@ -503,8 +503,10 @@ Plugin catalog (through the daemon; installs and updates need this machine's ter
   timon plugin search [<text>] [--channel stable|beta] [--limit N] [--json]
                                              searches the signed catalog index the daemon holds
   timon plugin info <id> [--json]            the plugin's page: publisher, permissions, versions
-  timon plugin install <id>[@<version>] [--channel beta] [--yes]
-                                             downloads, checks against the signed index, asks, installs
+  timon plugin install <id>[@<version>] [--channel beta] [--yes] [--accept-unreviewed]
+                                             downloads, checks against the signed index, asks, installs;
+                                             an unreviewed plugin's sensitive permissions need
+                                             --accept-unreviewed with --yes
   timon plugin outdated [--json]             updates offered for the plugins installed from the catalog
   timon plugin update <id> | --all [--yes]   updates; a version that asks for more is always asked
   timon plugin rollback <id> [--yes]         puts back the version the last update replaced
