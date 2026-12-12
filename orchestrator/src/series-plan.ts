@@ -555,8 +555,10 @@ function formBlocsDefect(blocs: unknown, names: readonly string[]): string | nul
   return null;
 }
 
-/** What the card shows of one bloc: the proposal, its destination filled. */
-export type ResolvedBlocProposal = { destination: string; ready: boolean; reason?: string; missing?: string };
+/** What the card shows of one bloc: the proposal, its destination filled.
+ *  `not_found`: the pipeline the pilot proposed for it, which this account
+ *  does not have; `destination` is then what the bloc falls back to. */
+export type ResolvedBlocProposal = { destination: string; ready: boolean; reason?: string; missing?: string; not_found?: string };
 
 /**
  * The destination of a bloc the pilot proposed none for: the account's saved
@@ -575,26 +577,32 @@ export function defaultBlocDestination(mode: SeriesPlanMode | null | undefined):
  * Every bloc of a form, in the parts' order, as the card opens it. A bloc's
  * destination is the one its proposal names, else its group's pipeline
  * (`group_pipelines`), else the form's pipeline, else `fallback`: the first of
- * these the account may use (`usable`, for a pipeline id), as an unusable
- * pipeline proposal is dropped without a word. A form without `blocs` reads as
- * one where every bloc is ready with no proposal. Applying it again to its own
- * output changes nothing.
+ * these the account has (`usable`, for a pipeline id). A pipeline the bloc's
+ * own proposal names that the account does not have is kept as `not_found`,
+ * for the card to say which one it fell back from: the id is the pilot's own
+ * word, and "not found" reads the same for a pipeline that does not exist and
+ * for another account's. A form without `blocs` reads as one where every bloc
+ * is ready with no proposal. Applying it again to its own output changes
+ * nothing.
  */
 export function resolveFormBlocs(
   form: Pick<SeriesPlanForm, 'volets' | 'blocs' | 'pipeline' | 'group_pipelines'>,
   fallback: string,
   usable: (id: string) => boolean = () => true,
 ): Record<string, ResolvedBlocProposal> {
-  const fits = (dest: string | undefined): dest is string => dest !== undefined
-    && blocProposalDestinationDefect('', dest) === null
+  const valid = (dest: string | undefined): dest is string => dest !== undefined && blocProposalDestinationDefect('', dest) === null;
+  const fits = (dest: string | undefined): dest is string => valid(dest)
     && ((BLOC_SEQUENTIAL_DESTINATIONS as readonly string[]).includes(dest) || usable(dest));
   const out: Record<string, ResolvedBlocProposal> = {};
   for (const name of planBlocNames(form.volets)) {
-    const proposal = form.blocs?.[name] ?? {};
+    const proposal: SeriesPlanBlocProposal & { not_found?: unknown } = form.blocs?.[name] ?? {};
     const destination = [proposal.destination, form.group_pipelines?.[name], form.pipeline].find(fits) ?? fallback;
     const bloc: ResolvedBlocProposal = { destination, ready: proposal.ready !== false };
     if (proposal.reason) bloc.reason = proposal.reason;
     if (proposal.missing) bloc.missing = proposal.missing;
+    const notFound = valid(proposal.destination) && !fits(proposal.destination) ? proposal.destination
+      : typeof proposal.not_found === 'string' && PIPELINE_ID.test(proposal.not_found) ? proposal.not_found : undefined;
+    if (notFound) bloc.not_found = notFound;
     out[name] = bloc;
   }
   return out;

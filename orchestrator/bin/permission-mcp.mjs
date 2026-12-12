@@ -520,6 +520,12 @@ rl.on('line', async (line) => {
           if (u.here) payload.here = u.here;
           if (u.waiting) payload.waiting = u.waiting;
           if (u.finish_later) payload.finish_later = u.finish_later;
+          // An answer that launched nothing (`launch: false`): it says so, and
+          // per bloc the destination picked, the person's note and what was
+          // missing. The receipt is the round's account, launched or not.
+          if (u.launched === false) payload.launched = false;
+          if (u.blocs) payload.blocs = u.blocs;
+          if (u.receipt) payload.receipt = u.receipt;
           return send({
             jsonrpc: '2.0', id,
             result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },

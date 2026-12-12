@@ -279,36 +279,56 @@ test('the person may send a bloc the pilot held back, and hold back one it propo
   } finally { await r.unmount(); }
 });
 
-test('Launch sits above and below the blocs, counts the ready tasks, says what waits, and is disabled when nothing is ready', async () => {
+test('under the blocs: Cancel and Launch alone at the right, then the message; no bar on top, no summary sentence', async () => {
   const r = await mount(planned);
   try {
-    assert.equal(launchButtons().length, 2);
-    for (const button of launchButtons()) assert.equal(button.textContent, 'Launch 3 tasks');
-    const bar = document.querySelector('[data-testid="plan-launch-bar"]')!;
+    const bars = Array.from(document.querySelectorAll('[data-testid="plan-launch-bar"]'));
+    assert.equal(bars.length, 1, 'no bar at the top of the card');
+    const [bar] = bars as [Element];
     const blocs = document.querySelector('[data-testid="plan-blocs"]')!;
-    assert.ok(bar.compareDocumentPosition(blocs) & r.window.Node.DOCUMENT_POSITION_FOLLOWING, 'one bar above the blocs');
-    assert.equal(document.querySelector('[data-testid="plan-waiting"]')!.textContent, '1 bloc is not ready: we talk about it after.');
+    const message = document.querySelector('[data-testid="plan-message"]')!;
+    assert.ok(blocs.compareDocumentPosition(bar) & r.window.Node.DOCUMENT_POSITION_FOLLOWING, 'the buttons come after the blocs');
+    assert.ok(bar.compareDocumentPosition(message) & r.window.Node.DOCUMENT_POSITION_FOLLOWING, 'the message comes after the buttons');
+    assert.equal(message.parentElement!.lastElementChild, message, 'the message is the last thing on the card');
+    assert.deepEqual(Array.from(bar.querySelectorAll('button')).map((b) => b.textContent), ['Cancel', 'Launch 3 tasks']);
+    assert.match(bar.className, /justify-end/);
+    assert.equal(bar.textContent, 'CancelLaunch 3 tasks', 'nothing else beside the buttons');
+    assert.ok(!document.querySelector('[data-testid="plan-waiting"]'));
+  } finally { await r.unmount(); }
+});
+
+test('the message field has a label tied to it, and a placeholder that says what it can do', async () => {
+  const r = await mount(planned);
+  try {
+    const message = document.querySelector('[data-testid="plan-message"]')!;
+    const label = message.querySelector('label')!;
+    const field = message.querySelector('textarea')!;
+    assert.equal(label.textContent, 'Message to the pilot');
+    assert.equal(document.getElementById(label.htmlFor), field);
+    assert.equal(field.placeholder, 'It may qualify or contradict the choices above');
+  } finally { await r.unmount(); }
+});
+
+test('Launch counts the ready tasks and is disabled when nothing is ready', async () => {
+  const r = await mount(planned);
+  try {
+    assert.equal(launchButton().textContent, 'Launch 3 tasks');
     await r.select(menu('Card'), 'wait');
     await r.select(menu('Engine'), 'wait');
-    for (const button of launchButtons()) {
-      assert.equal(button.textContent, 'Nothing to launch');
-      assert.equal(button.disabled, true);
-    }
-    assert.equal(document.querySelector('[data-testid="plan-waiting"]')!.textContent, '3 blocs are not ready: we talk about them after.');
+    assert.equal(launchButton().textContent, 'Nothing to launch');
+    assert.equal(launchButton().disabled, true);
     await r.select(menu('Order'), 'here');
     assert.equal(launchButton().textContent, 'Start here', 'a bloc done in this mission is not counted as leaving');
-    assert.match(document.querySelector('[data-testid="plan-waiting"]')!.textContent!, /^1 bloc done here next\./);
     assert.equal(launchButton().disabled, false);
   } finally { await r.unmount(); }
 });
 
-test('the launch counts the tasks sent to the Kanban and the missions opened apart; a bloc done here is beside it', async () => {
+test('the launch counts the tasks sent to the Kanban and the missions opened apart; a bloc done here is not counted', async () => {
   const r = await mount(planned);
   try {
     await r.select(menu('Engine'), 'new-mission');
     await r.select(menu('Order'), 'here');
-    for (const button of launchButtons()) assert.equal(button.textContent, 'Launch 2 tasks and 1 mission');
-    assert.equal(document.querySelector('[data-testid="plan-here"]')!.textContent, '1 bloc done here next. ');
+    assert.equal(launchButton().textContent, 'Launch 2 tasks and 1 mission');
     await r.select(menu('Card'), 'new-mission');
     assert.equal(launchButton().textContent, 'Launch 2 missions');
   } finally { await r.unmount(); }
@@ -433,11 +453,16 @@ test('once the daemon took it, the card is the receipt: what left and where, wha
 
 const answerButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="plan-answer"]'));
 
-test('"Answer the pilot without launching" sits between Cancel and Launch, enabled by the message or a held bloc\'s note, even with nothing ready', async () => {
+test('"Reply" sits inside the message field, says it launches nothing, and is enabled by the message or a held bloc\'s note, even with nothing ready', async () => {
   const r = await mount(planned);
   try {
-    const lower = Array.from(document.querySelectorAll('[data-testid="plan-launch-bar"]')).at(-1)!;
-    assert.deepEqual(Array.from(lower.querySelectorAll('button')).map((b) => b.textContent), ['Cancel', 'Answer the pilot without launching', 'Launch 3 tasks']);
+    assert.equal(answerButtons().length, 1);
+    const reply = answerButtons()[0]!;
+    assert.equal(reply.textContent, 'Reply');
+    assert.equal(reply.parentElement, document.querySelector('[data-testid="plan-message"] textarea')!.parentElement, 'beside the field, in its box');
+    assert.match(reply.className, /bottom-1\.5 right-1\.5/);
+    assert.equal(reply.title, 'Sends this message and the notes of the blocs not ready to the pilot. Launches nothing.');
+    assert.ok(!document.querySelector('[data-testid="plan-launch-bar"] [data-testid="plan-answer"]'), 'no longer in the button row');
     for (const button of answerButtons()) assert.equal(button.disabled, true, 'nothing written yet');
     // A note on a ready bloc does not count: only a held one carries a note.
     const order = bloc('Order').querySelector<HTMLInputElement>('[data-testid="bloc-note"]')!;
@@ -470,6 +495,41 @@ test('the answer without launching says launch: false, with the picks, the notes
       blocs: { Card: { kind: 'pipeline', pipeline: 'full' }, Engine: { kind: 'pipeline', pipeline: 'code-self' }, Order: { kind: 'wait', note: 'Look at the dispatcher first' } },
       note: 'Cut Card in two',
       launch: false,
+    });
+  } finally { await r.unmount(); }
+});
+
+test('Launch still sends the typed message with the plan', async () => {
+  const r = await mount(planned);
+  try {
+    await r.type(document.querySelector<HTMLTextAreaElement>('[data-testid="plan-message"] textarea')!, 'Go ahead');
+    await r.launch();
+    assert.equal(r.answers[0]!.note, 'Go ahead');
+    assert.equal('launch' in r.answers[0]!, false);
+  } finally { await r.unmount(); }
+});
+
+test('a bloc proposed on a pipeline that was not found says so and names what it follows; a proposed pipeline that exists is kept', async () => {
+  const r = await mount({
+    ...planned,
+    blocs: {
+      Card: { destination: 'full', not_found: 'full-copy' },
+      Engine: { destination: 'new-mission', not_found: 'ghost-flow' },
+      Order: { destination: 'code-self' },
+    },
+  });
+  try {
+    const notice = (name: string) => bloc(name).querySelector('[data-testid="bloc-pipeline-not-found"]');
+    assert.equal(notice('Card')!.textContent, 'The pilot proposed the pipeline “full-copy”, which was not found: this bloc follows Code, review, merge, doc instead.');
+    assert.equal(notice('Engine')!.textContent, 'The pilot proposed the pipeline “ghost-flow”, which was not found: this bloc follows In a new mission instead.');
+    assert.equal(notice('Order'), null);
+    assert.equal(menu('Order').value, 'code-self');
+    // Once the person picks something else, the notice has said its piece.
+    await r.select(menu('Card'), 'code-self');
+    assert.equal(notice('Card'), null);
+    await r.launch();
+    assert.deepEqual(r.answers[0]!.blocs, {
+      Card: { kind: 'pipeline', pipeline: 'code-self' }, Engine: { kind: 'new-mission' }, Order: { kind: 'pipeline', pipeline: 'code-self' },
     });
   } finally { await r.unmount(); }
 });

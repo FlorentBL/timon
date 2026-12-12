@@ -84,8 +84,8 @@ test('a bloc with no proposed destination gets the saved default, else full', ()
   assert.deepEqual(resolved, {
     ui: { destination: 'code-self', ready: true },
     Schema: { destination: 'here', ready: true },
-    // A pipeline the account cannot use is dropped without a word.
-    Docs: { destination: 'new-mission', ready: true },
+    // A pipeline the account does not have falls back, named as not found.
+    Docs: { destination: 'new-mission', ready: true, not_found: 'hidden' },
     Billing: { destination: 'new-mission', ready: false, missing: 'Which provider?' },
   });
   // The card's own output reads the same again.
