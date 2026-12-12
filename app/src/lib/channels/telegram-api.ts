@@ -36,6 +36,14 @@ export async function getUpdates(
   return json.result;
 }
 
+/** The bot's own username, to tell `/new@thisbot` from a command for another bot. */
+export async function getBotUsername(token: string): Promise<string | undefined> {
+  const res = await fetch(`${TG(token)}/getMe`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`telegram getMe ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; result?: { username?: string } };
+  return json.ok ? json.result?.username : undefined;
+}
+
 export type DeliveryProgress = { startPart?: number; onPart?: (nextPart: number) => void };
 
 export async function sendMessage(token: string, chatId: number, text: string, progress: DeliveryProgress = {}): Promise<void> {

@@ -10,7 +10,7 @@ export class ChannelQueueFull extends Error {
 }
 
 export type Receipt = { id: string; channel: string; payload: string; agent: string; mission_id: string | null; attempts: number; lease: string | null };
-export type Reply = { mission_id: string; channel: string; context: string; text: string | null; part: number; attempts: number; lease: string | null };
+export type Reply = { mission_id: string; channel: string; context: string; text: string | null; part: number; after_event: number; attempts: number; lease: string | null };
 const retryDelay = (attempts: number) => Math.min(300_000, 1000 * 2 ** Math.min(attempts, 8));
 
 /** A separate WAL database shared by app and workers, opened only at runtime. */
@@ -37,11 +37,19 @@ export class ChannelStore {
         lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS cursors (channel TEXT PRIMARY KEY, offset INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS conversations (
+        channel TEXT NOT NULL, chat_id TEXT NOT NULL, mission_id TEXT NOT NULL, agent TEXT NOT NULL,
+        last_at INTEGER NOT NULL, PRIMARY KEY(channel, chat_id)
+      );
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT);
       CREATE INDEX IF NOT EXISTS inbox_received ON inbox(channel,created_at);
       CREATE INDEX IF NOT EXISTS inbox_due ON inbox(next_at) WHERE mission_id IS NULL;
       CREATE INDEX IF NOT EXISTS replies_due ON replies(next_at) WHERE delivered=0;
     `);
+    // Databases created before a mission could carry several turns.
+    if (!(this.db.prepare('PRAGMA table_info(replies)').all() as { name: string }[]).some(c => c.name === 'after_event')) {
+      this.db.exec('ALTER TABLE replies ADD COLUMN after_event INTEGER NOT NULL DEFAULT 0');
+    }
     if (legacyPath && existsSync(legacyPath)) this.db.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM metadata WHERE key='legacy-imported'").get()) return;
       const entries = JSON.parse(readFileSync(legacyPath, 'utf8')) as Record<string, { channel: string; replyContext: unknown }>;
@@ -77,6 +85,41 @@ export class ChannelStore {
       if (!changed.changes) return;
       const inbound = JSON.parse(row.payload) as InboundMessage;
       this.addReply(missionId, row.channel, inbound.replyContext);
+    }).immediate();
+  }
+  /** A message that was a command (`/new`): handled, no mission behind it. */
+  completeInboxCommand(row: Receipt): void {
+    this.db.prepare("UPDATE inbox SET mission_id='command',lease=NULL,lease_until=0 WHERE id=? AND lease=?").run(row.id, row.lease);
+  }
+  /** The message went into an open mission: its answer is expected after `afterEvent`. */
+  completeInboxContinued(row: Receipt, missionId: string, afterEvent: number): void {
+    this.db.transaction(() => {
+      const changed = this.db.prepare('UPDATE inbox SET mission_id=?,lease=NULL,lease_until=0 WHERE id=? AND lease=?').run(missionId, row.id, row.lease);
+      if (!changed.changes) return;
+      this.rearmReply(missionId, row.channel, (JSON.parse(row.payload) as InboundMessage).replyContext, afterEvent);
+    }).immediate();
+  }
+  conversation(channel: string, chatId: number): { mission_id: string; agent: string; last_at: number } | undefined {
+    return this.db.prepare('SELECT mission_id,agent,last_at FROM conversations WHERE channel=? AND chat_id=?').get(channel, String(chatId)) as { mission_id: string; agent: string; last_at: number } | undefined;
+  }
+  setConversation(channel: string, chatId: number, missionId: string, agent: string, now = Date.now()): void {
+    this.db.prepare('INSERT INTO conversations VALUES (?,?,?,?,?) ON CONFLICT(channel,chat_id) DO UPDATE SET mission_id=excluded.mission_id,agent=excluded.agent,last_at=excluded.last_at')
+      .run(channel, String(chatId), missionId, agent, now);
+  }
+  clearConversation(channel: string, chatId: number): void {
+    this.db.prepare('DELETE FROM conversations WHERE channel=? AND chat_id=?').run(channel, String(chatId));
+  }
+  /**
+   * Expect one more answer from a mission that already answered. A reply still
+   * pending is left alone: the turn it waits for absorbs the new message.
+   */
+  rearmReply(missionId: string, channel: string, context: unknown, afterEvent: number): void {
+    this.db.transaction(() => {
+      const pending = this.db.prepare('SELECT 1 FROM replies WHERE mission_id=? AND delivered=0').get(missionId);
+      if (pending) return;
+      this.db.prepare(`INSERT INTO replies(mission_id,channel,context,after_event) VALUES (?,?,?,?)
+        ON CONFLICT(mission_id) DO UPDATE SET delivered=0,text=NULL,part=0,attempts=0,next_at=0,lease=NULL,lease_until=0,context=excluded.context,after_event=excluded.after_event`)
+        .run(missionId, channel, JSON.stringify(context), afterEvent);
     }).immediate();
   }
   failInbox(row: Receipt, now = Date.now()): void {
