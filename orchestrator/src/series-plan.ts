@@ -766,6 +766,9 @@ export function validateSeriesPlanAnswerFor(
   lookup?: PlanPipelineLookup,
   proposals?: Readonly<Record<string, ResolvedBlocProposal>>,
 ): string | null {
+  if (isRecord(answer) && answer.launch !== undefined && typeof answer.launch !== 'boolean') {
+    return 'field `launch` is not a boolean';
+  }
   if (!isRecord(answer) || answer.blocs === undefined) return validateSeriesPlanAnswer(answer, planGroupNames(volets), lookup);
   if (!isSeriesPlanMode(answer.mode)) return `unknown mode: ${String(answer.mode)}`;
   if (answer.pipeline !== undefined && (typeof answer.pipeline !== 'string' || !PIPELINE_ID.test(answer.pipeline))) {
@@ -1421,6 +1424,8 @@ export function blocPlanCommands(
 export type SeriesPlanReceipt = {
   round: number;
   earlier_tasks: number;
+  /** `false`: the person only answered the pilot, nothing left (`launch: false`). */
+  launched?: false;
   blocs?: Array<PlanBlocEntry & { destination: SeriesPlanBlocDestination; missing?: string }>;
 };
 

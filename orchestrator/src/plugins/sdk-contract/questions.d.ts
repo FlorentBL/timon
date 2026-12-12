@@ -49,6 +49,10 @@ export type SeriesPlanAnswer = {
      *  pipelines the answer leaves out. Absent: every pipeline lands as its
      *  definition says, else as its project does. */
     landings?: Record<string, SeriesPlanPipelineLanding>;
+    /** `false`: the person only answers the agent (`note`, the notes of the
+     *  held blocs) and nothing leaves: no task, no branch, no round. Absent or
+     *  `true`: the plan is launched, as before the field existed. */
+    launch?: boolean;
 };
 /** One pipeline's landing as the planner's answer changes it
  *  (`SeriesPlanAnswer.landings`): its job branch, what happens to that branch

@@ -116,3 +116,45 @@ test('every bloc ready in round 1: the finishing task is created as before', asy
     round: 1, earlier_tasks: 0, blocs: [{ bloc: 'Front', volets: ['Front'], destination: { kind: 'pipeline', pipeline: 'full' } }],
   });
 });
+
+test('an answer that does not launch: no command, no landing, no round; the next call is still round 1', async () => {
+  dbApi.createMission('rounds-talk', 'rounds.main', 'job');
+  const form = {
+    volets: [{ title: 'Front' }, { title: 'Billing' }],
+    blocs: { Billing: { ready: false, missing: 'Which provider?' } },
+  };
+  const { out } = await round('rounds-talk', 'tu-talk', form, {
+    mode: 'kanban-full', roles: {}, note: 'Split Front in two', launch: false,
+    blocs: { Front: { kind: 'pipeline', pipeline: 'code-self' }, Billing: { kind: 'wait', note: 'Use Stripe' } },
+  });
+  const result = out as Out & { launched?: boolean; note?: string; blocs?: unknown[]; integration?: unknown };
+  assert.equal(result.commands, undefined);
+  assert.equal(result.launched, false);
+  assert.equal(result.note, 'Split Front in two');
+  assert.equal(result.integration, undefined);
+  assert.equal(result.finish_later, undefined);
+  const blocs = [
+    { bloc: 'Front', volets: ['Front'], destination: { kind: 'pipeline', pipeline: 'code-self' } },
+    { bloc: 'Billing', volets: ['Billing'], destination: { kind: 'wait', note: 'Use Stripe' }, missing: 'Which provider?' },
+  ];
+  assert.deepEqual(result.blocs, blocs);
+  assert.deepEqual(result.receipt, { round: 1, earlier_tasks: 0, launched: false, blocs });
+  assert.deepEqual(dbApi.listSeriesPlanRounds('rounds-talk'), []);
+  assert.deepEqual(dbApi.listSeriesPlanLandings('rounds-talk'), []);
+  assert.deepEqual(dbApi.listTasksBySeries('rounds-talk'), []);
+
+  const next = await round('rounds-talk', 'tu-talk-2', form, {
+    mode: 'kanban-full', roles: {}, blocs: { Front: { kind: 'pipeline', pipeline: 'full' } },
+  });
+  assert.equal(next.shown.round, undefined, 'still round 1');
+  assert.equal(next.out.receipt?.round, 1);
+  assert.ok(next.out.commands.length > 0);
+});
+
+test('`launch` must be a boolean', async () => {
+  const { validateSeriesPlanAnswerFor } = await import('./series-plan.js');
+  const volets = [{ title: 'Front' }];
+  assert.match(String(validateSeriesPlanAnswerFor({ mode: 'kanban-full', roles: {}, launch: 'no' }, volets)), /`launch` is not a boolean/);
+  assert.equal(validateSeriesPlanAnswerFor({ mode: 'kanban-full', roles: {}, launch: false }, volets), null);
+  assert.equal(validateSeriesPlanAnswerFor({ mode: 'kanban-full', roles: {}, launch: false, blocs: { Front: { kind: 'wait', note: 'x' } } }, volets), null);
+});
