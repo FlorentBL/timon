@@ -314,7 +314,7 @@ export function installErrorMessage(status: number, body: unknown): string {
   if (CATALOG_ERRORS.includes(code)) return t(`pluginsPage.catalog.errors.${code}`);
   const known = ['too-large', 'too-many-entries', 'not-gzip', 'not-archive', 'not-zip', 'zip64', 'encrypted', 'multi-volume', 'compression', 'unsafe-path', 'link', 'layout', 'corrupt', 'not-a-plugin',
     'invalid-path', 'forbidden-path', 'unreadable', 'not-found', 'expired', 'tampered', 'manifest', 'npm-missing', 'install-failed', 'name-taken', 'already-installed',
-    'mismatch', 'refused', 'not-provider', 'not-grantable', 'conflict'];
+    'mismatch', 'refused', 'not-provider', 'not-grantable', 'conflict', 'unreviewed-acknowledgement-required'];
   if (known.includes(code)) return t(`pluginsPage.install.errors.${code}`);
   return message || t('pluginsPage.install.errors.generic', { status });
 }
@@ -388,16 +388,44 @@ export function stagedCatalogChildren(preview: PluginPreview): Array<{ id: strin
 }
 
 /**
+ * What no person reviewed in this install: whether the plugin or a child its
+ * bundle brings from the catalog is `community`, and the sensitive permissions
+ * those ask for, each once. The daemon refuses the latter without
+ * `acknowledgeUnreviewed`; `official` and `verified` never count.
+ */
+export function unreviewedCatalogRisk(preview: PluginPreview): { unreviewed: boolean; rootUnreviewed: boolean; sensitive: string[] } {
+  const facts = [
+    ...(preview.catalog ? [preview.catalog] : []),
+    ...stagedCatalogChildren(preview).map((child) => child.catalog),
+  ].filter((catalog) => catalog.trust === 'community');
+  return {
+    unreviewed: facts.length > 0,
+    rootUnreviewed: preview.catalog?.trust === 'community',
+    sensitive: [...new Set(facts.flatMap((catalog) => catalog.sensitive))],
+  };
+}
+
+/**
  * `authorizeExec`: the resolved paths the person accepted for a provider — only what the sheet showed.
  * `vault`: the named secrets and hosts, every line as shown; omitted when the preview had none.
  * `execChildren`: the same paths for the providers a bundle brings, only those ticked.
  * `vaultChildren`: the named lines of each child a bundle brings, every one as shown;
  * omitted when no child names anything, so nothing is granted to any child.
+ * `acknowledgeUnreviewed`: the person ticked the box accepting the sensitive
+ * permissions of a plugin no person reviewed (`unreviewedCatalogRisk`).
  */
-export function confirmInstall(token: string, authorizeExec?: string[], vault?: VaultConsent, execChildren?: ChildExecConsent[], vaultChildren?: ChildVaultConsent[]): Promise<InstallOutcome> {
+export function confirmInstall(
+  token: string,
+  authorizeExec?: string[],
+  vault?: VaultConsent,
+  execChildren?: ChildExecConsent[],
+  vaultChildren?: ChildVaultConsent[],
+  acknowledgeUnreviewed = false,
+): Promise<InstallOutcome> {
   return request('POST', '/confirm', {
     token,
     confirm: true,
+    ...(acknowledgeUnreviewed ? { acknowledgeUnreviewed: true } : {}),
     ...(authorizeExec ? { authorizeExec } : {}),
     ...(vault ? { vault } : {}),
     ...(execChildren?.length ? { authorizeExecChildren: execChildren } : {}),

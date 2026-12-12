@@ -424,7 +424,8 @@
         "refused": "This program can never be run by a plugin.",
         "not-provider": "This plugin is not a provider.",
         "not-grantable": "A ticked secret cannot be granted from this sheet.",
-        "conflict": "The vault refused the grant: a secret of this name is already granted there. Resolve it on the Secrets page."
+        "conflict": "The vault refused the grant: a secret of this name is already granted there. Resolve it on the Secrets page.",
+        "unreviewed-acknowledgement-required": "This plugin was not reviewed by a person and asks for sensitive permissions: accept them on the install sheet first."
       },
       "pickFolderRemote": "Choose a plugin folder on the connected machine…",
       "pickArchiveRemote": "Choose a plugin archive on the connected machine…",
@@ -446,11 +447,13 @@
       },
       "disclaimerTitle": {
         "official": "Plugin by Timon",
-        "verified": "Third-party plugin, reviewed"
+        "verified": "Third-party plugin, reviewed",
+        "community": "Unverified"
       },
       "disclaimer": {
         "official": "Made by the Timon team. Once installed it runs inside Timon with the rights of your account.",
-        "verified": "A person reviewed this plugin before it entered the catalog, but Timon does not guarantee what it does. Once installed it runs inside Timon with the rights of your account."
+        "verified": "A person reviewed this plugin before it entered the catalog, but Timon does not guarantee what it does. Once installed it runs inside Timon with the rights of your account.",
+        "community": "Timon checked this plugin automatically and signed it, but no person at Timon reviewed its code. Once installed it runs inside Timon with the rights of your account. Only install plugins from authors you trust."
       },
       "checksTitle": "Checked on this computer",
       "checks": {
@@ -539,6 +542,12 @@
         "size-mismatch": "The download is not the size the catalog announced: it was discarded.",
         "sha256-mismatch": "The download is not the one the catalog signed: it was discarded.",
         "catalog-mismatch": "The package is not the one the catalog signed: it was discarded."
+      },
+      "unverifiedChild": "A plugin this bundle brings is unverified: checked automatically and signed by Timon, but not reviewed by a person.",
+      "unreviewedRisk": {
+        "title": "Sensitive permissions nobody reviewed",
+        "body": "No person at Timon reviewed this code, yet it asks for permissions that act on your work, not just read it:",
+        "accept": "I have read these permissions and accept them for a plugin nobody reviewed"
       }
     },
     "discover": {
