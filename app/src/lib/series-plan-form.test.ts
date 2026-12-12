@@ -431,6 +431,85 @@ test('once the daemon took it, the card is the receipt: what left and where, wha
   } finally { await r.unmount(); }
 });
 
+const answerButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="plan-answer"]'));
+
+test('"Answer the pilot without launching" sits between Cancel and Launch, enabled by the message or a held bloc\'s note, even with nothing ready', async () => {
+  const r = await mount(planned);
+  try {
+    const lower = Array.from(document.querySelectorAll('[data-testid="plan-launch-bar"]')).at(-1)!;
+    assert.deepEqual(Array.from(lower.querySelectorAll('button')).map((b) => b.textContent), ['Cancel', 'Answer the pilot without launching', 'Launch 3 tasks']);
+    for (const button of answerButtons()) assert.equal(button.disabled, true, 'nothing written yet');
+    // A note on a ready bloc does not count: only a held one carries a note.
+    const order = bloc('Order').querySelector<HTMLInputElement>('[data-testid="bloc-note"]')!;
+    await r.type(order, '   ');
+    assert.equal(answerButtons()[0]!.disabled, true, 'blank text is nothing');
+    await r.type(order, 'Look at the dispatcher first');
+    for (const button of answerButtons()) assert.equal(button.disabled, false);
+    // Nothing ready: Launch is disabled, the answer is not.
+    await r.select(menu('Card'), 'wait');
+    await r.select(menu('Engine'), 'wait');
+    assert.equal(launchButton().disabled, true);
+    assert.equal(answerButtons()[0]!.disabled, false);
+    await r.type(order, '');
+    assert.equal(answerButtons()[0]!.disabled, true);
+    await r.type(document.querySelector<HTMLTextAreaElement>('textarea')!, 'Cut it in two');
+    assert.equal(answerButtons()[0]!.disabled, false, 'the free message alone is enough');
+  } finally { await r.unmount(); }
+});
+
+test('the answer without launching says launch: false, with the picks, the notes and the message, and no landing', async () => {
+  const r = await mount(planned);
+  try {
+    await r.type(bloc('Order').querySelector<HTMLInputElement>('[data-testid="bloc-note"]')!, 'Look at the dispatcher first');
+    await r.type(document.querySelector<HTMLTextAreaElement>('textarea')!, 'Cut Card in two');
+    await r.click(answerButtons().at(-1)!);
+    await r.until(() => r.answers.length > 0, 'the answer to be sent');
+    assert.deepEqual(r.answers[0], {
+      mode: 'kanban-full',
+      roles: {},
+      blocs: { Card: { kind: 'pipeline', pipeline: 'full' }, Engine: { kind: 'pipeline', pipeline: 'code-self' }, Order: { kind: 'wait', note: 'Look at the dispatcher first' } },
+      note: 'Cut Card in two',
+      launch: false,
+    });
+  } finally { await r.unmount(); }
+});
+
+test('an answer that launched nothing shows a receipt that says so, with the message and each bloc\'s pick and note', async () => {
+  const receipt = planReceiptOf({
+    behavior: 'allow',
+    updatedInput: {
+      plan: { mode: 'kanban-full', roles: {}, note: 'Cut Card in two', launch: false },
+      launched: false,
+      receipt: {
+        round: 1, earlier_tasks: 0, launched: false,
+        blocs: [
+          { bloc: 'Card', volets: ['Bloc card', 'Pipeline list'], destination: { kind: 'pipeline', pipeline: 'full' } },
+          { bloc: 'Order', volets: ['Order in a bloc'], destination: { kind: 'wait', note: 'Tomorrow' }, missing: 'Nobody looked at the engine yet.' },
+        ],
+      },
+    },
+  });
+  assert.equal(receipt?.launched, false);
+  assert.equal(receipt?.note, 'Cut Card in two');
+  const r = await mount(planned, { pending: false, receipt });
+  try {
+    const view = document.querySelector('[data-testid="plan-receipt"]')!;
+    assert.equal(view.querySelector('[data-testid="plan-not-launched"]')!.textContent, 'Nothing was launched: your answer went back to the pilot.');
+    assert.doesNotMatch(view.textContent!, /Launched this round|On the Kanban/);
+    assert.equal(view.querySelector('[data-testid="plan-receipt-note"]')!.textContent, 'Your message: Cut Card in two');
+    assert.equal(view.querySelector('[data-receipt-bloc="Card"]')!.textContent, 'CardYou picked Code, review, merge, doc');
+    assert.equal(view.querySelector('[data-receipt-bloc="Order"]')!.textContent, 'OrderNot ready · Tomorrow');
+  } finally { await r.unmount(); }
+});
+
+test('a launched receipt carries no "launched: false" nor the message', () => {
+  const receipt = planReceiptOf({
+    behavior: 'allow',
+    updatedInput: { plan: { mode: 'kanban-full', roles: {}, note: 'Go' }, receipt: { round: 1, earlier_tasks: 0, blocs: [] } },
+  });
+  assert.deepEqual(receipt, { round: 1, earlierTasks: 0, blocs: [] });
+});
+
 test('an answered card shows the receipt the daemon kept, round included, after a reload', async () => {
   const receipt: PlanReceipt = {
     round: 2, earlierTasks: 3,

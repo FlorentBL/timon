@@ -38,7 +38,7 @@ import { sessionDraftStorage } from '@/lib/ask-user-draft';
 import { clearSeriesPlanDraft, loadSeriesPlanDraft, saveSeriesPlanDraft } from '@/lib/series-plan-draft';
 import {
   BLOC_HERE, BLOC_NEW_MISSION, BLOC_WAIT, blocAnswer, blocCarriesModels, changedCount, initialBlocChoices,
-  isBlocChoice, isPipelineChoice, planBlocs,
+  hasPilotFeedback, isBlocChoice, isPipelineChoice, planBlocs,
   type BlocChoice, type BlocPicks, type PlanBloc, type PlanReceipt,
 } from '@/lib/series-plan-blocs';
 import {
@@ -191,6 +191,8 @@ export type SeriesPlanAnswer = {
    *  by pipeline id. The card sends this, never the top-level `branch`,
    *  `finish` and `resolves_issues`, which a saved default plan may still hold. */
   landings?: Record<string, SeriesPlanPipelineLanding>;
+  /** `false`: the card only answers the pilot, nothing leaves. */
+  launch?: boolean;
 };
 
 /** One pipeline's landing as the person changed it (`SeriesPlanAnswer.landings`). */
@@ -868,7 +870,7 @@ function launchText(tasks: number, missions: number, here: number): string {
 /** "Launch N tasks and M missions" at the right, with what stays beside it:
  *  above and below the blocs, so a long plan never hides it. */
 function LaunchBar({
-  tasks, missions, here, waiting, canLaunch, onLaunch, onCancel, busy, cancel,
+  tasks, missions, here, waiting, canLaunch, onLaunch, canAnswer, onAnswer, onCancel, busy, cancel,
 }: {
   tasks: number;
   missions: number;
@@ -877,6 +879,9 @@ function LaunchBar({
   waiting: number;
   canLaunch: boolean;
   onLaunch: () => void;
+  /** The message or a held bloc's note holds text: it can go back alone. */
+  canAnswer: boolean;
+  onAnswer: () => void;
   onCancel: () => void;
   busy: boolean;
   /** Only the lower bar carries Cancel: one is enough. */
@@ -893,6 +898,17 @@ function LaunchBar({
           {t('taskForm.cancel')}
         </Button>
       )}
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={!canAnswer}
+        onClick={onAnswer}
+        title={canAnswer ? undefined : t('taskForm.seriesPlan.blocs.answerHint')}
+        className={cn('h-7 gap-1.5', VEIL, VEIL_HOVER)}
+        data-testid="plan-answer"
+      >
+        {t('taskForm.seriesPlan.blocs.answer')}
+      </Button>
       <Button size="sm" disabled={!canLaunch} onClick={onLaunch} className="h-7 gap-1.5" data-testid="plan-launch">
         {launchText(tasks, missions, here)}
       </Button>
@@ -1192,9 +1208,42 @@ function RoundLine({ round, earlier }: { round: number | undefined; earlier: num
   );
 }
 
+/** An answer that launched nothing: it says so, then what went back to the
+ *  pilot, the message and, per bloc, what was picked with its note. */
+function FeedbackReceipt({ receipt, options }: { receipt: PlanReceipt; options: readonly PlanPipelineOption[] }) {
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="plan-receipt" data-launched="false">
+      <div className="px-0.5 pt-1 text-[11.5px] font-semibold text-muted-foreground" data-testid="plan-not-launched">
+        {t('taskForm.seriesPlan.blocs.receipt.notLaunched')}
+      </div>
+      {receipt.note && (
+        <div className={cn('whitespace-pre-wrap rounded-md px-3 py-1.5 text-[11.5px]', VEIL)} data-testid="plan-receipt-note">
+          {t('taskForm.seriesPlan.blocs.receipt.message', { note: receipt.note })}
+        </div>
+      )}
+      {receipt.blocs.map((b) => {
+        const dest = b.destination;
+        const note = dest.kind === 'wait' ? dest.note : undefined;
+        return (
+          <div key={b.bloc} className={cn('flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md px-3 py-1.5', VEIL)} data-receipt-bloc={b.bloc}>
+            <span className="text-[12px] font-semibold">{b.bloc}</span>
+            <span className="min-w-0 flex-1 text-[11.5px] text-muted-foreground">
+              {dest.kind === 'wait'
+                ? t('taskForm.seriesPlan.blocs.receipt.notReady')
+                : t('taskForm.seriesPlan.blocs.receipt.picked', { destination: destinationText(dest, options) })}
+              {note && <> · {note}</>}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** What an answered card shows: what left and where, what stays in
  *  discussion. Not editable. */
 function ReceiptView({ receipt, options }: { receipt: PlanReceipt; options: readonly PlanPipelineOption[] }) {
+  if (receipt.launched === false) return <FeedbackReceipt receipt={receipt} options={options} />;
   const left = receipt.blocs.filter((b) => b.destination.kind !== 'wait');
   const held = receipt.blocs.filter((b) => b.destination.kind === 'wait');
   const tag = (kind: string) => t(kind === 'pipeline' ? 'taskForm.seriesPlan.blocs.receipt.tagKanban'
@@ -1416,6 +1465,8 @@ export function SeriesPlanForm({
   // pipeline asks for: the daemon would refuse the plan, the card says why before.
   const branchRefused = branchStates.some((s) => s !== null && (s.check.state === 'refused' || (s.plan.kind === 'branch' && !!s.plan.prRefusal)));
   const canLaunch = pending && !busy && readyParts > 0 && !branchRefused && !waitsForList;
+  // Nothing leaves with this answer: no ready bloc, branch or list is needed.
+  const canAnswer = pending && !busy && hasPilotFeedback(note, notes, choices);
 
   function changeOverride(id: string, next: LandingOverride) {
     setOverrides((prev) => Object.assign(Object.create(null) as Record<string, LandingOverride>, prev, { [id]: next }));
@@ -1436,14 +1487,17 @@ export function SeriesPlanForm({
     setOpenModels((prev) => ({ ...prev, [name]: false }));
   }
 
-  async function submit() {
-    if (!canLaunch) return;
+  /** `launch: false` sends the message, the picks and the notes back to the
+   *  pilot and launches nothing: no landing goes with it. */
+  async function submit(launch: boolean) {
+    if (launch ? !canLaunch : !canAnswer) return;
     const sentChoices = Object.fromEntries(blocs.map((b) => [b.name, sentChoice(b.name)]));
-    const landings = landing ? answerLandings(landing, plans, landingPipelines, overrides) : {};
+    const landings = landing && launch ? answerLandings(landing, plans, landingPipelines, overrides) : {};
     const answer: SeriesPlanAnswer = {
       ...blocAnswer(blocs, sentChoices, notes, picks, rowsOf),
       note: note.trim() || undefined,
       ...(Object.keys(landings).length > 0 ? { landings } : {}),
+      ...(launch ? {} : { launch: false }),
     };
     const delivered = await onSubmit(answer);
     if (delivered !== false) clearSeriesPlanDraft(sessionDraftStorage(), missionId, form);
@@ -1475,7 +1529,9 @@ export function SeriesPlanForm({
       here={hereBlocs}
       waiting={waiting}
       canLaunch={canLaunch}
-      onLaunch={() => void submit()}
+      onLaunch={() => void submit(true)}
+      canAnswer={canAnswer}
+      onAnswer={() => void submit(false)}
       onCancel={onCancel}
       busy={busy}
       cancel={lower}

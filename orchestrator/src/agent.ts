@@ -1136,6 +1136,8 @@ blocs when they are ready; that call joins the same series as its next round. \`
 job's finishing task (merge or pull request), held while a bloc waits: the round that leaves none
 waiting creates it, on every round's tasks. Models and fallbacks are set before the first task and
 apply to the series only, including the tasks the dispatcher creates itself.
+A result with \`launched: false\` launched nothing: the user only answered you (\`note\`, and per bloc in
+\`blocs\` the destination they picked with its \`note\`); revise the blocs from it and call \`kanban_plan\` again.
 Each pipeline lands its own work (its landing, else the project's setting). A job branch comes back as
 \`integration\`; several pipelines on job branches give \`integrations\`, one branch per pipeline
 (\`pipeline\`, \`mode\`, \`branch\`, \`base_ref\`, \`note\`). Every task starts from its pipeline's \`branch\`

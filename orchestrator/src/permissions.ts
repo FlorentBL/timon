@@ -1660,6 +1660,7 @@ function withSeriesPlan(p: Pick<Pending, 'input' | 'mission_id' | 'agent'>, fina
     ? { ...answer, blocs: completeAnswerBlocs(answer.blocs ?? {}, planBlocNames(volets), proposals) }
     : answer;
   const view = answered ? blocPlanView(plan, volets) : null;
+  if (plan.launch === false) return planFeedbackDecision(p.mission_id, updated, plan, view, volets, proposals);
   const runPlan = view?.answer ?? plan;
   const runVolets = view?.volets ?? volets;
   // A pipeline of the person's own: its shape passed above, whether they may
@@ -1865,6 +1866,39 @@ function withSeriesPlan(p: Pick<Pending, 'input' | 'mission_id' | 'agent'>, fina
   return {
     behavior: 'allow',
     updatedInput: { ...updated, plan, commands, ...withReceipt, ...landingFields },
+  };
+}
+
+/**
+ * An answer that only talks back to the pilot (`launch: false`): no command,
+ * no branch, no landing record and no round, so the next call is still the
+ * round this one would have been. The pilot gets the person's message and,
+ * per bloc, the destination they picked with their note.
+ */
+function planFeedbackDecision(
+  missionId: string,
+  updated: Record<string, unknown>,
+  plan: SeriesPlanAnswer,
+  view: ReturnType<typeof blocPlanView> | null,
+  volets: readonly SeriesPlanVolet[],
+  proposals: Readonly<Record<string, ResolvedBlocProposal>>,
+): PermissionDecision {
+  console.log(`[permissions] series plan answered without launching (mission ${missionId.slice(0, 8)})`);
+  let round = { round: 1, earlier: [] as string[] };
+  try {
+    round = planRound(missionId);
+  } catch (err) {
+    console.error(`[permissions] series plan round unavailable: ${(err as Error).message}`);
+  }
+  const blocs = view ? receiptBlocs(view, volets, proposals) : undefined;
+  const receipt: SeriesPlanReceipt = {
+    round: round.round, earlier_tasks: round.earlier.length, launched: false, ...(blocs ? { blocs } : {}),
+  };
+  return {
+    behavior: 'allow',
+    updatedInput: {
+      ...updated, plan, launched: false, ...(plan.note ? { note: plan.note } : {}), ...(blocs ? { blocs } : {}), receipt,
+    },
   };
 }
 

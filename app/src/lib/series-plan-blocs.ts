@@ -185,9 +185,27 @@ export function blocAnswer(
 }
 
 /** What an answered card shows: its round, and where each bloc went. */
+/**
+ * Whether the card has something to send the pilot without launching: the
+ * free message, or the note of a bloc held back. Ready blocs do not matter:
+ * nothing leaves with this answer.
+ */
+export function hasPilotFeedback(
+  note: string,
+  notes: Readonly<Record<string, string>>,
+  choices: Readonly<Record<string, BlocChoice>>,
+): boolean {
+  if (note.trim() !== '') return true;
+  return Object.entries(notes).some(([name, text]) => choices[name] === BLOC_WAIT && text.trim() !== '');
+}
+
 export type PlanReceipt = {
   round?: number;
   earlierTasks?: number;
+  /** The person only answered the pilot: nothing left (`launch: false`). */
+  launched?: false;
+  /** The free message sent with an answer that launched nothing. */
+  note?: string;
   blocs: Array<{
     bloc: string;
     parts: number;
@@ -229,9 +247,11 @@ export function planReceiptOf(decision: unknown): PlanReceipt | null {
   const d = decision as { behavior?: unknown; updatedInput?: unknown };
   if (d.behavior !== 'allow' || !d.updatedInput || typeof d.updatedInput !== 'object') return null;
   const input = d.updatedInput as { receipt?: unknown; plan?: unknown };
-  const raw = input.receipt as { round?: unknown; earlier_tasks?: unknown; blocs?: unknown } | undefined;
+  const raw = input.receipt as { round?: unknown; earlier_tasks?: unknown; launched?: unknown; blocs?: unknown } | undefined;
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.blocs)) return null;
-  const groups = (input.plan && typeof input.plan === 'object' ? (input.plan as { groups?: unknown }).groups : undefined) ?? {};
+  const plan = input.plan && typeof input.plan === 'object' ? input.plan as { groups?: unknown; note?: unknown } : undefined;
+  const groups = plan?.groups ?? {};
+  const note = plan?.note;
   const blocs: PlanReceipt['blocs'] = [];
   for (const entry of raw.blocs as unknown[]) {
     if (!entry || typeof entry !== 'object') continue;
@@ -248,6 +268,7 @@ export function planReceiptOf(decision: unknown): PlanReceipt | null {
   return {
     ...(typeof raw.round === 'number' ? { round: raw.round } : {}),
     ...(typeof raw.earlier_tasks === 'number' ? { earlierTasks: raw.earlier_tasks } : {}),
+    ...(raw.launched === false ? { launched: false as const, ...(typeof note === 'string' && note.trim() !== '' ? { note } : {}) } : {}),
     blocs,
   };
 }
