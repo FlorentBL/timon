@@ -128,6 +128,9 @@ export type SeriesPlanBlocProposal = {
   destination?: string;
   ready?: boolean;
   missing?: string;
+  /** Set by the daemon: the pipeline the pilot proposed that this account
+   *  does not have; `destination` is then what the bloc fell back to. */
+  not_found?: string;
 };
 
 export type SeriesPlanFormPayload = {
@@ -867,51 +870,77 @@ function launchText(tasks: number, missions: number, here: number): string {
   return here > 0 ? t('taskForm.seriesPlan.blocs.launchHere') : t('taskForm.seriesPlan.blocs.nothing');
 }
 
-/** "Launch N tasks and M missions" at the right, with what stays beside it:
- *  above and below the blocs, so a long plan never hides it. */
+/** Cancel, then "Launch N tasks and M missions", at the right, under the
+ *  blocs: the button's own count says what leaves. */
 function LaunchBar({
-  tasks, missions, here, waiting, canLaunch, onLaunch, canAnswer, onAnswer, onCancel, busy, cancel,
+  tasks, missions, here, canLaunch, onLaunch, onCancel, busy,
 }: {
   tasks: number;
   missions: number;
-  /** Blocs done in this mission: said beside the button, not counted in it. */
+  /** Blocs done in this mission: not counted as leaving. */
   here: number;
-  waiting: number;
   canLaunch: boolean;
   onLaunch: () => void;
-  /** The message or a held bloc's note holds text: it can go back alone. */
-  canAnswer: boolean;
-  onAnswer: () => void;
   onCancel: () => void;
   busy: boolean;
-  /** Only the lower bar carries Cancel: one is enough. */
-  cancel: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2" data-testid="plan-launch-bar">
-      <span className="min-w-0 flex-1 text-right text-[11.5px] text-muted-foreground" data-testid="plan-waiting">
-        {here > 0 && <span data-testid="plan-here">{t('taskForm.seriesPlan.blocs.hereNext', { count: here })} </span>}
-        {waiting > 0 ? t('taskForm.seriesPlan.blocs.waiting', { count: waiting }) : here > 0 ? null : t('taskForm.seriesPlan.blocs.allLeave')}
-      </span>
-      {cancel && (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel} className={cn('h-7 gap-1.5', VEIL, VEIL_HOVER)}>
-          {t('taskForm.cancel')}
-        </Button>
-      )}
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={!canAnswer}
-        onClick={onAnswer}
-        title={canAnswer ? undefined : t('taskForm.seriesPlan.blocs.answerHint')}
-        className={cn('h-7 gap-1.5', VEIL, VEIL_HOVER)}
-        data-testid="plan-answer"
-      >
-        {t('taskForm.seriesPlan.blocs.answer')}
+      <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel} className={cn('h-7 gap-1.5', VEIL, VEIL_HOVER)}>
+        {t('taskForm.cancel')}
       </Button>
       <Button size="sm" disabled={!canLaunch} onClick={onLaunch} className="h-7 gap-1.5" data-testid="plan-launch">
         {launchText(tasks, missions, here)}
       </Button>
+    </div>
+  );
+}
+
+/** The last thing on the card: the message to the pilot, labelled, with a
+ *  "Reply" button inside it that sends it and the held blocs' notes back
+ *  without launching anything. Launch sends it with the plan. */
+function PilotMessage({
+  note, onNote, canReply, onReply, disabled,
+}: {
+  note: string;
+  onNote: (note: string) => void;
+  /** The message or a held bloc's note holds text: it can go back alone. */
+  canReply: boolean;
+  onReply: () => void;
+  disabled: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1" data-testid="plan-message">
+      <label htmlFor={id} className="px-0.5 text-[11.5px] font-medium text-muted-foreground">
+        {t('taskForm.seriesPlan.noteLabel')}
+      </label>
+      <div className="relative">
+        <textarea
+          id={id}
+          value={note}
+          disabled={disabled}
+          onChange={(e) => onNote(e.target.value)}
+          placeholder={t('taskForm.seriesPlan.notePlaceholder')}
+          className={cn(
+            'block min-h-[64px] w-full resize-y rounded-md px-2.5 pb-9 pt-1.5 text-[12.5px] leading-snug transition-colors [@media_(pointer:coarse)]:text-[16px]',
+            'placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:focus-visible:bg-foreground/[0.10] disabled:opacity-70',
+            VEIL,
+            FOCUS_RING,
+          )}
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!canReply}
+          onClick={onReply}
+          title={t('taskForm.seriesPlan.blocs.replyHint')}
+          className={cn('absolute bottom-1.5 right-1.5 h-6 gap-1 px-2 text-[11.5px]', VEIL, VEIL_HOVER)}
+          data-testid="plan-answer"
+        >
+          {t('taskForm.seriesPlan.blocs.reply')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1062,10 +1091,13 @@ function DestinationMenu({
 
 /** One bloc: its parts on one side, where it goes on the other. */
 function BlocCard({
-  bloc, choice, onChoice, pipelines, resolved, rows, changed, open, onToggle, onReset, note, onNote, models, branch, disabled,
+  bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onToggle, onReset, note, onNote, models, branch, disabled,
 }: {
   bloc: PlanBloc;
   choice: BlocChoice;
+  /** The pipeline the pilot proposed that was not found, and the name of what
+   *  the bloc follows instead; null once the person picked something else. */
+  notFound: { id: string; fallback: string } | null;
   onChoice: (choice: BlocChoice) => void;
   pipelines: readonly PlanPipelineOption[];
   resolved: BlocPipeline;
@@ -1130,6 +1162,11 @@ function BlocCard({
             {resolved.reason
               ? t('taskForm.seriesPlan.pipeline.unavailable', { id: resolved.missing, reason: resolved.reason })
               : t('taskForm.seriesPlan.pipeline.missing', { id: resolved.missing })}
+          </div>
+        )}
+        {notFound && !resolved.missing && (
+          <div role="status" className="rounded px-1 text-[10.5px] leading-snug text-amber-700 dark:text-amber-300" data-testid="bloc-pipeline-not-found">
+            {t('taskForm.seriesPlan.blocs.notFound', notFound)}
           </div>
         )}
         {waits ? (
@@ -1406,7 +1443,6 @@ export function SeriesPlanForm({
 
   const ready = blocs.filter((b) => choices[b.name] !== BLOC_WAIT);
   const readyParts = ready.reduce((n, b) => n + b.parts.length, 0);
-  const waiting = blocs.length - ready.length;
   const kanbanBlocs = blocs.filter((b) => isPipelineChoice(sentChoice(b.name)));
   /** Pipelines of the person's own named while the list is not read (or could
    *  not be): the launch waits for them, never sends a guess. */
@@ -1522,26 +1558,17 @@ export function SeriesPlanForm({
     );
   }
 
-  const bar = (lower: boolean) => (
-    <LaunchBar
-      tasks={tasks}
-      missions={missions}
-      here={hereBlocs}
-      waiting={waiting}
-      canLaunch={canLaunch}
-      onLaunch={() => void submit(true)}
-      canAnswer={canAnswer}
-      onAnswer={() => void submit(false)}
-      onCancel={onCancel}
-      busy={busy}
-      cancel={lower}
-    />
-  );
+  /** What the person reads for a destination the bloc opened on. */
+  function choiceName(choice: BlocChoice): string {
+    if (choice === BLOC_HERE) return t('taskForm.seriesPlan.blocs.here');
+    if (choice === BLOC_NEW_MISSION) return t('taskForm.seriesPlan.blocs.newMission');
+    const option = options.find((o) => o.id === choice);
+    return option ? pipelineName(option) : choice;
+  }
 
   return (
     <div className="flex flex-col gap-2.5">
       {header}
-      {pending && bar(false)}
 
       {listed.state === 'failed' && (
         <div role="alert" className="flex items-start gap-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-[11.5px] text-foreground/80" data-testid="plan-pipelines-failed">
@@ -1582,6 +1609,7 @@ export function SeriesPlanForm({
               onChoice={(c) => choose(bloc.name, c)}
               pipelines={menuPipelines}
               resolved={resolved}
+              notFound={bloc.notFound && choice === proposed[bloc.name] ? { id: bloc.notFound, fallback: choiceName(choice) } : null}
               rows={rows}
               changed={changedCount(own, rows, sentChoice(bloc.name))}
               open={openModels[bloc.name] === true}
@@ -1624,24 +1652,23 @@ export function SeriesPlanForm({
         })}
       </div>
 
-      <textarea
-        value={note}
-        disabled={disabled}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder={t('taskForm.seriesPlan.notePlaceholder')}
-        className={cn(
-          'min-h-[52px] w-full resize-y rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug transition-colors [@media_(pointer:coarse)]:text-[16px]',
-          'placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:focus-visible:bg-foreground/[0.10] disabled:opacity-70',
-          VEIL,
-          FOCUS_RING,
-        )}
-      />
-
-      {pending ? bar(true) : (
+      {pending ? (
+        <LaunchBar
+          tasks={tasks}
+          missions={missions}
+          here={hereBlocs}
+          canLaunch={canLaunch}
+          onLaunch={() => void submit(true)}
+          onCancel={onCancel}
+          busy={busy}
+        />
+      ) : (
         <span className={cn('w-fit rounded px-2 py-0.5 text-[10.5px] text-muted-foreground', VEIL)}>
           {t('taskForm.seriesPlan.answered')}
         </span>
       )}
+
+      <PilotMessage note={note} onNote={setNote} canReply={canAnswer} onReply={() => void submit(false)} disabled={disabled} />
     </div>
   );
 }
