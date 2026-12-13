@@ -41,6 +41,7 @@
  */
 import { createAccountProviderFacade } from './account-provider-facade.js';
 import { createPermissionSourceFacade } from './permission-source-facade.js';
+import { createProjectMembershipFacade } from './project-membership-facade.js';
 import { publishPluginRealtime } from './realtime.js';
 import express, { type Router } from 'express';
 import { z } from 'zod';
@@ -974,7 +975,10 @@ export function createPluginContext(
     const mayManage = can('projects:manage') && (job || pluginCallerAllows(viewer, 'projects:manage'));
     if (write && !mayManage) throw new PluginCallerError(id, wanted);
     if (!host.projects) throw new Error('Project host unavailable');
-    return host.projects.open({ pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage });
+    return host.projects.open({
+      pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage, ownerUserId: job ? null : owner,
+      viewer: job ? null : viewer,
+    });
   };
 
   // An anonymous first-run request has a null viewer, which the scoped reads treat as "unscoped": refused here.
@@ -1363,6 +1367,12 @@ export function createPluginContext(
     permissionSource: createPermissionSourceFacade({
       pluginId: id,
       assertPermission: () => assert('accounts:permissions-source'),
+      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+      onUnload: (fn) => { ctx.effect(() => fn); },
+    }),
+    projectMembership: createProjectMembershipFacade({
+      pluginId: id,
+      assertPermission: () => assert('projects:membership-source'),
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
     }),

@@ -30,7 +30,7 @@ import type { PluginPermission, PluginPermissions } from './permissions.js';
 import type { PluginInfo } from './plugins.js';
 import type { Dialect, RegisteredProfile, RemoteDialect, UsageProbeOptions } from '../../backends/types.js';
 import type { ProviderServices } from '../../backends/provider-plugin-context.js';
-import type { PluginProjectEventKind, PluginProjectEventMap, PluginProject, PluginProjectInput, PluginProjectPatch, PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace } from './projects.js';
+import type { PluginProjectEventKind, PluginProjectEventMap, PluginProject, PluginProjectInput, PluginProjectPatch, PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace, PluginProjectMembershipSource } from './projects.js';
 import type { PluginQuestionEventKind, PluginQuestionEventMap } from './questions.js';
 import type { PluginRealtime } from './realtime.js';
 import type { PluginSecrets } from './secrets.js';
@@ -115,6 +115,12 @@ export type PluginContext = {
     accountProvider: PluginAccountProvider;
     /** API 15 — answers which rights an account holds. Requires the sensitive `accounts:permissions-source`; signed plugins only. */
     permissionSource: PluginPermissionSource;
+    /**
+     * API 31 — names the members of each project, by account or by group, and reads
+     * how the core decides. Requires the sensitive `projects:membership-source`;
+     * signed plugins only. A daemon older than 31 has no `projectMembership`.
+     */
+    projectMembership: PluginProjectMembershipSource;
     /**
      * The plugin's own SQLite database (API 15). Requires `storage:sql`. Named
      * `sql`, never `db`: no member of the surface may read as the daemon's database.
@@ -405,7 +411,11 @@ export type PluginContext = {
      * superadmin; a path the daemon cannot use is refused for anyone else. A
      * workspace named in a write must exist unless `createWorkspace` is passed.
      * Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
-     * `project_created` / `project_updated`.
+     * `project_created` / `project_updated`. On a members-only install, a request
+     * sees only the projects its account reaches (`projectMembership`): the others
+     * are absent from `list` and `workspaces`, `get` answers `undefined` and the
+     * other methods `not_found`; `update` and `setRole` also need `administer`. A
+     * job is not scoped.
      */
     projects: {
         list(): Promise<PluginProject[]>;

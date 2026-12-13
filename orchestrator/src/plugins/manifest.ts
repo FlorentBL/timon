@@ -235,6 +235,8 @@ import { classifyAddress } from './net-guard.js';
  * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165. Also
  * `ctx.permissionSource.explain` / `explainAll`, the core's evaluator applied
  * to a list of rights the plugin passes (§168).
+ * Same unpublished wave: the source of project memberships (`ctx.projectMembership`, sensitive
+ * `projects:membership-source`) and `PluginProject.ownerUserId`, §167.
  */
 export const PLUGIN_API_VERSION = 31;
 
@@ -372,6 +374,8 @@ export const PLUGIN_PERMISSIONS = [
   'accounts:provision',
   // API 15 — the source of the accounts' rights (`ctx.permissionSource`), sensitive, signed plugins only.
   'accounts:permissions-source',
+  // API 31 — the source of project memberships (`ctx.projectMembership`), sensitive, signed plugins only.
+  'projects:membership-source',
   // API 15 — anonymous routes under the plugin's own prefix (manifest `routes.publicPaths`), sensitive.
   'http:public',
   'plugins:read',
@@ -480,6 +484,7 @@ export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'accounts:provision', // adds accounts to the install and opens their sessions: who holds it decides who gets in
   'accounts:permissions-source', // answers which rights every account holds
+  'projects:membership-source', // decides who reaches each project, and switches the install to members-only
   'http:public', // opens routes to anyone, without a session
   // Work of other people
   'missions:control', // kills, forks and sends into running missions

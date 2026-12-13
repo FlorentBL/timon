@@ -128,6 +128,8 @@ const rows = ctx.permissionSource.explainAll(held, catalogue.actions.map((a) => 
 - At most 5000 grants of up to 200 characters, and 1000 requests for `explainAll`. A request that is not a right (empty, with spaces, a deny `-x`) or any other input is refused with an `invalid` error.
 - A Timon older than API 31 has neither: declare `apiVersion: 31`, or check `typeof ctx.permissionSource.explain === 'function'`.
 
+To share each project with part of the team only, the same plugin names the members of each project: see [Project sharing](project-sharing.md).
+
 ## Plugins and modules
 
 ```js

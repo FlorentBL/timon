@@ -13,7 +13,8 @@ import { ProjectHasAgentsError, removeProject, type AgentsFate } from '../../pro
 import { ensureProjectOrchestrator, inheritedLlm, previewRoleAgent, roleForTaskType } from '../../agent-seed.js';
 import { readProjectIcon, saveProjectIcon } from '../../uploads.js';
 import { createDemoProject } from '../../project-demo.js';
-import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { rejectIfDenied, rejectIfProjectDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
 import { agentConfigRefusal, agentWideningDenied, isPrivilegedCaller, overrideAuthority, rejectOverride } from '../../users/privileged-overrides.js';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -94,13 +95,16 @@ function roleLlmRefusal(req: Request, slug: string, role: string, spec: RoleSpec
 const writerOf = (req: Request) => ({ privileged: isPrivilegedCaller(req), origin: todoOriginFromRequest(req) });
 
 export function registerRoutes(app: Router): void {
-  app.get('/api/projects', (_req, res) => {
+  app.get('/api/projects', (req, res) => {
     // Returns the slugs + their aggregated meta to avoid an N+1 fan-out
     // on the UI side (agents canvas and workspace picker both call it).
     // The returned colour is always defined: meta.color if present,
     // otherwise auto-derived from the name/slug so that consumers have
     // a visual signature even when the user configured nothing.
-    const slugs = listProjects();
+    // Project sharing: a member lists only its projects, a member of X never
+    // learns that Y exists (`users/project-access.ts`).
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    const slugs = visible === null ? listProjects() : listProjects().filter((slug) => visible.has(slug));
     const projects = slugs.map((slug) => {
       const meta = readMeta(slug);
       return {
@@ -116,8 +120,14 @@ export function registerRoutes(app: Router): void {
 
   // Poles. Reads are open like the project list; writing one is
   // `projects:manage`, the same permission as creating the projects it groups.
-  app.get('/api/workspaces', (_req, res) => {
-    try { res.json({ workspaces: listWorkspaceRecords() }); }
+  app.get('/api/workspaces', (req, res) => {
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    try {
+      const workspaces = listWorkspaceRecords();
+      res.json({
+        workspaces: visible === null ? workspaces : workspaces.map((w) => ({ ...w, projects: w.projects.filter((slug) => visible.has(slug)) })),
+      });
+    }
     catch (err) { res.status(500).json(apiError('project_request_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 
@@ -164,10 +174,13 @@ export function registerRoutes(app: Router): void {
   app.get('/api/projects/activity', (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
+      const visible = visibleProjectSlugs(viewerFromRequest(req));
+      const seen = visible === null ? null : new Set([...visible].map((slug) => slug.toLowerCase()));
       const byProject = new Map<string, number>();
       const bump = (slug: string | null | undefined, at: number | null | undefined) => {
         if (!slug || !at) return;
         const key = slug.toLowerCase();
+        if (seen && !seen.has(key)) return;
         byProject.set(key, Math.max(byProject.get(key) ?? 0, at));
       };
 
@@ -201,7 +214,9 @@ export function registerRoutes(app: Router): void {
   app.post('/api/projects', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     try {
-      const { project, warnings } = createProjectFromBody(req.body, writerOf(req));
+      // The account behind the request (a mission's launcher included) owns
+      // what it registers; the operator's daemon token is no account.
+      const { project, warnings } = createProjectFromBody(req.body, { ...writerOf(req), ownerUserId: req.auth?.user?.id ?? null });
       // The onboarding tour asks for it: a project it creates has its own
       // orchestrator, under the main agent, for its coder to report to. Route
       // only — the plugin facade runs in jobs, which have no cwd to seed from.
@@ -220,7 +235,11 @@ export function registerRoutes(app: Router): void {
   app.post('/api/projects/demo', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     try {
-      res.json(createDemoProject({ inherit: inheritedLlm(req.auth?.missionId), origin: todoOriginFromRequest(req) }));
+      res.json(createDemoProject({
+        inherit: inheritedLlm(req.auth?.missionId),
+        origin: todoOriginFromRequest(req),
+        ownerUserId: req.auth?.user?.id ?? null,
+      }));
     } catch (err) {
       res.status(500).json(apiError('demo_project_failed', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -261,6 +280,7 @@ export function registerRoutes(app: Router): void {
 
   app.delete('/api/projects/:slug', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     const query = projectRemovalQuery.safeParse(req.query);
     if (!query.success) {
       const detail = query.error.issues[0]?.message ?? 'invalid query';
@@ -283,12 +303,14 @@ export function registerRoutes(app: Router): void {
   });
 
   app.get('/api/projects/:slug/meta', (req, res) => {
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'view')) return;
     try { res.json({ meta: readMeta(req.params.slug) }); }
     catch (err) { res.status(400).json(apiError('project_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
 
   app.put('/api/projects/:slug/meta', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     try {
       const { meta, warnings } = updateProjectFromBody(req.params.slug, req.body, writerOf(req));
       res.json({ meta, ...(warnings.length ? { warnings } : {}) });
@@ -296,6 +318,7 @@ export function registerRoutes(app: Router): void {
   });
 
   app.get('/api/projects/:slug/roles', (req, res) => {
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'view')) return;
     try {
       const roles = readRoles(req.params.slug);
       // `resolved` says WHO would actually run each kind of task — the pin if
@@ -316,6 +339,7 @@ export function registerRoutes(app: Router): void {
 
   app.put('/api/projects/:slug/roles', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     const body = req.body as Record<string, unknown>;
     if (!body || typeof body !== 'object') {
       res.status(400).json(apiError('invalid_body', 'body must be an object {role: {agent, model?, permission_mode?}}'));
@@ -349,6 +373,7 @@ export function registerRoutes(app: Router): void {
 
   app.patch('/api/projects/:slug/roles/:role', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     try {
       const force = (req.body as Record<string, unknown> | undefined)?.force === true;
       const refusal = roleLlmRefusal(req, req.params.slug, req.params.role, parseRoleSpecInput(req.body));

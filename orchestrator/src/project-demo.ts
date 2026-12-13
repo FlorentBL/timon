@@ -98,7 +98,7 @@ function seedAgents(cwd: string | null | undefined, inherit: InheritedLlm | null
   return { orchestrator, coder: name && existsSync(agentDir(name)) ? name : null };
 }
 
-export function createDemoProject(opts: { inherit?: InheritedLlm | null; origin?: ProjectEventOrigin } = {}): DemoProjectResult {
+export function createDemoProject(opts: { inherit?: InheritedLlm | null; origin?: ProjectEventOrigin; ownerUserId?: string | null } = {}): DemoProjectResult {
   const inherit = opts.inherit ?? null;
   if (dbApi.getProjectRow(DEMO_PROJECT_SLUG)) {
     const meta = readMeta(DEMO_PROJECT_SLUG);
@@ -117,6 +117,7 @@ export function createDemoProject(opts: { inherit?: InheritedLlm | null; origin?
     cwd: realpathSync(dir),
     speech: 'A small project to try the agents on.',
   });
+  if (opts.ownerUserId) dbApi.setProjectOwner(DEMO_PROJECT_SLUG, opts.ownerUserId);
   bus.publish({ kind: 'project_created', slug: DEMO_PROJECT_SLUG, origin: opts.origin ?? { kind: 'system', id: null } });
   return { created: true, project: { slug: DEMO_PROJECT_SLUG, ...meta }, ...seedAgents(meta.cwd, inherit), warnings };
 }
