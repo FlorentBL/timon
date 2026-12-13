@@ -15,6 +15,7 @@ import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
 import { isPageSurfaceAllowed, useCapabilities } from '@/lib/capabilities';
 import { forgetAllChatMissions } from '@/lib/chat-mission-cache';
+import { forgetAccountPrivateStorage } from '@/lib/account-private-storage';
 import type { SettingsAccountView } from '@/lib/settings-layout';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -46,6 +47,8 @@ export function SettingsAccount({
       await fetch('/api/ui/auth/logout', { method: 'POST' });
       // A soft navigation keeps this module alive for whoever signs in next.
       forgetAllChatMissions();
+      // And the browser's storage outlives the session: drafts, recalled prompts, picked accounts.
+      forgetAccountPrivateStorage();
       router.replace('/login');
     } finally {
       setBusy(false);
