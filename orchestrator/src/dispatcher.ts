@@ -37,6 +37,7 @@ import { formatBytes } from './storage-failure.js';
 import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
+import { accountBlock, accountHolds } from './users/account-access.js';
 import { orchestratorForProject } from './main-agent.js';
 import { messageTime } from './message-dates.js';
 import { CONVENTION_ROLES, inheritedLlm, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
@@ -1151,6 +1152,47 @@ function blockTask(task: TaskRow, reason: string, message: DaemonMessage): void 
   dbApi.updateTaskStatus(task.id, 'BLOCKED', { blockedReason: reason, blockedReasonCode: message });
 }
 
+/** The right a task was queued under (`POST /api/tasks`, a routine, a trigger's `task` action). */
+export const TASK_QUEUE_PERMISSION = 'kanban:write';
+
+/** Tasks already reported as waiting for their suspended account, so the log says it once. */
+const ownerWaitLogged = new Set<string>();
+
+/**
+ * A task queued in an account's name, decided at the moment it would start,
+ * not at the moment it was queued:
+ *  - the account is disabled: blocked, with the reason — a person enables the
+ *    account or hands the task over;
+ *  - it no longer holds the right that queued the task: blocked too;
+ *  - the licence no longer serves it: the task waits, untouched, and starts
+ *    once the licence is back (a suspension preserves everything).
+ * `true` when the task must not start this tick.
+ */
+export function ownerHold(task: TaskRow): boolean {
+  const block = accountBlock(task.owner_user_id);
+  if (block === 'suspended') {
+    if (!ownerWaitLogged.has(task.id)) {
+      ownerWaitLogged.add(task.id);
+      console.log(`[dispatcher] task ${task.id} waiting: the licence no longer serves the account it runs for`);
+    }
+    return true;
+  }
+  ownerWaitLogged.delete(task.id);
+  if (block === 'inactive') {
+    blockTask(task,
+      'The account this task runs for is disabled: it was not started. Enable the account, or give the task to another account, then put it back in the queue.',
+      daemonMessage('task_owner_inactive'));
+    return true;
+  }
+  if (!accountHolds(task.owner_user_id, TASK_QUEUE_PERMISSION)) {
+    blockTask(task,
+      `The account this task runs for no longer holds ${TASK_QUEUE_PERMISSION}: it was not started. Give the right back, or give the task to another account, then put it back in the queue.`,
+      daemonMessage('task_owner_lacks_right', { permission: TASK_QUEUE_PERMISSION }));
+    return true;
+  }
+  return false;
+}
+
 /**
  * How the chain lands, read up the `deps` like `inheritedBase`: the first task
  * that carries an `integration_mode` or a `base_ref`. A `code-group` final merge
@@ -1784,6 +1826,9 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       lastWaitLogged.delete(task.id);
       continue;
     }
+    // Work queued in an account's name runs only while that account may act,
+    // and still holds the right that queued it.
+    if (ownerHold(task)) continue;
     // MERGE LOCK: only one merger at a time per repo. Merges all
     // converge onto the same `main`; two in parallel means two agents
     // stepping on each other while integrating, and one ends up

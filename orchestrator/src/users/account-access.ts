@@ -14,6 +14,7 @@
 import { dbApi } from '../db.js';
 import { assertFreeAccountAccess, freeAccountAllowed } from './free-access.js';
 import { isPluginOwner } from './api-tokens.js';
+import { userAllows } from './permissions.js';
 
 export type AccountBlock = 'inactive' | 'suspended';
 
@@ -23,6 +24,18 @@ export function accountBlock(userId: string | null | undefined): AccountBlock | 
   if (!user) return null;
   if (user.status !== 'active') return 'inactive';
   return freeAccountAllowed(user.id) ? null : 'suspended';
+}
+
+/**
+ * Whether `userId` holds `permission` right now, read from its current rights
+ * (a superadmin holds everything). What is not an account — a plugin, the
+ * system, an unknown id — is not judged here: `true`.
+ */
+export function accountHolds(userId: string | null | undefined, permission: string): boolean {
+  if (!userId || isPluginOwner(userId)) return true;
+  const user = dbApi.getUserById(userId);
+  if (!user) return true;
+  return userAllows(user, dbApi.listPermissionsForUser(user.id), permission);
 }
 
 /** The account a piece of work runs for was disabled: nothing runs in its name. */
