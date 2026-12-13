@@ -73,6 +73,7 @@ import { servedIconUrl } from '../../uploads.js';
 import { TitleModelBodySchema, effectiveTitleModel, instanceTitleModel, parseTitleModelChoice, serializeTitleModelChoice, titleBackends, titleChoiceRefusal } from '../../mission-title-model.js';
 import { apiError } from '../../api-error.js';
 import { timonToolAccess } from '../../mcp-tool-access.js';
+import { MAX_TOOLSET_NAMES, McpToolsetBodySchema, readMissionToolset, writeMissionToolset } from '../../mcp-toolset-store.js';
 import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
 import { findReplyTarget, messageTextOf, resolveReplyTo } from '../../reply-to.js';
 import { projectWritesOf } from '../../cross-project-writes.js';
@@ -1943,6 +1944,56 @@ export function registerRoutes(
     }
     try {
       res.json({ ok: true, ...(await timonToolAccess(owned.id, agent)) });
+    } catch {
+      res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
+    }
+  });
+
+  /*
+   * The tools the `timon` MCP server lists for a mission served its core toolset, in order (`mcp-toolset-store.ts`):
+   * the server writes it at each `tool_get` that opens a tool and replays it when a new process of the same mission
+   * starts. Authentication: an anonymous request is refused. Reading: a mission token reads its own mission only; a
+   * person or the CLI reads a mission they own. Writing: the mission's own token only, never a person's session nor
+   * the daemon token, so that no other caller can change what a conversation is shown.
+   */
+  app.get('/api/missions/:id/mcp-toolset', (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    if (auth.kind === 'api-token' && auth.missionId && auth.missionId !== req.params.id) {
+      res.status(403).json(apiError('mission_scope', 'a mission reads its own toolset only'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    res.json({ ok: true, names: readMissionToolset(owned.id) });
+  });
+
+  app.put('/api/missions/:id/mcp-toolset', async (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    if (auth.kind !== 'api-token' || auth.missionId !== req.params.id) {
+      res.status(403).json(apiError('mission_scope', 'only the mission\'s own token writes its toolset'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    const parsed = McpToolsetBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_toolset', `names: up to ${MAX_TOOLSET_NAMES} tool names`));
+      return;
+    }
+    const agent = dbApi.getMission(owned.id)?.agent_name;
+    if (!agent) {
+      res.status(404).json(apiError('mission_not_found', 'mission not found'));
+      return;
+    }
+    try {
+      const refusal = await writeMissionToolset(owned.id, agent, parsed.data.names);
+      if (refusal) {
+        res.status(400).json(apiError(refusal.code, refusal.message));
+        return;
+      }
+      res.json({ ok: true, names: parsed.data.names });
     } catch {
       res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
     }

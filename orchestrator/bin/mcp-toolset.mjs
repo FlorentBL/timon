@@ -15,6 +15,11 @@
  * after the others, the descriptions are static, and `tool_get` takes several names (or a family) so that one
  * call opens what a step needs. The server announces each opening (`notifications/tools/list_changed`); some
  * CLIs only read the new list at the next turn, which the answer of `tool_get` says.
+ *
+ * The list outlives the process. The server dies with its CLI (an idle reap, a new process per turn) while the
+ * conversation goes on, and its history names the tools `tool_get` opened: each opening hands the whole list to
+ * the daemon (`PUT /api/missions/:id/mcp-toolset`), and the next process of the same mission replays it, in the
+ * same order, before anything else. A new mission has no list and starts from the core.
  */
 
 /** The variable the daemon sets on the `timon` server (`providerMcpPlan`): `task`, `chat`, or absent. */
@@ -139,25 +144,55 @@ function requestedNames(args) {
  * when the rules cannot be read, and then nothing opens. `table` holds the short line of each tool
  * (`TIMON_COMPACT`). `listedForm` maps a full definition to the one listed: the compact one when the compact
  * catalogue is asked for too.
+ *
+ * `readSaved()` resolves the list a previous process of this mission left (`GET /api/missions/:id/mcp-toolset`),
+ * null when there is none; `save(names)` hands the list over after each opening. Both may throw: a list that
+ * cannot be read starts from the core, a list that cannot be saved still opens the tools in this process.
  */
-export function createToolset({ tools, profile, table, readAccess, listedForm = (tool) => tool }) {
+export function createToolset({
+  tools, profile, table, readAccess, listedForm = (tool) => tool,
+  readSaved = async () => null, save = async () => {},
+}) {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const core = new Set(CORES[profile] ?? CORE_TASK);
   /** The names listed, in the order listed: set at the first `tools/list`, then only appended to. */
   let open = null;
   let starting = null;
+  /** Saves run one after the other, so that a slow one never lands over a longer list. */
+  let saving = Promise.resolve();
 
   async function start() {
-    let access = { granted: [], denied: [] };
-    try {
-      access = await readAccess();
-    } catch (err) {
-      process.stderr.write(`[timon-mcp] toolset: the agent's tool rules could not be read, core only: ${err?.message ?? err}\n`);
-    }
+    const [access, saved] = await Promise.all([
+      readAccess().catch((err) => {
+        process.stderr.write(`[timon-mcp] toolset: the agent's tool rules could not be read, core only: ${err?.message ?? err}\n`);
+        return { granted: [], denied: [] };
+      }),
+      readSaved().catch((err) => {
+        process.stderr.write(`[timon-mcp] toolset: the mission's opened tools could not be read, starting from the core: ${err?.message ?? err}\n`);
+        return null;
+      }),
+    ]);
     const denied = new Set(access.denied);
     const granted = new Set(access.granted);
     // Catalogue order, never the order of the rules: two missions of one agent start from the same list.
-    open = tools.map((tool) => tool.name).filter((name) => !denied.has(name) && (core.has(name) || granted.has(name)));
+    const initial = tools.map((tool) => tool.name).filter((name) => !denied.has(name) && (core.has(name) || granted.has(name)));
+    if (!Array.isArray(saved)) {
+      open = initial;
+      return;
+    }
+    // The previous process's list, in its order: what the conversation was shown. A tool refused since, or gone
+    // from the catalogue, drops out; the start set the rules give now follows at the end, so nothing it holds is lost.
+    const replayed = [...new Set(saved)].filter((name) => typeof name === 'string' && byName.has(name) && !denied.has(name));
+    const kept = new Set(replayed);
+    open = [...replayed, ...initial.filter((name) => !kept.has(name))];
+  }
+
+  function persist() {
+    const names = [...open];
+    saving = saving.then(() => save(names)).catch((err) => {
+      process.stderr.write(`[timon-mcp] toolset: the opened tools could not be saved, a later process may not list them: ${err?.message ?? err}\n`);
+    });
+    return saving;
   }
 
   async function ensureStarted() {
@@ -236,6 +271,8 @@ export function createToolset({ tools, profile, table, readAccess, listedForm = 
     const listed = new Set(open);
     const opened = names.filter((name) => byName.has(name) && !listed.has(name));
     open.push(...opened);
+    // Saved before answering: the CLI may reap this process right after, and the next one must list them too.
+    if (opened.length) await persist();
     const help = names.map((name) => {
       const tool = name === TOOL_LIST.name ? TOOL_LIST : name === TOOL_GET.name ? TOOL_GET : byName.get(name);
       return `## ${tool.name}\n${tool.description}\nInput schema: ${JSON.stringify(tool.inputSchema)}`;

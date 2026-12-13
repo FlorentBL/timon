@@ -37,6 +37,7 @@ export const MISSION_REFERENCES: readonly MissionReference[] = [
   { table: 'mission_stats', column: 'mission_id', fate: 'delete', why: 'counters of its events' },
   { table: 'mission_prelude_fold', column: 'mission_id', fate: 'delete', why: 'display state of its history' },
   { table: 'mission_remote_resume', column: 'mission_id', fate: 'delete', why: 'how to resume it on another machine' },
+  { table: 'mission_mcp_toolset', column: 'mission_id', fate: 'delete', why: 'the timon MCP tools its thread opened' },
   { table: 'mission_rewind_pending', column: 'mission_id', fate: 'delete', why: 'a rewind of its thread waiting for its next spawn' },
   { table: 'mission_project_writes', column: 'mission_id', fate: 'delete', why: 'its writes into other projects' },
   { table: 'mission_user_state', column: 'mission_id', fate: 'delete', why: 'per-account archive and pin of it' },
