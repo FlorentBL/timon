@@ -838,7 +838,7 @@ test('the menu says each case in the editor\'s words; its tooltip names the bran
     try {
       await pipelinesRead(r);
       assert.equal(lineText(), 'Directly in main', 'a built-in follows a project that merges locally');
-      assert.equal(integration().title, 'Directly on main');
+      assert.equal(integration().title, 'Directly in main');
       await r.select(menu('A'), 'merged-flow');
       assert.equal(lineText(), 'On a branch, merged into main at the end');
       assert.equal(integration().title, 'Branch feat/branch-job, merged into main at the end');

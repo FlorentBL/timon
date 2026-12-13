@@ -103,7 +103,7 @@
         "resolvesIssuesHint": "Its pull request closes the GitHub issues of its ideas, even when other jobs work on them too"
       },
       "landing": {
-        "target": "Directly on {target}",
+        "target": "Directly in {target}",
         "merged": "Branch {branch}, merged into {target} at the end",
         "pr": "Branch {branch}, a pull request into {target} at the end",
         "kept": "Branch {branch}, kept",
