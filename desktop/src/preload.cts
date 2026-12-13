@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('timonDesktop', {
   selectPluginSource: (kind: 'folder' | 'archive'): Promise<string | null> => ipcRenderer.invoke('timon:select-plugin-source', kind),
   selectExecutable: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke('timon:select-executable', defaultPath),
   revealPath: (request: { agentId: string; path: string }): Promise<unknown> => ipcRenderer.invoke('timon:reveal-path', request),
+  // An agent and a path inside its folder, never an absolute path: the main process asks the daemon.
+  openFile: (request: { agentId: string; path: string }): Promise<unknown> => ipcRenderer.invoke('timon:open-file', request),
   setupRestartPending: (): Promise<boolean> => ipcRenderer.invoke('timon:setup-restart-pending'),
   restartAfterSetup: (): Promise<void> => ipcRenderer.invoke('timon:restart-after-setup'),
   // End of a first setup: the service takes over, then the window opens `route`, a path of the interface.

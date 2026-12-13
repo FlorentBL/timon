@@ -83,6 +83,7 @@ import {
   selectDirectory, selectExecutable, selectPluginSource, SELECT_DIRECTORY_CHANNEL, SELECT_EXECUTABLE_CHANNEL, SELECT_PLUGIN_SOURCE_CHANNEL,
 } from './directory-picker.js';
 import { revealEntry, REVEAL_PATH_CHANNEL } from './reveal-path.js';
+import { openEntryWithApp, OPEN_FILE_CHANNEL } from './open-file.js';
 import { TailscaleInstaller, TAILSCALE_INSTALLER_CHANNEL, TAILSCALE_OPEN_APP_CHANNEL } from './tailscale-installer.js';
 import {
   keepCurrentData, requestRestore, restoreDialog, restoreOffer, restoreOutcome, restorePending,
@@ -2611,6 +2612,29 @@ function startShell(): void {
   // the local daemon verified, for this machine, into the data directory. Pages of
   // another machine neither start it nor hear of it: it updates this app.
   const localPage = (caller: Caller | null): boolean => caller !== null && (caller.page.machineId === null || caller.page.machineId === LOCAL_MACHINE_ID);
+  // "Open with the system application" in the file preview: the daemon checks
+  // the file, this process opens it in the user's session (`open-file.ts`).
+  ipcMain.handle(OPEN_FILE_CHANNEL, (event, request: unknown) => openEntryWithApp(senderOf(event), senderOrigin(event), request, {
+    platform: process.platform,
+    localPage: localPage(senderPage(event)),
+    callRoute: async (agentId, path) => {
+      const caller = senderPage(event);
+      if (!caller) throw new Error('The Timon window is closed.');
+      const res = await pageFetch(caller)(
+        `${caller.record.origin}/api/ui/agents/${encodeURIComponent(agentId)}/files/desktop-open`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path }),
+          credentials: 'include',
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      return { status: res.status, body: await res.json().catch(() => null) as unknown };
+    },
+    stat: (path) => statSync(path, { throwIfNoEntry: false }) ?? null,
+    openPath: (path) => shell.openPath(path),
+  }));
   let updates: UpdateController | null = null;
   const updateController = (): UpdateController => {
     if (updates) return updates;
