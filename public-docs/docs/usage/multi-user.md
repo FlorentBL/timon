@@ -41,6 +41,15 @@ When you update an installation where members already ran missions on the comput
 
 Several people can sign in in turn on the same browser. **Sign out** forgets what Timon kept for you in that browser: composer drafts, the prompts the arrow key recalls, attachments waiting to be sent, queued messages, answers being typed in a form, and the model or subscription account picked for an agent. When someone signs in where another person left without signing out (their session expired, for example), the same things are forgotten before the app opens. The browser's preferences (theme, language, dictation, layout) are kept. Timon cannot clear what the browser itself keeps, such as its history, saved passwords and downloads: on a shared computer, give each person their own profile of the operating system or of the browser.
 
+## When an access is removed
+
+Disabling an account, taking a permission away from its group, or losing the pro licence takes effect on what is already running, not only at the next sign-in:
+
+- **Open screens and connections.** The account's live updates, web terminals and Chrome extension connections close at once when the account is disabled, and within 15 seconds when a permission or the licence changes. The browser then signs in again, or sees only what is still allowed.
+- **Running missions.** A disabled account's missions stop at once. A suspended account's missions (licence ended, Multi-user turned off) stop after one minute, so that restarting Multi-user does not cut them. A stopped mission keeps its history.
+- **Planned work.** A task queued in the Kanban or created by a routine runs only if its account may still run it at that moment: a disabled account's task, or one whose account lost **Create and update Kanban tasks** (`kanban:write`), is blocked with the reason on its card; a suspended account's task waits until access comes back. Triggers check the rights of their account each time they fire.
+- **Account administration.** Inviting, disabling or editing accounts on the Team page is done by a person: a mission, even one started by the administrator, and the CLI's daemon token are refused.
+
 ## Access to the Providers screen
 
 **Settings → AI models → Providers** is offered to the other accounts at one of three levels, chosen for each permission set on the Team page (**Permissions**, then **Providers screen**):
@@ -57,7 +66,7 @@ When you update an installation whose accounts managed their own subscription ac
 
 ## Without it
 
-If the licence ends, or Multi-user is removed or turned off, **only the administrator keeps access**. The other accounts are suspended, never deleted: they cannot sign in, but their missions, settings and data stay where they are. The administrator sees a card explaining why. Access comes back, unchanged, as soon as the pro licence and Multi-user are both there again.
+If the licence ends, or Multi-user is removed or turned off, **only the administrator keeps access**. The other accounts are suspended, never deleted: they cannot sign in and their running missions stop, but their missions' history, settings and data stay where they are. The administrator sees a card explaining why. Access comes back, unchanged, as soon as the pro licence and Multi-user are both there again.
 
 ## Upgrading an installation that already has several accounts
 

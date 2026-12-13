@@ -1,6 +1,6 @@
 import { daemonMessage } from './daemon-message.js';
 import type { DispatchHold } from './dispatch-wait.js';
-import { assertFreeAccountAccess } from './users/free-access.js';
+import { assertAccountMayAct } from './users/account-access.js';
 import { noteProviderSignedIn, noteProviderSignedOut } from './backends/sign-in-state.js';
 import { assertLicensedExecution } from './license/capabilities.js';
 import { licenseState } from './license/runtime.js';
@@ -2064,7 +2064,7 @@ export async function spawnAgent(
   // casing.
   agentName = canonicalAgentName(agentName);
   const ownerUserId = ownerForSpawn({ ownerUserId: opts.ownerUserId, sourceChannel: source?.channel });
-  assertFreeAccountAccess(ownerUserId);
+  assertAccountMayAct(ownerUserId);
   const browserCfg = loadConfig(agentName);
   const workflowRun = opts.workflow ? dbApi.getWorkflowRun(opts.workflow.runId) : null;
   const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
@@ -2699,7 +2699,7 @@ async function spawnTurn(args: {
   const missionRow = dbApi.getMission(missionId);
   // Exclude this turn when deciding whether any prior context survived.
   const historyEventId = dbApi.getLastEventId(missionId);
-  assertFreeAccountAccess(missionRow?.owner_user_id);
+  assertAccountMayAct(missionRow?.owner_user_id);
   if (missionRow) {
     const workflowRun = missionRow.workflow_run_id ? dbApi.getWorkflowRun(missionRow.workflow_run_id) : null;
     const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
@@ -3421,7 +3421,7 @@ export async function sendToAgent(
   turn: { agentCommand?: boolean; replayContext?: boolean } = {},
 ): Promise<SendOutcome> {
   assertLicensedExecution(licenseState());
-  assertFreeAccountAccess(dbApi.getMission(missionId)?.owner_user_id);
+  assertAccountMayAct(dbApi.getMission(missionId)?.owner_user_id);
   if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // A new input starts a new turn: a replay still waiting would answer a
   // request nobody is asking any more.
@@ -3877,7 +3877,7 @@ export async function setMissionModel(
 ): Promise<ModelSwitchOutcome | null> {
   const m = dbApi.getMission(missionId);
   if (!m) return null;
-  assertFreeAccountAccess(m.owner_user_id);
+  assertAccountMayAct(m.owner_user_id);
 
   const cfg = loadConfig(m.agent_name);
   const backendName = m.backend_override ?? cfg.backend ?? defaultBackendName();
@@ -4369,7 +4369,7 @@ export async function switchMissionBackend(
   assertLicensedExecution(licenseState());
   const m = dbApi.getMission(missionId);
   if (!m) return null;
-  assertFreeAccountAccess(m.owner_user_id);
+  assertAccountMayAct(m.owner_user_id);
 
   if (backendSwitches.has(missionId)) {
     throw new TurnInFlightError('a backend switch is in progress — wait for it to finish');
@@ -4740,7 +4740,7 @@ export async function steerMission(
 ): Promise<SteerResult> {
   assertLicensedExecution(licenseState());
   const mission = dbApi.getMission(missionId);
-  assertFreeAccountAccess(mission?.owner_user_id);
+  assertAccountMayAct(mission?.owner_user_id);
   if (!mission) return { outcome: 'not_running' };
   const live = running.get(missionId);
   if (!live || !live.turnActive) return { outcome: 'no_turn' };
