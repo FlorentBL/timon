@@ -474,7 +474,9 @@ export class MissionConfinementRequiredError extends MissionFenceRefusedError {
   }
 }
 
-export type ConfinementMissing = 'off' | 'no-fence' | 'partial-fence' | 'host-sign-in' | 'home-folder';
+// Snake case: the interface selects its sentence on this value, and an ICU
+// selector cannot hold a hyphen.
+export type ConfinementMissing = 'off' | 'no_fence' | 'partial_fence' | 'host_sign_in' | 'home_folder';
 
 /**
  * The fence applies, and refuses a path the launch hands the CLI
@@ -740,18 +742,18 @@ export function confinedLaunchProblem(
   target: Pick<FenceTarget, 'account' | 'backend' | 'cwd' | 'home'>,
 ): { missing: ConfinementMissing; detail: string } | null {
   const guarantee = confinementGuaranteeProblem(mechanism, abi);
-  if (guarantee) return { missing: 'partial-fence', detail: `${guarantee}.` };
+  if (guarantee) return { missing: 'partial_fence', detail: `${guarantee}.` };
   const home = resolvePath(target.home ?? homedir());
   if (!target.account && backendHomeStateDirs(target.backend, home).length > 0) {
     return {
-      missing: 'host-sign-in',
+      missing: 'host_sign_in',
       detail: `it would run on this computer's own sign-in of ${target.backend ?? 'its backend'}, whose folder holds the operator's sign-in and conversations: give the account a subscription account of its own.`,
     };
   }
   if (target.cwd) {
     const rel = relative(resolvePath(target.cwd), home);
     if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) {
-      return { missing: 'home-folder', detail: 'its working folder is the whole home folder, or holds it: give its agent a project folder.' };
+      return { missing: 'home_folder', detail: 'its working folder is the whole home folder, or holds it: give its agent a project folder.' };
     }
   }
   return null;
@@ -783,7 +785,7 @@ export function fenceMissionCommand(
       const reason = status.state === 'ready' ? 'the fence cannot be applied' : status.reason;
       const why = status.state === 'tampered' ? `${reason}. The Timon package may have been altered: reinstall it.` : `${reason}.`;
       if (mode === 'off') throw new MissionConfinementRequiredError('off', 'host.isolation.filesystem is "off".');
-      throw new MissionConfinementRequiredError('no-fence', `this machine cannot fence it: ${why}`);
+      throw new MissionConfinementRequiredError('no_fence', `this machine cannot fence it: ${why}`);
     }
     const decision = fenceLaunchDecision(mode, status);
     if (decision.action === 'refuse') throw new MissionFenceRefusedError(decision.error);
