@@ -977,6 +977,7 @@ export function createPluginContext(
     if (!host.projects) throw new Error('Project host unavailable');
     return host.projects.open({
       pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage, ownerUserId: job ? null : owner,
+      viewer: job ? null : viewer,
     });
   };
 
