@@ -1,6 +1,6 @@
 /**
  * The decision of project sharing, on the acceptance scenario of the Pro audit:
- * Alice and Bob work on X, Bob alone owns Y, Chloé is outside the team.
+ * Alice and Bob work on X, Bob alone owns Y, Chloe is outside the team.
  *
  * The tests run in order: the install starts open, the first registered source
  * switches it to members-only for good.
@@ -23,7 +23,7 @@ const { permissionCatalog } = await import('./permission-catalog.js');
 const root = createTestAccount(dbApi, { email: 'share-root@test.local', name: 'Root', passwordHash: 'unused', isSuperadmin: true });
 const alice = createTestAccount(dbApi, { email: 'share-alice@test.local', name: 'Alice', passwordHash: 'unused' });
 const bob = createTestAccount(dbApi, { email: 'share-bob@test.local', name: 'Bob', passwordHash: 'unused' });
-const chloe = createTestAccount(dbApi, { email: 'share-chloe@test.local', name: 'Chloé', passwordHash: 'unused' });
+const chloe = createTestAccount(dbApi, { email: 'share-chloe@test.local', name: 'Chloe', passwordHash: 'unused' });
 const auditor = createTestAccount(dbApi, { email: 'share-auditor@test.local', name: 'Auditor', passwordHash: 'unused' });
 for (const account of [alice, bob, chloe]) grantTestPermissions(dbApi, account.id, ['kanban:read', 'kanban:write']);
 grantTestPermissions(dbApi, auditor.id, ['projects:access:all']);
@@ -85,7 +85,7 @@ test('Bob keeps his highest role on X and manages Y, which he registered', () =>
   assert.deepEqual([...visibleProjectSlugs(session(bob))!].sort(), ['x', 'y']);
 });
 
-test('Chloé, outside the team, reaches no project', () => {
+test('Chloe, outside the team, reaches no project', () => {
   for (const slug of ['x', 'y', 'missing']) {
     assert.equal(projectAccess(session(chloe), slug).role, null);
     assert.equal(projectAllows(session(chloe), slug, 'view'), false);

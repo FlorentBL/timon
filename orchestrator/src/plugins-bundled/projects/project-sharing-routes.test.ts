@@ -1,6 +1,6 @@
 /**
  * The routes of one project under project sharing: Alice and Bob on X, Bob
- * alone on Y (he registered it), Chloé outside the team.
+ * alone on Y (he registered it), Chloe outside the team.
  *
  * A caller who may not see a project gets the 404 of a project that does not
  * exist; a member whose role is too low gets a 403 `project_role_denied`; the
@@ -28,7 +28,7 @@ const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 const root = createTestAccount(dbApi, { email: 'routes-root@test.local', name: 'Root', passwordHash: 'unused', isSuperadmin: true });
 const alice = createTestAccount(dbApi, { email: 'routes-alice@test.local', name: 'Alice', passwordHash: 'unused' });
 const bob = createTestAccount(dbApi, { email: 'routes-bob@test.local', name: 'Bob', passwordHash: 'unused' });
-const chloe = createTestAccount(dbApi, { email: 'routes-chloe@test.local', name: 'Chloé', passwordHash: 'unused' });
+const chloe = createTestAccount(dbApi, { email: 'routes-chloe@test.local', name: 'Chloe', passwordHash: 'unused' });
 for (const account of [alice, bob, chloe]) grantTestPermissions(dbApi, account.id, ['projects:read', 'projects:manage']);
 
 createProject('x', { name: 'X' });
@@ -106,7 +106,7 @@ test('an anonymous caller is refused by the real auth middleware', async () => {
   }
 });
 
-test('Chloé, outside the team, gets the 404 of a project that does not exist', async () => {
+test('Chloe, outside the team, gets the 404 of a project that does not exist', async () => {
   await withServer(async (call) => {
     for (const slug of ['x', 'y']) {
       for (const suffix of READS) {
