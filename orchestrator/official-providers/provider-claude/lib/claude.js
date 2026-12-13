@@ -163,6 +163,12 @@ function anthropicHost(url) {
     }
 }
 
+/** Whether a launch with environment `env` talks to another endpoint than Anthropic's own API. */
+export function thirdPartyEndpoint(env, inherited = process.env) {
+    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
+    return !!base && !anthropicHost(base);
+}
+
 /**
  * Tool search off on any endpoint that is not Anthropic's own. With it on, the CLI declares MCP
  * tools as deferred and sends their schema as a `tool_reference` block once `ToolSearch` selects
@@ -172,8 +178,7 @@ function anthropicHost(url) {
  * value the profile sets itself is kept.
  */
 export function withToolSearchEnv(env, inherited = process.env) {
-    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
-    if (!base || anthropicHost(base))
+    if (!thirdPartyEndpoint(env, inherited))
         return env;
     if (env && typeof env[TOOL_SEARCH_ENV] === 'string')
         return env;
@@ -325,7 +330,9 @@ function answerHostRequest(io, requestId, answer) {
     }
 }
 
-async function buildArgs(opts, thinkingArgs, toolset) {
+/** `endpoint`: what the launch's environment says of its API (`toolset`, `thirdParty`), read by `buildSpawn`. */
+async function buildArgs(opts, thinkingArgs, endpoint) {
+ const toolset = endpoint.toolset;
  const cfg = opts.cfg;
  const scratch = await services.scratch.mission(opts);
  scratch.writeFile('system-prompt.md', appendedSystemPrompt(opts));
@@ -374,8 +381,11 @@ async function buildArgs(opts, thinkingArgs, toolset) {
    : {};
  // `--disallowedTools` hides the tools of an excluded claude.ai connector but not its server
  // instructions, which are sent in every request (#318). Claude Code's only switch is all-or-nothing
- // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector.
- const settings = { ...(guard ?? {}), ...permissions, ...(plan.allAccountConnectorsExcluded ? { disableClaudeAiConnectors: true } : {}) };
+ // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector,
+ // or when the model is not Anthropic's (`endpoint.thirdParty`): the account's mail, files and chats are not
+ // handed to another vendor's model, and their schemas, never deferred there, do not fill its window.
+ const cutConnectors = plan.allAccountConnectorsExcluded || endpoint.thirdParty;
+ const settings = { ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}) };
  if (Object.keys(settings).length && platform === 'win32') {
    scratch.writeFile('write-guard-settings.json', JSON.stringify(settings));
    args.push('--settings', scratch.resolve('write-guard-settings.json'));
@@ -478,8 +488,8 @@ const legacy = {
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
         const spawnEnv = withToolSearchEnv(withThinkingEnv(env, thinking.env));
-        // After the environment: the endpoint it names decides the toolset of the `timon` server.
-        const args = await buildArgs(opts, thinking.args, claudeToolset(spawnEnv));
+        // After the environment: the endpoint it names decides the toolset of the `timon` server and the connectors.
+        const args = await buildArgs(opts, thinking.args, { toolset: claudeToolset(spawnEnv), thirdParty: thirdPartyEndpoint(spawnEnv) });
         if (opts.resumeSession)
             args.push('--resume', opts.resumeSession);
         // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
