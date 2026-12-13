@@ -337,8 +337,11 @@ test('the rings open their detail on click, under them on the line and beside th
         assert.ok(wcagContrast(stroke, [1, 1, 1]) >= 3, `${stroke} meets >= 3:1 contrast on light popover surface`);
       }
       assert.equal(panel.querySelectorAll('[data-history-legend]').length, 0, 'no static legend is rendered below the trend chart');
+      assert.equal(chart.hasAttribute('tabindex'), false, 'trend chart is not focusable or selectable');
+      assert.equal(chart.hasAttribute('aria-keyshortcuts'), false, 'trend chart advertises no keyboard selection shortcuts');
+      assert.equal(chart.getAttribute('class'), 'h-16 w-full select-none outline-none touch-pan-y', 'trend chart is non-selectable and carries no border or focus ring');
       const idleTooltip = panel.querySelector<HTMLElement>('[role="tooltip"]');
-      assert.match(idleTooltip?.textContent ?? '', /Hover over the chart/, 'idle tooltip shows hint without static provider labels');
+      assert.equal(idleTooltip?.textContent, 'Hover over the chart to inspect usage.', 'idle tooltip shows hover-only hint without static provider labels');
       assert.ok(idleTooltip?.firstElementChild?.className.includes('text-muted-foreground'), 'idle hint uses accessible muted foreground token');
       const hitArea = chart.firstElementChild;
       assert.equal(hitArea?.tagName.toLowerCase(), 'rect', 'the plot has a background hit area');
@@ -347,6 +350,12 @@ test('the rings open their detail on click, under them on the line and beside th
       Object.defineProperty(chart, 'getBoundingClientRect', {
         value: () => ({ left: 0, top: 0, right: 300, bottom: 64, width: 300, height: 64, x: 0, y: 0, toJSON: () => ({}) }),
       });
+      await React.act(async () => {
+        hitArea!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: 257, clientY: 3 }));
+        chart.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      });
+      assert.ok(!chart.querySelector('[data-hover-guide]'), 'click and keyboard events do not select a point on the trend chart');
+      assert.equal(panel.querySelector('[role="tooltip"]')?.textContent, 'Hover over the chart to inspect usage.');
       await React.act(async () => {
         hitArea!.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, clientX: 90, clientY: 3 }));
       });
@@ -385,6 +394,11 @@ test('the rings open their detail on click, under them on the line and beside th
       }
       assert.equal(tooltip?.nextElementSibling, chart, 'the tooltip stays in flow and cannot escape its layout');
       assert.doesNotMatch(tooltip?.className ?? '', /(?:^|\s)(?:absolute|fixed)(?:\s|$)/, 'the tooltip is not clipped by overflowing parents');
+      await React.act(async () => {
+        chart.dispatchEvent(new dom.window.MouseEvent('pointerout', { bubbles: true, relatedTarget: dom.window.document.body }));
+      });
+      assert.ok(!chart.querySelector('[data-hover-guide]'), 'pointer leave clears the time guide');
+      assert.equal(tooltip?.textContent, 'Hover over the chart to inspect usage.', 'pointer leave clears the usage KPIs');
       await React.act(async () => { button.click(); });
       assert.ok(!document.querySelector('[role="dialog"]'), 'a second click closes it');
     }
@@ -595,15 +609,27 @@ test('cockpit widget separates measured two-column tiles from unmeasured rows, m
 
     const chart = document.querySelector<SVGSVGElement>('svg[aria-label="Usage over the last seven days"]');
     assert.ok(chart, 'seven-day history chart renders');
+    assert.equal(chart.hasAttribute('tabindex'), false, 'cockpit trend chart is not focusable');
     assert.equal(document.querySelectorAll('[data-history-legend]').length, 0, 'no static legend renders below the cockpit trend chart');
     const singleDot = chart.querySelector<SVGCircleElement>('circle[data-series-point="claude"]');
     assert.ok(singleDot, 'single-snapshot provider renders a visible point marker');
     assert.equal(singleDot.getAttribute('r'), '3');
     assert.equal(Number(singleDot.getAttribute('cy')).toFixed(2), (56 - 42 * 0.48).toFixed(2), 'dot sits at exact consumption height');
+    Object.defineProperty(chart, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, right: 300, bottom: 64, width: 300, height: 64, x: 0, y: 0, toJSON: () => ({}) }),
+    });
     await React.act(async () => {
       chart.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     });
-    assert.match(document.querySelector('[role="tooltip"]')?.textContent ?? '', /Claude 42%/, 'keyboard navigation reveals provider label and percentage in tooltip');
+    assert.equal(document.querySelector('[role="tooltip"]')?.textContent, 'Hover over the chart to inspect usage.', 'keyboard events do not select chart points');
+    await React.act(async () => {
+      chart.firstElementChild!.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, clientX: 295, clientY: 10 }));
+    });
+    assert.match(document.querySelector('[role="tooltip"]')?.textContent ?? '', /Claude 42%/, 'hovering over the timeline reveals provider label and percentage in tooltip');
+    await React.act(async () => {
+      chart.dispatchEvent(new dom.window.MouseEvent('pointerout', { bubbles: true, relatedTarget: dom.window.document.body }));
+    });
+    assert.equal(document.querySelector('[role="tooltip"]')?.textContent, 'Hover over the chart to inspect usage.', 'leaving the chart resets the tooltip');
   } finally {
     await React.act(async () => { root.unmount(); });
     dispose();

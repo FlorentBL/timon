@@ -41,7 +41,7 @@ const t = createTranslator({
     history: 'Trend',
     lastSevenDays: 'last 7 days',
     historyLabel: 'Usage over the last seven days',
-    historyHint: 'Hover over the chart or focus it and use the arrow keys to inspect usage.',
+    historyHint: 'Hover over the chart to inspect usage.',
     historyEmpty: 'No usage history yet.',
     extraCredits: 'Extra credits',
     resetUnknown: 'reset unknown',
@@ -87,7 +87,7 @@ const t = createTranslator({
     history: 'Tendance',
     lastSevenDays: '7 derniers jours',
     historyLabel: 'Usage sur les sept derniers jours',
-    historyHint: 'Survolez le graphique ou sélectionnez-le et utilisez les flèches pour voir l’usage.',
+    historyHint: 'Survolez le graphique pour voir l’usage.',
     historyEmpty: 'Aucun historique d’usage.',
     extraCredits: 'Crédits additionnels',
     resetUnknown: 'réinitialisation inconnue',
@@ -133,7 +133,7 @@ const t = createTranslator({
     history: '趋势',
     lastSevenDays: '最近 7 天',
     historyLabel: '最近七天的用量',
-    historyHint: '将鼠标悬停在图表上，或聚焦后使用方向键查看用量。',
+    historyHint: '将鼠标悬停在图表上以查看用量。',
     historyEmpty: '暂无用量历史。',
     extraCredits: '额外额度',
     resetUnknown: '重置时间未知',
@@ -645,24 +645,6 @@ function QuotaHistory({ history, entries, className = '' }) {
     const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width))
     setHoveredAt(cutoff + fraction * HISTORY_WINDOW_MS)
   }
-  const moveByKeyboard = (event) => {
-    if (!allPoints.length) return
-    const times = [...new Set(allPoints.map((point) => point.at))]
-    const current = selected ? times.indexOf(selected.at) : -1
-    if (event.key === 'Escape') {
-      setHoveredAt(null)
-      return
-    }
-    let next = null
-    if (event.key === 'ArrowRight') next = Math.min(times.length - 1, current + 1)
-    if (event.key === 'ArrowLeft') next = Math.max(0, current < 0 ? times.length - 1 : current - 1)
-    if (event.key === 'Home') next = 0
-    if (event.key === 'End') next = times.length - 1
-    if (next !== null) {
-      event.preventDefault()
-      setHoveredAt(times[next])
-    }
-  }
   const formattedAt = selected
     ? new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(selected.at))
     : null
@@ -698,15 +680,11 @@ function QuotaHistory({ history, entries, className = '' }) {
       viewBox: '0 0 300 64',
       preserveAspectRatio: 'none',
       role: 'img',
-      tabIndex: 0,
       'aria-label': t('historyLabel'),
       'aria-describedby': tooltipId,
-      'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Escape',
       onPointerMove: selectAtPointer,
       onPointerLeave: () => setHoveredAt(null),
-      onClick: selectAtPointer,
-      onKeyDown: moveByKeyboard,
-      className: 'h-16 w-full touch-pan-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      className: 'h-16 w-full select-none outline-none touch-pan-y',
     },
     h('rect', { x: 0, y: 0, width: 300, height: 64, fill: 'transparent', pointerEvents: 'all' }),
     [1, 2, 3, 4, 5, 6].map((day) => h('line', {

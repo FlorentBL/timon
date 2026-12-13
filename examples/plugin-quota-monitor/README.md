@@ -30,8 +30,9 @@ rows; in a wide zone, the seven-day trend sits above the same provider tiles.
 Each provider shows concentric usage rings — short-term hourly or daily quota
 inside and weekly or monthly quota outside, or a single ring when one window is
 reported — around a scaled brand mark (including fallbacks for Mistral Vibe and
-other known backends), and the chart pairs a high-contrast dual-theme palette
-and visible point markers with a hover or focus time guide and tooltip.
+other known backends), and the borderless chart pairs a high-contrast
+dual-theme palette and visible point markers with a hover-only time guide and
+usage tooltip.
 
 ## Capabilities used
 

@@ -131,6 +131,28 @@ window.quotaTest = {
     const tooltip = footer.querySelector('[role="tooltip"]');
     const chartBox = chart.getBoundingClientRect();
     assert(chartBox.width > 0, 'trend chart has no layout width');
+    assert(!chart.hasAttribute('tabindex'), 'trend chart must not be focusable');
+    assert(!chart.hasAttribute('aria-keyshortcuts'), 'trend chart must not advertise keyboard shortcuts');
+    const chartStyle = getComputedStyle(chart);
+    assert(chartStyle.userSelect === 'none', 'trend chart must not be selectable');
+    assert(
+      chartStyle.borderTopWidth === '0px'
+        && chartStyle.borderRightWidth === '0px'
+        && chartStyle.borderBottomWidth === '0px'
+        && chartStyle.borderLeftWidth === '0px'
+        && chartStyle.boxShadow === 'none'
+        && (chartStyle.outlineStyle === 'none' || chartStyle.outlineColor === 'rgba(0, 0, 0, 0)'),
+      'trend chart must not render a border or focus outline',
+    );
+    chart.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, clientX: chartBox.right, clientY: chartBox.top + chartBox.height / 2,
+    }));
+    chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    await frame();
+    assert(
+      !chart.querySelector('[data-hover-guide]') && tooltip.textContent === 'Hover over the chart to inspect usage.',
+      'clicking or pressing keys must not select the trend chart',
+    );
     chart.dispatchEvent(new PointerEvent('pointermove', {
       bubbles: true, clientX: chartBox.left + chartBox.width * 0.5, clientY: chartBox.top + chartBox.height / 2,
     }));
@@ -152,7 +174,7 @@ window.quotaTest = {
     );
     chart.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await frame();
-    assert(!chart.querySelector('[data-hover-guide]') && tooltip.textContent.includes('Hover over the chart'),
+    assert(!chart.querySelector('[data-hover-guide]') && tooltip.textContent === 'Hover over the chart to inspect usage.',
       'trend hover did not reset on leave');
     const box = panel.getBoundingClientRect();
     assert(header.getBoundingClientRect().top >= box.top - 1 && footer.getBoundingClientRect().bottom <= box.bottom + 1,
