@@ -15,6 +15,11 @@ import { registerDeviceRoutes } from '../../users/devices-http.js';
 import { recordExistingAppearance } from '../../appearance.js';
 import { DEVICE_CONNECTION_SWEEP_MS } from '../../users/device-connections.js';
 import { sweepDeviceConnections } from '../../users/devices.js';
+import {
+  closeUserConnections, LIVE_CONNECTION_SWEEP_MS, requestLiveConnectionSweep, sweepLiveConnections,
+} from '../../users/live-connections.js';
+import { onAccountChange } from '../../users/account-changes.js';
+import { bus, type BusEvent } from '../../bus.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/users',
@@ -34,6 +39,21 @@ export function apply(ctx: Context): void {
     const timer = setInterval(() => { sweepDeviceConnections(); }, DEVICE_CONNECTION_SWEEP_MS);
     timer.unref?.();
     return () => clearInterval(timer);
+  });
+  // Every stream, shell and extension channel an account holds open is
+  // re-checked within `LIVE_CONNECTION_SWEEP_MS`, and right after what can
+  // narrow an access: a licence change, an account leaving `active`.
+  ctx.effect(() => {
+    const timer = setInterval(() => { sweepLiveConnections(); }, LIVE_CONNECTION_SWEEP_MS);
+    timer.unref?.();
+    const onEvent = (ev: BusEvent): void => {
+      if (ev.kind === 'license_changed') requestLiveConnectionSweep();
+    };
+    bus.on('event', onEvent);
+    const offAccount = onAccountChange((change) => {
+      if (change.status !== 'active') closeUserConnections(change.userId);
+    });
+    return () => { clearInterval(timer); bus.off('event', onEvent); offAccount(); };
   });
   recordExistingAppearance();
   console.warn('[users] daemon-token remains CLI/operator superadmin; agents receive a per-mission api_token');
