@@ -63,11 +63,16 @@ dbApi.createMission(leadMission, 'lead', 'test', undefined, bob.id);
 const narrowMission = randomUUID();
 dbApi.createMission(narrowMission, 'narrow', 'test', undefined, bob.id);
 const FULL = ['triggers:manage', 'notify', 'kanban:write'];
+// A mission token holds the cap ∩ its account's rights: Bob's agents act with
+// FULL, so Bob's account holds it — a trigger re-checks its owner's rights at
+// every run. The rightless session is another account's.
+grantTestPermissions(dbApi, bob.id, FULL);
+const rightless = createTestAccount(dbApi, { email: 'trig-rightless@example.com', name: 'Rightless', passwordHash: 'x', isSuperadmin: false });
 
 /** Identities a real login would produce, injected to test the route logic. */
 const IDENTITIES: Record<string, RequestAuth> = {
   admin: { kind: 'session', user: admin, isSuperadmin: true },
-  bob: { kind: 'session', user: bob, isSuperadmin: false },
+  bob: { kind: 'session', user: rightless, isSuperadmin: false },
   'agent-notify': { kind: 'api-token', user: bob, isSuperadmin: false, permissions: ['triggers:manage', 'notify'], missionId: bobMission },
   'agent-full': { kind: 'api-token', user: bob, isSuperadmin: false, permissions: FULL, missionId: bobMission },
   'agent-lead': { kind: 'api-token', user: bob, isSuperadmin: false, permissions: FULL, missionId: leadMission },
@@ -935,7 +940,8 @@ function workflowSchedule(name: string, nextRunAt: number): string {
   return insertTrigger({
     name, slug: null, source: 'schedule', enabled: true, config: { cron: '0 8 1 1 *' }, filter: null,
     actions: [{ type: 'notify', title: `${name} notify` }, { type: 'workflow', workflow: 'wf', node: 'start' }],
-    secret: null, ownerUserId: bob.id, createdBy: 'user', creatorAgent: null, actingAgent: null, grants: ['*'], nextRunAt,
+    // Grants `*` are a superadmin's: the run re-checks them against the owner's rights.
+    secret: null, ownerUserId: admin.id, createdBy: 'user', creatorAgent: null, actingAgent: null, grants: ['*'], nextRunAt,
   }).id;
 }
 const scheduleRow = (id: string) => db.prepare(`SELECT last_run_at, next_run_at FROM triggers WHERE id = ?`)

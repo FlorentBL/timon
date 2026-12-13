@@ -14,7 +14,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { canonicalAgentName, listAgents, loadConfig, spawnAgent, teamVisibleAgents, BackendExhaustedError } from '../../agent.js';
-import { extensionGrant } from '../../chrome-extension/auth.js';
+import { extensionGrant, trackExtensionStream } from '../../chrome-extension/auth.js';
 import { daemonReachableUrl } from '../../chrome-extension/daemon-url.js';
 import { chromeOrigin } from '../../chrome-extension/origin.js';
 import { pageContextsSchema } from '../../chrome-extension/page-context.js';
@@ -517,7 +517,8 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
     };
     bus.on('event', changed);
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
-    res.on('close', () => { bus.off('event', changed); clearInterval(ping); if (timer) clearTimeout(timer); });
+    const untrackAccess = trackExtensionStream(req, res);
+    res.on('close', () => { bus.off('event', changed); clearInterval(ping); if (timer) clearTimeout(timer); untrackAccess(); });
   });
 
   // ── Tasks: a task or an idea from the page the person is on ────────────

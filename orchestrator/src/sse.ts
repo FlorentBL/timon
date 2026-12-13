@@ -11,6 +11,8 @@ import { integrationVisibleTo } from './integration-visibility.js';
 import { loadConfig } from './agent-config.js';
 import { projectFromRegisteredCwd } from './task-project.js';
 import { invalidateGitReads } from './git-read-cache.js';
+import { trackLiveConnection } from './users/live-connections.js';
+import { reauthenticate, viewerAccessKey } from './plugins-bundled/http/auth.js';
 
 // Defence in depth: if for some unforeseen reason `seen` grew
 // beyond the replay window, it is purged rather than left to leak.
@@ -225,6 +227,7 @@ export function sseHandler(req: Request, res: Response): void {
     unreadSince = null;
   };
   let untrackDevice: (() => void) | null = null;
+  let untrackAccess: (() => void) | null = null;
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -235,6 +238,7 @@ export function sseHandler(req: Request, res: Response): void {
     bus.off('event', send);
     if (streamKey && namedStreams.get(streamKey) === evict) namedStreams.delete(streamKey);
     untrackDevice?.();
+    untrackAccess?.();
   };
   res.on('drain', onDrain);
 
@@ -255,6 +259,23 @@ export function sseHandler(req: Request, res: Response): void {
   if (req.auth?.kind === 'device' && req.auth.deviceId) {
     untrackDevice = trackDeviceConnection(req.auth.deviceId, 'events', evict);
   }
+  // Rights are read once, here: the stream ends when its credential dies or
+  // what it may see changes (`users/live-connections.ts`), and the client's
+  // reconnection gets a stream cut to the rights of that moment, or a refusal.
+  const opened = req.auth;
+  const openedKey = viewerAccessKey(opened);
+  untrackAccess = trackLiveConnection({
+    kind: 'events',
+    userId: opened && opened.kind !== 'daemon-token' ? opened.user?.id ?? null : null,
+    stillAllowed: () => {
+      const now = reauthenticate(req, opened);
+      if (!now || viewerAccessKey(now.auth) !== openedKey) return false;
+      // A mission's own stream also ends when that mission left the viewer's rows.
+      if (!filter || seesAllMissions) return true;
+      return Boolean(scopedDb(viewerFromRequest({ auth: now.auth })).getMission(filter));
+    },
+    close: evict,
+  });
 
   // `shared`: `body` is the bus event itself, identical for every client.
   const writeEvent = (kind: string, body: object, shared = false): boolean => {
