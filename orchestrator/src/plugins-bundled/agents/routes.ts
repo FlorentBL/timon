@@ -24,6 +24,8 @@ import { agentConfigRefusal, agentWideningDenied, canonicalizePermissionMode, is
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
 import { listSkillAttachments } from '../../skill-attachments.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { agentVisibility, filterVisibleAgents } from '../../users/agent-access.js';
+import { rejectIfAgentDenied, rejectIfAgentPlacementDenied } from '../../users/sharing-gate.js';
 import { AgentNoCwdError, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
@@ -442,9 +444,20 @@ function callerTeam(req: express.Request): string | null {
   try { return loadConfig(mission.agent_name).team ?? null; } catch { return null; }
 }
 
-function trashEntryVisible(team: string | null, id: string): boolean {
-  if (team === null) return true;
-  return readTrashedAgentConfig(id)?.team === team;
+/**
+ * A trashed agent is seen by whoever would see it alive: its team for a
+ * teamed mission, its project's members under project sharing.
+ */
+function trashEntryVisible(team: string | null, id: string, project: ReturnType<typeof agentVisibility>): boolean {
+  if (team === null && project === null) return true;
+  const config = readTrashedAgentConfig(id);
+  if (team !== null && config?.team !== team) return false;
+  if (project === null) return true;
+  const place = {
+    project: typeof config?.project === 'string' ? config.project : null,
+    cwd: typeof config?.cwd === 'string' ? config.cwd : null,
+  };
+  return project(place);
 }
 
 /**
@@ -594,10 +607,11 @@ export function registerRoutes(app: express.IRouter): void {
     // every agent's configuration. The seat is the install's, so it is taken
     // from the whole list, never from what a mission in a team may see.
     const roster = listAgents();
-    const agents = teamVisibleAgents(
+    // Project sharing: a member of X never sees who works on Y.
+    const agents = filterVisibleAgents(viewerFromRequest(req), teamVisibleAgents(
       roster,
       req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null,
-    );
+    ));
     // `main` names the agent one talks to, whatever it was called at
     // onboarding: the UI used to guess it from the literal `_main`, and a
     // second hand-made orchestrator took its place on the Company canvas.
@@ -606,6 +620,12 @@ export function registerRoutes(app: express.IRouter): void {
     const seat = mainSeatState(roster);
     const main = seat.holder;
     const main_seat = { holder: seat.holder, empty: seat.empty, candidates: seat.candidates };
+    // A candidate of a project the caller may not see is not named either.
+    const visible = agentVisibility(viewerFromRequest(req));
+    if (visible) main_seat.candidates = seat.candidates.filter((name) => {
+      const agent = roster.find((a) => a.name === name);
+      return !agent || visible(agent);
+    });
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {
       const effective = effectiveOrchestration();
       res.json({ agents: agents.map((a) => ({ ...withEffectiveOrchestration(a, effective.get(a.name)), main: a.name === main })), main_seat });
@@ -890,11 +910,14 @@ export function registerRoutes(app: express.IRouter): void {
     }
 
     // Surface the agent's project too (UI may want to colour-group). Cheap
-    // join: getAgent is a JSON-file read.
+    // join: getAgent is a JSON-file read. An agent of a project the caller no
+    // longer sees (removed from it since its mission) is not shown.
+    const visible = agentVisibility(viewerFromRequest(req));
     const out = [...byAgent.values()]
-      .map((e) => {
+      .flatMap((e) => {
         const a = getAgent(e.name);
-        return {
+        if (visible && a && !visible(a)) return [];
+        return [{
           ...e,
           display_name: a?.display_name ?? null,
           project: a?.project ?? null,
@@ -903,7 +926,7 @@ export function registerRoutes(app: express.IRouter): void {
           icon_url: a?.icon_url ?? null,
           role: a?.role ?? null,
           role_emoji: a?.role_emoji ?? null,
-        };
+        }];
       })
       .sort((a, b) => STATE_RANK[b.state] - STATE_RANK[a.state] || b.at - a.at);
     res.json({ agents: out, computed_at: now });
@@ -1122,6 +1145,12 @@ export function registerRoutes(app: express.IRouter): void {
       const refused = displayNameRefusal(body.config.display_name);
       if (refused) { res.status(400).json(refused); return; }
     }
+    // Project sharing: an existing agent is the gate's only under its own
+    // name's route, so its current project is checked here, then where the
+    // save puts it.
+    const existing = isValidAgentName(body.name) && existsSync(agentDir(body.name));
+    if (existing && rejectIfAgentDenied(req, res, body.name, 'edit')) return;
+    if (rejectIfAgentPlacementDenied(req, res, body.config ?? {}, existing ? loadConfig(body.name) : {})) return;
     try {
       validateCwd(body.config?.cwd);
       validateBrowserAssignment(req, body.name, body.config ?? {});
@@ -1331,7 +1360,8 @@ export function registerRoutes(app: express.IRouter): void {
     if (!req.auth) { res.status(401).json({ error: 'unauthorized' }); return; }
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     const team = callerTeam(req);
-    const entries = listAgentTrash().filter((e) => trashEntryVisible(team, e.id));
+    const project = agentVisibility(viewerFromRequest(req));
+    const entries = listAgentTrash().filter((e) => trashEntryVisible(team, e.id, project));
     res.json({ enabled: agentTrashEnabled(), retention_days: agentTrashRetentionDays(), entries });
   });
 
@@ -1339,7 +1369,7 @@ export function registerRoutes(app: express.IRouter): void {
     if (!req.auth) { res.status(401).json({ error: 'unauthorized' }); return; }
     if (rejectIfDenied(req, res, 'agents:manage')) return;
     if (!isAgentTrashId(req.params.id) || !getAgentTrashEntry(req.params.id)) { res.status(404).json(apiError('not_found', 'not found')); return; }
-    if (!trashEntryVisible(callerTeam(req), req.params.id)) { res.status(404).json(apiError('not_found', 'not found')); return; }
+    if (!trashEntryVisible(callerTeam(req), req.params.id, agentVisibility(viewerFromRequest(req)))) { res.status(404).json(apiError('not_found', 'not found')); return; }
     const refusal = trashRestoreRefusal(req, req.params.id, readTrashedAgentConfig(req.params.id));
     if (refusal) {
       rejectOverride(req, res, 'agent.trash.restore_denied', req.params.id, refusal);
@@ -1368,6 +1398,7 @@ export function registerRoutes(app: express.IRouter): void {
       return;
     }
     if (!isAgentTrashId(req.params.id)) { res.status(404).json(apiError('not_found', 'not found')); return; }
+    if (!trashEntryVisible(null, req.params.id, agentVisibility(viewerFromRequest(req)))) { res.status(404).json(apiError('not_found', 'not found')); return; }
     try {
       // Same as the automatic sweep: an entry from before TODO #623 takes its
       // skill attachments out of the table before it goes.
@@ -1403,6 +1434,9 @@ export function registerRoutes(app: express.IRouter): void {
       for (const k of allowed) {
         if (k in body) patch[k] = body[k];
       }
+      // Project sharing: the gate let the caller edit the agent where it is;
+      // where the patch moves it must be a project the caller may edit too.
+      if (rejectIfAgentPlacementDenied(req, res, patch, loadConfig(req.params.name))) return;
       // `timon agent set-scope` and agent_set_scope send this; it used to be
       // dropped here, so the scope never changed.
       const computerShape = computerFieldsRefusal(patch);

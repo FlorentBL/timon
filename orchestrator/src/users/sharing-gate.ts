@@ -23,7 +23,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import { apiError } from '../api-error.js';
-import { agentProjectAccess } from './agent-access.js';
+import { agentProjectAccess, agentRegisteredProject, type AgentPlace } from './agent-access.js';
 import { auditRequest } from './audit-actor.js';
 import { forbidden, viewerFromRequest } from './identity.js';
 import { projectAccess, projectSharingEnforced, type ProjectAccess, type ProjectAction } from './project-access.js';
@@ -124,6 +124,44 @@ function refuse(req: Request, res: Response, target: Target, access: ProjectAcce
   if (access.role === null) hidden(req, res, target);
   else forbidden(req, res, { kind: 'project_role' });
   return true;
+}
+
+/**
+ * Project sharing on agent `name` for a route that names it elsewhere than in
+ * its path (a body, a query): the gate's answer, a 404 when the caller may not
+ * see the agent's project, a 403 when its role there is too low. An unknown or
+ * unattached agent passes. True when the answer is sent.
+ */
+export function rejectIfAgentDenied(req: Request, res: Response, name: string, action: ProjectAction): boolean {
+  if (!req.auth) return false;
+  const reach = agentProjectAccess(viewerFromRequest(req), name);
+  return reach !== null && refuse(req, res, { kind: 'agent', key: name, rest: [] }, reach.access, action);
+}
+
+/**
+ * Where a write puts an agent (`project`, `cwd` of the config it saves): the
+ * project it lands in must be one the caller sees and may edit, or a member of
+ * X would move X's agent into Y, or create one there. `before` is the agent's
+ * config as stored, so a field the write leaves out keeps its value. True when
+ * the answer is sent.
+ */
+export function rejectIfAgentPlacementDenied(
+  req: Request,
+  res: Response,
+  write: { project?: unknown; cwd?: unknown },
+  before: AgentPlace = {},
+): boolean {
+  if (!req.auth || !projectSharingEnforced()) return false;
+  if (!('project' in write) && !('cwd' in write)) return false;
+  const text = (value: unknown, fallback: string | null | undefined) =>
+    value === undefined ? fallback ?? null : typeof value === 'string' && value ? value : null;
+  const project = agentRegisteredProject({
+    project: 'project' in write ? text(write.project, null) : before.project ?? null,
+    cwd: 'cwd' in write ? text(write.cwd, null) : before.cwd ?? null,
+  });
+  if (project === null) return false;
+  const target: Target = { kind: 'project', key: project, rest: [] };
+  return refuse(req, res, target, projectAccess(viewerFromRequest(req), project), 'edit');
 }
 
 export function createProjectSharingGate() {
