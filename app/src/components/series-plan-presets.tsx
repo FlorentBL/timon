@@ -144,9 +144,10 @@ export function PlanPresetBar({
 
   return (
     <div className="flex flex-col gap-1" data-testid="preset-bar">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">{t('taskForm.seriesPlan.presets.label')}</span>
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" data-testid="preset-chips">
+      <div className="flex min-w-0 items-start gap-1.5">
+        <span className="shrink-0 pt-1 text-[10px] uppercase tracking-wide text-muted-foreground">{t('taskForm.seriesPlan.presets.label')}</span>
+        {/* Wraps onto a second line rather than scroll out of the panel. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1" data-testid="preset-chips">
           {ready && presets.length === 0 && (
             <span className="truncate text-[10.5px] text-muted-foreground">{t('taskForm.seriesPlan.presets.empty')}</span>
           )}

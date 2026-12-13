@@ -8,9 +8,10 @@
  * BLOCS FIRST (slice 12). The pilot cuts the work into blocs, sets of parts
  * that leave together; the useful decision is per bloc: send what is ready
  * into a pipeline now, keep talking about the rest, launch again later. So the
- * card is one two-sided card per bloc: its parts on one side, its destination
- * on the other (a pipeline, this mission, a new mission, or held back with a
- * note for the pilot). Models are secondary: one folded line per bloc.
+ * card is one stacked card per bloc: its parts on top, and below one row of
+ * three menus, Pipeline (a pipeline, this mission, a new mission, or held back
+ * with a note for the pilot), Models and Integration, each of the last two
+ * saying its state in one line and opening one panel under the row.
  *
  * The menus come from the runtime catalogue and the account's pipelines: a
  * model added to a profile shows up without a rebuild, and nothing stale can
@@ -21,8 +22,9 @@
  * Once sent, the card is the receipt of what left and where.
  */
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleCheck, GitBranch } from 'lucide-react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, GitBranch } from 'lucide-react';
+import { AnchoredPopover } from '@/components/anchored-popover';
 import { Button } from '@/components/ui/button';
 import { ModelPickerPopover, type ModelPick } from '@/components/model-picker';
 import { BrandMark } from '@/components/brand-mark';
@@ -49,6 +51,7 @@ import {
   answerLandings, branchChanged, defaultOverride, landsByPr, overrideBranch, overrideChanged, pipelineBranchPlans,
   type LandingOverride, type LandingPipeline, type PipelineBranchPlan,
 } from '@/lib/series-plan-landings';
+import { INSPECTOR_FIELD } from '@/plugins-client/kanban/inspector-select';
 import { listKanbanPipelines } from '@/plugins-client/kanban/pipeline-api';
 import type { KanbanPipelineView, PipelineUnavailable } from '@/plugins-client/kanban/pipeline-types';
 
@@ -240,9 +243,10 @@ const ACTIVE = 'bg-primary text-primary-foreground dark:bg-primary/20 dark:text-
  *  background, so the value stays readable instead of melting into the
  *  panel's grey. */
 const INSET = 'bg-background dark:bg-foreground/[0.10]';
-/** The two sides of a bloc card: surface contrast, no line between them. */
-const BLOC_LEFT = 'bg-foreground/[0.025] dark:bg-foreground/[0.05]';
-const BLOC_RIGHT = 'bg-foreground/[0.06] dark:bg-foreground/[0.10]';
+/** The two halves of a bloc card, stacked: the lighter surface holds what the
+ *  bloc is, the other what is decided for it; no line between them. */
+const BLOC_TOP = 'bg-foreground/[0.025] dark:bg-foreground/[0.05]';
+const BLOC_BOTTOM = 'bg-foreground/[0.06] dark:bg-foreground/[0.10]';
 /** A held bloc's menu: the amber of "not now", not the red of an error. */
 const WAIT_TINT = 'bg-amber-500/15 text-amber-800 dark:text-amber-300';
 
@@ -305,8 +309,9 @@ function PairView({ catalog, pair, muted }: { catalog: BackendCatalog; pair: Pai
   const account = catalog.backends.find((b) => b.id === pair.backend)?.account?.name;
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', muted && 'text-muted-foreground')} title={pairTitle(catalog, pair)}>
-      <ModelMark catalog={catalog} pair={pair} />
-      <span className="truncate">{pairText(catalog, pair)}</span>
+      <ModelMark catalog={catalog} pair={pair} className="shrink-0" />
+      {/* Wraps rather than cut: a column of the Models panel is narrow. */}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{pairText(catalog, pair)}</span>
       {account && (
         <span className="max-w-[50%] flex-none truncate rounded bg-muted px-1 py-px text-[9px] font-medium leading-tight text-muted-foreground">
           {account}
@@ -351,7 +356,7 @@ function ModelSelect({
           title={title}
           data-changed={value ? 'true' : undefined}
           className={cn(
-            'flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded px-2 text-left text-[11.5px] transition-colors disabled:cursor-default disabled:opacity-60',
+            'flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded px-2 py-1 text-left text-[11.5px] leading-tight transition-colors disabled:cursor-default disabled:opacity-60',
             value ? 'bg-primary/10 font-medium text-primary dark:bg-primary/20' : INSET,
             FOCUS_RING,
           )}
@@ -362,7 +367,7 @@ function ModelSelect({
             ) : inheritPair ? (
               <PairView catalog={catalog} pair={inheritPair} muted />
             ) : (
-              <span className="truncate text-muted-foreground">{inheritLabel}</span>
+              <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{inheritLabel}</span>
             )}
           </span>
           <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -637,7 +642,8 @@ function ExistingBranchList({
   );
 }
 
-/** What a pipeline does with the branch, as its folded line says it. */
+/** What a pipeline does with the branch, with the branch named: the
+ *  Integration menu's tooltip. */
 function branchLineText(landing: SeriesPlanLanding, state: BranchState): string {
   const target = landingTarget(landing);
   const { plan, override: o } = state;
@@ -650,117 +656,138 @@ function branchLineText(landing: SeriesPlanLanding, state: BranchState): string 
     : t('taskForm.seriesPlan.landing.merged', { branch, target });
 }
 
+/** The three ways a pipeline's work reaches the target, as both the editor and
+ *  the planner word them. */
+type IntegrationChoice = 'target' | 'merge' | 'keep';
+const INTEGRATION_CHOICES: readonly IntegrationChoice[] = ['target', 'merge', 'keep'];
+
+function integrationChoice(o: LandingOverride): IntegrationChoice {
+  return o.kind === 'target' ? 'target' : o.finish;
+}
+
+/** A choice in one line: the Integration menu at rest, and its card's title. */
+function integrationSentence(choice: IntegrationChoice, target: string): string {
+  return t(`taskForm.seriesPlan.integration.choice.${choice}`, { target });
+}
+
+/** What a pipeline's integration lets the person pick: the target only where
+ *  the pipeline works there already (the answer cannot take a branch pipeline
+ *  off its branch), no other end than its pull request where `open_pr` decides. */
+function integrationBlocked(plan: BranchState['plan'], choice: IntegrationChoice): string | null {
+  if (choice === 'target' && plan.kind !== 'target') return t('taskForm.seriesPlan.integration.unavailable.target');
+  if (choice === 'keep' && plan.kind === 'branch' && plan.prDecides) return t('taskForm.seriesPlan.integration.unavailable.keep');
+  return null;
+}
+
+/** A choice's line of explanation, for the way this pipeline lands. */
+function integrationExplain(landing: SeriesPlanLanding, plan: BranchState['plan'], choice: IntegrationChoice): string {
+  const target = landingTarget(landing);
+  if (choice !== 'merge') return t(`taskForm.seriesPlan.integration.explain.${choice}`, { target });
+  if (plan.kind === 'branch' && plan.prDecides) return t('taskForm.seriesPlan.integration.explain.mergeStep');
+  return landsByPr(landing, plan)
+    ? t('taskForm.seriesPlan.integration.explain.mergePr', { target })
+    : t('taskForm.seriesPlan.integration.explain.merge', { target });
+}
+
+/** The override a picked choice gives: onto a branch from the target keeps
+ *  the name the job would get; the issues box only stays with a merge. */
+function withIntegration(o: LandingOverride, choice: IntegrationChoice): LandingOverride {
+  if (choice === 'target') return { ...o, kind: 'target', resolves: false };
+  return { ...o, kind: o.kind === 'target' ? 'new' : o.kind, finish: choice, resolves: choice === 'merge' && o.resolves };
+}
+
 /**
- * A Kanban bloc's second folded line, under its Models line: what its
- * pipeline will do with the branch. Unfolded, the person overrides it for this
- * series — the branch (a new one, named; or one the repository has, picked)
- * and the end (merge or keep) — and the change applies to every bloc of the
- * same pipeline. A new name takes the project's prefix, which is not typed;
- * the daemon judges every name (`POST …/integration/branch`), so the line
- * never accepts one the plan's answer would refuse.
+ * A Kanban bloc's Integration panel: how its pipeline's work reaches the
+ * target, overridden for this series. The three choices as cards, the
+ * pipeline's own marked; the branch (a new one, named; or one the repository
+ * has, picked) only when the work goes on one. The change applies to every
+ * bloc of the same pipeline. A new name takes the project's prefix, which is
+ * not typed; the daemon judges every name (`POST …/integration/branch`), so the
+ * panel never accepts one the plan's answer would refuse.
  */
-function BranchLine({
-  bloc, landing, state, open, onToggle, onReset, onChange, sharedWith, disabled,
+function IntegrationPanel({
+  id, bloc, landing, state, onReset, onChange, sharedWith, disabled,
 }: {
+  id: string;
   bloc: string;
   landing: SeriesPlanLanding;
-  /** Null: the pipeline touches no repository, it has no branch. */
-  state: BranchState | null;
-  open: boolean;
-  onToggle: () => void;
+  state: BranchState;
   onReset: () => void;
   onChange: (next: LandingOverride) => void;
   /** The first bloc on the same pipeline, when it is not this one. */
   sharedWith: string | null;
   disabled: boolean;
 }) {
-  const panelId = useId();
   const resolvesId = useId();
-  // A name to fix opens the panel: folded, the error would stay unseen.
-  const refused = state?.check.state === 'refused';
-  useEffect(() => {
-    if (refused && !open) onToggle();
-    // Only a new refusal opens it: the person may fold it again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refused]);
-  if (!state) {
-    return (
-      <div className="px-0.5 text-[11.5px] text-muted-foreground" data-testid="bloc-branch" data-branch="none">
-        {t('taskForm.seriesPlan.landing.none')}
-      </div>
-    );
-  }
   const { plan, override: o, check, changed } = state;
+  const refused = check.state === 'refused';
   const target = landingTarget(landing);
-  const shown = open;
   const typed = overrideBranch(landing, o);
   const prDecides = plan.kind === 'branch' && plan.prDecides;
-  const pr = landsByPr(landing, plan);
-  const offersResolves = o.kind !== 'target' && pr && o.finish === 'merge';
-  const prRefusal = plan.kind === 'branch' ? plan.prRefusal : undefined;
+  const offersResolves = o.kind !== 'target' && landsByPr(landing, plan) && o.finish === 'merge';
+  const own = integrationChoice(defaultOverride(landing, plan));
+  const chosen = integrationChoice(o);
   const set = (patch: Partial<LandingOverride>) => onChange({ ...o, ...patch });
-  const kinds: Array<{ value: LandingOverride['kind']; label: string }> = [
-    ...(plan.kind === 'target' ? [{ value: 'target' as const, label: t('taskForm.seriesPlan.landing.kindTarget', { target }) }] : []),
-    { value: 'new', label: t('taskForm.seriesPlan.branch.kindNew') },
-    { value: 'existing', label: t('taskForm.seriesPlan.branch.kindExisting') },
-  ];
   return (
-    <div className="flex flex-col" data-testid="bloc-branch" data-branch={plan.kind === 'target' ? 'target' : prDecides ? 'pr-step' : 'branch'}>
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <button
-          type="button"
-          aria-expanded={shown}
-          aria-controls={panelId}
-          onClick={onToggle}
-          className={cn('flex min-w-0 items-center gap-1 rounded text-left text-[11.5px] text-muted-foreground transition-colors hover:text-foreground', FOCUS_RING)}
-          data-testid="bloc-branch-line"
-        >
-          <GitBranch aria-hidden className="size-3 shrink-0" />
-          <span className="truncate">
-            {changed ? (
-              <>
-                {t('taskForm.seriesPlan.landing.label')}{' '}
-                <span className="font-semibold text-primary">{t('taskForm.seriesPlan.landing.changed')}</span>
-              </>
-            ) : branchLineText(landing, state)}
-          </span>
-          {o.resolves && offersResolves && (
-            <CircleCheck aria-label={t('taskForm.seriesPlan.branch.resolvesIssues')} className="size-3 shrink-0" data-testid="bloc-branch-resolves" />
-          )}
-          <ChevronDown aria-hidden className={cn('size-3 shrink-0 transition-transform', shown && 'rotate-180')} />
-        </button>
-        {changed && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onReset}
-            className={cn('shrink-0 rounded px-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground', FOCUS_RING)}
-            data-testid="bloc-branch-reset"
-          >
-            {t('taskForm.seriesPlan.blocs.models.reset')}
-          </button>
-        )}
+    <div id={id} className={cn('flex flex-col gap-2.5 rounded-md p-2.5', INSET)} data-testid="bloc-branch-panel">
+      <div
+        role="radiogroup"
+        aria-label={t('taskForm.seriesPlan.integration.choiceLabel', { bloc })}
+        className="grid grid-cols-1 gap-2 min-[700px]:grid-cols-3"
+        data-testid="plan-integration"
+      >
+        {INTEGRATION_CHOICES.map((choice) => {
+          const blocked = integrationBlocked(plan, choice);
+          const on = choice === chosen;
+          return (
+            <button
+              key={choice}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled || blocked !== null}
+              onClick={() => onChange(withIntegration(o, choice))}
+              data-value={choice}
+              className={cn(
+                'flex min-w-0 flex-col gap-0.5 rounded-md px-2.5 py-2 text-left transition-colors disabled:cursor-default',
+                FOCUS_RING,
+                on ? 'bg-primary/10 ring-1 ring-inset ring-primary/60 dark:bg-primary/20' : cn(VEIL, VEIL_HOVER),
+                blocked !== null && 'opacity-55',
+              )}
+            >
+              <span className="text-[12.5px] font-medium leading-snug">
+                {integrationSentence(choice, target)}
+                {choice === own && (
+                  <span className="font-normal text-muted-foreground" data-testid="plan-integration-own">
+                    {' · '}{t('taskForm.seriesPlan.integration.own')}
+                  </span>
+                )}
+              </span>
+              <span className="text-[11.5px] leading-snug text-muted-foreground">
+                {blocked ?? integrationExplain(landing, plan, choice)}
+              </span>
+            </button>
+          );
+        })}
       </div>
-      {prRefusal && (
-        <span role="alert" className="px-0.5 pt-0.5 text-[10.5px] leading-snug text-destructive" data-testid="bloc-branch-pr-refused">
-          {t('taskForm.seriesPlan.branch.pipelinePrRefused', { detail: prRefusal })}
-        </span>
-      )}
-      {shown && (
-        <div id={panelId} className={cn('mt-1.5 flex flex-col gap-1.5 rounded-md p-2', INSET)} data-testid="bloc-branch-panel">
-          <div className="flex items-center gap-2">
-            <span className="w-[56px] shrink-0 text-[11.5px] text-muted-foreground">{t('taskForm.seriesPlan.branch.label')}</span>
-            <Segmented
-              label={t('taskForm.seriesPlan.branch.kindLabel')}
-              value={o.kind}
-              options={kinds}
-              onChange={(kind) => set({ kind })}
-              disabled={disabled}
-              testId="plan-branch-kind"
-            />
-          </div>
-          {o.kind !== 'target' && (
-            <div className="flex items-start gap-2 pl-[64px]">
+      {o.kind !== 'target' && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-start gap-2">
+            <span className="pt-1.5 text-[11.5px] text-muted-foreground">{t('taskForm.seriesPlan.branch.label')}</span>
+            <div className="w-[180px] shrink-0">
+              <Segmented
+                label={t('taskForm.seriesPlan.branch.kindLabel')}
+                value={o.kind}
+                options={[
+                  { value: 'new', label: t('taskForm.seriesPlan.branch.kindNew') },
+                  { value: 'existing', label: t('taskForm.seriesPlan.branch.kindExisting') },
+                ]}
+                onChange={(kind) => set({ kind })}
+                disabled={disabled}
+                testId="plan-branch-kind"
+              />
+            </div>
+            <div className="flex min-w-[200px] flex-1">
               {o.kind === 'existing' ? (
                 <ExistingBranchList
                   branches={startableBranches(landing)}
@@ -786,37 +813,18 @@ function BranchLine({
                 </div>
               )}
             </div>
-          )}
+          </div>
           {check.state === 'refused' ? (
-            <span role="alert" className="pl-[64px] text-[10.5px] text-destructive" data-testid="plan-branch-error">{check.message}</span>
+            <span role="alert" className="text-[10.5px] text-destructive" data-testid="plan-branch-error">{check.message}</span>
           ) : o.kind === 'new' && check.state === 'ok' && typed && check.branch !== typed.name ? (
-            <span className="pl-[64px] text-[10.5px] text-muted-foreground">
+            <span className="text-[10.5px] text-muted-foreground">
               {t('taskForm.seriesPlan.branch.createdAs', { branch: check.branch })}
             </span>
           ) : carriesOn(landing, plan, o) ? (
-            <span className="pl-[64px] text-[10.5px] text-muted-foreground" data-testid="plan-branch-continues">{t('taskForm.seriesPlan.branch.continues')}</span>
+            <span className="text-[10.5px] text-muted-foreground" data-testid="plan-branch-continues">{t('taskForm.seriesPlan.branch.continues')}</span>
           ) : null}
-          {o.kind !== 'target' && !prDecides && (
-            <div className="flex items-center gap-2 pt-1">
-              <span className="w-[56px] shrink-0 text-[11.5px] text-muted-foreground">{t('taskForm.seriesPlan.branch.finishLabel')}</span>
-              <Segmented
-                label={t('taskForm.seriesPlan.branch.finishLabel')}
-                value={o.finish}
-                options={[
-                  {
-                    value: 'merge',
-                    label: pr ? t('taskForm.seriesPlan.branch.finishPr', { target }) : t('taskForm.seriesPlan.branch.finishMerge', { target }),
-                  },
-                  { value: 'keep', label: t('taskForm.seriesPlan.branch.finishKeep'), title: t('taskForm.seriesPlan.branch.finishKeepHint') },
-                ]}
-                onChange={(finish) => set({ finish })}
-                disabled={disabled}
-                testId="plan-finish"
-              />
-            </div>
-          )}
           {offersResolves && (
-            <div className="flex items-center gap-2 pt-1 pl-[64px]" title={t('taskForm.seriesPlan.branch.resolvesIssuesHint')}>
+            <div className="flex items-center gap-2 pt-0.5" title={t('taskForm.seriesPlan.branch.resolvesIssuesHint')}>
               <input
                 id={resolvesId}
                 type="checkbox"
@@ -829,12 +837,26 @@ function BranchLine({
               <label htmlFor={resolvesId} className="text-[12px]">{t('taskForm.seriesPlan.branch.resolvesIssues')}</label>
             </div>
           )}
-          <p className="m-0 text-[10.5px] leading-snug text-muted-foreground" data-testid="bloc-branch-hint">
-            {prDecides && `${t('taskForm.seriesPlan.landing.prDecides')} `}
-            {sharedWith ? t('taskForm.seriesPlan.landing.shared', { bloc: sharedWith }) : t('taskForm.seriesPlan.landing.applies')}
-          </p>
         </div>
       )}
+      <p className="m-0 text-[11px] leading-snug text-muted-foreground" data-testid="bloc-branch-hint">
+        {prDecides && `${t('taskForm.seriesPlan.landing.prDecides')} `}
+        {sharedWith ? t('taskForm.seriesPlan.landing.shared', { bloc: sharedWith }) : t('taskForm.seriesPlan.landing.applies')}
+        {changed && (
+          <>
+            {' '}{t('taskForm.seriesPlan.integration.changed')}{' '}
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onReset}
+              className={cn('rounded font-medium text-foreground underline-offset-2 hover:underline', FOCUS_RING)}
+              data-testid="bloc-branch-reset"
+            >
+              {t('taskForm.seriesPlan.integration.back')}
+            </button>
+          </>
+        )}
+      </p>
     </div>
   );
 }
@@ -945,11 +967,16 @@ function PilotMessage({
   );
 }
 
-/** The model rows of a bloc, its presets, and its reset. */
+/** A bloc's Models panel: its presets, the roles of its pipeline as columns
+ *  with a Model and a Fallback row, and its reset. */
 function BlocModels({
-  bloc, choice, rows, pipeline, picks, onPick, onPairs, onPipeline, presetPipelines, defaults, catalog, disabled,
+  id, bloc, choice, rows, pipeline, picks, changed, onReset, onPick, onPairs, onPipeline, presetPipelines, defaults, catalog, disabled,
 }: {
+  id: string;
   bloc: string;
+  /** How many cells the person changed for this bloc. */
+  changed: number;
+  onReset: () => void;
   choice: BlocChoice;
   rows: readonly SeriesPlanRole[];
   pipeline: PlanPipelineOption | null;
@@ -972,77 +999,114 @@ function BlocModels({
     const step = pipeline ? stepDefault(pipeline, role, column, roleBackend(role)) : undefined;
     return inheritOf(catalog, step, column === 'main' ? defaults?.[role]?.model : defaults?.[role]?.fallback, column);
   };
-  // A person's step has no model: it is said in its place.
+  // A person's step has no model: its column says so.
   const people = (pipeline?.steps ?? []).filter((s) => s.kind === 'human');
-  const header = (column: PresetColumn) => columns[column].length > 0 && (
-    <PresetSaveButton
-      catalog={catalog}
-      column={column}
-      roles={columns[column]}
-      picks={shownPicks(columns[column], picks, (role, col) => cell(role, col).pair)}
-      pipeline={pipeline ? { id: pipeline.id, name: pipelineName(pipeline) } : undefined}
-      disabled={disabled}
-    />
+  const shownColumns: PresetColumn[] = mission ? ['main'] : ['main', 'fallback'];
+  const rowLabel = (column: PresetColumn) => (
+    <div className="flex min-w-0 items-center gap-1 pr-1" data-bloc-column={column}>
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {t(column === 'main' ? 'taskForm.seriesPlan.model' : 'taskForm.seriesPlan.fallback')}
+      </span>
+      {columns[column].length > 0 && (
+        <PresetSaveButton
+          catalog={catalog}
+          column={column}
+          roles={columns[column]}
+          picks={shownPicks(columns[column], picks, (role, col) => cell(role, col).pair)}
+          pipeline={pipeline ? { id: pipeline.id, name: pipelineName(pipeline) } : undefined}
+          disabled={disabled}
+        />
+      )}
+    </div>
   );
   return (
-    <div className={cn('mt-1.5 flex flex-col gap-2 rounded-md p-2', INSET)} data-testid="bloc-models-panel">
+    <div id={id} className={cn('flex flex-col gap-2.5 rounded-md p-2.5', INSET)} data-testid="bloc-models-panel">
       <PlanPresetBar
         catalog={catalog}
         roles={columns}
-        onApply={(column, pairs, id) => {
-          if (id !== undefined && id !== choice) onPipeline(id);
+        onApply={(column, pairs, presetPipeline) => {
+          if (presetPipeline !== undefined && presetPipeline !== choice) onPipeline(presetPipeline);
           onPairs(column, pairs);
         }}
         pipelines={presetPipelines}
         disabled={disabled}
       />
-      <div className="flex items-center gap-2 px-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-        <span className="w-[68px] shrink-0" />
-        <span className="flex min-w-0 flex-1 items-center justify-between gap-1">{t('taskForm.seriesPlan.model')}{header('main')}</span>
-        {!mission && <span className="flex min-w-0 flex-1 items-center justify-between gap-1">{t('taskForm.seriesPlan.fallback')}{header('fallback')}</span>}
-      </div>
-      {rows.map((role) => {
-        const main = cell(role, 'main');
-        const fb = cell(role, 'fallback');
-        return (
-          <div key={role} className="flex items-center gap-2" data-bloc-row={role}>
-            <span className="w-[68px] shrink-0 truncate text-[11.5px] text-muted-foreground">{t(ROLE_LABEL[role])}</span>
-            <ModelSelect
-              catalog={catalog}
-              value={picks[`${role}:main`]}
-              onChange={(v) => onPick(`${role}:main`, v)}
-              inheritLabel={main.label}
-              inheritPair={main.pair}
-              disabled={disabled}
-              title={t('taskForm.seriesPlan.blocs.models.cellMain', { bloc, role: t(ROLE_LABEL[role]) })}
-            />
-            {!mission && (
-              <ModelSelect
-                catalog={catalog}
-                value={picks[`${role}:fallback`]}
-                onChange={(v) => onPick(`${role}:fallback`, v)}
-                inheritLabel={fb.label}
-                inheritPair={fb.pair}
-                disabled={disabled}
-                title={t('taskForm.seriesPlan.blocs.models.cellFallback', { bloc, role: t(ROLE_LABEL[role]) })}
-              />
-            )}
-          </div>
-        );
-      })}
-      {people.map((step) => (
-        <div key={step.id} className="flex items-center gap-2" data-bloc-person>
-          <span className="w-[68px] shrink-0 truncate text-[11.5px] text-muted-foreground">{t('kanbanPipelines.kind.human')}</span>
-          <span className="min-w-0 flex-1 truncate px-2 text-[11.5px] text-muted-foreground">{t('taskForm.seriesPlan.blocs.models.person')}</span>
+      {/* The roles as columns, one row per model kind: a column per step reads
+          down, and each cell keeps the card's width for the model's name. */}
+      <div className="overflow-x-auto">
+        <div
+          className="grid min-w-fit items-center gap-x-2 gap-y-1.5"
+          style={{ gridTemplateColumns: `auto repeat(${rows.length + people.length}, minmax(110px, 1fr))` }}
+          data-testid="bloc-models-grid"
+        >
+          <span />
+          {rows.map((role) => (
+            <span key={role} className="truncate px-0.5 text-[11.5px] font-semibold" data-bloc-row={role}>{t(ROLE_LABEL[role])}</span>
+          ))}
+          {people.map((step) => (
+            <span key={step.id} className="truncate px-0.5 text-[11.5px] font-semibold">{t('kanbanPipelines.kind.human')}</span>
+          ))}
+          {shownColumns.map((column) => (
+            <Fragment key={column}>
+              {rowLabel(column)}
+              {rows.map((role) => {
+                const inherit = cell(role, column);
+                return (
+                  <ModelSelect
+                    key={role}
+                    catalog={catalog}
+                    value={picks[`${role}:${column}`]}
+                    onChange={(v) => onPick(`${role}:${column}`, v)}
+                    inheritLabel={inherit.label}
+                    inheritPair={inherit.pair}
+                    disabled={disabled}
+                    title={t(column === 'main' ? 'taskForm.seriesPlan.blocs.models.cellMain' : 'taskForm.seriesPlan.blocs.models.cellFallback',
+                      { bloc, role: t(ROLE_LABEL[role]) })}
+                  />
+                );
+              })}
+              {people.map((step) => (
+                <span key={step.id} className="px-0.5 text-[11.5px] text-muted-foreground" data-bloc-person>
+                  {column === 'main' ? t('taskForm.seriesPlan.blocs.models.person') : ''}
+                </span>
+              ))}
+            </Fragment>
+          ))}
         </div>
-      ))}
+      </div>
+      {changed > 0 && (
+        <p className="m-0 text-[11px] leading-snug text-muted-foreground">
+          {t('taskForm.seriesPlan.blocs.models.changedNotice')}{' '}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onReset}
+            className={cn('rounded font-medium text-foreground underline-offset-2 hover:underline', FOCUS_RING)}
+            data-testid="bloc-models-reset"
+          >
+            {t('taskForm.seriesPlan.blocs.models.reset')}
+          </button>
+        </p>
+      )}
     </div>
   );
 }
 
-/** The menu of a bloc, labelled "Pipeline": a native select, grouped in the
- *  three kinds of destination the spec names. */
-function DestinationMenu({
+/** A menu's label above its field, as the three menus of a bloc read. */
+function MenuLabel({ id, children }: { id: string; children: string }) {
+  return <span id={id} className="px-0.5 text-[11px] font-semibold text-muted-foreground">{children}</span>;
+}
+
+/** One entry of the Pipeline menu; `reason`: why it cannot run here (disabled). */
+type MenuOption = { value: BlocChoice; label: string; reason: string | null };
+
+/**
+ * The menu of a bloc, labelled "Pipeline": the dropdown of the Pipelines page
+ * (a bordered field with its chevron, a list in the app's surface), in the
+ * three kinds of destination the spec names. A pipeline that cannot run in the
+ * project stays listed, disabled, with its reason.
+ */
+function PipelineMenu({
   bloc, value, pipelines, onChange, disabled,
 }: {
   bloc: string;
@@ -1051,47 +1115,171 @@ function DestinationMenu({
   onChange: (choice: BlocChoice) => void;
   disabled: boolean;
 }) {
-  const id = useId();
+  const labelId = useId();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const groups: Array<{ key: string; label: string; options: MenuOption[] }> = [
+    {
+      key: 'kanban',
+      label: t('taskForm.seriesPlan.blocs.groupKanban'),
+      options: pipelines.map((o) => ({ value: o.id, label: pipelineName(o), reason: o.unavailable ? reasonText(o.unavailable) : null })),
+    },
+    {
+      key: 'sequence',
+      label: t('taskForm.seriesPlan.blocs.groupSequence'),
+      options: [
+        { value: BLOC_HERE, label: t('taskForm.seriesPlan.blocs.here'), reason: null },
+        { value: BLOC_NEW_MISSION, label: t('taskForm.seriesPlan.blocs.newMission'), reason: null },
+      ],
+    },
+    { key: 'wait', label: t('taskForm.seriesPlan.blocs.groupWait'), options: [{ value: BLOC_WAIT, label: t('taskForm.seriesPlan.blocs.wait'), reason: null }] },
+  ];
+  const current = groups.flatMap((g) => g.options).find((o) => o.value === value);
+  const menuLabel = t('taskForm.seriesPlan.blocs.destinationOf', { bloc });
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="px-0.5 text-[11px] font-semibold text-muted-foreground">
-        {t('taskForm.seriesPlan.blocs.destination')}
-      </label>
-      <select
-        id={id}
-        value={value}
+    <div className="flex min-w-0 flex-col gap-1">
+      <MenuLabel id={labelId}>{t('taskForm.seriesPlan.blocs.destination')}</MenuLabel>
+      <button
+        ref={anchor}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={menuLabel}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={t('taskForm.seriesPlan.blocs.destinationOf', { bloc })}
+        onClick={() => setOpen((o) => !o)}
         className={cn(
-          'h-8 w-full min-w-0 rounded px-2 text-[12.5px] font-medium disabled:opacity-70 [@media_(pointer:coarse)]:text-[16px]',
-          value === BLOC_WAIT ? WAIT_TINT : INSET,
+          INSPECTOR_FIELD,
+          'flex w-full items-center gap-2 px-2.5 text-left font-medium disabled:cursor-default disabled:opacity-70',
           FOCUS_RING,
+          open && 'border-primary/60',
+          value === BLOC_WAIT && WAIT_TINT,
         )}
         data-testid="bloc-destination"
+        value={value}
       >
-        <optgroup label={t('taskForm.seriesPlan.blocs.groupKanban')} data-group="kanban">
-          {pipelines.map((o) => (
-            <option key={o.id} value={o.id} disabled={!!o.unavailable}>
-              {o.unavailable ? t('taskForm.seriesPlan.pipeline.optionUnavailable', { name: pipelineName(o), reason: reasonText(o.unavailable) }) : pipelineName(o)}
-            </option>
+        <span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
+        <ChevronDown aria-hidden className={cn('size-3.5 flex-none text-muted-foreground transition-transform', open && 'rotate-180')} />
+      </button>
+      <AnchoredPopover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchor}
+        align="start"
+        width={Math.max(260, anchor.current?.offsetWidth ?? 0)}
+        label={menuLabel}
+      >
+        <div role="listbox" aria-label={menuLabel} className="flex max-h-[50vh] flex-col overflow-y-auto p-1.5" data-testid="bloc-destination-list">
+          {groups.map((group) => (
+            <div key={group.key} role="group" aria-label={group.label} data-group={group.key} className="flex flex-col gap-0.5">
+              <span aria-hidden className="px-2 pb-0.5 pt-1.5 text-[11px] font-semibold text-muted-foreground">{group.label}</span>
+              {group.options.map((o) => {
+                const selected = o.value === value;
+                return (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={o.reason !== null}
+                    onClick={() => { onChange(o.value); setOpen(false); }}
+                    data-pipeline-option={o.value}
+                    className={cn(
+                      'flex w-full flex-col rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent',
+                      selected && 'bg-primary/10 font-medium text-primary dark:bg-primary/20',
+                    )}
+                  >
+                    <span className={cn('min-w-0', o.reason !== null && 'text-muted-foreground')}>{o.label}</span>
+                    {o.reason !== null && <span className="text-[11.5px] leading-snug text-muted-foreground" data-option-reason>{o.reason}</span>}
+                  </button>
+                );
+              })}
+            </div>
           ))}
-        </optgroup>
-        <optgroup label={t('taskForm.seriesPlan.blocs.groupSequence')} data-group="sequence">
-          <option value={BLOC_HERE}>{t('taskForm.seriesPlan.blocs.here')}</option>
-          <option value={BLOC_NEW_MISSION}>{t('taskForm.seriesPlan.blocs.newMission')}</option>
-        </optgroup>
-        <optgroup label={t('taskForm.seriesPlan.blocs.groupWait')} data-group="wait">
-          <option value={BLOC_WAIT}>{t('taskForm.seriesPlan.blocs.wait')}</option>
-        </optgroup>
-      </select>
+        </div>
+      </AnchoredPopover>
     </div>
   );
 }
 
-/** One bloc: its parts on one side, where it goes on the other. */
+/** A bloc's Models or Integration menu: its state in one line at rest, in the
+ *  accent colour when changed for this series; it opens its panel under the row. */
+function PanelMenu({
+  label, text, title, changed, open, onToggle, panelId, disabled, testId, menuLabel, branch,
+}: {
+  label: string;
+  text: string;
+  title?: string;
+  changed: boolean;
+  open: boolean;
+  onToggle: () => void;
+  panelId: string;
+  /** No panel to open: the menu only says its state. */
+  disabled: boolean;
+  testId: string;
+  menuLabel: string;
+  branch?: string;
+}) {
+  const labelId = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <MenuLabel id={labelId}>{label}</MenuLabel>
+      <button
+        type="button"
+        aria-expanded={disabled ? undefined : open}
+        aria-controls={open ? panelId : undefined}
+        aria-label={menuLabel}
+        title={title}
+        disabled={disabled}
+        onClick={onToggle}
+        className={cn(
+          INSPECTOR_FIELD,
+          'flex w-full items-center gap-2 px-2.5 text-left disabled:cursor-default',
+          FOCUS_RING,
+          open && 'border-primary/60',
+          changed ? 'font-semibold text-primary' : disabled && 'text-muted-foreground',
+        )}
+        data-testid={testId}
+        data-changed={changed ? 'true' : undefined}
+        data-branch={branch}
+      >
+        <span className="min-w-0 flex-1 truncate">{text}</span>
+        {!disabled && <ChevronDown aria-hidden className={cn('size-3.5 flex-none text-muted-foreground transition-transform', open && 'rotate-180')} />}
+      </button>
+    </div>
+  );
+}
+
+/** The panel a bloc has open under its row: one at a time. */
+type BlocPanel = 'models' | 'integration';
+
+/** A Kanban bloc's Integration menu, as the card computes it. */
+type BlocIntegration = {
+  text: string;
+  /** The branch named, as a tooltip. */
+  title?: string;
+  changed: boolean;
+  /** A branch to fix: the panel opens on it. */
+  refused: boolean;
+  /** The pipeline asks for a pull request the project cannot open yet. */
+  prRefusal?: string;
+  /** `none`: the pipeline touches no repository. */
+  branch: 'none' | 'target' | 'pr-step' | 'branch';
+  panel: ((id: string) => ReactNode) | null;
+};
+
+/** The one line under the Pipeline menu of a bloc that goes to no pipeline. */
+function sequenceHint(choice: BlocChoice): string | null {
+  if (choice === BLOC_HERE) return t('taskForm.seriesPlan.blocs.hint.here');
+  if (choice === BLOC_NEW_MISSION) return t('taskForm.seriesPlan.blocs.hint.newMission');
+  if (choice === BLOC_WAIT) return t('taskForm.seriesPlan.blocs.hint.wait');
+  return null;
+}
+
+/** One bloc, stacked: its name, why and parts on top; below, on the other
+ *  surface, its row of menus (Pipeline, Models, Integration) and the one
+ *  panel open under it. */
 function BlocCard({
-  bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onToggle, onReset, note, onNote, models, branch, disabled,
+  bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onOpen, note, onNote, models, integration, disabled,
 }: {
   bloc: PlanBloc;
   choice: BlocChoice;
@@ -1103,34 +1291,45 @@ function BlocCard({
   resolved: BlocPipeline;
   rows: readonly SeriesPlanRole[];
   changed: number;
-  open: boolean;
-  onToggle: () => void;
-  onReset: () => void;
+  open: BlocPanel | null;
+  onOpen: (panel: BlocPanel | null) => void;
   note: string;
   onNote: (note: string) => void;
-  models: ReactNode;
-  /** What its pipeline does with the branch (`BranchLine`); only for a bloc on the Kanban. */
-  branch: ReactNode;
+  models: (id: string) => ReactNode;
+  /** What its pipeline does with the work; only for a bloc on the Kanban of a job with a project. */
+  integration: BlocIntegration | null;
   disabled: boolean;
 }) {
   const panelId = useId();
   const waits = choice === BLOC_WAIT;
   const mission = choice === BLOC_NEW_MISSION;
+  const kanban = isPipelineChoice(choice);
   // A pipeline gone or unavailable: the menu shows the `full` it falls back to.
   const shown = resolved.missing ? DEFAULT_PLAN_PIPELINE : choice;
   const offersModels = blocCarriesModels(bloc.name, choice) && (mission || rows.length > 0);
+  const hint = sequenceHint(choice);
+  // A name to fix opens the Integration panel: folded, the error would stay unseen.
+  const refused = integration?.refused === true;
+  useEffect(() => {
+    if (refused && open !== 'integration') onOpen('integration');
+    // Only a new refusal opens it: the person may fold it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refused]);
+  const toggle = (panel: BlocPanel) => onOpen(open === panel ? null : panel);
+  const shownPanel = open === 'models' && offersModels ? models(panelId)
+    : open === 'integration' && integration?.panel ? integration.panel(panelId) : null;
   const line = waits
     ? (bloc.missing ? { text: t('taskForm.seriesPlan.blocs.missing', { missing: bloc.missing }), warn: true } : bloc.reason ? { text: bloc.reason, warn: false } : null)
     : bloc.held && !bloc.reason ? { text: t('taskForm.seriesPlan.blocs.sentAnyway'), warn: false }
       : bloc.reason ? { text: bloc.reason, warn: false } : null;
   return (
     <section
-      className="grid grid-cols-1 overflow-hidden rounded-lg sm:grid-cols-[minmax(0,1fr)_minmax(0,280px)]"
+      className="flex flex-col overflow-hidden rounded-lg"
       data-testid="plan-bloc"
       data-bloc={bloc.name}
       data-state={waits ? 'wait' : 'ready'}
     >
-      <div className={cn('flex min-w-0 flex-col gap-1 px-3 py-2.5', BLOC_LEFT)}>
+      <div className={cn('flex min-w-0 flex-col gap-1 px-3.5 py-3', BLOC_TOP)} data-testid="bloc-top">
         <div className="text-[12.5px] font-semibold leading-snug" data-testid="bloc-name">{bloc.name}</div>
         {line && (
           <div className={cn('text-[11.5px] leading-snug', line.warn ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')} data-testid="bloc-why">
@@ -1149,27 +1348,68 @@ function BlocCard({
           ))}
         </ul>
       </div>
-      <div className={cn('flex min-w-0 flex-col gap-1.5 px-3 py-2.5', BLOC_RIGHT)}>
-        <DestinationMenu
-          bloc={bloc.name}
-          value={shown}
-          pipelines={resolved.unresolved && resolved.option ? [...pipelines, resolved.option] : pipelines}
-          onChange={onChoice}
-          disabled={disabled}
-        />
+      <div className={cn('flex min-w-0 flex-col gap-2 px-3.5 pb-3.5 pt-3', BLOC_BOTTOM)} data-testid="bloc-bottom">
+        <div
+          className={cn('grid grid-cols-1 items-end gap-3', (kanban || offersModels) && 'min-[700px]:grid-cols-[minmax(200px,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]')}
+          data-testid="bloc-menus"
+        >
+          <PipelineMenu
+            bloc={bloc.name}
+            value={shown}
+            pipelines={resolved.unresolved && resolved.option ? [...pipelines, resolved.option] : pipelines}
+            onChange={onChoice}
+            disabled={disabled}
+          />
+          {offersModels && (
+            <PanelMenu
+              label={t('taskForm.seriesPlan.blocs.models.title')}
+              menuLabel={t('taskForm.seriesPlan.blocs.models.of', { bloc: bloc.name })}
+              text={changed > 0
+                ? t('taskForm.seriesPlan.blocs.models.changed', { count: changed })
+                : t(mission ? 'taskForm.seriesPlan.blocs.models.restMission' : 'taskForm.seriesPlan.blocs.models.restPipeline')}
+              changed={changed > 0}
+              open={open === 'models'}
+              onToggle={() => toggle('models')}
+              panelId={panelId}
+              disabled={false}
+              testId="bloc-models"
+            />
+          )}
+          {integration && (
+            <PanelMenu
+              label={t('taskForm.seriesPlan.integration.label')}
+              menuLabel={t('taskForm.seriesPlan.integration.of', { bloc: bloc.name })}
+              text={integration.text}
+              title={integration.title}
+              changed={integration.changed}
+              open={open === 'integration'}
+              onToggle={() => toggle('integration')}
+              panelId={panelId}
+              disabled={integration.panel === null}
+              testId="bloc-integration"
+              branch={integration.branch}
+            />
+          )}
+        </div>
         {resolved.missing && (
-          <div role="status" className="rounded px-1 text-[10.5px] leading-snug text-amber-700 dark:text-amber-300" data-testid="bloc-pipeline-missing">
+          <div role="status" className="px-0.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid="bloc-pipeline-missing">
             {resolved.reason
               ? t('taskForm.seriesPlan.pipeline.unavailable', { id: resolved.missing, reason: resolved.reason })
               : t('taskForm.seriesPlan.pipeline.missing', { id: resolved.missing })}
           </div>
         )}
         {notFound && !resolved.missing && (
-          <div role="status" className="rounded px-1 text-[10.5px] leading-snug text-amber-700 dark:text-amber-300" data-testid="bloc-pipeline-not-found">
+          <div role="status" className="px-0.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid="bloc-pipeline-not-found">
             {t('taskForm.seriesPlan.blocs.notFound', notFound)}
           </div>
         )}
-        {waits ? (
+        {integration?.prRefusal && (
+          <span role="alert" className="px-0.5 text-[11px] leading-snug text-destructive" data-testid="bloc-branch-pr-refused">
+            {t('taskForm.seriesPlan.branch.pipelinePrRefused', { detail: integration.prRefusal })}
+          </span>
+        )}
+        {hint && <div className="px-0.5 text-[11.5px] leading-snug text-muted-foreground" data-testid="bloc-hint">{hint}</div>}
+        {waits && (
           <input
             value={note}
             disabled={disabled}
@@ -1184,43 +1424,8 @@ function BlocCard({
             )}
             data-testid="bloc-note"
           />
-        ) : offersModels ? (
-          <div className="flex flex-col">
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-controls={panelId}
-                onClick={onToggle}
-                className={cn('flex min-w-0 items-center gap-1 rounded text-left text-[11.5px] text-muted-foreground transition-colors hover:text-foreground', FOCUS_RING)}
-                data-testid="bloc-models"
-              >
-                <span className="truncate">
-                  {changed > 0 ? (
-                    <>
-                      {t(mission ? 'taskForm.seriesPlan.blocs.models.labelMission' : 'taskForm.seriesPlan.blocs.models.label')}{' '}
-                      <span className="font-semibold text-primary">{t('taskForm.seriesPlan.blocs.models.changed', { count: changed })}</span>
-                    </>
-                  ) : t(mission ? 'taskForm.seriesPlan.blocs.models.mission' : 'taskForm.seriesPlan.blocs.models.pipeline')}
-                </span>
-                <ChevronDown aria-hidden className={cn('size-3 shrink-0 transition-transform', open && 'rotate-180')} />
-              </button>
-              {changed > 0 && (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={onReset}
-                  className={cn('shrink-0 rounded px-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground', FOCUS_RING)}
-                  data-testid="bloc-models-reset"
-                >
-                  {t('taskForm.seriesPlan.blocs.models.reset')}
-                </button>
-              )}
-            </div>
-            {open && <div id={panelId}>{models}</div>}
-          </div>
-        ) : null}
-        {!waits && branch}
+        )}
+        {shownPanel}
       </div>
     </section>
   );
@@ -1360,7 +1565,8 @@ export function SeriesPlanForm({
   const [choices, setChoices] = useState<Record<string, BlocChoice>>(() => initialBlocChoices(form, draft?.blocs));
   const [picks, setPicks] = useState<Record<string, BlocPicks>>(() => draft?.picks ?? {});
   const [notes, setNotes] = useState<Record<string, string>>(() => draft?.notes ?? {});
-  const [openModels, setOpenModels] = useState<Record<string, boolean>>({});
+  /** The one panel each bloc has open under its menus. */
+  const [openPanel, setOpenPanel] = useState<Record<string, BlocPanel | null>>({});
   /** The account's pipelines: the built-ins show before (and without) them.
    *  A list that could not be read is not an empty one: a pipeline of the
    *  person's own stays selected, unresolved, until a retry reads it. */
@@ -1384,7 +1590,6 @@ export function SeriesPlanForm({
    *  (no prototype: a pipeline may be named `constructor`). */
   const [overrides, setOverrides] = useState<Record<string, LandingOverride>>(() =>
     Object.assign(Object.create(null) as Record<string, LandingOverride>, draft?.landings ?? {}));
-  const [openBranch, setOpenBranch] = useState<Record<string, boolean>>({});
   /** The daemon's verdict on each branch name asked about, by `kind:name`. */
   const [checks, setChecks] = useState<Record<string, BranchCheck>>(() => Object.create(null) as Record<string, BranchCheck>);
   useEffect(() => {
@@ -1515,12 +1720,38 @@ export function SeriesPlanForm({
     });
   }
 
+  /** A Kanban bloc's Integration menu and panel, from its pipeline's branch state. */
+  function integrationOf(job: SeriesPlanLanding, name: string, pipelineId: string, sharedWith: string | null): BlocIntegration {
+    const state = branchState(pipelineId);
+    if (!state) return { text: t('taskForm.seriesPlan.integration.none'), changed: false, refused: false, branch: 'none', panel: null };
+    return {
+      text: integrationSentence(integrationChoice(state.override), landingTarget(job)),
+      title: branchLineText(job, state),
+      changed: state.changed,
+      refused: state.check.state === 'refused',
+      prRefusal: state.plan.kind === 'branch' ? state.plan.prRefusal : undefined,
+      branch: state.plan.kind === 'target' ? 'target' : state.plan.prDecides ? 'pr-step' : 'branch',
+      panel: (id) => (
+        <IntegrationPanel
+          id={id}
+          bloc={name}
+          landing={job}
+          state={state}
+          onReset={() => resetOverride(pipelineId)}
+          onChange={(next) => changeOverride(pipelineId, next)}
+          sharedWith={sharedWith}
+          disabled={disabled}
+        />
+      ),
+    };
+  }
+
   function choose(name: string, choice: BlocChoice) {
     if (!isBlocChoice(choice)) return;
     setChoices((prev) => ({ ...prev, [name]: choice }));
     // Models belong to a destination: a new one starts from its own.
     setPicks((prev) => ({ ...prev, [name]: {} }));
-    setOpenModels((prev) => ({ ...prev, [name]: false }));
+    setOpenPanel((prev) => ({ ...prev, [name]: null }));
   }
 
   /** `launch: false` sends the message, the picks and the notes back to the
@@ -1592,7 +1823,7 @@ export function SeriesPlanForm({
         </div>
       )}
 
-      <div className="flex flex-col gap-2" data-testid="plan-blocs">
+      <div className="flex flex-col gap-2.5" data-testid="plan-blocs" data-pipelines={listed.state}>
         {blocs.map((bloc) => {
           const choice = choices[bloc.name] ?? DEFAULT_PLAN_PIPELINE;
           const resolved = pipelineOf(bloc.name);
@@ -1601,6 +1832,7 @@ export function SeriesPlanForm({
           const pipelineId = isPipelineChoice(sentChoice(bloc.name)) ? resolved.option?.id ?? null : null;
           const sharedWith = pipelineId ? kanbanBlocs.find((b) => pipelineOf(b.name).option?.id === pipelineId)?.name ?? null : null;
           const own = picks[bloc.name] ?? {};
+          const changed = changedCount(own, rows, sentChoice(bloc.name));
           return (
             <BlocCard
               key={bloc.name}
@@ -1611,33 +1843,25 @@ export function SeriesPlanForm({
               resolved={resolved}
               notFound={bloc.notFound && choice === proposed[bloc.name] ? { id: bloc.notFound, fallback: choiceName(choice) } : null}
               rows={rows}
-              changed={changedCount(own, rows, sentChoice(bloc.name))}
-              open={openModels[bloc.name] === true}
-              onToggle={() => setOpenModels((prev) => ({ ...prev, [bloc.name]: !prev[bloc.name] }))}
-              onReset={() => setPicks((prev) => ({ ...prev, [bloc.name]: {} }))}
+              changed={changed}
+              open={openPanel[bloc.name] ?? null}
+              onOpen={(panel) => setOpenPanel((prev) => ({ ...prev, [bloc.name]: panel }))}
               note={notes[bloc.name] ?? ''}
               onNote={(value) => setNotes((prev) => ({ ...prev, [bloc.name]: value }))}
               disabled={disabled}
-              branch={landing && pipelineId && plans.has(pipelineId) && (
-                <BranchLine
-                  bloc={bloc.name}
-                  landing={landing}
-                  state={branchState(pipelineId)}
-                  open={openBranch[bloc.name] === true}
-                  onToggle={() => setOpenBranch((prev) => ({ ...prev, [bloc.name]: !prev[bloc.name] }))}
-                  onReset={() => resetOverride(pipelineId)}
-                  onChange={(next) => changeOverride(pipelineId, next)}
-                  sharedWith={sharedWith && sharedWith !== bloc.name ? sharedWith : null}
-                  disabled={disabled}
-                />
-              )}
-              models={(
+              integration={landing && pipelineId && plans.has(pipelineId)
+                ? integrationOf(landing, bloc.name, pipelineId, sharedWith && sharedWith !== bloc.name ? sharedWith : null)
+                : null}
+              models={(id) => (
                 <BlocModels
+                  id={id}
                   bloc={bloc.name}
                   choice={choice}
                   rows={rows}
                   pipeline={resolved.option}
                   picks={own}
+                  changed={changed}
+                  onReset={() => setPicks((prev) => ({ ...prev, [bloc.name]: {} }))}
                   onPick={(key, value) => setPicks((prev) => ({ ...prev, [bloc.name]: withPick(prev[bloc.name] ?? {}, key, value) }))}
                   onPairs={(column, pairs) => setPicks((prev) => ({ ...prev, [bloc.name]: withPairs(prev[bloc.name] ?? {}, column, pairs) }))}
                   onPipeline={(id) => { if (isBlocChoice(id)) setChoices((prev) => ({ ...prev, [bloc.name]: id })); }}
