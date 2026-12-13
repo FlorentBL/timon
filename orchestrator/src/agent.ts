@@ -1,6 +1,6 @@
 import { daemonMessage } from './daemon-message.js';
 import type { DispatchHold } from './dispatch-wait.js';
-import { assertFreeAccountAccess } from './users/free-access.js';
+import { assertAccountMayAct } from './users/account-access.js';
 import { noteProviderSignedIn, noteProviderSignedOut } from './backends/sign-in-state.js';
 import { assertLicensedExecution } from './license/capabilities.js';
 import { licenseState } from './license/runtime.js';
@@ -108,6 +108,8 @@ import { defaultPermissionModeFor, losesModesUnderFence, noteMissionFenceAnswer,
 import { resolveSupportedPermissionMode } from './backends/permission-models.js';
 import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
+import { accountConfinement, confinedToolchain, type AccountConfinement } from './account-confinement.js';
+import { config as timonConfig } from './config/load.js';
 import { settingBool, settingNum } from './settings.js';
 import { appendCappedLine } from './agent-log.js';
 import {
@@ -2062,7 +2064,7 @@ export async function spawnAgent(
   // casing.
   agentName = canonicalAgentName(agentName);
   const ownerUserId = ownerForSpawn({ ownerUserId: opts.ownerUserId, sourceChannel: source?.channel });
-  assertFreeAccountAccess(ownerUserId);
+  assertAccountMayAct(ownerUserId);
   const browserCfg = loadConfig(agentName);
   const workflowRun = opts.workflow ? dbApi.getWorkflowRun(opts.workflow.runId) : null;
   const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
@@ -2346,6 +2348,26 @@ function extraDirsOpt(agentName: string, project: string | null, missionId: stri
   return dirs.length > 0 ? { extraDirs: dirs } : {};
 }
 
+/**
+ * Whether the mission acts for an account Timon confines (`account-confinement.ts`):
+ * read from its owner at each launch, so a delegated mission, a task, a routine
+ * or a resumed conversation inherits it from the account that owns it.
+ */
+export function missionConfinement(missionId: string): AccountConfinement {
+  return accountConfinement(dbApi.getMission(missionId)?.owner_user_id ?? null, timonConfig(), (id) => dbApi.getUserById(id));
+}
+
+/** The folders of the registered projects a mission of `project` does not work for; never throws, it runs at a launch. */
+function otherProjectFolders(project: string): string[] {
+  try {
+    return registeredProjects().flatMap((row) => (row.slug !== project && row.cwd ? [row.cwd] : []));
+  } catch (err) {
+    // Failing closed would refuse every confined launch on a registry hiccup; the home stays closed anyway.
+    console.warn(`[agent] other projects not closed to a confined mission: ${(err as Error).message}`);
+    return [];
+  }
+}
+
 /** Builds the backend's command and spawns it, confined and with the
  *  mission's environment. */
 async function launchMissionProcess(
@@ -2358,6 +2380,9 @@ async function launchMissionProcess(
 ): Promise<MissionLaunch> {
   const project = cfg.project ?? projectFromCwd(cfg.cwd) ?? undefined;
   const unguarded = runsUnguarded(cfg.permission_mode);
+  // Asked once, so that what the provider is told and the fence it gets agree.
+  const confinement = missionConfinement(missionId);
+  const confined = confinement.confined;
   // A CLI that a THIRD-PARTY provider plugin drives is not Timon's: it never sees
   // the mission's credentials (SECURITY.md, "Provider plugins"). One a plugin
   // shipped in the release drives is: it gets what a core dialect gets.
@@ -2366,7 +2391,7 @@ async function launchMissionProcess(
   const providerUnixSockets = fenceUnixSocketsOf(backend.name, trust !== 'third-party');
   // Told to the provider before `buildSpawn`: a CLI that reaches a store over a Unix socket
   // (a keychain over D-Bus) can then be pointed elsewhere, and left alone when nothing refuses it.
-  const spawnOpts: BuildSpawnOpts = missionUnixSocketsDenied({ agent: agentName, ...(project ? { project } : {}), unguarded, providerUnixSockets })
+  const spawnOpts: BuildSpawnOpts = missionUnixSocketsDenied({ agent: agentName, ...(project ? { project } : {}), unguarded, providerUnixSockets, confined })
     ? { ...baseSpawnOpts, unixSocketsDenied: true }
     : baseSpawnOpts;
   // The plugin's `buildSpawn` may ask for a reference to the mission's token
@@ -2378,11 +2403,11 @@ async function launchMissionProcess(
   // a fenced launch needs (`mission-fence-state.ts`). Released however the launch ends.
   const account = credentialAccountOf(backend.name);
   const fenced = account !== null && missionFenceExpected({
-    agent: agentName, ...(project ? { project } : {}), unguarded,
+    agent: agentName, ...(project ? { project } : {}), unguarded, confined,
   });
   const prepared = prepareMissionLaunch(missionId, { account, fenced });
   try {
-    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets);
+    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets, confinement);
   } catch (err) {
     // Whatever failed — the plugin's `buildSpawn`, the launcher, the spawn itself — the
     // references of a launch that never reached a process must not outlive it.
@@ -2410,6 +2435,7 @@ async function spawnMissionProcess(
   trust: BackendTrust,
   confirmSpawn: boolean,
   providerUnixSockets: boolean,
+  confinement: AccountConfinement,
 ): Promise<MissionLaunch> {
   const untrusted = trust === 'third-party';
   const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal);
@@ -2473,6 +2499,16 @@ async function spawnMissionProcess(
     providerUnixSockets,
     interpreter,
     ...missionFenceTarget({ missionId, agentName, project, backend: backend.name, cwd: cwd ?? null, mcpServers: cfg.mcp_servers ?? [] }),
+    // An account Timon confines reads, of the home, only its own folders and where the
+    // programs it is started with are installed; the other projects stay closed.
+    ...(confinement.confined ? {
+      confined: true,
+      // The host's sign-in kept by Timon is the operator's, with their conversations, like
+      // `~/.claude`: only a subscription account counts, and the launch refuses the rest.
+      account: splitBackendInstance(backend.name).accountId ?? undefined,
+      toolchain: confinedToolchain({ home: homedir(), programs: [backendBin, interpreter?.file, node] }),
+      otherProjects: otherProjectFolders(project),
+    } : {}),
   });
   // Vault slice computed HERE so the inject journal (§8 / §12.8) records the
   // identities without `missionEnv` writing to the database — that function
@@ -2663,7 +2699,7 @@ async function spawnTurn(args: {
   const missionRow = dbApi.getMission(missionId);
   // Exclude this turn when deciding whether any prior context survived.
   const historyEventId = dbApi.getLastEventId(missionId);
-  assertFreeAccountAccess(missionRow?.owner_user_id);
+  assertAccountMayAct(missionRow?.owner_user_id);
   if (missionRow) {
     const workflowRun = missionRow.workflow_run_id ? dbApi.getWorkflowRun(missionRow.workflow_run_id) : null;
     const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
@@ -3385,7 +3421,7 @@ export async function sendToAgent(
   turn: { agentCommand?: boolean; replayContext?: boolean } = {},
 ): Promise<SendOutcome> {
   assertLicensedExecution(licenseState());
-  assertFreeAccountAccess(dbApi.getMission(missionId)?.owner_user_id);
+  assertAccountMayAct(dbApi.getMission(missionId)?.owner_user_id);
   if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // A new input starts a new turn: a replay still waiting would answer a
   // request nobody is asking any more.
@@ -3841,7 +3877,7 @@ export async function setMissionModel(
 ): Promise<ModelSwitchOutcome | null> {
   const m = dbApi.getMission(missionId);
   if (!m) return null;
-  assertFreeAccountAccess(m.owner_user_id);
+  assertAccountMayAct(m.owner_user_id);
 
   const cfg = loadConfig(m.agent_name);
   const backendName = m.backend_override ?? cfg.backend ?? defaultBackendName();
@@ -4333,7 +4369,7 @@ export async function switchMissionBackend(
   assertLicensedExecution(licenseState());
   const m = dbApi.getMission(missionId);
   if (!m) return null;
-  assertFreeAccountAccess(m.owner_user_id);
+  assertAccountMayAct(m.owner_user_id);
 
   if (backendSwitches.has(missionId)) {
     throw new TurnInFlightError('a backend switch is in progress — wait for it to finish');
@@ -4704,7 +4740,7 @@ export async function steerMission(
 ): Promise<SteerResult> {
   assertLicensedExecution(licenseState());
   const mission = dbApi.getMission(missionId);
-  assertFreeAccountAccess(mission?.owner_user_id);
+  assertAccountMayAct(mission?.owner_user_id);
   if (!mission) return { outcome: 'not_running' };
   const live = running.get(missionId);
   if (!live || !live.turnActive) return { outcome: 'no_turn' };

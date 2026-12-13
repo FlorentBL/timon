@@ -40,7 +40,7 @@ const res = await ctx.secrets.httpCall({ identity: 'CRM_API', path: '/v1/contact
 
 ## Accounts
 
-A superadmin's request only — a call triggered by a signed webhook or an event, which runs as an account but never as a superadmin, is refused too. A job, an anonymous request and any other account — even one holding every right — are refused.
+A superadmin's request only — a call triggered by a signed webhook or an event, which runs as an account but never as a superadmin, is refused too. A job, an anonymous request and any other account — even one holding every right — are refused. The superadmin must be a person at a screen (`ctx.caller()` is `{ kind: 'person' }`): a request made by one of their missions, or with the CLI's daemon token, is refused as well.
 
 ```js
 const users = await ctx.users.list();
@@ -66,6 +66,7 @@ const stop = ctx.accountProvider.onAccountChanged(({ userId, status, previous })
 - `openSession` opens a session only for an active account that is not a superadmin. When the account's address was never confirmed by a mailed code (every account `provision` creates), the session is limited: until its owner types the code Timon mails them, it reaches only the code screen, even after a reload or a new sign-in. An invitation page needs nothing else: Timon's own page shows the code once your accept route answers.
 - Each creation and each session opened writes a line in the audit log, under `plugin:<your id>`.
 - Errors carry a `code`: `not_trusted`, `held`, `invalid`, `duplicate` or `refused` (the licence, for example).
+- Accounts are a person's business. In a request made by a mission or with the daemon token, every call of `ctx.accountProvider` is refused (`refused`), and Timon answers `403` with `code: 'person_required'` on every route of the plugin before your handler runs. A signed-in person, an anonymous visitor on one of your `routes.publicPaths` (an invitation link) and your plugin's own background work are not affected.
 - A signed plugin that declares the permission holds the provider as soon as it starts, not at its first call.
 - `list()`, `get(id)` and `findByEmail(email)` read the install's accounts, superadmins included. No password hash or address ever comes back.
 - `update(id, { name, password, status })` changes an account that is not a superadmin: Timon hashes the new password and closes that account's other sessions, `status: 'disabled'` closes them all, and `'active'` checks the licence again. A superadmin is refused whole, and no plugin can make an account superadmin.

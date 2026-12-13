@@ -22,14 +22,16 @@ On a machine without internet, or while Timon's email service is down, the code 
 
 ### What permissions do not cover
 
-Every mission runs under the same operating-system account as Timon itself, whoever started it. Permissions decide what a person may do through Timon's screens, commands and tools; against the files of the machine, what protects Timon is the [mission isolation](mission-isolation.md), and it depends on the system:
+Every mission runs under the same operating-system account as Timon itself, whoever started it. Permissions decide what a person may do through Timon's screens, commands and tools; against the files of the machine, what protects Timon and you is the [mission isolation](mission-isolation.md).
 
-- **Linux with Landlock (kernel 5.19 or later) and macOS**: each mission runs inside a fence the operating system enforces. It cannot read Timon's private files, such as the operator's credentials or the key of the secrets vault, nor the folders of other agents and missions.
-- **Windows, and Linux without Landlock**: there is no fence. A mission an account starts can read Timon's data folder, including the operator's credentials and the key of the secrets vault, so anyone who may start missions can reach more than their own permissions allow.
+A mission started by an account that is not a superadmin therefore runs **confined** ([Missions of other accounts](mission-isolation.md#missions-of-other-accounts)): your home folder and the other projects are closed to it, it gets no full access and no Unix socket, and it runs on a subscription account of its own, never on this computer's sign-in of its AI CLI. So do the missions it delegates, its Kanban tasks and its routines. It depends on the system:
 
-On an installation with several accounts, set the isolation mode to **Required** (**Settings › System › Security**, or `host.isolation.filesystem` set to `enforce`): a computer that cannot fence a mission then refuses to start it, instead of starting it unfenced. Where missions cannot be fenced, give the **Spawn missions** permission (`missions:spawn`) only to people you would trust with the whole installation.
+- **Linux 6.2 or later with Landlock, and macOS**: those missions are confined. Before Linux 6.12, and on macOS, a confined mission can still send signals to the other programs of the computer.
+- **Windows, Linux without Landlock, Linux older than 6.2, or the isolation mode set to Off**: Timon cannot confine them, so it refuses to start them. Only superadmins can start missions there.
 
-Even fenced, a mission writes the projects it works on: what it leaves there runs later with the rights of whoever runs it. Review the changes of missions started by other accounts before you run them, and give missions their own backend accounts rather than the one you use yourself.
+**Settings › System › Security**, row **Other accounts' missions**, says which case applies. A confined mission still reaches the network, and Timon's interface with the permissions of the account that started it.
+
+Even confined, a mission writes the projects it works on: what it leaves there runs later with the rights of whoever runs it. Review the changes of missions started by other accounts before you run them, and give each account its own [subscription accounts](subscription-accounts.md).
 
 ### Who pays for a member's missions
 
@@ -40,6 +42,15 @@ When you update an installation where members already ran missions on the comput
 ### Sharing one browser
 
 Several people can sign in in turn on the same browser. **Sign out** forgets what Timon kept for you in that browser: composer drafts, the prompts the arrow key recalls, attachments waiting to be sent, queued messages, answers being typed in a form, and the model or subscription account picked for an agent. When someone signs in where another person left without signing out (their session expired, for example), the same things are forgotten before the app opens. The browser's preferences (theme, language, dictation, layout) are kept. Timon cannot clear what the browser itself keeps, such as its history, saved passwords and downloads: on a shared computer, give each person their own profile of the operating system or of the browser.
+
+## When an access is removed
+
+Disabling an account, taking a permission away from its group, or losing the pro licence takes effect on what is already running, not only at the next sign-in:
+
+- **Open screens and connections.** The account's live updates, web terminals and Chrome extension connections close at once when the account is disabled, and within 15 seconds when a permission or the licence changes. The browser then signs in again, or sees only what is still allowed.
+- **Running missions.** A disabled account's missions stop at once. A suspended account's missions (licence ended, Multi-user turned off) stop after one minute, so that restarting Multi-user does not cut them. A stopped mission keeps its history.
+- **Planned work.** A task queued in the Kanban or created by a routine runs only if its account may still run it at that moment: a disabled account's task, or one whose account lost **Create and update Kanban tasks** (`kanban:write`), is blocked with the reason on its card; a suspended account's task waits until access comes back. Triggers check the rights of their account each time they fire.
+- **Account administration.** Inviting, disabling or editing accounts on the Team page is done by a person: a mission, even one started by the administrator, and the CLI's daemon token are refused.
 
 ## Access to the Providers screen
 
@@ -57,7 +68,7 @@ When you update an installation whose accounts managed their own subscription ac
 
 ## Without it
 
-If the licence ends, or Multi-user is removed or turned off, **only the administrator keeps access**. The other accounts are suspended, never deleted: they cannot sign in, but their missions, settings and data stay where they are. The administrator sees a card explaining why. Access comes back, unchanged, as soon as the pro licence and Multi-user are both there again.
+If the licence ends, or Multi-user is removed or turned off, **only the administrator keeps access**. The other accounts are suspended, never deleted: they cannot sign in and their running missions stop, but their missions' history, settings and data stay where they are. The administrator sees a card explaining why. Access comes back, unchanged, as soon as the pro licence and Multi-user are both there again.
 
 ## Upgrading an installation that already has several accounts
 

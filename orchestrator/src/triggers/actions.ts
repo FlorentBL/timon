@@ -33,6 +33,7 @@ import { renderTemplate } from './template.js';
 import { ACTION_PERMISSION, isBusinessEventName, type TriggerAction } from './schema.js';
 import { setTaskTrigger, type Trigger } from './store.js';
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
+import { accountBlock, accountHolds } from '../users/account-access.js';
 import type { ActionOutcome } from '../plugins/sdk-contract/automation.js';
 export type { ActionOutcome } from '../plugins/sdk-contract/automation.js';
 
@@ -264,14 +265,32 @@ function execute(trigger: Trigger, rendered: Rendered, input: TriggerInput, stat
 }
 
 /**
+ * A trigger acts in its owner's name long after the save: it runs while that
+ * account may act (not disabled, served by the licence), like a mission or a
+ * task of the account. `null` when it may.
+ */
+export function triggerOwnerRefusal(trigger: Pick<Trigger, 'ownerUserId'>): string | null {
+  const block = accountBlock(trigger.ownerUserId);
+  if (block === 'inactive') return 'not permitted: the trigger\'s account is disabled';
+  if (block === 'suspended') return 'not permitted: the licence no longer serves the trigger\'s account';
+  return null;
+}
+
+/**
  * Run (or, with `dryRun`, only render) every action. One failing action does
  * not stop the others; each reports its own outcome.
  */
 export function runActions(trigger: Trigger, input: TriggerInput, opts: { dryRun?: boolean } = {}): ActionOutcome[] {
   const state: RunState = { lastTodo: null };
+  const ownerRefusal = triggerOwnerRefusal(trigger);
   return trigger.actions.map((action, index): ActionOutcome => {
+    if (ownerRefusal) return { type: action.type, ok: false, error: ownerRefusal };
     if (!grantsAllow(trigger.grants, ACTION_PERMISSION[action.type])) {
       return { type: action.type, ok: false, error: `not permitted: ${ACTION_PERMISSION[action.type]}` };
+    }
+    // The grants were the owner's at the save: a right withdrawn since stops the action too.
+    if (!accountHolds(trigger.ownerUserId, ACTION_PERMISSION[action.type])) {
+      return { type: action.type, ok: false, error: `not permitted: the trigger's account no longer holds ${ACTION_PERMISSION[action.type]}` };
     }
     const denied = action.type === 'task' ? delegationDenied(trigger, action.agent)
       : action.type === 'workflow' ? workflowDenied(trigger, action)

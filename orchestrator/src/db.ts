@@ -4,6 +4,7 @@ import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
+import { closeUserConnections } from './users/live-connections.js';
 import Database from 'better-sqlite3';
 import { mutationLicenseState } from './license/runtime.js';
 import { assertAccountWrite } from './license/capabilities.js';
@@ -11393,11 +11394,14 @@ export const dbApi = {
   /**
    * Drop every live cookie and API token for this account. A disabled
    * (or reset) user must lose access on the next request, not at the
-   * next login — there is no auth cache (`docs/MULTI-USER.md` §12).
+   * next login — there is no auth cache (`docs/MULTI-USER.md` §12). The
+   * streams and shells already open with them close now too: they were
+   * authenticated once, at their opening (`users/live-connections.ts`).
    */
   revokeUserAccess(userId: string): { sessions: number; tokens: number } {
     const sessions = this.deleteSessionsForUser(userId);
     const tokens = this.revokeApiTokensForUser(userId);
+    closeUserConnections(userId);
     return { sessions, tokens };
   },
 
