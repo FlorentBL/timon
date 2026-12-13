@@ -13,8 +13,8 @@ import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
 export { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from '../../code-gate.js';
 import { config } from '../../config/load.js';
-import { FALLBACK_SCOPES, TASK_TYPES, db, dbApi, isCodeOnlyPipeline, isFallbackScope, isTaskType, normalizeTaskStatusInput, rowVisible, type MissionRunnerRow, type TaskDeleteOutcome, type TaskDeleteResult, type TaskRow, type TaskType } from '../../db.js';
-import { forbidden, forbiddenBody, isPersonAuth, rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { FALLBACK_SCOPES, TASK_TYPES, db, dbApi, isCodeOnlyPipeline, isFallbackScope, isTaskType, normalizeTaskStatusInput, rowVisible, taskProjectOf, type MissionRunnerRow, type TaskDeleteOutcome, type TaskDeleteResult, type TaskRow, type TaskType } from '../../db.js';
+import { forbidden, forbiddenBody, isPersonAuth, rejectIfDenied, requireAuth, viewerFromRequest, type ForbiddenBody } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { describeRouting, missionLlm, previewTaskRouting, resolveTaskLlm, type SeriesLlmChoice, type TaskLlmCache, type TaskRouting } from '../../dispatcher.js';
 import {
@@ -54,7 +54,8 @@ import { isClosingOnly, parseTaskUpdateBody } from './task-update-body.js';
 import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody, parseTaskRetryBody } from './task-write-bodies.js';
 import { parsePipelineCreateBody, parsePipelineRunBody, parsePipelineUpdateBody } from './pipeline-body.js';
 import { isOwnMissionTask, ownMissionTaskId } from './own-task.js';
-import { crossProjectRefusal, installTaskProjectResolver, rejectCrossProject } from './project-fence.js';
+import { agentProject, crossProjectRefusal, installTaskProjectResolver, rejectCrossProject } from './project-fence.js';
+import { projectRoleRefusal, rejectTaskProjectRole } from './project-role.js';
 import { parseTaskCreateBody, type TaskCreateBody } from './task-create-body.js';
 import { countTaskAttachments, publicTaskAttachment, taskAttachmentsWithInherited } from '../../attachments.js';
 import { apiError, type ApiErrorBody } from '../../api-error.js';
@@ -429,18 +430,23 @@ const TodoIdSchema = z.number().int().positive();
  * the same owner scope as `GET /api/project-todo`. A missing idea and someone
  * else's idea get the very same answer — telling them apart would confirm that
  * the other account's idea exists. `null` is only meaningful on update (unlink).
+ * An idea shared through its project is seen by a reader too: closing it is an
+ * edit of that idea, so the link also asks the `edit` role on its project.
  */
 function parseTodoLink(
   req: express.Request,
   raw: unknown,
-): { ok: true; value: number | null | undefined } | { ok: false; body: ApiErrorBody } {
+): { ok: true; value: number | null | undefined } | { ok: false; status: number; body: ApiErrorBody | ForbiddenBody } {
   if (raw === undefined) return { ok: true, value: undefined };
   if (raw === null) return { ok: true, value: null };
   const parsed = TodoIdSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, body: apiError('todo_id_invalid', 'todo_id must be a positive integer') };
-  if (!scopedDb(viewerFromRequest(req)).getProjectTodo(parsed.data)) {
-    return { ok: false, body: apiError('todo_link_not_found', `todo_id ${parsed.data}: no such TO DO item`, { id: String(parsed.data) }) };
+  if (!parsed.success) return { ok: false, status: 400, body: apiError('todo_id_invalid', 'todo_id must be a positive integer') };
+  const idea = scopedDb(viewerFromRequest(req)).getProjectTodo(parsed.data);
+  if (!idea) {
+    return { ok: false, status: 400, body: apiError('todo_link_not_found', `todo_id ${parsed.data}: no such TO DO item`, { id: String(parsed.data) }) };
   }
+  const refusal = projectRoleRefusal(req, idea.project, 'edit');
+  if (refusal) return { ok: false, status: refusal.status, body: refusal.json };
   return { ok: true, value: parsed.data };
 }
 
@@ -804,9 +810,13 @@ export function createTaskFromBody(
   }
   // Strict validation: an unknown value would silently disable
   // the review if it were let through. Reject instead of guessing.
-  const fieldRefusal = pipelineRefusal(body.pipeline) ?? backendRefusal(body) ?? projectRefusal(body.project)
+  const fieldRefusal = pipelineRefusal(body.pipeline) ?? backendRefusal(body) ?? projectRefusal(body.project, viewerFromRequest(req))
     ?? planGroupRefusal(body.plan_group);
   if (fieldRefusal) return { status: 400, json: { ...apiError('task_field_invalid', fieldRefusal, { detail: fieldRefusal }) } };
+  // A card is work the dispatcher starts on its project: `launch` there, the
+  // project being the one named, else its agent's.
+  const roleRefusal = projectRoleRefusal(req, body.project || agentProject(body.agent_name), 'launch');
+  if (roleRefusal) return { status: roleRefusal.status, json: { ...roleRefusal.json } };
   const planGroup = parsePlanGroup(body.plan_group);
   // Same discipline: a `scheduled_at` as an ISO string was stored as is,
   // then compared numerically at dispatch → the task never left (or
@@ -849,7 +859,7 @@ export function createTaskFromBody(
   }
   // Checked before the task exists: a refused link must not leave a task behind.
   const todo = parseTodoLink(req, body.todo_id);
-  if (!todo.ok) return { status: 400, json: { ...todo.body } };
+  if (!todo.ok) return { status: todo.status, json: { ...todo.body } };
   // Calling mission: the header is authoritative (it comes from the agent process), the body
   // is only a fallback. Only a mission that REALLY exists is kept — a ghost
   // id would attach the series to an unreachable pilot.
@@ -1407,6 +1417,11 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     const task = scope.getTask(taskId);
     if (!task) { res.status(404).json(apiError('not_found', 'not found')); return; }
     if (rejectCrossProject(req, res, task)) return;
+    // Someone else's card of a shared project: closing it is an edit, a review
+    // verdict or a merge sha an approval. The mission closing its own card is
+    // spared, as it is the right.
+    const approves = (body.verdict !== undefined && body.verdict !== null) || body.merged_sha !== undefined;
+    if (!ownClose && rejectTaskProjectRole(req, res, task, approves ? 'approve' : 'edit')) return;
 
     if (outcome === 'failed') {
       const reason = (typeof body.reason === 'string' ? body.reason
@@ -1490,6 +1505,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     const task = scope.getTask(params.data.id);
     if (!task) { res.status(404).json(apiError('task_not_found', 'Task not found.')); return; }
     if (rejectCrossProject(req, res, task)) return;
+    if (rejectTaskProjectRole(req, res, task, 'approve')) return;
     if (task.type !== 'code' && task.type !== 'merge') {
       res.status(400).json(apiError('task_not_mergeable', 'Only a code or merge task can be marked merged.'));
       return;
@@ -1572,6 +1588,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     const task = scope.getTask(params.data.id);
     if (!task) { res.status(404).json(apiError('task_not_found', 'Task not found.')); return; }
     if (rejectCrossProject(req, res, task)) return;
+    if (rejectTaskProjectRole(req, res, task, 'edit')) return;
     // A mission-bound token IS its mission; the header is only a claim (`pilotMissionOf`).
     const tokenMission = req.auth?.kind === 'api-token' ? req.auth.missionId : undefined;
     const raw = named === 'current' ? (tokenMission ?? req.header('X-TIMON-Mission') ?? '').trim() : named;
@@ -1645,6 +1662,9 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       }
     }
     const agent = body.agent_name ?? task.agent_name;
+    // A retry starts the card again, on its project and, reassigned, on its new agent's.
+    if (rejectTaskProjectRole(req, res, task, 'launch')) return;
+    if (reassigned && rejectTaskProjectRole(req, res, { project: task.project, agent_name: agent }, 'launch')) return;
     const overrideRefusal = taskOverrideDenied(req, body, agent, reassigned ? task : null, task);
     if (overrideRefusal) {
       forbidden(req, res, { kind: 'override', reason: overrideRefusal });
@@ -1736,6 +1756,15 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       forbidden(req, res, { kind: 'override', reason: overrideRefusal });
       return;
     }
+    // The role on the card's project: an edit, a start when it goes back to the
+    // queue or to another agent (whose project must allow it too), an approval
+    // when it records a merge. The mission closing its own card is spared.
+    if (!ownClose) {
+      const restarts = reassigned || (normalizeTaskStatusInput(body.status) === 'PENDING' && task.status !== 'PENDING');
+      const action = typeof body.merged_commit_sha === 'string' ? 'approve' : restarts ? 'launch' : 'edit';
+      if (rejectTaskProjectRole(req, res, task, action)) return;
+      if (reassigned && rejectTaskProjectRole(req, res, { project: task.project, agent_name: body.agent_name as string }, 'launch')) return;
+    }
     // A task that keeps dying must not be replayed by its pilot forever
     // (TIM-0065, crash-loop.ts). `null` = a human or an operator.
     const requeue = normalizeTaskStatusInput(body.status) === 'PENDING' && task.status === 'BLOCKED';
@@ -1773,7 +1802,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     }
     // Before any write, like the delegation check: a refused link changes nothing.
     const todo = parseTodoLink(req, body.todo_id);
-    if (!todo.ok) { res.status(400).json(todo.body); return; }
+    if (!todo.ok) { res.status(todo.status).json(todo.body); return; }
     // The merge sha's shape and base, checked with the rest: every refusal
     // comes before the first write, so a 400 or 409 leaves the task untouched.
     const sha = typeof body.merged_commit_sha === 'string' ? body.merged_commit_sha : null;
@@ -1921,11 +1950,14 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       const task = scope.getTask(params.data.id);
       if (!task) { res.status(404).json(apiError('task_not_found', 'Task not found.')); return; }
       if (rejectCrossProject(req, res, task)) return;
+      if (rejectTaskProjectRole(req, res, task, 'edit')) return;
       const outcome = dbApi.deleteTask(params.data.id, {
         chain,
         // A chain reaching into another project stops there, like one
-        // reaching into someone else's tasks.
-        canDelete: (t) => scope.getTask(t.id) !== undefined && crossProjectRefusal(req, t) === null,
+        // reaching into someone else's tasks, or into a project where the
+        // caller's role allows no edit.
+        canDelete: (t) => scope.getTask(t.id) !== undefined && crossProjectRefusal(req, t) === null
+          && projectRoleRefusal(req, taskProjectOf(t), 'edit') === null,
       });
       if (outcome.result === 'deleted') { res.json({ ok: true, deleted: outcome.chain }); return; }
       res.status(outcome.result === 'not_found' ? 404 : outcome.result === 'forbidden' ? 403 : 409)
