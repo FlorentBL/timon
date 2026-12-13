@@ -15,7 +15,7 @@ import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../br
 import { resolveBrowserProject } from '../../browser-project.js';
 import { dropTrashedAgentMemory } from '../../agent-memory-trash.js';
 import { db, dbApi } from '../../db.js';
-import { forbidden, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
@@ -24,7 +24,8 @@ import { agentConfigRefusal, agentWideningDenied, canonicalizePermissionMode, is
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
 import { listSkillAttachments } from '../../skill-attachments.js';
 import { scopedDb } from '../../users/scoped-db.js';
-import { AgentNoCwdError, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
+import { MediaError } from '../../chat-media.js';
+import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, listMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
@@ -394,6 +395,9 @@ function escapeHtml(s: string): string {
 
 /** Permissions that open the configuration of an agent for reading. */
 const AGENT_READ = ['agents:read', 'agents:manage'] as const;
+
+/** A path relative to the agent's folder; `openAgentFileRaw`'s checks do the rest. */
+const desktopOpenSchema = z.object({ path: z.string().min(1).max(4096) });
 
 /** Who a trash entry says deleted the agent: the agent of a mission, the CLI,
  *  or the person's email. Shown in the trash, never used to grant anything. */
@@ -1967,6 +1971,33 @@ export function registerRoutes(app: express.IRouter): void {
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     const rel = typeof req.query.path === 'string' ? req.query.path : '';
     sendMedia(req, res, () => openAgentFileRaw(req.params.name, rel), false);
+  });
+
+  // "Open with the system application" in the viewer. Authenticated like every
+  // route here (the daemon's middleware refuses an anonymous caller), with the
+  // viewer's own permission, and for a signed-in session only: the answer is a
+  // path for the desktop app on the person's screen, never something a mission
+  // token or a paired device asks for. Nothing is launched by the daemon.
+  app.post('/api/agents/:name/files/desktop-open', (req, res) => {
+    if (rejectUnlessAny(req, res, AGENT_READ)) return;
+    if (!isSessionAuth(req.auth)) {
+      res.status(403).json(apiError('session_required', 'opening a file with a system application is asked from a signed-in session'));
+      return;
+    }
+    const parsed = desktopOpenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_path', 'a relative path is required'));
+      return;
+    }
+    try {
+      res.json({ kind: 'client', ...agentFileForDesktopOpen(req.params.name, parsed.data.path) });
+    } catch (err) {
+      if (err instanceof MediaError) {
+        res.status(err.status).json(apiError('agent_file_refused', err.message));
+        return;
+      }
+      throw err;
+    }
   });
 
   // A file OUTSIDE the agent's folder, reached from a link the agent posted once
