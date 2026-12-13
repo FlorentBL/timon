@@ -1103,6 +1103,8 @@ export function createPluginContext(
     account?: readonly string[];
     superadmin?: boolean;
     job?: boolean;
+    /** Only a person at a screen (session, paired device): never a mission's token nor the daemon token. */
+    person?: boolean;
   }): AdminCallerScope => {
     composition();
     const wanted = rule.manifest[0]!;
@@ -1117,6 +1119,7 @@ export function createPluginContext(
       return { pluginId: id, job: true, viewer, userId: null, superadmin: false };
     }
     if (!viewer) throw new PluginCallerError(id, wanted);
+    if (rule.person && !pluginCallByPerson()) throw new PluginCallerError(id, 'person');
     if (rule.superadmin && viewer.isSuperadmin !== true) throw new PluginCallerError(id, 'superadmin');
     if (rule.account && !rule.account.some((r) => pluginCallerAllows(viewer, r))) throw new PluginCallerError(id, rule.account[0]!);
     return { pluginId: id, job: false, viewer, userId: owner, superadmin: viewer.isSuperadmin === true };
@@ -1126,12 +1129,15 @@ export function createPluginContext(
     return host.admin;
   };
   // Accounts, roles, groups and subscription accounts are one family: a
-  // superadmin's request, never the plugin acting alone.
+  // superadmin at a screen, never the plugin acting alone, and never a
+  // delegated identity — a mission or the daemon token acting for a
+  // superadmin is not that superadmin administering the install.
   const accountsScope = (level: 'read' | 'write'): AdminCallerScope =>
     adminScope({
       manifest: level === 'read' ? ['accounts:read', 'accounts:manage'] : ['accounts:manage'],
       superadmin: true,
       job: false,
+      person: true,
     });
 
   let integrationSession: PluginIntegrationSession | undefined;
@@ -1315,6 +1321,13 @@ export function createPluginContext(
             res.status(404).json(apiError('plugin_unknown', 'unknown plugin'));
             return;
           }
+          // The account provider administers people: its routes answer a
+          // person at a screen or an anonymous visitor (an invitation link),
+          // never a mission or the daemon token acting on someone's behalf.
+          if (granted.has('accounts:provision') && identity.caller && identity.caller.kind !== 'person') {
+            res.status(403).json(apiError('person_required', 'only a signed-in person may call this plugin'));
+            return;
+          }
           next();
         });
       });
@@ -1358,6 +1371,10 @@ export function createPluginContext(
       callerUserId: () => {
         const owner = currentPluginOwnerUserId(id);
         return owner && owner !== `plugin:${id}` ? owner : null;
+      },
+      delegatedCaller: () => {
+        const caller = currentPluginCaller();
+        return caller !== undefined && caller.kind !== 'person';
       },
     }),
     permissionSource: createPermissionSourceFacade({

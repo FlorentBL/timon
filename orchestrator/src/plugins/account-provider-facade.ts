@@ -83,6 +83,11 @@ export function createAccountProviderFacade(opts: {
   declared?: boolean;
   /** The account behind the current request, `null` for a job or an anonymous caller. */
   callerUserId?: () => string | null;
+  /**
+   * The current request comes from a mission or the daemon token. Jobs and
+   * anonymous visitors (an invitation link) are not delegated callers.
+   */
+  delegatedCaller?: () => boolean;
 }): PluginAccountProvider {
   const { pluginId } = opts;
   const unsubscribes = new Set<() => void>();
@@ -100,6 +105,11 @@ export function createAccountProviderFacade(opts: {
     opts.assertPermission();
     if (!opts.trusted) {
       throw new AccountProviderError('not_trusted', `plugin \`${pluginId}\` is not signed: it cannot provide accounts`);
+    }
+    // A mission (even a superadmin's) or the daemon token never creates,
+    // changes or opens a session for an account: that is a person's gesture.
+    if (opts.delegatedCaller?.()) {
+      throw new AccountProviderError('refused', 'accounts are administered by a signed-in person, not by a mission or a service');
     }
     claim(pluginId);
   };
