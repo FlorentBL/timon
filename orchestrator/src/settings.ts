@@ -373,6 +373,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_PERMISSION_LATE_ANSWER', type: 'bool', default: true, group: 'Permissions',
     label: 'Answer an expired card later',
     description: "A card that expired (auto-deny of an autonomous mission, a call the agent abandoned, a mission that ended, a restart) stays answerable. When you answer it later, the answer reaches the same mission as a new message that states the original request, that it expired, and your answer; an approval means \"you may do it now\", not a retroactive allow. A Kanban task that is no longer in progress is never reopened: you get a notification instead. Turn off to keep an expired card closed for good. Only Timon's own timers are concerned: an agent's own timeout (for instance Hermes') still cuts its call on its side." },
+  // Who pays is decided by an administrator, never by default (audit of 13/12/2026, P1).
+  // `backends/host-sign-in-sharing.ts` stamps it on for an installation that already relied on it.
+  { key: 'TIMON_MEMBERS_USE_HOST_SIGNIN', type: 'bool', default: false, group: 'Permissions',
+    label: "Members can use this computer's AI sign-in",
+    description: "For providers that take subscription accounts (Claude, Codex). Off: a mission of anyone but the administrator runs on a subscription account of its owner's own or assigned to them, and is refused otherwise; it never runs on the provider sign-in of the computer that runs Timon, billed to whoever signed it in. On: a member with no account runs on that sign-in. The administrator, and the routines and system jobs nobody owns, keep the computer's sign-in either way. Takes effect at the next turn of every mission." },
   { key: 'TIMON_PERMISSION_DETACH_GRACE_MS', type: 'int', default: 30_000, group: 'Permissions', unit: 'ms',
     label: 'Grace before retiring an abandoned card', advanced: true,
     description: "When the agent stops waiting for a card (call cancelled, MCP bridge gone), the card is retired after this delay, unless the bridge reconnects to it first. Longer than the bridge's own reconnect backoff, so a dropped socket is not mistaken for a cancellation." },
