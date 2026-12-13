@@ -169,6 +169,24 @@ export type DoctorReport = {
         launcher: string | null;
         /** Paths the systemd masking policy would hide. Non-zero and unfenced = inert. */
         maskedPaths: number;
+        /**
+         * Missions started for an account other than a superadmin
+         * (`host.isolation.accounts`): whether they run confined, and whether this
+         * machine can start them at all. Optional: reports built before it lack it.
+         */
+        accounts?: {
+            /** `host.isolation.accounts`, verbatim. */
+            policy: 'confined' | 'trusted';
+            /**
+             * What such a launch does now: `confined` runs inside the strict fence,
+             * `refused` is not started on this machine, `trusted` runs as the operator's own.
+             */
+            launch: 'confined' | 'refused' | 'trusted';
+            /** Why they are refused, in English; null otherwise. */
+            reason: string | null;
+            /** What a confined mission still reaches on this machine, one English line each; empty unless `launch` is `confined`. */
+            limits: string[];
+        };
     };
     /**
      * Free space on the filesystem of `timonHome`: a full or failing
