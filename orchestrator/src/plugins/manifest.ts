@@ -232,7 +232,9 @@ import { classifyAddress } from './net-guard.js';
  * 31 — a read-only mission (`missions.spawn({ readOnly: true })`: the `plan`
  * mode at every turn, no MCP server, no pre-allow, a backend that cannot
  * guarantee it refused) and a plugin's own sealed secrets
- * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165.
+ * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165. Also
+ * `ctx.permissionSource.explain` / `explainAll`, the core's evaluator applied
+ * to a list of rights the plugin passes (§168).
  */
 export const PLUGIN_API_VERSION = 31;
 
