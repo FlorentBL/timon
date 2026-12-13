@@ -166,7 +166,7 @@ test('Ctrl+F finds in a document: count, next, Escape closes the bar and not the
   try {
     assert.ok(doc.querySelector('button[aria-label="Find in the document"]'), 'a Find button in the header');
     assert.ok(doc.querySelector('button[aria-label="Print"]'), 'a Print button in the header');
-    assert.equal(doc.querySelector('[role="search"]'), null);
+    assert.ok(!doc.querySelector('[role="search"]'));
     await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true })); });
     const input = doc.querySelector<HTMLInputElement>('[role="search"] input');
     assert.ok(input, 'Ctrl+F opens the find bar');
@@ -187,7 +187,7 @@ test('Ctrl+F finds in a document: count, next, Escape closes the bar and not the
     });
     await settle(() => count() === 'No results');
     await act(async () => { input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
-    assert.equal(doc.querySelector('[role="search"]'), null);
+    assert.ok(!doc.querySelector('[role="search"]'));
     assert.equal(closed, 0, 'Escape in the find bar leaves the viewer open');
   } finally {
     await unmount();
@@ -200,9 +200,9 @@ test('Print and Find are offered where they work; Open only from the desktop app
     () => ok('x', 'video/webm'),
   );
   try {
-    assert.equal(video.document.querySelector('button[aria-label="Print"]'), null);
-    assert.equal(video.document.querySelector('button[aria-label="Find in the document"]'), null);
-    assert.equal(video.document.querySelector('button[aria-label="Open with the system application"]'), null, 'no desktop app, no Open');
+    assert.ok(!video.document.querySelector('button[aria-label="Print"]'));
+    assert.ok(!video.document.querySelector('button[aria-label="Find in the document"]'));
+    assert.ok(!video.document.querySelector('button[aria-label="Open with the system application"]'), 'no desktop app, no Open');
   } finally {
     await video.unmount();
   }
@@ -220,7 +220,7 @@ test('Print and Find are offered where they work; Open only from the desktop app
   );
   try {
     assert.ok(pdf.document.querySelector('button[aria-label="Print"]'));
-    assert.equal(pdf.document.querySelector('button[aria-label="Find in the document"]'), null, 'a PDF has its viewer\'s own find');
+    assert.ok(!pdf.document.querySelector('button[aria-label="Find in the document"]'), 'a PDF has its viewer\'s own find');
     const open = pdf.document.querySelector<HTMLButtonElement>('button[aria-label="Open with the system application"]');
     assert.ok(open);
     await pdf.act(async () => { open.click(); });
