@@ -88,6 +88,17 @@ This launch is one of the daemon's own one-shot prompts (summary,
 
 ***
 
+### promptSuggestions?
+
+> `optional` **promptSuggestions?**: `boolean`
+
+The person turned on next-prompt suggestions (setting
+ `TIMON_PROMPT_SUGGESTIONS`, off by default: each turn costs one more short
+ request): a dialect whose CLI can predict the next prompt asks for it and
+ reports it as a `prompt_suggestion` event. Others ignore it. Absent = off.
+
+***
+
 ### readOnlyTools?
 
 > `optional` **readOnlyTools?**: `boolean`
