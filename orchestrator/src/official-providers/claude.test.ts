@@ -2,7 +2,7 @@ import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderContext, dialectConformance, defineConformanceTests } from '../../../packages/provider-testing/src/index.js';
-import { commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
+import { claudeToolset, commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, thirdPartyEndpoint, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
 // The contract the plugin's manifest declares, which `scratch.profile` needs.
@@ -266,6 +266,51 @@ test('tool search is off on an endpoint other than Anthropic\'s, which leaves de
   assert.deepEqual(withToolSearchEnv(undefined, { ANTHROPIC_BASE_URL: 'https://llm.test' }), { [TOOL_SEARCH_ENV]: 'false' });
   assert.equal(withToolSearchEnv(undefined, {}), undefined);
   assert.equal(withToolSearchEnv({ ANTHROPIC_BASE_URL: 'not a url' }, {})?.[TOOL_SEARCH_ENV], 'false');
+});
+
+test('the timon server lists its core toolset only where tool search is off, every schema otherwise sent in full', async () => {
+  const asked: Array<{ toolset?: string }> = [];
+  const services = { ...ctx.provider, mcp: (spawn: never, options: { toolset?: string }) => {
+    asked.push(options);
+    return ctx.provider.mcp(spawn, options as never);
+  } };
+  const spy = createClaudeProvider(services as never, token, usage);
+  const toolsetFor = async (id: string, env: Record<string, string>) => {
+    asked.length = 0;
+    await spy.launch({
+      agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-toolset-${id}`,
+      cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
+    } as never, { id, cmd: 'claude', env } as never);
+    assert.equal(asked.length, 1);
+    return asked[0]!.toolset;
+  };
+  // GLM/Z.ai, Kimi, a local server: core, the rest opened with tool_get.
+  assert.equal(await toolsetFor('zai', { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic' }), 'core');
+  assert.equal(await toolsetFor('local', { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' }), 'core');
+  // Anthropic's API defers the schemas itself: the whole catalogue, as before.
+  assert.equal(await toolsetFor('direct', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }), undefined);
+  // A proxy whose profile turns tool search back on defers them too.
+  assert.equal(await toolsetFor('proxy', { ANTHROPIC_BASE_URL: 'https://proxy.test', [TOOL_SEARCH_ENV]: 'true' }), undefined);
+  assert.equal(claudeToolset(undefined), 'full');
+  assert.equal(claudeToolset({ [TOOL_SEARCH_ENV]: 'false' }), 'core');
+});
+
+test('#1369: the account\'s claude.ai connectors are cut on an endpoint other than Anthropic\'s, whatever the agent excludes', async () => {
+  const settingsOf = async (id: string, env: Record<string, string>) => {
+    const { args } = await dialect.buildSpawn({
+      agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-connectors-${id}`,
+      cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
+    } as never, { id, cmd: 'claude', env } as never);
+    const at = args.indexOf('--settings');
+    return at === -1 ? {} : JSON.parse(args[at + 1]!) as { disableClaudeAiConnectors?: boolean };
+  };
+  assert.equal((await settingsOf('zai', { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic' })).disableClaudeAiConnectors, true);
+  // A proxy that turns tool search back on still serves a model the account's data should not reach unasked.
+  assert.equal((await settingsOf('proxy', { ANTHROPIC_BASE_URL: 'https://proxy.test', [TOOL_SEARCH_ENV]: 'true' })).disableClaudeAiConnectors, true);
+  assert.equal((await settingsOf('direct', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' })).disableClaudeAiConnectors, undefined);
+  assert.equal(thirdPartyEndpoint(undefined, {}), false);
+  assert.equal(thirdPartyEndpoint(undefined, { ANTHROPIC_BASE_URL: 'https://llm.test' }), true);
+  assert.equal(thirdPartyEndpoint({ ANTHROPIC_BASE_URL: 'https://eu.api.anthropic.com' }, {}), false);
 });
 
 test('an agent\'s extra folders: --add-dir for each, an Edit rule refused on a read one, no read one without a fence', async () => {
