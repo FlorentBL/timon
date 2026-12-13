@@ -104,7 +104,12 @@ export function declaredVaults(): VaultDef[] {
   const legacy = settingStr('TIMON_BRAIN_VAULT').trim();
   if (!legacy) return list;
   const legacyRoot = resolveRoot(legacy);
-  if (legacyRoot && list.some((v) => resolveRoot(v.path) === legacyRoot)) return list;
+  if (legacyRoot) {
+    // A stored copy of the legacy vault (it holds its exclusions) stays the first one.
+    const at = list.findIndex((v) => resolveRoot(v.path) === legacyRoot);
+    if (at === 0) return list;
+    if (at > 0) return [list[at]!, ...list.slice(0, at), ...list.slice(at + 1)];
+  }
   const id = list.some((v) => v.id === LEGACY_VAULT_ID) ? `${LEGACY_VAULT_ID}-1` : LEGACY_VAULT_ID;
   return [{ id, name: basename(expandHome(legacy)) || 'Vault', path: legacy }, ...list];
 }

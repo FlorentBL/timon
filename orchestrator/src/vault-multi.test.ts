@@ -48,6 +48,18 @@ test('an existing TIMON_BRAIN_VAULT becomes the first vault', () => {
   assert.equal(root.configuredVaultRoot(), legacy);
 });
 
+test('editing the legacy vault exclusions keeps it the first vault', () => {
+  const legacy = makeVault('legacy-ex', { 'a.md': '# a' });
+  setSetting('TIMON_BRAIN_VAULT', legacy);
+  assert.ok(root.addVault({ name: 'B', path: makeVault('b-ex', { 'b.md': '# b' }) }).ok);
+  assert.ok(root.setVaultExcludes(root.LEGACY_VAULT_ID, ['x']).ok);
+  const declared = root.declaredVaults();
+  assert.equal(declared.length, 2);
+  assert.equal(declared[0]!.id, root.LEGACY_VAULT_ID);
+  assert.deepEqual(declared[0]!.exclude, ['x']);
+  assert.equal(root.configuredVaultRoot(), legacy);
+});
+
 test('a single-path configuration keeps working unchanged', () => {
   const legacy = makeVault('solo', { 'a.md': '[[b]]', 'b.md': '# b' });
   setSetting('TIMON_BRAIN_VAULT', legacy);
