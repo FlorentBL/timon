@@ -1032,6 +1032,16 @@
       "arity": 0,
       "since": 15
     },
+    "permissionSource.explain": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "permissionSource.explainAll": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
     "permissionSource.register": {
       "type": "function",
       "arity": 1,

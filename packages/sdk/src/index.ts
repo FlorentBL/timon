@@ -379,6 +379,7 @@ export type {
   PluginPermissionAction,
   PluginPermissionCatalog,
   PluginPermissionChoice,
+  PluginPermissionExplanation,
   PluginPermissionSource,
   PluginPermissionSourceHandle,
   PluginProviderAccount,
