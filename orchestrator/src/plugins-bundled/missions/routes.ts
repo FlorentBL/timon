@@ -72,6 +72,7 @@ import type { PromptPresentation } from '../../prompt-presentation.js';
 import { servedIconUrl } from '../../uploads.js';
 import { TitleModelBodySchema, effectiveTitleModel, instanceTitleModel, parseTitleModelChoice, serializeTitleModelChoice, titleBackends, titleChoiceRefusal } from '../../mission-title-model.js';
 import { apiError } from '../../api-error.js';
+import { timonToolAccess } from '../../mcp-tool-access.js';
 import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
 import { findReplyTarget, messageTextOf, resolveReplyTo } from '../../reply-to.js';
 import { projectWritesOf } from '../../cross-project-writes.js';
@@ -1917,6 +1918,34 @@ export function registerRoutes(
     // Takes effect from the next message: a one-shot CLI reads it at its next
     // spawn, a persistent one is relaunched on its session by `sendToAgent`.
     res.json({ ok: true, mode, previous });
+  });
+
+  /*
+   * Which tools of the `timon` MCP server a mission may use (`mcp-tool-access.ts`), read by that server when it
+   * serves its core toolset and opens the rest on demand. Authentication: an anonymous request is refused; a
+   * mission token reads its own mission only, whatever its owner's other missions; a person or the CLI reads a
+   * mission they own (`ownedMissionOr404`). Names only: nothing here is a secret, nothing changes.
+   */
+  app.get('/api/missions/:id/tool-rules', async (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    const id = req.params.id as string;
+    if (auth.kind === 'api-token' && auth.missionId && auth.missionId !== id) {
+      res.status(403).json(apiError('mission_scope', 'a mission reads its own tool rules only'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    const agent = dbApi.getMission(owned.id)?.agent_name;
+    if (!agent) {
+      res.status(404).json(apiError('mission_not_found', 'mission not found'));
+      return;
+    }
+    try {
+      res.json({ ok: true, ...(await timonToolAccess(owned.id, agent)) });
+    } catch {
+      res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
+    }
   });
 
   /** What a switch onto `backend` would do to the context, without doing it.
