@@ -111,6 +111,7 @@ import { bootLicenseState, startLicenseRefresh } from './license/refresh.js';
 import { licenseState, setLicenseState } from './license/runtime.js';
 import { whiteLabelAllowed } from './license/capabilities.js';
 import { createBetaGate } from './license/beta-gate.js';
+import { createProjectSharingGate } from './users/sharing-gate.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
 import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './kernel/boot-report.js';
 import { refreshBuiltInBrowser } from './built-in-browser.js';
@@ -192,6 +193,10 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // A beta build that is expired or without a licence answers nothing but
   // licence, health and auth — for every identity, the daemon-token included.
   app.use(createBetaGate());
+  // Project sharing for every route about one project or one agent, whichever
+  // module serves it (`users/sharing-gate.ts`): after the caller is known,
+  // before any module, so no route of a project can be written without it.
+  app.use(createProjectSharingGate());
   // 25 MB: room for a few base64 screenshots pasted in the same turn. Same as
   // the historical boot.
   app.use(createBodyParser());
