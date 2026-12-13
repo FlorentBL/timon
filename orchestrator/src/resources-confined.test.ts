@@ -43,16 +43,17 @@ function fakeFence(probe: HostFenceProbe, mechanism: 'landlock' | 'seatbelt' = '
   };
 }
 
-const refusedFor = (pattern: RegExp) => (err: unknown) => err instanceof MissionConfinementRequiredError
+const refusedFor = (pattern: RegExp, missing: string) => (err: unknown) => err instanceof MissionConfinementRequiredError
   && err instanceof MissionFenceRefusedError
+  && err.missing === missing
   && /it acts for an account that Timon confines/.test(err.message)
   && pattern.test(err.message);
 
 test('confined: auto refuses a mission this machine cannot fence; the operator\'s starts unfenced, with a warning', () => {
   const none = fakeFence({ available: false, reason: 'kernel without Landlock', abi: 0 });
-  assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: none, warn: () => {} }), refusedFor(/cannot fence it: kernel without Landlock/));
+  assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: none, warn: () => {} }), refusedFor(/cannot fence it: kernel without Landlock/, 'no-fence'));
   // Windows: no fence at all.
-  assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: undefined, warn: () => {} }), refusedFor(/cannot fence it/));
+  assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: undefined, warn: () => {} }), refusedFor(/cannot fence it/, 'no-fence'));
   const warnings: string[] = [];
   const operator = fenceMissionCommand('/usr/bin/claude', [], 'u', OPERATOR, { mode: 'auto', fence: none, warn: (l) => warnings.push(l) });
   assert.equal(operator.fence?.state, 'unfenced');
@@ -62,7 +63,7 @@ test('confined: auto refuses a mission this machine cannot fence; the operator\'
 test('confined: a fence turned off refuses the mission instead of starting it bare', () => {
   assert.throws(
     () => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'off', fence: fakeFence({ available: true, abi: 6 }), warn: () => {} }),
-    refusedFor(/host\.isolation\.filesystem is "off"/),
+    refusedFor(/host\.isolation\.filesystem is "off"/, 'off'),
   );
   const operator = fenceMissionCommand('/usr/bin/claude', [], 'u', OPERATOR, { mode: 'off', fence: fakeFence({ available: true, abi: 6 }), warn: () => {} });
   assert.deepEqual(operator.fence, { state: 'unfenced', warning: null, tampered: false });
@@ -70,13 +71,13 @@ test('confined: a fence turned off refuses the mission instead of starting it ba
 
 test('confined: an altered launcher refuses the mission with its own words', () => {
   const altered = fakeFence({ available: false, reason: 'the fence launcher this release ships (/x) is missing', abi: 0, tampered: true });
-  assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: altered, warn: () => {} }), refusedFor(/altered: reinstall it/));
+  assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: altered, warn: () => {} }), refusedFor(/altered: reinstall it/, 'no-fence'));
 });
 
 test('confined: Landlock ABI 2 is refused, ABI 3 and Seatbelt are fenced with the strict policy', () => {
   assert.throws(
     () => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: fakeFence({ available: true, abi: 2 }), warn: () => {} }),
-    refusedFor(/Landlock ABI 2 lets a mission empty files/),
+    refusedFor(/Landlock ABI 2 lets a mission empty files/, 'partial-fence'),
   );
   for (const fence of [fakeFence({ available: true, abi: 3 }), fakeFence({ available: true }, 'seatbelt')]) {
     const launch = fenceMissionCommand('/usr/bin/claude', [], 'u', { ...CONFINED, unguarded: true }, { mode: 'auto', fence, warn: () => {} });
@@ -95,7 +96,7 @@ test('confined: the host CLI\'s own sign-in is refused, a subscription account i
   const fence = fakeFence({ available: true, abi: 6 });
   assert.throws(
     () => fenceMissionCommand('/usr/bin/claude', [], 'u', { ...CONFINED, account: undefined }, { mode: 'auto', fence, warn: () => {} }),
-    refusedFor(/own sign-in of claude.*subscription account of its own/),
+    refusedFor(/own sign-in of claude.*subscription account of its own/, 'host-sign-in'),
   );
   assert.equal(fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence, warn: () => {} }).fence?.state, 'fenced');
   // A backend with no folder in the home has nothing of the operator's to protect.
@@ -105,14 +106,18 @@ test('confined: the host CLI\'s own sign-in is refused, a subscription account i
 test('confined: the whole home, or a folder holding it, is no working folder', () => {
   const fence = fakeFence({ available: true, abi: 6 });
   for (const cwd of [HOME, ROOT]) {
-    assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', { ...CONFINED, cwd }, { mode: 'auto', fence, warn: () => {} }), refusedFor(/whole home folder/));
+    assert.throws(() => fenceMissionCommand('/usr/bin/claude', [], 'u', { ...CONFINED, cwd }, { mode: 'auto', fence, warn: () => {} }), refusedFor(/whole home folder/, 'home-folder'));
   }
   assert.equal(confinedLaunchProblem('landlock', 6, { account: 'a', home: HOME, cwd: join(HOME, 'code') }), null);
 });
 
 test('the refusal has its own code, and a status the chat does not queue behind', () => {
-  const err = new MissionConfinementRequiredError('this machine cannot fence it: kernel without Landlock.');
-  assert.equal(missionLaunchErrorBody(err).code, 'mission_confinement_required');
+  const err = new MissionConfinementRequiredError('no-fence', 'this machine cannot fence it: kernel without Landlock.');
+  assert.deepEqual(missionLaunchErrorBody(err), {
+    code: 'mission_confinement_required',
+    error: 'Mission refused: it acts for an account that Timon confines (host.isolation.accounts is "confined"), and this machine cannot fence it: kernel without Landlock.',
+    params: { missing: 'no-fence' },
+  });
   assert.equal(launchErrorStatus(err, 500), 503);
   assert.equal(missionLaunchErrorBody(new MissionFenceRefusedError('x')).code, 'mission_fence_refused');
 });

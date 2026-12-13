@@ -465,11 +465,16 @@ export class MissionFenceRefusedError extends Error {
  * `host.isolation.filesystem` says.
  */
 export class MissionConfinementRequiredError extends MissionFenceRefusedError {
-  constructor(cause: string) {
-    super(`Mission refused: it acts for an account that Timon confines (host.isolation.accounts is "confined"), and ${cause}`);
+  /** Which guarantee is missing, for the interface to word it: never a free-form text. */
+  readonly missing: ConfinementMissing;
+  constructor(missing: ConfinementMissing, detail: string) {
+    super(`Mission refused: it acts for an account that Timon confines (host.isolation.accounts is "confined"), and ${detail}`);
     this.name = 'MissionConfinementRequiredError';
+    this.missing = missing;
   }
 }
+
+export type ConfinementMissing = 'off' | 'no-fence' | 'partial-fence' | 'host-sign-in' | 'home-folder';
 
 /**
  * The fence applies, and refuses a path the launch hands the CLI
@@ -509,7 +514,7 @@ export function missionLaunchErrorBody(err: unknown): { error: string; code?: st
     const { display, access, mechanism } = err.refusal;
     return { ...apiError('mission_fence_blocked', err.message, { path: display, access, mechanism: fenceMechanismName(mechanism) }) };
   }
-  if (err instanceof MissionConfinementRequiredError) return { ...apiError('mission_confinement_required', err.message) };
+  if (err instanceof MissionConfinementRequiredError) return { ...apiError('mission_confinement_required', err.message, { missing: err.missing }) };
   if (err instanceof MissionFenceRefusedError) return { ...apiError('mission_fence_refused', err.message) };
   if (err instanceof CwdUnusableError) return { ...apiError('cwd_unusable', err.message, { path: err.path }) };
   return { error: err instanceof Error ? err.message : String(err) };
@@ -733,17 +738,20 @@ export function confinedLaunchProblem(
   mechanism: FenceMechanism,
   abi: number,
   target: Pick<FenceTarget, 'account' | 'backend' | 'cwd' | 'home'>,
-): string | null {
+): { missing: ConfinementMissing; detail: string } | null {
   const guarantee = confinementGuaranteeProblem(mechanism, abi);
-  if (guarantee) return `${guarantee}.`;
+  if (guarantee) return { missing: 'partial-fence', detail: `${guarantee}.` };
   const home = resolvePath(target.home ?? homedir());
   if (!target.account && backendHomeStateDirs(target.backend, home).length > 0) {
-    return `it would run on this computer's own sign-in of ${target.backend ?? 'its backend'}, whose folder holds the operator's sign-in and conversations: give the account a subscription account of its own.`;
+    return {
+      missing: 'host-sign-in',
+      detail: `it would run on this computer's own sign-in of ${target.backend ?? 'its backend'}, whose folder holds the operator's sign-in and conversations: give the account a subscription account of its own.`,
+    };
   }
   if (target.cwd) {
     const rel = relative(resolvePath(target.cwd), home);
     if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) {
-      return 'its working folder is the whole home folder, or holds it: give its agent a project folder.';
+      return { missing: 'home-folder', detail: 'its working folder is the whole home folder, or holds it: give its agent a project folder.' };
     }
   }
   return null;
@@ -774,9 +782,8 @@ export function fenceMissionCommand(
     if (confined) {
       const reason = status.state === 'ready' ? 'the fence cannot be applied' : status.reason;
       const why = status.state === 'tampered' ? `${reason}. The Timon package may have been altered: reinstall it.` : `${reason}.`;
-      throw new MissionConfinementRequiredError(mode === 'off'
-        ? 'host.isolation.filesystem is "off".'
-        : `this machine cannot fence it: ${why}`);
+      if (mode === 'off') throw new MissionConfinementRequiredError('off', 'host.isolation.filesystem is "off".');
+      throw new MissionConfinementRequiredError('no-fence', `this machine cannot fence it: ${why}`);
     }
     const decision = fenceLaunchDecision(mode, status);
     if (decision.action === 'refuse') throw new MissionFenceRefusedError(decision.error);
@@ -798,7 +805,7 @@ export function fenceMissionCommand(
   }
   if (confined) {
     const problem = confinedLaunchProblem(fence.mechanism, status.abi, target);
-    if (problem) throw new MissionConfinementRequiredError(problem);
+    if (problem) throw new MissionConfinementRequiredError(problem.missing, problem.detail);
   }
 
   sweepFencePolicies(target.timonHome);
