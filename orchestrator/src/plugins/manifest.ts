@@ -234,7 +234,7 @@ import { classifyAddress } from './net-guard.js';
  * guarantee it refused) and a plugin's own sealed secrets
  * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165. Same unpublished wave: the
  * source of project memberships (`ctx.projectMembership`, sensitive
- * `projects:membership-source`) and `PluginProject.ownerUserId`, §166.
+ * `projects:membership-source`) and `PluginProject.ownerUserId`, §167.
  */
 export const PLUGIN_API_VERSION = 31;
 
