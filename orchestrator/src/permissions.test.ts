@@ -15,6 +15,8 @@ await import('../tests/helpers/paid-license.js');
 
 const {
   grantsAllow,
+  explainGrants,
+  explainGrantsAll,
   permissionCovers,
   permissionDenies,
   userAllows,
@@ -83,6 +85,56 @@ test('employee preset: spawn + own read + home and chat, nothing else', () => {
   assert.equal(grantsAllow(employee, 'mcp:manage'), false);
   assert.equal(grantsAllow(employee, 'skills:manage'), false);
   assert.equal(grantsAllow(employee, 'secrets:manage'), false);
+});
+
+test('explainGrants answers what grantsAllow answers, for every list and request', () => {
+  const lists: string[][] = [
+    [],
+    ['*'],
+    ['*', '-users:manage'],
+    ['plugins:*'],
+    ['plugins:*', '-plugins:manage'],
+    ['missions:read'],
+    ['missions:read:all'],
+    ['missions:read', '-missions:read'],
+    ['-*', '*'],
+    ['users:*', '-users:manage', 'users:manage:all'],
+    ['  kanban:write  ', '', 'not a right', '-', 'kanban:write'],
+    ['missions:spawn', 'missions:read', 'page:/', 'page:/chat'],
+  ];
+  const requests = [
+    'missions:read', 'missions:read:all', 'missions:spawn', 'plugins:manage', 'plugins:manage:all', 'plugins:read',
+    'users:manage', 'users:manage:all', 'users:read', 'kanban:write', 'page:/', 'page:/settings',
+    '*', '-missions:read', '', 'two words', 'missions::read',
+  ];
+  for (const list of lists) {
+    const all = explainGrantsAll(list, requests);
+    for (const [i, request] of requests.entries()) {
+      const explained = explainGrants(list, request);
+      assert.equal(explained.allowed, grantsAllow(list, request), `${JSON.stringify(list)} → ${request}`);
+      assert.equal(explained.request, request);
+      assert.deepEqual(all[i], explained, 'one reading of the list gives the same answers');
+    }
+  }
+});
+
+test('explainGrants names the grants that cover and the denies that win', () => {
+  assert.deepEqual(explainGrants(['*', 'plugins:*', '-users:manage', 'plugins:*'], 'plugins:manage'), {
+    request: 'plugins:manage', allowed: true, grantedBy: ['*', 'plugins:*'], deniedBy: [], ignored: [],
+  });
+  assert.deepEqual(explainGrants(['*', '-users:manage', 'users:manage:all'], 'users:manage:all'), {
+    request: 'users:manage:all', allowed: false, grantedBy: ['*', 'users:manage:all'], deniedBy: ['-users:manage'], ignored: [],
+  }, 'a deny wins over every grant, and blocks the scopes of its action');
+  assert.deepEqual(explainGrants(['missions:read'], 'missions:read:all'), {
+    request: 'missions:read:all', allowed: false, grantedBy: [], deniedBy: [], ignored: [],
+  }, 'own does not cover all');
+  assert.deepEqual(explainGrants(['missions:read:all'], 'missions:read').grantedBy, ['missions:read:all'], 'all covers own');
+  assert.deepEqual(explainGrants([' kanban:write ', 'not a right', ''], 'kanban:write'), {
+    request: 'kanban:write', allowed: true, grantedBy: ['kanban:write'], deniedBy: [], ignored: ['not a right', ''],
+  });
+  assert.deepEqual(explainGrants(['*'], '-missions:read'), {
+    request: '-missions:read', allowed: false, grantedBy: [], deniedBy: [], ignored: [],
+  }, 'a deny is not a request: it matches nothing');
 });
 
 test('superadmin is `*` without reading grants; a demoted user is not', () => {
