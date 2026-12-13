@@ -41,6 +41,7 @@
  */
 import { createAccountProviderFacade } from './account-provider-facade.js';
 import { createPermissionSourceFacade } from './permission-source-facade.js';
+import { createProjectMembershipFacade } from './project-membership-facade.js';
 import { publishPluginRealtime } from './realtime.js';
 import express, { type Router } from 'express';
 import { z } from 'zod';
@@ -1365,6 +1366,12 @@ export function createPluginContext(
     permissionSource: createPermissionSourceFacade({
       pluginId: id,
       assertPermission: () => assert('accounts:permissions-source'),
+      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+      onUnload: (fn) => { ctx.effect(() => fn); },
+    }),
+    projectMembership: createProjectMembershipFacade({
+      pluginId: id,
+      assertPermission: () => assert('projects:membership-source'),
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
     }),

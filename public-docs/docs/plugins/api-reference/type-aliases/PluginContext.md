@@ -2409,6 +2409,16 @@ with the operator.
 
 ***
 
+### projectMembership
+
+> **projectMembership**: [`PluginProjectMembershipSource`](PluginProjectMembershipSource.md)
+
+API 31 — names the members of each project, by account or by group, and reads
+how the core decides. Requires the sensitive `projects:membership-source`;
+signed plugins only. A daemon older than 31 has no `projectMembership`.
+
+***
+
 ### projects
 
 > **projects**: `object`
@@ -2439,7 +2449,7 @@ Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
 
 #### get()
 
-> **get**(`slug`): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
+> **get**(`slug`): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
 
 ##### Parameters
 
@@ -2449,15 +2459,15 @@ Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
 
 ##### Returns
 
-`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
+`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
 
 #### list()
 
-> **list**(): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
+> **list**(): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
 
 ##### Returns
 
-`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
+`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
 
 #### roles()
 

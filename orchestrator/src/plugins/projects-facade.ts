@@ -93,6 +93,7 @@ export function projectView(row: ProjectRow, pluginId: string, manage: boolean):
     lastActivity: row.last_activity,
     createdBy: row.created_by,
     mine: row.created_by === `plugin:${pluginId}`,
+    ownerUserId: row.owner_user_id,
   };
 }
 

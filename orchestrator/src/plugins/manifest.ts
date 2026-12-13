@@ -232,7 +232,9 @@ import { classifyAddress } from './net-guard.js';
  * 31 — a read-only mission (`missions.spawn({ readOnly: true })`: the `plan`
  * mode at every turn, no MCP server, no pre-allow, a backend that cannot
  * guarantee it refused) and a plugin's own sealed secrets
- * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165.
+ * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165. Same unpublished wave: the
+ * source of project memberships (`ctx.projectMembership`, sensitive
+ * `projects:membership-source`) and `PluginProject.ownerUserId`, §166.
  */
 export const PLUGIN_API_VERSION = 31;
 
@@ -370,6 +372,8 @@ export const PLUGIN_PERMISSIONS = [
   'accounts:provision',
   // API 15 — the source of the accounts' rights (`ctx.permissionSource`), sensitive, signed plugins only.
   'accounts:permissions-source',
+  // API 31 — the source of project memberships (`ctx.projectMembership`), sensitive, signed plugins only.
+  'projects:membership-source',
   // API 15 — anonymous routes under the plugin's own prefix (manifest `routes.publicPaths`), sensitive.
   'http:public',
   'plugins:read',
@@ -478,6 +482,7 @@ export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'accounts:provision', // adds accounts to the install and opens their sessions: who holds it decides who gets in
   'accounts:permissions-source', // answers which rights every account holds
+  'projects:membership-source', // decides who reaches each project, and switches the install to members-only
   'http:public', // opens routes to anyone, without a session
   // Work of other people
   'missions:control', // kills, forks and sends into running missions

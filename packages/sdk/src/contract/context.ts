@@ -67,7 +67,7 @@ import type { Dialect, RegisteredProfile, RemoteDialect, UsageProbeOptions } fro
 import type { ProviderServices } from '../provider/provider-plugin-context.js';
 import type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProject, PluginProjectInput, PluginProjectPatch,
-  PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace,
+  PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace, PluginProjectMembershipSource,
 } from './projects.js';
 import type { PluginQuestionEventKind, PluginQuestionEventMap } from './questions.js';
 import type { PluginRealtime } from './realtime.js';
@@ -159,6 +159,12 @@ export type PluginContext = {
   accountProvider: PluginAccountProvider;
   /** API 15 — answers which rights an account holds. Requires the sensitive `accounts:permissions-source`; signed plugins only. */
   permissionSource: PluginPermissionSource;
+  /**
+   * API 31 — names the members of each project, by account or by group, and reads
+   * how the core decides. Requires the sensitive `projects:membership-source`;
+   * signed plugins only. A daemon older than 31 has no `projectMembership`.
+   */
+  projectMembership: PluginProjectMembershipSource;
   /**
    * The plugin's own SQLite database (API 15). Requires `storage:sql`. Named
    * `sql`, never `db`: no member of the surface may read as the daemon's database.

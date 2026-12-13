@@ -291,6 +291,8 @@ export type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProjectInput, PluginProjectOrigin,
   PluginProjectPatch, PluginProjectRoles, PluginProjectUpdatedEvent, PluginProjectWarning,
   PluginProjectWrite, PluginRoleInput, PluginRoleSpec, PluginWorkspace,
+  PluginProjectRole, PluginProjectAction, PluginProjectGrant, PluginProjectAccess, PluginProjectAccessVia,
+  PluginProjectMembershipHandle, PluginProjectMembershipSource,
 } from './contract/projects.js';
 export type {
   PluginSeriesErrorCode, PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput,
