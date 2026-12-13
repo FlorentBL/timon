@@ -1522,6 +1522,21 @@ CREATE TABLE IF NOT EXISTS mission_user_state (
 const missionUserStateCols = (db.prepare(`PRAGMA table_info(mission_user_state)`).all() as { name: string }[]).map((c) => c.name);
 if (!missionUserStateCols.includes('pinned_at')) db.exec(`ALTER TABLE mission_user_state ADD COLUMN pinned_at INTEGER`);
 
+// A conversation its owner opened to another account, read-only
+// (`users/mission-shares.ts`). The row is the share; removing it is the
+// withdrawal. It gives the reading of that mission alone: never its control
+// (send, steer, approve), its children, its task or another mission of its trace.
+db.exec(`
+CREATE TABLE IF NOT EXISTS mission_shares (
+  mission_id TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  granted_by TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  PRIMARY KEY (mission_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mission_shares_user ON mission_shares(user_id, granted_at);
+`);
+
 // The seven account tables (roles, groups, memberships, invitations) and
 // `users.role_id` leave the core's schema: the plugin that serves the accounts
 // keeps them (TODO #906). Their rows go to an owner-only file of the home
@@ -2917,6 +2932,15 @@ export type MissionRow = {
   closure_ignored: number;
   /** Retention in days that deleted the history; NULL while nothing was deleted (see the column). */
   history_purged_days: number | null;
+};
+
+/** One account a conversation was opened to, read-only (`mission_shares`). */
+export type MissionShareRow = {
+  mission_id: string;
+  user_id: string;
+  /** The owner who shared it. */
+  granted_by: string;
+  granted_at: number;
 };
 
 /** MissionRow + joins for UI listings: title/type of the Kanban task that spawned
@@ -10510,6 +10534,40 @@ export const dbApi = {
          archived_at = CASE WHEN excluded.pinned_at IS NULL THEN archived_at ELSE NULL END`,
     ).run(userId, missionId, at);
     return at;
+  },
+  /**
+   * Opens a conversation to one account, read-only (`users/mission-shares.ts`
+   * decides who may). Sharing again keeps the first grant. Returns whether a
+   * row was added.
+   */
+  addMissionShare(missionId: string, userId: string, grantedBy: string, at: number = Date.now()): boolean {
+    if (!missionId || !userId || !grantedBy) throw new Error('mission_shares needs a mission, an account and a grantor');
+    return db.prepare(
+      `INSERT INTO mission_shares (mission_id, user_id, granted_by, granted_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(mission_id, user_id) DO NOTHING`,
+    ).run(missionId, userId, grantedBy, at).changes > 0;
+  },
+  /** Withdraws a share. Returns whether one existed. */
+  removeMissionShare(missionId: string, userId: string): boolean {
+    return db.prepare(`DELETE FROM mission_shares WHERE mission_id = ? AND user_id = ?`).run(missionId, userId).changes > 0;
+  },
+  /** The accounts a mission is shared with, oldest grant first. */
+  listMissionShares(missionId: string): MissionShareRow[] {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE mission_id = ? ORDER BY granted_at, user_id`,
+    ).all(missionId) as MissionShareRow[];
+  },
+  /** The share of one mission with one account, if any. */
+  getMissionShare(missionId: string, userId: string): MissionShareRow | undefined {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE mission_id = ? AND user_id = ?`,
+    ).get(missionId, userId) as MissionShareRow | undefined;
+  },
+  /** The shares an account received, newest first. */
+  listMissionSharesForUser(userId: string, limit = 200): MissionShareRow[] {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE user_id = ? ORDER BY granted_at DESC LIMIT ?`,
+    ).all(userId, limit) as MissionShareRow[];
   },
   /** Both per-account stamps of a mission (`null` each when unset, or without an account). */
   missionUserState(userId: string | null | undefined, missionId: string): { archived_at: number | null; pinned_at: number | null } {
