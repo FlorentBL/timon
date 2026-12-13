@@ -16,6 +16,7 @@ import { registerProviderCliRoutes } from './provider-cli-routes.js';
 import { registerProviderOverviewRoutes } from './provider-overview-routes.js';
 import { startCliVersionSweep } from '../../provider-cli-versions.js';
 import { purgeLoginStaging } from '../../backends/account-login.js';
+import { stampHostSignInSharing } from '../../backends/host-sign-in-sharing.js';
 import { watchLocalBackends } from '../../backends/local-profiles.js';
 import { acpRegistryService } from '../../providers/acp-registry/index.js';
 import { providersPending } from '../../backends/registry.js';
@@ -54,6 +55,15 @@ export function apply(ctx: Context): void {
     migrateBackendKeys();
   } catch (err) {
     console.warn(`[backends] provider keys not migrated: ${(err as Error).message}`);
+  }
+  // Once: an installation whose members already ran on the computer's sign-in keeps
+  // letting them; everywhere else a member needs an account (audit of 13/12/2026).
+  try {
+    if (stampHostSignInSharing() === 'shared') {
+      console.log('[backends] members keep the computer\'s sign-in, as before this version (TIMON_MEMBERS_USE_HOST_SIGNIN)');
+    }
+  } catch (err) {
+    console.warn(`[backends] host sign-in sharing not stamped: ${(err as Error).message}`);
   }
 
   // Agents installed from the ACP registry: each one is hashed again before it
