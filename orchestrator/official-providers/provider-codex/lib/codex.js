@@ -396,13 +396,24 @@ function combineSystemAndUser(systemPrompt, message) {
  * of it changed (another agent's prompt, a role switch), the whole preamble is cheaper to follow
  * than a patchwork.
  *
+ * A replay of a cut turn (`replay`: the thread's last turn ended on an error, which is what Timon's
+ * automatic retry and the chat's Retry follow) sends the message alone. The cut turn's own message
+ * is in the thread with the instructions it carried, and the lines that moved were recalled for the
+ * replay's text ("your previous turn was cut…"), not for the work. They are not lost: still absent
+ * from `sent`, they go out with the next turn. Only a thread that no longer holds the preamble at
+ * all (a compaction, a lost rollout) gets it whole, replay or not: an agent without its rules costs
+ * more than the tokens.
+ *
  * @param {string} systemPrompt
  * @param {string} message
  * @param {Set<string> | null} sent
+ * @param {{ replay?: boolean }} [turn]
  */
-export function resumedTurnInput(systemPrompt, message, sent) {
+export function resumedTurnInput(systemPrompt, message, sent, turn = {}) {
     if (!sent)
         return combineSystemAndUser(systemPrompt, message);
+    if (turn.replay)
+        return message;
     const lines = systemPrompt.split('\n').map((l) => l.trim()).filter(Boolean);
     const added = [...new Set(lines.filter((l) => !sent.has(l)))];
     if (added.length === 0)
@@ -427,7 +438,8 @@ export function createCodexProvider(services, log) {
     const { discover: discoverModels } = createCodexModels(services, CODEX.binary.names[0]);
     /** `codex --version`, once per daemon lifetime; null when unknown. */
     let cliVersion;
-    /** Where each mission's CODEX_HOME is and when its running turn started: the `result` goes looking for the rollout and the pictures there. */
+    /** Where each mission's CODEX_HOME is and when its running turn started: the `result` goes looking for the rollout and the pictures there.
+     *  `failed` is set by that `result`: the next launch of the mission replays a cut turn. */
     const turns = new Map();
     const remember = (missionId, entry) => {
         turns.delete(missionId);
@@ -587,6 +599,8 @@ export function createCodexProvider(services, log) {
            switch out of a conversation of any length: the transport was deciding
            what the context could be. It no longer does. */
         async launch(opts, profile) {
+            // Read before this launch replaces the mission's entry (`remember`).
+            const replay = turns.get(opts.missionId)?.failed === true;
             const { env: base } = await services.env(opts);
             const env = { ...base, ...profile.env };
             let apiKey;
@@ -663,9 +677,10 @@ export function createCodexProvider(services, log) {
                 // appended another ~5k-token copy on every follow-up (#316). Only what changed since
                 // goes out, or the whole of it after a compaction, which can drop that first message:
                 // the rollout says so. A resume that falls back to a fresh thread (rollout lost) is
-                // relaunched with resumeSession null, so it gets the full preamble again.
+                // relaunched with resumeSession null, so it gets the full preamble again. The replay
+                // of a cut turn adds nothing to the instructions (#1367).
                 initialStdin: opts.resumeSession
-                    ? resumedTurnInput(opts.systemPrompt, opts.message, codexSentInstructions(scratch.path, opts.resumeSession))
+                    ? resumedTurnInput(opts.systemPrompt, opts.message, codexSentInstructions(scratch.path, opts.resumeSession), { replay })
                     : combineSystemAndUser(opts.systemPrompt, opts.message),
             };
         },
@@ -810,6 +825,7 @@ export function createCodexProvider(services, log) {
                 const turn = turns.get(missionId);
                 if (!turn)
                     return ev;
+                turn.failed = ev.payload?.is_error === true;
                 // The turn is over: a sign-in the CLI refreshed in the mission's copy goes back now,
                 // before another mission or the host spends the refresh token it replaced.
                 returnSignIn(turn.home, turn.authSource);
