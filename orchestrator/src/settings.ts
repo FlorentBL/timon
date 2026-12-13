@@ -557,7 +557,10 @@ export const SETTINGS: SettingDef[] = [
   // ── Misc ──────────────────────────────────────────────────────────────
   { key: 'TIMON_BRAIN_VAULT', type: 'string', default: '', group: 'Misc', input: 'directory',
     label: 'Obsidian vault folder',
-    description: "Empty = automatic detection in the usual locations." },
+    description: "Path of your first vault. Empty = none: nothing is detected on its own. Add more vaults from the Brain view." },
+  { key: 'TIMON_BRAIN_VAULTS', type: 'string', default: '', group: 'Misc', advanced: true,
+    label: 'Brain vaults',
+    description: "JSON list of named vaults (id, name, path, excluded folders), kept by the Brain view when you add or remove a vault there. The vault folder above is always the first one." },
   { key: 'TIMON_VAULT_AGENT_WRITE', type: 'bool', default: true, group: 'Misc',
     label: 'Let agents write in the vault',
     description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },

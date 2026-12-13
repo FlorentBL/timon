@@ -520,7 +520,11 @@
     },
     "TIMON_BRAIN_VAULT": {
       "label": "Obsidian vault folder",
-      "description": "Empty = automatic detection in the usual locations."
+      "description": "Path of your first vault. Empty = none: nothing is detected on its own. Add more vaults from the Brain view."
+    },
+    "TIMON_BRAIN_VAULTS": {
+      "label": "Brain vaults",
+      "description": "JSON list of named vaults (id, name, path, excluded folders), kept by the Brain view when you add or remove a vault there. The vault folder above is always the first one."
     },
     "TIMON_VAULT_AGENT_WRITE": {
       "label": "Let agents write in the vault",

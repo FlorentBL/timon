@@ -166,6 +166,7 @@ const GROUP_PLACEMENT: Readonly<Record<string, Placement>> = {
 
 const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   TIMON_BRAIN_VAULT: { category: 'memory', tab: 'obsidian' },
+  TIMON_BRAIN_VAULTS: { category: 'memory', tab: 'obsidian' },
   TIMON_VAULT_AGENT_WRITE: { category: 'memory', tab: 'obsidian' },
   TIMON_VAULT_MCP_SERVER: { category: 'memory', tab: 'obsidian' },
   TIMON_PREAPPROVED_MCP_TOOLS: { category: 'missions', tab: 'permissions' },

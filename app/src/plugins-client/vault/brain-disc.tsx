@@ -15,9 +15,12 @@ import '@/vendor/vault-graph/page.css';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import { getLocale, t } from '@/lib/i18n';
 import { dateTimeFormat, formatDateTime } from '@/lib/intl';
+import { ALL_VAULTS, VaultSwitcher } from './vault-switcher';
 
 const COLORS_KEY = 'timon-brain-disc-colors';
 const SHOWN_KEY = 'timon-brain-disc-shown';
+const VAULT_KEY = 'timon-brain-disc-vault';
+const VAULT_SEP = '::';
 
 function readMap(key: string): Record<string, string> | Record<string, boolean> | undefined {
   try {
@@ -37,6 +40,10 @@ function writeMap(key: string, map: Record<string, unknown>): void {
   } catch {
     /* quota / private mode */
   }
+}
+
+function discUrl(vault: string): string {
+  return vault ? `/api/ui/vault/disc?vault=${encodeURIComponent(vault)}` : '/api/ui/vault/disc';
 }
 
 function noteIdFromPath(file: string): string {
@@ -119,17 +126,37 @@ export default function BrainDisc() {
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const generation = useRef(0);
 
+  const [vault, setVault] = useState<string>(() => {
+    try { return machineScopedStorage(localStorage).getItem(VAULT_KEY) ?? ''; } catch { return ''; }
+  });
+  const [vaultsVersion, setVaultsVersion] = useState(0);
+  const vaultRef = useRef(vault);
+  vaultRef.current = vault;
+  const openNoteRef = useRef<string | null>(null);
+  openNoteRef.current = openNoteId;
+
+  const chooseVault = useCallback((id: string) => {
+    setVault(id);
+    setOpenNoteId(null);
+    try { machineScopedStorage(localStorage).setItem(VAULT_KEY, id); } catch { /* private mode */ }
+  }, []);
+
   const followLink = useCallback(
     (target: string) => {
-      const nodes = dataRef.current?.nodes ?? [];
+      // In the combined view a link stays in the vault of the note that holds it.
+      const open = openNoteRef.current ?? '';
+      const at = open.indexOf(VAULT_SEP);
+      const prefix = vaultRef.current === ALL_VAULTS && at > 0 ? open.slice(0, at + VAULT_SEP.length) : '';
+      const nodes = (dataRef.current?.nodes ?? []).filter((n) => !prefix || n.id.startsWith(prefix));
+      const strip = (id: string) => noteIdFromPath(prefix ? id.slice(prefix.length) : id);
       const needle = target.replace(/\.md$/i, '');
-      const exact = nodes.find((n) => noteIdFromPath(n.id) === needle);
+      const exact = nodes.find((n) => strip(n.id) === needle);
       if (exact) {
         setOpenNoteId(noteIdFromPath(exact.id));
         return;
       }
       const bn = needle.split('/').pop();
-      const match = nodes.find((n) => noteIdFromPath(n.id).split('/').pop() === bn);
+      const match = nodes.find((n) => strip(n.id).split('/').pop() === bn);
       if (match) setOpenNoteId(noteIdFromPath(match.id));
     },
     [],
@@ -210,7 +237,7 @@ export default function BrainDisc() {
     void (async () => {
       setError(null);
       try {
-        const res = await fetch('/api/ui/vault/disc', { cache: 'no-store' });
+        const res = await fetch(discUrl(vaultRef.current), { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as VaultDiscData;
         if (cancelled) return;
@@ -223,7 +250,7 @@ export default function BrainDisc() {
     reloadRef.current = () => {
       void (async () => {
         try {
-          const res = await fetch('/api/ui/vault/disc', { cache: 'no-store' });
+          const res = await fetch(discUrl(vaultRef.current), { cache: 'no-store' });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = (await res.json()) as VaultDiscData;
           dataRef.current = json;
@@ -240,9 +267,9 @@ export default function BrainDisc() {
       killHandle(handleRef.current);
       handleRef.current = null;
     };
-    // Mounted once: the theme is applied live below.
+    // Remounted when the vault changes (or its list does); the theme is applied live below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [vault, vaultsVersion]);
 
   useEffect(() => {
     const sync = () => {
@@ -282,22 +309,29 @@ export default function BrainDisc() {
 
   if (error) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-destructive">
-        {t('vault.discError', { error })}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <VaultSwitcher value={vault} onChange={chooseVault} onVaultsChanged={() => setVaultsVersion((n) => n + 1)} />
+        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-destructive">
+          {t('vault.discError', { error })}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+     <VaultSwitcher value={vault} onChange={chooseVault} onVaultsChanged={() => setVaultsVersion((n) => n + 1)} />
+     <div className="relative min-h-0 flex-1 overflow-hidden">
       <div ref={hostRef} className="absolute inset-0" />
       {openNoteId && (
         <VaultNotePanel
           noteId={openNoteId}
+          vaultId={vault}
           onClose={() => setOpenNoteId(null)}
           onFollowLink={followLink}
         />
       )}
+     </div>
     </div>
   );
 }
