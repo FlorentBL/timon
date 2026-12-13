@@ -1,6 +1,6 @@
 /**
  * What each pipeline of a plan does with the job's branch (slice 13), as the
- * planner card shows it under a Kanban bloc's Models line, and what the person
+ * planner card shows it in a Kanban bloc's Integration menu, and what the person
  * changed of it for this series.
  *
  * Mirror of the daemon's resolution (`pipelineLandingIntent` in

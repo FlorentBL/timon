@@ -90,11 +90,12 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
       el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     });
   };
-  const select = async (el: HTMLSelectElement, value: string) => {
-    await React.act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')!.set!.call(el, value);
-      el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-    });
+  /** Picks `value` in the bloc's Pipeline dropdown: opens it, clicks the entry. */
+  const select = async (trigger: HTMLButtonElement, value: string) => {
+    const entry = () => document.querySelector<HTMLButtonElement>(`[data-testid="bloc-destination-list"] [data-pipeline-option="${value}"]`);
+    if (trigger.getAttribute('aria-expanded') !== 'true') await click(trigger);
+    await until(() => entry() !== null, `the entry ${value} to be offered`);
+    await click(entry()!);
   };
   const options = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] [data-picker-row]'));
   const optionLabel = (o: Element) => o.querySelector('span > span')?.textContent ?? '';
@@ -113,7 +114,7 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
     await until(() => options().length === 0, 'the model picker to close on its pick');
   };
   const card = () => document.querySelector<HTMLElement>('[data-testid="plan-bloc"]')!;
-  const menu = () => card().querySelector<HTMLSelectElement>('[data-testid="bloc-destination"]')!;
+  const menu = () => card().querySelector<HTMLButtonElement>('[data-testid="bloc-destination"]')!;
   /** Unfolds the first bloc's models, where its presets live: the bar reads
    *  them when it first shows. */
   const unfold = async () => {
@@ -124,8 +125,10 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
   };
   const panel = () => card().querySelector<HTMLElement>('[data-testid="bloc-models-panel"]')!;
   const bar = () => panel().querySelector<HTMLElement>('[data-testid="preset-bar"]')!;
-  /** The first bloc's pickers, row by row: model then fallback. */
+  /** The first bloc's pickers: the Model row across the roles, then the Fallback row. */
   const pickers = () => Array.from(panel().querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]'));
+  /** A picker by the start of its title ("Fallback of the Coder"). */
+  const cell = (title: string) => pickers().find((b) => b.title.startsWith(`${title} for `))!;
   const chip = (name: string) => bar().querySelector<HTMLButtonElement>(`[data-preset-chip="${name}"] [data-preset-apply]`)!;
   const saveButton = (which: 'main' | 'fallback') => panel().querySelector<HTMLButtonElement>(`[data-preset-save="${which}"]`)!;
   /** A chip asks the column; with a single column on offer it applies at once. */
@@ -149,7 +152,7 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
     return answers.at(-1)!;
   };
   const unmount = async () => { await React.act(async () => { root.unmount(); }); dom.window.close(); };
-  return { answers, puts, click, type, select, choose, card, menu, unfold, panel, bar, pickers, chip, saveButton, applyTo, saveAs, settled, launchButton, launch, unmount, until };
+  return { answers, puts, click, type, select, choose, card, menu, unfold, panel, bar, pickers, cell, chip, saveButton, applyTo, saveAs, settled, launchButton, launch, unmount, until };
 }
 
 const plain: SeriesPlanFormPayload = { kind: 'series_plan', chantier: 'Job', volets: [{ title: 'A' }] };
@@ -170,8 +173,8 @@ test('the floppy beside MODEL saves the bloc\'s primary column under the typed n
     await r.unfold();
     assert.match(r.bar().textContent!, /No preset yet/);
     assert.equal(r.saveButton('main').disabled, true, 'nothing to save before a pick');
-    await r.choose(r.pickers()[0]!, 'Opus'); // coder
-    await r.choose(r.pickers()[1]!, 'GPT-5.5'); // coder fallback
+    await r.choose(r.cell('Model of the Coder'), 'Opus');
+    await r.choose(r.cell('Fallback of the Coder'), 'GPT-5.5');
     await r.saveAs('main', 'Day');
     await r.settled();
     assert.equal(r.puts.length, 1);

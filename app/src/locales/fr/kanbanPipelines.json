@@ -47,22 +47,22 @@
       "parallel": "× N parties, en parallèle"
     },
     "landing": {
-      "title": "Atterrissage",
+      "title": "Intégration",
       "subtitle": "Réglage du pipeline, pas d'une étape",
-      "markerLabel": "Atterrissage : {landing}",
+      "markerLabel": "Intégration : {landing}",
       "sentence": {
-        "project": "Comme le projet atterrit",
-        "target": "Directement sur la cible",
-        "job_merge": "Une branche par série, fusionnée dans la cible à la fin",
-        "job_keep": "Une branche par série, gardée",
-        "pullRequest": "Une branche par série, l'étape au-dessus ouvre la pull request"
+        "project": "Comme le projet",
+        "target": "Directement dans la cible",
+        "job_merge": "Sur une branche, fusionnée dans la cible à la fin",
+        "job_keep": "Sur une branche, gardée",
+        "pullRequest": "Sur une branche, l'étape au-dessus ouvre la pull request"
       },
-      "choiceLabel": "Où arrive le travail",
+      "choiceLabel": "Comment le travail arrive dans le projet",
       "choice": {
         "project": "Comme le projet",
-        "target": "Directement sur la cible",
-        "job_merge": "Une branche par série, fusionnée à la fin",
-        "job_keep": "Une branche par série, gardée"
+        "target": "Directement dans la cible",
+        "job_merge": "Sur une branche, fusionnée dans la cible à la fin",
+        "job_keep": "Sur une branche, gardée"
       },
       "explain": {
         "project": "Le réglage d'intégration du projet décide : pull request ou fusion locale.",
@@ -70,11 +70,11 @@
         "job_merge": "Les parties se regroupent sur une branche, fusionnée dans la cible une fois la série finie.",
         "job_keep": "Les parties se regroupent sur une branche, qui reste telle quelle jusqu'à ce que quelqu'un la fasse atterrir."
       },
-      "pullRequest": "Une branche par série, puis une pull request.",
+      "pullRequest": "Sur une branche, puis une pull request.",
       "hint": {
         "job": "Le planificateur peut encore changer la branche ou la fin pour une série.",
         "pullRequest": "C'est l'étape « Ouvrir une pull request » qui le décide. Retire-la pour choisir autre chose.",
-        "builtin": "Un pipeline intégré suit le projet. Duplique-le pour choisir un autre atterrissage."
+        "builtin": "Un pipeline intégré suit le projet. Duplique-le pour choisir une autre intégration."
       }
     },
     "legend": {

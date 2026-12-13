@@ -98,29 +98,45 @@
         "noBranches": "The repository has no other branch",
         "noMatch": "No branch matches",
         "pickExisting": "Pick the branch the job starts from",
-        "finishLabel": "At the end",
-        "finishMerge": "Merge into {target}",
-        "finishPr": "Open a PR to {target}",
-        "finishKeep": "Keep on the branch",
-        "finishKeepHint": "The work stays on the branch, its ideas partial, until you land it from the Jobs widget",
         "pipelinePrRefused": "This pipeline opens a pull request, which this project cannot open yet: {detail}.",
         "resolvesIssues": "Resolves its issues entirely",
         "resolvesIssuesHint": "Its pull request closes the GitHub issues of its ideas, even when other jobs work on them too"
       },
       "landing": {
-        "label": "Branch:",
-        "none": "Branch: none, this pipeline does not touch the repository",
-        "target": "Directly on {target}",
+        "target": "Directly in {target}",
         "merged": "Branch {branch}, merged into {target} at the end",
         "pr": "Branch {branch}, a pull request into {target} at the end",
         "kept": "Branch {branch}, kept",
         "opensPr": "Branch {branch}, opens a pull request into {target}",
-        "changed": "changed for this series",
-        "kindTarget": "On {target}",
         "nameOf": "Name of the branch of {bloc}",
         "prDecides": "Its “Open a pull request” step decides the end: only the branch can change.",
         "applies": "Applies to every bloc of this pipeline in this series.",
         "shared": "Shared with the bloc “{bloc}”: same pipeline, same branch."
+      },
+      "integration": {
+        "label": "Integration",
+        "of": "Integration of {bloc}",
+        "choiceLabel": "How the work of {bloc} reaches the project",
+        "choice": {
+          "target": "Directly in {target}",
+          "merge": "On a branch, merged into {target} at the end",
+          "keep": "On a branch, kept"
+        },
+        "own": "what the pipeline says",
+        "explain": {
+          "target": "Each finished task lands in {target}; no shared branch.",
+          "merge": "The tasks gather on one branch; a last task merges it into {target}.",
+          "mergePr": "The tasks gather on one branch; a last task opens its pull request into {target}.",
+          "mergeStep": "The tasks gather on one branch; the pipeline's “Open a pull request” step opens its pull request.",
+          "keep": "The tasks gather on one branch; nothing is merged until you land it from the Jobs widget."
+        },
+        "unavailable": {
+          "target": "Not for this pipeline: it works on a branch. Change that in the pipeline itself.",
+          "keep": "Not for this pipeline: its “Open a pull request” step ends it."
+        },
+        "none": "None: this pipeline does not touch the repository",
+        "changed": "Changed for this series only; the pipeline is not changed.",
+        "back": "Back to the pipeline's"
       },
       "launch": "Launch", "answered": "answered",
       "blocs": {
@@ -139,12 +155,18 @@
         "noteLabel": "Your note to the pilot on {bloc}",
         "notePlaceholder": "What is wrong? The pilot will read it.",
         "notePlaceholderMissing": "Your answer to the pilot, if you have it",
+        "hint": {
+          "here": "The pilot does it in this conversation.",
+          "newMission": "A mission opens for this bloc.",
+          "wait": "This bloc does not leave this round: your note goes back to the pilot."
+        },
         "models": {
-          "pipeline": "Models: the pipeline's",
-          "mission": "Model: the usual one",
-          "label": "Models:",
-          "labelMission": "Model:",
+          "title": "Models",
+          "of": "Models of {bloc}",
+          "restPipeline": "The pipeline's",
+          "restMission": "The usual one",
           "changed": "{count, plural, one {# changed for this bloc} other {# changed for this bloc}}",
+          "changedNotice": "Changed for this bloc only.",
           "reset": "Reset",
           "person": "run by a person",
           "cellMain": "Model of the {role} for {bloc}",
@@ -214,7 +236,6 @@
         "missingGroup": "The pipeline “{id}” of the group {group} is no longer available: the group follows “full” instead.",
         "unavailable": "The pipeline “{id}” cannot run in this project ({reason}): the parts follow “full” instead.",
         "unavailableGroup": "The pipeline “{id}” of the group {group} cannot run in this project ({reason}): the group follows “full” instead.",
-        "optionUnavailable": "{name} — {reason}",
         "listFailed": "The list of pipelines could not be read.",
         "listFailedKept": "{ids} stays selected: Launch waits until the list is read, or until you pick another pipeline.",
         "listLoading": "Reading the list of pipelines: Launch waits for it.",

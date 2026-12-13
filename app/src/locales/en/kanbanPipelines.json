@@ -47,22 +47,22 @@
       "parallel": "× N parts, in parallel"
     },
     "landing": {
-      "title": "Landing",
+      "title": "Integration",
       "subtitle": "A setting of the pipeline, not of a step",
-      "markerLabel": "Landing: {landing}",
+      "markerLabel": "Integration: {landing}",
       "sentence": {
-        "project": "As the project lands",
-        "target": "Directly on the target",
-        "job_merge": "One branch per series, merged into the target at the end",
-        "job_keep": "One branch per series, kept",
-        "pullRequest": "One branch per series, the step above opens the pull request"
+        "project": "As the project",
+        "target": "Directly in the target",
+        "job_merge": "On a branch, merged into the target at the end",
+        "job_keep": "On a branch, kept",
+        "pullRequest": "On a branch, the step above opens the pull request"
       },
-      "choiceLabel": "Where the work lands",
+      "choiceLabel": "How the work reaches the project",
       "choice": {
         "project": "As the project",
-        "target": "Directly on the target",
-        "job_merge": "A branch per series, merged at the end",
-        "job_keep": "A branch per series, kept"
+        "target": "Directly in the target",
+        "job_merge": "On a branch, merged into the target at the end",
+        "job_keep": "On a branch, kept"
       },
       "explain": {
         "project": "The project's integration setting decides: a pull request, or a local merge.",
@@ -70,11 +70,11 @@
         "job_merge": "The parts gather on one branch, merged into the target once the series is done.",
         "job_keep": "The parts gather on one branch, which stays as it is until someone lands it."
       },
-      "pullRequest": "One branch per series, then a pull request.",
+      "pullRequest": "On a branch, then a pull request.",
       "hint": {
         "job": "The planner can still change the branch or the end for one series.",
         "pullRequest": "The “Open a pull request” step decides it. Remove it to choose something else.",
-        "builtin": "A built-in pipeline follows the project. Duplicate it to choose another landing."
+        "builtin": "A built-in pipeline follows the project. Duplicate it to choose another integration."
       }
     },
     "legend": {
