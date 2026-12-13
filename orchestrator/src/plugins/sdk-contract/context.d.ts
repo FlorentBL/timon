@@ -411,7 +411,11 @@ export type PluginContext = {
      * superadmin; a path the daemon cannot use is refused for anyone else. A
      * workspace named in a write must exist unless `createWorkspace` is passed.
      * Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
-     * `project_created` / `project_updated`.
+     * `project_created` / `project_updated`. On a members-only install, a request
+     * sees only the projects its account reaches (`projectMembership`): the others
+     * are absent from `list` and `workspaces`, `get` answers `undefined` and the
+     * other methods `not_found`; `update` and `setRole` also need `administer`. A
+     * job is not scoped.
      */
     projects: {
         list(): Promise<PluginProject[]>;

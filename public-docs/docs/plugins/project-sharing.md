@@ -84,4 +84,10 @@ ctx.projectMembership.register(answer);
 
 ## Where Timon applies it
 
-Today, the routes of one project (its details, task roles, card delay, extra folders, usage, removal) refuse a caller outside its members. Read your plugin's own data with the same rule: a route of your plugin that shows something about a project checks `ctx.projectMembership.access` first.
+Today, Timon applies it at these doors:
+
+- **The project lists.** The list of projects, the projects of each pole and the projects' activity show an account only the projects it reaches. Chloe gets an empty list, Alice gets X, Bob gets X and Y.
+- **The routes of one project** (its details, task roles, card delay, extra folders, usage, removal) refuse a caller outside its members.
+- **`ctx.projects` in a request.** `list()` and `workspaces()` leave out the projects the account does not reach, `get()` answers `undefined` and the other methods throw `not_found`, as for a slug nobody registered. `update()` and `setRole()` also need the `administer` action. A background job acts for no account: it sees every project, and still edits only the projects your plugin registered.
+
+Read your plugin's own data with the same rule: a route of your plugin that shows something about a project checks `ctx.projectMembership.access` first.
