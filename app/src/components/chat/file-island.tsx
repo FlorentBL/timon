@@ -16,7 +16,7 @@ import type { IslandParams, TabId } from '@/lib/island-tree';
 import { previewKindFor } from '@/lib/file-preview/kind';
 import { galleryOf, isUnderPath, onFilesGone, readAgentFile } from '@/lib/file-viewer';
 import { FileEditorPane, saveAgentFile, type EditorMode } from './file-editor-overlay';
-import { FilePreviewActions, FilePreviewBody, focusedWithin } from './file-preview-overlay';
+import { FilePreviewActions, FilePreviewBody, focusedWithin, usePreviewHandle } from './file-preview-overlay';
 import { askToSaveDocument } from './unsaved-document-dialog';
 import type { FileBody } from './chat-types';
 
@@ -88,6 +88,8 @@ export function FileIsland(): ReactElement {
   const path = typeof params.path === 'string' ? params.path : '';
   const external = params.external === true;
   const kind = previewKindFor(path);
+  // Print and Find in the header act on the body below it.
+  const previewHandle = usePreviewHandle();
 
   useEffect(() => { setTitle(baseName(path)); }, [path, setTitle]);
 
@@ -106,10 +108,10 @@ export function FileIsland(): ReactElement {
       <div className="relative flex h-full min-h-0 flex-col bg-popover">
         <div className="flex shrink-0 items-center gap-1.5 px-3 py-1 text-[11.5px] text-muted-foreground">
           <span className="min-w-0 flex-1 truncate" title={path}>{path}</span>
-          <FilePreviewActions agentId={agentId} path={path} kind={kind} external={external} images={images} onNavigate={onNavigate} />
+          <FilePreviewActions agentId={agentId} path={path} kind={kind} external={external} images={images} onNavigate={onNavigate} handle={previewHandle} />
         </div>
         <div className="relative min-h-0 flex-1">
-          <FilePreviewBody agentId={agentId} path={path} kind={kind} external={external} images={images} onNavigate={onNavigate} autoFocus={false} />
+          <FilePreviewBody agentId={agentId} path={path} kind={kind} external={external} images={images} onNavigate={onNavigate} autoFocus={false} handle={previewHandle} />
         </div>
       </div>
     );

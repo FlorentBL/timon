@@ -46,7 +46,20 @@
     "slide": "Slide {n}",
     "untitledSlide": "(untitled)",
     "moreSlides": "Only the first {count} slides are shown.",
-    "sheets": "Sheets"
+    "sheets": "Sheets",
+    "print": "Print",
+    "printFailed": "This PDF could not be printed from here. Use the print button of the PDF viewer.",
+    "openWithApp": "Open with the system application",
+    "openWithAppFailed": "The file could not be opened with its application.",
+    "openRemote": "This file is on another machine: download it to open it here.",
+    "find": "Find in the document",
+    "findShortcut": "Find in the document (Ctrl+F)",
+    "findPlaceholder": "Find",
+    "findPrevious": "Previous match",
+    "findNext": "Next match",
+    "findClose": "Close the search",
+    "findCount": "{index} / {total}",
+    "findNone": "No results"
   },
   "fileEditor": {
     "view": "View",

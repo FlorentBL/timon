@@ -11,6 +11,8 @@ declare global {
       /** Native picker for a backend CLI binary (TODO #413); absent from an older desktop. */
       selectExecutable?: (defaultPath?: string) => Promise<string | null>;
       revealPath?: (request: { agentId: string; path: string }) => Promise<unknown>;
+      /** Opens a previewed file with the system application (`lib/file-preview/open-file`); absent from an older desktop. */
+      openFile?: (request: { agentId: string; path: string }) => Promise<unknown>;
       /** Absent from a desktop older than 0.1.5. */
       appInfo?: () => Promise<{ version: string }>;
       /** Opens the logs folder of the data directory; absent before 0.1.5. Resolves to '' or an error. */

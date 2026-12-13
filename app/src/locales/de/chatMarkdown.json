@@ -32,7 +32,20 @@
     "slide": "Folie {n}",
     "untitledSlide": "(ohne Titel)",
     "moreSlides": "Nur die ersten {count} Folien werden angezeigt.",
-    "sheets": "Blätter"
+    "sheets": "Blätter",
+    "print": "Drucken",
+    "printFailed": "Dieses PDF konnte hier nicht gedruckt werden. Nutze die Drucktaste des PDF-Viewers.",
+    "openWithApp": "Mit der Systemanwendung öffnen",
+    "openWithAppFailed": "Die Datei konnte nicht mit ihrer Anwendung geöffnet werden.",
+    "openRemote": "Diese Datei liegt auf einem anderen Rechner: Lade sie herunter, um sie hier zu öffnen.",
+    "find": "Im Dokument suchen",
+    "findShortcut": "Im Dokument suchen (Strg+F)",
+    "findPlaceholder": "Suchen",
+    "findPrevious": "Vorheriger Treffer",
+    "findNext": "Nächster Treffer",
+    "findClose": "Suche schließen",
+    "findCount": "{index} / {total}",
+    "findNone": "Keine Treffer"
   },
   "fileEditor": {
     "view": "Ansicht",

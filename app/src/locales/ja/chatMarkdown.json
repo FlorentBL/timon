@@ -32,7 +32,20 @@
     "slide": "スライド {n}",
     "untitledSlide": "(無題)",
     "moreSlides": "最初の {count} 枚のスライドのみ表示しています。",
-    "sheets": "シート"
+    "sheets": "シート",
+    "print": "印刷",
+    "printFailed": "この PDF はここから印刷できませんでした。PDF ビューアの印刷ボタンを使ってください。",
+    "openWithApp": "システムのアプリで開く",
+    "openWithAppFailed": "ファイルをアプリで開けませんでした。",
+    "openRemote": "このファイルは別のマシンにあります。ここで開くにはダウンロードしてください。",
+    "find": "ドキュメント内を検索",
+    "findShortcut": "ドキュメント内を検索 (Ctrl+F)",
+    "findPlaceholder": "検索",
+    "findPrevious": "前の一致",
+    "findNext": "次の一致",
+    "findClose": "検索を閉じる",
+    "findCount": "{index} / {total}",
+    "findNone": "一致なし"
   },
   "fileEditor": {
     "view": "表示",
