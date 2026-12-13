@@ -4708,6 +4708,17 @@
       "off": "Turned off.",
       "unfenced": "No fence on this machine: {reason}."
     },
+    "accounts": {
+      "title": "Other accounts' missions",
+      "tone": {
+        "confined": "Confined",
+        "refused": "Refused here",
+        "trusted": "Trusted"
+      },
+      "confined": "They run in a strict fence: their home folder is closed outside their project, with no Unix socket and no full access.",
+      "refused": "Only a superadmin can start missions on this computer: {reason}.",
+      "trusted": "They run like yours (host.isolation.accounts is \"trusted\"): their permissions do not hold against their missions."
+    },
     "mode": {
       "title": "Mode",
       "auto": "Automatic",
