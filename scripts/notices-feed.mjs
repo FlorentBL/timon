@@ -46,7 +46,7 @@ export const TONES = Object.freeze(['info', 'warning', 'success']);
 /** The logos a card can show (app/src/lib/notices.ts): adding one is a new schema, since older apps refuse an unknown value. */
 export const NOTICE_ICONS = Object.freeze(['github', 'discord', 'timon', 'x', 'youtube']);
 /** The languages a localized text may name: the locales of the app (`app/src/locales/<tag>/meta.json`). */
-export const NOTICE_LOCALES = Object.freeze(['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt-BR', 'zh-CN']);
+export const NOTICE_LOCALES = Object.freeze(['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'zh-CN']);
 
 const DAY_MS = 86_400_000;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;

@@ -445,6 +445,36 @@ examples, shortcuts, paths and product names intact. Plural messages use
 | backend | 后端 | provider | 提供商 |
 | Kanban | 看板 | worktree | 工作树 |
 
+### Русский (`ru`)
+
+Formal "Вы" (`Повторите попытку`, `ваш агент`; a capital `Вы` only as the
+subject of a sentence); buttons and menu items in the infinitive or the
+imperative ("Сохранить", "Удалить задачу"). Quotes « … », typographic dash
+only where Russian prose needs it, `ё` written. Every count goes through a
+plural with the four categories (`one`, `few`, `many`, `other`), the noun
+agreeing with `#`; where the English message prints a bare number, use a
+label ("К отправке: {count}").
+
+| English | ru | English | ru |
+|---|---|---|---|
+| agent | агент | mission | миссия |
+| task | задача | skill | навык |
+| project | проект | island | остров |
+| plugin | плагин | widget | виджет |
+| routine | рутина | trigger | триггер |
+| workflow | воркфлоу | memory | память |
+| dream | сон | inbox | входящие |
+| workspace | рабочее пространство | settings | настройки |
+| secret | секрет | secrets vault | хранилище секретов |
+| model | модель | orchestrator | оркестратор |
+| provider | провайдер | daemon | демон |
+| cockpit | кокпит | sign in | войти / вход |
+| conversation | беседа | account | учётная запись |
+| try again | Повторить | fallback | резервный вариант |
+
+Kept as is: Timon, TIM, Kanban, Multichat, Git, MCP, Docker, backend, worktree,
+commit, merge, push, prompt, CLI, token.
+
 ## Tone
 
 - Plain, short and direct. A label says what happens: "Save", "Delete the

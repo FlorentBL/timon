@@ -1,0 +1,22 @@
+{
+  "cockpit": {
+    "common": { "loading": "Загрузка…" },
+    "dreams": { "pending": "Ожидает: {count}", "empty": "Нет ожидающих снов" },
+    "accountUsage": {
+      "disconnected": "Вход не выполнен",
+      "connectCliThen": "Войдите в {name} из CLI: выполните {command}, затем {then}.",
+      "connectCli": "Войдите в {name} из CLI: выполните {command}.",
+      "connect": "Войдите из CLI этого провайдера.",
+      "connectAccount": "Снова войдите в эту учётную запись: {settingsPath}.",
+      "connectAccountAsk": "Попросите администратора снова войти в эту учётную запись.",
+      "error": "Данные об использовании недоступны"
+    },
+    "board": {
+      "move": "Переместить «{title}»",
+      "resize": "Изменить размер «{title}»",
+      "centerZone": "Центр кокпита",
+      "leftRail": "Левая панель кокпита",
+      "rightRail": "Правая панель кокпита"
+    }
+  }
+}

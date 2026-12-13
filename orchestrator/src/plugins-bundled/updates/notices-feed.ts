@@ -31,7 +31,7 @@ export const NOTICES_VALID_DAYS_MAX = 365;
 /** The brand logos a card draws itself: a closed list, never an address to load. */
 export const NOTICE_ICONS = ['github', 'discord', 'timon', 'x', 'youtube'] as const;
 /** The languages a localized text may name: the locales of the app (`app/src/locales/<tag>/meta.json`). */
-export const NOTICE_LOCALES: readonly string[] = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt-BR', 'zh-CN'];
+export const NOTICE_LOCALES: readonly string[] = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'zh-CN'];
 
 const DAY_MS = 86_400_000;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
