@@ -13,8 +13,19 @@
  * reach the installs that already seeded them. Raise it with every change to
  * their text. A copy edited at the current version is kept; an older one is
  * replaced (`seedBundledSkills`).
+ *
+ * `files` are seeded next to the SKILL.md, path relative to the skill folder
+ * with `/`. The two task skills are pasted whole into every task prompt and
+ * re-sent at every turn: their body keeps what every task must do, and what
+ * only some tasks need lives in `references/…`, read on demand (`skill_get`
+ * with `file`, or on disk). They follow the body's version.
  */
-export const PRODUCT_SKILLS: ReadonlyArray<{ id: string; content: string; version?: number }> = [
+export const PRODUCT_SKILLS: ReadonlyArray<{
+  id: string;
+  content: string;
+  version?: number;
+  files?: Readonly<Record<string, string>>;
+}> = [
   {
     id: 'timon-task',
     version: 3,
