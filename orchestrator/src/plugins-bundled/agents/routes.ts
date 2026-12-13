@@ -1986,14 +1986,14 @@ export function registerRoutes(app: express.IRouter): void {
     }
     const parsed = desktopOpenSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json(apiError('invalid_path', 'a relative path is required'));
+      res.status(400).json(apiError('invalid_request', 'a relative path is required'));
       return;
     }
     try {
       res.json({ kind: 'client', ...agentFileForDesktopOpen(req.params.name, parsed.data.path) });
     } catch (err) {
       if (err instanceof MediaError) {
-        res.status(err.status).json(apiError('agent_file_refused', err.message));
+        res.status(err.status).json(apiError('agent_file_refused', err.message, { detail: err.message }));
         return;
       }
       throw err;
