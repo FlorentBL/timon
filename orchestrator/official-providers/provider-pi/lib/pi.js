@@ -67,6 +67,33 @@ function readBridgeSource() {
   return bridgeSource;
 }
 
+/**
+ * What Timon's own MCP servers list for a Pi mission. Pi mostly runs models with a small context window
+ * (local ones, among others), where the whole `timon` catalogue (about 38k tokens of schemas) would not
+ * fit: always the core toolset, the rest opened on demand (`tool_get`; the bridge and the driver make
+ * the tools it opens callable). A model whose window Pi reports at or under `SMALL_CONTEXT_WINDOW`
+ * gets the compact catalogue too (short descriptions), so the core costs about 1.5k tokens.
+ */
+export const SMALL_CONTEXT_WINDOW = 32_768;
+
+/**
+ * The options of `ctx.provider.mcp()` for a launch on `model`, given the windows `pi --list-models`
+ * last reported (empty until the model list was read: then no compact catalogue, the core only).
+ * @param {string | null | undefined} model `provider/id`, or a bare id
+ * @param {ReadonlyMap<string, number>} windows by `provider/id`
+ * @returns {import('@timon-ai/sdk/provider').ProviderMcpOptions}
+ */
+export function piMcpOptions(model, windows) {
+  const want = model?.trim();
+  let window = want ? windows.get(want) : undefined;
+  if (want && window === undefined && !want.includes('/')) {
+    // A bare id names the model Pi would pick: only an id no two providers share tells its window.
+    const matches = [...windows].filter(([slug]) => slug.slice(slug.indexOf('/') + 1) === want);
+    if (matches.length === 1) window = matches[0]?.[1];
+  }
+  return { toolset: 'core', ...(window !== undefined && window <= SMALL_CONTEXT_WINDOW ? { compactCatalog: true } : {}) };
+}
+
 /** The levels `--thinking` accepts; anything else leaves the model's own default. */
 const PI_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -138,6 +165,8 @@ export function createPiProvider(services, log, timings = {}) {
    * @type {number[] | undefined}
    */
   let acceptedVersion;
+  /** The context windows the last `pi --list-models` reported, by `provider/id`. @type {Map<string, number>} */
+  const contextWindows = new Map();
 
   /**
    * Refuses to start a Pi older than the profile's `minCliVersion`, with the command that updates it.
@@ -216,7 +245,7 @@ export function createPiProvider(services, log, timings = {}) {
         // The plan holds references, never the token: the driver writes them on the sealed pipe.
         // Read even without Timon's servers: the product's pre-approved tools and command rules
         // are part of the permission policy.
-        const plan = await services.mcp(spawn);
+        const plan = await services.mcp(spawn, piMcpOptions(spawn.cfg.model, contextWindows));
         const scratch = await services.scratch.mission(spawn);
         const file = scratch.writeFile(BRIDGE_FILE, readBridgeSource());
         args.push('-e', file);
@@ -251,7 +280,11 @@ export function createPiProvider(services, log, timings = {}) {
     limits: { reporting: 'textual' },
     mcp: { timon: true },
     models: {
-      discover: (profile) => discoverPiModels(services.binary, binaryName, profile).catch((err) => {
+      discover: (profile) => discoverPiModels(services.binary, binaryName, profile).then((models) => {
+        contextWindows.clear();
+        for (const m of models) if (m.contextWindow) contextWindows.set(m.slug, m.contextWindow);
+        return models;
+      }, (err) => {
         log.warn(`pi: the model list could not be read (${err instanceof Error ? err.message : String(err)})`);
         throw err;
       }),
