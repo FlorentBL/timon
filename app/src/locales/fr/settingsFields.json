@@ -1,5 +1,9 @@
 {
   "settingsFields": {
+    "TIMON_MEMBERS_USE_HOST_SIGNIN": {
+      "label": "Les membres peuvent utiliser la connexion IA de cet ordinateur",
+      "description": "Pour les fournisseurs qui acceptent des comptes d’abonnement (Claude, Codex). Désactivé : une mission d’une autre personne que l’administrateur s’exécute sur un compte d’abonnement qui lui appartient ou qui lui est attribué, sinon elle est refusée ; elle ne passe jamais par la connexion du fournisseur sur l’ordinateur qui fait tourner Timon, facturée à la personne qui l’a connectée. Activé : un membre sans compte utilise cette connexion. L’administrateur, ainsi que les routines et tâches système sans propriétaire, gardent la connexion de l’ordinateur dans les deux cas. S’applique au tour suivant de chaque mission."
+    },
     "TIMON_EVENTS_RETENTION_DAYS": {
       "label": "Conservation de l’historique des missions",
       "description": "Les messages, appels d’outils et sorties d’une mission inactive depuis plus longtemps sont effacés pour de bon, archives comprises, une fois par jour. La mission reste dans la liste avec son titre. Une mission en cours, ou dont une tâche ouverte a encore besoin, garde tout son historique. 0 garde tout.",

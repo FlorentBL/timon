@@ -6,6 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import { t } from '@/lib/i18n';
 import { fetchMe } from '@/lib/auth';
 import { forgetAllChatMissions } from '@/lib/chat-mission-cache';
+import { claimAccountStorage } from '@/lib/account-private-storage';
+import { workspaceOwnerOf } from '@/lib/machines/acting-account';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -95,6 +97,9 @@ function InviteForm() {
       // must not be painted to this one (docs/CHAT-MISSION-CACHE.md).
       forgetAllChatMissions();
       const me = await fetchMe();
+      // A new account on this browser: what the previous person left is not its own.
+      const owner = workspaceOwnerOf(me);
+      if (owner) claimAccountStorage(owner);
       // Like the first account at setup, the address is proved by its mailed
       // code before the app opens: the daemon answers nothing else until then.
       if (me.user && me.emailCodeRequired) setCodeFor(me.user.email);

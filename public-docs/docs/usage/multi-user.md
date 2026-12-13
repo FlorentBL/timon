@@ -29,6 +29,16 @@ On an installation with several accounts, set the isolation mode to **Required**
 
 Even fenced, a mission writes the projects it works on: what it leaves there runs later with the rights of whoever runs it. Review the changes of missions started by other accounts before you run them, and give missions their own backend accounts rather than the one you use yourself.
 
+### Who pays for a member's missions
+
+The Claude or Codex sign-in of the computer that runs Timon is the subscription of whoever signed it in. A member's mission never runs on it by default: it runs on a [subscription account](subscription-accounts.md) of their own or one an administrator assigned to them, and is refused otherwise, with a message saying what to do. This holds for their conversations, their Kanban tasks (checked when the task starts, not when it was planned), their routines and the jobs of a plugin they allowed to start missions. To let members use the computer's sign-in, an administrator turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**, `TIMON_MEMBERS_USE_HOST_SIGNIN`); turning it off again stops their conversations on that sign-in at their next turn. Providers that take no subscription account (an API key, a local model) are not concerned: whoever may use the provider runs on how the administrator set it up.
+
+When you update an installation where members already ran missions on the computer's sign-in, the setting is turned on once, so nobody is cut off; turn it off whenever you are ready.
+
+### Sharing one browser
+
+Several people can sign in in turn on the same browser. **Sign out** forgets what Timon kept for you in that browser: composer drafts, the prompts the arrow key recalls, attachments waiting to be sent, queued messages, answers being typed in a form, and the model or subscription account picked for an agent. When someone signs in where another person left without signing out (their session expired, for example), the same things are forgotten before the app opens. The browser's preferences (theme, language, dictation, layout) are kept. Timon cannot clear what the browser itself keeps, such as its history, saved passwords and downloads: on a shared computer, give each person their own profile of the operating system or of the browser.
+
 ## Access to the Providers screen
 
 **Settings → AI models → Providers** is offered to the other accounts at one of three levels, chosen for each permission set on the Team page (**Permissions**, then **Providers screen**):
