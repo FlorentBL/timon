@@ -15,8 +15,8 @@ export function isStartCommand(message: TelegramMessage): boolean {
 
 const WELCOME: Record<string, string> = {
   en: 'Hello! Send me a message and I will pass it to your agent.',
-  fr: 'Bonjour ! Envoyez-moi un message et je le transmettrai à votre agent.', // french-ok: localized welcome
-  es: '¡Hola! Envíame un mensaje y se lo pasaré a tu agente.',
+  fr: 'Bonjour ! Envoyez-moi un message et je le transmettrai à votre agent.', // i18n-exempt: Telegram welcome in the sender's language, not the app's
+  es: '¡Hola! Envíame un mensaje y se lo pasaré a tu agente.', // i18n-exempt: Telegram welcome in the sender's language, not the app's
   de: 'Hallo! Schick mir eine Nachricht, ich leite sie an deinen Agenten weiter.',
   it: 'Ciao! Scrivimi un messaggio e lo passerò al tuo agente.',
   pt: 'Olá! Envie-me uma mensagem e eu a passarei ao seu agente.',
