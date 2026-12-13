@@ -974,7 +974,9 @@ export function createPluginContext(
     const mayManage = can('projects:manage') && (job || pluginCallerAllows(viewer, 'projects:manage'));
     if (write && !mayManage) throw new PluginCallerError(id, wanted);
     if (!host.projects) throw new Error('Project host unavailable');
-    return host.projects.open({ pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage });
+    return host.projects.open({
+      pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage, ownerUserId: job ? null : owner,
+    });
   };
 
   // An anonymous first-run request has a null viewer, which the scoped reads treat as "unscoped": refused here.

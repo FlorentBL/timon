@@ -62,6 +62,8 @@ export type ProjectCallerScope = {
   superadmin: boolean;
   /** The plugin declared `projects:manage` and the caller may use it: the working directory is shown. */
   manage: boolean;
+  /** The account behind the request, owner of a project it registers; absent for a job. */
+  ownerUserId?: string | null;
 };
 
 export type ScopedProjects = {
@@ -170,7 +172,7 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
       jobCwdRefusal(fields);
       const { project, warnings } = guard(() => createProjectFromBody(
         { ...bodyOf(fields, fields.createWorkspace as boolean | undefined), slug: fields.slug },
-        { privileged: scope.superadmin, origin: eventOrigin, createdBy: origin },
+        { privileged: scope.superadmin, origin: eventOrigin, createdBy: origin, ownerUserId: scope.job ? null : scope.ownerUserId ?? null },
       ));
       return { project: view(dbApi.getProjectRow(project.slug)!), warnings: warningsOf(warnings) };
     },

@@ -201,7 +201,9 @@ export function registerRoutes(app: Router): void {
   app.post('/api/projects', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     try {
-      const { project, warnings } = createProjectFromBody(req.body, writerOf(req));
+      // The account behind the request (a mission's launcher included) owns
+      // what it registers; the operator's daemon token is no account.
+      const { project, warnings } = createProjectFromBody(req.body, { ...writerOf(req), ownerUserId: req.auth?.user?.id ?? null });
       // The onboarding tour asks for it: a project it creates has its own
       // orchestrator, under the main agent, for its coder to report to. Route
       // only — the plugin facade runs in jobs, which have no cwd to seed from.
@@ -220,7 +222,11 @@ export function registerRoutes(app: Router): void {
   app.post('/api/projects/demo', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     try {
-      res.json(createDemoProject({ inherit: inheritedLlm(req.auth?.missionId), origin: todoOriginFromRequest(req) }));
+      res.json(createDemoProject({
+        inherit: inheritedLlm(req.auth?.missionId),
+        origin: todoOriginFromRequest(req),
+        ownerUserId: req.auth?.user?.id ?? null,
+      }));
     } catch (err) {
       res.status(500).json(apiError('demo_project_failed', (err as Error).message, { detail: (err as Error).message }));
     }
