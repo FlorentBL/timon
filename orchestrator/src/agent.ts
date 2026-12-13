@@ -34,7 +34,7 @@ import {
   dropAgentBrowserProfiles, holdAgentBrowserProfiles, resolveBrowserProfile, resolveMissionBrowserProfile,
   restoreAgentBrowserProfiles, revokeAgentBrowserGrants,
 } from './browser-profiles.js';
-import { projectOfTask, registeredProjects, resolveBrowserProject, taskIdOfSource } from './browser-project.js';
+import { projectOfTask, registeredProjects, resolveBrowserProject, taskIdOfMission, taskIdOfSource } from './browser-project.js';
 import { resolveMissionCwd } from './mission-cwd.js';
 import { noteToolCalls, noteToolResults, projectSeriesIds, writeTargetsOf, type WriteScope } from './cross-project-writes.js';
 import { markGoogleToolResults, noteGoogleToolUses } from './google-content.js';
@@ -2661,6 +2661,8 @@ async function spawnTurn(args: {
   // every turn so a forked codex one-shot keeps the override across its
   // respawns, and a persistent claude picks it up at process spawn.
   const missionRow = dbApi.getMission(missionId);
+  // From the first turn on: the dispatcher links the task to the row only after the spawn (#1366).
+  const missionTaskId = taskIdOfMission(missionRow);
   // Exclude this turn when deciding whether any prior context survived.
   const historyEventId = dbApi.getLastEventId(missionId);
   assertFreeAccountAccess(missionRow?.owner_user_id);
@@ -2670,7 +2672,7 @@ async function spawnTurn(args: {
     const profile = resolveMissionBrowserProfile(missionRow, {
       project: resolveBrowserProject({
         agentProject: cfg.project, workflowProject: workflow?.project,
-        taskProject: projectOfTask(missionRow.task_id),
+        taskProject: projectOfTask(missionTaskId),
         cwdOverride: missionRow.cwd_override, agentCwd: cfg.cwd }),
       workflowSlug: workflow?.slug });
     cfg.browser_profile_id = profile?.id ?? null;
@@ -2698,7 +2700,7 @@ async function spawnTurn(args: {
     // usable one, instead of the daemon's own (#143). Set on `cfg` so the fence,
     // the write scope and both launch paths (process and ACP) see the same folder.
     cfg.cwd = resolveMissionCwd({
-      taskProject: projectOfTask(missionRow?.task_id ?? null), agentProject: cfg.project,
+      taskProject: projectOfTask(missionTaskId), agentProject: cfg.project,
     }) ?? undefined;
   }
   if (missionRow?.permission_mode_override) {
@@ -2803,7 +2805,7 @@ async function spawnTurn(args: {
   // TIMON_VAULT_MCP_SERVER. Opt-in per role: to give another connector to
   // the librarian/researcher, add its id to that role's mcp_servers. Gated on task_id: only task workers are restricted; the
   // orchestrator (wake/chat) keeps its config intact.
-  if (missionRow?.task_id || readOnlyTools || readOnlyMission) {
+  if (missionTaskId || readOnlyTools || readOnlyMission) {
     const wanted = new Set(cfg.mcp_servers ?? []);
     // No always-on connector for a conversion either (TODO #471): a notes connector can write, and a
     // `bypassPermissions` or `auto` agent would let an injection read in the recording do it.
@@ -2812,7 +2814,7 @@ async function spawnTurn(args: {
     });
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
-      const what = missionRow?.task_id ? `task ${missionRow.task_id.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
+      const what = missionTaskId ? `task ${missionTaskId.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
       console.log(`[spawn] ${what} (${agentName}): ${externalsToExclude.length} external connector(s) excluded [${externalsToExclude.join(', ')}]`);
     }
   }
@@ -2911,7 +2913,7 @@ async function spawnTurn(args: {
     uploadScope: launched?.uploadScope ?? null,
     writeScope: {
       cwd: cfg.cwd ?? null,
-      projects: scopeProjects(missionRow?.task_id ?? null, cfg.project, agentCwd, cfg.cwd ?? null),
+      projects: scopeProjects(missionTaskId, cfg.project, agentCwd, cfg.cwd ?? null),
       extraDirs: spawnOpts.extraDirs ?? [],
       seriesId: pilotSeriesOf(missionId) ?? null,
       tmpDir: missionTmpPath(TIMON_HOME, missionId),
