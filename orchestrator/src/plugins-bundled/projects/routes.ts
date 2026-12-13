@@ -14,6 +14,7 @@ import { ensureProjectOrchestrator, inheritedLlm, previewRoleAgent, roleForTaskT
 import { readProjectIcon, saveProjectIcon } from '../../uploads.js';
 import { createDemoProject } from '../../project-demo.js';
 import { rejectIfDenied, rejectIfProjectDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
 import { agentConfigRefusal, agentWideningDenied, isPrivilegedCaller, overrideAuthority, rejectOverride } from '../../users/privileged-overrides.js';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -94,13 +95,16 @@ function roleLlmRefusal(req: Request, slug: string, role: string, spec: RoleSpec
 const writerOf = (req: Request) => ({ privileged: isPrivilegedCaller(req), origin: todoOriginFromRequest(req) });
 
 export function registerRoutes(app: Router): void {
-  app.get('/api/projects', (_req, res) => {
+  app.get('/api/projects', (req, res) => {
     // Returns the slugs + their aggregated meta to avoid an N+1 fan-out
     // on the UI side (agents canvas and workspace picker both call it).
     // The returned colour is always defined: meta.color if present,
     // otherwise auto-derived from the name/slug so that consumers have
     // a visual signature even when the user configured nothing.
-    const slugs = listProjects();
+    // Project sharing: a member lists only its projects, a member of X never
+    // learns that Y exists (`users/project-access.ts`).
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    const slugs = visible === null ? listProjects() : listProjects().filter((slug) => visible.has(slug));
     const projects = slugs.map((slug) => {
       const meta = readMeta(slug);
       return {
@@ -116,8 +120,14 @@ export function registerRoutes(app: Router): void {
 
   // Poles. Reads are open like the project list; writing one is
   // `projects:manage`, the same permission as creating the projects it groups.
-  app.get('/api/workspaces', (_req, res) => {
-    try { res.json({ workspaces: listWorkspaceRecords() }); }
+  app.get('/api/workspaces', (req, res) => {
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    try {
+      const workspaces = listWorkspaceRecords();
+      res.json({
+        workspaces: visible === null ? workspaces : workspaces.map((w) => ({ ...w, projects: w.projects.filter((slug) => visible.has(slug)) })),
+      });
+    }
     catch (err) { res.status(500).json(apiError('project_request_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 
@@ -164,10 +174,13 @@ export function registerRoutes(app: Router): void {
   app.get('/api/projects/activity', (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
+      const visible = visibleProjectSlugs(viewerFromRequest(req));
+      const seen = visible === null ? null : new Set([...visible].map((slug) => slug.toLowerCase()));
       const byProject = new Map<string, number>();
       const bump = (slug: string | null | undefined, at: number | null | undefined) => {
         if (!slug || !at) return;
         const key = slug.toLowerCase();
+        if (seen && !seen.has(key)) return;
         byProject.set(key, Math.max(byProject.get(key) ?? 0, at));
       };
 

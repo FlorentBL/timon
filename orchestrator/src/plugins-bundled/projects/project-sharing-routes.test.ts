@@ -31,8 +31,9 @@ const bob = createTestAccount(dbApi, { email: 'routes-bob@test.local', name: 'Bo
 const chloe = createTestAccount(dbApi, { email: 'routes-chloe@test.local', name: 'Chloe', passwordHash: 'unused' });
 for (const account of [alice, bob, chloe]) grantTestPermissions(dbApi, account.id, ['projects:read', 'projects:manage']);
 
-createProject('x', { name: 'X' });
-createProject('y', { name: 'Y' });
+// One pole holds both, so its member list is filtered too.
+createProject('x', { name: 'X', workspace: 'team' });
+createProject('y', { name: 'Y', workspace: 'team' });
 dbApi.setProjectOwner('y', bob.id);
 
 const auths: Record<string, () => RequestAuth> = {
@@ -74,6 +75,32 @@ async function withServer(fn: (call: Call) => Promise<void>): Promise<void> {
 
 const READS = ['/meta', '/roles', '/card-timeout', '/extra-dirs', '/usage'];
 
+/** The slugs each list route shows `who`: the project list, the poles' members, the activity. */
+async function listedBy(call: Call, who: string): Promise<{ projects: string[]; poles: string[]; activity: string[] }> {
+  const list = await call('GET', '/api/projects', who);
+  assert.equal(list.status, 200, who);
+  const workspaces = await call('GET', '/api/workspaces', who);
+  assert.equal(workspaces.status, 200, who);
+  const activity = await call('GET', '/api/projects/activity', who);
+  assert.equal(activity.status, 200, who);
+  return {
+    projects: (list.json.projects as { slug: string }[]).map((p) => p.slug).sort(),
+    poles: (workspaces.json.workspaces as { projects: string[] }[]).flatMap((w) => w.projects).sort(),
+    activity: Object.keys(activity.json.activity as Record<string, number>).sort(),
+  };
+}
+
+dbApi.touchProjectActivity('x');
+dbApi.touchProjectActivity('y');
+
+test('before the install goes members-only, every account lists every project', async () => {
+  await withServer(async (call) => {
+    for (const who of ['alice', 'bob', 'chloe', 'root', 'operator']) {
+      assert.deepEqual(await listedBy(call, who), { projects: ['x', 'y'], poles: ['x', 'y'], activity: ['x', 'y'] }, who);
+    }
+  });
+});
+
 test('before the install goes members-only, every account reads and edits as before', async () => {
   await withServer(async (call) => {
     for (const suffix of READS) assert.equal((await call('GET', `/api/projects/y${suffix}`, 'chloe')).status, 200, suffix);
@@ -104,6 +131,22 @@ test('an anonymous caller is refused by the real auth middleware', async () => {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('the project lists show each account only its projects: Alice X, Bob X and Y, Chloe none', async () => {
+  await withServer(async (call) => {
+    const expected: Record<string, string[]> = {
+      alice: ['x'],
+      'alice-mission': ['x'],
+      bob: ['x', 'y'],
+      chloe: [],
+      root: ['x', 'y'],
+      operator: ['x', 'y'],
+    };
+    for (const [who, slugs] of Object.entries(expected)) {
+      assert.deepEqual(await listedBy(call, who), { projects: slugs, poles: slugs, activity: slugs }, who);
+    }
+  });
 });
 
 test('Chloe, outside the team, gets the 404 of a project that does not exist', async () => {
