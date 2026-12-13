@@ -77,10 +77,11 @@ With [mission isolation](mission-isolation.md), Timon opens the series' worktree
 
 ## Choose the job's branch and where it ends
 
-Where a job's work lands is first a setting of its pipeline, its [landing](kanban.md#where-a-pipelines-work-lands): one branch per series, merged or kept at the end, or directly on the target; a pipeline that sets none follows the project. In the planner, each bloc sent to the Kanban shows it on a folded line under its models: `Branch feat/add-csv-export, merged into main at the end`, `…, a pull request into main at the end` in a project that lands through pull requests, `Branch feat/add-csv-export, kept`, or `Directly on main`. Unfolded, the line holds both choices, for this series only, in every project; a change applies to every bloc of the same pipeline, is marked **changed for this series**, and **Reset** puts the pipeline's landing back. Each pipeline of a plan has its own branch, and its own last task.
+Where a job's work lands is first a setting of its pipeline, its [integration](kanban.md#a-pipelines-integration): on a branch, merged into the target at the end or kept, or directly in the target; a pipeline that sets none follows the project. In the planner, each bloc sent to the Kanban shows it in its **Integration** menu: **On a branch, merged into main at the end** (through a pull request in a project that lands through pull requests), **On a branch, kept**, or **Directly in main**; hover it to see the branch by name. Its panel holds the choices, for this series only, in every project; a change applies to every bloc of the same pipeline, is said to be for this series only, and **Back to the pipeline's** undoes it. Each pipeline of a plan has its own branch, and its own last task.
 
+- **Where the work goes**: the three choices above, as cards. The branch shows only when the work goes on one.
 - **Branch**: **New** shows the name proposed for the job after the project's prefix (`feat/`), which is not typed; change the rest, and Timon checks it as you type, says why a name cannot be used, and shows the number it adds (`Created as feat/add-csv-export-2`). **Existing** lists the repository's local branches, newest first, without the target branch, with a search field when the list is long; Timon checks the branch you pick. While a task of the job runs, planning again opens on that branch, picked under **Existing**, with a line saying the job carries on; choose **New** or another branch to start a new job instead, checked like any other name.
-- **At the end**: **Merge into main**, read **Open a PR to main** in a project that lands through pull requests, or **Keep on the branch**. **Resolves its issues entirely** only shows when a pull request will be opened.
+- **Resolves its issues entirely** only shows when a pull request will be opened.
 
 The planner keeps these choices, with the rest of the form, if its card comes back or the page reloads before you launch.
 
@@ -88,17 +89,17 @@ The plan can name the job's branch in two ways: a **new branch** (the name Timon
 
 The plan also says where the branch ends up:
 
-- **Merge into the target**: in a project that lands through pull requests, the last task opens the pull request, as described above.
-- **Keep on the branch**: no last task. The work stays on the branch, which is never pushed; the job's TO DO ideas stay partial (integrated into the branch) until the branch lands.
+- **On a branch, merged into the target at the end**: in a project that lands through pull requests, the last task opens the pull request, as described above.
+- **On a branch, kept**: no last task. The work stays on the branch, which is never pushed; the job's TO DO ideas stay partial (integrated into the branch) until the branch lands.
 
-A project that merges locally can use the same choice. A job planned on a branch then runs on that branch instead of your `main`: Timon creates a new branch from the project's target branch (`main` by default, the **Target branch** of the project's setting), on your machine, without touching your checkout, or starts from the existing one. Every task of the job merges into the branch, and the job's TO DO ideas stay partial. With **Merge into the target**, the plan ends with a task **Merge into main — *job title***: once every part is merged into the branch, an agent merges the branch into `main` on your machine, never by pushing. Timon checks with git that the merge is in `main` and contains the whole branch, then closes the job's TO DO ideas and creates its documentation task. To add that task by hand:
+A project that merges locally can use the same choice. A job planned on a branch then runs on that branch instead of your `main`: Timon creates a new branch from the project's target branch (`main` by default, the **Target branch** of the project's setting), on your machine, without touching your checkout, or starts from the existing one. Every task of the job merges into the branch, and the job's TO DO ideas stay partial. With **On a branch, merged into the target at the end**, the plan ends with a task **Merge into main — *job title***: once every part is merged into the branch, an agent merges the branch into `main` on your machine, never by pushing. Timon checks with git that the merge is in `main` and contains the whole branch, then closes the job's TO DO ideas and creates its documentation task. To add that task by hand:
 
 ```bash
 timon task create --type merge --landing local --agent my-app.merger --base feat/add-csv-export \
   --deps <ids of the code tasks> --title "Merge into main — Add CSV export"
 ```
 
-In a project that merges locally, a job runs on a branch of its own when its pipeline's landing asks for one, or when you pick a branch on its line in the planner; otherwise each part merges into `main`, as tasks you create by hand without a branch do. A sequential job on a branch works the same way: `timon job branch` gives the agent a working folder on that branch, existing or new, in either kind of project (`timon pr branch` is the same command under its first name, kept for the scripts that use it). A branch that was chosen as existing and has since been deleted blocks the job's tasks with the reason; it is never recreated.
+In a project that merges locally, a job runs on a branch of its own when its pipeline's integration asks for one, or when you pick a branch in its **Integration** menu in the planner; otherwise each part merges into `main`, as tasks you create by hand without a branch do. A sequential job on a branch works the same way: `timon job branch` gives the agent a working folder on that branch, existing or new, in either kind of project (`timon pr branch` is the same command under its first name, kept for the scripts that use it). A branch that was chosen as existing and has since been deleted blocks the job's tasks with the reason; it is never recreated.
 
 ### Land a branch you kept
 

@@ -167,7 +167,7 @@ From the board, the task's own model is one picker: in the task form, under **Ex
 
 You do not have to create tasks one by one. Ask the agent you are talking to to plan a job on the Kanban: it opens the planner card in the chat, cut into **blocs**. A bloc is a set of tasks that leave together, to the same place and with the same models. The agent proposes the blocs, says in one line why it cut each one that way, and proposes where each goes; you decide.
 
-Each bloc is one card: its tasks on one side, and on the other its **Pipeline** menu, in three groups:
+Each bloc is one card, in two parts one above the other. On top, its name, the agent's reason (or what is missing) and its tasks, each with its description. Below, one row of three menus: **Pipeline**, **Models** and **Integration** (on a narrow screen they stack). The **Pipeline** menu opens a list in three groups:
 
 - **A pipeline, on the Kanban**: every [pipeline](#custom-pipelines) your account can use. One that cannot run in this project is listed disabled, with the reason.
 - **Without a pipeline, in sequence**: **In this mission** (the agent you are talking to does the work itself) or **In a new mission** (a fresh mission takes the bloc).
@@ -175,11 +175,15 @@ Each bloc is one card: its tasks on one side, and on the other its **Pipeline** 
 
 When the agent proposes no destination, the bloc starts on your [default plan](agent-tools.md#default-plan-and-skipping-the-dialog), else on the `full` pipeline. When it proposes a pipeline your account does not have, the bloc says so under its menu (**The pilot proposed the pipeline “…”, which was not found**) and names what it follows instead. A pipeline you have is kept as proposed, even when one of its step models cannot be used right now: Launch then says why, instead of the card picking another pipeline for you.
 
-Under the menu, a folded line says which models the bloc runs on: **Models: the pipeline's**, or how many you changed for this bloc. Unfold it for one row per role the pipeline's steps run on, each with its model and its fallback; a step run by a person has a row that says so instead. A bloc that goes to a new mission has a single row, the mission's model (its fallback is the one of the mission you are talking to). A change applies to that bloc only, and **Reset** puts the pipeline's models back.
+A bloc that goes to no pipeline shows only its **Pipeline** menu and one line saying what happens to it; a bloc that goes to a new mission also keeps its **Models** menu, for the mission's model.
 
-A bloc sent to the Kanban has a second folded line under its models: what its pipeline does with the branch, as its [landing](#where-a-pipelines-work-lands) and the project's setting decide (**Branch: none** for a pipeline that does not touch the repository). It reads **Branch `feat/add-csv-export`, merged into `main` at the end**, **…, a pull request into `main` at the end** in a project that lands through pull requests, **Branch `feat/add-csv-export`, kept**, **Branch `feat/add-csv-export`, opens a pull request into `main`** for a pipeline with an **Open a pull request** step, or **Directly on `main`** when the pipeline works on the project's target. Each pipeline of the plan gets a branch of its own: the first is named after the job's title, a further one adds the pipeline's id (`feat/add-csv-export-careful`), and two blocs sent to the same pipeline share its branch (the line says which bloc it is shared with). A later round of the series carries on with the branch its pipeline already has.
+At rest, **Models** and **Integration** each say their state in one line, in the accent colour once you changed it for this series. Click one to open its panel under the row, across the whole card; only one panel is open at a time.
 
-Unfold the line to change it for this series only: the branch (**On `main`**, offered for a pipeline that works on the target; **New**, a name you type after the project's prefix, or **Existing**, a branch the repository already has, each checked as you go; see [Choose the job's branch and where it ends](pull-requests.md#choose-the-jobs-branch-and-where-it-ends)) and **At the end** (**Merge into `main`**, read **Open a PR to `main`** in a project that lands through pull requests, or **Keep on the branch**). A change applies to the pipeline, so every bloc on that pipeline shows it; the line then says **changed for this series**, and **Reset** puts the pipeline's landing back. A pipeline whose **Open a pull request** step decides the end lets you change only the branch's name. **Resolves its issues entirely** sits in the same panel when a pull request will be opened. The pipeline itself is not changed.
+**Models** reads **The pipeline's**, or how many you changed for this bloc. Its panel has a column per role the pipeline's steps run on, with a **Model** row and a **Fallback** row, and your presets above them; a step run by a person has a column that says so instead. A bloc that goes to a new mission has a single column, the mission's model (its fallback is the one of the mission you are talking to). A change applies to that bloc only, and **Reset** puts the pipeline's models back.
+
+**Integration** says how the bloc's work reaches the project, as its pipeline's [integration](#a-pipelines-integration) and the project's setting decide: **Directly in `main`**, **On a branch, merged into `main` at the end** (through a pull request in a project that lands through pull requests, or the pipeline's **Open a pull request** step), or **On a branch, kept**. It reads **None** for a pipeline that does not touch the repository. Hover it to see the branch by name. Each pipeline of the plan gets a branch of its own: the first is named after the job's title, a further one adds the pipeline's id (`feat/add-csv-export-careful`), and two blocs sent to the same pipeline share it (the panel says which bloc it is shared with). A later round of the series carries on with the branch its pipeline already has.
+
+Its panel shows the same three choices as cards, each with one line saying what happens to the work, the pipeline's own marked **what the pipeline says**. Pick another one to change it for this series only. When the work goes on a branch, the branch shows under the cards: **New**, a name you type after the project's prefix, or **Existing**, a branch the repository already has, each checked as you go (see [Choose the job's branch and where it ends](pull-requests.md#choose-the-jobs-branch-and-where-it-ends)). A pipeline that works on a branch cannot be sent directly to the target from here, and a pipeline whose **Open a pull request** step decides the end lets you change only the branch; both say so on the card they leave disabled. A change applies to the pipeline, so every bloc on that pipeline shows it; the panel says it is for this series only, and **Back to the pipeline's** undoes it. **Resolves its issues entirely** sits in the same panel when a pull request will be opened. The pipeline itself is not changed.
 
 A bloc the agent thinks is not ready (a decision or an answer is missing) opens dimmed, set to **Not ready, we talk again**, with what is missing. Type your answer in the field under it: the agent reads it with the result. You can still send that bloc, or hold back one the agent proposed. The card does not move a task from one bloc to another: if a bloc is cut wrong, hold it back, say why in its field, and the agent comes back with other blocs.
 
@@ -514,51 +518,54 @@ Each setting of the inspector shows its label above its control, and what the
 control means or resolves to ("from the agent", the least busy agent of the
 type) in a lighter line under it.
 
-### Where a pipeline's work lands
+### A pipeline's integration
 
-A pipeline also says how its work lands, once for every job that follows it:
-its **Landing**. It is a setting of the pipeline, not of a step. On the canvas
-of a pipeline with a step that touches the repository, one marker below the
-last step says the whole landing in one sentence, such as "One branch per
-series, merged into the target at the end". It is not a step: it never moves,
-is never replaced and takes no arrow. Clicking it opens the **Landing** panel
-in place of the step's settings, with one choice among four, each with a line
+A pipeline also says how its work reaches the project, once for every job
+that follows it: its **Integration**. It is a setting of the pipeline, not of
+a step. On the canvas of a pipeline with a step that touches the repository,
+one marker below the last step says it in one sentence, such as "On a branch,
+merged into the target at the end". It is not a step: it never moves, is never
+replaced and takes no arrow. Clicking it opens the **Integration** panel in
+place of the step's settings, with one choice among four, each with a line
 saying what happens to the work:
 
 - **As the project** (the default): the project's integration setting decides.
-- **Directly on the target**: no shared branch; each part starts from the
+- **Directly in the target**: no shared branch; each part starts from the
   project's target branch and lands there.
-- **A branch per series, merged at the end**: the job's parts gather on one
-  branch, named after the job's title, which lands in the target the way the
-  project lands (a merge on your machine, or a pull request in a project set
-  to pull requests).
-- **A branch per series, kept**: the parts gather on one branch, and the work
-  stays there until you land it from the **Jobs** widget.
+- **On a branch, merged into the target at the end**: the job's parts gather
+  on one branch, named after the job's title, which lands in the target the
+  way the project lands (a merge on your machine, or a pull request in a
+  project set to pull requests).
+- **On a branch, kept**: the parts gather on one branch, and the work stays
+  there until you land it from the **Jobs** widget.
+
+The planner card uses the same sentences, with the project's target branch
+named in place of "the target".
 
 **As the project** keeps what a pipeline always did: the project's
 integration setting decides ([Land a job through a pull request](pull-requests.md)).
 A project that lands through pull requests then gets one branch per job and
 its pull request; a project that merges locally gets no job branch, each part
 merging into the target. The built-ins follow the project and open read-only:
-duplicate one to choose another landing. A pipeline with an **Open a pull
-request** step always works on one branch per series and ends with its pull
-request: the panel shows it read-only, and the marker says the step above
-opens the pull request. A pipeline with no step that touches the repository
-has no marker and no landing.
+duplicate one to choose another integration. A pipeline with an **Open a pull
+request** step always works on a branch and ends with its pull request: the
+panel shows it read-only, and the marker says the step above opens the pull
+request. A pipeline with no step that touches the repository has no marker
+and no integration.
 
-The landing is saved with the steps. In a pipeline file of `timon task
+The integration is saved with the steps. In a pipeline file of `timon task
 pipeline`, it is `"landing": { "branch": "job" | "target", "finish": "merge" |
 "keep" }` beside the steps; it is refused on a pipeline with no step that
 touches the repository, as `target` beside **Open a pull request**, and with
 `finish` beside `target`. A chain freezes it with the rest of its pipeline.
 
-A project does not adjust the landing: it already has its own integration
-setting (pull request or local merge, target, prefix), which a pipeline that
-follows the project reads, and an [adjustment](#adjust-a-pipeline-for-one-project)
-that names the landing is refused. What wins, from weakest to strongest: the
-project's setting, then the pipeline's landing, then the change you make on
-the planner card for one series ([Let an agent plan the
-work](#let-an-agent-plan-the-work)).
+A project does not adjust a pipeline's integration: it already has its own
+integration setting (pull request or local merge, target, prefix), which a
+pipeline that follows the project reads, and an
+[adjustment](#adjust-a-pipeline-for-one-project) that names the `landing` is
+refused. What wins, from weakest to strongest: the project's setting, then the
+pipeline's integration, then the change you make on the planner card for one
+series ([Let an agent plan the work](#let-an-agent-plan-the-work)).
 
 ### Steps run by an agent type
 
@@ -1240,7 +1247,7 @@ set-integration <slug>`), and the `remote_url` must be the repository's GitHub
 URL (a local path or another host is refused). Without them, the planner card
 says which one is missing and holds the launch, and the plan is refused. A
 pipeline without **Pull request** lands as its
-[landing](#where-a-pipelines-work-lands) says, and every built-in keeps the
+[integration](#a-pipelines-integration) says, and every built-in keeps the
 project's own setting.
 
 A job branch has one pull request, so one set of GitHub steps. Each pipeline
@@ -1409,7 +1416,7 @@ repository, its rounds and visits, its models and fallback, a plugin step's
 settings, and who a person's step waits for and for how long. Three things are
 not adjusted per project: the **arrows** between the steps, the **agent
 type** that runs a step, and the pipeline's
-[landing](#where-a-pipelines-work-lands), which the project's own integration
+[integration](#a-pipelines-integration), which the project's own integration
 setting already covers; adding or removing a step is not an adjustment
 either. For any of those, duplicate the pipeline. Built-in pipelines and a
 step that writes on a remote (opening a pull request, a plugin's remote
