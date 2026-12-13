@@ -42,6 +42,8 @@ type ToolsetModule = {
     table: Record<string, unknown>;
     readAccess: () => Promise<Access>;
     listedForm?: (tool: Tool) => Tool;
+    readSaved?: () => Promise<string[] | null>;
+    save?: (names: string[]) => Promise<void>;
   }): Toolset;
 };
 
@@ -211,6 +213,84 @@ test('an edit of the agent\'s rules holds from the next call, and unreadable rul
   assert.deepEqual(names(await blind.listed()), ['tool_list', 'tool_get', ...catalogueOrder(toolset.CORE_TASK)], 'the core still lists');
 });
 
+/* ── The list outlives the process: saved at each opening, replayed by the next process ── */
+
+/** A stand-in for the daemon's per-mission store: what one process saves, the next one reads. */
+function memoryStore(initial: string[] | null = null) {
+  const store = { saved: initial, writes: [] as string[][] };
+  return {
+    store,
+    readSaved: async () => (store.saved ? [...store.saved] : null),
+    save: async (list: string[]) => { store.saved = [...list]; store.writes.push([...list]); },
+  };
+}
+
+test('each opening saves the whole list, in order, before tool_get answers; nothing else saves', async () => {
+  const { store, readSaved, save } = memoryStore();
+  const set = toolset.createToolset({ tools: TOOLS, profile: 'task', table: TIMON_COMPACT, readAccess: async () => ({ granted: [], denied: [] }), readSaved, save });
+  await set.listed();
+  await set.list();
+  assert.deepEqual(store.writes, [], 'listing saves nothing: a mission that opens nothing has no list');
+  await set.get({ names: ['mission_spawn', 'kanban_add'] });
+  assert.deepEqual(store.saved, await set.openNames(), 'saved by the time tool_get answered');
+  await set.get({ names: ['kanban_add'] });
+  assert.equal(store.writes.length, 1, 'nothing opened, nothing saved');
+  await set.get({ names: ['workflow_run'] });
+  assert.deepEqual(store.saved, [...catalogueOrder(toolset.CORE_TASK), 'mission_spawn', 'kanban_add', 'workflow_run']);
+});
+
+test('a new process of the same mission replays the list in the same order; a new mission starts from the core', async () => {
+  const { store, readSaved, save } = memoryStore();
+  const access = async () => ({ granted: [], denied: [] });
+  const first = toolset.createToolset({ tools: TOOLS, profile: 'task', table: TIMON_COMPACT, readAccess: access, readSaved, save });
+  await first.get({ names: ['workflow_run', 'agent_create'] });
+  await first.get({ names: ['kanban_add'] });
+  const shown = names(await first.listed());
+
+  const resumed = toolset.createToolset({ tools: TOOLS, profile: 'task', table: TIMON_COMPACT, readAccess: access, readSaved, save });
+  assert.deepEqual(names(await resumed.listed()), shown, 'same names, same order');
+  assert.match((await resumed.list({ keyword: 'workflow_run' })), /workflow_run \(open\)/);
+  await resumed.get({ names: ['mission_spawn'] });
+  assert.deepEqual(names(await resumed.listed()), [...shown, 'mission_spawn'], 'it keeps growing at its end');
+  assert.deepEqual(store.saved, (await resumed.openNames()));
+
+  const fresh = toolset.createToolset({ tools: TOOLS, profile: 'task', table: TIMON_COMPACT, readAccess: access, ...memoryStore() });
+  assert.deepEqual(names(await fresh.listed()), ['tool_list', 'tool_get', ...catalogueOrder(toolset.CORE_TASK)]);
+});
+
+test('replay: a tool refused since or gone drops out, a tool granted since joins at the end, the rest keeps its order', async () => {
+  const saved = ['kanban_get', 'workflow_run', 'no_longer_a_tool', 'agent_create', 'notify', 'workflow_run'];
+  const set = toolset.createToolset({
+    tools: TOOLS, profile: 'task', table: TIMON_COMPACT,
+    readAccess: async () => ({ granted: ['skill_put'], denied: ['agent_create'] }),
+    ...memoryStore(saved),
+  });
+  const listed = names(await set.listed());
+  const rest = catalogueOrder([...toolset.CORE_TASK, 'skill_put']).filter((name) => !['kanban_get', 'notify'].includes(name));
+  assert.deepEqual(listed, ['tool_list', 'tool_get', 'kanban_get', 'workflow_run', 'notify', ...rest]);
+});
+
+test('an unreadable list starts from the core, an unsaved one still opens the tools in this process', async () => {
+  const errors: string[] = [];
+  const write = process.stderr.write;
+  process.stderr.write = ((chunk: string) => { errors.push(String(chunk)); return true; }) as typeof process.stderr.write;
+  try {
+    const set = toolset.createToolset({
+      tools: TOOLS, profile: 'task', table: TIMON_COMPACT, readAccess: async () => ({ granted: [], denied: [] }),
+      readSaved: async () => { throw new Error('GET /api/missions/m/mcp-toolset → 404'); },
+      save: async () => { throw new Error('daemon down'); },
+    });
+    assert.deepEqual(names(await set.listed()), ['tool_list', 'tool_get', ...catalogueOrder(toolset.CORE_TASK)]);
+    const opened = await set.get({ names: ['kanban_add'] });
+    assert.equal(opened.changed, true);
+    assert.equal((await set.openNames()).at(-1), 'kanban_add');
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.ok(errors.some((line) => /starting from the core.*404/.test(line)), errors.join(''));
+  assert.ok(errors.some((line) => /could not be saved.*daemon down/.test(line)), errors.join(''));
+});
+
 test('tool_list: the catalogue by family, a family, or a word of a name or line, in catalogue order', async () => {
   const set = make('task');
   const all = await set.list();
@@ -250,16 +330,35 @@ test('tool_help, which tool_get replaces, still answers', async () => {
 
 type Rpc = { id?: number; method?: string; result?: { tools?: Tool[]; content?: Array<{ text: string }>; isError?: boolean; capabilities?: { tools?: { listChanged?: boolean } } } };
 
-async function standInDaemon(access: Access): Promise<{ url: string; seen: string[]; close(): void }> {
+/**
+ * The daemon's two routes for mission `m-toolset`: its tool rules, and its list of opened tools kept across server
+ * processes. `toolsetRoute`: `store` keeps it like the daemon, `absent` answers 404 (a daemon without the route),
+ * `broken` answers 500. Any other path answers 404.
+ */
+async function standInDaemon(access: Access, toolsetRoute: 'store' | 'absent' | 'broken' = 'store'): Promise<{
+  url: string; seen: string[]; stored: { names: string[] | null; auth: string[] }; close(): void;
+}> {
   const seen: string[] = [];
+  const stored = { names: null as string[] | null, auth: [] as string[] };
   const server = createServer((req, res) => {
     seen.push(`${req.method} ${req.url} ${req.headers['x-timon-mission'] ?? ''}`);
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(req.url === '/api/missions/m-toolset/tool-rules' ? { ok: true, ...access } : { error: 'nope' }));
+    const answer = (status: number, body: unknown) => { res.statusCode = status; res.end(JSON.stringify(body)); };
+    if (req.url === '/api/missions/m-toolset/tool-rules') return answer(200, { ok: true, ...access });
+    if (req.url !== '/api/missions/m-toolset/mcp-toolset' || toolsetRoute === 'absent') return answer(404, { error: 'nope' });
+    if (toolsetRoute === 'broken') return answer(500, { error: 'boom' });
+    stored.auth.push(String(req.headers.authorization ?? ''));
+    if (req.method === 'GET') return answer(200, { ok: true, names: stored.names });
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      stored.names = (JSON.parse(body) as { names: string[] }).names;
+      answer(200, { ok: true, names: stored.names });
+    });
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, stored, close: () => server.close() };
 }
 
 /** Sends `requests` in order, each after the previous answer; returns every message the server wrote. */
@@ -312,11 +411,60 @@ test('the server: core listed, list_changed announced before tool_get answers, t
     assert.deepEqual(names(byId(4).result?.tools ?? []), [...first, 'kanban_add']);
     assert.equal(byId(5).result?.isError, true, 'refused on the server');
     assert.match(byId(5).result?.content?.[0]?.text ?? '', /Not allowed for this agent: agent_delete/);
-    assert.ok(daemon.seen.every((line) => line.startsWith('GET /api/missions/m-toolset/tool-rules m-toolset')), daemon.seen.join('\n'));
+    const allowed = ['GET /api/missions/m-toolset/tool-rules m-toolset', 'GET /api/missions/m-toolset/mcp-toolset m-toolset', 'PUT /api/missions/m-toolset/mcp-toolset m-toolset'];
+    assert.ok(daemon.seen.every((line) => allowed.includes(line)), daemon.seen.join('\n'));
+    assert.ok(daemon.stored.auth.every((value) => value === 'Bearer mission-token'), 'the mission\'s own token');
   } finally {
     daemon.close();
   }
 });
+
+test('the server: killed and started again for the same mission, it lists the same tools in the same order', async () => {
+  const daemon = await standInDaemon({ granted: [], denied: [] });
+  try {
+    const env = { TIMON_MCP_TOOLSET: 'task', TIMON_ORCH_URL: daemon.url, TIMON_MISSION_ID: 'm-toolset', TIMON_API_TOKEN: 'mission-token' };
+    // `session` kills the process once its last request is answered: the CLI's idle reap.
+    const first = await session(env, [
+      { id: 1, method: 'tools/list' },
+      { id: 2, method: 'tools/call', params: { name: 'tool_get', arguments: { names: ['workflow_run', 'kanban_add'] } } },
+      { id: 3, method: 'tools/call', params: { name: 'tool_get', arguments: { names: ['agent_create'] } } },
+      { id: 4, method: 'tools/list' },
+    ]);
+    const shown = names(first.find((message) => message.id === 4)?.result?.tools ?? []);
+    assert.deepEqual(shown.slice(-3), ['workflow_run', 'kanban_add', 'agent_create']);
+    assert.deepEqual(daemon.stored.names, shown.slice(2), 'the daemon holds the list, toolset tools aside');
+
+    const resumed = await session(env, [{ id: 1, method: 'tools/list' }]);
+    assert.deepEqual(names(resumed.find((message) => message.id === 1)?.result?.tools ?? []), shown, 'same names, same order');
+    assert.equal(daemon.seen.filter((line) => line.startsWith('PUT')).length, 2, 'one save per opening, none at start');
+
+    const other = await session({ ...env, TIMON_MISSION_ID: 'm-other' }, [{ id: 1, method: 'tools/list' }]);
+    assert.deepEqual(names(other[0]?.result?.tools ?? []), ['tool_list', 'tool_get', ...catalogueOrder(toolset.CORE_TASK)], 'another mission starts from the core');
+  } finally {
+    daemon.close();
+  }
+});
+
+for (const route of ['absent', 'broken'] as const) {
+  test(`the server: a toolset route ${route === 'absent' ? 'absent (404)' : 'in error (500)'} falls back on the core and still opens tools`, async () => {
+    const daemon = await standInDaemon({ granted: [], denied: [] }, route);
+    try {
+      const env = { TIMON_MCP_TOOLSET: 'task', TIMON_ORCH_URL: daemon.url, TIMON_MISSION_ID: 'm-toolset', TIMON_API_TOKEN: 'mission-token' };
+      const messages = await session(env, [
+        { id: 1, method: 'tools/list' },
+        { id: 2, method: 'tools/call', params: { name: 'tool_get', arguments: { names: ['kanban_add'] } } },
+        { id: 3, method: 'tools/list' },
+      ]);
+      const byId = (id: number) => messages.find((message) => message.id === id)!;
+      assert.deepEqual(names(byId(1).result?.tools ?? []), ['tool_list', 'tool_get', ...catalogueOrder(toolset.CORE_TASK)]);
+      assert.notEqual(byId(2).result?.isError, true, 'the opening is not refused because it could not be saved');
+      assert.match(byId(2).result?.content?.[0]?.text ?? '', /Opened: kanban_add\./);
+      assert.equal(names(byId(3).result?.tools ?? []).at(-1), 'kanban_add');
+    } finally {
+      daemon.close();
+    }
+  });
+}
 
 test('the server: core + compact lists the short core, and without the variable nothing changes', async () => {
   const daemon = await standInDaemon({ granted: [], denied: [] });
@@ -328,10 +476,11 @@ test('the server: core + compact lists the short core, and without the variable 
     assert.ok(!names(listed).includes('tool_help'), 'tool_get replaces it');
     assert.ok(bytes(listed) <= TASK_CORE_COMPACT_BUDGET);
 
+    const before = daemon.seen.length;
     const plain = await session(env, [{ id: 1, method: 'initialize', params: {} }, { id: 2, method: 'tools/list' }]);
     assert.deepEqual(plain.find((message) => message.id === 1)?.result?.capabilities?.tools, {});
     assert.deepEqual(plain.find((message) => message.id === 2)?.result?.tools, JSON.parse(JSON.stringify(TOOLS)));
-    assert.deepEqual(daemon.seen.filter((line) => !line.includes('tool-rules')), [], 'no other call');
+    assert.deepEqual(daemon.seen.slice(before), [], 'without the variable, no call to the daemon at all');
   } finally {
     daemon.close();
   }

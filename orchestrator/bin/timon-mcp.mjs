@@ -82,15 +82,17 @@ const TOOLSET = PROFILE ? createToolset({
   profile: PROFILE,
   table: TIMON_COMPACT,
   readAccess: readToolAccess,
+  readSaved: readSavedToolset,
+  save: saveToolset,
   ...(COMPACT ? { listedForm: (tool) => compactTool(tool, TIMON_COMPACT[tool.name]) } : {}),
 }) : null;
 const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT), TOOL_HELP] : TOOLS;
 
-/** A daemon that does not answer must not hold the first `tools/list`: the core is listed without the grants. */
+/** A daemon that does not answer must not hold the first `tools/list` nor a `tool_get`: the core is listed instead. */
 const TOOL_RULES_TIMEOUT_MS = 5_000;
 
-/** Which tools this mission may use, as the daemon judges its calls (`GET /api/missions/:id/tool-rules`). */
-async function readToolAccess() {
+/** One call to this mission's own daemon route, given up after `TOOL_RULES_TIMEOUT_MS`. */
+async function missionCall(method, route, body) {
   const missionId = process.env.TIMON_MISSION_ID;
   if (!missionId) throw new Error('no mission: TIMON_MISSION_ID is not set');
   const { call } = stdioContext();
@@ -99,12 +101,29 @@ async function readToolAccess() {
     timer = setTimeout(() => reject(new Error('the daemon did not answer in time')), TOOL_RULES_TIMEOUT_MS);
   });
   try {
-    const answer = await Promise.race([call('GET', `/api/missions/${encodeURIComponent(missionId)}/tool-rules`), late]);
-    const names = (value) => (Array.isArray(value) ? value.filter((name) => typeof name === 'string') : []);
-    return { granted: names(answer?.granted), denied: names(answer?.denied) };
+    return await Promise.race([call(method, `/api/missions/${encodeURIComponent(missionId)}/${route}`, body), late]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+const stringsOf = (value) => (Array.isArray(value) ? value.filter((name) => typeof name === 'string') : []);
+
+/** Which tools this mission may use, as the daemon judges its calls (`GET /api/missions/:id/tool-rules`). */
+async function readToolAccess() {
+  const answer = await missionCall('GET', 'tool-rules');
+  return { granted: stringsOf(answer?.granted), denied: stringsOf(answer?.denied) };
+}
+
+/** The list a previous process of this mission left (`GET /api/missions/:id/mcp-toolset`), null for none. */
+async function readSavedToolset() {
+  const answer = await missionCall('GET', 'mcp-toolset');
+  return Array.isArray(answer?.names) ? stringsOf(answer.names) : null;
+}
+
+/** Hands the list over, so that the next process of this mission replays it (`PUT /api/missions/:id/mcp-toolset`). */
+async function saveToolset(names) {
+  await missionCall('PUT', 'mcp-toolset', { names });
 }
 
 const rl = readline.createInterface({ input: process.stdin });
