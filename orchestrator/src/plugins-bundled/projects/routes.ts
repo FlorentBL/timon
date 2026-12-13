@@ -13,7 +13,7 @@ import { ProjectHasAgentsError, removeProject, type AgentsFate } from '../../pro
 import { ensureProjectOrchestrator, inheritedLlm, previewRoleAgent, roleForTaskType } from '../../agent-seed.js';
 import { readProjectIcon, saveProjectIcon } from '../../uploads.js';
 import { createDemoProject } from '../../project-demo.js';
-import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { rejectIfDenied, rejectIfProjectDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { agentConfigRefusal, agentWideningDenied, isPrivilegedCaller, overrideAuthority, rejectOverride } from '../../users/privileged-overrides.js';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -267,6 +267,7 @@ export function registerRoutes(app: Router): void {
 
   app.delete('/api/projects/:slug', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     const query = projectRemovalQuery.safeParse(req.query);
     if (!query.success) {
       const detail = query.error.issues[0]?.message ?? 'invalid query';
@@ -289,12 +290,14 @@ export function registerRoutes(app: Router): void {
   });
 
   app.get('/api/projects/:slug/meta', (req, res) => {
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'view')) return;
     try { res.json({ meta: readMeta(req.params.slug) }); }
     catch (err) { res.status(400).json(apiError('project_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
 
   app.put('/api/projects/:slug/meta', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     try {
       const { meta, warnings } = updateProjectFromBody(req.params.slug, req.body, writerOf(req));
       res.json({ meta, ...(warnings.length ? { warnings } : {}) });
@@ -302,6 +305,7 @@ export function registerRoutes(app: Router): void {
   });
 
   app.get('/api/projects/:slug/roles', (req, res) => {
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'view')) return;
     try {
       const roles = readRoles(req.params.slug);
       // `resolved` says WHO would actually run each kind of task — the pin if
@@ -322,6 +326,7 @@ export function registerRoutes(app: Router): void {
 
   app.put('/api/projects/:slug/roles', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     const body = req.body as Record<string, unknown>;
     if (!body || typeof body !== 'object') {
       res.status(400).json(apiError('invalid_body', 'body must be an object {role: {agent, model?, permission_mode?}}'));
@@ -355,6 +360,7 @@ export function registerRoutes(app: Router): void {
 
   app.patch('/api/projects/:slug/roles/:role', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     try {
       const force = (req.body as Record<string, unknown> | undefined)?.force === true;
       const refusal = roleLlmRefusal(req, req.params.slug, req.params.role, parseRoleSpecInput(req.body));
