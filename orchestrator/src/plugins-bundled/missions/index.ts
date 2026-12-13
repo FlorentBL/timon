@@ -27,6 +27,10 @@ import { startEgressProxy } from '../../egress/service.js';
 import { pruneEgressJournal } from '../../egress/journal.js';
 import { registerEgressRoutes } from '../../egress/routes.js';
 import { registerFenceGrantRoutes } from './fence-grant-routes.js';
+import { stopMissionsOfAccount, stopMissionsOfBlockedAccounts } from '../../account-revocation.js';
+import { LIVE_CONNECTION_SWEEP_MS } from '../../users/live-connections.js';
+import { onAccountChange } from '../../users/account-changes.js';
+import { bus, type BusEvent } from '../../bus.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/missions',
@@ -130,6 +134,23 @@ export function apply(ctx: Context): void {
 
   // Missions' outbound traffic, journaled per mission, never blocked (TODO #590).
   ctx.effect(() => startEgressProxy());
+
+  // A mission stops with its account's access: at once when the account is
+  // disabled, at the next sweep for a licence that no longer serves it.
+  ctx.effect(() => {
+    const sweep = (): void => {
+      try { stopMissionsOfBlockedAccounts(); }
+      catch (err) { console.warn(`[access] mission sweep failed: ${(err as Error).message}`); }
+    };
+    const timer = setInterval(sweep, LIVE_CONNECTION_SWEEP_MS);
+    timer.unref?.();
+    const onEvent = (ev: BusEvent): void => { if (ev.kind === 'license_changed') sweep(); };
+    bus.on('event', onEvent);
+    const offAccount = onAccountChange((change) => {
+      if (change.status !== 'active') stopMissionsOfAccount(change.userId);
+    });
+    return () => { clearInterval(timer); bus.off('event', onEvent); offAccount(); };
+  });
 
   ctx.effect(() => {
     const purge = (): void => { purgeOnce(); purgeProviderSessions(); purgeMissionTmp(); pruneEgress(); };

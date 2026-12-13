@@ -19,7 +19,8 @@ const { resolveDirectory } = await import('../users/directory.js');
 type Facade = ReturnType<typeof createAccountProviderFacade>;
 
 function facade(
-  pluginId: string, opts: { trusted?: boolean; granted?: boolean; callerUserId?: () => string | null } = {},
+  pluginId: string,
+  opts: { trusted?: boolean; granted?: boolean; callerUserId?: () => string | null; delegatedCaller?: () => boolean } = {},
 ): { provider: Facade; unload: () => void } {
   const disposers: Array<() => void> = [];
   const provider = createAccountProviderFacade({
@@ -28,6 +29,7 @@ function facade(
     trusted: opts.trusted ?? true,
     onUnload: (fn) => { disposers.push(fn); },
     callerUserId: opts.callerUserId,
+    delegatedCaller: opts.delegatedCaller,
   });
   return { provider, unload: () => { for (const fn of disposers.splice(0)) fn(); } };
 }
@@ -141,6 +143,26 @@ test('a session is opened for an active member, never for a superadmin or an ina
     (err: unknown) => err instanceof AccountProviderError && err.code === 'refused');
   assert.throws(() => provider.openSession('no-such-id', fakeReq, fakeRes()),
     (err: unknown) => err instanceof AccountProviderError && err.code === 'invalid');
+  unload();
+});
+
+test('a mission or the daemon token never provisions, changes or signs in an account; a person or an invitation does', () => {
+  let delegated = true;
+  const { provider, unload } = facade('delegation-plugin', { delegatedCaller: () => delegated });
+  const refused = (err: unknown) => err instanceof AccountProviderError && err.code === 'refused';
+  assert.throws(() => provider.provision({ email: 'by-mission@example.com', name: 'M', password: 'long-enough' }), refused);
+  assert.equal(dbApi.getUserByEmail('by-mission@example.com'), undefined);
+  assert.equal(accountProviderHolder(), null, 'a refused call does not claim the provider');
+  // A person at a screen, or the anonymous visitor accepting an invitation link.
+  delegated = false;
+  const invited = provider.provision({ email: 'by-invite@example.com', name: 'I', password: 'long-enough', status: 'invited' });
+  provider.update(invited.id, { status: 'active' });
+  provider.openSession(invited.id, fakeReq, fakeRes());
+  delegated = true;
+  assert.throws(() => provider.update(invited.id, { status: 'disabled' }), refused);
+  assert.throws(() => provider.openSession(invited.id, fakeReq, fakeRes()), refused);
+  assert.throws(() => provider.list(), refused);
+  assert.equal(dbApi.getUserById(invited.id)!.status, 'active');
   unload();
 });
 

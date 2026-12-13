@@ -77,7 +77,7 @@
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, homedir, loadavg } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { config } from './config/load.js';
 import type { TimonConfig } from './config/schema.js';
 import { apiError } from './api-error.js';
@@ -88,10 +88,11 @@ import { nodeRuntime } from './host/node-runtime.js';
 import { daemonRuntimePaths } from './mission-fence-target.js';
 import { FENCE_EXIT, fenceLaunchDecision, launcherCpuIncompatible, type FenceStatus } from './host/fence.js';
 import {
-  agentPackageCacheDir, fenceConfigWritesCredentialStore, fenceRefusesUnixSockets, fenceWritesCredentialStore, isFenceAgent, isFenceSegment, missionTmpDir,
+  agentPackageCacheDir, backendHomeStateDirs, fenceConfigWritesCredentialStore, fenceRefusesUnixSockets, fenceWritesCredentialStore, isFenceAgent, isFenceSegment, missionTmpDir,
   providerSharedCacheDir, resolveFence, SERIES_WORKTREES_ENTRY,
   type FenceMode, type FencePolicy, type FenceTarget, type IsolationTarget,
 } from './host/isolation.js';
+import { confinementGuaranteeProblem } from './account-confinement.js';
 import type { FenceMechanism, HostFence, HostFenceWitness } from './host/types.js';
 import { fenceMechanismName, fenceRefusalMessage, type FenceRefusal } from './fence-refusal.js';
 import { argsUnderFence, type NestedSandboxDeclaration } from './backends/permission-models.js';
@@ -457,6 +458,27 @@ export class MissionFenceRefusedError extends Error {
 }
 
 /**
+ * The mission acts for an account Timon confines (`account-confinement.ts`)
+ * and this launch cannot give it the guarantee that takes: no fence on this
+ * machine or a partial one, the fence turned off, the host CLI's own folder,
+ * or the whole home as its working folder. Refused like `enforce`, whatever
+ * `host.isolation.filesystem` says.
+ */
+export class MissionConfinementRequiredError extends MissionFenceRefusedError {
+  /** Which guarantee is missing, for the interface to word it: never a free-form text. */
+  readonly missing: ConfinementMissing;
+  constructor(missing: ConfinementMissing, detail: string) {
+    super(`Mission refused: it acts for an account that Timon confines (host.isolation.accounts is "confined"), and ${detail}`);
+    this.name = 'MissionConfinementRequiredError';
+    this.missing = missing;
+  }
+}
+
+// Snake case: the interface selects its sentence on this value, and an ICU
+// selector cannot hold a hyphen.
+export type ConfinementMissing = 'off' | 'no_fence' | 'partial_fence' | 'host_sign_in' | 'home_folder';
+
+/**
  * The fence applies, and refuses a path the launch hands the CLI
  * (`fencePreflight`): the CLI would only fail on it, turn after turn. A
  * refusal like `enforce`'s for whoever retries (no launch does better until
@@ -494,6 +516,7 @@ export function missionLaunchErrorBody(err: unknown): { error: string; code?: st
     const { display, access, mechanism } = err.refusal;
     return { ...apiError('mission_fence_blocked', err.message, { path: display, access, mechanism: fenceMechanismName(mechanism) }) };
   }
+  if (err instanceof MissionConfinementRequiredError) return { ...apiError('mission_confinement_required', err.message, { missing: err.missing }) };
   if (err instanceof MissionFenceRefusedError) return { ...apiError('mission_fence_refused', err.message) };
   if (err instanceof CwdUnusableError) return { ...apiError('cwd_unusable', err.message, { path: err.path }) };
   return { error: err instanceof Error ? err.message : String(err) };
@@ -678,7 +701,7 @@ export function missionFenceApplies(on: { cfg?: TimonConfig; fence?: HostFence |
  * that launch's CLI is not running yet, and once it runs, it is recorded as what it is.
  */
 export function missionFenceExpected(
-  target: { agent?: string; project?: string; unguarded?: boolean } = {},
+  target: { agent?: string; project?: string; unguarded?: boolean; confined?: boolean } = {},
   on: { cfg?: TimonConfig; fence?: HostFence | undefined; platform?: NodeJS.Platform; home?: string } = {},
 ): boolean {
   const cfg = on.cfg ?? config();
@@ -697,13 +720,43 @@ export function missionFenceExpected(
  * agent or project.
  */
 export function missionUnixSocketsDenied(
-  target: { agent?: string; project?: string; unguarded?: boolean; providerUnixSockets?: boolean } = {},
+  target: { agent?: string; project?: string; unguarded?: boolean; providerUnixSockets?: boolean; confined?: boolean } = {},
   on: { cfg?: TimonConfig; fence?: HostFence | undefined } = {},
 ): boolean {
   const cfg = on.cfg ?? config();
   const fence = 'fence' in on ? on.fence : getHost().fence;
   if (cfg.host.isolation.filesystem === 'off' || hostFenceStatus(fence).state !== 'ready') return false;
   return fenceRefusesUnixSockets(cfg, target);
+}
+
+/**
+ * Why a confined mission (`FenceTarget.confined`) may not start inside the
+ * fence this machine applies, or `null` when it may: a fence that only partly
+ * holds (`confinementGuaranteeProblem`), the backend's own folder in the home
+ * (it holds the operator's sign-in and conversations, and the strict fence
+ * keeps it closed), or a working folder that is the home itself or holds it.
+ */
+export function confinedLaunchProblem(
+  mechanism: FenceMechanism,
+  abi: number,
+  target: Pick<FenceTarget, 'account' | 'backend' | 'cwd' | 'home'>,
+): { missing: ConfinementMissing; detail: string } | null {
+  const guarantee = confinementGuaranteeProblem(mechanism, abi);
+  if (guarantee) return { missing: 'partial_fence', detail: `${guarantee}.` };
+  const home = resolvePath(target.home ?? homedir());
+  if (!target.account && backendHomeStateDirs(target.backend, home).length > 0) {
+    return {
+      missing: 'host_sign_in',
+      detail: `it would run on this computer's own sign-in of ${target.backend ?? 'its backend'}, whose folder holds the operator's sign-in and conversations: give the account a subscription account of its own.`,
+    };
+  }
+  if (target.cwd) {
+    const rel = relative(resolvePath(target.cwd), home);
+    if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) {
+      return { missing: 'home_folder', detail: 'its working folder is the whole home folder, or holds it: give its agent a project folder.' };
+    }
+  }
+  return null;
 }
 
 /**
@@ -725,7 +778,15 @@ export function fenceMissionCommand(
   const label = `[resources] mission ${target.missionId?.slice(0, 8) ?? unit}:`;
   const fence = 'fence' in options ? options.fence : getHost().fence;
 
+  const confined = target.confined === true;
   const unfenced = (status: FenceStatus): MissionLaunch => {
+    // A confined mission never starts unfenced, whatever the mode: the cause, then nothing.
+    if (confined) {
+      const reason = status.state === 'ready' ? 'the fence cannot be applied' : status.reason;
+      const why = status.state === 'tampered' ? `${reason}. The Timon package may have been altered: reinstall it.` : `${reason}.`;
+      if (mode === 'off') throw new MissionConfinementRequiredError('off', 'host.isolation.filesystem is "off".');
+      throw new MissionConfinementRequiredError('no_fence', `this machine cannot fence it: ${why}`);
+    }
     const decision = fenceLaunchDecision(mode, status);
     if (decision.action === 'refuse') throw new MissionFenceRefusedError(decision.error);
     if (decision.action === 'fence') throw new Error('a fence that cannot be applied was reported ready');
@@ -743,6 +804,10 @@ export function fenceMissionCommand(
   if (status.state !== 'ready' || !fence) {
     reportedFence = null;
     return unfenced(status);
+  }
+  if (confined) {
+    const problem = confinedLaunchProblem(fence.mechanism, status.abi, target);
+    if (problem) throw new MissionConfinementRequiredError(problem.missing, problem.detail);
   }
 
   sweepFencePolicies(target.timonHome);
