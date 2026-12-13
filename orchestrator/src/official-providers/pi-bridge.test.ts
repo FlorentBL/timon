@@ -81,6 +81,10 @@ const { RpcSessionDriver, MAX_CONTINUATIONS, continuationPrompt } = await import
   MAX_CONTINUATIONS: number;
   continuationPrompt(names: readonly string[]): string;
 };
+const { piMcpOptions, SMALL_CONTEXT_WINDOW } = await import('../../official-providers/provider-pi/lib/pi.js') as {
+  piMcpOptions(model: string | null | undefined, windows: ReadonlyMap<string, number>): { toolset?: string; compactCatalog?: boolean };
+  SMALL_CONTEXT_WINDOW: number;
+};
 
 const WORK = mkdtempSync(join(tmpdir(), 'timon-pi-bridge-'));
 const NONCE = '0123456789abcdef0123456789abcdef';
@@ -1439,4 +1443,32 @@ test('a continuation Pi refuses ends the turn on the run it had', async () => {
   assert.equal(resultsOf(b.p).length, 1);
   assert.equal(resultsOf(b.p)[0]!.is_error, false);
   b.driver.close();
+});
+
+/* ── Pi's toolset ─────────────────────────────────────────────────────── */
+
+test('Pi asks for the core toolset; a model whose window Pi reports at 32k or less gets the compact catalogue too', async () => {
+  const windows = new Map([['local/qwen-small', 32_000], ['cloud/big', 200_000], ['a/twin', 8_000], ['b/twin', 8_000]]);
+  assert.deepEqual(piMcpOptions('local/qwen-small', windows), { toolset: 'core', compactCatalog: true });
+  assert.deepEqual(piMcpOptions('qwen-small', windows), { toolset: 'core', compactCatalog: true }, 'a bare id one provider holds');
+  assert.deepEqual(piMcpOptions('cloud/big', windows), { toolset: 'core' });
+  assert.deepEqual(piMcpOptions('twin', windows), { toolset: 'core' }, 'a bare id two providers share tells no window');
+  assert.deepEqual(piMcpOptions('local/unknown', windows), { toolset: 'core' });
+  assert.deepEqual(piMcpOptions(null, windows), { toolset: 'core' }, 'Pi\'s own default model');
+  assert.deepEqual(piMcpOptions('local/qwen-small', new Map()), { toolset: 'core' }, 'the model list not read yet');
+  assert.equal(SMALL_CONTEXT_WINDOW, 32_768);
+
+  // At launch, with the windows the last model list reported.
+  const local = kit.createProviderContext({ binaries: { pi: { path: '/opt/pi/bin/pi', version: '1.4.0', probe: () => ({ stdout: 'provider  model  context\nlocal  qwen-small  32K\ncloud  big  200K\n' }) } } });
+  const asked: unknown[] = [];
+  const realMcp = local.provider.mcp.bind(local.provider);
+  local.provider.mcp = async (spawn, options) => { asked.push(options); return realMcp(spawn, options); };
+  plugin.apply(local);
+  process.on('exit', () => local.cleanup());
+  const pi = local.registered.providers.get('pi') as Launchable;
+  await pi.launch(spawnOpts({ cfg: { cwd: WORK, permission_mode: 'auto', model: 'local/qwen-small' } }), PROFILE);
+  await pi.models!.discover!(PROFILE);
+  await pi.launch(spawnOpts({ cfg: { cwd: WORK, permission_mode: 'auto', model: 'local/qwen-small' } }), PROFILE);
+  await pi.launch(spawnOpts({ cfg: { cwd: WORK, permission_mode: 'auto', model: 'cloud/big' } }), PROFILE);
+  assert.deepEqual(asked, [{ toolset: 'core' }, { toolset: 'core', compactCatalog: true }, { toolset: 'core' }]);
 });
