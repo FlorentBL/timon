@@ -35,6 +35,7 @@ import { resolveIsolation } from './host/isolation.js';
 import { fenceLaunchDecision, type FenceStatus } from './host/fence.js';
 import type { FenceMechanism } from './host/types.js';
 import { hostFenceStatus } from './resources.js';
+import { confinementGuaranteeProblem, confinementLimits } from './account-confinement.js';
 import type { TimonConfig } from './config/schema.js';
 import { TIMON_HOME } from './paths.js';
 import { formatBytes, freeBytes, LOW_DISK_BYTES } from './storage-failure.js';
@@ -389,10 +390,46 @@ export type MissionIsolationInput = {
   /** The host's fence mechanism; null on an OS without one. */
   mechanism: FenceMechanism | null;
   platform: NodeJS.Platform;
-  isolation: Pick<TimonConfig['host']['isolation'], 'unixSockets' | 'writable' | 'exceptions'>;
+  isolation: Pick<TimonConfig['host']['isolation'], 'unixSockets' | 'writable' | 'exceptions'>
+    & Partial<Pick<TimonConfig['host']['isolation'], 'accounts'>>;
   launcher: string | null;
   maskedPaths: number;
 };
+
+type AccountsReport = NonNullable<DoctorReport['missionIsolation']['accounts']>;
+
+/**
+ * What a mission started for an account other than a superadmin gets here
+ * (`account-confinement.ts`): the strict fence, a refusal with its cause, or
+ * the operator's own treatment when the configuration trusts every account.
+ * The same decision as the launch (`resources.ts`, `confinedLaunchProblem`),
+ * except what depends on the mission (its backend's sign-in, its folder).
+ */
+function accountsReport(input: MissionIsolationInput): AccountsReport {
+  const policy = input.isolation.accounts ?? 'confined';
+  if (policy === 'trusted') return { policy, launch: 'trusted', reason: null, limits: [] };
+  const refused = (reason: string): AccountsReport => ({ policy, launch: 'refused', reason, limits: [] });
+  const { configured, status } = input;
+  if (configured === 'off' || status === null) return refused('host.isolation.filesystem is "off"');
+  if (status.state !== 'ready' || !input.mechanism) {
+    const reason = input.mechanism === null || status.state === 'ready' ? noFenceReason(input.platform, status) : status.reason;
+    return refused(status.state === 'tampered' ? `${reason}; the Timon package may have been altered` : reason);
+  }
+  const problem = confinementGuaranteeProblem(input.mechanism, status.abi);
+  if (problem) return refused(problem);
+  return { policy, launch: 'confined', reason: null, limits: confinementLimits(input.platform, input.mechanism, status.abi) };
+}
+
+/** The doctor's line for other accounts' missions. */
+function accountsLine(accounts: AccountsReport): string {
+  if (accounts.launch === 'trusted') {
+    return 'TRUSTED — missions of every account run like the operator\'s own (host.isolation.accounts: "trusted").';
+  }
+  if (accounts.launch === 'refused') {
+    return `REFUSED — ${accounts.reason ?? 'this machine cannot confine them'}: only a superadmin can start missions here (host.isolation.accounts: "confined").`;
+  }
+  return 'confined — strict fence: their home folder is closed outside their project, no Unix socket, no full access.';
+}
 
 /** What every unfenced mission can reach, said the same way wherever it applies. */
 const UNFENCED_CONSEQUENCE = "A mission can read Timon's private files, including the operator token and the vault key: "
@@ -456,6 +493,7 @@ export function missionIsolationReport(input: MissionIsolationInput): {
     exceptions,
     launcher: input.launcher,
     maskedPaths: input.maskedPaths,
+    accounts: accountsReport(input),
   };
   if (configured === 'off' || status === null) {
     return {
@@ -547,6 +585,10 @@ export function formatDoctor(r: DoctorReport): string {
     ...(r.builtInBrowser ? formatBuiltInBrowser(r.builtInBrowser) : []),
     `mission isolation ${r.missionIsolation.message}`,
     ...r.missionIsolation.gaps.map((gap) => `  ${gap}`),
+    ...(r.missionIsolation.accounts ? [
+      `other accounts   ${accountsLine(r.missionIsolation.accounts)}`,
+      ...r.missionIsolation.accounts.limits.map((limit) => `  ${limit}`),
+    ] : []),
   );
   const masking = maskingLine(r.missionIsolation);
   if (masking) lines.push(`mission FS masking ${masking}`);
