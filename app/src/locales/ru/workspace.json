@@ -1,0 +1,78 @@
+{
+  "logoCrop": {
+    "title": "Кадрирование логотипа", "zoom": "Масштаб", "apply": "Применить", "uploading": "Загрузка…",
+    "adjust": "Настроить", "loading": "Загрузка…", "loadFailed": "Не удалось загрузить это изображение.",
+    "imageTooLarge": "Изображение слишком большое (максимум 8 МБ)",
+    "dragHint": "Перетащите изображение, чтобы изменить кадр.", "fit": "Вписать", "fill": "Заполнить",
+    "background": "Фон", "transparent": "Прозрачный", "projectColor": "Цвет темы",
+    "customBackground": "Свой цвет фона"
+  },
+  "emojiPicker": {
+    "trigger": "Эмодзи", "title": "Выбор эмодзи", "search": "Найти эмодзи…",
+    "loading": "Загрузка…", "noResults": "По этому запросу эмодзи не найдены.",
+    "groups": {
+      "smileys": "Смайлы и эмоции", "people": "Люди и тело", "nature": "Животные и природа",
+      "food": "Еда и напитки", "travel": "Путешествия и места", "activities": "Занятия",
+      "objects": "Предметы", "symbols": "Символы", "flags": "Флаги"
+    }
+  },
+  "projectsPage": {"namePlaceholder": "Мой проект", "slugPlaceholder": "my-project", "cwdPlaceholder": "/path/to/my-project",
+    "invalidSlug": "Недопустимый slug (буквы, цифры, . _ -; от 1 до 64 символов)",
+    "updated": "Обновлено: {slug}", "created": "Создано: {slug}", "deleted": "Удалено: {slug}",
+    "cwdWarnMissing": "Сохранено, но демон не находит эту папку: {path}",
+    "cwdWarnDenied": "Сохранено, но демону отказано в доступе к этой папке ({code}): {path}. В macOS проверьте «Системные настройки» › «Конфиденциальность и безопасность».",
+    "cwdWarnNotDirectory": "Сохранено, но этот путь не является папкой: {path}",
+    "deleteConfirm": "Удалить проект «{slug}»?",
+    "fateTitle": "Что сделать с {count, plural, =1 {агентом} other {# агентами}} проекта «{slug}»?",
+    "fate": {
+      "move": "Переместить в другой проект",
+      "moveHint": "Они сохранят имена и память и перейдут в выбранный проект.",
+      "detach": "Открепить",
+      "detachHint": "Они останутся без проекта.",
+      "delete": "Удалить",
+      "deleteHint": "Их идентичность и память будут стёрты. Это нельзя отменить.",
+      "target": "Проект назначения",
+      "confirm": "Удалить проект"
+    },
+    "imageOnly": "Только изображения", "imageTooLarge": "Изображение слишком большое (максимум 8 МБ)",
+    "invalidUploadResponse": "Недопустимый ответ при загрузке", "iconUploaded": "Значок загружен",
+    "create": "Создать", "refresh": "Обновить", "projectCount": "{count, plural, one {# проект} few {# проекта} many {# проектов} other {# проекта}}",
+    "empty": "Проектов нет. Создайте первый.", "edit": "Изменить", "delete": "Удалить",
+    "editTitle": "Изменение «{slug}»", "createTitle": "Создание проекта", "name": "Название", "slug": "Slug",
+    "logo": "Логотип", "color": "Цвет", "workspace": "Workspace",
+    "workingDirectory": "Рабочая папка", "speech": "Речь (описание)",
+    "uploading": "Загрузка…", "chooseImage": "Выбрать изображение", "clearLogo": "Убрать логотип",
+    "logoHint": "Нажмите на круг, чтобы выбрать файл, вставьте (Ctrl/Cmd+V) или перетащите изображение — либо выберите эмодзи.", "logoPlaceholder": "Эмодзи или короткий текст",
+    "autoColor": "Подобрать по названию", "auto": "авто",
+    "saving": "Сохранение…", "save": "Сохранить",
+    "deleting": "Удаление…", "dangerZone": "Опасная зона", "dangerZoneHint": "Удаление проекта необратимо.", "integrations": "Интеграции"
+  },
+  "projectPanel": {"newProject": "Новый проект", "close": "Закрыть панель", "more": "Другие действия", "delete": "Удалить", "activeAgo": "активность {age} назад", "neverActive": "активности ещё не было", "noWorkspace": "Без workspace", "notCreated": "ещё не создан", "section": {"project": "Проект", "agents": "Агенты", "git": "Git", "services": "Сервисы"}, "todo": "TO DO", "missions": "Миссии в работе", "missionSince": "{state} · {age}", "openConversation": "Открыть беседу проекта", "openChat": "Открыть беседу с {name}", "orchestrator": "Оркестратор", "noRole": "Без роли", "idle": "Простаивает", "colorAuto": "Автоматически", "create": "Создать проект", "creating": "Создание…", "nameRequired": "Укажите название.", "slugTaken": "Этот slug уже используется другим проектом.", "slugFixed": "задаётся при создании", "saving": "Сохранение…", "saved": "Сохранено", "auto": "Авто", "description": "Описание", "noWorkspaceChoice": "Нет (без группы)", "archived": "В архиве", "archivedHint": "скрыт в разделе «Проекты», пока не включён показ архивных проектов"},
+  "memoryPage": {
+    "saveError": "Не удалось сохранить {title}: {error}",
+    "title": "Память", "dashboard": "Сводка", "browse": "Обзор", "loading": "Загрузка…",
+    "curationRun": "Запуск курирования", "decisionsRun": "{count, plural, one {# решение} few {# решения} many {# решений} other {# решения}} · запуск {run}",
+    "detailError": "Не удалось загрузить подробности", "noAudit": "Для этого запуска нет записи.", "reverted": "отменено", "noCandidateText": "(нет текста — см. целевое правило)", "textDeletedWithRule": "Текст удалён вместе с правилом", "action": {"new": "+ добавлено", "merge": "⧉ объединено", "supersede": "↻ заменено", "reject": "✕ отклонено", "archive": "⌁ в архиве", "rescope": "⇄ область изменена", "retier": "★ уровень изменён", "manual_delete": "− удалено"},
+    "facts": "Факты", "pitfalls": "Подводные камни", "pending": "Ожидают", "projects": "Проекты", "agents": "Агенты",
+    "pendingPromotions": "Ожидающие повышения", "noProposals": "Нет ожидающих предложений.", "latestRuns": "Последние запуски курирования",
+    "noRuns": "Записанных запусков нет.", "promote": "Повысить", "reject": "Отклонить", "rejected": "Отклонено",
+    "promoted": "Повышено → {target}", "projectFile": "файл проекта", "target": "цель",
+    "noProjects": "Проектов нет.", "noAgents": "Агентов нет.", "chooseProject": "Выберите проект.", "chooseAgent": "Выберите агента.",
+    "permanentInstructions": "Постоянные инструкции (всегда подставляются)", "technicalDecisions": "Технические решения",
+    "editorPlaceholder": "Для {slug} нет файла {file}. Напишите постоянные правила — они будут подставляться каждому агенту проекта.",
+    "noCapturedMemory": "Для {agent} память не сохранена (нужно минимум 3 хода и включённый захват).",
+    "injectedPitfalls": "Подставляемые подводные камни (pieges.md)", "saving": "сохранение…", "saved": "сохранено ✓", "saveFailed": "ошибка",
+    "browseByProject": "Обзор по проектам"
+  },
+  "gitWidget": {
+    "detached": "отсоединённый HEAD",
+    "noProject": "У этого агента нет проекта: показывать нечего.",
+    "repos": {"label": "Репозиторий", "root": "{name} (корень)", "otherToPush": "{name}: к отправке {count}"},
+    "status": {"toPush": "к отправке: {count}", "unpublished": "не опубликовано", "noRemote": "нет remote", "synced": "актуально", "unknown": "число неизвестно", "changes": "{count, plural, one {# незакоммиченное изменение} few {# незакоммиченных изменения} many {# незакоммиченных изменений} other {# незакоммиченного изменения}}"},
+    "branches": {"workingTree": "Рабочее дерево", "title": "Ветки", "worktree": "worktree", "localOnly": "только локально", "localOnlyTitle": "Ни разу не отправлялись: эти коммиты есть только на этом диске.", "checkout": "Переключиться на {branch}", "switched": "Выполнено переключение на {branch}"},
+    "publish": {"addRemote": "Добавить remote…", "addRemoteTitle": "SSH, GitLab, Gitea, ваш собственный сервер: любой git URL", "remotes": "Remote…", "remotesTitle": "Добавить, изменить или удалить remote", "remote": "remote", "notRepo": "не git-репозиторий", "none": "нет", "branch": "ветка", "noUpstream": "нет upstream", "toPush": "к отправке", "ahead": "впереди", "upToDate": "актуально", "commits": "{count, plural, one {# коммит} few {# коммита} many {# коммитов} other {# коммита}}", "unknown": "неизвестно", "unknownTitle": "Ветка для сравнения не найдена: число неизвестно, а не равно нулю.", "notPublished": "не опубликовано", "notPublishedCount": "не опубликовано · {count, plural, one {# коммит} few {# коммита} many {# коммитов} other {# коммита}}", "comparedTo": "по сравнению с {ref}", "neverPushedVs": "ни разу не отправлялась — расхождение измерено относительно {ref}", "nothingPublished": "в remote ничего не опубликовано", "behind": "позади", "dirty": "не закоммичено", "files": "{count, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}", "last": "последний", "notVersioned": "Эта папка не под версионным контролем: выполните {cmd} и сделайте первый коммит перед публикацией.", "noRemote": "Нет remote: этот код хранится только на этом диске.", "noRemoteNoCommit": "Нет ни remote, ни коммитов: сделайте первый коммит перед публикацией.", "neverPushed": "Ветка ещё не отправлялась — при отправке для неё будет задан upstream.", "detachedHint": "Отсоединённый HEAD: выберите ветку для отправки.", "ghMissing": "gh CLI не найден", "noCommit": "нет коммитов для публикации", "createRemote": "Создать на GitHub…", "push": "Push", "pushing": "Отправка…", "publishBranch": "Опубликовать", "fetch": "Fetch", "fetchTitle": "git fetch — обновить счётчик отставания", "destination": "Назначение для push", "upstreamTag": "upstream", "remoteAbsent": "ветки нет", "remotePending": "к отправке: {count}", "pushTo": "Отправить в {remote}", "confirmPushTitle": "Отправить {branch} в {url}?", "confirmPushCount": "{count, plural, one {# коммит} few {# коммита} many {# коммитов} other {# коммита}} ветки {branch} будет опубликовано в {remote} ({url}). Push нельзя отменить: эта история появится там.", "confirmPushAbsent": "Ветки {branch} в {remote} ({url}) ещё нет: там будет опубликована вся её история. Push нельзя отменить.", "confirmPushUnknown": "Неизвестно, сколько коммитов не хватает в {remote} ({url}): будет опубликовано всё, чего там ещё нет. Push нельзя отменить.", "confirmRepo": "Репозиторий {repo}.", "confirmNotUpstream": "{remote} не является upstream для {branch}.", "confirmUpstreamUnknown": "Назначение: remote {remote} ({url}). Неизвестно, сколько коммитов в нём не хватает: будет опубликовано всё, чего там ещё нет. Push нельзя отменить.", "confirmUpstreamAbsent": "Ветки {branch} в {remote} ({url}) ещё нет: там будет опубликована вся её история, а {remote} станет её upstream. Push нельзя отменить.", "confirmUpstream": "Назначение: remote {remote} ({url}), upstream этой ветки. Push нельзя отменить.", "confirmPublishTitle": "Опубликовать {branch} в {url}?", "confirmPushCountTitle": "Отправить {count, plural, one {# коммит} few {# коммита} many {# коммитов} other {# коммита}} ветки {branch} в {url}?"},
+    "graph": {"loading": "Чтение истории…", "empty": "Коммитов пока нет.", "truncated": "Последние коммиты: {count}.", "copyHash": "Скопировать хеш", "copied": "Хеш скопирован", "parents": "родители", "close": "Закрыть", "held": "извлечена в {path}", "detachedWorktree": "worktree с отсоединённым HEAD: {path}", "synced": "тот же коммит в remote", "more": "+{count}", "label": "История коммитов"},
+    "remotes": {"title": "Remote", "intro": "Куда отправляется код этого проекта и откуда он забирается. Секреты хранит SSH-ключ или credential helper git, но не URL.", "loading": "Чтение remote…", "empty": "Remote пока нет: этот код хранится только на этом диске.", "publication": "push идёт сюда", "pushUrl": "push: {url}", "edit": "Изменить URL", "remove": "Удалить", "confirmRemove": "Удалить", "removing": "Удаление…", "addTitle": "Добавить remote", "editTitle": "Изменение URL для {name}", "name": "Имя", "url": "URL", "urlPlaceholder": "git@gitlab.com:team/project.git", "urlHint": "SSH (git@host:path или ssh://), HTTPS без учётных данных, git://, file:// или папка на этом компьютере, в которую агенты не могут писать.", "issue": {"name": "Буквы, цифры, точки, дефисы и подчёркивания; не может начинаться с дефиса.", "credentials": "В URL не должно быть пользователя или токена: используйте SSH-ключ или credential helper git.", "url": "Это не URL remote."}, "add": "Добавить", "save": "Сохранить", "saving": "Сохранение…", "cancelEdit": "Отмена", "close": "Закрыть", "reached": "{name} сохранён и отвечает.", "saved": "{name} сохранён.", "unreached": "{name} сохранён, но git не смог до него достучаться:", "removed": "{name} удалён."},
+    "picker": {"title": "Ветки и worktree", "branches": "Ветки", "worktrees": "Worktree", "loading": "Чтение репозитория…", "current": "текущая", "here": "здесь", "main": "основная копия", "locked": "заблокирован", "missing": "отсутствует", "inWorktree": "Эта беседа работает в worktree {name}: переключайте ветку из этой папки.", "otherRepo": "Эта беседа работает в {name} — репозитории, отличном от репозитория проекта: переключайте ветку из этой папки.", "otherRepoUnnamed": "Эта беседа работает в репозитории, отличном от репозитория проекта: переключайте ветку из этой папки.", "dirty": "есть незакоммиченные изменения", "clean": "дерево чистое", "diff": "добавлено {added, plural, one {# строка} few {# строки} many {# строк} other {# строки}}, удалено {removed} относительно HEAD", "worktreeOf": "worktree {name}"}
+  }
+}
