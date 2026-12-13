@@ -69,11 +69,43 @@
  */
 import readline from 'node:readline';
 import { TOOLS, runTool, stdioContext, TextResult } from './timon-mcp-catalog.mjs';
-import { compactRequested, compactTools, TIMON_COMPACT, TOOL_HELP, toolHelp } from './mcp-compact.mjs';
+import { compactRequested, compactTool, compactTools, TIMON_COMPACT, TOOL_HELP, toolHelp } from './mcp-compact.mjs';
+import { createToolset, toolsetRequested } from './mcp-toolset.mjs';
 
 // A CLI with a small budget of tool schemas gets every tool in short (`mcp-compact.mjs`), plus `tool_help`.
 const COMPACT = compactRequested();
+// A model with a small context window gets the core of its profile, and opens the rest with `tool_get`
+// (`mcp-toolset.mjs`, which replaces `tool_help`). Combined with the compact catalogue, the core is listed short.
+const PROFILE = toolsetRequested();
+const TOOLSET = PROFILE ? createToolset({
+  tools: TOOLS,
+  profile: PROFILE,
+  table: TIMON_COMPACT,
+  readAccess: readToolAccess,
+  ...(COMPACT ? { listedForm: (tool) => compactTool(tool, TIMON_COMPACT[tool.name]) } : {}),
+}) : null;
 const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT), TOOL_HELP] : TOOLS;
+
+/** A daemon that does not answer must not hold the first `tools/list`: the core is listed without the grants. */
+const TOOL_RULES_TIMEOUT_MS = 5_000;
+
+/** Which tools this mission may use, as the daemon judges its calls (`GET /api/missions/:id/tool-rules`). */
+async function readToolAccess() {
+  const missionId = process.env.TIMON_MISSION_ID;
+  if (!missionId) throw new Error('no mission: TIMON_MISSION_ID is not set');
+  const { call } = stdioContext();
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('the daemon did not answer in time')), TOOL_RULES_TIMEOUT_MS);
+  });
+  try {
+    const answer = await Promise.race([call('GET', `/api/missions/${encodeURIComponent(missionId)}/tool-rules`), late]);
+    const names = (value) => (Array.isArray(value) ? value.filter((name) => typeof name === 'string') : []);
+    return { granted: names(answer?.granted), denied: names(answer?.denied) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const rl = readline.createInterface({ input: process.stdin });
 
@@ -91,7 +123,8 @@ rl.on('line', async (line) => {
       jsonrpc: '2.0', id,
       result: {
         protocolVersion: '2025-06-18',
-        capabilities: { tools: {} },
+        // The toolset's list grows as `tool_get` opens tools; the whole catalogue never changes.
+        capabilities: { tools: TOOLSET ? { listChanged: true } : {} },
         serverInfo: { name: 'timon', version: '1.0.0' },
       },
     });
@@ -100,13 +133,19 @@ rl.on('line', async (line) => {
   if (msg.method === 'notifications/initialized') return;
 
   if (msg.method === 'tools/list') {
-    return send({ jsonrpc: '2.0', id, result: { tools: LISTED } });
+    return send({ jsonrpc: '2.0', id, result: { tools: TOOLSET ? await TOOLSET.listed() : LISTED } });
   }
 
   if (msg.method === 'tools/call') {
     const name = msg.params?.name;
     const args = msg.params?.arguments || {};
     try {
+      const own = TOOLSET ? await TOOLSET.call(name, args) : undefined;
+      if (own) {
+        // Announced before the answer: a CLI that reloads the list on the notice can call the tool in this turn.
+        if (own.changed) send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+        return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: own.text }] } });
+      }
       const result = COMPACT && name === TOOL_HELP.name ? toolHelp(TOOLS, args.name) : await runTool(name, args, stdioContext());
       return send({
         jsonrpc: '2.0', id,
