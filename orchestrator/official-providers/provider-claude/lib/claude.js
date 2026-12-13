@@ -180,6 +180,18 @@ export function withToolSearchEnv(env, inherited = process.env) {
     return { ...(env ?? {}), [TOOL_SEARCH_ENV]: 'false' };
 }
 
+/**
+ * The toolset Timon's `timon` server lists for a launch with environment `env` (after
+ * `withToolSearchEnv`). With tool search off, every one of its ~160 tool schemas reaches the model
+ * in full at each request, on endpoints that are mostly small-window models (GLM, Kimi, a local
+ * server): the core set then, the rest opened on demand with `tool_get`. With tool search on, the
+ * CLI already defers them and the core would only add a step. On these endpoints an opened tool is
+ * callable from the next turn, not this one: `tool_get`'s answer says so.
+ */
+export function claudeToolset(env) {
+    return env?.[TOOL_SEARCH_ENV] === 'false' ? 'core' : 'full';
+}
+
 /** What the core reads about this provider (C1, C2); why its values are what they are: `profile.js`. */
 const CLAUDE = manifestBackend('claude');
 
@@ -313,7 +325,7 @@ function answerHostRequest(io, requestId, answer) {
     }
 }
 
-async function buildArgs(opts, thinkingArgs) {
+async function buildArgs(opts, thinkingArgs, toolset) {
  const cfg = opts.cfg;
  const scratch = await services.scratch.mission(opts);
  scratch.writeFile('system-prompt.md', appendedSystemPrompt(opts));
@@ -325,7 +337,7 @@ async function buildArgs(opts, thinkingArgs) {
  const mode = cfg.permission_mode ?? 'auto';
  const unguarded = mode === 'bypassPermissions';
  const prompts = opts.timonMcp !== false && !unguarded;
- const plan = await services.mcp(opts, { permissionPrompt: prompts });
+ const plan = await services.mcp(opts, { permissionPrompt: prompts, ...(toolset === 'core' ? { toolset } : {}) });
  args.push('--allowedTools', [...new Set([...(cfg.allowed_tools ?? []), ...plan.preApprovedTools])].join(','));
  // MCP children inherit the mission token. It must never enter argv; user secrets live in a private file.
  const roles = ['user', 'forms', 'timon', 'grepai', 'browser', 'chrome', 'computer'];
@@ -437,19 +449,6 @@ const legacy = {
     },
     async buildSpawn(opts, profile) {
         const thinking = claudeThinking(opts.cfg.reasoningEffort, await services.modelReasoning(profile, opts.cfg.model));
-        const args = await buildArgs(opts, thinking.args);
-        if (opts.resumeSession)
-            args.push('--resume', opts.resumeSession);
-        // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
-        if (opts.resumeSession && opts.resumeAt)
-            args.push('--resume-session-at', opts.resumeAt, '--fork-session');
-        if (opts.memoryDir)
-            args.push('--add-dir', opts.memoryDir);
-        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
-        // classifier treat a scratch file there like one in the project instead of asking.
-        if (opts.tmpDir)
-            args.push('--add-dir', opts.tmpDir);
-        args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but
         // not update: for a fenced launch it moves into the account's folder first (`account-keychain.js`).
@@ -478,11 +477,26 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
+        const spawnEnv = withToolSearchEnv(withThinkingEnv(env, thinking.env));
+        // After the environment: the endpoint it names decides the toolset of the `timon` server.
+        const args = await buildArgs(opts, thinking.args, claudeToolset(spawnEnv));
+        if (opts.resumeSession)
+            args.push('--resume', opts.resumeSession);
+        // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
+        if (opts.resumeSession && opts.resumeAt)
+            args.push('--resume-session-at', opts.resumeAt, '--fork-session');
+        if (opts.memoryDir)
+            args.push('--add-dir', opts.memoryDir);
+        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
+        // classifier treat a scratch file there like one in the project instead of asking.
+        if (opts.tmpDir)
+            args.push('--add-dir', opts.tmpDir);
+        args.push(...extraDirArgs(opts.extraDirs, platform).args);
         return {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
-            env: withToolSearchEnv(withThinkingEnv(env, thinking.env)),
+            env: spawnEnv,
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },
