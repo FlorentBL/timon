@@ -35,6 +35,7 @@ import {
   restoreAgentBrowserProfiles, revokeAgentBrowserGrants,
 } from './browser-profiles.js';
 import { projectOfTask, registeredProjects, resolveBrowserProject, taskIdOfSource } from './browser-project.js';
+import { missionRunsTask, missionTaskIds } from './mission-tasks.js';
 import { resolveMissionCwd } from './mission-cwd.js';
 import { noteToolCalls, noteToolResults, projectSeriesIds, writeTargetsOf, type WriteScope } from './cross-project-writes.js';
 import { markGoogleToolResults, noteGoogleToolUses } from './google-content.js';
@@ -2226,28 +2227,6 @@ function pilotSeriesOf(missionId: string): string | undefined {
   if ((dbApi.seriesPilotMission(seriesId) ?? seriesId) !== missionId) return undefined;
   if (!known && missionRunsTask(missionId)) return undefined;
   return seriesId;
-}
-
-function missionRunsTask(missionId: string): boolean {
-  return missionTaskIds(missionId).length > 0;
-}
-
-/** The Kanban tasks this mission runs: the one its task row names, and the one its spawn source names. */
-function missionTaskIds(missionId: string): string[] {
-  const ids = new Set<string>();
-  const named = dbApi.getTaskByMission(missionId)?.id;
-  if (named) ids.add(named);
-  // At launch the task is only in the source meta: the task row names its mission later.
-  const meta = dbApi.getMissionRunner(missionId)?.source_meta;
-  if (meta) {
-    try {
-      const fromSource = taskIdOfSource({ channel: '', meta: JSON.parse(meta) as unknown });
-      if (fromSource) ids.add(fromSource);
-    } catch {
-      // a source meta that is not JSON names no task
-    }
-  }
-  return [...ids];
 }
 
 /**
