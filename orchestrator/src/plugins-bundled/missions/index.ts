@@ -27,6 +27,7 @@ import { startEgressProxy } from '../../egress/service.js';
 import { pruneEgressJournal } from '../../egress/journal.js';
 import { registerEgressRoutes } from '../../egress/routes.js';
 import { registerFenceGrantRoutes } from './fence-grant-routes.js';
+import { registerMissionShareRoutes } from './share-routes.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/missions',
@@ -110,6 +111,8 @@ function purgeMissionTmp(): void {
 export function apply(ctx: Context): void {
   // Mounted at the root: the routes already carry their public prefix,
   // moving them would break the front proxy, the CLI and the agents.
+  // Shares first: `/api/missions/shared` must not be read as a mission id.
+  registerMissionShareRoutes(ctx.http.router());
   registerRoutes(ctx.http.router());
   registerEgressRoutes(ctx.http.router());
   registerFenceGrantRoutes(ctx.http.router());
