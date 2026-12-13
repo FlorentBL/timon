@@ -38,6 +38,7 @@ import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { accountBlock, accountHolds } from './users/account-access.js';
+import { permissionSourceHolder } from './users/permission-source.js';
 import { orchestratorForProject } from './main-agent.js';
 import { messageTime } from './message-dates.js';
 import { CONVENTION_ROLES, inheritedLlm, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
@@ -1155,8 +1156,16 @@ function blockTask(task: TaskRow, reason: string, message: DaemonMessage): void 
 /** The right a task was queued under (`POST /api/tasks`, a routine, a trigger's `task` action). */
 export const TASK_QUEUE_PERMISSION = 'kanban:write';
 
-/** Tasks already reported as waiting for their suspended account, so the log says it once. */
+/** Tasks already reported as waiting for their account, so the log says it once. */
 const ownerWaitLogged = new Set<string>();
+
+function ownerWait(task: TaskRow, why: string): true {
+  if (!ownerWaitLogged.has(task.id)) {
+    ownerWaitLogged.add(task.id);
+    console.log(`[dispatcher] task ${task.id} waiting: ${why}`);
+  }
+  return true;
+}
 
 /**
  * A task queued in an account's name, decided at the moment it would start,
@@ -1165,31 +1174,32 @@ const ownerWaitLogged = new Set<string>();
  *    account or hands the task over;
  *  - it no longer holds the right that queued the task: blocked too;
  *  - the licence no longer serves it: the task waits, untouched, and starts
- *    once the licence is back (a suspension preserves everything).
+ *    once the licence is back (a suspension preserves everything);
+ *  - no plugin provides rights right now (the Multi-user plugin reloading or
+ *    turned off while the account provider is still held): no right can be
+ *    read, so none was withdrawn — the task waits too, rather than being
+ *    blocked for a person to put back.
  * `true` when the task must not start this tick.
  */
 export function ownerHold(task: TaskRow): boolean {
   const block = accountBlock(task.owner_user_id);
-  if (block === 'suspended') {
-    if (!ownerWaitLogged.has(task.id)) {
-      ownerWaitLogged.add(task.id);
-      console.log(`[dispatcher] task ${task.id} waiting: the licence no longer serves the account it runs for`);
-    }
-    return true;
-  }
-  ownerWaitLogged.delete(task.id);
+  if (block === 'suspended') return ownerWait(task, 'the licence no longer serves the account it runs for');
   if (block === 'inactive') {
+    ownerWaitLogged.delete(task.id);
     blockTask(task,
       'The account this task runs for is disabled: it was not started. Enable the account, or give the task to another account, then put it back in the queue.',
       daemonMessage('task_owner_inactive'));
     return true;
   }
   if (!accountHolds(task.owner_user_id, TASK_QUEUE_PERMISSION)) {
+    if (permissionSourceHolder() === null) return ownerWait(task, 'no plugin provides account rights right now');
+    ownerWaitLogged.delete(task.id);
     blockTask(task,
       `The account this task runs for no longer holds ${TASK_QUEUE_PERMISSION}: it was not started. Give the right back, or give the task to another account, then put it back in the queue.`,
       daemonMessage('task_owner_lacks_right', { permission: TASK_QUEUE_PERMISSION }));
     return true;
   }
+  ownerWaitLogged.delete(task.id);
   return false;
 }
 

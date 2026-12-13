@@ -10,7 +10,7 @@ import './test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createTestAccount, grantTestPermissions } from '../tests/helpers/accounts.js';
+import { clearTestPermissions, createTestAccount, grantTestPermissions } from '../tests/helpers/accounts.js';
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 process.env.TIMON_LOAD_THRESHOLD = '1000';
@@ -66,6 +66,24 @@ test('a task whose account lost the right that queued it is blocked; with the ri
   const row = dbApi.getTask(narrowed)!;
   assert.equal(row.status, 'BLOCKED');
   assert.deepEqual(decodeDaemonMessage(row.blocked_reason_code), { code: 'task_owner_lacks_right', params: { permission: 'kanban:write' } });
+});
+
+test('no source of rights registered (the plugin reloading): a member\'s task waits untouched, then passes once rights are read again', () => {
+  const hal = member('hal-reload@example.com');
+  const waiting = task(hal.id);
+  clearTestPermissions();
+  try {
+    assert.equal(ownerHold(dbApi.getTask(waiting)!), true, 'no right can be read: it does not start');
+    assert.equal(ownerHold(dbApi.getTask(waiting)!), true, 'and keeps waiting tick after tick');
+    const row = dbApi.getTask(waiting)!;
+    assert.equal(row.status, 'PENDING', 'nothing was withdrawn: it is not blocked');
+    assert.equal(row.blocked_reason, null);
+    assert.equal(ownerHold(dbApi.getTask(task(owner.id))!), false, 'a superadmin\'s work goes on');
+  } finally {
+    grantTestPermissions(dbApi, hal.id, ['kanban:write', 'notify']);
+  }
+  assert.equal(ownerHold(dbApi.getTask(waiting)!), false, 'the source back with the right: it may start');
+  dbApi.updateTaskStatus(waiting, 'DONE', { doneComment: 'cleanup' });
 });
 
 test('a licence lost holds a member\'s tasks untouched; the owner\'s, the daemon\'s and a plugin\'s pass', async () => {
