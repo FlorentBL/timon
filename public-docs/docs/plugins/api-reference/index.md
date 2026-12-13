@@ -294,6 +294,7 @@ contexts are distinct; import these contracts as types in plugin code.
 - [PluginPermissionAction](type-aliases/PluginPermissionAction.md)
 - [PluginPermissionCatalog](type-aliases/PluginPermissionCatalog.md)
 - [PluginPermissionChoice](type-aliases/PluginPermissionChoice.md)
+- [PluginPermissionExplanation](type-aliases/PluginPermissionExplanation.md)
 - [PluginPermissionRequestInput](type-aliases/PluginPermissionRequestInput.md)
 - [PluginPermissionRequestResult](type-aliases/PluginPermissionRequestResult.md)
 - [PluginPermissions](type-aliases/PluginPermissions.md)
