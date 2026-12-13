@@ -132,3 +132,31 @@ test('compactCatalog: Timon\'s own servers are told to list the compact catalogu
   for (const [name, flag] of Object.entries(await flags())) assert.equal(flag, undefined, `${name}: the full catalogue by default`);
   for (const [name, flag] of Object.entries(await flags(false))) assert.equal(flag, undefined, name);
 });
+
+test('toolset core: the `timon` server is told the profile of the mission, task or chat, and only when asked', async () => {
+  const { dbApi } = await import('../db.js');
+  const taskId = 'task-toolset';
+  dbApi.createTask(taskId, 'toolset witness', 'witness', { type: 'code' });
+  // At launch the task is named by the mission's source only; the task row names its mission later.
+  dbApi.createMission('mission-toolset-task', 'witness', 'brief', { channel: 'dispatcher', meta: { task_id: taskId } });
+  dbApi.createMission('mission-toolset-chat', 'witness', 'hello', { channel: 'web' });
+  const on: BuildSpawnOpts = { ...spawn, cfg: { ...spawn.cfg, computer_use: true } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const flags = async (missionId: string, toolset?: 'full' | 'core') => {
+    const options = toolset === undefined ? {} : { options: { toolset } };
+    const plan = await providerMcpPlan({ spawn: { ...on, missionId }, seal: undefined, node: packaged, ...options });
+    return Object.fromEntries(plan.servers.map((s) => [s.name, s.type === 'stdio' ? s.env.TIMON_MCP_TOOLSET : undefined]));
+  };
+
+  const task = await flags('mission-toolset-task', 'core');
+  assert.equal(task.timon, 'task');
+  for (const name of ['timon_ask', 'timon-browser', 'timon-computer']) assert.equal(task[name], undefined, `${name} keeps every tool`);
+  assert.equal((await flags('mission-toolset-chat', 'core')).timon, 'chat');
+  assert.equal((await flags('mission-unknown', 'core')).timon, 'chat', 'a mission with no row is a conversation');
+
+  dbApi.assignTaskMission(taskId, 'mission-toolset-chat');
+  assert.equal((await flags('mission-toolset-chat', 'core')).timon, 'task', 'the task row names its mission once dispatched');
+
+  for (const toolset of [undefined, 'full'] as const) {
+    for (const [name, flag] of Object.entries(await flags('mission-toolset-task', toolset))) assert.equal(flag, undefined, `${name}: every tool by default`);
+  }
+});
