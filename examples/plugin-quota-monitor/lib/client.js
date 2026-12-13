@@ -461,10 +461,16 @@ function errorLabel(error) {
 }
 
 
-function resetLabel(iso) {
+const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000
+
+function resetLabel(iso, windowName) {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return t('resetUnknown')
-  return new Intl.DateTimeFormat(getLocale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
+  const showCalendarDate = windowName === 'monthly' || date.getTime() - Date.now() > SIX_DAYS_MS
+  const options = showCalendarDate
+    ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+    : { weekday: 'short', hour: '2-digit', minute: '2-digit' }
+  return new Intl.DateTimeFormat(getLocale(), options).format(date)
 }
 
 // The usage endpoint reports credits in minor units (900 = 9.00 EUR).
@@ -534,7 +540,7 @@ function QuotaRows({ entries, compact = false, warning = 70, critical = 90 }) {
               h('div', { className: 'mb-0.5 flex items-baseline justify-between gap-1 text-muted-foreground', style: SMALL },
                 // Known provider windows are localized; unfamiliar names stay readable.
                 h('span', { className: 'min-w-0 truncate', title: label }, label),
-                h('span', { className: 'shrink-0 tabular-nums' }, resetLabel(window.resets_at))),
+                h('span', { className: 'shrink-0 tabular-nums' }, resetLabel(window.resets_at, windowName))),
               h(Bar, { value: window.utilization, warning, critical }))
           }),
           extra && extra.is_enabled

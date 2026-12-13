@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { apply } from '../../../examples/plugin-quota-monitor/lib/client.js';
 
 const now = Date.now();
+const monthlyResetIso = new Date(now + 18 * 86400000).toISOString();
+const expectedMonthlyReset = new Intl.DateTimeFormat('en', {
+  month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+}).format(new Date(monthlyResetIso));
 const entries = Array.from({ length: 14 }, (_, i) => ({
   backend: `provider-${i}`,
   label: i === 1 ? 'Antigravity (Google)' : `Provider ${i}`,
@@ -15,7 +19,7 @@ const entries = Array.from({ length: 14 }, (_, i) => ({
           five_hour: { utilization: 25, resets_at: new Date(now + 3600000).toISOString() },
           weekly: { utilization: 40, resets_at: new Date(now + 86400000).toISOString() },
         }
-      : { monthly: { utilization: i === 1 ? 100 : 40, resets_at: new Date(now + 3600000).toISOString() } },
+      : { monthly: { utilization: i === 1 ? 100 : 40, resets_at: monthlyResetIso } },
   },
 }));
 const registrations = [];
@@ -97,6 +101,12 @@ window.quotaTest = {
     const firstBars = [...firstTile.querySelectorAll('[data-quota-bars] > div')];
     const secondBars = [...secondTile.querySelectorAll('[data-quota-bars] > div')];
     assert(firstBars.length === 2 && secondBars.length === 1, 'first row must pair multi-window and single-window tiles');
+    const monthlyLabelRow = secondBars[0].firstElementChild;
+    const [monthlyNameEl, monthlyResetEl] = monthlyLabelRow.children;
+    assert(monthlyResetEl.textContent === expectedMonthlyReset, `monthly reset did not render calendar date (${monthlyResetEl.textContent} !== ${expectedMonthlyReset})`);
+    assert(monthlyNameEl.scrollWidth <= monthlyNameEl.clientWidth, 'Monthly window label truncated alongside calendar date');
+    assert(monthlyResetEl.scrollWidth <= monthlyResetEl.clientWidth, 'monthly calendar reset date clipped');
+    assert(monthlyLabelRow.scrollWidth <= monthlyLabelRow.clientWidth, 'monthly label row overflowed 2-column tile');
     assert(
       close(firstBars.at(-1).getBoundingClientRect().bottom, secondBars[0].getBoundingClientRect().bottom),
       'single-window consumption bar is not bottom-aligned with adjacent multi-window tile',

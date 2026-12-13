@@ -615,3 +615,119 @@ test('cockpit widget separates measured two-column tiles from unmeasured rows, m
     }
   }
 });
+
+test('monthly and >6-day quota resets render calendar dates while short-term and weekly resets keep weekdays', async () => {
+  setLocale('en');
+  const { apply, cleanup } = await loadClient();
+  const now = Date.now();
+  const day = 24 * 60 * 60_000;
+  const fiveHourIso = new Date(now + 3 * 3_600_000).toISOString();
+  const sevenDayNearIso = new Date(now + 4 * day).toISOString();
+  const sevenDayFarIso = new Date(now + 7 * day).toISOString();
+  const monthlyNearIso = new Date(now + 2 * day).toISOString();
+
+  const formatCalendar = (iso: string) =>
+    new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const formatWeekday = (iso: string) =>
+    new Intl.DateTimeFormat('en', { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+
+  const entries = [
+    {
+      backend: 'claude',
+      label: 'Claude',
+      brand: 'anthropic',
+      state: 'available',
+      risk: 50,
+      usage: {
+        windows: {
+          five_hour: { utilization: 25, resets_at: fiveHourIso },
+          seven_day: { utilization: 50, resets_at: sevenDayNearIso },
+        },
+        extra: null,
+      },
+    },
+    {
+      backend: 'copilot',
+      label: 'GitHub Copilot',
+      brand: 'github',
+      state: 'available',
+      risk: 35,
+      usage: {
+        windows: {
+          monthly: { utilization: 35, resets_at: monthlyNearIso },
+        },
+        extra: null,
+      },
+    },
+    {
+      backend: 'codex',
+      label: 'Codex',
+      brand: 'openai',
+      state: 'available',
+      risk: 60,
+      usage: {
+        windows: {
+          seven_day: { utilization: 60, resets_at: sevenDayFarIso },
+        },
+        extra: null,
+      },
+    },
+  ];
+
+  const registrations: Registration[] = [];
+  const dispose = apply({
+    id: 'quota-monitor',
+    slots: { register: (options: Registration['options'], Component: Registration['Component']) => { registrations.push({ options, Component }); return () => {}; } },
+    api: async (path: string) => Response.json(path === 'history' ? { points: [] } : { entries, thresholds: { warning: 70, critical: 90 } }),
+    settings: { set: async () => new Response(null) },
+  });
+  const widget = registrations.find((r) => r.options.slot === 'cockpit.widget')!;
+  const { createRoot } = await import('react-dom/client');
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const install = (key: string, value: unknown) => {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  };
+  install('self', dom.window);
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'SVGElement', 'getComputedStyle']) {
+    install(key, key === 'window' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
+  }
+  install('IS_REACT_ACT_ENVIRONMENT', true);
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  try {
+    await React.act(async () => {
+      root.render(React.createElement(widget.Component, { orientation: 'vertical', handle: null }));
+    });
+    await waitUntil(React.act, () => Boolean(document.querySelector('[data-quota-grid="measured"]')), 'measured quota tiles rendered');
+
+    const claudeTile = document.querySelector<HTMLElement>('[data-quota-tile="claude"]');
+    const copilotTile = document.querySelector<HTMLElement>('[data-quota-tile="copilot"]');
+    const codexTile = document.querySelector<HTMLElement>('[data-quota-tile="codex"]');
+    assert.ok(claudeTile && copilotTile && codexTile, 'all three provider tiles rendered');
+
+    const claudeText = claudeTile.textContent ?? '';
+    assert.ok(claudeText.includes(formatWeekday(fiveHourIso)), 'five_hour reset uses weekday format');
+    assert.ok(!claudeText.includes(formatCalendar(fiveHourIso)), 'five_hour reset omits month/day calendar date');
+    assert.ok(claudeText.includes(formatWeekday(sevenDayNearIso)), 'seven_day reset within 6 days uses weekday format');
+    assert.ok(!claudeText.includes(formatCalendar(sevenDayNearIso)), 'seven_day reset within 6 days omits calendar date');
+
+    const copilotText = copilotTile.textContent ?? '';
+    assert.ok(copilotText.includes(formatCalendar(monthlyNearIso)), 'monthly window renders calendar month + day even when < 6 days away');
+    assert.ok(!copilotText.includes(formatWeekday(monthlyNearIso)), 'monthly window does not render weekday-only format');
+
+    const codexText = codexTile.textContent ?? '';
+    assert.ok(codexText.includes(formatCalendar(sevenDayFarIso)), 'reset more than 6 days away renders calendar month + day');
+    assert.ok(!codexText.includes(formatWeekday(sevenDayFarIso)), 'reset more than 6 days away omits weekday-only format');
+  } finally {
+    await React.act(async () => { root.unmount(); });
+    dispose();
+    cleanup();
+    dom.window.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+  }
+});
