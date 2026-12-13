@@ -76,8 +76,10 @@ const bridge = await import('../../official-providers/provider-pi/lib/timon-brid
 };
 const kit = await import('../../../packages/provider-testing/src/index.js');
 const plugin = await import('../../official-providers/provider-pi/lib/index.js') as { apply(ctx: unknown): void };
-const { RpcSessionDriver } = await import('../../official-providers/provider-pi/lib/rpc-driver.js') as {
+const { RpcSessionDriver, MAX_CONTINUATIONS, continuationPrompt } = await import('../../official-providers/provider-pi/lib/rpc-driver.js') as {
   RpcSessionDriver: new (opts: Record<string, unknown>) => SessionDriver;
+  MAX_CONTINUATIONS: number;
+  continuationPrompt(names: readonly string[]): string;
 };
 
 const WORK = mkdtempSync(join(tmpdir(), 'timon-pi-bridge-'));
@@ -1322,4 +1324,119 @@ test('over HTTP, a list change announced in the stream of a call declares the ne
   assert.equal(added.length, 1);
   for (const client of clients) client.close();
   http.close();
+});
+
+/** Tells the driver, as the bridge does, that tools were opened during the run. */
+const announceTools = (b: Awaited<ReturnType<typeof bridged>>, added: string[], nonce = b.nonce): void => {
+  b.p.write({ type: 'extension_ui_request', id: `tools-${added.join('-')}`, method: 'notify', message: `${bridge.BRIDGE_TOOLS}${JSON.stringify({ nonce, added })}` });
+};
+const resultsOf = (p: ReturnType<typeof peer>): Json[] => p.events.filter((e) => e.type === 'result').map((e) => e.payload as Json);
+/** Answers the driver's n-th prompt `started`, and begins Pi's run. */
+const startRun = async (b: Awaited<ReturnType<typeof bridged>>, n: number): Promise<Sent> => {
+  const sent = await b.p.waitSent('prompt', n);
+  b.p.write({ id: sent.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
+  b.p.write({ type: 'agent_start' });
+  return sent;
+};
+/** A turn whose run Pi has begun: the records written next belong to it (`outcome` is not awaited here). */
+const beginTurn = async (b: Awaited<ReturnType<typeof bridged>>, n: number): Promise<{ outcome: Promise<unknown> }> => {
+  const outcome = b.driver.prompt('go');
+  await startRun(b, n);
+  return { outcome };
+};
+
+test('tools opened during a run: one more prompt when it settles, inside the same turn, which ends with ONE result', async () => {
+  const b = await bridged();
+  const turn = await beginTurn(b, 2);
+  // Two `tool_get` calls in one run: one continuation for the whole batch.
+  announceTools(b, timonTools('kanban_add'));
+  announceTools(b, timonTools('kanban_add', 'mission_spawn'));
+  b.p.write({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'opening tools' }], stopReason: 'toolUse', usage: { input: 3, output: 1, totalTokens: 4, cost: { total: 0 } } } });
+  b.p.write({ type: 'agent_end' });
+  b.p.write({ type: 'agent_settled', aborted: false });
+  const next = await startRun(b, 3);
+  assert.equal(next.message, continuationPrompt(timonTools('kanban_add', 'mission_spawn')));
+  assert.equal(next.message, 'Tools unlocked: mcp__timon__kanban_add, mcp__timon__mission_spawn. Continue.');
+  assert.equal(next.streamingBehavior, 'followUp');
+  assert.deepEqual(resultsOf(b.p), [], 'the turn goes on: no result yet');
+
+  settle(b.p);
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' });
+  const results = resultsOf(b.p);
+  assert.equal(results.length, 1);
+  assert.equal(results[0]!.result, 'done', 'the answer of the run that used the tools');
+  assert.equal((results[0]!.usage as Json).input_tokens, 4, 'both runs are counted');
+  await tick();
+  assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 3, 'a run that opened nothing is not continued');
+  b.driver.close();
+});
+
+test('the continuations of a turn are bounded: a model that opens tools at every run cannot keep the turn going', async () => {
+  const b = await bridged();
+  const turn = await beginTurn(b, 2);
+  for (let run = 0; run <= MAX_CONTINUATIONS; run += 1) {
+    if (run > 0) await startRun(b, 2 + run);
+    announceTools(b, timonTools(`tool_${run}`));
+    settle(b.p);
+  }
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' });
+  await tick();
+  assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 2 + MAX_CONTINUATIONS);
+  assert.equal(resultsOf(b.p).length, 1);
+
+  // The bound is per turn: the next one may continue again.
+  const second = await beginTurn(b, 3 + MAX_CONTINUATIONS);
+  announceTools(b, timonTools('later'));
+  settle(b.p);
+  await startRun(b, 4 + MAX_CONTINUATIONS);
+  settle(b.p);
+  assert.deepEqual(await second.outcome, { stopReason: 'end_turn' });
+  b.driver.close();
+});
+
+test('a notice not under the nonce, a stopped run or a failed one is not continued', async () => {
+  const b = await bridged();
+  let turn = await beginTurn(b, 2);
+  announceTools(b, timonTools('kanban_add'), 'f'.repeat(32));
+  b.p.write({ type: 'extension_ui_request', id: 'forged', method: 'notify', message: `${bridge.BRIDGE_TOOLS}not json` });
+  settle(b.p);
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' }, 'another extension cannot make Pi prompt itself');
+
+  turn = await beginTurn(b, 3);
+  announceTools(b, timonTools('kanban_add'));
+  settle(b.p, true);
+  assert.deepEqual(await turn.outcome, { stopReason: 'cancelled' }, 'a run Pi aborted');
+
+  turn = await beginTurn(b, 4);
+  announceTools(b, timonTools('kanban_add'));
+  await tick();
+  await b.driver.cancel();
+  announceTools(b, timonTools('mission_spawn'));
+  const abort = await b.p.waitSent('abort');
+  b.p.write({ type: 'agent_settled', aborted: true });
+  b.p.write({ id: abort.id, type: 'response', command: 'abort', success: true });
+  assert.deepEqual(await turn.outcome, { stopReason: 'cancelled' }, 'a Stop');
+
+  turn = await beginTurn(b, 5);
+  announceTools(b, timonTools('kanban_add'));
+  b.p.write({ type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage: '500: upstream down' } });
+  b.p.write({ type: 'agent_settled', aborted: false });
+  assert.deepEqual(await turn.outcome, { stopReason: 'error' }, 'a provider error ends the turn, it is not retried as a continuation');
+
+  await tick();
+  assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 5, 'no continuation was sent');
+  b.driver.close();
+});
+
+test('a continuation Pi refuses ends the turn on the run it had', async () => {
+  const b = await bridged();
+  const turn = await beginTurn(b, 2);
+  announceTools(b, timonTools('kanban_add'));
+  settle(b.p);
+  const next = await b.p.waitSent('prompt', 3);
+  b.p.write({ id: next.id, type: 'response', command: 'prompt', success: false, error: 'busy' });
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' });
+  assert.equal(resultsOf(b.p).length, 1);
+  assert.equal(resultsOf(b.p)[0]!.is_error, false);
+  b.driver.close();
 });
