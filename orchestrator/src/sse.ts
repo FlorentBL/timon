@@ -396,7 +396,9 @@ export function sseHandler(req: Request, res: Response): void {
     // more than "it closed".
     if (ev.kind === 'task_done' || ev.kind === 'task_blocked') {
       if (filter) return;
-      if (viewer && !viewerSeesAll(viewer, 'tasks') && !scope.getTask(ev.taskId)) return;
+      // The scoped read alone: it already grants `:read:all`, and bounds it by
+      // project once projects are shared.
+      if (viewer && !scope.getTask(ev.taskId)) return;
       writeEvent(ev.kind, { kind: ev.kind, taskId: ev.taskId });
       return;
     }

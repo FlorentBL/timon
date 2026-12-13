@@ -30,6 +30,7 @@
  * it never reopens every project.
  */
 import { dbApi, type DbViewer } from '../db.js';
+import { setProjectRowScope, type ProjectRowScope } from './owned.js';
 import { grantsAllow } from './permissions.js';
 
 export const PROJECT_ROLES = ['reader', 'contributor', 'manager'] as const;
@@ -209,6 +210,22 @@ export function visibleProjectSlugs(viewer: DbViewer | null | undefined): Readon
   }
   return slugs;
 }
+
+/**
+ * The project scope of a viewer's rows of a shared table (the board, the TO DO
+ * notebook), for `users/owned.ts`: `null` when sharing does not apply to it, so
+ * the owner rule keeps deciding exactly as before.
+ */
+export function projectRowScope(viewer: DbViewer): ProjectRowScope | null {
+  if (!projectSharingEnforced() || viewer.isSuperadmin) return null;
+  const account = accountOf(viewer);
+  if (!account || account.is_superadmin) return null;
+  const registered = new Set(dbApi.listProjectRows().map((row) => row.slug));
+  if (grantsAllow(dbApi.listPermissionsForUser(account.id), PROJECTS_ACCESS_ALL)) return { registered, visible: 'every' };
+  return { registered, visible: visibleProjectSlugs(viewer) ?? 'every' };
+}
+
+setProjectRowScope(projectRowScope);
 
 /** Tests only: forgets the members-only switch read from the settings. */
 export function resetProjectSharingCacheForTests(): void {

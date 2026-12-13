@@ -54,7 +54,7 @@ import { isClosingOnly, parseTaskUpdateBody } from './task-update-body.js';
 import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody, parseTaskRetryBody } from './task-write-bodies.js';
 import { parsePipelineCreateBody, parsePipelineRunBody, parsePipelineUpdateBody } from './pipeline-body.js';
 import { isOwnMissionTask, ownMissionTaskId } from './own-task.js';
-import { crossProjectRefusal, rejectCrossProject } from './project-fence.js';
+import { crossProjectRefusal, installTaskProjectResolver, rejectCrossProject } from './project-fence.js';
 import { parseTaskCreateBody, type TaskCreateBody } from './task-create-body.js';
 import { countTaskAttachments, publicTaskAttachment, taskAttachmentsWithInherited } from '../../attachments.js';
 import { apiError, type ApiErrorBody } from '../../api-error.js';
@@ -1034,6 +1034,8 @@ async function markIntegrationMerged(
 }
 
 export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
+  // Project sharing reads a task's project from its agent when it has none.
+  installTaskProjectResolver();
   // The writer of every task write below, for the `origin` that the lifecycle
   // events carry: without it a change made from the board would read as the
   // daemon's, and a sync plugin could not tell it from its own echo.
