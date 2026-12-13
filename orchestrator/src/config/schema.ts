@@ -178,6 +178,13 @@ export const IsolationSchema = z.object({
    * cannot fence; `off` never fences.
    */
   filesystem: z.enum(['auto', 'enforce', 'off']).default('auto').describe("Mission filesystem confinement: `auto` confines missions where the host supports it and warns elsewhere, `enforce` refuses to start a mission that cannot be confined, `off` disables confinement."),
+  /**
+   * Missions started for an account other than a superadmin (`account-confinement.ts`).
+   * `confined` holds them to the strict fence whatever `filesystem` says, and
+   * refuses them where this machine cannot apply it; `trusted` treats every
+   * account as the operator, as single-account installs always are.
+   */
+  accounts: z.enum(['confined', 'trusted']).default('confined').describe("Missions of accounts other than a superadmin: `confined` always runs them inside the strict fence and refuses them where this machine cannot apply it; `trusted` treats them like the operator's own missions."),
   /** Paths of the user's home a mission may write, besides its own folders. */
   writable: z.array(FencePathSchema).default([]).describe("Extra paths missions may write; the rest of the user's home is read-only to them."),
   /** Unix sockets (Docker, ssh-agent, D-Bus, the session bus) from inside a mission. */

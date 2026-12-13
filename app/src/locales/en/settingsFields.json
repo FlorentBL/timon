@@ -283,6 +283,10 @@
       "description": "An MCP server may ask the user to confirm an action or fill in a few fields (an elicitation) and the agent waits for the answer. Past this delay with no answer, Timon answers \"cancel\" for the user and the agent goes on. Autonomous missions never ask: their elicitations are declined at once.",
       "unit": "ms"
     },
+    "TIMON_MEMBERS_USE_HOST_SIGNIN": {
+      "label": "Members can use this computer's AI sign-in",
+      "description": "For providers that take subscription accounts (Claude, Codex). Off: a mission of anyone but the administrator runs on a subscription account of its owner's own or assigned to them, and is refused otherwise; it never runs on the provider sign-in of the computer that runs Timon, billed to whoever signed it in. On: a member with no account runs on that sign-in. The administrator, and the routines and system jobs nobody owns, keep the computer's sign-in either way. Takes effect at the next turn of every mission."
+    },
     "TIMON_PERMISSION_DETACH_GRACE_MS": {
       "label": "Grace before retiring an abandoned card",
       "description": "When the agent stops waiting for a card (call cancelled, MCP bridge gone), the card is retired after this delay, unless the bridge reconnects to it first. Longer than the bridge's own reconnect backoff, so a dropped socket is not mistaken for a cancellation.",

@@ -1850,6 +1850,11 @@ if (!projectCols.includes('extra_dirs')) db.exec(`ALTER TABLE projects ADD COLUM
 // Allow / Deny card is auto-denied (`project-card-timeout.ts`); NULL = the
 // global setting, 0 = never auto-deny.
 if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD COLUMN card_timeout_ms INTEGER`);
+// `owner_user_id` = the account that registered the project, its first manager
+// under project sharing (`users/project-access.ts`). NULL for a project registered
+// before the column, by the operator's daemon token or by a plugin job: such a
+// project has no owner, only the members its sharing source names.
+if (!projectCols.includes('owner_user_id')) db.exec(`ALTER TABLE projects ADD COLUMN owner_user_id TEXT`);
 
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
@@ -4866,6 +4871,7 @@ export type ProjectRow = {
   integration: string | null; // JSON of `project-integration.ts`; NULL = local merge
   extra_dirs: string | null; // JSON of `project-extra-dirs.ts`; NULL = none
   card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
+  owner_user_id: string | null; // account that registered it; NULL = no owner (`users/project-access.ts`)
   created_at: number;
   updated_at: number;
 };
@@ -9354,6 +9360,13 @@ export const dbApi = {
   setProjectCreatedBy(slug: string, origin: string): void {
     db.prepare(`UPDATE projects SET created_by = ? WHERE slug = ?`).run(origin, slug);
   },
+  /** The one door for `owner_user_id`, set once at registration: an account
+   *  that exists, never a body field, never moved afterwards. False = refused. */
+  setProjectOwner(slug: string, userId: string): boolean {
+    if (!this.getUserById(userId)) return false;
+    return db.prepare(`UPDATE projects SET owner_user_id = ? WHERE slug = ? AND owner_user_id IS NULL`)
+      .run(userId, slug).changes > 0;
+  },
   /** The one door for `integration`: `upsertProject` never writes it, so a
    *  meta edit cannot clear or forge the setting. False = no such project. */
   setProjectIntegration(slug: string, json: string | null): boolean {
@@ -9377,7 +9390,7 @@ export const dbApi = {
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms' | 'owner_user_id'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);

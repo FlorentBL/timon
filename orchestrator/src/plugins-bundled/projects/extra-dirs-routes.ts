@@ -30,7 +30,7 @@ import {
 import { ensureProjectRow, projectExtraDirs, setProjectExtraDirs } from '../../project-extra-dirs.js';
 import { listProjects } from '../../projects.js';
 import { auditRequest } from '../../users/audit-actor.js';
-import { isPersonAuth, rejectIfDenied, rejectUnlessAny, requestHasPermission } from '../../users/identity.js';
+import { isPersonAuth, rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny, requestHasPermission } from '../../users/identity.js';
 import { PRIVILEGED_CONFIG_PERMISSION, rejectOverride } from '../../users/privileged-overrides.js';
 
 const putSchema = z.object({ extra_dirs: extraDirsSchema }).strict();
@@ -67,6 +67,7 @@ export function rejectProjectFoldersWriter(req: Request, res: Response, project:
       'the folders a project may reach are set by a person, from the project\'s settings in the app');
   }
   if (rejectIfDenied(req, res, 'projects:manage')) return true;
+  if (rejectIfProjectDenied(req, res, project, 'administer')) return true;
   if (!requestHasPermission(req, PRIVILEGED_CONFIG_PERMISSION)) {
     return rejectOverride(req, res, 'project.extra_dirs_denied', `project:${project}`,
       `opening a folder to a project needs the ${PRIVILEGED_CONFIG_PERMISSION} permission`);
@@ -93,6 +94,7 @@ export function registerProjectExtraDirsRoutes(app: express.IRouter): void {
     if (rejectUnlessAny(req, res, ['projects:read', 'projects:manage'])) return;
     const project = targetProject(req, res);
     if (!project) return;
+    if (rejectIfProjectDenied(req, res, project, 'view')) return;
     res.json(view(project, projectExtraDirs(project)));
   });
 

@@ -33,6 +33,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `storage` | Plugin-scoped key/value storage and data directory |
 | `accounts:provision` | **Sensitive.** Add accounts to the install and open their browser sessions (`ctx.accountProvider`), for a plugin that manages a team's accounts. Signed plugins only, one plugin at a time ([Administration](administration.md#adding-accounts)). Requires `apiVersion: 15` |
 | `accounts:permissions-source` | **Sensitive.** Answer which rights each account holds (`ctx.permissionSource`), from the plugin's own directory. Signed plugins only, one plugin at a time ([Administration](administration.md#providing-the-accounts-rights)). Requires `apiVersion: 15` |
+| `projects:membership-source` | **Sensitive.** Name the members of each project, by account or by group, and read how Timon decides (`ctx.projectMembership`). Its first registration makes every project reachable by its members only. Signed plugins only, one plugin at a time ([Project sharing](project-sharing.md)). Requires `apiVersion: 31` |
 | `http:public` | **Sensitive.** Open the paths declared in the manifest's `routes.publicPaths` to callers without a session, under the plugin's own prefix ([Manifest](manifest.md#routes-reachable-without-a-session)). Requires `apiVersion: 15` |
 | `storage:sql` | The plugin's own SQLite database (`ctx.sql`), created and migrated by Timon from the manifest's `migrations` folder ([Database](manifest.md#database-and-migrations)). Requires `apiVersion: 15` |
 | `settings` | Declared plugin settings |
@@ -87,6 +88,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | --- | --- |
 | `accounts:provision` | Adds accounts to the install and opens their sessions: the plugin that holds it decides who gets in. |
 | `accounts:permissions-source` | Answers which rights every account holds. |
+| `projects:membership-source` | Decides who reaches each project, and switches the install to members-only. |
 | `http:public` | Opens routes to anyone, without a session. |
 | `missions:control` | Kills, forks and sends into running missions. |
 | `missions:transcript` | Reads what the agents said: prompts, summaries, message bodies, spans. |

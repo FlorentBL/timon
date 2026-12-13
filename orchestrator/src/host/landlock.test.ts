@@ -688,3 +688,77 @@ test('an unguarded mission writes the home and reaches a Unix socket under the r
   // The known limit of Landlock: the folder holding the Timon home cannot take a new entry of its own.
   assert.equal(out.newEntryInHome, 'EACCES');
 });
+
+const CONFINED_SCRIPT = String.raw`
+const fs = require('node:fs'), path = require('node:path'), net = require('node:net');
+const [TH, H, CWD, OTHER, SOCKET] = process.argv.slice(1);
+const out = {};
+const t = (name, fn) => { try { fn(); out[name] = 'ok'; } catch (e) { out[name] = e.code || String(e.message); } };
+t('readToken', () => fs.readFileSync(path.join(TH, 'daemon-token')));
+t('readOtherRepo', () => fs.readFileSync(path.join(H, 'code', 'other', 'secret.env')));
+t('listHome', () => fs.readdirSync(H));
+t('readSsh', () => fs.readFileSync(path.join(H, '.ssh', 'id_ed25519')));
+t('readHostSignIn', () => fs.readFileSync(path.join(H, '.claude', 'history.jsonl')));
+t('writeGitconfig', () => fs.appendFileSync(path.join(H, '.gitconfig'), 'x'));
+t('readOtherProject', () => fs.readFileSync(path.join(OTHER, 'salaries.csv')));
+t('readOtherToolchain', () => fs.readFileSync(path.join(H, '.nvm', 'versions', 'node', 'v20', 'tool.js')));
+t('writeCwd', () => fs.writeFileSync(path.join(CWD, 'out.txt'), 'x'));
+t('readCwd', () => fs.readFileSync(path.join(CWD, 'out.txt')));
+t('readGitconfig', () => fs.readFileSync(path.join(H, '.gitconfig')));
+t('readToolchain', () => fs.readFileSync(path.join(H, '.nvm', 'versions', 'node', 'v22', 'tool.js')));
+t('writeToolchain', () => fs.appendFileSync(path.join(H, '.nvm', 'versions', 'node', 'v22', 'tool.js'), 'x'));
+const socket = net.connect(SOCKET);
+socket.once('connect', () => { out.unixSocket = 'ok'; socket.end(); done(); });
+socket.once('error', (e) => { out.unixSocket = e.code || String(e.message); done(); });
+function done() { process.stdout.write(JSON.stringify(out)); }
+`;
+
+test('a confined mission in full access reaches its folder and toolchain under the real fence, nothing else of the home', { skip }, async () => {
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  const base = runtime && existsSync(runtime) ? runtime : tmpdir();
+  const root = realpathSync(mkdtempSync(join(base, 'landlock-confined-')));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, 'home');
+  const th = join(home, '.timon');
+  const cwd = join(home, 'code', 'app');
+  const other = join(root, 'srv', 'payroll');
+  const toolchain = join(home, '.nvm', 'versions', 'node', 'v22');
+  for (const dir of [cwd, other, toolchain, join(home, '.nvm', 'versions', 'node', 'v20'), join(th, 'tmp', 'missions', MISSION), join(home, '.ssh'), join(home, '.claude'), join(home, 'code', 'other')]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  writeFileSync(join(th, 'daemon-token'), 'FAKE-TOKEN');
+  writeFileSync(join(home, 'code', 'other', 'secret.env'), 'SECRET=1');
+  writeFileSync(join(home, '.ssh', 'id_ed25519'), 'FAKE-SSH-KEY');
+  writeFileSync(join(home, '.claude', 'history.jsonl'), '{}');
+  writeFileSync(join(home, '.gitconfig'), '[user]\n');
+  writeFileSync(join(other, 'salaries.csv'), 'a,b');
+  writeFileSync(join(toolchain, 'tool.js'), '//');
+  writeFileSync(join(home, '.nvm', 'versions', 'node', 'v20', 'tool.js'), '//');
+  const socketPath = join(root, 'agent.sock');
+  const { createServer } = await import('node:net');
+  const server = createServer((conn) => conn.end());
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  after(() => server.close());
+
+  // Full access and an allowing configuration: neither reaches a confined mission.
+  const policy = resolveFence(cfg({ unixSockets: 'allow' }), {
+    timonHome: th, home, platform: 'linux', cwd, missionId: MISSION, agent: 'coder', backend: 'claude',
+    unguarded: true, confined: true, toolchain: [toolchain, join(home, '.gitconfig')], otherProjects: [other],
+  });
+  const fence = createLandlockFence({ status: () => ({ state: 'ready', binary: FENCE as string, abi: PROBE?.abi ?? 0, seccomp: true }), fs: LANDLOCK_FS });
+  assert.equal(fence.probe().available, true);
+  const launch = fence.wrap(policy, process.execPath, ['-e', CONFINED_SCRIPT, th, home, cwd, other, socketPath], join(th, 'run', 'fence', 'confined.policy'));
+  const child = spawn(launch.cmd, launch.args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+  const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+  assert.equal(code, 0, stderr);
+  const out = JSON.parse(stdout) as Record<string, string>;
+  for (const refused of ['readToken', 'readOtherRepo', 'listHome', 'readSsh', 'readHostSignIn', 'writeGitconfig', 'readOtherProject', 'readOtherToolchain', 'writeToolchain']) {
+    assert.equal(out[refused], 'EACCES', refused);
+  }
+  for (const allowed of ['writeCwd', 'readCwd', 'readGitconfig', 'readToolchain']) assert.equal(out[allowed], 'ok', allowed);
+  assert.notEqual(out.unixSocket, 'ok', 'Unix sockets stay refused');
+});

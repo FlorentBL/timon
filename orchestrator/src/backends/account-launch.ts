@@ -11,10 +11,11 @@
  * - A bare backend (`claude`) is the host's own sign-in for the superadmin and
  *   for missions nobody owns, unless the superadmin set up an instance account
  *   for the latter. For anyone else it is their own account, else the oldest
- *   one granted to them, else the host's sign-in as before — until the
- *   superadmin has created an account on that backend: from then on, no
- *   account means a refusal. A user adding their own account never cuts the
- *   others off.
+ *   one granted to them, else a refusal: the host's sign-in is someone's
+ *   subscription, reached by a member only when an administrator opened it to
+ *   members (`host-sign-in-sharing.ts`), and never once the superadmin has
+ *   created an account on that backend. A provider that takes no account
+ *   (API key, local model) stays the host's for everyone.
  * - What a mission runs on is frozen at its first turn (`launchForMission`).
  *
  * Never a fallback: an account deleted, signed out or not allowed fails the
@@ -30,6 +31,7 @@ import {
   listBackendAccounts, type BackendAccountRow,
 } from './accounts.js';
 import { isAccountInstanceId, splitBackendInstance } from './instance-id.js';
+import { hostSignInKeptFromMembers } from './host-sign-in-sharing.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS backend_account_missions (
@@ -157,10 +159,27 @@ export function resolveLaunchBackend(name: string, ownerUserId: string | null | 
   if (launcher.kind !== 'user') return host;
   const mine = accountsUsableBy(launcher.id, backend)[0];
   if (mine) return usable(mine, launcher);
-  if (!accounts.length || !backendAccountsManaged(backend)) return host;
+  if (accounts.length && backendAccountsManaged(backend)) {
+    throw new BackendAccountError('unassigned', launcher.plugin
+      ? `No ${backend} account is assigned to the person who allowed this plugin to start missions: ask an administrator to assign one. ${NO_FALLBACK}`
+      : `No ${backend} account is assigned to the owner of this mission: ask an administrator to assign one. ${NO_FALLBACK}`);
+  }
+  assertHostSignInOpen(backend, launcher);
+  return host;
+}
+
+/**
+ * A member reaches the computer's own sign-in only when an administrator
+ * opened it to members (`host-sign-in-sharing.ts`): otherwise the mission
+ * would be billed to whoever signed the computer in, without anyone deciding
+ * it. Checked at the first turn and at every later one, so turning the
+ * setting off stops a conversation already running on that sign-in.
+ */
+function assertHostSignInOpen(backend: string, launcher: Launcher): void {
+  if (launcher.kind !== 'user' || !hostSignInKeptFromMembers(backend)) return;
   throw new BackendAccountError('unassigned', launcher.plugin
-    ? `No ${backend} account is assigned to the person who allowed this plugin to start missions: ask an administrator to assign one. ${NO_FALLBACK}`
-    : `No ${backend} account is assigned to the owner of this mission: ask an administrator to assign one. ${NO_FALLBACK}`);
+    ? `No ${backend} account is assigned to the person who allowed this plugin to start missions, and this computer's ${backend} sign-in is kept for the administrator: ask an administrator to assign an account, or to let members use the computer's sign-in. ${NO_FALLBACK}`
+    : `No ${backend} account of your own or assigned to you, and this computer's ${backend} sign-in is kept for the administrator: add an account on the provider's page, or ask an administrator to assign one or to let members use the computer's sign-in. ${NO_FALLBACK}`);
 }
 
 /**
@@ -253,9 +272,13 @@ export function launchForMission(missionId: string, name: string, ownerUserId: s
   const frozen = frozenLaunch(missionId);
   const { backend, accountId } = splitBackendInstance(name);
   const kept = frozen && !accountId && splitBackendInstance(frozen.backend).backend === backend ? frozen.backend : null;
-  const launch: LaunchBackend = kept && !isAccountInstanceId(kept)
-    ? { backend: kept, account: null, foreign: false }
-    : resolveLaunchBackend(kept ?? name, ownerUserId);
+  let launch: LaunchBackend;
+  if (kept && !isAccountInstanceId(kept)) {
+    assertHostSignInOpen(backend, launcherOf(ownerUserId));
+    launch = { backend: kept, account: null, foreign: false };
+  } else {
+    launch = resolveLaunchBackend(kept ?? name, ownerUserId);
+  }
   if (frozen?.backend === launch.backend) return launch;
   db.prepare(`INSERT INTO backend_account_missions (mission_id, backend, account_id, frozen_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(mission_id) DO UPDATE SET backend = excluded.backend, account_id = excluded.account_id, frozen_at = excluded.frozen_at`)

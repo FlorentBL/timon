@@ -111,6 +111,26 @@ rights.invalidate(userId);   // after a change of role or group; without an id, 
 - `ctx.permissionSource.catalog()` lists the rights a role can grant on this install: the checks Timon runs, then the pages, widgets and plugins that are active. Build a role editor on it rather than on a list of your own.
 - Since `apiVersion: 16`, the catalogue also has `choices`: actions that are levels of one thing, to offer as one pick rather than a checkbox each. The first is `providers` (the Providers screen): options `full` (grants `providers:manage`), `accounts` (`providers:accounts`) and `none` (no grant). Options go from the widest to the narrowest; the role's current option is the first whose `grants` it holds, the last otherwise; picking one removes the grants of the others and adds its own. The actions stay in `actions` too, so an editor that ignores `choices` still offers them.
 
+### Explaining an account's effective rights (API 31)
+
+A role editor shows what an account may really do once its roles and groups are added up: `*` covers everything, `plugins:*` every right of that domain, `missions:read:all` also covers `missions:read` (but not the reverse), and a deny such as `-users:manage` wins over every grant, on the scopes of that action too. Rather than copying these rules, ask Timon's own evaluator:
+
+```js
+const held = rightsOf(userId);   // the list your source answers for this account
+const why = ctx.permissionSource.explain(held, 'users:manage:all');
+// { request: 'users:manage:all', allowed: false, grantedBy: ['*'], deniedBy: ['-users:manage'], ignored: [] }
+
+const rows = ctx.permissionSource.explainAll(held, catalogue.actions.map((a) => a.permission));
+```
+
+- `allowed` is what Timon answers for an account holding exactly that list. A superadmin holds every right without going through it: say so yourself.
+- `grantedBy` lists the grants that cover the request, `deniedBy` the denies that block it (with their `-`), each once and in your order: show them as the reason. `ignored` lists entries Timon skips because they are not rights, a typo in a role for instance.
+- It reads only the list you pass: no account, no database. It needs the same permission as the source, `accounts:permissions-source`, and a signed plugin, but no registered source.
+- At most 5000 grants of up to 200 characters, and 1000 requests for `explainAll`. A request that is not a right (empty, with spaces, a deny `-x`) or any other input is refused with an `invalid` error.
+- A Timon older than API 31 has neither: declare `apiVersion: 31`, or check `typeof ctx.permissionSource.explain === 'function'`.
+
+To share each project with part of the team only, the same plugin names the members of each project: see [Project sharing](project-sharing.md).
+
 ## Plugins and modules
 
 ```js

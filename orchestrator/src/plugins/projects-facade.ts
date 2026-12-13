@@ -24,18 +24,24 @@
  *    permission mode go through the rules that bind a non-superadmin's agents
  *    (`agentConfigRefusal`), jobs included. `force` and `mcp_servers` are not
  *    exposed;
- *  - the working directory is shown only to a caller that may manage projects.
+ *  - the working directory is shown only to a caller that may manage projects;
+ *  - project sharing (`users/project-access.ts`) holds for a request: a project
+ *    its account may not see is absent from `list`, `get` answers `undefined`
+ *    and every other method `not_found`, exactly as for a slug nobody
+ *    registered; editing one needs its `administer` action. A job acts for no
+ *    account and is not scoped.
  *
  * The `created_by` mark is written here and nowhere else: no body field reaches it.
  */
 import type { ProjectEventOrigin } from '../bus.js';
-import { dbApi, type ProjectRow } from '../db.js';
+import { dbApi, type DbViewer, type ProjectRow } from '../db.js';
 import {
   createProjectFromBody, ProjectServiceError, setProjectRoleFromInput, TASK_ROLES, updateProjectFromBody,
   type CwdWarning,
 } from '../project-service.js';
 import { listProjects, projectIcon, readRoles, type RoleSpec } from '../projects.js';
 import { agentConfigRefusal, RESTRICTED } from '../users/privileged-overrides.js';
+import { projectAllows, visibleProjectSlugs } from '../users/project-access.js';
 import { listWorkspaceRecords } from '../workspaces.js';
 
 import type {
@@ -62,6 +68,10 @@ export type ProjectCallerScope = {
   superadmin: boolean;
   /** The plugin declared `projects:manage` and the caller may use it: the working directory is shown. */
   manage: boolean;
+  /** The account behind the request, owner of a project it registers; absent for a job. */
+  ownerUserId?: string | null;
+  /** The account behind the request, whose project memberships bound what it sees; absent for a job. */
+  viewer?: DbViewer | null;
 };
 
 export type ScopedProjects = {
@@ -91,6 +101,7 @@ export function projectView(row: ProjectRow, pluginId: string, manage: boolean):
     lastActivity: row.last_activity,
     createdBy: row.created_by,
     mine: row.created_by === `plugin:${pluginId}`,
+    ownerUserId: row.owner_user_id,
   };
 }
 
@@ -99,6 +110,11 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
   const eventOrigin: ProjectEventOrigin = Object.freeze({ kind: 'plugin', id: scope.pluginId });
 
   const view = (row: ProjectRow): PluginProject => projectView(row, scope.pluginId, scope.manage);
+
+  // A job has no account to scope; a request is bounded by its account's memberships.
+  const viewer = scope.job ? null : scope.viewer ?? null;
+  const visible = scope.job ? null : visibleProjectSlugs(viewer);
+  const sees = (slug: string): boolean => visible === null || visible.has(slug);
 
   /** Maps the shared operations' typed refusals to this facade's own. */
   const guard = <T>(fn: () => T): T => {
@@ -114,7 +130,10 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
   /** The row of a project this caller may edit; anything else answers `not_found` / `forbidden`. */
   const editable = (slug: unknown): ProjectRow => {
     const row = typeof slug === 'string' ? dbApi.getProjectRow(slug) : undefined;
-    if (!row) throw new PluginProjectError('not_found', `project not found: ${String(slug)}`);
+    if (!row || !sees(row.slug)) throw new PluginProjectError('not_found', `project not found: ${String(slug)}`);
+    if (!scope.job && !projectAllows(viewer, row.slug, 'administer')) {
+      throw new PluginProjectError('forbidden', `the caller's role on project ${row.slug} does not allow changing it`);
+    }
     if (!scope.superadmin && row.created_by !== origin) {
       throw new PluginProjectError('forbidden', `project ${row.slug} was not registered by this plugin`);
     }
@@ -157,12 +176,12 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
 
   return {
     list() {
-      return dbApi.listProjectRows().map(view);
+      return dbApi.listProjectRows().filter((row) => sees(row.slug)).map(view);
     },
 
     get(slug) {
       const row = typeof slug === 'string' ? dbApi.getProjectRow(slug) : undefined;
-      return row ? view(row) : undefined;
+      return row && sees(row.slug) ? view(row) : undefined;
     },
 
     create(input) {
@@ -170,7 +189,7 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
       jobCwdRefusal(fields);
       const { project, warnings } = guard(() => createProjectFromBody(
         { ...bodyOf(fields, fields.createWorkspace as boolean | undefined), slug: fields.slug },
-        { privileged: scope.superadmin, origin: eventOrigin, createdBy: origin },
+        { privileged: scope.superadmin, origin: eventOrigin, createdBy: origin, ownerUserId: scope.job ? null : scope.ownerUserId ?? null },
       ));
       return { project: view(dbApi.getProjectRow(project.slug)!), warnings: warningsOf(warnings) };
     },
@@ -189,12 +208,12 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
 
     workspaces() {
       return listWorkspaceRecords().map((w) => ({
-        slug: w.slug, name: w.name, color: w.color, leadAgent: w.lead_agent, projects: [...w.projects],
+        slug: w.slug, name: w.name, color: w.color, leadAgent: w.lead_agent, projects: w.projects.filter(sees),
       }));
     },
 
     roles(slug) {
-      if (typeof slug !== 'string' || !listProjects().includes(slug)) {
+      if (typeof slug !== 'string' || !listProjects().includes(slug) || !sees(slug)) {
         throw new PluginProjectError('not_found', `project not found: ${String(slug)}`);
       }
       return rolesView(slug);
