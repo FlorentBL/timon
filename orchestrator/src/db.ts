@@ -23,6 +23,9 @@ import {
   OWNED_TABLES,
   SHARED_SYSTEM_ROW_TABLES,
   ownerSql,
+  projectRowScopeOf,
+  projectRowSql,
+  projectRowVisible,
   rowVisible,
   type DbViewer,
   type OwnedTable,
@@ -116,6 +119,57 @@ for (const suffix of ['-wal', '-shm']) tightenToOwner(`${DB_PATH}${suffix}`);
 export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+
+/**
+ * A task's project: its own `project` column, else its agent's. The agent's
+ * project lives in its config on disk, which this module does not read: the
+ * Kanban installs the resolver (`project-fence.ts`). Until then a task without
+ * a `project` has none, and keeps the owner rule (`users/owned.ts`).
+ */
+type TaskProjectResolver = (project: string | null, agentName: string) => string | null;
+let taskProjectResolver: TaskProjectResolver = (project) => project || null;
+
+export function setTaskProjectResolver(fn: TaskProjectResolver | null): void {
+  taskProjectResolver = fn ?? ((project) => project || null);
+}
+
+export function taskProjectOf(task: Pick<TaskRow, 'project' | 'agent_name'>): string | null {
+  return taskProjectResolver(task.project ?? null, task.agent_name);
+}
+
+// The scoped task reads filter on it in SQL (`projectRowSql`).
+db.function('timon_task_project', { deterministic: false }, (project: unknown, agent: unknown) =>
+  taskProjectResolver(typeof project === 'string' ? project : null, typeof agent === 'string' ? agent : ''));
+
+function taskProjectSql(alias = ''): string {
+  return `timon_task_project(${alias}project, ${alias}agent_name)`;
+}
+
+/** The scoped-read rule of a task (owner, `:read:all`, then project sharing). */
+export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'project' | 'agent_name'>>(
+  row: T | undefined,
+  viewer: DbViewer | null | undefined,
+): T | undefined {
+  if (!row) return undefined;
+  return projectRowVisible(row, viewer, 'tasks', projectRowScopeOf(viewer) ? taskProjectOf(row) : null);
+}
+
+function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+  return projectRowSql(viewer, 'tasks', taskProjectSql(alias), `${alias}owner_user_id`);
+}
+
+/** The scoped-read rule of a TO DO idea: its `project` column decides the sharing. */
+export function todoRowVisible<T extends { owner_user_id: string | null; project: string | null }>(
+  row: T | undefined,
+  viewer: DbViewer | null | undefined,
+): T | undefined {
+  if (!row) return undefined;
+  return projectRowVisible(row, viewer, 'project_todo', row.project);
+}
+
+function todoScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+  return projectRowSql(viewer, 'project_todo', `${alias}project`, `${alias}owner_user_id`);
+}
 
 // `todo_later` becomes `project_todo` (volet 3/4 of the Kanban work): the
 // table name IS the permission key (`OWNED_TABLES` is interpolated into SQL) and the
@@ -5668,13 +5722,13 @@ function projectTodoWhere(f: ProjectTodoFilter): { sql: string[]; args: unknown[
   if (f.landing) {
     // Grouped like the badge: the idea's worst job decides, through the
     // tasks the caller may see, so the filter never reveals a job the badge hides.
-    const tasksOwner = ownerSql(f.viewer, 'tasks', 't.owner_user_id');
+    const tasksOwner = taskScopeSql(f.viewer, 't.');
     sql.push(`id IN (SELECT t.todo_id FROM ${TODO_INTEGRATION_JOIN}
       WHERE t.todo_id IS NOT NULL AND ${tasksOwner.sql}
       GROUP BY t.todo_id HAVING MAX(${landingRankSql('i')}) = ?)`);
     args.push(...tasksOwner.params, TODO_LANDING_RANK[f.landing]);
   }
-  const owner = ownerSql(f.viewer, 'project_todo');
+  const owner = todoScopeSql(f.viewer);
   if (owner.sql !== '1=1') { sql.push(owner.sql); args.push(...owner.params); }
   return { sql, args };
 }
@@ -5936,15 +5990,15 @@ export const dbApi = {
     bus.publish({ kind: 'task_created', taskId: id });
   },
   getTask(id: string, viewer?: DbViewer | null): TaskRow | undefined {
-    return rowVisible(getTaskStmt.get(id) as TaskRow | undefined, viewer, 'tasks');
+    return taskRowVisible(getTaskStmt.get(id) as TaskRow | undefined, viewer);
   },
   listTasks(status?: TaskStatus, viewer?: DbViewer | null): TaskRow[] {
-    const owner = ownerSql(viewer, 'tasks');
+    const owner = taskScopeSql(viewer);
     if (owner.sql === '1=1') {
       if (status) return listTasksByStatusStmt.all(status) as TaskRow[];
       return listTasksStmt.all() as TaskRow[];
     }
-    const where = status ? 'status = ? AND owner_user_id = ?' : 'owner_user_id = ?';
+    const where = status ? `status = ? AND ${owner.sql}` : owner.sql;
     const params = status ? [status, ...owner.params] : owner.params;
     return db.prepare(
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
@@ -6588,7 +6642,7 @@ export const dbApi = {
    */
   listTodoIntegrations(todoIds: readonly number[], viewer?: DbViewer | null): TodoIntegrationRow[] {
     if (!todoIds.length) return [];
-    const owner = ownerSql(viewer, 'tasks', 't.owner_user_id');
+    const owner = taskScopeSql(viewer, 't.');
     return db.prepare(
       `SELECT t.todo_id AS todo_id, i.id AS id, i.mode AS mode, i.state AS state, i.branch AS branch,
               i.pr_number AS pr_number, i.pr_url AS pr_url, i.created_at AS created_at
@@ -6606,7 +6660,7 @@ export const dbApi = {
     integration_id: string; todo_id: number | null; series_id: string | null;
   }> {
     if (!ids.length) return [];
-    const owner = ownerSql(viewer, 'tasks', 't.owner_user_id');
+    const owner = taskScopeSql(viewer, 't.');
     return db.prepare(
       `SELECT DISTINCT i.id AS integration_id, t.todo_id AS todo_id, t.series_id AS series_id
        FROM ${TODO_INTEGRATION_JOIN}
@@ -6620,7 +6674,7 @@ export const dbApi = {
    */
   findTodoExternalRefs(provider: string, refs: readonly string[], viewer?: DbViewer | null): TodoExternalRefRow[] {
     if (!refs.length) return [];
-    const owner = ownerSql(viewer, 'project_todo', 'p.owner_user_id');
+    const owner = todoScopeSql(viewer, 'p.');
     return db.prepare(
       `SELECT r.* FROM todo_external_ref r JOIN project_todo p ON p.id = r.todo_id
        WHERE r.provider = ? AND lower(r.ref) IN (${refs.map(() => '?').join(', ')}) AND ${owner.sql}
@@ -6752,7 +6806,7 @@ export const dbApi = {
   },
   listTasksByRoutine(routineId: string, viewer?: DbViewer | null): TaskRow[] {
     return (listTasksByRoutineStmt.all(routineId) as TaskRow[])
-      .filter((row) => rowVisible(row, viewer, 'tasks'));
+      .filter((row) => taskRowVisible(row, viewer));
   },
   /** All tasks of a group (batch created together), oldest first. */
   listTasksByGroup(groupId: string): TaskRow[] {
@@ -8356,7 +8410,7 @@ export const dbApi = {
   },
   listTasksByTrace(traceId: string, viewer?: DbViewer | null): TaskRow[] {
     return (listTasksByTraceStmt.all(traceId) as TaskRow[])
-      .filter((row) => rowVisible(row, viewer, 'tasks'));
+      .filter((row) => taskRowVisible(row, viewer));
   },
   listMessagesByTrace(traceId: string, viewer?: DbViewer | null): AgentMessageRow[] {
     return (listMessagesByTraceStmt.all(traceId) as AgentMessageRow[])
@@ -9318,7 +9372,7 @@ export const dbApi = {
     const todayMs = new Date().setHours(0, 0, 0, 0);
     const h24Ago = now - 86400_000;
     const missionOwner = ownerSql(viewer, 'missions', 'm.owner_user_id');
-    const taskOwner = ownerSql(viewer, 'tasks');
+    const taskOwner = taskScopeSql(viewer);
     const scopedMissions = missionOwner.sql !== '1=1';
     const scopedTasks = taskOwner.sql !== '1=1';
 
@@ -10032,14 +10086,13 @@ export const dbApi = {
     return out;
   },
   getProjectTodo(id: number, viewer?: DbViewer | null): ProjectTodoRow | undefined {
-    return rowVisible(
+    return todoRowVisible(
       db.prepare(`SELECT * FROM project_todo WHERE id=?`).get(id) as ProjectTodoRow | undefined,
       viewer,
-      'project_todo',
     );
   },
   countOpenProjectTodo(viewer?: DbViewer | null): number {
-    const owner = ownerSql(viewer, 'project_todo');
+    const owner = todoScopeSql(viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     return (db.prepare(`SELECT COUNT(*) n FROM project_todo WHERE status='open'${extra}`).get(...extraParams) as { n: number }).n;

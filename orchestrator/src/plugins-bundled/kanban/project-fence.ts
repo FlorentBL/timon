@@ -26,7 +26,7 @@ import type { Request, Response } from 'express';
 import { loadConfig } from '../../agent-config.js';
 import { apiError } from '../../api-error.js';
 import { registeredProjects } from '../../browser-project.js';
-import { dbApi, type TaskRow } from '../../db.js';
+import { dbApi, setTaskProjectResolver, type TaskRow } from '../../db.js';
 import { delegatingAgent, UNKNOWN_CALLER } from '../../delegation-guard.js';
 import { mainAgentName } from '../../main-agent.js';
 import { projectFromRegisteredCwd, taskProjectSlug } from '../../task-project.js';
@@ -50,6 +50,28 @@ export function agentProject(agent: string): string | null {
 /** A task's project: its own `project`, else its agent's (same resolver as the caller's). */
 export function taskProject(task: Pick<TaskRow, 'project' | 'agent_name'>): string | null {
   return task.project || agentProject(task.agent_name);
+}
+
+/**
+ * How long an agent's project is kept for the scoped task reads, which ask it
+ * for every row of a board: one config read per agent and per list, not per
+ * task. A moved agent is seen after this delay at most.
+ */
+const AGENT_PROJECT_TTL_MS = 2_000;
+
+/** Gives `db.ts` the agent's project of a task, so project sharing covers tasks with no `project` of their own. */
+export function installTaskProjectResolver(): void {
+  const cache = new Map<string, { slug: string | null; at: number }>();
+  setTaskProjectResolver((project, agentName) => {
+    if (project) return project;
+    if (!agentName) return null;
+    const now = Date.now();
+    const hit = cache.get(agentName);
+    if (hit && now - hit.at < AGENT_PROJECT_TTL_MS) return hit.slug;
+    const slug = agentProject(agentName);
+    cache.set(agentName, { slug, at: now });
+    return slug;
+  });
 }
 
 /** The agent piloting the task's series, when one does. */

@@ -10,7 +10,7 @@ import { applySeriesFallbackRule } from './backend-fallback.js';
 import { backendIdForModel, catalogClaimsModel } from './backends/catalog.js';
 import { asBackendName } from './backends/index.js';
 import {
-  FALLBACK_SCOPES, TASK_TYPES, dbApi, isFallbackScope, rowVisible,
+  FALLBACK_SCOPES, TASK_TYPES, dbApi, isFallbackScope, rowVisible, taskRowVisible,
   type DbViewer, type SeriesFallbackRow, type SeriesGroupRuleRow,
 } from './db.js';
 import { GROUP_NAME_CONTROL_CHARS, MAX_GROUP_NAME_CHARS } from './series-plan.js';
@@ -99,11 +99,15 @@ export function resolveSeriesId(param: string, currentMission: string | undefine
  * Whether a caller may read or steer a series. A series is its pilot mission
  * plus the tasks it spawned: a non-superadmin must see that mission or own one of
  * those tasks. Otherwise the answer is "not found" — a refusal would confirm the series exists.
+ *
+ * A task shared through its project does not open the series: the series is its
+ * pilot's plan, steered by its owner. An owned task still has to be in reach
+ * (`taskRowVisible`): an account removed from a project loses its series there.
  */
 export function seriesVisibleTo(viewer: DbViewer | null, seriesId: string): boolean {
   if (!viewer || viewer.isSuperadmin) return !!viewer;
   if (scopedDb(viewer).getMission(seriesId)) return true;
-  return dbApi.listTasksBySeries(seriesId).some((t) => rowVisible(t, viewer, 'tasks'));
+  return dbApi.listTasksBySeries(seriesId).some((t) => rowVisible(t, viewer, 'tasks') && taskRowVisible(t, viewer));
 }
 
 export type FallbackRuleInput = {

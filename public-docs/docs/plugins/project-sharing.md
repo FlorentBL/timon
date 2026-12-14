@@ -89,5 +89,15 @@ Today, Timon applies it at these doors:
 - **The project lists.** The list of projects, the projects of each pole and the projects' activity show an account only the projects it reaches. Chloe gets an empty list, Alice gets X, Bob gets X and Y.
 - **The routes of one project** (its details, task roles, card delay, extra folders, usage, removal) refuse a caller outside its members.
 - **`ctx.projects` in a request.** `list()` and `workspaces()` leave out the projects the account does not reach, `get()` answers `undefined` and the other methods throw `not_found`, as for a slug nobody registered. `update()` and `setRole()` also need the `administer` action. A background job acts for no account: it sees every project, and still edits only the projects your plugin registered.
+- **The Kanban board and the TO DO ideas.** A card or an idea of a project belongs to the project: every member reads it, whoever created it, and it keeps its author. A card's project is its own, else its agent's. Writing asks the role, after the account's Kanban right:
+  - `edit`: change, close, block or delete a card or an idea, attach a file, file an idea, link a card to an idea;
+  - `launch`: create a card, retry it, put it back in the queue, give it to another agent, promote an idea, hand an idea to the project's orchestrator;
+  - `approve`: record a merge (a merge sha, a review verdict).
+
+  A card or an idea with no project, or whose project nobody registered, stays its author's. An account removed from a project loses its cards and ideas there, its own included; they stay in the project's history. A read-all right (`tasks:read:all`, `project_todo:read:all`, `pipelines:read:all`) stops at the projects the account reaches: it never shows a card of Y to someone outside Y. A series and the landing of a job stay their pilot's: a card shared through its project does not open them.
+- **Pipelines.** A pipeline works on the projects of its steps' agents. The members of X see a pipeline whose every step works on X; one with a step on Y, or on no project, stays its owner's. Changing it needs `edit` on each of its projects, and a teammate never takes it out of the projects it already had; running it needs `launch`. A run is readable by whoever sees all its cards, and its status leaves out the steps the reader may not see.
+- **`ctx.kanban`, `ctx.todos` and `ctx.pipelines` in a request.** The same roles, for the user of the request: a reader's write throws `forbidden`, a project out of reach `not_found`. A background job acts for no account and is not bounded by the roles.
+
+A refusal by role answers `403` with the code `project_role_denied`; a project out of reach answers `404`, and an unknown project named in a request lists only the projects the caller may see.
 
 Read your plugin's own data with the same rule: a route of your plugin that shows something about a project checks `ctx.projectMembership.access` first.
