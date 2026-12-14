@@ -131,6 +131,18 @@
         "changedIntegration": "the integration ({integration})",
         "both": "{first} and {second}"
       },
+      "crew": {
+        "label": "Who runs {bloc}",
+        "step": "{step} · {model}",
+        "shared": "{line} · the least busy of the {count} takes it",
+        "personStep": "{step} · a person",
+        "pilot": "Pilot of the new mission",
+        "changed": "Model changed for this series",
+        "you": "You",
+        "someone": "A person",
+        "more": "+{count}",
+        "moreLabel": "{count} more: {names}"
+      },
       "integration": {
         "label": "Integration",
         "choiceLabel": "How the work of {bloc} reaches the project",

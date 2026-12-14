@@ -1452,3 +1452,106 @@ test('a project that cannot open the pull request its pipeline asks for says why
     } finally { await r.unmount(); }
   });
 });
+
+// ── The crew: who runs a bloc's pipeline, between the dropdown and Customise ──
+
+/** Who runs each step in the job's project, as the daemon sends it. */
+const CREW: NonNullable<SeriesPlanFormPayload['crew']> = {
+  pilot: 'shop.main',
+  pipelines: {
+    full: [
+      { step: 'code', kind: 'code', agents: ['shop.coder'] },
+      { step: 'review', kind: 'review', agents: ['shop.reviewer'] },
+      { step: 'merge', kind: 'merge', agents: ['shop.merger'] },
+      { step: 'doc', kind: 'doc', agents: ['shop.librarian'] },
+    ],
+    'code-self': [{ step: 'code', kind: 'code', agents: ['shop.coder'] }],
+    'ui-flow': [
+      { step: 'code', kind: 'code', agents: ['shop.coder'] },
+      { step: 'review', kind: 'review', agents: ['shop.coder'] },
+    ],
+    write: [
+      { step: 'draft', kind: 'doc', agents: ['shop.writer-a', 'shop.writer-b'], agentType: 'research' },
+      { step: 'read', kind: 'human', agents: [], person: { name: 'Ada', avatar_url: null, you: true } },
+    ],
+  },
+};
+const crewed: SeriesPlanFormPayload = { ...planned, crew: CREW };
+/** The faces of a bloc's crew, by their accessible name. */
+const crewFaces = (name: string) => Array.from(bloc(name).querySelectorAll<HTMLElement>('[data-testid="bloc-crew"] [role="img"]'));
+const crewNames = (name: string) => crewFaces(name).map((f) => f.getAttribute('aria-label')!.split('. ')[0]);
+
+test('the crew sits between the Pipeline dropdown and Customise, which goes to the far right of the row', async () => {
+  const r = await mount(crewed);
+  try {
+    assert.deepEqual(rowItems('Card'), ['bloc-pipeline', 'bloc-crew', 'bloc-customise']);
+    assert.match(customise('Card')!.className, /\bml-auto\b/, 'the empty space before the button');
+    assert.match(bloc('Card').querySelector('[data-testid="bloc-menus"]')!.className, /\bflex\b/);
+    assert.ok(!/flex-wrap/.test(bloc('Card').querySelector('[data-testid="bloc-menus"]')!.className), 'the crew never pushes the button to a new line');
+    assert.equal(bloc('Card').querySelector('[data-testid="bloc-crew"]')!.getAttribute('aria-label'), 'Who runs Card');
+  } finally { await r.unmount(); }
+});
+
+test('a built-in shows its agents in the order of its steps, each with its step and model; a one-step pipeline has one', async () => {
+  const r = await mount(crewed);
+  try {
+    assert.deepEqual(crewNames('Card'), ['shop.coder', 'shop.reviewer', 'shop.merger', 'shop.librarian']);
+    const [coder] = crewFaces('Card');
+    assert.equal(coder!.getAttribute('aria-label'), 'shop.coder. Code · Sonnet');
+    assert.equal(coder!.tabIndex, 0, 'reachable by keyboard');
+    assert.ok(!bloc('Card').querySelector('[data-testid="bloc-crew"]')!.textContent!.includes('Code'), 'no step label under the faces');
+    assert.deepEqual(crewNames('Engine'), ['shop.coder']);
+  } finally { await r.unmount(); }
+});
+
+test('changing the pipeline changes the crew; a new mission shows its pilot; a bloc done here or held back shows none', async () => {
+  const r = await mount(crewed);
+  try {
+    assert.ok(!bloc('Order').querySelector('[data-testid="bloc-crew"]'), 'held back');
+    await r.select(menu('Card'), 'code-self');
+    assert.deepEqual(crewNames('Card'), ['shop.coder']);
+    await r.select(menu('Card'), 'new-mission');
+    assert.deepEqual(crewNames('Card'), ['shop.main']);
+    assert.match(crewFaces('Card')[0]!.getAttribute('aria-label')!, /Pilot of the new mission/);
+    await r.select(menu('Card'), 'here');
+    assert.ok(!bloc('Card').querySelector('[data-testid="bloc-crew"]'), 'done in this mission');
+    assert.deepEqual(rowItems('Card'), ['bloc-pipeline']);
+  } finally { await r.unmount(); }
+});
+
+test('an agent of several steps shows once; every agent of a step\'s type shows, said in the tooltip; a person\'s step shows the person', async () => {
+  await withPipelines(async () => {
+    const r = await mount({ ...crewed, volets: [{ title: 'A' }, { title: 'B' }], blocs: { A: { destination: 'ui-flow' }, B: { destination: 'write' } } });
+    try {
+      await pipelinesRead(r);
+      assert.deepEqual(crewNames('A'), ['shop.coder']);
+      assert.equal(crewFaces('A')[0]!.getAttribute('aria-label'), 'shop.coder. Code · Sonnet. Review · Opus');
+      assert.deepEqual(crewNames('B'), ['shop.writer-a', 'shop.writer-b', 'You']);
+      assert.match(crewFaces('B')[0]!.getAttribute('aria-label')!, /the least busy of the 2 takes it/);
+      assert.equal(crewFaces('B')[2]!.getAttribute('aria-label'), 'You. Person\'s step · a person');
+    } finally { await r.unmount(); }
+  });
+});
+
+test('an agent whose model is changed for this series wears the accent ring, the others none', async () => {
+  const r = await mount(crewed);
+  try {
+    const ringed = () => Array.from(bloc('Card').querySelectorAll('[data-crew-member][data-changed="true"]')).map((li) => li.getAttribute('data-crew-member'));
+    assert.deepEqual(ringed(), []);
+    await openModels(r, 'Card');
+    await r.choose(modelCell('Card', 'Model of the Reviewer'), 'GPT-5.5');
+    assert.deepEqual(ringed(), ['agent:shop.reviewer']);
+    const reviewer = crewFaces('Card')[1]!;
+    assert.match(reviewer.getAttribute('aria-label')!, /Review · GPT-5\.5\. Model changed for this series/);
+    assert.match(reviewer.querySelector('.ring-primary') ? 'ring' : '', /ring/);
+  } finally { await r.unmount(); }
+});
+
+test('a long crew folds into +N rather than growing the row', async () => {
+  const many = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `shop.${n}`);
+  const r = await mount({ ...crewed, crew: { ...CREW, pipelines: { ...CREW.pipelines, 'code-self': [{ step: 'code', kind: 'code', agents: many, agentType: 'coder' }] } } });
+  try {
+    assert.deepEqual(crewNames('Engine'), ['shop.a', 'shop.b', 'shop.c', '3 more: shop.d, shop.e, shop.f']);
+    assert.equal(crewFaces('Engine')[3]!.textContent, '+3');
+  } finally { await r.unmount(); }
+});
