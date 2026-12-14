@@ -1,6 +1,35 @@
 {
   "apiVersion": 31,
   "members": {
+    "accountLinks": {
+      "type": "object",
+      "since": 31
+    },
+    "accountLinks.actFor": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "accountLinks.confirm": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "accountLinks.get": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "accountLinks.list": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
+    },
+    "accountLinks.revoke": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
     "accountProvider": {
       "type": "object",
       "since": 15
