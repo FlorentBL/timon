@@ -26,6 +26,52 @@ export type PluginProvisionedAccount = {
     email: string;
     name: string;
     status: 'active' | 'invited';
+    /**
+     * API 31 — `true` when `provision` finished a creation that an earlier call
+     * of the same operation started (see `PluginAccountOperation`), instead of
+     * creating the account. Absent otherwise, and on an older host.
+     */
+    resumed?: boolean;
+};
+/**
+ * API 31 — the administrative gesture a call belongs to. One gesture (an
+ * invitation issued then accepted, a member moved between groups) writes
+ * several audit lines, in the core and in the plugin's own database: the same
+ * `operationId` on each tells which belong together and whether an
+ * interrupted gesture finished. 1 to 64 letters, digits, `.`, `_`, `:` or `-`,
+ * chosen by the plugin (the id of its invitation, of its job). Never a secret
+ * nor something derived from one: the invitation's token or its hash are not
+ * an operation id. Ignored by an older host, where the argument does not exist.
+ */
+export type PluginAccountOperation = {
+    operationId?: string;
+};
+/**
+ * API 31 — a value an audit line may keep: a short string (200 characters at
+ * most), a finite number, a boolean, `null`, or a list of at most 100 short
+ * strings (ids of groups, of roles).
+ */
+export type PluginAuditValue = string | number | boolean | null | string[];
+/**
+ * API 31 — what changed, kept on the audit line: `before` and `after`, each at
+ * most 32 fields named like identifiers, the whole at most 8 KB. A field whose
+ * name says secret (`password`, `token`, `code`, `hash`, `key`, `secret`,
+ * `cookie`, `credential`, `salt`, `otp`, `pin`… in any case or spelling) is
+ * refused with the call. Never put a credential under another name: every
+ * superadmin reads the log, and backups copy it.
+ */
+export type PluginAuditDetail = PluginAccountOperation & {
+    before?: Record<string, PluginAuditValue>;
+    after?: Record<string, PluginAuditValue>;
+};
+/** API 31 — which lines `auditLog` returns, newest first. */
+export type PluginAuditQuery = {
+    /** 1 to 1000, default 200; applied after the filters. */
+    limit?: number;
+    /** Only the lines of this operation. */
+    operationId?: string;
+    /** Only the lines about this target (`user:<id>`), as written. */
+    target?: string;
 };
 export type PluginProvisionInput = {
     email: string;
@@ -83,22 +129,41 @@ export type PluginSessionResponse = {
  * cookie). One plugin at a time holds it: the first to call it, until unloaded.
  */
 export type PluginAccountProvider = {
-    /** Creates an account. Never a superadmin. Refused beyond what the licence allows. */
-    provision(input: PluginProvisionInput): PluginProvisionedAccount;
+    /**
+     * Creates an account. Never a superadmin. Refused beyond what the licence allows.
+     * Audited as `user.create`, with the person behind the request when there is one.
+     *
+     * API 31 — `options.operationId` ties the creation to its gesture. Called
+     * again with the same operation for the same e-mail, while nobody ever signed
+     * in to that account, it finishes the creation instead of refusing a
+     * duplicate: the name, password and status given now replace the first ones,
+     * the account's sessions close, the line is `user.create.resume`, and the
+     * result says `resumed: true`. That is how a gesture cut after the account
+     * existed (the plugin's own write failed) is retried. Any other existing
+     * e-mail is still a `duplicate`.
+     */
+    provision(input: PluginProvisionInput, options?: PluginAccountOperation): PluginProvisionedAccount;
     /** Every account of the install, superadmins included, oldest first. */
     list(): PluginProviderAccount[];
     get(userId: string): PluginProviderAccount | undefined;
     /** The e-mail is compared the way the core stores it: trimmed, lower case. */
     findByEmail(email: string): PluginProviderAccount | undefined;
-    /** Changes an account that is not a superadmin; a superadmin is refused whole. */
-    update(userId: string, patch: PluginProviderAccountPatch): PluginProviderAccount;
+    /**
+     * Changes an account that is not a superadmin; a superadmin is refused whole.
+     * Each change is one audit line: `user.rename` and `user.enable` / `user.disable`
+     * keep the value before and after (API 31), `user.set_password` only says it changed.
+     * API 31 — `options.operationId` is written on those lines.
+     */
+    update(userId: string, patch: PluginProviderAccountPatch, options?: PluginAccountOperation): PluginProviderAccount;
     /**
      * Opens a browser session for an active account that is not a superadmin, as a login would.
      * An account whose address was never confirmed by its mailed code (every account
      * `provision` creates) gets a session limited to confirming it: until the code is in,
      * that account reaches only the core's email-verification routes, even after a new sign-in.
+     * Audited as `session.open`; from API 31 the line says whether the session is
+     * limited (`after.emailConfirmationRequired`) and carries `options.operationId`.
      */
-    openSession(userId: string, req: PluginSessionRequest, res: PluginSessionResponse): void;
+    openSession(userId: string, req: PluginSessionRequest, res: PluginSessionResponse, options?: PluginAccountOperation): void;
     /**
      * Reads one of the core's former account tables, whole, to migrate it into the
      * plugin's own database: a closed list, read only, for the holder only. The rows
@@ -108,11 +173,20 @@ export type PluginAccountProvider = {
     readLegacy(table: PluginLegacyAccountTable): Record<string, unknown>[];
     /**
      * Writes an audit line in the plugin's name (`plugin:<id>`), for the account of
-     * the current request when there is one. An action and a target, never a value.
+     * the current request when there is one. An action and a target.
+     *
+     * API 31 — `detail` adds the gesture's `operationId` and what changed
+     * (`before` / `after`, e.g. `{ groups: [...] }`), never a secret: see
+     * `PluginAuditDetail`. A detail that breaks its rules refuses the whole call
+     * (`invalid`), so nothing half-written reaches the log.
      */
-    audit(action: string, target?: string | null): void;
-    /** The latest lines of the install's audit log, newest first (1 to 1000, default 200). */
-    auditLog(limit?: number): PluginAuditEntry[];
+    audit(action: string, target?: string | null, detail?: PluginAuditDetail): void;
+    /**
+     * The latest lines of the install's audit log, newest first (1 to 1000, default 200).
+     * API 31 — a `PluginAuditQuery` narrows them to one operation or one target;
+     * a number is still the limit.
+     */
+    auditLog(query?: number | PluginAuditQuery): PluginAuditEntry[];
     /** Called when an account's status changes (disabled, enabled again). Returns the unsubscribe. */
     onAccountChanged(fn: (change: PluginAccountChange) => void): () => void;
     /**
@@ -138,8 +212,9 @@ export type PluginAccountProvider = {
      * Timon's mail service is not told, so a password reset by email stays refused
      * for that address until its owner confirms it with a code. Audited as
      * `user.email_confirmed_by_admin`. Absent on an older host: test `typeof` or declare 27.
+     * API 31 — `options.operationId` is written on that line.
      */
-    confirmEmail(userId: string): PluginProviderAccount;
+    confirmEmail(userId: string, options?: PluginAccountOperation): PluginProviderAccount;
 };
 /** Who reads the directory: the account behind the request, `null` when the request carries none. */
 export type PluginDirectoryViewer = {
@@ -158,6 +233,12 @@ export type PluginAuditEntry = {
     actor: string | null;
     action: string;
     target: string | null;
+    /** API 31 — the gesture the line belongs to; `null` when none was given. Absent on an older host. */
+    operationId?: string | null;
+    /** API 31 — the values before the change, when the line kept them. */
+    before?: Record<string, PluginAuditValue>;
+    /** API 31 — the values after the change, when the line kept them. */
+    after?: Record<string, PluginAuditValue>;
 };
 /** A right the core checks somewhere, as a role editor offers it. */
 export type PluginPermissionAction = {

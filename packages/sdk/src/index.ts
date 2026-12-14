@@ -371,9 +371,13 @@ export type {
  */
 export type {
   PluginAccountChange,
+  PluginAccountOperation,
   PluginAccountProvider,
   PluginAccountUser,
+  PluginAuditDetail,
   PluginAuditEntry,
+  PluginAuditQuery,
+  PluginAuditValue,
   PluginBackendAccount,
   PluginDirectoryEntry,
   PluginDirectoryViewer,

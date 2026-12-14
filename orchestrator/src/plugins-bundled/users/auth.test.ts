@@ -280,10 +280,26 @@ test('the account provider is named to an anonymous caller, and nothing else abo
   const none = await call('GET', '/api/auth/account-provider');
   assert.equal(none.status, 200, 'public: the invitation page has no session');
   assert.deepEqual(none.json, { provider: null });
+  const { registerPluginPublicPaths } = await import('../../plugins/public-paths.js');
   claimAccountProvider('team-directory');
   try {
+    // A provider that only opened `GET /invite/:token`: the page keeps the old form.
+    const closeOld = registerPluginPublicPaths('team-directory', [
+      { method: 'GET', path: '/invite/:token' }, { method: 'POST', path: '/invite/accept' },
+    ]);
     const held = await call('GET', '/api/auth/account-provider');
-    assert.deepEqual(held.json, { provider: 'team-directory' });
+    assert.deepEqual(held.json, { provider: 'team-directory', inviteLookup: 'path' });
+    closeOld();
+    // One that opened `POST /invite/lookup` reads the token from the body.
+    const closeNew = registerPluginPublicPaths('team-directory', [
+      { method: 'POST', path: '/invite/lookup' }, { method: 'POST', path: '/invite/accept' },
+    ]);
+    assert.deepEqual((await call('GET', '/api/auth/account-provider')).json, { provider: 'team-directory', inviteLookup: 'body' });
+    closeNew();
+    // Another plugin opening that path changes nothing for the holder.
+    const closeOther = registerPluginPublicPaths('someone-else', [{ method: 'POST', path: '/invite/lookup' }]);
+    assert.deepEqual((await call('GET', '/api/auth/account-provider')).json, { provider: 'team-directory', inviteLookup: 'path' });
+    closeOther();
   } finally {
     releaseAccountProvider('team-directory');
   }

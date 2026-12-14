@@ -56,6 +56,7 @@ import { bus } from '../../bus.js';
 import { providerMediaRoots } from '../../backends/provider-media.js';
 import { viewerFromRequest, type DbViewer, type RequestAuth, isPersonAuth } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { missionAccess, readMission } from '../../users/mission-shares.js';
 import { auditRequest, requestActor } from '../../users/audit-actor.js';
 import { conversionFormRefusal, conversionMissionOf, conversionToolCardRefusal } from '../../users/conversion-mission.js';
 import { backfillTraceSpans, rebuildMissionSpans } from '../../trace-span-backfill.js';
@@ -1164,11 +1165,15 @@ export function registerRoutes(
       return;
     }
     const timing = new ServerTiming();
-    const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
-    if (!m) {
+    // Reading, not control: a conversation shared with the caller opens here,
+    // read-only (`users/mission-shares.ts`). Every mutation keeps `getMission`.
+    const reached = missionAccess(req.params.id, viewerFromRequest(req));
+    if (!reached) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
     }
+    const m = reached.mission;
+    const readOnly = reached.access === 'read';
     const lightView = view === 'status';
     const delta = query && isDeltaQuery(query) ? readHistoryDelta(m.id, query.after) : null;
     const paging = query && !isDeltaQuery(query) ? query : null;
@@ -1265,8 +1270,11 @@ export function registerRoutes(
       turn_active: turnActive,
       turn_preparing: turnPreparing(m.id),
       turn_since: turn?.turnSince ?? null,
+      // A reader sees that the mission waits, never the card it could not answer.
       pending_action_at: pa?.created_at ?? null,
-      pending_action_id: pa?.id ?? null,
+      pending_action_id: readOnly ? null : pa?.id ?? null,
+      // `read`: shared with the caller, who reads it and does nothing else in it.
+      access: reached.access,
       // Tool and clock only (TODO #1094): the CLI and MCP readers learn the
       // mission waits on a person without the command it would run.
       pending_permission: pendingPermissionSummary(m.id),
@@ -1292,7 +1300,7 @@ export function registerRoutes(
   // reply names an earlier message that left its context (`reply-to.ts`).
   // Same scope as reading the mission; another mission's row is a 404.
   app.get('/api/missions/:id/messages/:eventId', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     if (!mission) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -1311,7 +1319,7 @@ export function registerRoutes(
   });
 
   app.get('/api/missions/:id/spans', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     if (!mission) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -1348,7 +1356,7 @@ export function registerRoutes(
   });
 
   app.get('/api/missions/:id/spans/:spanId', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     const span = mission ? dbApi.getSpan(mission.id, req.params.spanId) : undefined;
     if (!mission || !span) {
       res.status(404).json(apiError('span_not_found', 'span not found'));
@@ -1361,7 +1369,8 @@ export function registerRoutes(
   // as every read: someone else's mission and an absent one are both a 404.
   // Only files this daemon kept are served, by the name it minted.
   app.get('/api/missions/:id/media/:file', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    // A shared reader sees the pictures of the conversation it reads.
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     if (!mission) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
