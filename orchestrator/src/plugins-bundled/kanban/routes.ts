@@ -988,7 +988,11 @@ function visiblePipeline(req: express.Request, id: string): Pipeline | null {
 function rejectReadOnlyPipeline(req: express.Request, res: express.Response, p: Pipeline): boolean {
   if (pipelineWritableBy(p, viewerFromRequest(req))) return false;
   if (p.owner_user_id !== null && rejectPipelineProjects(req, res, p.definition, 'edit')) return true;
-  res.status(403).json(apiError('pipeline_read_only', 'this is a shared system pipeline: only a superadmin can change or delete it'));
+  // A `pipelines:read:all` holder sees another account's row without the role to change it.
+  const message = p.owner_user_id === null
+    ? 'this is a shared system pipeline: only a superadmin can change or delete it'
+    : 'this pipeline belongs to another account: you may read it, not change or delete it';
+  res.status(403).json(apiError('pipeline_read_only', message));
   return true;
 }
 
