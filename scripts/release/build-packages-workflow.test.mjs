@@ -45,13 +45,15 @@ test('the project\'s Mac builds releases only: a nightly builds on a hosted macO
   // The release Mac is named once, in runs-on, behind purpose release.
   assert.equal(
     wf.keyOf('build', 'runs-on'),
-    `\${{ matrix.os == 'mac' && inputs.purpose == 'release' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}`,
+    `\${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}`,
   );
   const selfHosted = wf.code.split('\n').filter((line) => /self-hosted"|timon-release/.test(line));
   assert.deepEqual(selfHosted.map((line) => line.trim().split(':')[0]), ['runs-on'], 'the release Mac appears in runs-on only');
   // What a nightly gets for macOS: hosted, arm64 like the release package.
-  assert.match(wf.job('build').join('\n'), /^ {10}- \{ os: mac, runner: macos-15 \}$/m);
-  assert.doesNotMatch(wf.job('build').join('\n'), /\{ os: mac, runner: \[self-hosted/);
+  assert.match(wf.job('build').join('\n'), /^ {10}- \{ os: mac, arch: arm64, runner: macos-15 \}$/m);
+  // The Intel Mac is built natively on a hosted runner, whatever the purpose.
+  assert.match(wf.job('build').join('\n'), /^ {10}- \{ os: mac, arch: x64, runner: macos-15-intel \}$/m);
+  assert.doesNotMatch(wf.job('build').join('\n'), /\{ os: mac, arch: \w+, runner: \[self-hosted/);
   // And a nightly that lands on a self-hosted runner anyway stops before any checkout or install.
   const check = wf.stepNamed('build', 'Check the request');
   assert.match(check, /RUNNER_KIND: \$\{\{ runner\.environment \}\}/);
@@ -61,7 +63,7 @@ test('the project\'s Mac builds releases only: a nightly builds on a hosted macO
 test('a nightly never waits for nor evicts a release: only a release leg holds the Mac group', () => {
   const concurrency = wf.blockOf('build', 'concurrency').map((line) => line.trim()).filter((line) => !line.startsWith('#'));
   assert.deepEqual(concurrency, [
-    "group: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && 'timon-mac-runner' || format('build-packages-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.os) }}",
+    "group: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && 'timon-mac-runner' || format('build-packages-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.os, matrix.arch) }}",
     'cancel-in-progress: false',
   ]);
   // Not a group of a caller: GitHub cancels the caller when they share one.
@@ -72,7 +74,8 @@ test('a nightly never waits for nor evicts a release: only a release leg holds t
 
 test('the Linux build tools are checked before the build, in one line', () => {
   const step = wf.stepNamed('build', 'Check the Linux build tools');
-  assert.match(step, /if: matrix\.os == 'linux'/);
+  // The musl compiler is the x86-64 one: the arm64 leg gets its own toolchain.
+  assert.match(step, /if: matrix\.os == 'linux' && matrix\.arch == 'x64'/);
   assert.match(step, /run: for tool in objdump gcc x86_64-linux-musl-gcc docker; do command -v "\$tool" >\/dev\/null \|\| \{ echo "::error::\$tool is missing on this runner"; exit 1; \}; done$/m);
   const order = wf.steps('build').map((s) => s.join('\n'));
   const at = (name) => order.findIndex((s) => s.includes(`name: ${name}`));
