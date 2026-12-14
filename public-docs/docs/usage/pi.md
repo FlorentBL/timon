@@ -33,6 +33,8 @@ Replies stream into the chat, with Pi's reasoning in its own block, and tool cal
 
 **Timon's own tools reach Pi**: the Kanban, questions, missions, memory and the other `timon` tools, plus the MCP servers configured for the agent (local commands and HTTP servers). Your own Pi extensions, skills and settings still apply in missions.
 
+Pi starts with the [core Timon tools](agent-tools.md#using-timon-tools-with-a-small-context-window). When Pi opens more tools, Timon can continue automatically up to three times in one turn. You still get a single result.
+
 ### Permissions
 
 Every tool call Pi makes goes through Timon first, and follows the agent's **permission mode**:
