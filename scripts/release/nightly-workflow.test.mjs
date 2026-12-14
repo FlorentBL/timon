@@ -123,10 +123,10 @@ test('a nightly never runs on the release Mac, nor waits for or evicts a release
   // build-packages.yml gives the project's Mac, and its concurrency group, to purpose release only.
   const packages = readWorkflow('build-packages.yml');
   const runsOn = packages.keyOf('build', 'runs-on');
-  assert.match(runsOn, /^\$\{\{ matrix\.os == 'mac' && matrix\.arch == 'arm64' && inputs\.purpose == 'release' && fromJSON\('\["self-hosted", "macOS", "ARM64", "timon-release"\]'\) \|\| matrix\.runner \}\}$/);
+  assert.match(runsOn, /^\$\{\{ matrix\.os == 'mac' && matrix\.arch == 'arm64' && inputs\.purpose == 'release' && vars\.TIMON_MAC_HOSTED_SIGNING != 'true' && fromJSON\('\["self-hosted", "macOS", "ARM64", "timon-release"\]'\) \|\| matrix\.runner \}\}$/);
   assert.match(packages.job('build').join('\n'), /\{ os: mac, arch: arm64, runner: macos-15 \}/);
   const group = packages.blockOf('build', 'concurrency').map((line) => line.trim()).find((line) => line.startsWith('group:'));
-  assert.match(group, /matrix\.os == 'mac' && matrix\.arch == 'arm64' && inputs\.purpose == 'release' && 'timon-mac-runner'/);
+  assert.match(group, /matrix\.os == 'mac' && matrix\.arch == 'arm64' && inputs\.purpose == 'release' && vars\.TIMON_MAC_HOSTED_SIGNING != 'true' && 'timon-mac-runner'/);
   assert.match(packages.blockOf('build', 'concurrency').join('\n'), /cancel-in-progress: false/);
 });
 
