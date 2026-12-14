@@ -5,7 +5,7 @@
  * task and for a routine alike. The administrator alone (mono-account) keeps
  * what it had.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +37,9 @@ const user = (email: string, isSuperadmin = false) =>
 const admin = user('admin@example.com', true);
 const ada = user('ada@example.com');
 const bob = user('bob@example.com');
+// A routine opens its task only for an account that may write the board
+// (`assertRoutineOwnerMayRun`): Ada's routine must reach the launch to be refused there.
+grantTestPermissions(dbApi, ada.id, ['kanban:write']);
 
 const refused = (fn: () => unknown, pattern: RegExp) => {
   assert.throws(fn, (err: unknown) => err instanceof BackendAccountError && err.code === 'unassigned' && pattern.test(err.message));
