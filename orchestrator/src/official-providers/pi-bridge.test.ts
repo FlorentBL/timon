@@ -601,11 +601,13 @@ function peer(bridgeLaunch: BridgeLaunch | null, stdin = new PassThrough(), requ
   const host: SessionHost = { emit: (ev) => { events.push(ev); }, requestPermission };
   const write = (record: Json): void => { stdout.write(`${JSON.stringify(record)}\n`); };
   const waitSent = async (type: string, n = 1): Promise<Sent> => {
-    for (;;) {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
       const found = sent.filter((c) => c.type === type);
       if (found.length >= n) return found[n - 1]!;
       await tick();
     }
+    throw new Error(`Pi RPC did not send ${type} #${n}`);
   };
   return { stdin, stdout, sent, events, host, write, waitSent, bridge: bridgeLaunch };
 }
@@ -1185,11 +1187,12 @@ test('the launch hands the bridge the mission\'s policy: its mode, the product\'
 const TOOLSET_SERVER = join(WORK, 'toolset-mcp.mjs');
 writeFileSync(TOOLSET_SERVER, `
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-const [store, moduleUrl] = process.argv.slice(2);
+const [store, moduleUrl, catalogueUrl] = process.argv.slice(2);
 const { createToolset } = await import(moduleUrl);
 const tool = (name) => ({ name, description: name + ' does its job.', inputSchema: { type: 'object', properties: {} } });
+const catalog = catalogueUrl ? await import(catalogueUrl) : null;
 const toolset = createToolset({
-  tools: ['kanban_mark_as_done', 'kanban_get', 'kanban_add', 'mission_spawn', 'agent_list'].map(tool),
+  tools: catalog?.TOOLS ?? ['kanban_mark_as_done', 'kanban_get', 'kanban_add', 'mission_spawn', 'agent_list'].map(tool),
   profile: 'task',
   table: {},
   readAccess: async () => ({ granted: [], denied: [] }),
@@ -1373,6 +1376,121 @@ test('tools opened during a run: one more prompt when it settles, inside the sam
   await tick();
   assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 3, 'a run that opened nothing is not continued');
   b.driver.close();
+});
+
+test('a scripted OpenAI-compatible endpoint calls the Pi tools on a continuation and after switching processes', async (t) => {
+  const snapshots: Array<Array<{ type: string; function: { name: string; description: unknown; parameters: unknown } }>> = [];
+  const history: Json[][] = [];
+  const script = ['tool_list', 'tool_get', null, 'health', null, 'health', null];
+  const mock = createServer(async (req, res) => {
+    try {
+      assert.equal(req.url, '/v1/chat/completions');
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as { tools: typeof snapshots[number]; messages: Json[] };
+      snapshots.push(body.tools);
+      history.push(body.messages);
+      assert.ok(snapshots.length <= script.length, 'the scripted turns are bounded');
+      const tool = script[snapshots.length - 1];
+      const args = tool === 'tool_list' ? { keyword: 'health' } : tool === 'tool_get' ? { names: ['health'] } : {};
+      if (tool) assert.ok(body.tools.some(({ function: fn }) => fn.name === timonTools(tool)[0]));
+      const assistant = tool ? {
+        role: 'assistant', content: null,
+        tool_calls: [{ id: `call_${snapshots.length}`, type: 'function', function: { name: timonTools(tool)[0], arguments: JSON.stringify(args) } }],
+      } : { role: 'assistant', content: 'Acceptance complete.' };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        id: `chat_${snapshots.length}`, object: 'chat.completion', model: 'mock',
+        choices: [{ index: 0, message: assistant, finish_reason: tool ? 'tool_calls' : 'stop' }],
+      }));
+    } catch (error) {
+      res.writeHead(400).end(String(error));
+    }
+  });
+  mock.listen(0, '127.0.0.1');
+  await once(mock, 'listening');
+  t.after(() => { mock.close(); mock.closeAllConnections(); });
+  const url = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1/chat/completions`;
+  const base = toolsetServer(toolsetStore());
+  const server = { ...base, args: [...base.args, new URL('../../bin/timon-mcp-catalog.mjs', import.meta.url).href] };
+
+  const start = async () => {
+    const pi = fakePi();
+    bridge.default(pi.api);
+    t.after(() => shutdown(pi));
+    const p = peer({ file: FILE, servers: [server], policy: POLICY });
+    const driver = driverOn(p);
+    t.after(() => driver.close());
+    const started = driver.start();
+    await answerState(p);
+    const list = await p.waitSent('get_commands');
+    p.write({ id: list.id, type: 'response', command: 'get_commands', success: true, data: { commands: [ourCommand()] } });
+    const config = await p.waitSent('prompt');
+    await runCommand(pi, argsOf(String(config.message)));
+    p.write({ type: 'extension_ui_request', id: 'report', method: 'notify', message: pi.notes[0] });
+    p.write({ id: config.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'handled' } });
+    assert.equal((await started).capabilities.mcp, true);
+    const run = async (n: number) => {
+      const sent = await p.waitSent('prompt', n);
+      p.write({ id: sent.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
+      p.write({ type: 'agent_start' });
+      // Pi snapshots active tools once per prompt. Continue reading the same schemas until the run settles.
+      const tools = [...pi.tools].map(([name, value]) => ({ type: 'function', function: { name, description: value.description, parameters: value.parameters } }));
+      const messages: Json[] = [{ role: 'user', content: sent.message }];
+      const previousNotes = pi.notes.length;
+      for (let i = 0; i < script.length; i++) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'mock', messages, tools }),
+        });
+        assert.ok(response.ok, await response.clone().text());
+        const body = await response.json() as { choices: Array<{ message: { content: string | null; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> } }> };
+        const assistant = body.choices[0]!.message;
+        if (!assistant.tool_calls?.length) {
+          for (const note of pi.notes.slice(previousNotes)) {
+            p.write({ type: 'extension_ui_request', id: 'notice', method: 'notify', message: note });
+          }
+          settle(p);
+          return sent;
+        }
+        messages.push(assistant);
+        for (const call of assistant.tool_calls) {
+          const tool = pi.tools.get(call.function.name);
+          assert.ok(tool, call.function.name);
+          const result = await tool.execute(call.id, JSON.parse(call.function.arguments));
+          messages.push({ role: 'tool', tool_call_id: call.id, content: textOf(result) });
+        }
+      }
+      assert.fail('the fake model never ended its run');
+    };
+    return { pi, p, driver, run };
+  };
+  const first = await start();
+  const turn = first.driver.prompt('Discover health.');
+  await first.run(2);
+  const continuation = await first.run(3);
+  assert.equal(continuation.message, continuationPrompt(timonTools('health')));
+  assert.deepEqual(await turn, { stopReason: 'end_turn' });
+  assert.equal(resultsOf(first.p).length, 1);
+  shutdown(first.pi);
+  first.driver.close();
+
+  const resumed = await start();
+  const again = resumed.driver.prompt('Call health again.');
+  await resumed.run(2);
+  assert.deepEqual(await again, { stopReason: 'end_turn' });
+  const core = snapshots[0]!;
+  const opened = snapshots[3]!;
+  assert.deepEqual(core.slice(0, 2).map(({ function: fn }) => fn.name), timonTools('tool_list', 'tool_get'));
+  assert.equal(new Set(core.map(({ function: fn }) => fn.name)).size, core.length);
+  assert.deepEqual(snapshots.slice(0, 3), [core, core, core]);
+  assert.deepEqual(opened.slice(0, -1), core);
+  assert.equal(opened.at(-1)?.function.name, timonTools('health')[0]);
+  assert.deepEqual(snapshots.slice(3), [opened, opened, opened, opened]);
+  assert.match(JSON.stringify(history[1]), /health/);
+  assert.match(JSON.stringify(history[2]), /Opened: health/);
+  assert.match(JSON.stringify(history[4]), /ran health/);
+  assert.match(JSON.stringify(history[6]), /ran health/);
+  t.diagnostic(`Pi RPC: ${core.length} schemas / ${Buffer.byteLength(JSON.stringify(core))} bytes at first, ${opened.length} / ${Buffer.byteLength(JSON.stringify(opened))} after opening and replay`);
 });
 
 test('the continuations of a turn are bounded: a model that opens tools at every run cannot keep the turn going', async () => {
