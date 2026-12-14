@@ -22,6 +22,8 @@ import { dbApi, type MissionRow } from './db.js';
 import { killAgent, type KillOrigin } from './agent.js';
 import { accountBlock, type AccountBlock } from './users/account-access.js';
 import { isPluginOwner } from './users/api-tokens.js';
+import { projectSharingEnforced } from './users/project-access.js';
+import { projectWorkRefusal } from './users/project-work.js';
 
 export const SUSPENSION_GRACE_MS = 60_000;
 
@@ -81,5 +83,45 @@ export function stopMissionsOfBlockedAccounts(now: number = Date.now(), kill: Ki
   // An account served again, or with nothing left running, starts a new grace next time.
   for (const account of [...suspendedSince.keys()]) if (!suspended.has(account)) suspendedSince.delete(account);
   if (stopped > 0) console.warn(`[access] ${stopped} running mission(s) stopped: their account may no longer act`);
+  return stopped;
+}
+
+/** First sweep that found each mission on a project its account may no longer launch on, with no source to ask. */
+const outOfProjectSince = new Map<string, number>();
+
+/**
+ * Stops the running missions whose account may no longer launch work on the
+ * mission's project (`users/project-work.ts`): removed from it, or lowered to
+ * reader. At once when the membership source says so; after the same grace as
+ * a suspension while no plugin names the members (a reload of the Multi-user
+ * plugin must not kill every member's work). `userId` limits the sweep to one
+ * account, after a change of its memberships. The conversation stays, in the
+ * project's history.
+ */
+export function stopMissionsOutOfProject(now: number = Date.now(), kill: Kill = killAgent, userId?: string): number {
+  if (!projectSharingEnforced()) {
+    outOfProjectSince.clear();
+    return 0;
+  }
+  const waiting = new Set<string>();
+  let stopped = 0;
+  for (const mission of dbApi.listRunningMissions()) {
+    const account = missionAccount(mission);
+    if (!account || (userId !== undefined && account !== userId)) continue;
+    const refusal = projectWorkRefusal(account, dbApi.missionProjectOf(mission));
+    if (!refusal) continue;
+    if (refusal === 'wait') {
+      waiting.add(mission.id);
+      const since = outOfProjectSince.get(mission.id) ?? now;
+      outOfProjectSince.set(mission.id, since);
+      if (now - since < SUSPENSION_GRACE_MS) continue;
+    }
+    const outcome = kill(mission.id, { source: 'project access ended', detail: 'the account may no longer launch work on this project' });
+    if (outcome !== 'not_found') stopped++;
+  }
+  if (userId === undefined) {
+    for (const id of [...outOfProjectSince.keys()]) if (!waiting.has(id)) outOfProjectSince.delete(id);
+  }
+  if (stopped > 0) console.warn(`[access] ${stopped} running mission(s) stopped: their account left the mission's project`);
   return stopped;
 }

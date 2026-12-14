@@ -28,7 +28,9 @@ import { pruneEgressJournal } from '../../egress/journal.js';
 import { registerEgressRoutes } from '../../egress/routes.js';
 import { registerFenceGrantRoutes } from './fence-grant-routes.js';
 import { registerMissionShareRoutes } from './share-routes.js';
-import { stopMissionsOfAccount, stopMissionsOfBlockedAccounts } from '../../account-revocation.js';
+import { stopMissionsOfAccount, stopMissionsOfBlockedAccounts, stopMissionsOutOfProject } from '../../account-revocation.js';
+import { killAgent } from '../../agent.js';
+import { onProjectMembershipChange } from '../../users/project-access.js';
 import { LIVE_CONNECTION_SWEEP_MS } from '../../users/live-connections.js';
 import { onAccountChange } from '../../users/account-changes.js';
 import { bus, type BusEvent } from '../../bus.js';
@@ -142,7 +144,7 @@ export function apply(ctx: Context): void {
   // disabled, at the next sweep for a licence that no longer serves it.
   ctx.effect(() => {
     const sweep = (): void => {
-      try { stopMissionsOfBlockedAccounts(); }
+      try { stopMissionsOfBlockedAccounts(); stopMissionsOutOfProject(); }
       catch (err) { console.warn(`[access] mission sweep failed: ${(err as Error).message}`); }
     };
     const timer = setInterval(sweep, LIVE_CONNECTION_SWEEP_MS);
@@ -152,7 +154,12 @@ export function apply(ctx: Context): void {
     const offAccount = onAccountChange((change) => {
       if (change.status !== 'active') stopMissionsOfAccount(change.userId);
     });
-    return () => { clearInterval(timer); bus.off('event', onEvent); offAccount(); };
+    // Removed from a project: that account's missions on it stop now, not at the next sweep.
+    const offMembership = onProjectMembershipChange((userId) => {
+      try { stopMissionsOutOfProject(Date.now(), killAgent, userId); }
+      catch (err) { console.warn(`[access] project mission sweep failed: ${(err as Error).message}`); }
+    });
+    return () => { clearInterval(timer); bus.off('event', onEvent); offAccount(); offMembership(); };
   });
 
   ctx.effect(() => {

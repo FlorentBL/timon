@@ -1,6 +1,7 @@
 import { daemonMessage } from './daemon-message.js';
 import type { DispatchHold } from './dispatch-wait.js';
 import { assertAccountMayAct } from './users/account-access.js';
+import { assertMissionProjectOpen } from './users/project-work.js';
 import { noteProviderSignedIn, noteProviderSignedOut } from './backends/sign-in-state.js';
 import { assertLicensedExecution } from './license/capabilities.js';
 import { licenseState } from './license/runtime.js';
@@ -2700,6 +2701,7 @@ async function spawnTurn(args: {
   // Exclude this turn when deciding whether any prior context survived.
   const historyEventId = dbApi.getLastEventId(missionId);
   assertAccountMayAct(missionRow?.owner_user_id);
+  assertMissionProjectOpen(missionRow);
   if (missionRow) {
     const workflowRun = missionRow.workflow_run_id ? dbApi.getWorkflowRun(missionRow.workflow_run_id) : null;
     const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
@@ -3421,7 +3423,11 @@ export async function sendToAgent(
   turn: { agentCommand?: boolean; replayContext?: boolean } = {},
 ): Promise<SendOutcome> {
   assertLicensedExecution(licenseState());
-  assertAccountMayAct(dbApi.getMission(missionId)?.owner_user_id);
+  {
+    const sendRow = dbApi.getMission(missionId);
+    assertAccountMayAct(sendRow?.owner_user_id);
+    assertMissionProjectOpen(sendRow);
+  }
   if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // A new input starts a new turn: a replay still waiting would answer a
   // request nobody is asking any more.
@@ -4741,6 +4747,7 @@ export async function steerMission(
   assertLicensedExecution(licenseState());
   const mission = dbApi.getMission(missionId);
   assertAccountMayAct(mission?.owner_user_id);
+  assertMissionProjectOpen(mission);
   if (!mission) return { outcome: 'not_running' };
   const live = running.get(missionId);
   if (!live || !live.turnActive) return { outcome: 'no_turn' };

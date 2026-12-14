@@ -7,6 +7,7 @@ import {
   isSelfMergePipeline,
   MAX_BLIND_QUOTA_DEATHS,
   MAX_SYSTEM_REQUEUES,
+  taskProjectOf,
   type MissionRow,
   type TaskInterruptionOutcome,
   type SeriesPlanLandingRecord,
@@ -38,6 +39,7 @@ import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { accountBlock, accountHolds } from './users/account-access.js';
+import { projectWorkRefusal } from './users/project-work.js';
 import { permissionSourceHolder } from './users/permission-source.js';
 import { orchestratorForProject } from './main-agent.js';
 import { messageTime } from './message-dates.js';
@@ -1178,7 +1180,9 @@ function ownerWait(task: TaskRow, why: string): true {
  *  - no plugin provides rights right now (the Multi-user plugin reloading or
  *    turned off while the account provider is still held): no right can be
  *    read, so none was withdrawn — the task waits too, rather than being
- *    blocked for a person to put back.
+ *    blocked for a person to put back;
+ *  - it may no longer launch work on the task's project (removed from it, or
+ *    lowered to reader): blocked; while no plugin names the members, it waits.
  * `true` when the task must not start this tick.
  */
 export function ownerHold(task: TaskRow): boolean {
@@ -1197,6 +1201,18 @@ export function ownerHold(task: TaskRow): boolean {
     blockTask(task,
       `The account this task runs for no longer holds ${TASK_QUEUE_PERMISSION}: it was not started. Give the right back, or give the task to another account, then put it back in the queue.`,
       daemonMessage('task_owner_lacks_right', { permission: TASK_QUEUE_PERMISSION }));
+    return true;
+  }
+  // Removed from the task's project (or lowered to reader) since the task was
+  // queued: the card stays in the project's history, nothing runs in that
+  // account's name there.
+  const project = projectWorkRefusal(task.owner_user_id, taskProjectOf(task));
+  if (project === 'wait') return ownerWait(task, 'no plugin names the project members right now');
+  if (project === 'left') {
+    ownerWaitLogged.delete(task.id);
+    blockTask(task,
+      'The account this task runs for may no longer launch work on its project: it was not started. Give the account its access to the project back, or give the task to another member, then put it back in the queue.',
+      daemonMessage('task_owner_left_project'));
     return true;
   }
   ownerWaitLogged.delete(task.id);

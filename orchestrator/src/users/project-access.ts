@@ -32,6 +32,7 @@
 import { dbApi, type DbViewer } from '../db.js';
 import { setProjectRowScope, type ProjectRowScope } from './owned.js';
 import { grantsAllow } from './permissions.js';
+import { requestLiveConnectionSweep } from './live-connections.js';
 
 export const PROJECT_ROLES = ['reader', 'contributor', 'manager'] as const;
 export type ProjectRole = (typeof PROJECT_ROLES)[number];
@@ -80,6 +81,29 @@ let membersOnlyCache: boolean | null = null;
 
 export class ProjectMembershipSourceHeldError extends Error {}
 
+type MembershipListener = (userId: string | undefined) => void;
+const membershipListeners = new Set<MembershipListener>();
+
+/**
+ * Called after the memberships may have changed: for one account (`userId`),
+ * or for every account (a source registered, released, or invalidated as a
+ * whole). What lasts in an account's name (running missions, open streams)
+ * listens here to end on a project the account left. Returns the unsubscribe.
+ */
+export function onProjectMembershipChange(fn: MembershipListener): () => void {
+  membershipListeners.add(fn);
+  return () => { membershipListeners.delete(fn); };
+}
+
+function membershipChanged(userId?: string): void {
+  // An open stream of a mission of that project ends at the sweep (`sse.ts`).
+  requestLiveConnectionSweep();
+  for (const fn of membershipListeners) {
+    try { fn(userId); }
+    catch (err) { console.warn(`[project-access] membership listener failed: ${(err as Error).message}`); }
+  }
+}
+
 export function isProjectRole(value: unknown): value is ProjectRole {
   return typeof value === 'string' && (PROJECT_ROLES as readonly string[]).includes(value);
 }
@@ -121,14 +145,18 @@ export function registerProjectMembershipSource(pluginId: string, fn: ProjectMem
   switchToMembersOnly();
   const mine: Held = { pluginId, fn, cache: new Map() };
   held = mine;
+  membershipChanged();
   return {
     invalidate(userId?: string) {
       if (held !== mine) return;
       if (userId === undefined) mine.cache.clear();
       else mine.cache.delete(userId);
+      membershipChanged(userId);
     },
     release() {
-      if (held === mine) held = null;
+      if (held !== mine) return;
+      held = null;
+      membershipChanged();
     },
   };
 }
