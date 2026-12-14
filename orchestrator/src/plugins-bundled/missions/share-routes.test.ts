@@ -256,6 +256,40 @@ test('shared with Bob: he reads that conversation, read-only, and nothing around
   assert.deepEqual(((await call('GET', `${M}/shares`, 'alice')).json.shares as { name: string }[]).map((s) => s.name), ['Bob']);
 });
 
+test('shared with Bob: the approval card and every other write still answer only to Alice', async () => {
+  assert.equal((await call('GET', M, 'bob')).json.access, 'read', 'the share of the previous test holds');
+  const pending = requestPermission({
+    mission_id: aliceMission, agent: AGENT, tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: 'tu-shared',
+  });
+  try {
+    const cardId = listPending(aliceMission)[0]!.id;
+    assert.equal((await call('GET', M, 'bob')).json.pending_action_id, null, 'he sees that it waits, not the card');
+    assert.deepEqual((await call('GET', `/api/permissions?mission_id=${aliceMission}`, 'bob')).json.pending, []);
+    const answer = await call('POST', `/api/permissions/${cardId}/resolve`, 'bob', { behavior: 'allow' });
+    assert.equal(answer.status, 404);
+    assert.equal(listPending(aliceMission).length, 1, 'still waiting for Alice');
+  } finally {
+    resolvePermission(listPending(aliceMission)[0]!.id, { behavior: 'deny', message: 'test over' });
+    await pending;
+  }
+  const writes: Array<[string, string, unknown]> = [
+    ['POST', `${M}/media`, { path: '/tmp/none.png' }],
+    ['POST', `${M}/messages`, { text: 'words put in the agent\'s mouth' }],
+    ['POST', `${M}/rewind`, { event_id: 1 }],
+    ['POST', `${M}/compact`, {}],
+    ['POST', `${M}/reasoning-effort`, { effort: 'low' }],
+    ['POST', `${M}/backend`, { backend: 'memory-global' }],
+    ['POST', `${M}/purge`, {}],
+    ['POST', `${M}/spans/rebuild`, {}],
+  ];
+  for (const [method, path, body] of writes) {
+    const reply = await call(method, path, 'bob', body);
+    assert.ok(reply.status === 404 || reply.status === 403, `bob ${method} ${path} → ${reply.status}`);
+  }
+  assert.match(JSON.stringify(dbApi.listEvents(aliceMission)), /alice-private-transcript/, 'nothing rewound nor purged');
+  assert.doesNotMatch(JSON.stringify(dbApi.listEvents(aliceMission)), /agent's mouth/);
+});
+
 test('a share never hands over the provider session: resuming it stays Alice\'s', () => {
   assert.equal(resolveSpawnResume(AGENT, randomUUID(), SESSION, null, alice.id), SESSION);
   assert.equal(resolveSpawnResume(AGENT, randomUUID(), SESSION, null, bob.id), null);
