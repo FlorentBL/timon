@@ -1,7 +1,7 @@
 /**
  * The series planner card, mounted for real (slices 12 and 13): one stacked
- * card per bloc, a Pipeline dropdown in three groups, beside it the Models
- * menu and, for a Kanban bloc, the Integration menu, one panel open at a time,
+ * card per bloc, a Pipeline dropdown in three groups, beside it one Customise
+ * button whose panel holds the Models and, for a Kanban bloc, Integration tabs,
  * held blocs with the person's note, Launch at the right above and below the
  * blocs counting tasks and missions apart, and the receipt once sent.
  *
@@ -177,10 +177,24 @@ const bloc = (name: string) => document.querySelector<HTMLElement>(`[data-testid
 const menu = (name: string) => bloc(name).querySelector<HTMLButtonElement>('[data-testid="bloc-destination"]')!;
 /** An entry of the open Pipeline dropdown (portaled to the body). */
 const pipelineOption = (id: string) => document.querySelector<HTMLButtonElement>(`[data-testid="bloc-destination-list"] [data-pipeline-option="${id}"]`);
-const modelsLine = (name: string) => bloc(name).querySelector<HTMLButtonElement>('[data-testid="bloc-models"]');
+/** A bloc's Customise button, or null when it has none. */
+const customise = (name: string) => bloc(name).querySelector<HTMLButtonElement>('[data-testid="bloc-customise"]');
+/** The Customise panel under the row, when open. */
+const customisePanel = (name: string) => bloc(name).querySelector<HTMLElement>('[data-testid="bloc-customise-panel"]');
+/** One tab of the open Customise panel. */
+const tab = (name: string, key: 'models' | 'integration') => bloc(name).querySelector<HTMLButtonElement>(`[role="tab"][data-tab="${key}"]`);
+/** The tab the open panel shows. */
+const shownTab = (name: string) => customisePanel(name)?.getAttribute('data-tab') ?? null;
+const dotOf = (el: Element) => el.querySelector('[data-testid="bloc-change-dot"]');
 const modelsPanel = (name: string) => bloc(name).querySelector<HTMLElement>('[data-testid="bloc-models-panel"]');
-/** The labels of a bloc's row of menus, in order. */
-const menuLabels = (name: string) => Array.from(bloc(name).querySelectorAll('[data-testid="bloc-menus"] > div > span:first-child')).map((s) => s.textContent);
+/** What a bloc's row holds, in order. */
+const rowItems = (name: string) => Array.from(bloc(name).querySelector('[data-testid="bloc-menus"]')!.children).map((c) => c.getAttribute('data-testid'));
+/** Opens a bloc's Customise panel, on its Models tab when it has two. */
+async function openModels(r: Awaited<ReturnType<typeof mount>>, name: string) {
+  if (!customisePanel(name)) await r.click(customise(name)!);
+  const models = tab(name, 'models');
+  if (models && models.getAttribute('aria-selected') !== 'true') await r.click(models);
+}
 /** A cell of the Models panel, by its title ("Model of the Coder for A"). */
 const modelCell = (name: string, title: string) =>
   Array.from(bloc(name).querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')).find((b) => b.title === `${title} for ${name}`)!;
@@ -221,26 +235,36 @@ test('one stacked card per bloc: its name, why and parts on top; below, its row 
     assert.match(bottom.className, /bg-foreground\/\[0\.06\]/);
     for (const el of [card, top, bottom]) assert.ok(!/\bborder-[tblrxy]\b|\bdivide-/.test(el.className), 'no line between the halves');
     assert.ok(top.querySelector('[data-testid="bloc-parts"]') && bottom.querySelector('[data-testid="bloc-menus"]'));
-    // No project, no Integration: Pipeline and Models.
-    assert.deepEqual(menuLabels('Card'), ['Pipeline', 'Models']);
+    // The row: the Pipeline dropdown and the Customise button, nothing else.
+    assert.deepEqual(rowItems('Card'), ['bloc-pipeline', 'bloc-customise']);
+    assert.equal(bloc('Card').querySelector('[data-testid="bloc-pipeline"] > span')!.textContent, 'Pipeline');
     assert.equal(menu('Card').getAttribute('aria-label'), 'Pipeline of Card');
     assert.equal(menu('Card').textContent, 'Code, review, merge, doc');
     assert.equal(menu('Card').value, 'full');
     assert.equal(menu('Engine').value, 'code-self');
     assert.equal(menu('Order').value, 'wait');
-    // Below about 700px the menus stack; above, one row.
-    assert.match(card.querySelector('[data-testid="bloc-menus"]')!.className, /grid-cols-1 .*min-\[700px\]:grid-cols-/);
+    // The dropdown keeps a bounded width that shrinks; the button sits right after it.
+    assert.match(card.querySelector('[data-testid="bloc-menus"]')!.className, /\bflex\b/);
+    assert.match(card.querySelector('[data-testid="bloc-pipeline"]')!.className, /flex-\[0_1_360px\]/);
+    assert.match(customise('Card')!.className, /flex-none/);
   } finally { await r.unmount(); }
 });
 
-test('a Kanban bloc of a job with a project shows one row of three labelled menus: Pipeline, Models, Integration', async () => {
+test('a Kanban bloc of a job with a project: the row holds the Pipeline dropdown and one Customise button; no Models or Integration menu, no summary', async () => {
   const r = await mount(landed(PR_LANDING));
   try {
-    assert.deepEqual(menuLabels('A'), ['Pipeline', 'Models', 'Integration']);
-    assert.equal(modelsLine('A')!.textContent, 'The pipeline\'s');
-    assert.equal(lineText(), 'On a branch, merged into main at the end');
-    assert.equal(integration().title, 'Branch feat/branch-job, a pull request into main at the end', 'the branch named in its tooltip');
-    for (const name of ['A']) assert.ok(!bloc(name).querySelector('select'), 'no native select left');
+    assert.deepEqual(rowItems('A'), ['bloc-pipeline', 'bloc-customise']);
+    assert.equal(bloc('A').querySelector('[data-testid="bloc-menus"]')!.textContent, 'PipelineCode, review, merge, docCustomise');
+    for (const gone of ['bloc-models', 'bloc-integration']) assert.ok(!bloc('A').querySelector(`[data-testid="${gone}"]`), `no ${gone} menu`);
+    const button = customise('A')!;
+    assert.equal(button.textContent, 'Customise');
+    assert.equal(button.getAttribute('aria-label'), 'Customise: A');
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    assert.equal(button.title, 'Models and integration of this bloc');
+    assert.equal(button.getAttribute('data-changed'), null);
+    assert.ok(!dotOf(button));
+    assert.ok(!customisePanel('A'));
+    assert.ok(!bloc('A').querySelector('select'), 'no native select left');
   } finally { await r.unmount(); }
 });
 
@@ -269,14 +293,14 @@ test('the Pipeline menu is the app\'s dropdown, in three groups: the pipelines (
   } finally { await r.unmount(); }
 });
 
-test('a bloc that goes to no pipeline shows only the Pipeline menu and its one-line hint', async () => {
+test('a bloc done in this mission or held back shows only the Pipeline dropdown and its one-line hint, no button', async () => {
   const r = await mount(landed(PR_LANDING));
   try {
     await r.select(menu('A'), 'here');
-    assert.deepEqual(menuLabels('A'), ['Pipeline']);
+    assert.deepEqual(rowItems('A'), ['bloc-pipeline']);
     assert.equal(bloc('A').querySelector('[data-testid="bloc-hint"]')!.textContent, 'The pilot does it in this conversation.');
     await r.select(menu('A'), 'wait');
-    assert.deepEqual(menuLabels('A'), ['Pipeline']);
+    assert.deepEqual(rowItems('A'), ['bloc-pipeline']);
     assert.match(bloc('A').querySelector('[data-testid="bloc-hint"]')!.textContent!, /does not leave this round/);
     await r.select(menu('A'), 'full');
     assert.ok(!bloc('A').querySelector('[data-testid="bloc-hint"]'));
@@ -312,7 +336,7 @@ test('a held bloc is dimmed with what is missing, and returns the person\'s note
     assert.equal(order.getAttribute('data-state'), 'wait');
     assert.match(order.querySelector('[data-testid="bloc-parts"]')!.className, /opacity-55/);
     assert.equal(order.querySelector('[data-testid="bloc-why"]')!.textContent, 'For the pilot: Nobody looked at the engine yet.');
-    assert.ok(!modelsLine('Order'), 'a held bloc carries no models');
+    assert.ok(!customise('Order'), 'a held bloc carries no models');
     const note = order.querySelector<HTMLInputElement>('[data-testid="bloc-note"]')!;
     assert.equal(note.placeholder, 'Your answer to the pilot, if you have it');
     await r.type(note, 'Look at the dispatcher first');
@@ -390,19 +414,22 @@ test('the launch counts the tasks sent to the Kanban and the missions opened apa
   } finally { await r.unmount(); }
 });
 
-test('Models says its state at rest; its panel has the roles as columns, a Model and a Fallback row; a change applies to that bloc, in the accent colour, and resets in one click', async () => {
+test('Customise opens the Models panel under the row: the roles as columns, a Model and a Fallback row; a change applies to that bloc and resets in one click', async () => {
   const r = await mount(planned);
   try {
-    const line = modelsLine('Card')!;
-    assert.equal(line.getAttribute('aria-expanded'), 'false');
-    assert.equal(line.textContent, 'The pipeline\'s');
-    assert.equal(line.getAttribute('aria-label'), 'Models of Card');
+    const button = customise('Card')!;
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    assert.equal(button.title, 'Models of this bloc', 'no project: models only');
     assert.ok(!modelsPanel('Card'));
-    await r.click(line);
-    const panel = modelsPanel('Card')!;
+    await r.click(button);
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
+    assert.equal(button.textContent, 'Close');
+    const outer = customisePanel('Card')!;
     // Under the row, on the bloc's full width.
-    assert.equal(panel.parentElement, bloc('Card').querySelector('[data-testid="bloc-bottom"]'));
-    assert.equal(line.getAttribute('aria-controls'), panel.id);
+    assert.equal(outer.parentElement, bloc('Card').querySelector('[data-testid="bloc-bottom"]'));
+    assert.equal(button.getAttribute('aria-controls'), outer.id);
+    assert.ok(!outer.querySelector('[role="tablist"]'), 'one content, no tabs');
+    const panel = modelsPanel('Card')!;
     assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-row]')).map((h) => [h.getAttribute('data-bloc-row'), h.textContent]),
       [['code', 'Coder'], ['review', 'Reviewer'], ['merge', 'Merger'], ['doc', 'Docs']]);
     assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-column]')).map((c) => c.getAttribute('data-bloc-column')), ['main', 'fallback']);
@@ -421,18 +448,17 @@ test('Models says its state at rest; its panel has the roles as columns, a Model
     await r.choose(codeMain, 'Opus', 'Anthropic');
     await r.choose(codeFallback, 'GPT-5.5');
     assert.equal(codeMain.getAttribute('data-changed'), 'true');
-    assert.equal(modelsLine('Card')!.textContent, '2 changed for this bloc');
-    assert.equal(modelsLine('Card')!.getAttribute('data-changed'), 'true');
-    assert.match(modelsLine('Card')!.className, /text-primary/, 'the accent colour');
     // The other blocs are untouched.
-    assert.equal(modelsLine('Engine')!.textContent, 'The pipeline\'s');
+    assert.equal(customise('Engine')!.textContent, 'Customise');
     await r.launch();
     assert.deepEqual(r.answers[0]!.groups, {
       Card: { code: { backend: 'claude', model: 'opus', fallbackBackend: 'codex', fallbackModel: 'gpt-5.5' } },
     });
     await r.click(bloc('Card').querySelector<HTMLButtonElement>('[data-testid="bloc-models-reset"]')!);
-    assert.equal(modelsLine('Card')!.textContent, 'The pipeline\'s');
     assert.ok(!bloc('Card').querySelector('[data-testid="bloc-models-reset"]'), 'nothing left to reset');
+    await r.click(button);
+    assert.ok(!customisePanel('Card'), 'a second click folds it');
+    assert.equal(button.textContent, 'Customise');
     await r.launch();
     assert.equal('groups' in r.answers[1]!, false);
   } finally { await r.unmount(); }
@@ -441,58 +467,129 @@ test('Models says its state at rest; its panel has the roles as columns, a Model
 test('the presets wrap instead of overflowing the panel', async () => {
   const r = await mount(planned);
   try {
-    await r.click(modelsLine('Card')!);
+    await openModels(r, 'Card');
     const chips = modelsPanel('Card')!.querySelector<HTMLElement>('[data-testid="preset-chips"]')!;
     assert.match(chips.className, /flex-wrap/);
     assert.ok(!/overflow-x-auto/.test(chips.className));
   } finally { await r.unmount(); }
 });
 
-test('only one panel is open at a time, under the row', async () => {
+test('the Customise panel holds two tabs, Models and Integration, as a real tablist the arrows move along', async () => {
   const r = await mount(landed(PR_LANDING));
   try {
-    await r.click(modelsLine('A')!);
-    assert.ok(modelsPanel('A'));
-    assert.ok(!branchPanel());
-    await r.click(integration());
-    assert.ok(branchPanel(), 'Integration opens');
-    assert.ok(!modelsPanel('A'), 'and Models folds');
-    assert.equal(modelsLine('A')!.getAttribute('aria-expanded'), 'false');
-    assert.equal(integration().getAttribute('aria-expanded'), 'true');
-    assert.equal(branchPanel()!.parentElement, bloc('A').querySelector('[data-testid="bloc-bottom"]'));
-    await r.click(integration());
-    assert.ok(!branchPanel() && !modelsPanel('A'), 'a second click folds it');
+    await r.click(customise('A')!);
+    const list = customisePanel('A')!.querySelector<HTMLElement>('[role="tablist"]')!;
+    assert.equal(list.getAttribute('aria-label'), 'Customise A');
+    const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    assert.deepEqual(tabs.map((b) => [b.dataset.tab, b.textContent]), [['models', 'Models'], ['integration', 'Integration']]);
+    assert.equal(shownTab('A'), 'models', 'nothing changed: it opens on Models');
+    assert.deepEqual(tabs.map((b) => [b.getAttribute('aria-selected'), b.tabIndex]), [['true', 0], ['false', -1]]);
+    const content = customisePanel('A')!.querySelector<HTMLElement>('[role="tabpanel"]')!;
+    assert.equal(content.getAttribute('aria-labelledby'), tab('A', 'models')!.id);
+    assert.equal(tab('A', 'models')!.getAttribute('aria-controls'), content.id);
+    assert.ok(modelsPanel('A') && !branchPanel());
+    await r.click(tab('A', 'integration')!);
+    assert.ok(branchPanel() && !modelsPanel('A'), 'one tab at a time');
+    assert.equal(content.getAttribute('aria-labelledby'), tab('A', 'integration')!.id);
+    assert.equal(tab('A', 'integration')!.title, 'Branch feat/branch-job, a pull request into main at the end', 'the branch named in its tooltip');
+    await r.key(tab('A', 'integration')!, 'ArrowRight');
+    assert.equal(shownTab('A'), 'models', 'the arrows wrap around');
+    assert.equal(document.activeElement, tab('A', 'models'));
+    await r.key(tab('A', 'models')!, 'End');
+    assert.equal(shownTab('A'), 'integration');
+    assert.equal(document.activeElement, tab('A', 'integration'));
+    await r.key(tab('A', 'integration')!, 'ArrowLeft');
+    assert.equal(shownTab('A'), 'models');
+    // No line between the tabs and their content.
+    for (const el of [customisePanel('A')!, list]) assert.ok(!/\bborder-[tblrxy]?\b|\bdivide-/.test(el.className));
   } finally { await r.unmount(); }
 });
 
-test('a new destination starts from its own models: a new mission has one model column and no fallback', async () => {
-  const r = await mount(planned);
+test('a change for this series marks the closed button "Customised" with a dot and a tooltip, and its tab with the same dot; the panel opens on the tab that holds it', async () => {
+  branchRoute = (branch) => Response.json({ ok: true, branch });
+  const r = await mount(landed(PR_LANDING));
   try {
-    await r.click(modelsLine('Card')!);
-    await r.choose(modelCell('Card', 'Model of the Coder'), 'Opus', 'Anthropic');
-    await r.select(menu('Card'), 'new-mission');
-    assert.ok(!modelsPanel('Card'), 'a new destination folds the panel');
-    assert.equal(modelsLine('Card')!.textContent, 'The usual one');
-    assert.equal(bloc('Card').querySelector('[data-testid="bloc-hint"]')!.textContent, 'A mission opens for this bloc.');
-    await r.click(modelsLine('Card')!);
-    const panel = modelsPanel('Card')!;
+    const button = customise('A')!;
+    const closeAndRead = async () => {
+      await r.click(button);
+      assert.ok(!customisePanel('A'));
+      return { text: button.textContent, dot: dotOf(button) !== null, title: button.title, changed: button.getAttribute('data-changed') };
+    };
+    // A fallback.
+    await r.click(button);
+    await r.choose(modelCell('A', 'Fallback of the Coder'), 'GPT-5.5');
+    assert.equal(button.textContent, 'Close', 'open, it reads Close');
+    assert.ok(!dotOf(button));
+    assert.ok(dotOf(tab('A', 'models')!), 'the tab that holds the change has the dot');
+    assert.equal(tab('A', 'models')!.getAttribute('data-changed'), 'true');
+    assert.ok(!dotOf(tab('A', 'integration')!));
+    assert.deepEqual(await closeAndRead(), { text: 'Customised', dot: true, title: 'Changed for this series: 1 model', changed: 'true' });
+    // A model.
+    await r.click(button);
+    assert.equal(shownTab('A'), 'models', 'it opens on the tab that holds the change');
+    await r.choose(modelCell('A', 'Model of the Coder'), 'Opus', 'Anthropic');
+    assert.deepEqual(await closeAndRead(), { text: 'Customised', dot: true, title: 'Changed for this series: 2 models', changed: 'true' });
+    // The integration.
+    await r.click(button);
+    await r.click(tab('A', 'integration')!);
+    await r.click(card('keep'));
+    assert.ok(dotOf(tab('A', 'integration')!));
+    assert.ok(dotOf(tab('A', 'models')!));
+    assert.deepEqual(await closeAndRead(), {
+      text: 'Customised', dot: true, title: 'Changed for this series: 2 models and the integration (Branch feat/branch-job, kept)', changed: 'true',
+    });
+    await r.click(button);
+    assert.equal(shownTab('A'), 'integration', 'both changed: the Integration tab first');
+    // Models back to the pipeline's: the integration alone.
+    await r.click(tab('A', 'models')!);
+    await r.click(bloc('A').querySelector<HTMLButtonElement>('[data-testid="bloc-models-reset"]')!);
+    assert.ok(!dotOf(tab('A', 'models')!));
+    assert.deepEqual(await closeAndRead(), {
+      text: 'Customised', dot: true, title: 'Changed for this series: the integration (Branch feat/branch-job, kept)', changed: 'true',
+    });
+    await r.click(button);
+    assert.equal(shownTab('A'), 'integration');
+    await r.click(resetBranch()!);
+    assert.deepEqual(await closeAndRead(), { text: 'Customise', dot: false, title: 'Models and integration of this bloc', changed: null });
+  } finally { await r.unmount(); }
+});
+
+test('a new destination starts from its own models: a new mission keeps the button, its panel shows the mission\'s model only', async () => {
+  const r = await mount(landed(PR_LANDING));
+  try {
+    await openModels(r, 'A');
+    await r.choose(modelCell('A', 'Model of the Coder'), 'Opus', 'Anthropic');
+    await r.select(menu('A'), 'new-mission');
+    assert.ok(!customisePanel('A'), 'a new destination folds the panel');
+    assert.deepEqual(rowItems('A'), ['bloc-pipeline', 'bloc-customise']);
+    assert.equal(customise('A')!.textContent, 'Customise', 'its own models start untouched');
+    assert.equal(customise('A')!.title, 'The model of this bloc\'s mission');
+    assert.equal(bloc('A').querySelector('[data-testid="bloc-hint"]')!.textContent, 'A mission opens for this bloc.');
+    await r.click(customise('A')!);
+    assert.ok(!customisePanel('A')!.querySelector('[role="tablist"]'), 'one content, no tabs');
+    assert.ok(!branchPanel(), 'no integration for a mission');
+    const panel = modelsPanel('A')!;
     assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-row]')).map((row) => row.getAttribute('data-bloc-row')), ['mission']);
     assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-column]')).map((c) => c.getAttribute('data-bloc-column')), ['main']);
     assert.equal(r.pickersIn(panel).length, 1);
     await r.choose(r.pickersIn(panel)[0]!, 'GPT-5.5');
+    await r.click(customise('A')!);
+    assert.equal(customise('A')!.textContent, 'Customised');
+    assert.equal(customise('A')!.title, 'Changed for this series: 1 model');
     await r.launch();
-    assert.deepEqual(r.answers[0]!.blocs!.Card, { kind: 'new-mission' });
-    assert.deepEqual(r.answers[0]!.groups, { Card: { mission: { backend: 'codex', model: 'gpt-5.5' } } });
+    assert.deepEqual(r.answers[0]!.blocs!.A, { kind: 'new-mission' });
+    assert.deepEqual(r.answers[0]!.groups, { A: { mission: { backend: 'codex', model: 'gpt-5.5' } } });
+    assert.equal('landings' in r.answers[0]!, false);
   } finally { await r.unmount(); }
 });
 
-test('a bloc coded in this mission has no models line and no branch line', async () => {
+test('a bloc coded in this mission has no Customise button', async () => {
   const r = await mount(landed(PR_LANDING));
   try {
-    assert.ok(branchLine('A'));
+    assert.ok(customise('A'));
     await r.select(menu('A'), 'here');
-    assert.ok(!modelsLine('A'));
-    assert.ok(!branchLine('A'));
+    assert.ok(!customise('A'));
+    assert.ok(!customisePanel('A'));
     await r.launch();
     assert.deepEqual(r.answers[0], { mode: 'sequential-here', roles: {}, blocs: { A: { kind: 'here' } }, note: undefined });
   } finally { await r.unmount(); }
@@ -501,7 +598,7 @@ test('a bloc coded in this mission has no models line and no branch line', async
 test('a bloc points to a subscription account by its instance id; an account to sign in again is listed but not pickable', async () => {
   const r = await mount({ kind: 'series_plan', chantier: 'Job', volets: [{ title: 'A' }] });
   try {
-    await r.click(modelsLine('A')!);
+    await openModels(r, 'A');
     const codeMain = modelCell('A', 'Model of the Coder');
     const codeFallback = modelCell('A', 'Fallback of the Coder');
     await r.choose(codeMain!, 'Opus', 'Anthropic · KRZDIGITAL');
@@ -719,7 +816,7 @@ test('TODO #515: a reload of a pending plan card gives back the destinations, th
   let r = await mount(planned, { missionId: 'm1', storage });
   try {
     await r.select(menu('Engine'), 'full');
-    await r.click(modelsLine('Engine')!);
+    await openModels(r, 'Engine');
     await r.choose(modelCell('Engine', 'Model of the Coder'), 'GPT-5.5');
     await r.type(bloc('Order').querySelector<HTMLInputElement>('[data-testid="bloc-note"]')!, 'later');
     await r.type(document.querySelector('textarea')!, long);
@@ -728,7 +825,8 @@ test('TODO #515: a reload of a pending plan card gives back the destinations, th
   r = await mount(planned, { missionId: 'm1', storage });
   try {
     assert.equal(menu('Engine').value, 'full');
-    assert.equal(modelsLine('Engine')!.textContent, '1 changed for this bloc');
+    assert.equal(customise('Engine')!.textContent, 'Customised');
+    assert.equal(customise('Engine')!.title, 'Changed for this series: 1 model');
     assert.equal(bloc('Order').querySelector<HTMLInputElement>('[data-testid="bloc-note"]')!.value, 'later');
     assert.equal(document.querySelector('textarea')!.value, long);
     await r.launch();
@@ -777,10 +875,24 @@ const BRANCHES = [
 ];
 const PR_LANDING = { ...LANDING, mode: 'pr' as const, target: 'main', kind: 'new' as const, finish: 'merge' as const, branches: BRANCHES };
 const LOCAL_LANDING = { ...PR_LANDING, mode: 'local' as const, base_ref: 'main' };
-/** A bloc's Integration menu, or null when it has none. */
-const branchLine = (name: string) => bloc(name).querySelector<HTMLButtonElement>('[data-testid="bloc-integration"]');
-const integration = (name = 'A') => branchLine(name)!;
-const lineText = (name = 'A') => integration(name).textContent;
+/** A bloc's Integration tab, once its panel is open. */
+const integration = (name = 'A') => tab(name, 'integration')!;
+/** Opens a bloc's Customise panel on its Integration tab. */
+async function openIntegration(r: Awaited<ReturnType<typeof mount>>, name = 'A') {
+  if (!customisePanel(name)) await r.click(customise(name)!);
+  if (integration(name).getAttribute('aria-selected') !== 'true') await r.click(integration(name));
+}
+/** What the Integration tab says: the chosen card's sentence, or that the pipeline has none. */
+async function lineText(r: Awaited<ReturnType<typeof mount>>, name = 'A'): Promise<string> {
+  await openIntegration(r, name);
+  const chosen = bloc(name).querySelector('[data-testid="plan-integration"] [role="radio"][aria-checked="true"] > span');
+  return (chosen ? chosen.firstChild!.textContent : bloc(name).querySelector('[data-testid="bloc-integration-none"]')!.textContent) ?? '';
+}
+/** The Integration tab's tooltip, which names the branch. */
+async function lineTitle(r: Awaited<ReturnType<typeof mount>>, name = 'A'): Promise<string> {
+  await openIntegration(r, name);
+  return integration(name).title;
+}
 const branchPanel = (name = 'A') => bloc(name).querySelector<HTMLElement>('[data-testid="bloc-branch-panel"]');
 const branchInput = (name = 'A') => bloc(name).querySelector<HTMLInputElement>('[data-testid="plan-branch-input"]')!;
 const branchError = (name = 'A') => bloc(name).querySelector<HTMLElement>('[data-testid="plan-branch-error"]');
@@ -796,27 +908,28 @@ async function typeTopic(r: Awaited<ReturnType<typeof mount>>, value: string, in
   await r.type(input, value);
 }
 
-test('a job without a project shows no Integration menu and sends no landing', async () => {
+test('a job without a project has no Integration tab and sends no landing', async () => {
   const r = await mount({ kind: 'series_plan', chantier: 'Job', volets: [{ title: 'A' }] });
   try {
-    assert.ok(!branchLine('A'));
+    await r.click(customise('A')!);
+    assert.ok(modelsPanel('A'));
+    assert.ok(!tab('A', 'integration') && !customisePanel('A')!.querySelector('[role="tablist"]'));
     await r.launch();
     for (const key of ['branch', 'finish', 'landings']) assert.equal(key in r.answers[0]!, false, key);
   } finally { await r.unmount(); }
 });
 
-test('no Advanced section: after the Models menu, the Integration menu says in one line how the work reaches the target', async () => {
+test('no Advanced section: the Integration tab, after Models, shows how the work reaches the target', async () => {
   branchChecks.length = 0;
   const r = await mount(landed(PR_LANDING));
   try {
     assert.ok(!/Advanced/.test(document.body.textContent!), 'the Advanced section is gone');
-    assert.ok(!/Landing|Branch:/.test(bloc('A').textContent!), 'the word a person reads is Integration');
-    assert.ok(modelsLine('A')!.compareDocumentPosition(integration()) & r.window.Node.DOCUMENT_POSITION_FOLLOWING, 'after the Models menu');
-    assert.equal(lineText(), 'On a branch, merged into main at the end');
-    assert.equal(integration().getAttribute('aria-label'), 'Integration of A');
-    assert.equal(integration().getAttribute('aria-expanded'), 'false');
-    assert.equal(integration().getAttribute('data-changed'), null);
     assert.ok(!branchPanel());
+    await r.click(customise('A')!);
+    assert.ok(tab('A', 'models')!.compareDocumentPosition(integration()) & r.window.Node.DOCUMENT_POSITION_FOLLOWING, 'after the Models tab');
+    assert.equal(await lineText(r), 'On a branch, merged into main at the end');
+    assert.ok(!/Landing|Branch:/.test(bloc('A').textContent!), 'the word a person reads is Integration');
+    assert.equal(integration().getAttribute('data-changed'), null);
     await r.launch();
     for (const key of ['branch', 'finish', 'landings']) assert.equal(key in r.answers[0]!, false, `untouched, no ${key}`);
     assert.deepEqual(branchChecks, [], 'the proposal judged at opening is not checked again');
@@ -837,20 +950,20 @@ test('the menu says each case in the editor\'s words; its tooltip names the bran
     const r = await mount(landed({ ...LOCAL_LANDING, pull_request: { base_ref: 'origin/main' } }));
     try {
       await pipelinesRead(r);
-      assert.equal(lineText(), 'Directly in main', 'a built-in follows a project that merges locally');
-      assert.equal(integration().title, 'Directly in main');
+      assert.equal(await lineText(r), 'Directly in main', 'a built-in follows a project that merges locally');
+      assert.equal(await lineTitle(r), 'Directly in main');
       await r.select(menu('A'), 'merged-flow');
-      assert.equal(lineText(), 'On a branch, merged into main at the end');
-      assert.equal(integration().title, 'Branch feat/branch-job, merged into main at the end');
+      assert.equal(await lineText(r), 'On a branch, merged into main at the end');
+      assert.equal(await lineTitle(r), 'Branch feat/branch-job, merged into main at the end');
       await r.select(menu('A'), 'kept-flow');
-      assert.equal(lineText(), 'On a branch, kept');
-      assert.equal(integration().title, 'Branch feat/branch-job, kept');
+      assert.equal(await lineText(r), 'On a branch, kept');
+      assert.equal(await lineTitle(r), 'Branch feat/branch-job, kept');
       await r.select(menu('A'), 'to-forge');
-      assert.equal(lineText(), 'On a branch, merged into main at the end');
-      assert.equal(integration().title, 'Branch feat/branch-job, opens a pull request into main');
+      assert.equal(await lineText(r), 'On a branch, merged into main at the end');
+      assert.equal(await lineTitle(r), 'Branch feat/branch-job, opens a pull request into main');
       await r.select(menu('A'), 'write');
-      assert.equal(lineText(), 'None: this pipeline does not touch the repository');
-      assert.equal(integration().disabled, true, 'nothing to open');
+      assert.equal(await lineText(r), 'None: this pipeline does not touch the repository');
+      assert.ok(!branchPanel(), 'nothing to choose');
       assert.equal(integration().getAttribute('data-branch'), 'none');
       await r.launch();
       assert.equal('landings' in r.answers[0]!, false);
@@ -858,7 +971,7 @@ test('the menu says each case in the editor\'s words; its tooltip names the bran
     const pr = await mount(landed(PR_LANDING, { blocs: { A: { destination: 'on-target' } } }));
     try {
       await pipelinesRead(pr);
-      assert.equal(lineText(), 'Directly in main', 'its own landing wins over a pull request project');
+      assert.equal(await lineText(pr), 'Directly in main', 'its own landing wins over a pull request project');
     } finally { await pr.unmount(); }
   }, pipelines);
 });
@@ -866,8 +979,7 @@ test('the menu says each case in the editor\'s words; its tooltip names the bran
 test('a payload without mode nor target reads as the pull request project it was', async () => {
   const r = await mount(landed(LANDING));
   try {
-    assert.equal(integration().title, 'Branch feat/branch-job, a pull request into main at the end');
-    await r.click(integration());
+    assert.equal(await lineTitle(r), 'Branch feat/branch-job, a pull request into main at the end');
     assert.ok(branchPanel()!.querySelector('[data-testid="plan-resolves-issues"]'));
   } finally { await r.unmount(); }
 });
@@ -877,7 +989,7 @@ test('the Integration panel: three cards with a line each, the pipeline\'s own m
   branchRoute = (branch) => Response.json({ ok: true, branch });
   const r = await mount(landed(PR_LANDING));
   try {
-    await r.click(integration());
+    await openIntegration(r);
     const cards = Array.from(bloc('A').querySelectorAll<HTMLButtonElement>('[data-testid="plan-integration"] [role="radio"]'));
     assert.deepEqual(cards.map((c) => c.dataset.value), ['target', 'merge', 'keep']);
     assert.deepEqual(cards.map((c) => c.firstElementChild!.textContent), [
@@ -897,9 +1009,9 @@ test('the Integration panel: three cards with a line each, the pipeline\'s own m
     await typeTopic(r, 'other-name');
     await r.click(card('keep'));
     assert.equal(card('keep').getAttribute('aria-checked'), 'true');
-    assert.equal(lineText(), 'On a branch, kept');
+    assert.equal(await lineText(r), 'On a branch, kept');
     assert.equal(integration().getAttribute('data-changed'), 'true');
-    assert.match(integration().className, /text-primary/, 'the accent colour');
+    assert.ok(dotOf(integration()), 'the accent dot on its tab');
     assert.match(branchPanel()!.textContent!, /Changed for this series only; the pipeline is not changed\. Back to the pipeline's/);
     await r.until(() => branchChecks.length === 1 && !launchButton().disabled, 'the name to be checked');
     assert.deepEqual(branchChecks.map((c) => [c.branch, c.kind]), [['feat/other-name', 'new']]);
@@ -908,7 +1020,7 @@ test('the Integration panel: three cards with a line each, the pipeline\'s own m
     for (const key of ['branch', 'finish']) assert.equal(key in r.answers[0]!, false, `no top-level ${key}`);
 
     await r.click(resetBranch()!);
-    assert.equal(lineText(), 'On a branch, merged into main at the end');
+    assert.equal(await lineText(r), 'On a branch, merged into main at the end');
     assert.equal(integration().getAttribute('data-changed'), null);
     assert.equal(branchInput().value, 'branch-job');
     assert.ok(!resetBranch());
@@ -921,8 +1033,8 @@ test('a project that merges locally: a built-in directly in the target has no br
   branchRoute = (branch) => Response.json({ ok: true, branch });
   const r = await mount(landed(LOCAL_LANDING));
   try {
-    assert.equal(lineText(), 'Directly in main');
-    await r.click(integration());
+    assert.equal(await lineText(r), 'Directly in main');
+    await openIntegration(r);
     assert.equal(card('target').getAttribute('aria-checked'), 'true');
     assert.match(card('target').textContent!, /what the pipeline says/);
     assert.equal(card('target').lastElementChild!.textContent, 'Each finished task lands in main; no shared branch.');
@@ -957,19 +1069,19 @@ test('two blocs on one pipeline share its branch; another pipeline gets its own;
     const r = await mount(form);
     try {
       await r.until(() => menu('C').value === 'ui-flow' && document.querySelector('[data-pipelines="loaded"]') !== null, 'the account\'s pipelines to be listed');
-      assert.equal(integration('A').title, 'Branch feat/branch-job, a pull request into main at the end');
-      assert.equal(integration('B').title, integration('A').title, 'same pipeline, same branch');
-      assert.equal(integration('C').title, 'Branch feat/branch-job-ui-flow, a pull request into main at the end', 'a further pipeline adds its id');
-      await r.click(integration('B'));
+      assert.equal(await lineTitle(r, 'A'), 'Branch feat/branch-job, a pull request into main at the end');
+      assert.equal(await lineTitle(r, 'B'), integration('A').title, 'same pipeline, same branch');
+      assert.equal(await lineTitle(r, 'C'), 'Branch feat/branch-job-ui-flow, a pull request into main at the end', 'a further pipeline adds its id');
       assert.match(bloc('B').querySelector('[data-testid="bloc-branch-hint"]')!.textContent!, /Shared with the bloc “A”/);
-      await r.click(integration('A'));
       assert.match(bloc('A').querySelector('[data-testid="bloc-branch-hint"]')!.textContent!, /Applies to every bloc of this pipeline/);
       await r.click(segment('plan-branch-kind', 'existing', 'A')!);
       await r.click(listed('A')[0]!);
       assert.equal(integration('A').getAttribute('data-changed'), 'true');
       assert.equal(integration('B').getAttribute('data-changed'), 'true', 'the change is the pipeline\'s');
+      assert.equal(customise('B')!.getAttribute('data-changed'), 'true');
       assert.equal(integration('B').title, 'Branch feat/kanban-pr-landing, a pull request into main at the end');
       assert.equal(integration('C').getAttribute('data-changed'), null);
+      assert.equal(customise('C')!.getAttribute('data-changed'), null);
       assert.equal(integration('C').title, 'Branch feat/branch-job-ui-flow, a pull request into main at the end');
       await r.until(() => !launchButton().disabled, 'the pick to be checked');
       await r.launch();
@@ -985,7 +1097,7 @@ test('a typed name goes to the daemon: its refusal shows under the field and blo
     : Response.json({ ok: true, branch: `${branch}-2` }));
   const r = await mount(landed(PR_LANDING));
   try {
-    await r.click(integration());
+    await openIntegration(r);
     await typeTopic(r, 'timon-thing');
     await r.until(() => branchError() !== null, 'the refusal to show');
     assert.match(branchError()!.textContent!, /reserved for Timon/);
@@ -1003,7 +1115,9 @@ test('a typed name goes to the daemon: its refusal shows under the field and blo
 test('an unnamed branch or a refused proposal opens the Integration panel with its error', async () => {
   const r = await mount(landed({ ...PR_LANDING, branch: 'feat/fix-bfd1c111de16', refusal: 'it carries an id' }));
   try {
-    assert.equal(integration().getAttribute('aria-expanded'), 'true');
+    assert.equal(customise('A')!.getAttribute('aria-expanded'), 'true');
+    assert.equal(shownTab('A'), 'integration');
+    assert.equal(integration().getAttribute('aria-selected'), 'true');
     assert.match(branchError()!.textContent!, /it carries an id/);
     assert.equal(launchButton().disabled, true);
   } finally { await r.unmount(); }
@@ -1023,7 +1137,7 @@ test('"Existing" lists the repository\'s branches but the target, checks the pic
       : Response.json({ ok: true, branch, kind }));
     const r = await mount(landed(landing));
     try {
-      await r.click(integration());
+      await openIntegration(r);
       // On a project that merges locally, the built-in works in the target: take it onto a branch first.
       if (landing.mode === 'local') await r.click(card('merge'));
       await r.click(segment('plan-branch-kind', 'existing')!);
@@ -1046,7 +1160,7 @@ test('a long branch list gets a search field; an empty one says so', async () =>
   const many = Array.from({ length: 12 }, (_, i) => ({ name: `feat/topic-${i}`, committed_at: 100 - i }));
   const r = await mount(landed({ ...LOCAL_LANDING, branches: [...many, { name: 'fix/needle', committed_at: 1 }] }));
   try {
-    await r.click(integration());
+    await openIntegration(r);
     await r.click(card('keep'));
     await r.click(segment('plan-branch-kind', 'existing')!);
     assert.equal(listed().length, 13);
@@ -1059,7 +1173,7 @@ test('a long branch list gets a search field; an empty one says so', async () =>
   } finally { await r.unmount(); }
   const none = await mount(landed({ ...LOCAL_LANDING, branches: [{ name: 'main', committed_at: 1 }] }));
   try {
-    await none.click(integration());
+    await openIntegration(none);
     await none.click(card('merge'));
     await none.click(segment('plan-branch-kind', 'existing')!);
     assert.match(branchPanel()!.querySelector('[data-testid="plan-branch-none"]')!.textContent!, /no other branch/);
@@ -1070,10 +1184,10 @@ test('a long branch list gets a search field; an empty one says so', async () =>
 test('"On a branch, kept" is sent for the pipeline, said on its menu, and drops the issues box', async () => {
   const r = await mount(landed(PR_LANDING));
   try {
-    await r.click(integration());
+    await openIntegration(r);
     await r.click(branchPanel()!.querySelector<HTMLInputElement>('[data-testid="plan-resolves-issues"]')!);
     await r.click(card('keep'));
-    assert.equal(lineText(), 'On a branch, kept');
+    assert.equal(await lineText(r), 'On a branch, kept');
     assert.ok(!branchPanel()!.querySelector('[data-testid="plan-resolves-issues"]'));
     await r.click(resetBranch()!);
     assert.equal(branchPanel()!.querySelector<HTMLInputElement>('[data-testid="plan-resolves-issues"]')!.checked, false, 'back to the pipeline\'s unticks it too');
@@ -1095,9 +1209,8 @@ test('the branch of the job under way is offered picked, and the person may name
       const r = await mount(landing.mode === 'pr' ? landed({ ...landing, branch: 'feat/started', continues: true, finish: 'keep' }) : form);
       try {
         if (landing.mode !== 'pr') await r.until(() => menu('A').value === 'to-forge', 'the account\'s pipelines to be listed');
-        assert.equal(integration().title, landing.mode === 'pr' ? 'Branch feat/started, kept' : 'Branch feat/started, opens a pull request into main',
+        assert.equal(await lineTitle(r), landing.mode === 'pr' ? 'Branch feat/started, kept' : 'Branch feat/started, opens a pull request into main',
           'the end the series chose, unless the pipeline decides it');
-        await r.click(integration());
         assert.equal(segment('plan-branch-kind', 'existing')!.getAttribute('aria-pressed'), 'true');
         assert.equal(listed()[0]!.textContent, 'feat/started');
         assert.equal(listed()[0]!.getAttribute('aria-selected'), 'true');
@@ -1139,12 +1252,13 @@ test('"Resolves its issues entirely" sits in the Integration panel, only for a p
   } finally { await r.unmount(); }
   const ticked = await mount(landed(PR_LANDING));
   try {
-    await ticked.click(integration());
+    await openIntegration(ticked);
     const box = branchPanel()!.querySelector<HTMLInputElement>('[data-testid="plan-resolves-issues"]')!;
     assert.equal(box.checked, false);
     await ticked.click(box);
-    await ticked.click(integration());
-    assert.equal(integration().getAttribute('data-changed'), 'true', 'folded, the menu still says it changed');
+    await ticked.click(customise('A')!);
+    assert.equal(customise('A')!.textContent, 'Customised', 'folded, the button still says it changed');
+    assert.match(customise('A')!.title, /^Changed for this series: the integration/);
     await ticked.launch();
     assert.deepEqual(ticked.answers[0]!.landings, { full: { resolves_issues: true } });
     assert.equal('resolves_issues' in ticked.answers[0]!, false, 'never at the top level');
@@ -1156,7 +1270,7 @@ test('the session draft keeps each pipeline\'s branch and end', async () => {
   branchRoute = (branch) => Response.json({ ok: true, branch });
   let r = await mount(landed(PR_LANDING), { missionId: 'm1', storage });
   try {
-    await r.click(integration());
+    await openIntegration(r);
     await r.click(segment('plan-branch-kind', 'existing')!);
     await r.click(listed()[0]!);
     await r.click(card('keep'));
@@ -1164,7 +1278,8 @@ test('the session draft keeps each pipeline\'s branch and end', async () => {
 
   r = await mount(landed(PR_LANDING), { missionId: 'm1', storage });
   try {
-    assert.equal(lineText(), 'On a branch, kept');
+    assert.equal(customise('A')!.textContent, 'Customised');
+    assert.equal(await lineText(r), 'On a branch, kept');
     assert.equal(integration().getAttribute('data-changed'), 'true');
     await r.until(() => !launchButton().disabled, 'the restored pick to be checked again');
     await r.launch();
@@ -1233,7 +1348,7 @@ test('the account\'s pipelines join the menu; one picked sends it, and its step 
       assert.equal((await optionOf(r, 'A', 'ui-flow')).textContent, 'UI change');
       assert.equal(pipelineOption('ui-flow')!.closest('[role="group"]')!.getAttribute('data-group'), 'kanban');
       await r.select(menu('A'), 'ui-flow');
-      await r.click(modelsLine('A')!);
+      await openModels(r, 'A');
       const panel = modelsPanel('A')!;
       assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-row]')).map((row) => row.getAttribute('data-bloc-row')), ['code', 'review']);
       // The review step sets its own model: the cell says it comes from the pipeline.
@@ -1249,7 +1364,7 @@ test('a step run by a person shows that in its column instead of a model', async
     const r = await mount({ kind: 'series_plan', chantier: 'Job', volets: [{ title: 'A' }], blocs: { A: { destination: 'write' } } });
     try {
       await pipelinesRead(r);
-      await r.click(modelsLine('A')!);
+      await openModels(r, 'A');
       const panel = modelsPanel('A')!;
       assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-row]')).map((row) => row.getAttribute('data-bloc-row')), ['doc']);
       assert.match(panel.querySelector<HTMLElement>('[data-testid="bloc-models-grid"]')!.getAttribute('style')!, /repeat\(2,/, 'a column for the person\'s step');
@@ -1306,11 +1421,11 @@ test('a bloc on a pipeline that opens a pull request shows it read-only but for 
     const r = await mount(landed({ ...LOCAL_LANDING, pull_request: { base_ref: 'origin/main' } }));
     try {
       await pipelinesRead(r);
-      assert.equal(lineText(), 'Directly in main', 'the project\'s own landing first');
+      assert.equal(await lineText(r), 'Directly in main', 'the project\'s own landing first');
       await r.select(menu('A'), 'to-forge');
-      assert.equal(lineText(), 'On a branch, merged into main at the end');
+      assert.equal(await lineText(r), 'On a branch, merged into main at the end');
       assert.equal(integration().title, 'Branch feat/branch-job, opens a pull request into main');
-      await r.click(integration());
+      await openIntegration(r);
       assert.ok(segment('plan-branch-kind', 'new'), 'the branch can change');
       assert.equal(card('merge').getAttribute('aria-checked'), 'true');
       assert.match(card('merge').textContent!, /“Open a pull request” step opens its pull request/);

@@ -8,10 +8,11 @@
  * BLOCS FIRST (slice 12). The pilot cuts the work into blocs, sets of parts
  * that leave together; the useful decision is per bloc: send what is ready
  * into a pipeline now, keep talking about the rest, launch again later. So the
- * card is one stacked card per bloc: its parts on top, and below one row of
- * three menus, Pipeline (a pipeline, this mission, a new mission, or held back
- * with a note for the pilot), Models and Integration, each of the last two
- * saying its state in one line and opening one panel under the row.
+ * card is one stacked card per bloc: its parts on top, and below the Pipeline
+ * menu (a pipeline, this mission, a new mission, or held back with a note for
+ * the pilot), the main choice, with one Customise button beside it. Models and
+ * Integration are two settings of that choice: the button opens them as two
+ * tabs of one panel under the row, and says when the bloc carries a change.
  *
  * The menus come from the runtime catalogue and the account's pipelines: a
  * model added to a profile shows up without a rebuild, and nothing stale can
@@ -706,9 +707,8 @@ function withIntegration(o: LandingOverride, choice: IntegrationChoice): Landing
  * panel never accepts one the plan's answer would refuse.
  */
 function IntegrationPanel({
-  id, bloc, landing, state, onReset, onChange, sharedWith, disabled,
+  bloc, landing, state, onReset, onChange, sharedWith, disabled,
 }: {
-  id: string;
   bloc: string;
   landing: SeriesPlanLanding;
   state: BranchState;
@@ -729,7 +729,7 @@ function IntegrationPanel({
   const chosen = integrationChoice(o);
   const set = (patch: Partial<LandingOverride>) => onChange({ ...o, ...patch });
   return (
-    <div id={id} className={cn('flex flex-col gap-2.5 rounded-md p-2.5', INSET)} data-testid="bloc-branch-panel">
+    <div className="flex flex-col gap-2.5" data-testid="bloc-branch-panel">
       <div
         role="radiogroup"
         aria-label={t('taskForm.seriesPlan.integration.choiceLabel', { bloc })}
@@ -967,12 +967,11 @@ function PilotMessage({
   );
 }
 
-/** A bloc's Models panel: its presets, the roles of its pipeline as columns
+/** A bloc's Models tab: its presets, the roles of its pipeline as columns
  *  with a Model and a Fallback row, and its reset. */
 function BlocModels({
-  id, bloc, choice, rows, pipeline, picks, changed, onReset, onPick, onPairs, onPipeline, presetPipelines, defaults, catalog, disabled,
+  bloc, choice, rows, pipeline, picks, changed, onReset, onPick, onPairs, onPipeline, presetPipelines, defaults, catalog, disabled,
 }: {
-  id: string;
   bloc: string;
   /** How many cells the person changed for this bloc. */
   changed: number;
@@ -1020,7 +1019,7 @@ function BlocModels({
     </div>
   );
   return (
-    <div id={id} className={cn('flex flex-col gap-2.5 rounded-md p-2.5', INSET)} data-testid="bloc-models-panel">
+    <div className="flex flex-col gap-2.5" data-testid="bloc-models-panel">
       <PlanPresetBar
         catalog={catalog}
         roles={columns}
@@ -1092,7 +1091,7 @@ function BlocModels({
   );
 }
 
-/** A menu's label above its field, as the three menus of a bloc read. */
+/** The Pipeline menu's label, above its field. */
 function MenuLabel({ id, children }: { id: string; children: string }) {
   return <span id={id} className="px-0.5 text-[11px] font-semibold text-muted-foreground">{children}</span>;
 }
@@ -1137,7 +1136,8 @@ function PipelineMenu({
   const current = groups.flatMap((g) => g.options).find((o) => o.value === value);
   const menuLabel = t('taskForm.seriesPlan.blocs.destinationOf', { bloc });
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    // A bounded width that shrinks on a narrow card: the Customise button sits right after it.
+    <div className="flex min-w-0 flex-[0_1_360px] flex-col gap-1" data-testid="bloc-pipeline">
       <MenuLabel id={labelId}>{t('taskForm.seriesPlan.blocs.destination')}</MenuLabel>
       <button
         ref={anchor}
@@ -1201,58 +1201,120 @@ function PipelineMenu({
   );
 }
 
-/** A bloc's Models or Integration menu: its state in one line at rest, in the
- *  accent colour when changed for this series; it opens its panel under the row. */
-function PanelMenu({
-  label, text, title, changed, open, onToggle, panelId, disabled, testId, menuLabel, branch,
+/** The tab a bloc's Customise panel shows; the panel is closed when none. */
+type BlocPanel = 'models' | 'integration';
+
+/** The accent dot of a change made for this series. */
+function ChangeDot() {
+  return <span aria-hidden className="size-1.5 flex-none rounded-full bg-primary" data-testid="bloc-change-dot" />;
+}
+
+/** The button beside the Pipeline menu that opens the bloc's Customise panel:
+ *  "Customised" with a dot when the bloc carries a change, "Close" while open. */
+function CustomiseButton({
+  bloc, open, changed, title, onToggle, panelId,
 }: {
-  label: string;
-  text: string;
-  title?: string;
-  changed: boolean;
+  bloc: string;
   open: boolean;
+  changed: boolean;
+  title: string;
   onToggle: () => void;
   panelId: string;
-  /** No panel to open: the menu only says its state. */
-  disabled: boolean;
-  testId: string;
-  menuLabel: string;
-  branch?: string;
 }) {
-  const labelId = useId();
+  const label = t(open ? 'taskForm.seriesPlan.customise.close'
+    : changed ? 'taskForm.seriesPlan.customise.changed' : 'taskForm.seriesPlan.customise.open');
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <MenuLabel id={labelId}>{label}</MenuLabel>
-      <button
-        type="button"
-        aria-expanded={disabled ? undefined : open}
-        aria-controls={open ? panelId : undefined}
-        aria-label={menuLabel}
-        title={title}
-        disabled={disabled}
-        onClick={onToggle}
-        className={cn(
-          INSPECTOR_FIELD,
-          'flex w-full items-center gap-2 px-2.5 text-left disabled:cursor-default',
-          FOCUS_RING,
-          open && 'border-primary/60',
-          changed ? 'font-semibold text-primary' : disabled && 'text-muted-foreground',
-        )}
-        data-testid={testId}
-        data-changed={changed ? 'true' : undefined}
-        data-branch={branch}
-      >
-        <span className="min-w-0 flex-1 truncate">{text}</span>
-        {!disabled && <ChevronDown aria-hidden className={cn('size-3.5 flex-none text-muted-foreground transition-transform', open && 'rotate-180')} />}
-      </button>
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={open ? panelId : undefined}
+      aria-label={t('taskForm.seriesPlan.customise.named', { action: label, bloc })}
+      title={title}
+      onClick={onToggle}
+      className={cn(
+        'flex h-8 flex-none items-center gap-1.5 rounded-md px-3 text-[12.5px] font-semibold transition-colors',
+        FOCUS_RING,
+        open ? 'bg-primary/10 text-primary dark:bg-primary/20' : cn(INSET, 'hover:bg-background/70 dark:hover:bg-foreground/[0.14]'),
+      )}
+      data-testid="bloc-customise"
+      data-changed={changed ? 'true' : undefined}
+    >
+      {changed && !open && <ChangeDot />}
+      {label}
+    </button>
+  );
+}
+
+/** One tab of a Customise panel. */
+type CustomiseTab = { key: BlocPanel; label: string; changed: boolean; title?: string; branch?: string };
+
+/** The Customise panel's tabs: a real tablist, arrows and Home/End move along it. */
+function CustomiseTabs({
+  bloc, tabs, active, onTab, idOf, panelId,
+}: {
+  bloc: string;
+  tabs: readonly CustomiseTab[];
+  active: BlocPanel;
+  onTab: (tab: BlocPanel) => void;
+  idOf: (tab: BlocPanel) => string;
+  panelId: string;
+}) {
+  const move = (from: number, key: string) => {
+    const last = tabs.length - 1;
+    const to = key === 'ArrowRight' ? (from === last ? 0 : from + 1)
+      : key === 'ArrowLeft' ? (from === 0 ? last : from - 1)
+        : key === 'Home' ? 0 : key === 'End' ? last : null;
+    if (to === null) return false;
+    const next = tabs[to]!.key;
+    onTab(next);
+    document.getElementById(idOf(next))?.focus();
+    return true;
+  };
+  return (
+    <div
+      role="tablist"
+      aria-label={t('taskForm.seriesPlan.customise.tabsOf', { bloc })}
+      className={cn('flex w-fit max-w-full gap-0.5 rounded-md p-0.5', VEIL)}
+      data-testid="bloc-customise-tabs"
+    >
+      {tabs.map((tab, i) => {
+        const on = tab.key === active;
+        return (
+          <button
+            key={tab.key}
+            id={idOf(tab.key)}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-controls={on ? panelId : undefined}
+            tabIndex={on ? 0 : -1}
+            title={tab.title}
+            onClick={() => onTab(tab.key)}
+            onKeyDown={(e) => { if (move(i, e.key)) e.preventDefault(); }}
+            className={cn(
+              'flex items-center gap-1.5 rounded px-3 py-1 text-[12px] transition-colors',
+              FOCUS_RING,
+              on ? 'bg-background font-semibold text-foreground dark:bg-foreground/[0.14]' : cn('text-muted-foreground', VEIL_HOVER),
+            )}
+            data-tab={tab.key}
+            data-changed={tab.changed ? 'true' : undefined}
+            data-branch={tab.branch}
+          >
+            {tab.label}
+            {tab.changed && (
+              <>
+                <ChangeDot />
+                <span className="sr-only">{t('taskForm.seriesPlan.customise.tabChanged')}</span>
+              </>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-/** The panel a bloc has open under its row: one at a time. */
-type BlocPanel = 'models' | 'integration';
-
-/** A Kanban bloc's Integration menu, as the card computes it. */
+/** A Kanban bloc's Integration tab, as the card computes it. */
 type BlocIntegration = {
   text: string;
   /** The branch named, as a tooltip. */
@@ -1264,8 +1326,22 @@ type BlocIntegration = {
   prRefusal?: string;
   /** `none`: the pipeline touches no repository. */
   branch: 'none' | 'target' | 'pr-step' | 'branch';
-  panel: ((id: string) => ReactNode) | null;
+  /** Null when there is nothing to choose: the tab only says `text`. */
+  panel: (() => ReactNode) | null;
 };
+
+/** The Customise button's tooltip: what the bloc changed for this series, else what it opens. */
+function customiseTitle(changed: number, integration: BlocIntegration | null, tabs: readonly BlocPanel[], mission: boolean): string {
+  const what = [
+    ...(changed > 0 ? [t('taskForm.seriesPlan.customise.changedModels', { count: changed })] : []),
+    ...(integration?.changed ? [t('taskForm.seriesPlan.customise.changedIntegration', { integration: integration.title ?? integration.text })] : []),
+  ];
+  if (what.length === 2) return t('taskForm.seriesPlan.customise.changedTitle', { what: t('taskForm.seriesPlan.customise.both', { first: what[0]!, second: what[1]! }) });
+  if (what.length === 1) return t('taskForm.seriesPlan.customise.changedTitle', { what: what[0]! });
+  if (mission) return t('taskForm.seriesPlan.customise.title.mission');
+  if (tabs.length === 2) return t('taskForm.seriesPlan.customise.title.both');
+  return t(tabs[0] === 'integration' ? 'taskForm.seriesPlan.customise.title.integration' : 'taskForm.seriesPlan.customise.title.models');
+}
 
 /** The one line under the Pipeline menu of a bloc that goes to no pipeline. */
 function sequenceHint(choice: BlocChoice): string | null {
@@ -1276,8 +1352,8 @@ function sequenceHint(choice: BlocChoice): string | null {
 }
 
 /** One bloc, stacked: its name, why and parts on top; below, on the other
- *  surface, its row of menus (Pipeline, Models, Integration) and the one
- *  panel open under it. */
+ *  surface, its Pipeline menu with the Customise button beside it, and the
+ *  Customise panel (tabs Models and Integration) open under that row. */
 function BlocCard({
   bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onOpen, note, onNote, models, integration, disabled,
 }: {
@@ -1295,7 +1371,7 @@ function BlocCard({
   onOpen: (panel: BlocPanel | null) => void;
   note: string;
   onNote: (note: string) => void;
-  models: (id: string) => ReactNode;
+  models: () => ReactNode;
   /** What its pipeline does with the work; only for a bloc on the Kanban of a job with a project. */
   integration: BlocIntegration | null;
   disabled: boolean;
@@ -1303,7 +1379,6 @@ function BlocCard({
   const panelId = useId();
   const waits = choice === BLOC_WAIT;
   const mission = choice === BLOC_NEW_MISSION;
-  const kanban = isPipelineChoice(choice);
   // A pipeline gone or unavailable: the menu shows the `full` it falls back to.
   const shown = resolved.missing ? DEFAULT_PLAN_PIPELINE : choice;
   const offersModels = blocCarriesModels(bloc.name, choice) && (mission || rows.length > 0);
@@ -1315,9 +1390,24 @@ function BlocCard({
     // Only a new refusal opens it: the person may fold it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refused]);
-  const toggle = (panel: BlocPanel) => onOpen(open === panel ? null : panel);
-  const shownPanel = open === 'models' && offersModels ? models(panelId)
-    : open === 'integration' && integration?.panel ? integration.panel(panelId) : null;
+  const tabs: CustomiseTab[] = [
+    ...(offersModels ? [{ key: 'models' as const, label: t('taskForm.seriesPlan.blocs.models.title'), changed: changed > 0 }] : []),
+    ...(integration ? [{
+      key: 'integration' as const, label: t('taskForm.seriesPlan.integration.label'), changed: integration.changed,
+      title: integration.title, branch: integration.branch,
+    }] : []),
+  ];
+  const keys = tabs.map((tab) => tab.key);
+  const customised = tabs.some((tab) => tab.changed);
+  // The tab shown: the one asked for, else the first this bloc has.
+  const active = open === null || keys.length === 0 ? null : keys.includes(open) ? open : keys[0]!;
+  // Open on the change, the integration first; otherwise on Models.
+  const firstTab = (): BlocPanel => integration?.changed ? 'integration' : keys[0]!;
+  const tabId = (tab: BlocPanel) => `${panelId}-${tab}`;
+  const content = active === 'models' ? models()
+    : active === 'integration' && integration
+      ? integration.panel?.() ?? <p className="m-0 text-[12px] text-muted-foreground" data-testid="bloc-integration-none">{integration.text}</p>
+      : null;
   const line = waits
     ? (bloc.missing ? { text: t('taskForm.seriesPlan.blocs.missing', { missing: bloc.missing }), warn: true } : bloc.reason ? { text: bloc.reason, warn: false } : null)
     : bloc.held && !bloc.reason ? { text: t('taskForm.seriesPlan.blocs.sentAnyway'), warn: false }
@@ -1349,10 +1439,7 @@ function BlocCard({
         </ul>
       </div>
       <div className={cn('flex min-w-0 flex-col gap-2 px-3.5 pb-3.5 pt-3', BLOC_BOTTOM)} data-testid="bloc-bottom">
-        <div
-          className={cn('grid grid-cols-1 items-end gap-3', (kanban || offersModels) && 'min-[700px]:grid-cols-[minmax(200px,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]')}
-          data-testid="bloc-menus"
-        >
+        <div className="flex min-w-0 items-end gap-2.5" data-testid="bloc-menus">
           <PipelineMenu
             bloc={bloc.name}
             value={shown}
@@ -1360,34 +1447,14 @@ function BlocCard({
             onChange={onChoice}
             disabled={disabled}
           />
-          {offersModels && (
-            <PanelMenu
-              label={t('taskForm.seriesPlan.blocs.models.title')}
-              menuLabel={t('taskForm.seriesPlan.blocs.models.of', { bloc: bloc.name })}
-              text={changed > 0
-                ? t('taskForm.seriesPlan.blocs.models.changed', { count: changed })
-                : t(mission ? 'taskForm.seriesPlan.blocs.models.restMission' : 'taskForm.seriesPlan.blocs.models.restPipeline')}
-              changed={changed > 0}
-              open={open === 'models'}
-              onToggle={() => toggle('models')}
+          {tabs.length > 0 && (
+            <CustomiseButton
+              bloc={bloc.name}
+              open={active !== null}
+              changed={customised}
+              title={customiseTitle(changed, integration, keys, mission)}
+              onToggle={() => onOpen(active !== null ? null : firstTab())}
               panelId={panelId}
-              disabled={false}
-              testId="bloc-models"
-            />
-          )}
-          {integration && (
-            <PanelMenu
-              label={t('taskForm.seriesPlan.integration.label')}
-              menuLabel={t('taskForm.seriesPlan.integration.of', { bloc: bloc.name })}
-              text={integration.text}
-              title={integration.title}
-              changed={integration.changed}
-              open={open === 'integration'}
-              onToggle={() => toggle('integration')}
-              panelId={panelId}
-              disabled={integration.panel === null}
-              testId="bloc-integration"
-              branch={integration.branch}
             />
           )}
         </div>
@@ -1425,7 +1492,21 @@ function BlocCard({
             data-testid="bloc-note"
           />
         )}
-        {shownPanel}
+        {active !== null && (
+          <div id={panelId} className={cn('flex flex-col gap-2.5 rounded-md p-2.5', INSET)} data-testid="bloc-customise-panel" data-tab={active}>
+            {tabs.length > 1 && (
+              <CustomiseTabs bloc={bloc.name} tabs={tabs} active={active} onTab={onOpen} idOf={tabId} panelId={`${panelId}-content`} />
+            )}
+            <div
+              id={`${panelId}-content`}
+              role={tabs.length > 1 ? 'tabpanel' : undefined}
+              aria-labelledby={tabs.length > 1 ? tabId(active) : undefined}
+              className="min-w-0"
+            >
+              {content}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -1731,9 +1812,8 @@ export function SeriesPlanForm({
       refused: state.check.state === 'refused',
       prRefusal: state.plan.kind === 'branch' ? state.plan.prRefusal : undefined,
       branch: state.plan.kind === 'target' ? 'target' : state.plan.prDecides ? 'pr-step' : 'branch',
-      panel: (id) => (
+      panel: () => (
         <IntegrationPanel
-          id={id}
           bloc={name}
           landing={job}
           state={state}
@@ -1852,9 +1932,8 @@ export function SeriesPlanForm({
               integration={landing && pipelineId && plans.has(pipelineId)
                 ? integrationOf(landing, bloc.name, pipelineId, sharedWith && sharedWith !== bloc.name ? sharedWith : null)
                 : null}
-              models={(id) => (
+              models={() => (
                 <BlocModels
-                  id={id}
                   bloc={bloc.name}
                   choice={choice}
                   rows={rows}
