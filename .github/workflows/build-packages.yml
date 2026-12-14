@@ -205,6 +205,25 @@ jobs:
           sudo ln -sfn /usr/include/x86_64-linux-gnu/asm "$musl_include/asm"
           x86_64-linux-musl-gcc --version | head -n 1
 
+      # The same for the arm64 leg, on a native arm64 runner. No baseline check
+      # there (it is an x86-64 matter: the compiler's default targets ARMv8.0),
+      # so no objdump; the launcher is still static, built against musl for a
+      # small binary that needs no libc on the machine. The include folders
+      # carry the runner's own architecture name.
+      - name: Install a static C library for the fence launcher (arm64)
+        if: matrix.os == 'linux' && matrix.arch == 'arm64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools linux-libc-dev
+          machine=$(uname -m)
+          [ "$machine" = aarch64 ] || { echo "::error::the arm64 leg runs on $machine, not aarch64"; exit 1; }
+          musl_include="/usr/include/${machine}-linux-musl"
+          [ -d "$musl_include" ] || { echo "::error::$musl_include is missing: musl-tools did not install the headers for $machine"; exit 1; }
+          sudo ln -sfn /usr/include/linux "$musl_include/linux"
+          sudo ln -sfn /usr/include/asm-generic "$musl_include/asm-generic"
+          sudo ln -sfn "/usr/include/${machine}-linux-gnu/asm" "$musl_include/asm"
+          musl-gcc --version | head -n 1
+
       # What the Linux build calls by name, checked before an hour of build:
       # objdump for the baseline check of the fence launcher, the compilers,
       # docker for the native modules rebuilt in the manylinux image. A runner
@@ -212,6 +231,12 @@ jobs:
       - name: Check the Linux build tools
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: for tool in objdump gcc x86_64-linux-musl-gcc docker; do command -v "$tool" >/dev/null || { echo "::error::$tool is missing on this runner"; exit 1; }; done
+
+      # `musl-gcc` is the name every musl-tools package ships; the triple-named
+      # alias the x64 leg checks is not relied on here.
+      - name: Check the Linux build tools (arm64)
+        if: matrix.os == 'linux' && matrix.arch == 'arm64'
+        run: for tool in gcc musl-gcc docker; do command -v "$tool" >/dev/null || { echo "::error::$tool is missing on this runner"; exit 1; }; done
 
       # A self-hosted runner (the Mac, a release only) keeps its workspace
       # between runs, and the build never overwrites installers: a run started
