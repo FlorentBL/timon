@@ -39,6 +39,7 @@
  * makes the contract testable without spawning an agent and later allows a
  * plugin to run outside the daemon process without rewriting its surface.
  */
+import { createAccountLinksFacade } from './account-links-facade.js';
 import { createAccountProviderFacade } from './account-provider-facade.js';
 import { createPermissionSourceFacade } from './permission-source-facade.js';
 import { publishPluginRealtime } from './realtime.js';
@@ -1365,6 +1366,12 @@ export function createPluginContext(
       assertPermission: () => assert('accounts:permissions-source'),
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
+    }),
+    accountLinks: createAccountLinksFacade({
+      pluginId: id,
+      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+      assert,
+      host,
     }),
     sql: {
       // Checked at the call, like `storage.kv`: the facade itself is always there.

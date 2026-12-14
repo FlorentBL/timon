@@ -7,6 +7,31 @@
 
 ## Properties
 
+### accountLinks
+
+> **accountLinks**: [`PluginAccountLinks`](PluginAccountLinks.md)
+
+API 31 — act for ONE local account a superadmin of this machine confirmed,
+without that person being signed in: `accounts:act-for` (sensitive),
+signed plugins only. Errors of the link carry a `code`
+(`PluginAccountLinkErrorCode`).
+
+`confirm` only in a request a signed-in superadmin made from a browser
+session of this machine: never a paired device, a mission's token, the
+daemon token, an anonymous caller or a job (`forbidden`). The account must
+be active and allowed to use this plugin. A link lasts 1 to 90 days and
+names the actions it allows (`PluginAccountLinkAction`); `revoke` ends it
+from anywhere.
+
+`actFor(linkId)` returns those actions. The caller lends them nothing: a
+public route, a job or an event handler acts with the account's rights and
+on the account's own rows, never more. A request made by another person, a
+mission's token or the daemon token is `forbidden`. It is no session: the
+plugin's own code still sees its usual `user()` and `caller()`, and every
+write carries `origin: { kind: 'plugin', id }` and is audited.
+
+***
+
 ### accountProvider
 
 > **accountProvider**: [`PluginAccountProvider`](PluginAccountProvider.md)
@@ -1143,7 +1168,7 @@ only for the accounts granted to this plugin. They run as the plugin itself.
 
 ###### kind
 
-`"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
+`"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
 
 ###### handler
 
