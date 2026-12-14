@@ -3,7 +3,9 @@
 /**
  * Lands here from the confirmation link. Public, like `/invite`: the link is
  * followed from a mail client, which carries no session cookie of ours — the
- * token in the URL is the whole credential.
+ * token in the link is the whole credential. It is read from the address
+ * (`lib/confirm-email-link.ts`), then taken out of the address bar, so it
+ * leaves the history entry, a copied address and the `Referer` of later requests.
  *
  * Confirming is a POST and not a side effect of loading the page: a link
  * prefetcher or a mail scanner following it must not consume the token behind
@@ -11,7 +13,8 @@
  */
 
 import Link from 'next/link';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
+import { CONFIRM_EMAIL_PAGE, confirmEmailTokenFrom } from '@/lib/confirm-email-link';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { BRAND } from '@/lib/brand';
@@ -42,12 +45,27 @@ function Shell({ children }: { children: React.ReactNode }): ReactElement {
   );
 }
 
-export function ConfirmEmailClient({ token }: { token: string }): ReactElement {
+/** `null` until the address is read; `''` when it held no token. */
+function useConfirmEmailToken(): string | null {
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    setToken(confirmEmailTokenFrom({ pathname, hash }));
+    if (pathname !== CONFIRM_EMAIL_PAGE || hash) {
+      window.history.replaceState(window.history.state, '', `${CONFIRM_EMAIL_PAGE}${search}`);
+    }
+  }, []);
+  return token;
+}
+
+export function ConfirmEmailClient(): ReactElement {
+  const token = useConfirmEmailToken();
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
   const [email, setEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function confirm(): Promise<void> {
+    if (token === null) return;
     setState('busy');
     setError(null);
     try {
@@ -93,7 +111,7 @@ export function ConfirmEmailClient({ token }: { token: string }): ReactElement {
         type="button"
         size="sm"
         className="mt-4"
-        disabled={state === 'busy'}
+        disabled={state === 'busy' || token === null}
         onClick={() => { void confirm(); }}
       >
         {state === 'busy' ? t('confirmEmail.confirming') : t('confirmEmail.confirm')}
