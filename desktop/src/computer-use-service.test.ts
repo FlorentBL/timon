@@ -3,7 +3,7 @@ import test from 'node:test';
 import { ComputerCommandError, parseComputerCommand, type AllowedApp } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
-import type { SystemCommand } from './computer-use-input.js';
+import { parseBundleId, type SystemCommand } from './computer-use-input.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
 
@@ -41,6 +41,19 @@ function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (
   return { service, calls, states, run };
 }
 
+test('a wide capture goes out with a reduced copy for the conversation card, a small one without', async () => {
+  const widths: number[] = [];
+  const { run } = setup({ thumbnail: (_picture, maxWidth) => { widths.push(maxWidth); return Buffer.from('small'); } });
+  const wide = await run('screenshot', { maxWidth: 1024 }) as { data: string; thumbData?: string };
+  assert.equal(Buffer.from(wide.thumbData ?? '', 'base64').toString(), 'small');
+  assert.equal(Buffer.from(wide.data, 'base64').toString('hex'), 'ffd8ff6a7067', 'the agent keeps the full capture');
+  assert.deepEqual(widths, [640]);
+  const narrow = await run('screenshot', { maxWidth: 640 }) as { thumbData?: string };
+  assert.equal(narrow.thumbData, undefined);
+  const failing = setup({ thumbnail: () => { throw new Error('no encoder'); } });
+  assert.equal(((await failing.run('screenshot', { maxWidth: 1024 })) as { thumbData?: string }).thumbData, undefined);
+});
+
 test('screenshot sets the frame later coordinates are expressed in', async () => {
   const { run, calls } = setup();
   const shot = await run('screenshot', { maxWidth: 720 }) as { data: string; width: number; height: number; mimeType: string };
@@ -55,7 +68,7 @@ test('screenshot sets the frame later coordinates are expressed in', async () =>
 
 test('status reports platform, display, availability and activity', async () => {
   const { run } = setup();
-  assert.deepEqual(await run('status'), { platform: 'darwin', available: true, display, active: false, stopped: false, checks: { desktop: 'ok', screen: 'ok', inputTool: 'ok', accessibility: 'ok', a11y: 'unsupported' }, needsRestart: false });
+  assert.deepEqual(await run('status'), { platform: 'darwin', available: true, display, active: false, stopped: false, checks: { desktop: 'ok', screen: 'ok', inputTool: 'ok', accessibility: 'ok', a11y: 'unsupported' }, needsRestart: false, screenLocked: false });
   await run('move', { x: 1, y: 1 });
   assert.equal(((await run('status')) as { active: boolean }).active, true);
 });
@@ -79,7 +92,7 @@ test('the global shortcut path (service.stop) behaves like the stop command and 
   const { run, service, states } = setup();
   await run('move', { x: 1, y: 1 });
   service.stop();
-  assert.deepEqual(states.at(-1), { active: false, stopped: true });
+  assert.deepEqual(states.at(-1), { active: false, stopped: true, screenLocked: false });
   await assert.rejects(run('type', { text: 'x' }), /stopped/);
 });
 
@@ -93,7 +106,7 @@ test('indicator goes off after the idle delay', async () => {
 
 test('macOS permissions are reported as reasons and refuse commands', async () => {
   const noAccessibility = setup({ exec: async () => ({ stdout: 'false\n' }) });
-  assert.deepEqual(await noAccessibility.run('status'), { platform: 'darwin', available: false, reason: 'permission-accessibility', display, active: false, stopped: false, checks: { desktop: 'ok', screen: 'ok', inputTool: 'ok', accessibility: 'missing', a11y: 'unsupported' }, needsRestart: false });
+  assert.deepEqual(await noAccessibility.run('status'), { platform: 'darwin', available: false, reason: 'permission-accessibility', display, active: false, stopped: false, checks: { desktop: 'ok', screen: 'ok', inputTool: 'ok', accessibility: 'missing', a11y: 'unsupported' }, needsRestart: false, screenLocked: false });
   await assert.rejects(noAccessibility.run('click', { x: 1, y: 1 }), (e: ComputerCommandError) => e.code === 'computer_unavailable' && /permission-accessibility/.test(e.message));
   const noScreen = setup({ screenPermission: () => 'denied' });
   assert.equal(((await noScreen.run('status')) as { reason: string }).reason, 'permission-screen');
@@ -287,6 +300,16 @@ test('pixel and keyboard actions need the application in front allowed in the fo
   await none.run('list_windows');
 });
 
+test('a refusal names the application and the mode it needed, so the person can allow it from the conversation', async () => {
+  await assert.rejects(setup({}, ['Notes']).run('click', { x: 1, y: 1 }), (e: ComputerCommandError) =>
+    e.code === 'computer_app_not_allowed' && e.app?.name === 'TextEdit' && e.app.bundle === 'com.apple.TextEdit' && e.app.needs === 'foreground');
+  await assert.rejects(setup({}, [{ app: 'TextEdit', mode: 'background' }]).run('screenshot'), (e: ComputerCommandError) =>
+    e.code === 'computer_background_only' && e.app?.name === 'TextEdit' && e.app.needs === 'foreground');
+  // Timon itself is never offered: its own bundle names it.
+  await assert.rejects(setup({ bundleId: () => 'com.apple.TextEdit' }, ['Notes']).run('click', { x: 1, y: 1 }), (e: ComputerCommandError) =>
+    e.code === 'computer_app_not_allowed' && e.app === undefined);
+});
+
 test('focus_window is judged on the application of the window it targets', async () => {
   const windows = [
     { id: '10:1', title: 'Notes', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true },
@@ -460,4 +483,66 @@ test('"All applications": an unlisted application is driven in the default mode,
   await assert.rejects(service.handle('agent', click, [{ app: 'TextEdit', mode: 'foreground' }], 'foreground', { mode: 'foreground', excluded: ['com.apple.textedit'] }),
     (e: ComputerCommandError) => e.code === 'computer_app_excluded' && e.statusCode === 403 && /TextEdit/.test(e.message), 'an exclusion wins over an explicit entry');
   await service.handle('human', click, [], 'foreground', { mode: 'foreground', excluded: ['TextEdit'] });
+});
+
+test('reset_permission is reserved to people and runs tccutil with the app\'s own bundle id, without a shell', async () => {
+  const asked: Array<[string, boolean | undefined]> = [];
+  const { run, calls } = setup({
+    bundleId: () => 'com.timon.desktop',
+    requestPermission: async (reason, force) => { asked.push([reason, force]); },
+  });
+  await assert.rejects(run('reset_permission', { kind: 'accessibility' }), (e: ComputerCommandError) => e.statusCode === 403 && e.code === 'forbidden');
+  assert.equal(calls.length, 0);
+  const answer = await run('reset_permission', { kind: 'accessibility' }, 'human') as { reset: string; checks: unknown };
+  assert.equal(answer.reset, 'accessibility');
+  assert.deepEqual(calls.find((call) => call.file === 'tccutil'), { file: 'tccutil', args: ['reset', 'Accessibility', 'com.timon.desktop'] });
+  await run('reset_permission', { kind: 'screen' }, 'human');
+  assert.deepEqual(calls.filter((call) => call.file === 'tccutil').at(-1)?.args, ['reset', 'ScreenCapture', 'com.timon.desktop']);
+  assert.deepEqual(asked, [['permission-accessibility', true], ['permission-screen', true]]);
+});
+
+test('reset_permission refuses a bad kind, an unreadable bundle id, another system and a failing tccutil', async () => {
+  assert.throws(() => parseComputerCommand('reset_permission', { kind: 'camera' }), ComputerCommandError);
+  assert.throws(() => parseComputerCommand('reset_permission', {}), ComputerCommandError);
+  await assert.rejects(setup().run('reset_permission', { kind: 'screen' }, 'human'), (e: ComputerCommandError) => e.code === 'reset_unavailable');
+  await assert.rejects(setup({ bundleId: () => 'x; rm -rf' }).run('reset_permission', { kind: 'screen' }, 'human'), (e: ComputerCommandError) => e.code === 'reset_unavailable');
+  await assert.rejects(setup({ platform: 'linux', bundleId: () => 'com.timon.desktop' }).run('reset_permission', { kind: 'screen' }, 'human'), (e: ComputerCommandError) => e.statusCode === 501 && e.code === 'unsupported');
+  const failing = setup({ bundleId: () => 'com.timon.desktop', exec: async (command) => { if (command.file === 'tccutil') throw new Error('boom'); return { stdout: 'true' }; } });
+  await assert.rejects(failing.run('reset_permission', { kind: 'screen' }, 'human'), (e: ComputerCommandError) => e.code === 'reset_failed');
+});
+
+test('parseBundleId reads the identifier of an Info.plist', () => {
+  assert.equal(parseBundleId('<dict><key>CFBundleIdentifier</key>\n  <string>com.timon.desktop</string></dict>'), 'com.timon.desktop');
+  assert.equal(parseBundleId('<dict></dict>'), null);
+});
+
+test('Cua Driver setup: status carries the summary, gestures are a person\'s only and run once', async () => {
+  const gestures: string[] = [];
+  const state = { installed: true, binary: '/x/cua-driver', version: '0.73.7', versionOk: true, updateAvailable: true, latestVersion: '0.74.0', telemetry: 'disabled' as const, permissions: null };
+  const ok = async () => state;
+  const { run } = setup({ cuaSetup: {
+    read: ok,
+    install: async () => { gestures.push('install'); },
+    update: async () => { gestures.push('update'); },
+    grant: async () => { gestures.push('grant'); },
+  } });
+  const status = await run('status') as { cua?: { installed: boolean; updateAvailable: boolean; accessibility: boolean | null } };
+  assert.equal(status.cua?.installed, true);
+  assert.equal(status.cua?.updateAvailable, true);
+  assert.equal(status.cua?.accessibility, false);
+  for (const command of ['cua_install', 'cua_update', 'cua_grant']) {
+    await assert.rejects(run(command, {}, 'agent'), (e: ComputerCommandError) => e.statusCode === 403);
+  }
+  assert.deepEqual(gestures, []);
+  await run('cua_install', {}, 'human');
+  await run('cua_update', {}, 'human');
+  await run('cua_grant', {}, 'human');
+  assert.deepEqual(gestures, ['install', 'update', 'grant']);
+});
+
+test('Cua Driver setup: a failing gesture is a coded error, and a build without the port refuses', async () => {
+  const failing = setup({ cuaSetup: { read: async () => { throw new Error('x'); }, install: async () => { throw new Error('boom'); }, update: async () => {}, grant: async () => {} } });
+  await assert.rejects(failing.run('cua_install', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_install_failed');
+  assert.equal(((await failing.run('status')) as { cua?: { installed: boolean } }).cua?.installed, false);
+  await assert.rejects(setup().run('cua_grant', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_setup_unavailable');
 });

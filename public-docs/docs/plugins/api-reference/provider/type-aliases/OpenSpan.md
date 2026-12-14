@@ -5,6 +5,9 @@
 
 > **OpenSpan** = `object`
 
+A span the dialect has opened and not yet closed. `seq` is the id of the
+ event that opened it: the bridge back to the raw stream.
+
 ## Properties
 
 ### id

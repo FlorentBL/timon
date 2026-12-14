@@ -78,7 +78,7 @@ asking for those files; it learns nothing else.
 ## `offscreen`
 Keeps the link to the local daemon alive while the panel is closed: it holds the control stream that tells the
 extension a question or an authorization is waiting (badge and notification), the tick of the page watches, and the
-stream of commands for the autonomous agents (Settings, off by default).
+stream of commands for the autonomous agents (Settings, on by default, switchable off).
 
 ## `debugger`
 Drives a tab the person lent to an agent (Chrome DevTools Protocol 1.3): reads it, clicks, types, takes a screenshot,
@@ -87,23 +87,27 @@ the background (only while the panel looks at them). Attached when a command arr
 without one (or without a live view); Chrome shows its own "started debugging this browser" bar meanwhile. Scripts run
 in an isolated world. Without it a tab cannot be lent; the rest of the extension still works.
 
-Also drives the tabs of an **autonomous agent** (Settings, off by default): real mouse and keyboard events, screenshots and
+Also drives the tabs of an **autonomous agent** (Settings, on by default, switchable off): real mouse and keyboard events, screenshots and
 `javascript_exec`. This is the most sensitive use of the permission, so it is limited: only the tabs the agent itself opened,
 never the person's others; never typing in a password field; blocked sites and the optional per-site approval apply first;
 `javascript_exec` has its own switch, off by default, and runs in an isolated world (it sees the page's DOM, not its scripts,
 and the page cannot see it). It is NOT stopped at password fields, which is why it is off by default. Attached on demand,
 detached after 30 s without a command.
 
-It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, the position of an element
+It is also how an autonomous agent **reads** a page (`get_page_text`, `read_page`, `find`, `form_input`, `upload_file`, `handle_dialog`, `wait_for`, `downloads`, the position of an element
 for a click): the extension's own page functions (`src/agents/page-scripts.js`) run in the same isolated world, through
 `Runtime.evaluate`. That is deliberate. `chrome.scripting` would need a host permission for each site, and the extension holds
 none beyond the loopback daemon and never asks for `<all_urls>`; the debugger needs none, and is limited by the same rules (the
 agent's own tabs, blocked sites, per-site approval, pause, no password field).
+The same goes for the iframes of those tabs, including the ones of another site, which live in another process: the extension
+attaches to them through the debugger session of the tab (`Target.setAutoAttach`, iframes only) and reads each one only if its
+origin passes the same site rules as a page. Chrome's own isolation between sites is not bypassed: each frame is read by a page
+function running in an isolated world of that frame, never across frames.
 
 ## `background`
 Keeps Chrome running in the background (and with it this extension) after its last window is closed. Without it, on macOS
 and Windows, Chrome unloads the profile when the person closes its last window: the extension stops, and an autonomous agent
-(Settings, off by default) could no longer reach this Chrome. It shows no warning at install and gives the extension no access
+(Settings, on by default) could no longer reach this Chrome. It shows no warning at install and gives the extension no access
 to anything: it only keeps the process alive. A person who does not want Chrome to stay in the background turns it off in
 Chrome's own setting ("Continue running background apps when Google Chrome is closed").
 
@@ -133,9 +137,28 @@ to lend it). Without it the card waits in the panel and the badge (silence is a 
 approval), and the alerts still reach Timon's notification centre.
 
 ## `downloads`
-A download started right after an agent's action is paused and always asked about; it is resumed or cancelled by the
-person's answer. Without it a lent tab could start a download unnoticed. The history's report is saved through a
-`blob:` download of the extension itself, which the guard does not mistake for an agent's.
+Three uses, all on the person's own computer:
+- **Lent tabs.** A download started right after an agent's action on a tab the person lent is paused and always asked about;
+  it is resumed or cancelled by the person's answer. Without it a lent tab could start a download unnoticed. The history's report
+  is saved through a `blob:` download of the extension itself, which the guard does not mistake for an agent's.
+- **`downloads` without a `url` or `ref`** (autonomous agents). The extension listens to `onCreated` and `onChanged` and keeps, in `chrome.storage.session` (gone with the
+  browser, and with the agent's session), only the downloads that belong to an agent: the ones it asked for, and the ones a page of its own started within 30 s
+  of its action, judged by the page's address and the download's referrer. The agent reads their name, state, size and final path (the location on the person's disk
+  is therefore told to the agent that fetched the file, and to no other); the person's own downloads and other agents' are never kept or shown. Chrome gives no tab for
+  a download: the method is a best match, and its limits (a download the person starts on the same site in those seconds, a slow export that starts later) are in `API.md`.
+  The agent cannot open, move, delete or read the file through the extension.
+- **`downloads` with a `url` or `ref`.** Starts a download with `saveAs: false`, in the person's browser (its cookies, so a file behind a login comes). Only http(s) addresses,
+  never `blob:`, `data:`, `file:`; the address, and any redirect it follows, must pass the person's site rules (a blocked site, or one refused when asked, is
+  cancelled and its file removed). The file lands in the folder Chrome is set to download to, with a name that never overwrites another.
+
+### The debugger and the page's console and requests (autonomous agents)
+The debugging interface also feeds `console_messages` and `network_requests`, so that an agent can debug a site. Two domains are switched on: `Runtime` and `Log`
+when an agent's tab is attached (what the page logged, its uncaught errors, what the browser reports about CSP, CORS and failed loads), and `Network` only at the first time an agent asks for the
+requests of that tab (it makes Chrome report every request, so it is not on for nothing). What is kept: the last 300 console entries and 500 requests of each of the agent's own tabs, in memory
+(never written), emptied with the tab, on **Stop** and **Stop all**. What the agent reads has its credentials replaced by `[hidden]` before they are stored: `Cookie`, `Set-Cookie`, `Authorization`,
+anything named like a token, key, secret, signature, password, code or session in a header, an address or a form; the cookie values Chrome reports separately are never read. What a page sent in a
+request body is not shown when the page has a password field or the address is a sign-in. The body of an answer is only given when the **JavaScript** switch (off by default) is on, as text,
+at most 20 000 characters, with the same hiding. It is inspection of a page the agent may already read; it adds no site access.
 
 ## `contextMenus`
 Adds the items of the right-click menu, all created together in `src/ask/menu.js`:

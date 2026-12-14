@@ -15,7 +15,7 @@ import {
 import { useAgents, useProjects, agentFace, type PickableAgent } from './use-agents';
 
 const CHAMP =
-  'w-full rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-[12px] outline-none focus:border-primary/60';
+  'w-full rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-[12px] outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]';
 const BOUTON_ICONE =
   'grid size-6 place-items-center rounded-md text-muted-foreground/70 transition-colors hover:text-primary disabled:opacity-30';
 

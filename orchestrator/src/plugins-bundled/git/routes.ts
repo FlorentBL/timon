@@ -24,7 +24,7 @@
  * project folder itself, exactly as before.
  */
 import { isValidAgentName, normalizeAgentName } from '../../agent-name.js';
-import type { Response, Router } from 'express';
+import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { readMeta } from '../../projects.js';
 import { GIT_LOG_MAX, GitNoAnswerError, gitCheckout, gitDashboard, gitDeleteBranch, gitInfo, gitLog, gitWorktrees, validBranchName } from '../../git.js';
@@ -36,6 +36,13 @@ import {
 import { checkRemoteUrl, REMOTE_URL_MAX, REMOTE_URL_MESSAGES } from '../../git-remote-url.js';
 import { apiError } from '../../api-error.js';
 import { discoverRepos, REPO_PATH, resolveRepoCwd } from '../../project-repos.js';
+import { invalidateGitReads } from '../../git-read-cache.js';
+
+function useCachedGit(req: Request): boolean {
+  if (req.get('x-timon-git-refresh') !== '1') return true;
+  invalidateGitReads();
+  return false;
+}
 
 /** Resolves a project's host working dir from its meta. Returns null if the
  *  project has no `cwd` configured. */
@@ -157,7 +164,7 @@ export function registerRoutes(app: Router): void {
           if (!projectCwd) return;
         }
       }
-      const info = await gitInfo(params.name, projectCwd);
+      const info = await gitInfo(params.name, projectCwd, useCachedGit(req));
       res.json(info);
     } catch (err) {
       res.status(err instanceof GitNoAnswerError ? 503 : 500).json(apiError('git_info_failed', (err as Error).message, { detail: (err as Error).message }));
@@ -170,7 +177,7 @@ export function registerRoutes(app: Router): void {
     const params = parseOr400(SlugParams, req.params, res);
     const query = params && parseOr400(RepoQuery, req.query, res);
     if (!params || !query) return;
-    try { res.json({ git: await getGitRemoteStatus(params.slug, query.repo) }); }
+    try { res.json({ git: await getGitRemoteStatus(params.slug, query.repo, useCachedGit(req)) }); }
     catch (err) { res.status(400).json(apiError('git_remote_status_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 
@@ -263,7 +270,7 @@ export function registerRoutes(app: Router): void {
     if (!query) return;
     const cwd = workCwdOr400(query.slug, query.repo, res);
     if (!cwd) return;
-    res.json(await gitDashboard(cwd));
+    res.json(await gitDashboard(cwd, useCachedGit(req)));
   });
 
   // The repositories of the project the widget can switch between: the root
@@ -285,7 +292,7 @@ export function registerRoutes(app: Router): void {
     if (!query) return;
     const cwd = workCwdOr400(query.slug, query.repo, res);
     if (!cwd) return;
-    res.json(await gitWorktrees(cwd));
+    res.json(await gitWorktrees(cwd, useCachedGit(req)));
   });
 
   app.get('/api/git/log', async (req, res) => {
@@ -295,7 +302,7 @@ export function registerRoutes(app: Router): void {
     if (!query) return;
     const cwd = workCwdOr400(query.slug, query.repo, res);
     if (!cwd) return;
-    res.json(await gitLog(cwd, { limit: query.limit ?? 100, skip: query.skip ?? 0 }));
+    res.json(await gitLog(cwd, { limit: query.limit ?? 100, skip: query.skip ?? 0 }, useCachedGit(req)));
   });
 
   // The checkout is shared by every agent and person on the project: switching

@@ -5,6 +5,8 @@
 
 > **AcpPlanVerdict** = `object`
 
+`note`: what the person typed beside their verdict, `null` when nothing.
+
 ## Properties
 
 ### approved

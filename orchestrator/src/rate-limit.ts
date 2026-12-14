@@ -33,8 +33,9 @@
  * What is known about a limit reached.
  *
  * `window` and `resetsAt` are null when the dialect does not expose them
- * (`rateLimitReporting: 'textual'`): it is an explicit UNKNOWN, to display
- * as such, never to replace with a plausible value.
+ * (`rateLimitReporting: 'textual'`, unless its sentence names the reopening):
+ * it is an explicit UNKNOWN, to display as such, never to replace with a
+ * plausible value.
  */
 export type RateLimitHit = {
   /**
@@ -163,6 +164,71 @@ function quotaReopeningFromText(text: string, at: number): number | null {
 }
 
 /**
+ * "try again at 1:56 AM", "try again at Dec 3rd, 2026 1:56 AM", "resets at 13:56",
+ * "resets at 3pm". The date prefix is the shape codex uses when the window
+ * reopens on another day than today.
+ */
+const QUOTA_REOPENS_AT =
+  /\b(?:try\s+again|resets?)\s+at\s+(?:([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?\s?m\b\.?)?/i;
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** The furthest a provider window reopens (a weekly one, plus a margin). A
+ *  clock time beyond it is a misreading, not a reopening. */
+const QUOTA_REOPENS_AT_MAX_MS = 8 * 24 * 3600 * 1000;
+
+/**
+ * Reopening time (epoch ms) of a "try again at 1:56 AM" read against `at`, or
+ * null when the text names no clock time (codex, 2026-12-02: the daemon sidelined
+ * it for the default 5 h instead of 1 h 33 min).
+ *
+ * The time is the provider's LOCAL time: the CLI runs on this machine and formats
+ * it in its zone, which is the daemon's. With no date, it is today, or tomorrow
+ * once that time has passed. The provider truncates to the minute, so the end of
+ * that minute is returned: retrying at 01:56:00 can still meet the wall until
+ * 01:56:59, and that second notice would then read as tomorrow.
+ */
+function quotaReopeningAtClock(text: string, at: number): number | null {
+  const m = QUOTA_REOPENS_AT.exec(text);
+  if (!m) return null;
+  const [, monthName, dayStr, yearStr, hourStr, minuteStr, meridiem] = m;
+  // A bare number ("try again at 3") is not a time.
+  if (minuteStr === undefined && meridiem === undefined) return null;
+  let hour = Number(hourStr);
+  const minute = Number(minuteStr ?? 0);
+  if (minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (meridiem.toLowerCase() === 'p' ? 12 : 0);
+  } else if (hour > 23) {
+    return null;
+  }
+  let reopening: number;
+  if (monthName !== undefined) {
+    const month = MONTHS.indexOf(monthName.slice(0, 3).toLowerCase());
+    if (month < 0) return null;
+    const date = new Date(Number(yearStr), month, Number(dayStr), hour, minute);
+    // "Feb 31st" rolls over into March: a misreading, not a date.
+    if (date.getMonth() !== month) return null;
+    reopening = date.getTime() + 60_000;
+  } else {
+    const now = new Date(at);
+    const sameDay = (offset: number): number =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hour, minute).getTime() + 60_000;
+    // `Date` fields rather than + 24 h: a DST change in between keeps the clock time.
+    reopening = sameDay(0) > at ? sameDay(0) : sameDay(1);
+  }
+  return reopening > at && reopening - at <= QUOTA_REOPENS_AT_MAX_MS ? reopening : null;
+}
+
+/** Reopening time a free-form quota message announces, as a clock time or as a
+ *  duration, or null. Exact either way: the provider said it. */
+function quotaReopening(text: unknown, at: number): number | null {
+  if (typeof text !== 'string') return null;
+  return quotaReopeningAtClock(text, at) ?? quotaReopeningFromText(text, at);
+}
+
+/**
  * A quota notice sitting in the text of a turn that ended WITHOUT an error
  * flag, or null (Antigravity, 2026-11-21).
  *
@@ -192,7 +258,7 @@ function quotaNoticeInAnswer(text: unknown, at: number): RateLimitHit | null {
   if (t.length <= QUOTA_NOTICE_MAX_CHARS && isExhaustedText(t)) {
     return { kind: 'exhausted', window: null, resetsAt: null, source: 'text', pending: false };
   }
-  return { kind: 'rate_limit', window: null, resetsAt: quotaReopeningFromText(t, at), source: 'text', pending: false };
+  return { kind: 'rate_limit', window: null, resetsAt: quotaReopening(t, at), source: 'text', pending: false };
 }
 
 /**
@@ -203,9 +269,10 @@ function quotaNoticeInAnswer(text: unknown, at: number): RateLimitHit | null {
  * recoverable pause and not as a failure.
  *
  * `at` is when the event was emitted (epoch ms). It only matters to a notice
- * that gives its reopening as a duration ("Resets in 29m12s"): the autopsy reads
- * events minutes after the fact, and counting from then would push the retry
- * back by as much.
+ * that gives its reopening as a duration ("Resets in 29m12s") or as a clock time
+ * with no date ("try again at 1:56 AM"): the autopsy reads events minutes after
+ * the fact, and counting from then would push the retry back by as much, or roll
+ * a time just passed over to the next day.
  */
 export function rateLimitFromEvent(type: string, payload: unknown, at: number = Date.now()): RateLimitHit | null {
   const p = asRecord(payload);
@@ -255,9 +322,14 @@ export function rateLimitFromEvent(type: string, payload: unknown, at: number = 
   //    `error`, or an `errors` array (grok puts the quota message there, which
   //    made a mission merely out of quota be classified as "crash" —
   //    hence unrecoverable instead of resumable).
+  //
+  //    The text may say when the window reopens ("try again at 1:56 AM", codex):
+  //    an exact time, which must not be lost to the 5 h default. A dry account
+  //    keeps none, whatever its sentence says: nothing reopens without a top-up.
   const fromError = textKind(p.error);
   if (fromError) {
-    return { kind: fromError, window: null, resetsAt: null, source: 'text', pending: false };
+    const resetsAt = fromError === 'rate_limit' ? quotaReopening(p.error, at) : null;
+    return { kind: fromError, window: null, resetsAt, source: 'text', pending: false };
   }
   if (Array.isArray(p.errors)) {
     // `exhausted` wins over a `rate_limit` found in another entry of the same
@@ -265,7 +337,14 @@ export function rateLimitFromEvent(type: string, payload: unknown, at: number = 
     const kinds = p.errors.map(textKind).filter((k): k is RateLimitHit['kind'] => k !== null);
     if (kinds.length) {
       const kind = kinds.includes('exhausted') ? 'exhausted' : 'rate_limit';
-      return { kind, window: null, resetsAt: null, source: 'text', pending: false };
+      let resetsAt: number | null = null;
+      if (kind === 'rate_limit') {
+        for (const e of p.errors) {
+          resetsAt = isRateLimitText(e) ? quotaReopening(e, at) : null;
+          if (resetsAt !== null) break;
+        }
+      }
+      return { kind, window: null, resetsAt, source: 'text', pending: false };
     }
   }
   return null;
@@ -296,7 +375,8 @@ export function isOverloadedEvent(type: string, payload: unknown): boolean {
   const p = asRecord(payload);
   if (!p || type !== 'result' || p.is_error !== true) return false;
   if (p.api_error_status === 529) return true;
-  if (isOverloadedText(p.error)) return true;
+  // The claude CLI puts its error in `result` (`API Error: 529 Overloaded…`).
+  if (isOverloadedText(p.error) || isOverloadedText(p.result)) return true;
   return Array.isArray(p.errors) && p.errors.some(isOverloadedText);
 }
 

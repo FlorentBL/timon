@@ -5,6 +5,8 @@
 
 > **LimitsStrategy** = `object`
 
+What the stream says about a usage limit. The detector stays in the core.
+
 ## Properties
 
 ### reporting

@@ -1,8 +1,7 @@
 /**
  * Tests of the input guards (task-guards.ts).
  *
- * `node --test --import tsx src/task-guards.test.ts` (or `npm test`). The tested
- * module is pure: no import opens the SQLite database or reads the disk.
+ * The tested module is pure: no import opens the SQLite database or reads the disk.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,8 +76,8 @@ test('scheduled_at in seconds: rejected (otherwise a silent immediate dispatch)'
 });
 
 test('normalizeCwd: trailing slash and empty', () => {
-  assert.equal(normalizeCwd('/home/user/p/'), '/home/user/p');
-  assert.equal(normalizeCwd('/home/user/p'), '/home/user/p');
+  assert.equal(normalizeCwd('/home/user/p/', 'linux'), '/home/user/p');
+  assert.equal(normalizeCwd('/home/user/p', 'linux'), '/home/user/p');
   assert.equal(normalizeCwd('  '), null);
   assert.equal(normalizeCwd(null), null);
   assert.equal(normalizeCwd(undefined), null);
@@ -105,6 +104,27 @@ test('identical cwds (up to the trailing slash): accepted', () => {
     checkRoleAgentCwd({ ...BASE, agentCwd: '/home/user/webdev/projects/mail-watch/' }),
     null,
   );
+});
+
+test('normalizeCwd on Windows: preserve drive and UNC roots', () => {
+  assert.equal(normalizeCwd('D:/', 'win32'), 'd:\\');
+  assert.equal(normalizeCwd('//server/share', 'win32'), '\\\\server\\share\\');
+  assert.notEqual(normalizeCwd('D:', 'win32'), normalizeCwd('D:/', 'win32'));
+});
+
+test('Windows: slash style and drive-letter case do not change the project folder', () => {
+  const win = { ...BASE, platform: 'win32' as const, projectCwd: 'D:\\X' };
+  for (const agentCwd of ['D:\\X', 'D:/X', 'd:\\X', 'd:\\X\\']) {
+    assert.equal(checkRoleAgentCwd({ ...win, agentCwd }), null, agentCwd);
+  }
+  assert.ok(checkRoleAgentCwd({ ...win, agentCwd: 'D:/Y' }));
+  assert.ok(checkRoleAgentCwd({ ...win, agentCwd: 'D:/x' }));
+});
+
+test('POSIX: a root cwd must still match the project folder', () => {
+  const project = { ...BASE, platform: 'linux' as const, agentCwd: '/' };
+  assert.ok(checkRoleAgentCwd(project));
+  assert.equal(checkRoleAgentCwd({ ...project, projectCwd: '/' }), null);
 });
 
 test('force: true passe outre le mismatch', () => {

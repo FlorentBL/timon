@@ -29,8 +29,9 @@ export const CORE_ROUTES: ReadonlyArray<{
   { path: '/terminal', title: 'Terminal' },
   { path: '/chat', title: 'Chat', params: { mission: 'Mission id to open', project: 'Project slug' } },
   { path: '/multichat', title: 'Multichat' },
-  { path: '/agents', title: 'Agents' },
-  { path: '/projects', title: 'Projects' },
+  { path: '/agents', title: 'Agents', params: { view: 'View to open: canvas (default), projects or workspaces' } },
+  // Kept for the links written before the views merged: it lands on `/agents?view=projects`.
+  { path: '/projects', title: 'Projects (the Projects view of Agents)' },
   { path: '/events', title: 'Events' },
   { path: '/notifications', title: 'Notifications' },
   { path: '/missions', title: 'Missions' },

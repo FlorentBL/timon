@@ -35,6 +35,9 @@ await import('../tests/helpers/claude-provider.js');
 const { spawnAgent, upsertAgent, killAgent } = await import('./agent.js');
 const { db, dbApi } = await import('./db.js');
 const { startDispatcher } = await import('./dispatcher.js');
+const { decodeDaemonMessage } = await import('./daemon-message.js');
+const { runTaskChain } = await import('./task-chain.js');
+const { VERIFICATION_MAX_ITERATIONS } = await import('./verification-loop.js');
 const { liveTaskHolder } = await import('./task-launch-guard.js');
 const { registerRoutes } = await import('./plugins-bundled/kanban/routes.js');
 const { createDaemonAuthMiddleware } = await import('./plugins-bundled/http/auth.js');
@@ -139,6 +142,43 @@ test('a task unblocked by PUT, then requeued while its mission runs, gets one mi
   }
   for (const id of missionsFor(taskId)) killAgent(id, { source: 'test' });
   await settle(50);
+});
+
+test('dispatch blocks a requeued code or review from a chain that reached its review cap', async () => {
+  const name = 'cap.witness';
+  agent(name);
+  const rootId = randomUUID();
+  const codeId = randomUUID();
+  const reviewId = randomUUID();
+  dbApi.createTask(rootId, 'initial code', name, { type: 'code' });
+  dbApi.updateTaskStatus(rootId, 'DONE', { doneComment: 'initial code done' });
+  dbApi.createTask(codeId, 'last code round', name, { type: 'code' });
+  dbApi.setTaskVerificationMeta(codeId, VERIFICATION_MAX_ITERATIONS, rootId);
+  dbApi.updateTaskStatus(codeId, 'DONE', { doneComment: 'rework done' });
+  dbApi.createTask(reviewId, 'last review', name, { type: 'review', deps: [codeId] });
+  dbApi.setTaskVerificationMeta(reviewId, VERIFICATION_MAX_ITERATIONS, rootId);
+  dbApi.updateTaskStatus(reviewId, 'DONE', { doneComment: 'verdict: changes_requested' });
+  await runTaskChain(reviewId);
+  const cap = decodeDaemonMessage(dbApi.getTask(rootId)?.blocked_reason_code);
+  assert.equal(cap?.code, 'verification_cap_reached');
+
+  // Exercise the dispatcher even when a writer bypassed the HTTP route.
+  dbApi.updateTaskStatus(codeId, 'PENDING');
+  dbApi.updateTaskStatus(reviewId, 'PENDING');
+
+  const stop = startDispatcher(40);
+  try {
+    await until(() => [codeId, reviewId].every((id) => dbApi.getTask(id)?.status === 'BLOCKED') || missionsFor(codeId).length > 0);
+    assert.deepEqual(missionsFor(codeId), [], 'requeuing the last code round must not launch it again');
+    assert.deepEqual(missionsFor(reviewId), []);
+    for (const id of [rootId, codeId, reviewId]) {
+      assert.equal(dbApi.getTask(id)?.status, 'BLOCKED');
+      assert.deepEqual(decodeDaemonMessage(dbApi.getTask(id)?.blocked_reason_code), cap);
+    }
+  } finally {
+    stop();
+    for (const id of [...missionsFor(codeId), ...missionsFor(reviewId)]) killAgent(id, { source: 'test' });
+  }
 });
 
 test('the reservation lets only one pass take a PENDING task, and a failed launch gives it back', async () => {

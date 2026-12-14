@@ -38,7 +38,7 @@ var messages_default = {
     "dialog.reading": "Reading\u2026",
     "dialog.text": "Text of the issue \xB7 external data",
     "dialog.noText": "No text",
-    "dialog.cut": "Cut at 4,000 characters, as the TO DO keeps it",
+    "dialog.cut": "Cut at 65,536 characters: the TO DO keeps this part and says to read the rest on GitHub",
     "dialog.importSection": "Import",
     "dialog.project": "Project",
     "dialog.link": "Link kept",
@@ -124,7 +124,7 @@ var messages_default = {
     "dialog.reading": "Lecture\u2026",
     "dialog.text": "Texte de l'issue \xB7 donn\xE9e externe",
     "dialog.noText": "Aucun texte",
-    "dialog.cut": "Coup\xE9 \xE0 4 000 caract\xE8res, comme la TODO le garde",
+    "dialog.cut": "Coup\xE9 \xE0 65 536 caract\xE8res : la TODO garde cette partie et dit de lire la suite sur GitHub",
     "dialog.importSection": "Import",
     "dialog.project": "Projet",
     "dialog.link": "Lien gard\xE9",
@@ -251,9 +251,12 @@ function safeHref(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
 }
 var HIDDEN_LIST_FRESH_MS = 6e4;
-function shouldRead(front, readAt, now) {
-  return front || readAt === null || now - readAt >= HIDDEN_LIST_FRESH_MS;
+function shouldRead(front, readAt, now, refusal = null) {
+  if (front) return true;
+  if (refusal !== null && SETTLED_REFUSALS.has(refusal)) return false;
+  return readAt === null || now - readAt >= HIDDEN_LIST_FRESH_MS;
 }
+var SETTLED_REFUSALS = /* @__PURE__ */ new Set(["not_configured", "disabled"]);
 var HIDDEN_LIST_CHECK_MS = HIDDEN_LIST_FRESH_MS / 4;
 
 // ../plugins/github-issues/src/client.tsx
@@ -356,6 +359,7 @@ function Empty({ text }) {
   return /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center justify-center gap-2 py-6" }, /* @__PURE__ */ React.createElement(Icon, { d: ICONS.issue, className: "size-4 text-muted-foreground/60" }), /* @__PURE__ */ React.createElement("span", { "data-issues-empty": "", className: "text-center text-[12.5px] text-muted-foreground" }, text));
 }
 var lastRead = /* @__PURE__ */ new Map();
+var lastTry = /* @__PURE__ */ new Map();
 var signalListeners = /* @__PURE__ */ new Set();
 function useIssuesSignal(project, onChange) {
   const latest = useRef(onChange);
@@ -373,6 +377,7 @@ function useIssuesSignal(project, onChange) {
 }
 async function setEnabled(api, project, enabled) {
   const out = await call(api, "project", { method: "PUT", body: { project, enabled } });
+  if (out.ok) lastTry.delete(project);
   return out.ok ? null : errorKey(out.code);
 }
 function IssuesWidget({ api, handle, className }) {
@@ -393,14 +398,18 @@ function IssuesWidget({ api, handle, className }) {
     }
     if (!quiet) setLoad({ kind: "loading" });
     const out = await call(api, `candidates?${query(project)}`);
-    if (out.ok) lastRead.set(project, { list: out.value, at: Date.now() });
+    const at = Date.now();
+    if (out.ok) lastRead.set(project, { list: out.value, at });
+    lastTry.set(project, { at, code: out.ok ? null : out.code });
     setLoad(out.ok ? { kind: "ready", list: out.value } : { kind: "error", code: out.code });
   }, [api, project]);
   useEffect(() => {
     setNotice(null);
     const known = project ? lastRead.get(project) : void 0;
+    const tried = project ? lastTry.get(project) : void 0;
     if (known) setLoad({ kind: "ready", list: known.list });
-    if (shouldRead(frontNow.current, known?.at ?? null, Date.now())) void reload(!!known);
+    else if (tried?.code !== void 0 && tried.code !== null) setLoad({ kind: "error", code: tried.code });
+    if (shouldRead(frontNow.current, tried?.at ?? null, Date.now(), tried?.code ?? null)) void reload(!!known);
   }, [reload, project]);
   const wasFront = useRef(front);
   useEffect(() => {
@@ -410,7 +419,8 @@ function IssuesWidget({ api, handle, className }) {
   useEffect(() => {
     if (front || !project) return;
     const timer = setInterval(() => {
-      if (shouldRead(false, lastRead.get(project)?.at ?? null, Date.now())) void reload(true);
+      const tried = lastTry.get(project);
+      if (shouldRead(false, tried?.at ?? null, Date.now(), tried?.code ?? null)) void reload(true);
     }, HIDDEN_LIST_CHECK_MS);
     return () => clearInterval(timer);
   }, [front, project, reload]);
@@ -780,12 +790,16 @@ function apply(ctx) {
       const signal = issuesSignal(payload);
       if (!signal) return;
       lastRead.delete(signal.project);
+      lastTry.delete(signal.project);
       for (const listen of signalListeners) listen(signal);
     }),
     // Another account's issues are not this one's: a tab remounted within the
     // minute must read its own. Client API 20; absent from an older host,
     // where the manifest's 19 still loads this half.
-    typeof ui.onAccountChange === "function" ? ui.onAccountChange(() => lastRead.clear()) : () => {
+    typeof ui.onAccountChange === "function" ? ui.onAccountChange(() => {
+      lastRead.clear();
+      lastTry.clear();
+    }) : () => {
     }
   ];
   return () => {

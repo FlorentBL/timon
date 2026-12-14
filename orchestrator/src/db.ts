@@ -1,5 +1,6 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
@@ -12,8 +13,9 @@ import {
   LastSuperadminError,
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
-import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions } from './users/permissions.js';
+import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
+import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
 import { addDismissedNotice, parseStoredDismissedNotices } from './users/dismissed-notices.js';
 import {
@@ -1312,6 +1314,12 @@ if (!cols.includes('parent_agent')) db.exec(`ALTER TABLE missions ADD COLUMN par
 if (!cols.includes('task_id')) db.exec(`ALTER TABLE missions ADD COLUMN task_id TEXT`);
 if (!cols.includes('routine_id')) db.exec(`ALTER TABLE missions ADD COLUMN routine_id TEXT`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_parent ON missions(parent_mission_id)`);
+// Missions once written as their own parent are made roots again: see
+// `mission-lineage-repair.ts`.
+{
+  const repaired = repairSelfParentedMissions(db);
+  if (repaired > 0) console.log(`[db] ${repaired} mission(s) named as their own parent: parent cleared`);
+}
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_task ON missions(task_id)`);
 // — a mission_complete retry (e.g. zombie sweep at boot) finds the flag set and does
 // not re-spawn. MCP override: when set (JSON array), replaces cfg.mcp_servers instead
@@ -1376,6 +1384,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS mission_remote_resume (
   updated_at INTEGER NOT NULL
 )`);
 
+// A rewind waiting for the mission's next spawn (docs/specs/rewind.md § 8): the
+// provider session the cut part was spoken in, and the `rewind` event. Its own
+// table for the reason above: it never reaches an API answer.
+db.exec(`CREATE TABLE IF NOT EXISTS mission_rewind_pending (
+  mission_id TEXT PRIMARY KEY REFERENCES missions(id) ON DELETE CASCADE,
+  session_id TEXT,
+  rewind_event_id INTEGER NOT NULL,
+  series_from INTEGER
+)`);
+// The first rewind of the series an undo takes back (rewinds with nothing sent between).
+if (!(db.prepare(`PRAGMA table_info(mission_rewind_pending)`).all() as { name: string }[]).some((c) => c.name === 'series_from')) {
+  db.exec(`ALTER TABLE mission_rewind_pending ADD COLUMN series_from INTEGER`);
+}
 // The point after which an agent's earlier provider sessions may no longer be
 // carried into a new mission (memory-session-fence.ts). Written when a memory
 // rule that may have reached the agent is removed or rewritten: the rule lives
@@ -1455,6 +1476,9 @@ CREATE TABLE IF NOT EXISTS user_prefs (
   // The account's model presets for the series planner (`users/plan-presets.ts`):
   // a JSON array of `{id, name, roles, updatedAt}`, the account's like the stars.
   if (!prefCols.includes('plan_presets')) db.exec(`ALTER TABLE user_prefs ADD COLUMN plan_presets TEXT`);
+  // The account's default series plan (`users/series-plan-default.ts`, issue #203):
+  // a JSON object `{mode, primaryPresetId, fallbackPresetId, skipDialog}`; NULL = none.
+  if (!prefCols.includes('series_plan_default')) db.exec(`ALTER TABLE user_prefs ADD COLUMN series_plan_default TEXT`);
   // The notices the account closed for good (`users/dismissed-notices.ts`): a
   // JSON array of `<pluginId>:<noticeId>`, so a card closed on one client stays closed on the others.
   if (!prefCols.includes('dismissed_notices')) db.exec(`ALTER TABLE user_prefs ADD COLUMN dismissed_notices TEXT`);
@@ -1542,6 +1566,53 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
 CREATE INDEX IF NOT EXISTS idx_mcp_tokens_mission ON mcp_tokens(mission_id);
 `);
 
+// OAuth 2.1 authorization server of the MCP endpoint (`remote-mcp/oauth-store.ts`):
+// an outside MCP client (Claude, ChatGPT, Cursor…) registers itself, a person
+// approves it, and it then acts as that person through the MCP tools only.
+// Own tables again, never read by the REST auth middleware; hashes only.
+db.exec(`
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  access_hash TEXT NOT NULL UNIQUE,
+  access_expires_at INTEGER NOT NULL,
+  refresh_hash TEXT NOT NULL UNIQUE,
+  refresh_expires_at INTEGER NOT NULL,
+  previous_refresh_hash TEXT,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_user ON oauth_grants(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_previous ON oauth_grants(previous_refresh_hash);
+CREATE TABLE IF NOT EXISTS oauth_spent_refresh_tokens (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_spent_refresh_grant ON oauth_spent_refresh_tokens(grant_id);
+
+-- Earlier versions kept only the immediately preceding refresh hash.
+INSERT OR IGNORE INTO oauth_spent_refresh_tokens (token_hash, grant_id)
+  SELECT previous_refresh_hash, id FROM oauth_grants WHERE previous_refresh_hash IS NOT NULL;
+`);
+
 // Self-service profile — the avatar a user picks for themselves. Additive and
 // nullable: an account without one falls back to its initials, so no backfill
 // is needed. Holds the service URL of an upload, never the bytes.
@@ -1585,6 +1656,18 @@ CREATE INDEX IF NOT EXISTS idx_mcp_tokens_mission ON mcp_tokens(mission_id);
       db.exec(`ALTER TABLE users ADD COLUMN email_unverified INTEGER NOT NULL DEFAULT 0`);
       db.exec(`UPDATE users SET email_unverified = 1 WHERE is_superadmin = 0`);
     })();
+  }
+}
+
+// An invited person who accepted holds a session limited to confirming their
+// address (`users/email-code-gate.ts`): set when the account provider opens a
+// session for an unconfirmed address, cleared with `email_unverified`. On the
+// account, not the session, so a reload or a new sign-in keeps the limit.
+// Starts at 0: the accounts that exist already keep the access they had.
+{
+  const userCols = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[]).map((c) => c.name);
+  if (!userCols.includes('email_code_required')) {
+    db.exec(`ALTER TABLE users ADD COLUMN email_code_required INTEGER NOT NULL DEFAULT 0`);
   }
 }
 
@@ -1639,6 +1722,15 @@ CREATE INDEX IF NOT EXISTS idx_computer_journal_agent ON computer_journal(agent,
 if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'origin')) {
   db.exec(`ALTER TABLE computer_journal ADD COLUMN origin TEXT`);
 }
+// The file name of the capture a `screenshot` command left in the conversation's folder (the card's thumbnail); NULL for every other row.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'thumb')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN thumb TEXT`);
+}
+// The tool call a row belongs to (`<mcp instance>.<sequence>`, sent by the computer MCP): the card ties its lines to its calls with it. NULL for older rows.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'call_key')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN call_key TEXT`);
+}
+db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_journal(mission_id, id)`);
 
 // secu-9 — who acted when it was not a person: 'daemon' (daemon-token, i.e.
 // the CLI or the dispatcher), 'api-token' (a spawned agent), NULL (a browser
@@ -1753,6 +1845,10 @@ if (!projectCols.includes('integration')) db.exec(`ALTER TABLE projects ADD COLU
 // `extra_dirs` = the folders outside their working directories every mission of
 // the project may read, or read and write (`project-extra-dirs.ts`): JSON, NULL = none.
 if (!projectCols.includes('extra_dirs')) db.exec(`ALTER TABLE projects ADD COLUMN extra_dirs TEXT`);
+// `card_timeout_ms` = this project's delay before an autonomous mission's
+// Allow / Deny card is auto-denied (`project-card-timeout.ts`); NULL = the
+// global setting, 0 = never auto-deny.
+if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD COLUMN card_timeout_ms INTEGER`);
 
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
@@ -1789,10 +1885,10 @@ for (const col of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools']) 
 // still here are dropped (their owner gets the card again, with what the new
 // rule will cover). A `session` rule dies with its mission (`finishMission`);
 // one left behind by a daemon that stopped before the mission ended goes here.
-// `content_state` binds the rule of a command that runs local files to their
-// fingerprints (`script-preview.ts`). A rule written before it stays NULL and
-// no longer answers such a command: its owner gets the card again, and the
-// click records the new form. Nothing assumes the old content was safe.
+// `content_state` bound the rule of a command that runs local files to their
+// fingerprints (`script-preview.ts`) until 05/12/2026: the card came back at
+// every edit of a test file. It is no longer read nor written; the column stays
+// for the rows that carry it.
 const approvalRuleCols = (db.prepare(`PRAGMA table_info(approval_rules)`).all() as { name: string }[]).map((c) => c.name);
 if (!approvalRuleCols.includes('content_state')) db.exec(`ALTER TABLE approval_rules ADD COLUMN content_state TEXT`);
 function pruneApprovalRules(): number {
@@ -2016,6 +2112,14 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_started ON missions(started_at)
 // 1M-event home, with the event loop frozen. `mission_id` makes it covering
 // for the per-agent join.
 db.exec(`CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp, mission_id)`);
+/** Id of the `rewind` event that hid this row from the thread (docs/specs/rewind.md
+ *  § 9): rows are hidden, never deleted. Added before the chat view index, whose
+ *  condition reads it. */
+function ensureRewoundByColumn(schema: 'main' | 'archive'): void {
+  const eventCols = (db.prepare(`PRAGMA ${schema}.table_info(events)`).all() as { name: string }[]).map((c) => c.name);
+  if (!eventCols.includes('rewound_by')) db.exec(`ALTER TABLE ${schema}.events ADD COLUMN rewound_by INTEGER`);
+}
+ensureRewoundByColumn('main');
 /**
  * Partial index of the chat view's rows (docs/MISSION-HISTORY-PAGES.md § 8).
  * `idx_events_mission` holds every row, and 61 % of them are per-token noise
@@ -2369,6 +2473,22 @@ CREATE TABLE IF NOT EXISTS mission_span_totals (
   tokens_out INTEGER NOT NULL,
   cost_usd REAL NOT NULL
 ) WITHOUT ROWID;
+-- Who read a Google account's data, and when last (google-content.ts): a
+-- mission through Google's MCP servers, or a plugin through ctx.google.
+-- Metadata only, never content. The disconnect and the 30-day retention
+-- find in it what to erase. purge_pending: a disconnect erased the rows but a
+-- running mission still held the CLI's session files.
+CREATE TABLE IF NOT EXISTS google_touches (
+  account TEXT NOT NULL,
+  holder TEXT NOT NULL,
+  mission_id TEXT,
+  plugin_id TEXT,
+  first_touch_at INTEGER NOT NULL,
+  last_touch_at INTEGER NOT NULL,
+  purge_pending INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (account, holder)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_google_touches_mission ON google_touches(mission_id);
 `);
 
 export {
@@ -2376,16 +2496,16 @@ export {
   type SpanKind, type SpanStatus, type SpanOpenOp, type SpanCloseOp, type SpanOp,
 } from './backends/span-types.js';
 import type { SpanKind, SpanOp, SpanStatus } from './backends/span-types.js';
-import type { MessageKind, MessageStatus } from './plugins/contract/messages.js';
-import type { TaskType as ContractTaskType } from './plugins/contract/tasks.js';
+import type { MessageKind, MessageStatus } from './plugins/sdk-contract/messages.js';
+import type { TaskType as ContractTaskType } from './plugins/sdk-contract/tasks.js';
 import type { Assert, Equals } from './type-equality.js';
-import type { NotificationType } from './plugins/contract/notifications.js';
-import type { LayoutProposalStatus, CommandRequestStatus } from './plugins/contract/layout.js';
-import type { UiDocumentStatus, UiDocumentOriginKind, UiDocumentBridge } from './plugins/contract/ui-documents.js';
-export type { UiDocumentStatus, UiDocumentOriginKind, UiDocumentBridge } from './plugins/contract/ui-documents.js';
-export type { LayoutProposalStatus, CommandRequestStatus } from './plugins/contract/layout.js';
-export type { NotificationType } from './plugins/contract/notifications.js';
-export type { MessageKind, MessageStatus } from './plugins/contract/messages.js';
+import type { NotificationType } from './plugins/sdk-contract/notifications.js';
+import type { LayoutProposalStatus, CommandRequestStatus } from './plugins/sdk-contract/layout.js';
+import type { UiDocumentStatus, UiDocumentOriginKind, UiDocumentBridge } from './plugins/sdk-contract/ui-documents.js';
+export type { UiDocumentStatus, UiDocumentOriginKind, UiDocumentBridge } from './plugins/sdk-contract/ui-documents.js';
+export type { LayoutProposalStatus, CommandRequestStatus } from './plugins/sdk-contract/layout.js';
+export type { NotificationType } from './plugins/sdk-contract/notifications.js';
+export type { MessageKind, MessageStatus } from './plugins/sdk-contract/messages.js';
 
 export type SpanRow = {
   /** Backend tool_use_id when there is one, otherwise a uuid. */
@@ -3097,7 +3217,7 @@ export type ApprovalRuleRow = {
   /** Masked, for display only: a shell rule matches on `command_hash`. */
   command: string | null;
   command_hash: string | null;
-  /** The state of the local files the command runs, when it runs any (`script-preview.ts`). */
+  /** Read by no one since 05/12/2026: the fingerprint of the files the command ran. */
   content_state: string | null;
   created_at: number;
 };
@@ -3223,8 +3343,11 @@ const countInProgressStmt = db.prepare(
   // fill the parallelism cap and stop every real task from starting.
   `SELECT COUNT(*) as n FROM tasks WHERE status = 'IN_PROGRESS' AND mirror = 0`,
 );
+// An explicit status write supersedes a system interruption. Clear its retry
+// metadata with the status so the dispatcher cannot replay a manual block.
 const updateTaskStatusStmt = db.prepare(
-  `UPDATE tasks SET status = ?, updated_at = ?, blocked_reason = ?, blocked_reason_code = ?, done_comment = ? WHERE id = ?`,
+  `UPDATE tasks SET status = ?, updated_at = ?, blocked_reason = ?, blocked_reason_code = ?, done_comment = ?,
+                    interrupted_reason = NULL, quota_resets_at = NULL WHERE id = ?`,
 );
 // interrupted_reason reset to NULL on
 // (re-)dispatch: the previous attempt's death cause
@@ -3371,6 +3494,8 @@ const forgetTaskBranchStmt = db.prepare(
 const detachTaskWorktreeStmt = db.prepare(
   `UPDATE tasks SET worktree_path = NULL, updated_at = ? WHERE id = ?`,
 );
+const tasksOnWorktreeStmt = db.prepare('SELECT * FROM tasks WHERE worktree_path = ?');
+const detachWorktreeOwnersStmt = db.prepare('UPDATE tasks SET worktree_path = NULL WHERE worktree_path = ?');
 const setTaskMergedShaStmt = db.prepare(
   `UPDATE tasks SET merged_commit_sha = ?, updated_at = ? WHERE id = ?`,
 );
@@ -3827,13 +3952,26 @@ const hasPermissionRequestStmt = db.prepare(
     WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
     LIMIT 1`,
 );
+const permissionRequestStmt = db.prepare(
+  `SELECT payload, timestamp FROM events
+    WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
+// What settles a card for good: the click that reached the agent, or the late
+// answer of a card that had expired (`permission_late_answered`).
+const permissionSettledStmt = db.prepare(
+  `SELECT 1 FROM events
+    WHERE mission_id = ? AND type IN ('permission_resolved', 'permission_late_answered')
+      AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
 const resolvedPermissionsStmt = db.prepare(
   `SELECT payload FROM events
     WHERE mission_id = ? AND type = 'permission_resolved'
     ORDER BY id DESC`,
 );
 const listRunningMissionsStmt = db.prepare(
-  `SELECT id FROM missions WHERE status = 'running'`,
+  `SELECT id, started_at FROM missions WHERE status = 'running'`,
 );
 const listRunningMissionRowsStmt = db.prepare(
   `SELECT * FROM missions WHERE status = 'running'`,
@@ -3854,11 +3992,6 @@ const upsertPreludeFoldStmt = db.prepare(
      version = excluded.version, up_to = excluded.up_to, state = excluded.state, updated_at = excluded.updated_at`,
 );
 const getPreludeFoldStmt = db.prepare(`SELECT version, up_to, state FROM mission_prelude_fold WHERE mission_id = ?`);
-const markZombiesFailedStmt = db.prepare(
-  `UPDATE missions SET status = 'failed', ended_at = ?, exit_code = -1,
-                       interrupted_reason = COALESCE(interrupted_reason, 'crash')
-   WHERE status = 'running'`,
-);
 const markZombieFailedStmt = db.prepare(
   `UPDATE missions SET status = 'failed', ended_at = ?, exit_code = -1,
                        interrupted_reason = COALESCE(interrupted_reason, 'crash')
@@ -3874,7 +4007,8 @@ const missionRunnerStmt = db.prepare(`SELECT agent_name, source_meta, backend_ov
 const insertEventStmt = db.prepare(
   `INSERT INTO events (mission_id, type, timestamp, payload) VALUES (?, ?, ?, ?)`,
 );
-const listEventsStmt = db.prepare(`SELECT * FROM events WHERE mission_id = ? ORDER BY id ASC`);
+// The thread: rows a rewind hid are left out of every reader of it (docs/specs/rewind.md § 9).
+const listEventsStmt = db.prepare(`SELECT * FROM events WHERE mission_id = ? AND rewound_by IS NULL ORDER BY id ASC`);
 // The chat view of ONE mission (mission-events-view.ts): same rows minus the
 // per-token noise, filtered in SQL so it never crosses into JS.
 const listChatEventsStmt = db.prepare(
@@ -3915,11 +4049,12 @@ CREATE TABLE IF NOT EXISTS archive.events (
 );
 CREATE INDEX IF NOT EXISTS archive.idx_events_mission ON events(mission_id, id);
 `);
+  ensureRewoundByColumn('archive');
   ensureChatViewIndex('archive');
   listEventsUnionStmt = db.prepare(
-    `SELECT id, mission_id, type, timestamp, payload FROM events WHERE mission_id = ?
+    `SELECT id, mission_id, type, timestamp, payload FROM events WHERE mission_id = ? AND rewound_by IS NULL
      UNION ALL
-     SELECT id, mission_id, type, timestamp, payload FROM archive.events WHERE mission_id = ?
+     SELECT id, mission_id, type, timestamp, payload FROM archive.events WHERE mission_id = ? AND rewound_by IS NULL
      ORDER BY id ASC`,
   );
   listChatEventsUnionStmt = db.prepare(
@@ -3962,7 +4097,8 @@ const missionScanStmts = new Map<string, import('better-sqlite3').Statement>();
 export function missionScanQuery(missionId: string, scan: MissionEventScan): { sql: string; args: (string | number)[] } {
   const columns = scan.columns ?? 'id, mission_id, type, timestamp, payload';
   const archived = listEventsUnionStmt !== null;
-  const side = (table: string): string => `SELECT ${columns} FROM ${table} WHERE mission_id = ? AND (${scan.where})`;
+  // Rows a rewind hid are not part of the thread, whatever the caller scans for.
+  const side = (table: string): string => `SELECT ${columns} FROM ${table} WHERE mission_id = ? AND rewound_by IS NULL AND (${scan.where})`;
   const sql = (archived ? `${side('events')} UNION ALL ${side('archive.events')}` : side('events'))
     + ` ORDER BY id ${scan.order === 'DESC' ? 'DESC' : 'ASC'}`
     + (scan.limit === undefined ? '' : ' LIMIT ?');
@@ -4011,9 +4147,16 @@ const setSearchStateStmt = db.prepare(
    ON CONFLICT(k) DO UPDATE SET v = excluded.v`,
 );
 const eventsAfterStmt = db.prepare(
-  `SELECT id, mission_id, type, timestamp, payload FROM events WHERE id > ? ORDER BY id LIMIT ?`,
+  `SELECT id, mission_id, type, timestamp, payload FROM events WHERE id > ? AND rewound_by IS NULL ORDER BY id LIMIT ?`,
 );
 const maxEventIdStmt = db.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events`);
+/** True once the catch-up has reached the head. `insertEvent` is the only
+ *  writer of `events` and indexes each row itself, so nothing written after
+ *  that point needs the catch-up. Rewinding `event_cursor` for a full rebuild
+ *  means deleting this key too. */
+function missionSearchLive(): boolean {
+  return ((getSearchStateStmt.get('live') as { v: number } | undefined)?.v ?? 0) === 1;
+}
 const unindexedMissionsStmt = db.prepare(
   `SELECT id, mission, started_at FROM missions m
     WHERE NOT EXISTS (SELECT 1 FROM mission_search s WHERE s.mission_id = m.id AND s.event_id IS NULL)`,
@@ -4162,6 +4305,19 @@ const ACTIVE_MISSIONS_SQL =
     WHERE (status = 'running' OR ended_at >= ?)`;
 const listActiveMissionsStmt = db.prepare(ACTIVE_MISSIONS_SQL);
 const listActiveMissionsOwnedStmt = db.prepare(`${ACTIVE_MISSIONS_SQL} AND owner_user_id = ?`);
+// Missions started per agent and per day. The bucket is how many of the later
+// day starts (@d1…@d6) the mission's start has passed: 0 for the oldest day, 6
+// for today. Days are local and a DST change makes one 23 or 25 h long, so the
+// boundaries come from the caller rather than a fixed 86 400 000 ms division.
+const MISSION_STARTS_BY_DAY_SQL =
+  `SELECT agent_name,
+          (started_at >= @d1) + (started_at >= @d2) + (started_at >= @d3)
+        + (started_at >= @d4) + (started_at >= @d5) + (started_at >= @d6) AS day,
+          COUNT(*) AS n
+     FROM missions
+    WHERE started_at >= @d0`;
+const missionStartsByDayStmt = db.prepare(`${MISSION_STARTS_BY_DAY_SQL} GROUP BY agent_name, day`);
+const missionStartsByDayOwnedStmt = db.prepare(`${MISSION_STARTS_BY_DAY_SQL} AND owner_user_id = @owner GROUP BY agent_name, day`);
 // ───────────────────────────────────── INSERT OR REPLACE,
 // not INSERT: re-indexing an
 // already-seen event (catch-up relaunched, batch replayed after a crash) must be a
@@ -4223,7 +4379,7 @@ const countOpenDeliveriesStmt = db.prepare(
   `SELECT COUNT(*) AS n FROM agent_request_deliveries WHERE mission_id = ? AND settled_at IS NULL`,
 );
 const updateUsageStmt = db.prepare(
-  `UPDATE missions SET total_cost_usd = COALESCE(?, total_cost_usd),
+  `UPDATE missions SET total_cost_usd = COALESCE(COALESCE(total_cost_usd, 0) + ?, total_cost_usd),
                        tokens_in = COALESCE(?, tokens_in),
                        tokens_out = COALESCE(?, tokens_out)
    WHERE id = ?`,
@@ -4519,6 +4675,9 @@ const settleCommandRequestStmt = db.prepare(
 const completeCommandRequestStmt = db.prepare(
   `UPDATE command_requests SET status = 'done', resolved_at = COALESCE(resolved_at, ?) WHERE id = ? AND status IN ('pending', 'paste')`,
 );
+const listStaleCommandRequestsStmt = db.prepare(
+  `SELECT * FROM command_requests WHERE status = 'pending' AND created_at < ? ORDER BY created_at`,
+);
 const countPendingCommandRequestsStmt = db.prepare(
   `SELECT project, COUNT(*) AS n FROM command_requests
    WHERE owner_user_id = ? AND status = 'pending' GROUP BY project`,
@@ -4534,6 +4693,15 @@ const listActiveDismissOnByMissionStmt = db.prepare(
 );
 const listActiveDismissOnByTaskStmt = db.prepare(
   `SELECT * FROM notifications WHERE task_id = ? AND dismiss_on IS NOT NULL AND dismissed_at IS NULL`,
+);
+const listActiveByTaskTypeStmt = db.prepare(
+  `SELECT * FROM notifications WHERE task_id = ? AND type = ? AND dismissed_at IS NULL`,
+);
+// No foreign key ties a card to its task: a task deleted while the daemon was
+// down (or by an older one) leaves its alert open with nothing left to close it.
+const listActiveOrphanTaskAlertsStmt = db.prepare(
+  `SELECT n.* FROM notifications n WHERE n.type = 'alert' AND n.dismissed_at IS NULL
+     AND n.task_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = n.task_id)`,
 );
 const listExpiredNotificationsStmt = db.prepare(
   `SELECT * FROM notifications WHERE dismissed_at IS NULL AND expires_at IS NOT NULL AND expires_at <= ?`,
@@ -4696,6 +4864,7 @@ export type ProjectRow = {
   created_by: string | null; // `plugin:<id>` for a project a plugin registered
   integration: string | null; // JSON of `project-integration.ts`; NULL = local merge
   extra_dirs: string | null; // JSON of `project-extra-dirs.ts`; NULL = none
+  card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
   created_at: number;
   updated_at: number;
 };
@@ -5586,6 +5755,10 @@ export interface ComputerJournalInput {
   duration_ms: number;
   /** The fleet machine (its name here) the command was relayed from; absent for a local agent. */
   origin?: string | null;
+  /** File name of the capture saved for this command (computer-thumbs.ts). */
+  thumb?: string | null;
+  /** The tool call that ran this command, as the computer MCP numbered it; absent when unknown. */
+  call_key?: string | null;
 }
 export interface ComputerJournalRow {
   id: number;
@@ -5597,6 +5770,8 @@ export interface ComputerJournalRow {
   args: Record<string, unknown>;
   result: string;
   duration_ms: number;
+  thumb: string | null;
+  call_key: string | null;
 }
 
 export const dbApi = {
@@ -5765,12 +5940,19 @@ export const dbApi = {
       prev, status, opts.blockedReason ?? null, opts.doneComment ?? prev?.done_comment ?? null,
       opts.blockedReason ? opts.blockedReasonCode ?? null : null,
     );
+    // The statement writes the column whole. A close or a block that brings no
+    // comment keeps the report already there: the review cap blocks the chain
+    // root with its reason only, and used to erase the first round's handoff.
+    // A requeue (PENDING, IN_PROGRESS) still starts from an empty comment, so a
+    // new attempt closed without one never inherits the previous verdict.
+    // An explicit null always clears.
+    const keepsComment = opts.doneComment === undefined && (g.status === 'DONE' || g.status === 'BLOCKED');
     updateTaskStatusStmt.run(
       g.status,
       Date.now(),
       g.blockedReason,
       g.blockedReason ? encodeDaemonMessage(g.blockedReasonCode, redactText) : null,
-      opts.doneComment ?? null,
+      keepsComment ? prev?.done_comment ?? null : opts.doneComment ?? null,
       id,
     );
     // Sha extracted from the comment (merger fallback) → we persist it for audit. New
@@ -6121,6 +6303,13 @@ export const dbApi = {
   /** Drops the worktree folder's path, keeps `branch_name` / `base_branch`. */
   detachTaskWorktree(id: string): void {
     detachTaskWorktreeStmt.run(Date.now(), id);
+  },
+  tasksOnWorktree(path: string): TaskRow[] {
+    return tasksOnWorktreeStmt.all(path) as TaskRow[];
+  },
+  /** Clear all references to the removed folder, keeping the branches and task state. */
+  detachWorktreeOwners(path: string): void {
+    detachWorktreeOwnersStmt.run(path);
   },
   /** `null` clears the sha: it then designates a merge judged incorrect, and the
    *  close guard must demand the one from the repair (see merge-integrity). */
@@ -7112,6 +7301,27 @@ export const dbApi = {
     }
     return null;
   },
+  /**
+   * The request of a card nobody settled: persisted `permission_request` with no
+   * `permission_resolved` and no `permission_late_answered` after it. The caller
+   * decides whether the card is still live (in memory) or expired. Null when the
+   * mission never raised it or the card was settled.
+   */
+  findUnsettledPermission(
+    missionId: string,
+    id: string,
+  ): { tool_name: string; input: unknown; tool_use_id: string; created_at: number } | null {
+    const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
+    if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
+    try {
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
+      if (typeof p.tool_name !== 'string') return null;
+      return {
+        tool_name: p.tool_name, input: p.input,
+        tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
+      };
+    } catch { return null; }
+  },
   /** Whether `anchor` is the id of a permission card this mission once raised (its persisted `permission_request`). */
   hasPermissionRequest(missionId: string, anchor: string): boolean {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
@@ -7170,6 +7380,29 @@ export const dbApi = {
       timestamp: ts,
       payload: json,
     };
+  },
+  /**
+   * Cuts a mission's thread at `fromEventId` (docs/specs/rewind.md § 9-10): appends
+   * a `rewind` event and stamps its id on every still-visible row from
+   * `fromEventId` on, so each thread reader leaves them out. Nothing is deleted;
+   * rewinding further back stamps the earlier rewind event too. The cut rows
+   * leave `mission_search`; costs and `mission_stats` stay as they are.
+   * Returns the id of the `rewind` event.
+   */
+  rewindMission(missionId: string, fromEventId: number): number {
+    return db.transaction(() => {
+      const rewindId = dbApi.insertEvent(missionId, 'rewind', { type: 'rewind', from_event_id: fromEventId }).id;
+      for (const table of listEventsUnionStmt ? ['events', 'archive.events'] : ['events']) {
+        db.prepare(
+          `UPDATE ${table} SET rewound_by = ?
+            WHERE mission_id = ? AND id >= ? AND id < ? AND rewound_by IS NULL`,
+        ).run(rewindId, missionId, fromEventId, rewindId);
+      }
+      db.prepare(
+        `DELETE FROM mission_search WHERE mission_id = ? AND event_id >= ? AND event_id < ?`,
+      ).run(missionId, fromEventId, rewindId);
+      return rewindId;
+    })();
   },
   listEvents(missionId: string): EventRow[] {
     if (listEventsUnionStmt) return listEventsUnionStmt.all(missionId, missionId) as EventRow[];
@@ -7270,6 +7503,12 @@ export const dbApi = {
     }
     const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    if (missionSearchLive()) {
+      // Every event past the cursor went through `insertEvent`, which indexed
+      // it: rescanning them would only redo that work.
+      if (maxEventId > cursor) setSearchStateStmt.run('event_cursor', maxEventId);
+      return { scanned: 0, indexed: 0, cursor: Math.max(cursor, maxEventId), maxEventId, done: true };
+    }
     const rows = eventsAfterStmt.all(cursor, Math.max(1, Math.min(5000, batch))) as {
       id: number; mission_id: string; type: string; timestamp: number; payload: string;
     }[];
@@ -7284,15 +7523,21 @@ export const dbApi = {
         indexed += dbApi.indexMissionEvent(e.mission_id, e.id, e.type, payload, e.timestamp);
       }
       setSearchStateStmt.run('event_cursor', last);
+      // The head as it stood when this batch started: the events written
+      // since were indexed by `insertEvent`, so the catch-up is over for good.
+      // Comparing against the live head instead never ends on a busy daemon.
+      if (rows.length === 0 || last >= maxEventId) setSearchStateStmt.run('live', 1);
     });
     run();
     return { scanned: rows.length, indexed, cursor: last, maxEventId, done: rows.length === 0 || last >= maxEventId };
   },
   /** Catch-up progress, to display it rather than let people believe the index is
-   *  complete when it is at 12 %. */
+   *  complete when it is at 12 %. Once the catch-up has reached the head, the
+   *  cursor follows it: `insertEvent` indexes every new event as it is written. */
   missionSearchProgress(): { cursor: number; maxEventId: number; fragments: number; done: boolean } {
-    const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
+    const stored = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    const cursor = missionSearchLive() ? Math.max(stored, maxEventId) : stored;
     const fragments = (db.prepare(`SELECT COUNT(*) AS c FROM mission_search`).get() as { c: number }).c;
     return { cursor, maxEventId, fragments, done: cursor >= maxEventId };
   },
@@ -7458,6 +7703,19 @@ export const dbApi = {
       ? listActiveMissionsStmt.all(endedSince)
       : listActiveMissionsOwnedStmt.all(endedSince, ...owner.params)) as ActiveMissionRow[];
   },
+  /**
+   * Missions started per agent and per day, for the seven days whose local
+   * starts `dayStarts` gives, oldest first. `day` indexes `dayStarts`. Only the
+   * viewer's missions, like the activity strip.
+   */
+  missionStartsByDay(dayStarts: readonly number[], viewer?: DbViewer | null): Array<{ agent_name: string; day: number; n: number }> {
+    if (dayStarts.length !== 7) throw new Error('missionStartsByDay expects seven day starts');
+    const owner = ownerSql(viewer, 'missions', 'owner_user_id');
+    const days = Object.fromEntries(dayStarts.map((start, i) => [`d${i}`, start]));
+    return (owner.sql === '1=1'
+      ? missionStartsByDayStmt.all(days)
+      : missionStartsByDayOwnedStmt.all({ ...days, owner: owner.params[0] })) as Array<{ agent_name: string; day: number; n: number }>;
+  },
   /** Last known activity of each agent (epoch ms), missions combined.
    *  Used for the "project I am working on" sort of the agents grid: the
    *  `projects.last_activity` column only moves at mission_complete, so it misses
@@ -7560,16 +7818,76 @@ export const dbApi = {
       open_deliveries: (countOpenDeliveriesStmt.get(missionId) as { n: number }).n,
     };
   },
+  /** Adds the new cost and replaces the token counters when supplied. */
   updateMissionUsage(
     id: string,
-    cost: number | null,
+    costDelta: number | null,
     tokensIn: number | null,
     tokensOut: number | null,
   ): void {
-    updateUsageStmt.run(cost, tokensIn, tokensOut, id);
+    updateUsageStmt.run(costDelta, tokensIn, tokensOut, id);
   },
   setMissionSession(id: string, sessionId: string): void {
     updateSessionStmt.run(sessionId, id);
+    // A new session started after a rewind was built from the visible thread:
+    // the pending cut is spent, whichever path opened it (a backend switch…).
+    db.prepare(`DELETE FROM mission_rewind_pending WHERE mission_id = ?`).run(id);
+  },
+  /** Records a rewind for the next spawn; a further rewind replaces it but keeps
+   *  the session the first one cut (the one the conversation was spoken in). */
+  setPendingRewind(id: string, sessionId: string | null, rewindEventId: number): void {
+    db.prepare(
+      `INSERT INTO mission_rewind_pending (mission_id, session_id, rewind_event_id, series_from) VALUES (?, ?, ?, ?)
+       ON CONFLICT(mission_id) DO UPDATE SET rewind_event_id = excluded.rewind_event_id,
+         session_id = COALESCE(mission_rewind_pending.session_id, excluded.session_id),
+         series_from = COALESCE(mission_rewind_pending.series_from, excluded.series_from)`,
+    ).run(id, sessionId, rewindEventId, rewindEventId);
+  },
+  /**
+   * Takes back the rewinds made since the user last sent something: the rows
+   * they hid come back, their `rewind` events leave the thread, and the
+   * mission resumes the session it had before. Null when there is nothing to
+   * take back: no pending rewind, or something was written after it (a message
+   * sent, even one whose launch failed). Returns the number of rows restored.
+   */
+  undoRewind(missionId: string): number | null {
+    return db.transaction(() => {
+      const p = db.prepare(`SELECT session_id, rewind_event_id, series_from FROM mission_rewind_pending WHERE mission_id = ?`)
+        .get(missionId) as { session_id: string | null; rewind_event_id: number; series_from: number | null } | undefined;
+      if (!p) return null;
+      const from = p.series_from ?? p.rewind_event_id;
+      const tables = listEventsUnionStmt ? ['events', 'archive.events'] : ['events'];
+      for (const table of tables) {
+        if (db.prepare(`SELECT 1 FROM ${table} WHERE mission_id = ? AND id > ? AND rewound_by IS NULL LIMIT 1`)
+          .get(missionId, p.rewind_event_id)) return null;
+      }
+      const restoredRows: EventRow[] = [];
+      for (const table of tables) {
+        restoredRows.push(...db.prepare(
+          `SELECT * FROM ${table} WHERE mission_id = ? AND rewound_by >= ? AND id < ?`,
+        ).all(missionId, from, from) as EventRow[]);
+        db.prepare(`UPDATE ${table} SET rewound_by = NULL WHERE mission_id = ? AND rewound_by >= ? AND id < ?`)
+          .run(missionId, from, from);
+        // The series' own markers: hidden by themselves, so nothing reads them as a cut any more.
+        db.prepare(`UPDATE ${table} SET rewound_by = id WHERE mission_id = ? AND id >= ? AND type = 'rewind'`)
+          .run(missionId, from);
+      }
+      for (const row of restoredRows) {
+        let payload: unknown;
+        try { payload = JSON.parse(row.payload); } catch { continue; }
+        dbApi.indexMissionEvent(missionId, row.id, row.type, payload, row.timestamp);
+      }
+      if (p.session_id) dbApi.setMissionSession(missionId, p.session_id);
+      else dbApi.clearPendingRewind(missionId);
+      return restoredRows.length;
+    })();
+  },
+  getPendingRewind(id: string): { session_id: string | null; rewind_event_id: number } | null {
+    return (db.prepare(`SELECT session_id, rewind_event_id FROM mission_rewind_pending WHERE mission_id = ?`)
+      .get(id) as { session_id: string | null; rewind_event_id: number } | undefined) ?? null;
+  },
+  clearPendingRewind(id: string): void {
+    db.prepare(`DELETE FROM mission_rewind_pending WHERE mission_id = ?`).run(id);
   },
   /** Detach the mission from its provider session. Called on backend switch: the
    *  id belongs to the old CLI and means nothing to the new one — leaving it in
@@ -7590,16 +7908,20 @@ export const dbApi = {
   /** Mark failed every mission left `running` from a previous process and return,
    *  for each, its qualified death cause (see the statement's COALESCE: `crash` by
    *  default, the already-observed cause otherwise). */
-  markZombiesAsFailed(keep: ReadonlySet<string> = new Set()): Array<{ id: string; reason: InterruptionReason }> {
+  markZombiesAsFailed(
+    keep: ReadonlySet<string> = new Set(),
+    /** A mission started at or after this instant belongs to the current process, never to a dead one (#300). */
+    startedBefore: number = Number.POSITIVE_INFINITY,
+  ): Array<{ id: string; reason: InterruptionReason }> {
     // `keep`: the missions this boot reattached (a remote session still alive
     // on its server). The ids returned and the rows updated must be the same
     // set, or a reattached mission gets a `mission_complete` and returns twice.
-    const rows = (listRunningMissionsStmt.all() as { id: string }[]).filter((r) => !keep.has(r.id));
+    const rows = (listRunningMissionsStmt.all() as { id: string; started_at: number }[])
+      .filter((r) => !keep.has(r.id) && r.started_at < startedBefore);
     if (rows.length === 0) return [];
     const now = Date.now();
     db.transaction(() => {
-      if (keep.size === 0) markZombiesFailedStmt.run(now);
-      else for (const r of rows) markZombieFailedStmt.run(now, r.id);
+      for (const r of rows) markZombieFailedStmt.run(now, r.id);
       for (const r of rows) deleteRemoteResumeStmt.run(r.id);
     })();
     return rows.map((r) => {
@@ -7810,6 +8132,13 @@ export const dbApi = {
       routineId?: string | null;
     },
   ): void {
+    // A mission is never its own parent. The self-loop breaks every ancestry
+    // walk (the delegation guard refuses it as a cycle for each descendant),
+    // so it is dropped here, whichever spawn path computed it.
+    if (lineage.parentMissionId === id) {
+      console.warn(`[db] mission ${id} named as its own parent: parent dropped`);
+      lineage = { ...lineage, parentMissionId: null };
+    }
     setMissionLineageStmt.run(
       lineage.parentMissionId ?? null,
       lineage.parentAgent ?? null,
@@ -7918,9 +8247,16 @@ export const dbApi = {
       tools: live.tools + gone.tools, errors: live.errors + gone.errors,
     };
     const columns = opts.payload ? '*' : SPAN_SUMMARY_COLUMNS;
+    // The event that opened a rewound turn may have moved to the archive since.
+    const archivedRewound = listEventsUnionStmt
+      ? `AND NOT EXISTS (SELECT 1 FROM archive.events e WHERE e.id = trace_spans.event_id_start AND e.rewound_by IS NOT NULL)`
+      : '';
     const spans = (cachedStmt(spanPageStmts,
       `SELECT ${columns} FROM trace_spans
         WHERE trace_id = @trace AND mission_id IN (SELECT value FROM json_each(@missions))
+          -- a rewound turn leaves the listing; the aggregates keep its cost (docs/specs/rewind.md § 10)
+          AND NOT EXISTS (SELECT 1 FROM events e WHERE e.id = trace_spans.event_id_start AND e.rewound_by IS NOT NULL)
+          ${archivedRewound}
         ORDER BY started_at DESC, seq DESC, rowid DESC LIMIT @take`,
     ).all({ trace: traceId, missions, take: opts.limit }) as Array<SpanSummary | SpanRow>).reverse();
     return { spans, aggregates, pruned: gone.spans };
@@ -8038,13 +8374,13 @@ export const dbApi = {
            ) <> 'pending'
            AND EXISTS (
              SELECT 1 FROM events
-             WHERE mission_id = @mission AND type = 'result' AND id > handover.id
+             WHERE mission_id = @mission AND type = 'result' AND id > handover.id AND rewound_by IS NULL
                AND json_extract(payload, '$.subtype') = 'success'
                AND COALESCE(json_extract(payload, '$.is_error'), 0) = 0
            )
            AND NOT EXISTS (
              SELECT 1 FROM events
-             WHERE mission_id = @mission AND type = 'system' AND id > handover.id
+             WHERE mission_id = @mission AND type = 'system' AND id > handover.id AND rewound_by IS NULL
                AND json_extract(payload, '$.subtype') = 'init'
                AND COALESCE(json_extract(payload, '$.session_id'), '') <> ''
            )`,
@@ -8232,6 +8568,13 @@ export const dbApi = {
       : listActiveDismissOnByTaskStmt.all(link.taskId)) as NotificationRow[];
     return rows.filter((n) => parseDismissOn(n.dismiss_on).includes(trigger));
   },
+  listActiveNotificationsByTask(taskId: string, type: NotificationType): NotificationRow[] {
+    return listActiveByTaskTypeStmt.all(taskId, type) as NotificationRow[];
+  },
+  /** Open alerts whose task no longer exists. */
+  listActiveOrphanTaskAlerts(): NotificationRow[] {
+    return listActiveOrphanTaskAlertsStmt.all() as NotificationRow[];
+  },
   listExpiredNotifications(now = Date.now()): NotificationRow[] {
     return listExpiredNotificationsStmt.all(now) as NotificationRow[];
   },
@@ -8283,32 +8626,17 @@ export const dbApi = {
   },
   /** The rule that answers this motif for this mission, if any: one of the
    *  mission's own `session` rules, or an `always` rule of its agent and owner.
-   *  `contentState` must match too: null for a command that runs no local file. */
+   *  `content_state` no longer matters (05/12/2026): a rule bound to the files
+   *  a command ran answers it whatever they now hold. */
   findApprovalRule(q: {
-    missionId: string; ownerUserId: string; agent: string; toolName: string; commandHash: string | null; contentState: string | null;
+    missionId: string; ownerUserId: string; agent: string; toolName: string; commandHash: string | null;
   }): ApprovalRuleRow | undefined {
     return db.prepare(
       `SELECT * FROM approval_rules
-       WHERE tool_name = ? AND command_hash IS ? AND content_state IS ? AND owner_user_id = ? AND agent = ?
+       WHERE tool_name = ? AND command_hash IS ? AND owner_user_id = ? AND agent = ?
          AND ((scope = 'session' AND mission_id = ?) OR scope = 'always')
        ORDER BY created_at LIMIT 1`,
-    ).get(q.toolName, q.commandHash, q.contentState, q.ownerUserId, q.agent, q.missionId) as ApprovalRuleRow | undefined;
-  },
-  /** The rule of this motif at exactly this scope, whatever the state of its files. */
-  findApprovalRuleAtScope(q: {
-    missionId: string; ownerUserId: string; agent: string; toolName: string; commandHash: string | null; scope: ApprovalRuleScope;
-  }): ApprovalRuleRow | undefined {
-    return db.prepare(
-      `SELECT * FROM approval_rules
-       WHERE tool_name = ? AND command_hash IS ? AND owner_user_id = ? AND agent = ? AND scope = ?
-         AND (scope = 'always' OR mission_id = ?)
-       ORDER BY created_at LIMIT 1`,
-    ).get(q.toolName, q.commandHash, q.ownerUserId, q.agent, q.scope, q.missionId) as ApprovalRuleRow | undefined;
-  },
-  /** Moves a rule to the files' state a new click approved. */
-  setApprovalRuleContentState(id: string, contentState: string): ApprovalRuleRow | undefined {
-    db.prepare(`UPDATE approval_rules SET content_state = ? WHERE id = ?`).run(contentState, id);
-    return db.prepare(`SELECT * FROM approval_rules WHERE id = ?`).get(id) as ApprovalRuleRow | undefined;
+    ).get(q.toolName, q.commandHash, q.ownerUserId, q.agent, q.missionId) as ApprovalRuleRow | undefined;
   },
   /** `always` rules of an agent; `ownerUserId` null = every owner (operator). */
   listAlwaysApprovalRules(agent: string, ownerUserId: string | null): ApprovalRuleRow[] {
@@ -8473,6 +8801,10 @@ export const dbApi = {
     return db.prepare(
       `SELECT * FROM command_requests WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`,
     ).all(...params) as CommandRequestRow[];
+  },
+  /** Every owner's requests still pending that were raised before `createdBefore`, oldest first. */
+  listStaleCommandRequests(createdBefore: number): CommandRequestRow[] {
+    return listStaleCommandRequestsStmt.all(createdBefore) as CommandRequestRow[];
   },
   /** Pending requests of one owner, per project (`null` = no project). */
   countPendingCommandRequests(ownerUserId: string): Array<{ project: string | null; n: number }> {
@@ -8822,6 +9154,20 @@ export const dbApi = {
     });
     return tx(id);
   },
+  /** The caller read the end state of child `childId` itself (`mission_wait`):
+   *  take its still-pending `mission_complete` return addressed to `toMission`
+   *  out of delivery, so it is neither re-injected nor counted by the wake
+   *  fallback. Returns how many were picked. */
+  pickMissionReturnRead(childId: string, toMission: string): number {
+    const rows = db.prepare(
+      `SELECT id FROM agent_messages
+        WHERE from_mission = ? AND to_mission = ? AND status = 'pending' AND kind = 'notification'
+          AND json_extract(payload, '$.kind') = 'mission_complete'`,
+    ).all(childId, toMission) as { id: string }[];
+    let n = 0;
+    for (const r of rows) if (dbApi.pickMessage(r.id)) n++;
+    return n;
+  },
   listMessagesForMission(missionId: string, limit = 100, viewer?: DbViewer | null): AgentMessageRow[] {
     const owner = ownerSql(viewer, 'agent_messages');
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
@@ -9019,13 +9365,18 @@ export const dbApi = {
     return db.prepare(`UPDATE projects SET extra_dirs = ?, updated_at = ? WHERE slug = ?`)
       .run(json, Date.now(), slug).changes > 0;
   },
+  /** The one door for `card_timeout_ms`: `upsertProject` never writes it. False = no such project. */
+  setProjectCardTimeout(slug: string, ms: number | null): boolean {
+    return db.prepare(`UPDATE projects SET card_timeout_ms = ?, updated_at = ? WHERE slug = ?`)
+      .run(ms, Date.now(), slug).changes > 0;
+  },
   listProjectRows(): ProjectRow[] {
     return db.prepare(`SELECT * FROM projects ORDER BY slug`).all() as ProjectRow[];
   },
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);
@@ -10228,6 +10579,26 @@ export const dbApi = {
     return next;
   },
 
+  /** The account's default series plan; null with no account, no row, nothing set or a malformed value. */
+  userSeriesPlanDefaultGet(userId: string | null | undefined): SeriesPlanDefault | null {
+    if (!userId) return null;
+    const row = db.prepare(`SELECT series_plan_default FROM user_prefs WHERE user_id=?`).get(userId) as { series_plan_default: string | null } | undefined;
+    return parseStoredSeriesPlanDefault(row?.series_plan_default);
+  },
+  /** Replaces the default (already validated by the route); null forgets it. The chrome columns keep their defaults when the row is new. */
+  userSeriesPlanDefaultSet(userId: string, value: SeriesPlanDefault | null): SeriesPlanDefault | null {
+    if (!userId) throw new Error('user_prefs.user_id must not be empty');
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO user_prefs (user_id, theme, layout, scheme, updated_at, series_plan_default)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         series_plan_default=excluded.series_plan_default,
+         updated_at=excluded.updated_at`,
+    ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, value ? JSON.stringify(value) : null);
+    return value;
+  },
+
   // ── plugin_kv : third-party plugin storage ──────────────────────────────
   // Every method takes `pluginId` as FIRST argument and carries it in its
   // WHERE. None of them lets you read or write without naming it: isolation
@@ -10550,19 +10921,30 @@ export const dbApi = {
   /** Append one computer-use command to the journal, then drop what exceeds the last `keep` rows. */
   recordComputerJournal(entry: ComputerJournalInput, keep = COMPUTER_JOURNAL_KEEP): void {
     db.prepare(
-      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin, thumb, call_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(entry.at ?? Date.now(), entry.agent, entry.mission_id ?? null, entry.command,
-      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null);
+      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null, entry.thumb ?? null, entry.call_key ?? null);
     db.prepare(`DELETE FROM computer_journal WHERE id <= (SELECT MAX(id) FROM computer_journal) - ?`).run(keep);
   },
 
   /** The journal of one agent, most recent first. */
   listComputerJournal(agent: string, limit = 50): ComputerJournalRow[] {
     const rows = db.prepare(
-      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms
+      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb, call_key
          FROM computer_journal WHERE agent=? ORDER BY id DESC LIMIT ?`,
     ).all(agent, Math.max(1, Math.min(Math.trunc(limit) || 50, 500))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
+    return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
+  },
+
+  /** The journal of one conversation, oldest first: what its card in the thread lists. */
+  listComputerJournalOfMission(missionId: string, limit = 500): ComputerJournalRow[] {
+    const rows = db.prepare(
+      `SELECT * FROM (
+         SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb, call_key
+           FROM computer_journal WHERE mission_id=? ORDER BY id DESC LIMIT ?
+       ) ORDER BY id`,
+    ).all(missionId, Math.max(1, Math.min(Math.trunc(limit) || 500, 1000))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
     return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
   },
 
@@ -10823,7 +11205,21 @@ export const dbApi = {
   },
 
   setUserEmailUnverified(id: string, unverified: boolean): void {
-    db.prepare(`UPDATE users SET email_unverified = ? WHERE id = ?`).run(unverified ? 1 : 0, id);
+    // A confirmed address ends the limit of an invited person's session too.
+    if (unverified) db.prepare(`UPDATE users SET email_unverified = 1 WHERE id = ?`).run(id);
+    else db.prepare(`UPDATE users SET email_unverified = 0, email_code_required = 0 WHERE id = ?`).run(id);
+  },
+
+  /** The account may only confirm its address until its mailed code is in (`users/email-code-gate.ts`). */
+  userEmailCodePending(id: string): boolean {
+    const row = db.prepare(`SELECT email_code_required, email_unverified FROM users WHERE id = ?`).get(id) as
+      { email_code_required: number; email_unverified: number } | undefined;
+    return row?.email_code_required === 1 && row.email_unverified === 1;
+  },
+
+  /** Limits every session of the account to confirming its address, until `setUserEmailUnverified(id, false)`. */
+  requireUserEmailCode(id: string): void {
+    db.prepare(`UPDATE users SET email_code_required = 1 WHERE id = ? AND email_unverified = 1`).run(id);
   },
 
   setUserName(id: string, name: string): UserRow {
@@ -11017,6 +11413,14 @@ export const dbApi = {
       // Developer-owner missions inherit account authority. Ordinary missions
       // keep the cap; licence expiry and account changes are checked per request.
       if (token.mission_id) return asMissionActor(user);
+      // An outside MCP client acting for this person: the mission cap, with no
+      // developer or superadmin shortcut (`REMOTE_MCP_USER_TOKEN_SCOPE`).
+      if (token.scope === REMOTE_MCP_USER_TOKEN_SCOPE) {
+        return {
+          token, user, actorId: user.id, isSuperadmin: false,
+          permissions: intersectMissionTokenPermissions(user, this.listPermissionsForUser(user.id)),
+        };
+      }
       return { token, user, actorId: user.id, isSuperadmin: user.is_superadmin };
     }
     const actorId = token.scope.startsWith('plugin:') ? token.scope : 'system';
@@ -11039,6 +11443,21 @@ export const dbApi = {
       return { token, user: null, actorId, isSuperadmin: false, permissions: [] };
     }
     return { token, user: null, actorId, isSuperadmin: false };
+  },
+
+  /**
+   * The identity the mission's OWN api token (`issueMissionApiToken`, the
+   * process's `TIMON_API_TOKEN`) resolves to right now, found by mission
+   * rather than by secret: what the MCP relay acts as when it hands a request
+   * to a plugin route in process. `undefined` exactly when that token would
+   * not authenticate (none issued, expired, mission ended, owner gone).
+   */
+  getLiveMissionApiToken(missionId: string, now: number = Date.now()): LiveApiToken | undefined {
+    const row = db.prepare(
+      `SELECT token_hash FROM api_tokens WHERE mission_id = ? AND label = ? AND scope != ?
+       ORDER BY created_at DESC LIMIT 1`,
+    ).get(missionId, `mission:${missionId}`, EGRESS_PROXY_TOKEN_SCOPE) as { token_hash: string } | undefined;
+    return row ? this.getLiveApiToken(row.token_hash, now) : undefined;
   },
 
   touchApiToken(tokenHash: string, at: number = Date.now()): void {

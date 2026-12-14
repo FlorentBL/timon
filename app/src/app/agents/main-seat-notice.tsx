@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { designateMainAgent } from '@/lib/chat-entry';
 import { announceAgentsChanged } from '@/lib/agents-changed';
+import { useAgentLabels } from '@/lib/agent-label';
 
 /**
  * Said when nobody holds the main orchestrator seat (TIM-0143). The page draws
@@ -16,15 +17,16 @@ import { announceAgentsChanged } from '@/lib/agents-changed';
  */
 export function MainSeatNotice({ candidates, className }: { candidates: readonly string[]; className?: string }) {
   const [busy, setBusy] = useState(false);
+  const labelOf = useAgentLabels();
   const seat = async (name: string) => {
     setBusy(true);
     const failure = await designateMainAgent(name);
     setBusy(false);
     if (failure) {
-      toast.error(t('agentChat.menu.makeMainFailed', { name, error: failure }));
+      toast.error(t('agentChat.menu.makeMainFailed', { name: labelOf(name), error: failure }));
       return;
     }
-    toast.success(t('agentChat.menu.makeMainDone', { name }));
+    toast.success(t('agentChat.menu.makeMainDone', { name: labelOf(name) }));
     announceAgentsChanged();
   };
   return (
@@ -46,7 +48,7 @@ export function MainSeatNotice({ candidates, className }: { candidates: readonly
                 onClick={() => void seat(name)}
                 className="w-full truncate rounded px-1.5 py-0.5 text-left text-primary hover:bg-muted disabled:opacity-50"
               >
-                {t('agentsPage.mainSeatSet', { name })}
+                {t('agentsPage.mainSeatSet', { name: labelOf(name) })}
               </button>
             </li>
           ))}

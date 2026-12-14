@@ -5,6 +5,8 @@
 
 > **PluginMcpTokenInput** = `object`
 
+`ctx.mcp.issueToken` input. `ttl` in milliseconds, 60 s to 24 h, default 1 h.
+
 ## Properties
 
 ### missionId
@@ -16,6 +18,8 @@
 ### scopes
 
 > **scopes**: readonly `string`[]
+
+Tool names (`kanban_add`) or families (`kanban_*`); at least one, nothing broader.
 
 ***
 

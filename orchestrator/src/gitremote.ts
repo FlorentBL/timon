@@ -21,6 +21,8 @@ import { localGitPath, localRemoteProblem } from './host/git-neutral.js';
 import { checkCwd, reportOf, resolveProjectCwd, usableReport, type CwdReport } from './project-cwd.js';
 import { checkRemoteUrl, redactUrlCredentials, REMOTE_URL_MESSAGES } from './git-remote-url.js';
 import { resolveRepoCwd } from './project-repos.js';
+import { GitReadCache, invalidateGitReads } from './git-read-cache.js';
+import { checkoutFacts, gitPorcelain } from './git.js';
 
 export type GitRemoteState =
   /** project meta with no `cwd`, or one the daemon cannot use (see `cwd_error`) */
@@ -166,6 +168,11 @@ async function run(
   }
 }
 
+async function runMutation(...args: Parameters<typeof run>): Promise<Run> {
+  try { return await run(...args); }
+  finally { invalidateGitReads(); }
+}
+
 /** What a failed command said, as it said it — except a URL's credentials:
  *  git quotes the remote URL it could not reach. */
 function failure(r: Run): string {
@@ -248,16 +255,19 @@ type RemoteRefs = {
   names: Set<string>;
   /** `refs/remotes/<remote>/HEAD` → the full ref it points to */
   heads: Map<string, string>;
+  tips: Map<string, string>;
 };
 
 async function readRemoteRefs(cwd: string): Promise<RemoteRefs> {
-  const out = await git(['for-each-ref', '--format=%(refname)|%(symref)', 'refs/remotes/'], cwd);
-  const refs: RemoteRefs = { names: new Set(), heads: new Map() };
+  const out = await git(['for-each-ref', '--format=%(refname)|%(symref)|%(objectname)', 'refs/remotes/'], cwd);
+  const refs: RemoteRefs = { names: new Set(), heads: new Map(), tips: new Map() };
   for (const line of (out ?? '').split('\n')) {
     if (!line) continue;
-    const [name, symref] = line.split('|');
-    refs.names.add(name!);
-    if (symref) refs.heads.set(name!, symref);
+    const [name, symref, sha] = line.split('|');
+    if (!name) continue;
+    refs.names.add(name);
+    if (symref) refs.heads.set(name, symref);
+    if (sha) refs.tips.set(name.slice('refs/remotes/'.length), sha);
   }
   return refs;
 }
@@ -315,17 +325,45 @@ function resolveCompareRef(
  *  are published. */
 function listLocalBranches(cwd: string): Promise<string | null> {
   return git(
-    ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)|%(upstream:short)|%(upstream:track)', 'refs/heads/'],
+    ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)|%(upstream:short)|%(upstream:track)|%(objectname)', 'refs/heads/'],
     cwd,
   );
 }
 
+type CommitCounts = { ahead: number | null; behind: number | null };
+type CompareTips = (remote: string, local: string) => Promise<CommitCounts>;
+
+/** Multiple branches often point at the same commit, as do a branch and HEAD. */
+function compareTips(cwd: string, refs: RemoteRefs, branches: string | null, head: string | undefined): CompareTips {
+  const localTips = new Map((branches ?? '').split('\n').map((line) => {
+    const [name, , , sha] = line.split('|');
+    return [name, sha] as const;
+  }));
+  const comparisons = new Map<string, Promise<CommitCounts>>();
+  return (remote, local) => {
+    const left = refs.tips.get(remote) ?? remote;
+    const right = local === 'HEAD' ? head ?? local : localTips.get(local) ?? local;
+    if (left === right) return Promise.resolve({ ahead: 0, behind: 0 });
+    const range = `${left}...${right}`;
+    const existing = comparisons.get(range);
+    if (existing) return existing;
+    const result = git(['rev-list', '--left-right', '--count', range], cwd).then((raw) => {
+      const [behind, ahead] = (raw ?? '').split(/\s+/).map(Number);
+      return Number.isFinite(ahead) && Number.isFinite(behind)
+        ? { ahead: ahead!, behind: behind! }
+        : { ahead: null, behind: null };
+    });
+    comparisons.set(range, result);
+    return result;
+  };
+}
+
 async function listBranches(
-  cwd: string,
   out: string | null,
   refs: RemoteRefs,
   currentBranch: string | null,
   remoteName: string | null,
+  compare: CompareTips,
 ): Promise<GitBranchInfo[]> {
   if (out === null || out === '') return [];
   const all = out.split('\n').filter(Boolean).map((line): GitBranchInfo => {
@@ -359,12 +397,7 @@ async function listBranches(
     b.published = published;
     b.compare_ref = ref;
     if (!ref) return;
-    const counts = await git(['rev-list', '--left-right', '--count', `${ref}...${b.name}`], cwd);
-    const [behind, ahead] = (counts ?? '').split(/\s+/).map((n) => Number(n));
-    if (Number.isFinite(ahead) && Number.isFinite(behind)) {
-      b.ahead = ahead!;
-      b.behind = behind!;
-    }
+    Object.assign(b, await compare(ref, b.name));
   }));
   return top;
 }
@@ -385,11 +418,11 @@ function toWebUrl(remote: string): string | null {
  *  extra process; the other pairs cost one `rev-list` each, bounded by the
  *  branch cap times the number of remotes. */
 async function listRemoteTargets(
-  cwd: string,
   remotes: string[],
   urls: Map<string, RemoteUrls>,
   branches: GitBranchInfo[],
   refs: RemoteRefs,
+  compare: CompareTips,
 ): Promise<GitRemoteTarget[]> {
   return Promise.all(remotes.map(async (name): Promise<GitRemoteTarget> => {
     const entry = urls.get(name);
@@ -398,9 +431,8 @@ async function listRemoteTargets(
       const ref = `${name}/${b.name}`;
       if (!refs.names.has(`refs/remotes/${ref}`)) return { name: b.name, published: false, ahead: null };
       if (b.compare_ref === ref) return { name: b.name, published: true, ahead: b.ahead };
-      const n = await git(['rev-list', '--count', `refs/remotes/${ref}..refs/heads/${b.name}`], cwd);
-      const ahead = n === null ? NaN : Number(n);
-      return { name: b.name, published: true, ahead: Number.isFinite(ahead) ? ahead : null };
+      const { ahead } = await compare(ref, b.name);
+      return { name: b.name, published: true, ahead };
     }));
     return { name, url, web: url ? toWebUrl(url) : null, branches: targets };
   }));
@@ -410,6 +442,7 @@ async function buildStatus(
   slug: string,
   cwd: string | null,
   report: CwdReport = { cwd_path: cwd, cwd_error: null, cwd_code: null },
+  cached = false,
 ): Promise<GitRemoteStatus> {
   const base: GitRemoteStatus = {
     slug, state: 'no-cwd', cwd, ...report, branch: null, remote_name: null, remote_count: 0,
@@ -422,28 +455,23 @@ async function buildStatus(
   };
   if (!cwd) return base;
 
-  // `--is-inside-work-tree` rather than a test on `.git`: it covers linked
-  // worktrees, where `.git` is a file and not a folder.
-  if (await git(['rev-parse', '--is-inside-work-tree'], cwd) !== 'true') {
-    return { ...base, state: 'not-a-repo' };
-  }
+  const facts = await checkoutFacts(cwd, cached).catch(() => null);
+  if (!facts?.inside) return { ...base, state: 'not-a-repo' };
+  const fetchHead = facts.fetchHead;
 
-  // Every read below is independent of the others: one parallel batch instead
-  // of a dozen sequential round trips.
-  const [branch, remoteList, upstream, headSha, porcelain, lastCommit, fetchHead, localBranches, remoteRefs, urls] = await Promise.all([
+  const [branch, remoteList, upstream, porcelain, lastCommitAndHead, localBranches, remoteRefs, urls] = await Promise.all([
     git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd),
     git(['remote'], cwd),
     git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], cwd),
-    git(['rev-parse', '--verify', 'HEAD'], cwd),
-    git(['status', '--porcelain'], cwd),
-    git(['log', '-1', '--format=%ct'], cwd),
-    git(['rev-parse', '--git-path', 'FETCH_HEAD'], cwd),
+    gitPorcelain(cwd, cached),
+    git(['log', '-1', '--no-show-signature', '--format=%ct%x20%H', 'HEAD', '--'], cwd),
     listLocalBranches(cwd),
     readRemoteRefs(cwd),
     readRemoteUrls(cwd),
   ]);
+  const [lastCommit, headSha] = (lastCommitAndHead ?? '').split(' ');
   const remotes = (remoteList ?? '').split('\n').map((r) => r.trim()).filter(Boolean);
-  const hasCommits = headSha !== null;
+  const hasCommits = Boolean(headSha);
   // Publication remote. A hard-coded `origin` was the bug: on a repository with
   // two remotes (an archived GitHub origin, a `gitlab` actually tracked), the
   // status compared against the gitlab upstream but pushed to origin — no-op
@@ -472,12 +500,10 @@ async function buildStatus(
   const remotePublishedAnything = remoteName !== null
     && [...remoteRefs.names].some((n) => n.startsWith(`refs/remotes/${remoteName}/`));
 
-  const countAheadBehind = async (): Promise<{ ahead: number | null; behind: number | null }> => {
+  const compare = compareTips(cwd, remoteRefs, localBranches, headSha);
+  const countAheadBehind = async (): Promise<CommitCounts> => {
     if (compareRef && hasCommits) {
-      // `--left-right` on a three-dot range: left = upstream, right = local.
-      const counts = await git(['rev-list', '--left-right', '--count', `${compareRef}...HEAD`], cwd);
-      const [b, a] = (counts ?? '').split(/\s+/).map((n) => Number(n));
-      if (Number.isFinite(a) && Number.isFinite(b)) return { ahead: a!, behind: b! };
+      return compare(compareRef, 'HEAD');
     } else if (hasCommits && !remotePublishedAnything) {
       // Nothing published at all (no remote, or an empty remote): the entire
       // history is waiting to be pushed. The creation modal uses this to
@@ -493,10 +519,10 @@ async function buildStatus(
 
   const [remote, branches, { ahead, behind }] = await Promise.all([
     remoteName ? git(['remote', 'get-url', remoteName], cwd) : Promise.resolve(null),
-    listBranches(cwd, localBranches, remoteRefs, currentBranch, remoteName),
+    listBranches(localBranches, remoteRefs, currentBranch, remoteName, compare),
     countAheadBehind(),
   ]);
-  const targets = await listRemoteTargets(cwd, remotes, urls, branches, remoteRefs);
+  const targets = await listRemoteTargets(remotes, urls, branches, remoteRefs, compare);
 
   const state: GitRemoteState = !remoteName
     ? 'no-remote'
@@ -536,14 +562,7 @@ async function buildStatus(
   };
 }
 
-/** How long a status is served from memory. The Git widget polls it and
- *  several windows (or tabs) poll it together: without this, each of them
- *  relaunched the whole batch of git commands for the same repository. Short
- *  enough that a commit made in a terminal shows up at the next poll or so. */
-const STATUS_TTL_MS = 3000;
-/** In-flight statuses are shared too (`expires` = Infinity until settled):
- *  two requests arriving together wait for the same git batch. */
-const statusCache = new Map<string, { expires: number; value: Promise<GitRemoteStatus> }>();
+const statusCache = new GitReadCache<GitRemoteStatus>();
 
 /** A project's root repository and each nested one are cached apart. A NUL
  *  cannot occur in a slug nor in a validated repo path. */
@@ -559,38 +578,19 @@ function workCwd(slug: string, repo?: string): string {
   return resolveRepoCwd(cwd, repo);
 }
 
-function remember(key: string, value: Promise<GitRemoteStatus>): Promise<GitRemoteStatus> {
-  const now = Date.now();
-  // The key comes from the URL: expired entries are dropped on every write so
-  // unknown slugs cannot pile up.
-  for (const [k, e] of statusCache) if (e.expires <= now) statusCache.delete(k);
-  const entry = { expires: Number.POSITIVE_INFINITY, value };
-  statusCache.set(key, entry);
-  value.then(
-    () => { entry.expires = Date.now() + STATUS_TTL_MS; },
-    () => { if (statusCache.get(key) === entry) statusCache.delete(key); },
-  );
-  return value;
+export async function getStatus(slug: string, repo?: string, cached = true): Promise<GitRemoteStatus> {
+  const resolved = resolveProjectCwd(slug);
+  const cwd = repo && resolved.cwd ? resolveRepoCwd(resolved.cwd, repo) : resolved.cwd;
+  const report = repo && cwd ? usableReport(cwd) : reportOf(resolved);
+  if (!cached) return buildStatus(slug, cwd, report);
+  const key = JSON.stringify([cacheKey(slug, repo), cwd]);
+  return statusCache.read(key, () => buildStatus(slug, cwd, report, true),
+    (status) => status.state !== 'no-cwd' && status.state !== 'not-a-repo');
 }
 
-export function getStatus(slug: string, repo?: string): Promise<GitRemoteStatus> {
-  const key = cacheKey(slug, repo);
-  const hit = statusCache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  // `resolveProjectCwd` may throw (unknown project), `resolveRepoCwd` too (a
-  // repo outside the project): turned into a rejection, answered with a 400.
-  return remember(key, (async () => {
-    const resolved = resolveProjectCwd(slug);
-    if (!repo || !resolved.cwd) return buildStatus(slug, resolved.cwd, reportOf(resolved));
-    const cwd = resolveRepoCwd(resolved.cwd, repo);
-    return buildStatus(slug, cwd, usableReport(cwd));
-  })());
-}
-
-/** A push, fetch or remote creation changes the status: the next poll must see
- *  the fresh one, not the cached one from before the action. */
-async function refreshStatus(slug: string, cwd: string, repo?: string): Promise<GitRemoteStatus> {
-  return remember(cacheKey(slug, repo), buildStatus(slug, cwd, usableReport(cwd)));
+function refreshStatus(slug: string, cwd: string, repo?: string): Promise<GitRemoteStatus> {
+  return statusCache.read(JSON.stringify([cacheKey(slug, repo), cwd]),
+    () => buildStatus(slug, cwd, usableReport(cwd), true), (status) => status.state !== 'not-a-repo');
 }
 
 /** The same status, for an arbitrary folder outside the project registry. Used
@@ -628,7 +628,7 @@ export async function createRemote(
 
   const name = opts.name?.trim() ? repoNameFor(opts.name.trim()) : repoNameFor(cwd);
   const description = opts.description?.trim();
-  const r = await run('gh', [
+  const r = await runMutation('gh', [
     'repo', 'create', name,
     '--source', cwd,
     '--remote', 'origin',
@@ -694,7 +694,7 @@ export async function push(slug: string, branch?: string, repo?: string, remote?
   const args = upstream
     ? ['push', remoteName, mergeRef ? `refs/heads/${targetBranch}:${mergeRef}` : `refs/heads/${targetBranch}`]
     : ['push', '-u', remoteName, targetBranch];
-  const r = await run('git', args, cwd, NET_TIMEOUT_MS);
+  const r = await runMutation('git', args, cwd, NET_TIMEOUT_MS);
   if (!r.ok) throw new Error(`git push failed: ${failure(r)}`);
 
   const after = await refreshStatus(slug, cwd, repo);
@@ -722,7 +722,7 @@ async function pushElsewhere(
   repo?: string,
 ): Promise<GitRemoteStatus> {
   const pending = (s: GitRemoteStatus) => s.remotes.find((r) => r.name === remote)?.branches.find((b) => b.name === branch) ?? null;
-  const r = await run('git', ['push', remote, `refs/heads/${branch}:refs/heads/${branch}`], cwd, NET_TIMEOUT_MS);
+  const r = await runMutation('git', ['push', remote, `refs/heads/${branch}:refs/heads/${branch}`], cwd, NET_TIMEOUT_MS);
   if (!r.ok) throw new Error(`git push failed: ${failure(r)}`);
   const after = await refreshStatus(slug, cwd, repo);
   const beforeAhead = pending(before)?.ahead ?? 0;
@@ -740,7 +740,7 @@ export async function fetch(slug: string, repo?: string): Promise<GitRemoteStatu
   const before = await buildStatus(slug, cwd);
   if (!before.remote_name) throw new Error('no remote to query');
 
-  const r = await run('git', ['fetch', '--prune', before.remote_name], cwd, NET_TIMEOUT_MS);
+  const r = await runMutation('git', ['fetch', '--prune', before.remote_name], cwd, NET_TIMEOUT_MS);
   if (!r.ok) throw new Error(`git fetch failed: ${failure(r)}`);
   return refreshStatus(slug, cwd, repo);
 }
@@ -851,7 +851,7 @@ export async function addRemote(
   const cwd = await repoCwd(slug, repo);
   const url = assertRemoteUrl(opts.url, cwd);
   // `--`: neither the name nor the url can ever be read as an option.
-  const r = await run('git', ['remote', 'add', '--', opts.name, url], cwd);
+  const r = await runMutation('git', ['remote', 'add', '--', opts.name, url], cwd);
   if (!r.ok) throw new Error(`git remote add failed: ${failure(r)}`);
   return afterChange(slug, cwd, opts.check === false ? null : opts.name, repo);
 }
@@ -865,7 +865,7 @@ export async function setRemoteUrl(
   const cwd = await repoCwd(slug, repo);
   const url = assertRemoteUrl(opts.url, cwd);
   await assertRemoteExists(cwd, opts.name);
-  const r = await run('git', ['remote', 'set-url', '--', opts.name, url], cwd);
+  const r = await runMutation('git', ['remote', 'set-url', '--', opts.name, url], cwd);
   if (!r.ok) throw new Error(`git remote set-url failed: ${failure(r)}`);
   return afterChange(slug, cwd, opts.check === false ? null : opts.name, repo);
 }
@@ -875,7 +875,7 @@ export async function setRemoteUrl(
 export async function removeRemote(slug: string, name: string, repo?: string): Promise<RemoteChange> {
   const cwd = await repoCwd(slug, repo);
   await assertRemoteExists(cwd, name);
-  const r = await run('git', ['remote', 'remove', '--', name], cwd);
+  const r = await runMutation('git', ['remote', 'remove', '--', name], cwd);
   if (!r.ok) throw new Error(`git remote remove failed: ${failure(r)}`);
   return afterChange(slug, cwd, null, repo);
 }

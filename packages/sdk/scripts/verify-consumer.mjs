@@ -4,25 +4,30 @@
  * installing anything:
  *
  *   1. builds `dist/` into a temporary directory;
- *   2. stages the package as a consumer finds it — `package.json` + `dist/`, and
- *      nothing of `orchestrator/src` — under `node_modules/@timon-ai/sdk` of a
- *      temporary project that has no other link to the repository;
+ *   2. stages the package as a consumer finds it — `package.json` + `dist/` —
+ *      under `node_modules/@timon-ai/sdk` of a temporary project that has no
+ *      other link to the repository;
  *   3. installs the package's type dependencies the way npm would
  *      (`@types/express` and what it pulls, `@types/node`), copied from the
  *      repository's own `node_modules`: nothing is downloaded;
- *   4. copies the provider and dictation examples there and type-checks them with
- *      `moduleResolution: NodeNext`, the mode that reads `exports`;
+ *   4. copies the provider and dictation examples there and type-checks their code
+ *      with `moduleResolution: NodeNext`, the mode that reads `exports`, plus a
+ *      provider written in TypeScript against `@timon-ai/sdk/provider`, then
+ *      both entries from a consumer that loads no global types (`types: []`);
  *   5. type-checks EVERY example's host and browser half (`checkJs`) against the
  *      main entry `@timon-ai/sdk` and `@timon-ai/sdk/ui`, with declaration
  *      checking on, plus a TypeScript consumer that names the context, the
  *      manifest and the router: a broken `.d.ts` or a missing type dependency
  *      fails here;
  *   6. imports the main entry at runtime: `PLUGIN_API_VERSION` (and
- *      `apiVersion`) is its only value, and equals the contract's;
- *   7. runs the examples' own conformance tests from that project;
- *   8. checks that the built package reaches nothing but its own files, `node:`
- *      builtins and (declarations only) `express`, and holds no module of the
- *      daemon outside the pinned closure.
+ *      `apiVersion`) and `apiError` are its only values, and the version equals
+ *      the contract's; imports `/provider`: constants only, no function;
+ *   7. checks that the built package reaches nothing but its own files, `node:`
+ *      builtins and (declarations only) `express`, and holds nothing of the
+ *      daemon.
+ *
+ * The examples' conformance tests run against the bench, a separate AGPL package:
+ * `packages/provider-testing/scripts/verify-consumer.mjs`.
  *
  *   node scripts/verify-consumer.mjs [--keep]
  *
@@ -52,8 +57,8 @@ const keep = process.argv.includes('--keep');
 const EXAMPLES = ['plugin-provider', 'plugin-provider-cursor', 'plugin-remote-backend', 'plugin-dictation'];
 /** Modules the declarations may name outside the package: the type dependency of `ctx.router()`. */
 const DECLARATION_PEERS = new Set(['express']);
-/** Daemon modules that must never ship, whatever imports them (same list as `contract-imports.test.ts`). */
-const FORBIDDEN_IN_DIST = [/orchestrator\/src\/db(\.|\/)/, /\/license\//, /\/secrets\/(?!redact\.)/, /\/host\//, /\/kernel\//, /cordis/i, /better-sqlite3/, /\/zod\//];
+/** Nothing of the daemon ships in the SDK, which is MIT: the daemon is AGPL. */
+const FORBIDDEN_IN_DIST = [/(^|\/)orchestrator\//, /cordis/i, /better-sqlite3/, /\/zod\//];
 
 const failures = [];
 const step = (label) => console.log(`\n── ${label}`);
@@ -108,7 +113,7 @@ function examplesWithCode() {
 
 /** The contract's API version, read from its source. */
 function contractApiVersion() {
-  const source = readFileSync(join(REPO, 'orchestrator', 'src', 'plugins', 'contract', 'manifest.ts'), 'utf8');
+  const source = readFileSync(join(PACKAGE, 'src', 'contract', 'manifest.ts'), 'utf8');
   const match = /export const PLUGIN_API_VERSION\s*=\s*(\d+)/.exec(source);
   if (!match) throw new Error('PLUGIN_API_VERSION not found in contract/manifest.ts');
   return Number(match[1]);
@@ -144,7 +149,7 @@ try {
   mkdirSync(join(consumer, 'provider-ts'), { recursive: true });
   writeFileSync(join(consumer, 'provider-ts', 'provider.ts'), [
     "import type { Dialect, NormalizedEvent, ProviderDefinition, ProviderPluginContext, ProviderRuntime } from '@timon-ai/sdk/provider';",
-    "import { bindDialect, createProviderContext, lineProviderChecks } from '@timon-ai/sdk/testing';",
+    "import { ASSISTANT_DELTA, PERMISSION_MODES } from '@timon-ai/sdk/provider';",
     '',
     'export function createDialect(runtime: ProviderRuntime) {',
     '  const { events, jsonLines } = runtime;',
@@ -165,14 +170,12 @@ try {
     '',
     'export function apply(ctx: ProviderPluginContext): void {',
     "  ctx.backends.registerDialect('ts-consumer', createDialect(ctx.provider.runtime));",
+    '  const problems: string[] = ctx.provider.runtime.check.dialectProblems(createDialect(ctx.provider.runtime));',
+    "  if (problems.length) ctx.log.warn(problems.join('; '));",
     '}',
     '',
-    'const ctx = createProviderContext();',
-    'apply(ctx);',
-    'export const problems: string[] = ctx.provider.runtime.check.dialectProblems(ctx.registered.dialect(\'ts-consumer\'));',
-    'export const framed: string = ctx.provider.runtime.jsonLines.encodeJsonLine({ ok: true });',
-    "export const provider = bindDialect(ctx.registered.dialect('ts-consumer'), { id: 'ts-consumer' });",
-    'export const checks = lineProviderChecks(provider, { transcript: [], sessionId: "x", cmd: "ts-cli", model: "m" }, { cwd: "." });',
+    "export const delta: 'assistant_delta' = ASSISTANT_DELTA;",
+    "export const modes: readonly string[] = PERMISSION_MODES;",
     'export type Definition = ProviderDefinition;',
     '',
   ].join('\n'));
@@ -184,11 +187,34 @@ try {
       noEmit: true, skipLibCheck: false, types: ['node'],
     },
     include: [
-      ...EXAMPLES.flatMap((e) => [`${e}/lib/*.js`, `${e}/test/*.mjs`]),
+      ...EXAMPLES.map((e) => `${e}/lib/*.js`),
       'provider-ts/*.ts',
     ],
   }, null, 2));
   run('tsc', process.execPath, [compiler(), '-p', 'tsconfig.json'], consumer, 180_000);
+
+  step('type-check a consumer that loads no global types (types: [])');
+  // A browser-only plugin (`plugins/github-issues`) loads no global types: the
+  // declarations must bring the node types they name themselves. One project per
+  // entry: the main entry reaches node through `@types/express`, which would hide
+  // a gap in `/provider` checked in the same program.
+  const bareEntries = {
+    main: ["import type { PluginContext } from '@timon-ai/sdk';", "export type Router = ReturnType<PluginContext['router']>;"],
+    provider: ["import type { ProviderPluginContext } from '@timon-ai/sdk/provider';", 'export type Provider = ProviderPluginContext;'],
+  };
+  for (const [entry, lines] of Object.entries(bareEntries)) {
+    const dir = join(consumer, 'bare', entry);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'consumer.ts'), [...lines, ''].join('\n'));
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM'],
+        strict: true, noEmit: true, skipLibCheck: false, types: [],
+      },
+      files: ['consumer.ts'],
+    }, null, 2));
+    run(`tsc types: [] (${entry} entry)`, process.execPath, [compiler(), '-p', join('bare', entry, 'tsconfig.json')], consumer, 180_000);
+  }
 
   step('type-check every example against @timon-ai/sdk (checkJs)');
   const mainExamples = examplesWithCode();
@@ -254,22 +280,15 @@ try {
     else if (JSON.stringify(seen.error) !== JSON.stringify({ error: 'not found', code: 'not_found', params: { id: 'x' } })) fail(`apiError built ${JSON.stringify(seen.error)}`);
     else console.log(`✓ PLUGIN_API_VERSION = apiVersion = ${expectedVersion}, apiError runs, nothing else`);
   }
-
-  step('run the examples\' conformance tests from the consumer project');
-  for (const example of EXAMPLES) {
-    run(`${example} conformance`, process.execPath, ['--test', '--test-timeout=60000', `${example}/test/conformance.test.mjs`], consumer, 120_000);
+  const provider = spawnSync(process.execPath, ['--input-type=module', '-e',
+    "const m = await import('@timon-ai/sdk/provider'); console.log(JSON.stringify({ count: Object.keys(m).length, functions: Object.keys(m).filter((k) => typeof m[k] === 'function') }));"],
+  { cwd: consumer, encoding: 'utf8', timeout: 30_000 });
+  if (provider.status !== 0) fail(`importing @timon-ai/sdk/provider failed: ${provider.stderr}`);
+  else {
+    const seen = JSON.parse(provider.stdout.trim());
+    if (seen.functions.length) fail(`@timon-ai/sdk/provider exports behaviour: ${seen.functions.join(', ')}`);
+    else console.log(`✓ @timon-ai/sdk/provider loads ${seen.count} constants and no function`);
   }
-
-  step('the built package refuses the sign-in folder of a product backend');
-  writeFileSync(join(consumer, 'reserved-dirs.mjs'), [
-    "import { providerRuntime } from '@timon-ai/sdk/testing';",
-    'const check = providerRuntime.check.declarationProblems;',
-    "const refused = check({ credentialDirs: ['.claude'] }, 'acme');",
-    "if (refused.length !== 1 || !/`claude` backend/.test(refused[0])) throw new Error(`.claude accepted: ${JSON.stringify(refused)}`);",
-    "const own = check({ credentialDirs: ['.acme'] }, 'acme');",
-    "if (own.length !== 0) throw new Error(`.acme refused: ${JSON.stringify(own)}`);",
-  ].join('\n'));
-  run('`.claude` refused to a third party, `.acme` allowed', process.execPath, ['reserved-dirs.mjs'], consumer, 60_000);
 
   step('the built package reaches nothing but itself, node: and its type dependency');
   const distRoot = join(staged, 'dist');
@@ -277,7 +296,7 @@ try {
   for (const file of filesEnding(distRoot, '')) {
     const path = relative(distRoot, file).split(sep).join('/');
     const forbidden = FORBIDDEN_IN_DIST.find((re) => re.test(path));
-    if (forbidden) fail(`dist/${path} is a daemon module outside the pinned closure (${forbidden})`);
+    if (forbidden) fail(`dist/${path} is a module of the daemon (${forbidden})`);
   }
   let checked = 0;
   for (const file of [...filesEnding(distRoot, '.js'), ...filesEnding(distRoot, '.d.ts')]) {
@@ -287,8 +306,7 @@ try {
     for (const match of source.matchAll(importRe)) {
       const specifier = match[1] ?? match[2] ?? match[3];
       if (specifier.startsWith('node:')) continue;
-      // The test kit's declarations name the package's own sub-paths.
-      if (declaration && (DECLARATION_PEERS.has(specifier) || specifier.startsWith('@timon-ai/sdk/'))) continue;
+      if (declaration && DECLARATION_PEERS.has(specifier)) continue;
       if (!specifier.startsWith('.')) { fail(`${relative(distRoot, file)} imports the bare module \`${specifier}\``); continue; }
       const target = resolve(dirname(file), specifier);
       const onDisk = declaration ? target.replace(/\.js$/, '.d.ts') : target;

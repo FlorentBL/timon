@@ -83,7 +83,9 @@ if ($Resume) {
   Wait-Process -Id $InstallerPid -ErrorAction Ignore
   # Wait-Process gives up at once on a process it may not open (an elevated
   # installer seen from an unelevated resume): poll until no installer runs.
-  while (Get-Process -Id $InstallerPid -ErrorAction Ignore) { Start-Sleep -Seconds 2 }
+  # Every 250 ms: an in-app update reopens Timon at the installer's exit, and
+  # that Timon waits on this service (2 s cost up to 2 s of its start).
+  while (Get-Process -Id $InstallerPid -ErrorAction Ignore) { Start-Sleep -Milliseconds 250 }
   $failure = ''
   foreach ($attempt in 1..3) {
     try {

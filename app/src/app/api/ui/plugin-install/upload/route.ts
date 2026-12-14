@@ -7,7 +7,7 @@
  * Auth: the `timon_session` cookie only — never the daemon token.
  */
 import { PLUGIN_UPLOAD_MAX_BYTES } from '@/lib/plugin-install';
-import { relay, sessionProxyHeaders } from '@/lib/ui/proxy';
+import { relay, sessionProxyHeaders, withUpstreamCookies } from '@/lib/ui/proxy';
 import { htmlFailureAsJson } from '@/lib/ui/proxy-errors';
 
 export const runtime = 'nodejs';
@@ -28,11 +28,11 @@ export async function POST(request: Request): Promise<Response> {
   });
   const text = await upstream.text();
   const failure = htmlFailureAsJson(upstream.status, upstream.headers.get('content-type'), upstream.ok);
-  return new Response(failure ? failure.body : text, {
+  return withUpstreamCookies(new Response(failure ? failure.body : text, {
     status: upstream.status,
     headers: {
       'content-type': failure ? 'application/json' : upstream.headers.get('content-type') ?? 'application/json',
       'cache-control': 'no-store',
     },
-  });
+  }), upstream);
 }

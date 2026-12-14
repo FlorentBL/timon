@@ -184,7 +184,7 @@
     },
     "search": {
       "placeholder": "Agenten suchen…",
-      "label": "Agenten nach Name, Projekt, Pol oder Team suchen",
+      "label": "Agenten nach Name, Projekt, Arbeitsbereich oder Team suchen",
       "clear": "Suche löschen",
       "ratio": "{count}/{total}",
       "count": "{count, plural, one {# passender Agent} other {# passende Agenten}}",
@@ -255,11 +255,13 @@
       "exhausted": "Konto ohne Guthaben",
       "backend_unavailable": "Backend nicht verfügbar",
       "overloaded": "Modell überlastet",
+      "request_refused": "Anfrage vom Anbieter abgelehnt",
       "permission_denied": "Berechtigung verweigert",
       "killed": "Prozess beendet",
       "stopped": "von Hand gestoppt",
       "timeout": "Turn zu lange stumm",
       "turn_budget": "Turn-Budget erreicht",
+      "tool_loop": "derselbe Werkzeugaufruf wiederholt",
       "crash": "unerwarteter Stopp",
       "unknown": "unbekannte Ursache"
     },

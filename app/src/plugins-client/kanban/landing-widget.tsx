@@ -32,7 +32,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleAlert, CircleCheck, CircleDashed, ExternalLink, Eye, GitCommitHorizontal, GitPullRequest, ListTodo, LoaderCircle, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, ExternalLink, Eye, GitCommitHorizontal, GitPullRequest, ListTodo, LoaderCircle, MoreHorizontal, RefreshCw } from 'lucide-react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { Tile } from '@/components/tile';
 import { WidgetButton, widgetButtonClass } from '@/components/widget-toolbar';
@@ -126,6 +126,11 @@ function ChecksBadges({ landing }: { landing: Landing }) {
   const { pass, fail, pending } = checks.counts;
   return (
     <>
+      {checks.unreadable?.includes('statusCheckRollup') && (
+        <span data-landing-checks-unreadable="" className={cn(BADGE, TONE.neutral)} title={t('landings.checks.unreadable')}>
+          <CircleHelp className="size-3" aria-label={t('landings.checks.unreadable')} />
+        </span>
+      )}
       {fail > 0 && (
         <span className={cn(BADGE, TONE.bad)} title={t('landings.checks.fail', { count: fail })}>
           <CircleAlert className="size-3" aria-hidden />{fail}

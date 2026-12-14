@@ -33,7 +33,8 @@ export const tools = [
     name: 'kanban_get',
     title: 'Read a Kanban task',
     description: 'Reads one task with all its fields, its attached files included (id, name, size, type; CLI `timon task get`). ' +
-      'A running task whose mission waits on an Allow / Deny card or a question carries `pending_permission` (tool, since, time left).',
+      'A running task whose mission waits on an Allow / Deny card or a question carries `pending_permission` (tool, since, time left). ' +
+      'A ready PENDING task the dispatcher holds (machine load, mission or parallel cap, disk) carries `dispatch_wait` (code, reason, since).',
     inputSchema: { type: 'object', properties: { id: id('Task') }, required: ['id'] },
   },
   {
@@ -49,6 +50,24 @@ export const tools = [
       properties: {
         id: id('Task (any task of the chain)'),
         series_id: { type: 'string', description: 'Series id, or the id of the mission piloting it; defaults to THIS mission (`current`).' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'kanban_retry',
+    title: 'Retry a blocked task now',
+    description:
+      'Puts a BLOCKED task back to PENDING at once (CLI `timon task retry`), clearing a usage-limit wait, so it runs now ' +
+      'instead of when the quota reopens. Optionally on another agent, or on another backend AND model (pass both, ' +
+      'from backends_list). Its chain (iteration, review root, series, worktree) is kept. Refused (409) on a task that is not BLOCKED.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: id('Task'),
+        agent_name: { type: 'string', description: 'Run it on this agent instead.' },
+        backend_override: { type: 'string', description: 'Backend id from backends_list; needs model_override.' },
+        model_override: { type: 'string', description: 'Model of that backend; needs backend_override.' },
       },
       required: ['id'],
     },
@@ -265,6 +284,10 @@ export const handlers = {
   },
   async kanban_attach_series(args, { call }) {
     return await call('POST', `/api/tasks/${enc(args.id)}/attach-series`, { series: args.series_id ?? 'current' });
+  },
+  async kanban_retry(args, { call }) {
+    const { id: taskId, ...body } = args;
+    return (await call('POST', `/api/tasks/${enc(taskId)}/retry`, body)).task;
   },
   async series_fallback_clear(args, { call }) {
     const query = args.group ? `?group=${enc(args.group)}` : '';

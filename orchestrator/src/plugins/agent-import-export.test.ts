@@ -21,7 +21,7 @@ import { readManifest } from './manifest.js';
 import { createHttpPlugin } from '../kernel/http-service.js';
 import { createBodyParser } from '../kernel/body-parser.js';
 import { dbApi } from '../db.js';
-import { getAgent, readDoc, renameAgent, upsertAgent, writeDoc, patchAgentConfig } from '../agent.js';
+import { deleteAgent, getAgent, readDoc, renameAgent, upsertAgent, writeDoc, patchAgentConfig } from '../agent.js';
 import { loadConfig } from '../agent-config.js';
 import { upsertMcp } from '../mcp.js';
 import { setAgentSkills } from '../skill-attachments.js';
@@ -251,6 +251,22 @@ function legacyArchive(instance: string, name: string, prompt: string): Uint8Arr
 }
 
 const IMPORTER = ['agents:manage', 'agents:read', 'skills:manage', 'mcp:manage', 'triggers:manage', 'kanban:write'];
+
+test('the display name travels: the archive carries it and the imported agent shows it', async () => {
+  const { base } = await loaded();
+  const owner = account('namer', IMPORTER);
+  const name = `shown-${++seq}`;
+  const shown = 'Ada Lovelace, the Builder 🚀';
+  upsertAgent({ name, system_prompt: 'Named.', config: { role: 'coder', display_name: shown } });
+  const archive = (await call(base, 'POST', 'export', owner, { agents: [name] })).bytes;
+  assert.equal(manifestOf(archive).agents[0]!.displayName, shown);
+  // Deleted here, so the import makes a new agent, as on another Timon.
+  deleteAgent(name, { purge: true });
+  const made = await importArchive(base, owner, new Uint8Array(archive));
+  assert.equal(made.action, 'create');
+  assert.ok(made.agent);
+  assert.equal(loadConfig(made.agent).display_name, shown);
+});
 const instanceOf = (sourceRef: unknown): string => /^timon:([a-f0-9]{16}):id:/.exec(String(sourceRef))![1]!;
 
 test('an agent renamed at the source updates its copy instead of coming back as a second agent', async () => {

@@ -16,8 +16,9 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { dbApi } from './db.js';
-import { canonicalAgentName, listAgents, renameAgent, type RenameResult } from './agent.js';
+import { canonicalAgentName, listAgents, renameAgent, type AgentSummary, type RenameResult } from './agent.js';
 import { AGENTS_DIR, agentDir } from './paths.js';
+import { readRoles } from './projects.js';
 
 /** Settings key holding the current name of the cross-project orchestrator. */
 export const MAIN_AGENT_KEY = 'orchestrator.main.agent';
@@ -95,8 +96,9 @@ export type MainSeatHolder = { name: string; source: MainSeatSource };
  * Who holds the cross-project seat right now, and how they were found, or
  * `null` when nobody does. A recorded name that was later deleted is ignored
  * rather than returned: the callers use the result to address a message.
+ * `roster` is the agent list a caller already read, so it is not read again.
  */
-export function mainSeatHolder(): MainSeatHolder | null {
+export function mainSeatHolder(roster?: readonly AgentSummary[]): MainSeatHolder | null {
   const recorded = dbApi.getAllSettings()[MAIN_AGENT_KEY];
   const onRecord = recorded ? agentOnDisk(recorded, true) : null;
   if (onRecord) return { name: onRecord, source: 'recorded' };
@@ -112,7 +114,7 @@ export function mainSeatHolder(): MainSeatHolder | null {
   // else (`workspaces.lead_agent`) is the same case and is set aside the same
   // way — unless it is the only orchestrator left, then it is the install's.
   // The app applies the same rule (`app/src/lib/main-agent.ts`).
-  const global = listAgents().filter((a) => a.role === 'orchestrator' && !a.project && !isWorkspaceHub(a.name));
+  const global = (roster ?? listAgents()).filter((a) => a.role === 'orchestrator' && !a.project && !isWorkspaceHub(a.name));
   const leads = poleLeads();
   const outsidePoles = global.filter((a) => !leads.has(a.name.toLowerCase()));
   const pool = outsidePoles.length > 0 ? outsidePoles : global;
@@ -132,8 +134,8 @@ export function mainAgentName(): string | null {
  * is not a `_main.<ws>` hub — the rule `chooseMainAgent` enforces, and the one
  * the app offers (`mainSeatCandidates` in `app/src/lib/main-agent.ts`).
  */
-export function mainSeatCandidates(): string[] {
-  return listAgents()
+export function mainSeatCandidates(roster?: readonly AgentSummary[]): string[] {
+  return (roster ?? listAgents())
     .filter((a) => a.role === 'orchestrator' && !a.project && !a.ephemeral && !isWorkspaceHub(a.name))
     .map((a) => a.name);
 }
@@ -147,9 +149,10 @@ export type MainSeatState = {
   candidates: string[];
 };
 
-export function mainSeatState(): MainSeatState {
-  const holder = mainAgentName();
-  return { holder, empty: holder === null, candidates: mainSeatCandidates() };
+/** `roster`: the whole agent list, unfiltered, when the caller already read it. */
+export function mainSeatState(roster: readonly AgentSummary[] = listAgents()): MainSeatState {
+  const holder = mainSeatHolder(roster)?.name ?? null;
+  return { holder, empty: holder === null, candidates: mainSeatCandidates(roster) };
 }
 
 /** Lower-cased names of the agents leading a pole. Read straight from the
@@ -164,11 +167,27 @@ function poleLeads(): Set<string> {
  * it, else the legacy `<slug>.main`. The role is read from the data
  * (`config.role`), never from the name — a project's orchestrator may be called
  * anything (`toto.Orchestrator`). `<slug>.main` survives only for installs whose
- * orchestrator was created before roles were stamped. `null` when the project
- * has neither: the callers decide whether the cross-project one stands in.
+ * orchestrator was created before roles were stamped. An agent the project's
+ * roles.json pins to a task type is a worker, never the pilot. `null` when the
+ * project has neither: the callers decide whether the cross-project one stands
+ * in.
  */
 export function projectOrchestratorName(slug: string): string | null {
-  const ofProject = listAgents().filter((a) => a.project?.toLowerCase() === slug.toLowerCase());
+  // An agent created without a role is stamped `orchestrator` (`upsertAgent`),
+  // so a coder or a reviewer made with `timon agent create` carries the role
+  // too. The project's roles.json says otherwise: an agent pinned there runs
+  // its Kanban tasks, it does not pilot them. Taking it for the pilot woke a
+  // reviewer on a local model for every return of a task created from a
+  // terminal.
+  const workers = pinnedWorkers(slug);
+  const conventional = `${slug}.main`.toLowerCase();
+  const ofProject = listAgents()
+    .filter((a) => a.project?.toLowerCase() === slug.toLowerCase() && !workers.has(a.name.toLowerCase()))
+    // Stable from one call to the next, as `agentHoldingRole` is: the order of
+    // a directory listing is the file system's, not a rule. The seeded name
+    // first, then the alphabet.
+    .sort((a, b) => Number(b.name.toLowerCase() === conventional) - Number(a.name.toLowerCase() === conventional)
+      || a.name.localeCompare(b.name));
   // The `orchestrator: true` flag counts too, as everywhere else an agent is
   // asked whether it orchestrates (`listAgents().orchestrator`): an agent an
   // orchestrator created for a project may carry the flag and no role at all
@@ -180,7 +199,17 @@ export function projectOrchestratorName(slug: string): string | null {
   // Case-insensitive, as the handoff always was: `toto.main` on disk answers
   // for a project registered as `Toto`.
   const perProject = canonicalAgentName(`${slug}.main`);
-  return existsSync(agentDir(perProject)) ? perProject : null;
+  return existsSync(agentDir(perProject)) && !workers.has(perProject.toLowerCase()) ? perProject : null;
+}
+
+/** Lower-cased names the project's roles.json pins to a task type. */
+function pinnedWorkers(slug: string): Set<string> {
+  try {
+    return new Set(Object.values(readRoles(slug)).flatMap((spec) => (spec?.agent ? [spec.agent.toLowerCase()] : [])));
+  } catch {
+    // A slug roles.json cannot name (`readRoles` refuses it) pins nobody.
+    return new Set();
+  }
 }
 
 /** Who answers for a project: its own orchestrator, else the cross-project

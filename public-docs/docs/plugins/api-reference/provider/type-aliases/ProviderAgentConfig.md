@@ -5,6 +5,13 @@
 
 > **ProviderAgentConfig** = `object`
 
+What a provider may read of the agent a mission runs for: the stable subset
+of `AgentConfig` that dialects have actually used to build a launch, without the rest of the
+agent record (hierarchy, delegation rights, avatar…), which no provider has
+any business with and which changes with the product.
+
+`AgentConfig` is assignable to it: the daemon passes its own record as is.
+
 ## Properties
 
 ### allowed\_tools?
@@ -16,6 +23,8 @@
 ### browser\_profile\_id?
 
 > `optional` **browser\_profile\_id?**: `string` \| `null`
+
+undefined inherits; null disables browsing; an id is an explicit assignment.
 
 ***
 
@@ -35,17 +44,23 @@
 
 > `optional` **excluded\_mcp\_servers?**: `string`[]
 
+External MCP ids the operator disabled for this agent.
+
 ***
 
 ### mcp\_servers?
 
 > `optional` **mcp\_servers?**: `string`[]
 
+TIMON-managed MCP server ids attached to the agent.
+
 ***
 
 ### model?
 
 > `optional` **model?**: `string`
+
+Model the mission was resolved to (task override, role, agent default).
 
 ***
 
@@ -59,8 +74,12 @@
 
 > `optional` **project?**: `string`
 
+Project slug; absent when the agent runs outside any project.
+
 ***
 
 ### reasoningEffort?
 
 > `optional` **reasoningEffort?**: `string` \| `null`
+
+Thinking level, or null for the model's default.

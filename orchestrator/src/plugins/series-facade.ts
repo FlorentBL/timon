@@ -25,11 +25,11 @@ import { agentConfigRefusal, RESTRICTED } from '../users/privileged-overrides.js
 import type {
   PluginSeriesRule, PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput,
   PluginSeriesErrorCode,
-} from './contract/series.js';
+} from './sdk-contract/series.js';
 export type {
   PluginSeriesRule, PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput,
   PluginSeriesErrorCode,
-} from './contract/series.js';
+} from './sdk-contract/series.js';
 
 export class PluginSeriesError extends Error {
   constructor(readonly code: PluginSeriesErrorCode, message: string) {

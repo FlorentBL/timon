@@ -23,11 +23,15 @@
 
 > `optional` **host?**: `string`
 
+One of the hosts the identity allows; defaults to the first.
+
 ***
 
 ### identity
 
 > **identity**: `string`
+
+The secret NAME of a brokered identity. Never a value.
 
 ***
 
@@ -40,3 +44,5 @@
 ### path
 
 > **path**: `string`
+
+Absolute path on the target host, starting with `/`.

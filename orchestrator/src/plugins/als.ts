@@ -14,8 +14,8 @@ import { isPersonAuth, viewerFromRequest } from '../users/identity.js';
 import type { DbViewer } from '../users/owned.js';
 import { viewerAllows } from '../users/surfaces.js';
 
-import type { PluginCaller, PluginUser } from './contract/core.js';
-export type { PluginCaller, PluginUser } from './contract/core.js';
+import type { PluginCaller, PluginUser } from './sdk-contract/core.js';
+export type { PluginCaller, PluginUser } from './sdk-contract/core.js';
 
 export type PluginRequestIdentity = {
   viewer: DbViewer | null;

@@ -6,11 +6,15 @@ import { logoFallbackFor, logoUrlFor } from '@/app/multichat/types';
 import { isIconUrl } from '@/lib/project-visual';
 import { avatarModeOf, lookOfAgent } from '@/components/agent-avatar';
 import type { AgentLook } from '@/components/mascot/agent-look';
+import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
+import { sharedGet } from '@/lib/shared-read';
 
 /** What the card needs of an agent: how to name it, how to picture it, and
  *  what to search it by. */
 export type PickableAgent = {
   name: string;
+  /** The name people read (`config.display_name`); null or absent: the identifier is shown. */
+  display_name?: string | null;
   icon_url?: string | null;
   emoji?: string | null;
   color?: string | null;
@@ -34,31 +38,37 @@ export type KnownProject = {
 
 /** One-shot fetch of a list the card only borrows from. A failure is an empty
  *  list: the card falls back to initials, it never waits on the daemon. */
-function useList<T>(url: string, key: string): T[] {
+function useList<T>(url: string, key: string, refreshEvent?: string): T[] {
   const [list, setList] = useState<T[]>([]);
 
   useEffect(() => {
-    let alive = true;
-    void (async () => {
+    let version = 0;
+    const load = async () => {
+      const requested = ++version;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await sharedGet(url);
         if (!r.ok) return;
         const j = (await r.json()) as Record<string, unknown>;
         const value = j[key];
-        if (alive && Array.isArray(value)) setList(value as T[]);
+        if (requested === version && Array.isArray(value)) setList(value as T[]);
       } catch {
         // Daemon unreachable: initials instead of icons, free typing instead
         // of a list.
       }
-    })();
-    return () => { alive = false; };
-  }, [url, key]);
+    };
+    void load();
+    if (refreshEvent) window.addEventListener(refreshEvent, load);
+    return () => {
+      version += 1;
+      if (refreshEvent) window.removeEventListener(refreshEvent, load);
+    };
+  }, [url, key, refreshEvent]);
 
   return list;
 }
 
 /**
- * The installed agents, fetched once per mount.
+ * The installed agents, refreshed after a change to the list.
  *
  * The list is only there to *choose* from and to borrow an avatar: a card whose
  * agent has since been deleted keeps showing its thread — the chat says what it
@@ -66,7 +76,7 @@ function useList<T>(url: string, key: string): T[] {
  * itself on a slow fetch.
  */
 export function useAgents(): PickableAgent[] {
-  return useList<PickableAgent>('/api/ui/agents', 'agents');
+  return useList<PickableAgent>('/api/ui/agents', 'agents', AGENTS_CHANGED_EVENT);
 }
 
 /** The projects, for the icon an agent borrows from its own. */

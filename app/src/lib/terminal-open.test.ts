@@ -47,7 +47,20 @@ test('no shell yet: one is started, then shown as an island content of the scope
 test('text to insert is queued before the island is shown, and never sent by this module', async () => {
   const log: string[] = [];
   await openTerminalSession(scope, { insert: 'npm test' }, deps(ok([shell('a', 'project:timon')]), log));
-  assert.deepEqual(log, ['insert:a:npm test', 'show:a:project:timon']);
+  assert.deepEqual(log, ['insert:a:\u0015npm test', 'show:a:project:timon']);
+});
+
+test('the shell\'s line is emptied before the text: a second click types over the first, never glued to it (TODO #1303)', async () => {
+  const log: string[] = [];
+  const bash = deps(ok([shell('a', 'project:timon')]), log);
+  await openTerminalSession(scope, { insert: 'agy acp --login' }, bash);
+  await openTerminalSession(scope, { insert: 'agy acp --login' }, bash);
+  assert.deepEqual(log.filter((line) => line.startsWith('insert:')), ['insert:a:\u0015agy acp --login', 'insert:a:\u0015agy acp --login']);
+
+  const pwsh: TerminalSession = { ...shell('w', 'project:timon'), shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' };
+  const windows: string[] = [];
+  await openTerminalSession(scope, { insert: 'agy acp --login' }, deps(ok([pwsh]), windows));
+  assert.equal(windows[0], 'insert:w:\u001b[1;5Hagy acp --login', 'PowerShell empties its line with Ctrl+Home');
 });
 
 test('a disabled terminal says why and starts nothing', async () => {
@@ -97,9 +110,9 @@ test('pasted from a multichat cell: the shell of the card\'s project is found or
   const sessions = [shell('none', null), shell('t1', 'project:timon')];
   const outcome = await openTerminalSession(target.scope, { insert: 'npm test' }, deps(ok(sessions), log));
   assert.deepEqual(outcome, { kind: 'opened', sessionId: 't1' });
-  assert.deepEqual(log, ['insert:t1:npm test', 'show:t1:project:timon']);
+  assert.deepEqual(log, ['insert:t1:\u0015npm test', 'show:t1:project:timon']);
 
   const fresh: string[] = [];
   await openTerminalSession(target.scope, { insert: 'ls' }, deps(ok([shell('none', null)]), fresh));
-  assert.deepEqual(fresh, ['create:-:scoped', 'insert:new1:ls', 'show:new1:project:timon']);
+  assert.deepEqual(fresh, ['create:-:scoped', 'insert:new1:\u0015ls', 'show:new1:project:timon']);
 });

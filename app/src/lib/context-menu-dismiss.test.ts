@@ -49,7 +49,7 @@ test('NodeMenu closes on a mousedown whose propagation is stopped outside it', a
     agents: [{ name: 'alice', project: null }],
     poles: [],
     hierarchy: {
-      parentOf: new Map(), leadOfWorkspace: new Map(), workspaceOfLead: new Map(),
+      main: null, parentOf: new Map(), leadOfWorkspace: new Map(), workspaceOfLead: new Map(),
       workspaceOfProject: new Map(), leadOfProject: new Map(),
     },
     onClose: () => { closed += 1; },
@@ -58,7 +58,7 @@ test('NodeMenu closes on a mousedown whose propagation is stopped outside it', a
   const menu = env.menu();
   assert.ok(menu, 'the menu is rendered');
 
-  await env.press(menu.querySelector('button')!);
+  await env.press(menu.querySelector('[role="menuitem"]')!);
   assert.equal(closed, 0, 'a press inside the menu keeps it open');
 
   await env.press(env.graph);

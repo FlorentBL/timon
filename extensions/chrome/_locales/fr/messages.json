@@ -596,7 +596,7 @@
   "noConversationsHelp": {"message": "Choisissez un agent ci-dessous pour en commencer une."},
   "agentsTitle": {"message": "Agents autonomes"},
   "agentsIntro": {"message": "Laisse les agents que Timon lance de lui-même, comme les routines, les tâches du Kanban et les autres agents, naviguer dans ce Chrome, chacun dans une fenêtre à lui nommée « Timon · agent ». Ils ne voient jamais vos autres onglets."},
-  "agentsWarning": {"message": "Désactivé par défaut, pour de bonnes raisons. Activé, un agent peut ouvrir tout site non bloqué, avec les comptes où vous êtes connecté dans ce profil Chrome, et y cliquer et saisir sans que vous soyez devant l’écran. Il ne saisit jamais dans un champ de mot de passe. Bloquez les sites qu’il ne doit pas toucher, et activez « Demander avant chaque nouveau site » pour les valider un par un."},
+  "agentsWarning": {"message": "Activé par défaut, pour que vos agents travaillent dès l’appairage ; désactivez-le ici à tout moment. Activé, un agent peut ouvrir tout site non bloqué, avec les comptes où vous êtes connecté dans ce profil Chrome, et y cliquer et saisir sans que vous soyez devant l’écran. Il ne saisit jamais dans un champ de mot de passe. Bloquez les sites qu’il ne doit pas toucher, et activez « Demander avant chaque nouveau site » pour les valider un par un."},
   "agentsEnable": {"message": "Laisser les agents Timon naviguer seuls"},
   "agentsOffHint": {"message": "Les agents qui demandent Chrome apprennent qu’il est désactivé. Le prêt d’un onglet depuis le panneau latéral fonctionne comme avant, séparément."},
   "agentsSaved": {"message": "Enregistré."},
@@ -639,7 +639,7 @@
   "welcomeSearching": { "message": "Recherche de Timon sur cet ordinateur…" },
   "welcomeFound": { "message": "Timon trouvé à $HOST$", "placeholders": { "host": { "content": "$1" } } },
   "welcomeConnect": { "message": "Se connecter à Timon" },
-  "welcomeNotFound": { "message": "Timon ne semble pas lancé sur cet ordinateur. Démarrez Timon, puis réessayez." },
+  "welcomeNotFound": { "message": "Timon introuvable sur cet ordinateur. Démarrez Timon et cherchez à nouveau, ou saisissez son adresse et un code à usage unique ci-dessous." },
   "welcomeRetry": { "message": "Chercher à nouveau" },
   "welcomeAdvanced": { "message": "Avancé : adresse et code à usage unique" },
   "pairAuto": { "message": "Appairer avec le Timon de cet ordinateur" },
@@ -676,5 +676,13 @@
   "allSitesUnchanged": {"message": "Rien ne change quant au moment où les pages sont lues : jamais sans votre clic. Les agents autonomes gardent leurs propres garde-fous et les sites bloqués restent bloqués. Désactivez quand vous voulez pour revenir à une question par site."},
   "allSitesRefused": {"message": "Chrome n'a pas accordé l'accès à tous les sites : Timon continue de demander site par site."},
   "allSitesLink": {"message": "Autoriser sur tous les sites"},
-  "welcomeAllSites": {"message": "Chrome demande l'accord site par site avant que Timon lise une page. Vous pourrez le remplacer plus tard par une seule autorisation globale, dans les Réglages."}
+  "welcomeAllSites": {"message": "Chrome demande l'accord site par site avant que Timon lise une page. Vous pourrez le remplacer plus tard par une seule autorisation globale, dans les Réglages."},
+  "pairNeedsAddress": {"message": "Saisissez l’adresse affichée par Timon dans Réglages › Extension Chrome (par exemple http://127.0.0.1:3000)."},
+  "pairBadAddress": {"message": "Ce n’est pas une adresse de Timon sur cet ordinateur. Elle ressemble à http://127.0.0.1:3000 (http, 127.0.0.1 ou localhost, et le port)."},
+  "pairNeedsCode": {"message": "Saisissez le code à usage unique affiché dans Timon › Réglages › Extension Chrome."},
+  "pairCodeRefused": {"message": "Timon a refusé ce code : il est faux, déjà utilisé ou vieux de plus de cinq minutes. Générez-en un nouveau dans Timon › Réglages › Extension Chrome."},
+  "pairTooMany": {"message": "Trop de tentatives. Attendez une minute, puis réessayez avec un nouveau code."},
+  "pairRefused": {"message": "Timon a répondu mais refuse cette connexion. Vérifiez que l’adresse est celle affichée par Timon dans Réglages › Extension Chrome, puis réessayez."},
+  "pairUnreachable": {"message": "Rien ne répond à cette adresse. Vérifiez que Timon tourne et que l’adresse et le port sont ceux affichés par Timon. S’ils le sont, votre navigateur bloque peut-être l’accès à cet ordinateur : dans Brave, ouvrez les Boucliers (icône lion) d’un onglet Timon ou brave://settings/content, autorisez l’accès au réseau local pour Timon et désactivez les Boucliers pour cette extension, puis réessayez."},
+  "pairWrongAddress": {"message": "Rien ne répond à cette adresse, mais Timon tourne à $HOST$. Utilisez cette adresse.", "placeholders": {"host": {"content": "$1"}}}
 }

@@ -4,3 +4,5 @@
 # Variable: ASK\_MCP\_SERVER
 
 > `const` **ASK\_MCP\_SERVER**: `"timon_ask"` = `'timon_ask'`
+
+The MCP server's name, as every dialect registers it.

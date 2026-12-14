@@ -10,6 +10,10 @@
  * "Your OAuth token (valid for …):". A code it refuses leaves it open on "OAuth error: That code
  * wasn't accepted … Press Enter to retry". It stores nothing: the token exists only on its screen.
  *
+ * Since Claude Code 2.1.332 it also opens the default browser itself; when that browser is already
+ * signed in, the sign-in completes through the CLI's own callback, no code is ever typed, and the
+ * token is printed unasked before an exit 0. The daemon reads the token in either order.
+ *
  * @typedef {{ setClaudeToken(raw: string): void; claudeTokenStatus(): { configured: boolean } }} ClaudeTokenStore
  * @typedef {{ resetClaudeUsageCache(): void }} ClaudeUsageCache
  */
@@ -19,7 +23,11 @@ import { claudeAccountEnv } from './token.js';
 const LINK_TARGET = /\u001b\]8;[^;\u0007\u001b]*;(https:\/\/[^\u0007\u001b\s]*oauth\/authorize[^\u0007\u001b\s]*)/;
 /** OSC strings, CSI sequences (colours, cursor and column moves) and the two-byte escapes (cursor save and restore included). */
 const ESCAPES = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-9;?<>=!]*[ -/]*[@-~]|\u001b[@-Z\\-_78=>]/g;
-const TOKEN = /sk-ant-oat[A-Za-z0-9_-]{20,4000}/;
+/**
+ * Followed by what ends it: a pseudo-terminal delivers the screen in reads that may cut the token
+ * in two, and its first half alone would pass for a whole one.
+ */
+const TOKEN = /sk-ant-oat[A-Za-z0-9_-]{20,4000}(?=[^A-Za-z0-9_-])/;
 
 /** The screen as text: a column move stands where a space was. */
 export function screenText(output) {

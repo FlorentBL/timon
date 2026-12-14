@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bindDialect, createProviderContext, defineConformanceTests, dialectConformance } from '@timon-ai/sdk/testing'
+import { bindDialect, createProviderContext, defineConformanceTests, dialectConformance } from '@timon-ai/provider-testing'
 import { apply } from '../lib/index.js'
 
 const cwd = mkdtempSync(join(tmpdir(), 'memory-conformance-'))

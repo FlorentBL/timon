@@ -9,7 +9,7 @@ import {
   GALLERY_PROVENANCES,
   GALLERY_TYPES,
   containedEntries, countByProvenance, coverProxyUrl, filterGallery, groupBySource, iconProxyUrl, kindLabel,
-  mediaSlides, stillProxyUrl,
+  mediaSlides, splitSettingLabel, stillProxyUrl,
   provenanceOf, sortForGallery, toCardData, type PluginPublic,
 } from './plugin-gallery';
 import { pictoSrc } from './picto';
@@ -341,4 +341,23 @@ test('a dictation plugin\'s card says where its voice goes, from the manifest th
   } finally {
     setLocale(locale);
   }
+});
+
+test('a setting label splits into a title and its fine print, never inside brackets', () => {
+  assert.deepEqual(splitSettingLabel('Port of the local MCP server'), { title: 'Port of the local MCP server', detail: null });
+  assert.deepEqual(splitSettingLabel('Cache size.'), { title: 'Cache size', detail: null });
+  assert.deepEqual(
+    splitSettingLabel('Microsoft sign-in: application (client) ID of your own Entra app. Leave empty to use the plugin\'s built-in app.'),
+    { title: 'Microsoft sign-in: application (client) ID of your own Entra app', detail: 'Leave empty to use the plugin\'s built-in app.' },
+  );
+  // A full stop inside brackets does not end the title.
+  assert.deepEqual(
+    splitSettingLabel('Name of the vault secret (only with your own client. Empty = the default)'),
+    { title: 'Name of the vault secret (only with your own client. Empty = the default)', detail: null },
+  );
+  assert.deepEqual(
+    splitSettingLabel('Local MCP server (127.0.0.1, one token per agent). Agents need no token'),
+    { title: 'Local MCP server (127.0.0.1, one token per agent)', detail: 'Agents need no token' },
+  );
+  assert.deepEqual(splitSettingLabel('A key, e.g. the default one'), { title: 'A key, e.g. the default one', detail: null });
 });

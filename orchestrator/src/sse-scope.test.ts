@@ -436,6 +436,26 @@ test('a finished turn sounds for an interactive mission of the viewer, never a t
   }
 });
 
+test('a Git refresh hint follows the owning task project on the visible global stream', () => {
+  const taskId = randomUUID();
+  const missionId = randomUUID();
+  dbApi.createTask(taskId, 'Git task', 'admin.agent', { project: 'git-hint-project', ownerUserId: admin.id });
+  dbApi.createMission(missionId, 'admin.agent', 'Git mission', undefined, admin.id);
+  dbApi.setMissionLineage(missionId, { taskId });
+  const owner = fakeStream({ auth: adminAuth });
+  const stranger = fakeStream({ auth: adaAuth });
+  const chat = fakeStream({ auth: adminAuth, missionId });
+  try {
+    bus.publish({ kind: 'turn_complete', missionId, outcome: 'completed' });
+    assert.match(owner.chunks.join(''), /"git":\{"agent":"admin.agent","project":"git-hint-project"\}/);
+    assert.doesNotMatch(stranger.chunks.join(''), /git-hint-project/);
+    assert.match(chat.chunks.join(''), /event: turn_complete/);
+    assert.doesNotMatch(chat.chunks.join(''), /git-hint-project/);
+  } finally {
+    for (const stream of [owner, stranger, chat]) stream.close();
+  }
+});
+
 test('a permission card is announced by name on the global stream, only to who sees the mission', () => {
   const owner = fakeStream({ auth: adaAuth });
   const perMission = fakeStream({ missionId: adaMission, auth: adaAuth });
@@ -446,22 +466,46 @@ test('a permission card is announced by name on the global stream, only to who s
   card(adaMission, 'permission_resolved');
   card(adaMission, 'permission_expired');
   card(adaMission, 'permission_timeout_adapted');
+  card(adaMission, 'elicitation_request');
+  card(adaMission, 'elicitation_resolved');
   card(adminMission, 'permission_request');
+  card(adminMission, 'elicitation_request');
   card(adaMission, 'assistant');
   try {
     const text = owner.chunks.slice(marks[0]).join('');
-    const named = [...text.matchAll(/event: (permission_\w+)\ndata: (.*)\n/g)]
+    const named = [...text.matchAll(/event: ((?:permission|elicitation)_\w+)\ndata: (.*)\n/g)]
       .map((m) => [m[1], JSON.parse(m[2]!) as { kind: string; missionId: string }] as const);
     assert.deepEqual(named, [
       ['permission_request', { kind: 'permission_request', missionId: adaMission }],
       ['permission_resolved', { kind: 'permission_resolved', missionId: adaMission }],
       ['permission_expired', { kind: 'permission_expired', missionId: adaMission }],
       ['permission_timeout_adapted', { kind: 'permission_timeout_adapted', missionId: adaMission }],
+      ['elicitation_request', { kind: 'elicitation_request', missionId: adaMission }],
+      ['elicitation_resolved', { kind: 'elicitation_resolved', missionId: adaMission }],
     ], 'one named frame per card event of her own mission, without the card payload');
     assert.doesNotMatch(text, new RegExp(adminMission), 'another account\'s card stays hidden');
     // The chat of one mission reads the `event` frame itself: no echo there.
-    assert.doesNotMatch(perMission.chunks.slice(marks[1]).join(''), /event: permission_/);
+    assert.doesNotMatch(perMission.chunks.slice(marks[1]).join(''), /event: (?:permission|elicitation)_/);
   } finally {
     owner.close(); perMission.close();
+  }
+});
+
+test('a message between two agents reaches the global stream with both names, for whoever sees the sender', () => {
+  const sa = fakeStream({ auth: adminAuth });
+  const own = fakeStream({ auth: adaAuth });
+  const marks = [sa.chunks.length, own.chunks.length];
+  const frames = (chunks: string[], from: number) => [...chunks.slice(from).join('').matchAll(/event: agent_message\ndata: (.*)\n/g)]
+    .map((m) => JSON.parse(m[1]!) as { fromAgent: string; toAgent: string; missionId: string });
+  // The real chokepoint: every inbox arrival goes through enqueueMessage, which publishes the bus event.
+  dbApi.enqueueMessage({ id: randomUUID(), fromMission: adminMission, fromAgent: 'admin.agent', toAgent: 'admin.helper', payload: 'hi' });
+  dbApi.enqueueMessage({ id: randomUUID(), fromMission: adaMission, fromAgent: 'ada.agent', toAgent: 'ada.helper', payload: 'hello' });
+  try {
+    const seen = frames(sa.chunks, marks[0]!).map((f) => `${f.fromAgent}>${f.toAgent}`);
+    assert.deepEqual(seen, ['admin.agent>admin.helper', 'ada.agent>ada.helper'], 'a superadmin sees every exchange');
+    assert.deepEqual(frames(own.chunks, marks[1]!).map((f) => `${f.fromAgent}>${f.toAgent}`), ['ada.agent>ada.helper'],
+      'a regular viewer sees the exchanges of her own missions only');
+  } finally {
+    sa.close(); own.close();
   }
 });

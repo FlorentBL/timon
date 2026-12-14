@@ -292,7 +292,7 @@ export class UpdateController {
     }
     switch (outcome.status) {
       case 'handed_over':
-        log(`silent installer ${version} started: quitting, it starts Timon again`);
+        log(`update watcher for ${version} started: quitting, it handles the relaunch`);
         quit();
         return 'restarting';
       case 'installed':

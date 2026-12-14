@@ -19,9 +19,9 @@
 import { z } from 'zod';
 import {
   boundedText, checkOf, CLOSING_ISSUE_LIMIT, COMMIT_SHA, GITHUB_REPO, headRepositoryOf, httpsUrl, IssueReferenceSchema,
-  itemsOf, jsonOf, LABEL_LIMIT, LabelSchema, LoginSchema, MergeStateSchema, maskedSecrets, redactedOutput,
-  type ForgeLabel, type ForgeReadFailure, type IssueReference, type MergeStateStatus, type PullRequestCheck,
-  type PullRequestState,
+  itemsOf, jsonOf, LABEL_LIMIT, LabelSchema, LoginSchema, MergeStateSchema, maskedSecrets, readWithoutRefusedFields,
+  redactedOutput, type ForgeLabel, type ForgeReadFailure, type IssueReference, type MergeStateStatus,
+  type OptionalPullField, type PullRequestCheck, type PullRequestState,
 } from './forge.js';
 import { ghEnv, type GhRunner } from './gh.js';
 import { getHost } from './index.js';
@@ -196,6 +196,8 @@ export type PullRequestPage = {
   filesMore: number;
   checks: ViewCheck[];
   checksMore: number;
+  /** The fields the account or `gh` could not read, left empty above. */
+  unreadable?: OptionalPullField[];
 };
 
 export type ReviewThreadsPage = { threads: ViewThread[]; threadsMore: number };
@@ -216,13 +218,14 @@ export interface ForgePullPageReader {
 }
 
 /** What `gh pr view --json` is asked for the page. */
-export const PULL_PAGE_FIELDS = [
+export const PULL_PAGE_FIELD_LIST: readonly string[] = [
   'number', 'title', 'url', 'state', 'isDraft', 'author', 'createdAt', 'updatedAt', 'mergedAt', 'closedAt',
   'baseRefName', 'headRefName', 'headRefOid', 'headRepository', 'headRepositoryOwner', 'isCrossRepository',
   'maintainerCanModify', 'mergeable', 'mergeStateStatus', 'reviewDecision', 'additions', 'deletions', 'changedFiles',
   'body', 'labels', 'milestone', 'assignees', 'reviewRequests', 'closingIssuesReferences', 'comments', 'reviews',
   'commits', 'files', 'statusCheckRollup', 'reactionGroups',
-].join(',');
+];
+export const PULL_PAGE_FIELDS = PULL_PAGE_FIELD_LIST.join(',');
 
 const GITHUB_HOST = /^(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com)$/i;
 
@@ -784,8 +787,8 @@ export function githubPullPageReader(
   const now = runners.now ?? Date.now;
   const timedOut: ForgeReadFailure = { ok: false, code: 'timed_out', reason: 'gh did not answer in time' };
   /** One call of `gh`, within its own timeout and, given one, the deadline of
-   *  the whole read it belongs to. */
-  const readWithin = async (args: string[], deadline: number | null): Promise<{ ok: true; result: ExecResult } | ForgeReadFailure> => {
+   *  the whole read it belongs to; a non-zero exit is the caller's to read. */
+  const runWithin = async (args: string[], deadline: number | null): Promise<{ ok: true; result: ExecResult } | ForgeReadFailure> => {
     const left = deadline === null ? GH_TIMEOUT_MS : Math.min(GH_TIMEOUT_MS, deadline - now());
     if (left <= 0) return timedOut;
     let result: ExecResult;
@@ -795,10 +798,13 @@ export function githubPullPageReader(
       return { ok: false, code: 'gh_missing', reason: 'the GitHub CLI (gh) was not found on this machine' };
     }
     if (result.timedOut) return timedOut;
-    if (result.code !== 0) {
-      return { ok: false, code: 'gh_failed', reason: redactedOutput(result.stderr || result.stdout) || `gh exited with code ${result.code}` };
-    }
     return { ok: true, result };
+  };
+  const readWithin = async (args: string[], deadline: number | null): Promise<{ ok: true; result: ExecResult } | ForgeReadFailure> => {
+    const out = await runWithin(args, deadline);
+    if (!out.ok || out.result.code === 0) return out;
+    const { result } = out;
+    return { ok: false, code: 'gh_failed', reason: redactedOutput(result.stderr || result.stdout) || `gh exited with code ${result.code}` };
   };
   const read: GhRead = (args) => readWithin(args, null);
   const badTarget = (repo: string, number: number): ForgeReadFailure | null =>
@@ -809,12 +815,13 @@ export function githubPullPageReader(
     async pullRequestPage(repo, number) {
       const bad = badTarget(repo, number);
       if (bad) return bad;
-      const out = await read(['pr', 'view', String(number), `--repo=${repo}`, `--json=${PULL_PAGE_FIELDS}`]);
+      // A field the account or gh refuses leaves the rest of the page readable (GH #171).
+      const out = await readWithoutRefusedFields(PULL_PAGE_FIELD_LIST, (asked) =>
+        runWithin(['pr', 'view', String(number), `--repo=${repo}`, `--json=${asked.join(',')}`], null));
       if (!out.ok) return out;
       const page = parsePullRequestPage(out.result.stdout);
-      return page
-        ? { ok: true, page }
-        : { ok: false, code: 'unexpected_answer', reason: 'gh did not answer the page of a pull request' };
+      if (!page) return { ok: false, code: 'unexpected_answer', reason: 'gh did not answer the page of a pull request' };
+      return { ok: true, page: out.unreadable.length > 0 ? { ...page, unreadable: out.unreadable } : page };
     },
     async pullRequestThreadsPage(repo, number) {
       const bad = badTarget(repo, number);

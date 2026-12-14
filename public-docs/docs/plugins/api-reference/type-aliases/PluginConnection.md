@@ -5,6 +5,8 @@
 
 > **PluginConnection** = `object`
 
+Stored connection configuration contains secret references, not credentials.
+
 ## Properties
 
 ### config
@@ -40,3 +42,5 @@
 ### transport
 
 > `readonly` **transport**: `string`
+
+Qualified transport registration id: `<plugin>:<name>@<version>`.

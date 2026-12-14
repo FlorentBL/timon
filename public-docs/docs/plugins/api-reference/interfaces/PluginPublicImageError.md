@@ -3,6 +3,9 @@
 
 # Interface: PluginPublicImageError
 
+What `ctx.fetchPublicImage` rejects with. The class lives in the daemon, so
+a plugin tells it by `name`, then reads `code`.
+
 ## Extends
 
 - `Error`
@@ -28,3 +31,5 @@
 ### status?
 
 > `readonly` `optional` **status?**: `number`
+
+HTTP status of the answer, for `unavailable` when the host answered.

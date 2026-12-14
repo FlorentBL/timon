@@ -29,7 +29,7 @@
   },
   "timon": {
     "id": "agent-import",
-    "apiVersion": 15,
+    "apiVersion": 23,
     "kind": ["behavior"],
     "label": "Agent import",
     "description": "Bring your agents from Hermes, Grok Bot, another agent tool or another Timon: preview what will be created, then import.",
@@ -65,7 +65,7 @@
       { "key": "exportMemoriesByDefault", "type": "boolean", "label": "Include memories in a team pack export by default", "default": false }
     ],
     "client": {
-      "slots": ["settings.section", "agents.toolbar", "onboarding.agent", "agentimport.source", "bots.rail.action", "agent.menu.item"],
+      "slots": ["settings.section", "agents.toolbar", "onboarding.agent", "agentimport.source", "bots.rail.action", "agent.menu.item", "agents.action"],
       "external": ["react", "@timon/ui"],
       "mode": "esm"
     },

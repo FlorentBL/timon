@@ -13,6 +13,7 @@ import {
   getGitSnapshot,
   gitRepoId,
   invalidateGit,
+  refreshGit,
   revalidateGit,
   setGitRemote,
   subscribeGit,
@@ -20,15 +21,16 @@ import {
   type GitRemote,
 } from './git-store';
 
-type Pending = { url: string; answer: (body: unknown, status?: number) => void };
+type Pending = { url: string; refresh: boolean; answer: (body: unknown, status?: number) => void };
 
 /** A `fetch` held by hand: each call waits until the test answers it. */
 function holdFetch(): { calls: Pending[]; restore: () => void } {
   const calls: Pending[] = [];
   const original = globalThis.fetch;
-  globalThis.fetch = ((input: string | URL | Request) => new Promise<Response>((done) => {
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => new Promise<Response>((done) => {
     calls.push({
       url: String(input),
+      refresh: new Headers(init?.headers).get('x-timon-git-refresh') === '1',
       answer: (body, status = 200) => done(new Response(JSON.stringify(body), { status })),
     });
   })) as typeof fetch;
@@ -248,6 +250,80 @@ test('hints that something may have moved keep a read already in flight: one req
     await settle();
     off();
   } finally { f.restore(); }
+});
+
+test('turn and mission completion only reread the matching agent and project', async () => {
+  const f = holdFetch();
+  const source = new EventTarget();
+  const globals = globalThis as Record<string, unknown>;
+  globals.window = new EventTarget();
+  globals.EventSource = class { static CLOSED = 2; constructor() { return source; } };
+  Object.assign(source, { readyState: 1, close() {} });
+  const offs = [
+    subscribeGit('remote', 'scope-here', () => {}),
+    subscribeGit('remote', 'scope-elsewhere', () => {}),
+    subscribeGit('agent', 'scope-agent', () => {}),
+    subscribeGit('dashboard', 'scope-here', () => {}),
+  ];
+  try {
+    for (const c of f.calls.splice(0)) c.answer({});
+    await settle();
+    const emit = (kind: string, agent: string, project: string) => source.dispatchEvent(
+      new MessageEvent(kind, { data: JSON.stringify({ git: { agent, project } }) }),
+    );
+    emit('mission_complete', 'unrelated', 'another-project');
+    await settle();
+    assert.equal(f.calls.length, 0);
+    emit('turn_complete', 'scope-agent', 'scope-here');
+    emit('mission_complete', 'scope-agent', 'scope-here');
+    await settle();
+    assert.deepEqual(f.calls.map((c) => c.url).sort(), [
+      '/api/ui/agents/scope-agent/git',
+      '/api/ui/git-remote/scope-here',
+      '/api/ui/git?slug=scope-here',
+    ]);
+    for (const c of f.calls.splice(0)) c.answer({});
+    await settle();
+  } finally {
+    offs.forEach((off) => off());
+    delete globals.window;
+    delete globals.EventSource;
+    f.restore();
+  }
+});
+
+test('publication reads on a large project grid keep three requests in flight', async () => {
+  const f = holdFetch();
+  const offs = [1, 2, 3, 4].map((n) => subscribeGit('remote', `grid-${n}`, () => {}));
+  try {
+    assert.equal(f.calls.length, 3);
+    f.calls[0]!.answer({});
+    await settle();
+    assert.equal(f.calls[3]?.url, '/api/ui/git-remote/grid-4');
+  } finally {
+    for (const call of f.calls) call.answer({});
+    await settle();
+    offs.forEach((off) => off());
+    f.restore();
+  }
+});
+
+test('manual refresh bypasses the daemon cache after a pending read', async () => {
+  const f = holdFetch();
+  const off = subscribeGit('dashboard', 'manual-refresh', () => {});
+  try {
+    refreshGit();
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0]!.refresh, false);
+    f.calls[0]!.answer({});
+    await settle();
+    assert.equal(f.calls[1]?.refresh, true);
+  } finally {
+    for (const call of f.calls) call.answer({});
+    await settle();
+    off();
+    f.restore();
+  }
 });
 
 test('the graph reads follow the same invalidation, bounded, and a failed log says why', async () => {

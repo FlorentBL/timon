@@ -23,6 +23,19 @@ export const UI_LAYOUT_CHILD_SLOTS: SlotChildren = {
   'topbar.item': 'list',
   'cockpit.widget': 'list',
   'agents.view': 'keyed',
+  'agents.canvas.style': 'keyed',
+  'agents.action.menu': 'single',
+  'agents.action': 'list',
+  // The card of a canvas node; the occupant reads `useAgentNodeCard()`.
+  'agents.node.card': 'single',
+  'agents.workspace.selector': 'single',
+  // Entries a plugin adds to a workspace's own menu on the canvas (right
+  // click on its grouping node, or from its lead's menu): the occupant reads
+  // the workspace from `useAgentsWorkspaceMenu()`. Declared at boot.
+  'agents.workspace.menu': 'list',
+  // Lines a plugin adds to the help popup of `/agents` (the "?" button),
+  // under the product's own. Declared at boot, like `agents.action`.
+  'agents.help.item': 'list',
   'agents.left.widget': 'list',
   'agents.right.widget': 'list',
   // Controls a plugin adds to the action bar of `/agents` ("Import agents",

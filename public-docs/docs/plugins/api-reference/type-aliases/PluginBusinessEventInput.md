@@ -5,11 +5,15 @@
 
 > **PluginBusinessEventInput** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Properties
 
 ### id
 
 > **id**: `string`
+
+Stable external id, reused on retries.
 
 ***
 

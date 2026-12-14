@@ -5,6 +5,8 @@
 
 > **SecretRef** = `object`
 
+Reference to a vault entry, by name. Never a value.
+
 ## Properties
 
 ### secret

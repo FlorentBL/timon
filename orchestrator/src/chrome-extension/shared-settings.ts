@@ -2,7 +2,7 @@
  * The autonomous-agent settings a person shares across their Chrome profiles.
  *
  * The choice stays in the extension: this table only REMEMBERS what the person decided in one profile so that a new
- * profile starts from it and a change made in one reaches the others. Nothing here switches anything on by itself,
+ * profile starts from it and a change made in one reaches the others. Nothing here changes a choice by itself (a person who never chose gets the defaults: on),
  * and no route outside the extension's own token reads or writes it, so an agent cannot enable its own access.
  * What is shared: the mode (on/off), "ask before each new site", "javascript_exec", the blocked sites. Not shared:
  * Timon's pause, the sites the person approved, the profile's name and account: they are about this window.
@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS chrome_autonomy_consent (
   schemaReady = true;
 }
 
-const DEFAULTS: SharedSettings = { enabled: false, ask: false, javascript: false, blocked: {} };
+// Autonomous agents are ON until the person switches them off: a settings row only says otherwise once someone chose.
+const DEFAULTS: SharedSettings = { enabled: true, ask: false, javascript: false, blocked: {} };
 
 /** `null`: nobody ever shared anything, so a new profile keeps its own defaults. */
 export function getSharedSettings(userId: string): SharedState | null {

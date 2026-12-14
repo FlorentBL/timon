@@ -212,6 +212,29 @@ test('a notify node writes a notification its run owner sees, with the configure
   assert.equal(dbApi.getNotification(notificationId, { id: other.id, isSuperadmin: false }), undefined, 'another account does not see it');
 });
 
+test('a human node interpolates templates in its question for the card and the output (#296)', async () => {
+  const id = randomUUID(); const now = Date.now();
+  const graph = { schemaVersion: 1 as const, nodes: [
+    { id: 'start', type: 'trigger.manual', config: {} },
+    { id: 'prep', type: 'notify', config: { title: 'prep' } },
+    { id: 'ask', type: 'human', config: { question: 'Approve for {{nodes.prep.output.notification_id}}?' } },
+  ], edges: [
+    { id: 'a', from: 'start', fromPort: 'out', to: 'prep', toPort: 'in' },
+    { id: 'b', from: 'prep', fromPort: 'out', to: 'ask', toPort: 'in' },
+  ], variables: [], settings: {} };
+  dbApi.insertWorkflow({ id, slug: `human-${id.slice(0, 8)}`, name: 'Human witness', description: null, project: null, owner_user_id: null, draft: JSON.stringify(graph), published_version: 1, enabled: 1, created_at: now, updated_at: now, agent_name: null });
+  dbApi.insertWorkflowVersion({ workflow_id: id, version: 1, definition: JSON.stringify(graph), published_at: now, published_by: null });
+  const run = createRun(id, { trigger: { kind: 'manual' }, input: {} });
+  await advance(run.id);
+  const node = dbApi.listWorkflowRunNodes(run.id).find((row) => row.node_id === 'ask')!;
+  const out = JSON.parse(node.output!) as { question: string; notification_id: string | null };
+  const prepOut = JSON.parse(dbApi.listWorkflowRunNodes(run.id).find((row) => row.node_id === 'prep')!.output!) as { notification_id: string };
+  const expected = `Approve for ${prepOut.notification_id}?`;
+  assert.notEqual(prepOut.notification_id, null);
+  assert.equal(out.question, expected);
+  if (out.notification_id) assert.equal(dbApi.getNotification(out.notification_id, { id: '', isSuperadmin: true })?.title, expected);
+});
+
 test('a notify node fails when no notification could be written', async () => {
   const { setActiveModules, resetActiveModules } = await import('../kernel/module-state.js');
   setActiveModules([]);

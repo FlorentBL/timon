@@ -1,9 +1,10 @@
+import { eventInput } from '../plugins/business-events.js';
 import { db, dbApi } from '../db.js';
 import { runPluginRequest, type PluginRequestIdentity } from '../plugins/als.js';
 import { integrationRegistries, integrationRequestIdentity, runIntegrationCallback } from '../plugins/integration-host.js';
-import { callIntegration, integrationJson, parseIntegrationValue, PluginIntegrationError } from '../plugins/integration-primitives.js';
+import { callIntegration, parseIntegrationValue, PluginIntegrationError } from '../plugins/integration-primitives.js';
 import type { IntegrationRegistration } from '../plugins/integration-registry.js';
-import type { PluginBusinessEvent, PluginBusinessEventInput, PluginIntegrationDisposer, PluginWorkflowTriggerDefinition } from '../plugins/integration-types.js';
+import type { PluginBusinessEvent, PluginIntegrationDisposer, PluginWorkflowTriggerDefinition } from '../plugins/integration-types.js';
 import { redactDeep } from '../secrets/redact.js';
 import { evaluateExpr } from './expr.js';
 import { pluginNodeReference } from './nodes/registry.js';
@@ -27,19 +28,6 @@ const cleanups = new Set<Promise<void>>();
 let runtime: { supervised: boolean } | undefined;
 const triggerKey = (trigger: WorkflowTrigger) => JSON.stringify([trigger.workflow_id, trigger.node_id]);
 const report = (error: unknown) => console.error('[workflows] plugin trigger failed', redactDeep(error instanceof Error ? error.message : String(error)));
-
-function eventInput(value: PluginBusinessEventInput): Required<PluginBusinessEventInput> {
-  const parsed = integrationJson(value);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-    || typeof parsed.id !== 'string' || !parsed.id.trim() || parsed.id.length > 256 || !Object.hasOwn(parsed, 'payload')) {
-    throw new PluginIntegrationError('invalid', 'Event requires a stable id and JSON payload');
-  }
-  const occurredAt = parsed.occurredAt === undefined ? Date.now() : parsed.occurredAt;
-  if (typeof occurredAt !== 'number' || !Number.isSafeInteger(occurredAt) || occurredAt < 0) {
-    throw new PluginIntegrationError('invalid', 'Invalid event timestamp');
-  }
-  return { id: parsed.id, payload: parsed.payload!, occurredAt };
-}
 
 function cleanupResource(handle: ArmedTrigger, dispose: PluginIntegrationDisposer): Promise<void> {
   const pending = callIntegration(() => runPluginRequest(handle.identity, dispose), {
@@ -160,31 +148,10 @@ export function startPluginWorkflowTriggers(supervised = true): () => Promise<vo
   };
 }
 
-/**
- * Host entry point. S4 derives pluginId/owner from the facade; S3 derives
- * connectionId/owner from an authenticated connection, never from this payload.
- */
-export async function publishPluginBusinessEvent(
-  pluginId: string, type: string, ownerUserId: string, input: PluginBusinessEventInput, connectionId?: string, authorize?: () => void,
-): Promise<string[]> {
-  if (!runtime) throw new Error('Workflow integration runtime is unavailable');
-  authorize?.();
+export function deliverBusinessEventToWorkflows(event: PluginBusinessEvent): string[] {
   const generation = runtime;
-  const lease = integrationRegistries.events.get(type);
-  if (!lease || lease.pluginId !== pluginId) throw new Error('Business event is unavailable or belongs to another plugin');
-  if (connectionId !== undefined && (typeof connectionId !== 'string' || !connectionId.trim() || connectionId.length > 256)) {
-    throw new PluginIntegrationError('invalid', 'Invalid connection id');
-  }
-  const event = await lease.invoke((definition) => runIntegrationCallback(pluginId, ownerUserId, () => {
-    const value = eventInput(input);
-    return {
-      ...value, type: lease.id, payload: parseIntegrationValue(definition.payloadSchema, value.payload),
-      identity: { ownerUserId }, ...(connectionId === undefined ? {} : { connectionId }),
-    } satisfies PluginBusinessEvent;
-  }));
-  if (runtime !== generation || lease.signal.aborted) throw new Error('Business event publisher was unloaded');
-  integrationRequestIdentity(pluginId, ownerUserId);
-  authorize?.();
+  if (!generation) return [];
+  const { identity: { ownerUserId }, connectionId } = event;
   const runs: string[] = [];
   const failures: unknown[] = [];
   // Dispatch is synchronous: competing retries cannot pass the persisted source

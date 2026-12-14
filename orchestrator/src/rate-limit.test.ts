@@ -239,3 +239,82 @@ test('a full window served from the billed overage is not a hit', () => {
   assert.equal(hit?.window, 'five_hour');
   assert.equal(hit?.resetsAt, 1_800_000_000_000);
 });
+
+// Codex, 2026-12-02 at 00:23 (local time): the daemon sidelined it until 05:23
+// (the 5 h default) when its own sentence said 01:56.
+const CODEX_LIMIT = (when: string): string =>
+  "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+  + `https://chatgpt.com/settings/usage to purchase more credits or try again at ${when}.`;
+const local = (y: number, mo: number, d: number, h: number, mi: number, s = 0): number =>
+  new Date(y, mo, d, h, mi, s).getTime();
+
+test('a "try again at <time>" sentence gives the exact reopening, end of the announced minute', () => {
+  const at = local(2026, 11, 2, 0, 23);
+  const hit = rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT('1:56 AM') }, at);
+  assert.equal(hit?.kind, 'rate_limit');
+  assert.equal(hit?.source, 'text');
+  // The provider truncates to the minute: 01:56:59 is still possibly closed.
+  assert.equal(hit?.resetsAt, local(2026, 11, 2, 1, 57));
+  // Same sentence in an `errors` array, behind some noise.
+  const fromArray = rateLimitFromEvent('result', { is_error: true, errors: ['tool failed', CODEX_LIMIT('1:56 AM')] }, at);
+  assert.equal(fromArray?.resetsAt, local(2026, 11, 2, 1, 57));
+});
+
+test('the clock time is read in 12 h and 24 h, rolled to tomorrow once passed', () => {
+  const at = local(2026, 11, 2, 0, 23);
+  const cases: Array<[string, number]> = [
+    ['1:56 PM', local(2026, 11, 2, 13, 57)],
+    ['12:05 AM', local(2026, 11, 3, 0, 6)],
+    ['12:05 PM', local(2026, 11, 2, 12, 6)],
+    ['13:56', local(2026, 11, 2, 13, 57)],
+    ['0:10', local(2026, 11, 3, 0, 11)],
+    ['3pm', local(2026, 11, 2, 15, 1)],
+    ['11:40 p.m', local(2026, 11, 2, 23, 41)],
+  ];
+  for (const [when, expected] of cases) {
+    assert.equal(rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT(when) }, at)?.resetsAt, expected, when);
+  }
+  // Late in the evening, 1:56 AM is the coming night.
+  const evening = local(2026, 11, 2, 23, 10);
+  assert.equal(
+    rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT('1:56 AM') }, evening)?.resetsAt,
+    local(2026, 11, 3, 1, 57),
+  );
+  // A second wall hit inside the announced minute stays today, never tomorrow.
+  const inMinute = local(2026, 11, 2, 1, 56, 30);
+  assert.equal(
+    rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT('1:56 AM') }, inMinute)?.resetsAt,
+    local(2026, 11, 2, 1, 57),
+  );
+});
+
+test('a dated "try again at" (another day) is read as that date', () => {
+  const at = local(2026, 11, 2, 0, 23);
+  assert.equal(
+    rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT('Dec 5th, 2026 9:03 AM') }, at)?.resetsAt,
+    local(2026, 11, 5, 9, 4),
+  );
+  // Past or absurdly far dates are misreadings, never a reopening.
+  for (const when of ['Nov 30th, 2026 9:03 AM', 'Mar 1st, 2027 9:03 AM', 'Feb 31st, 2027 9:03 AM', 'Foo 5th, 2026 9:03 AM']) {
+    assert.equal(rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT(when) }, at)?.resetsAt, null, when);
+  }
+});
+
+test('no clock time, no reopening: "try again later" and bare numbers stay unknown', () => {
+  const at = local(2026, 11, 2, 0, 23);
+  for (const when of ['later', '3', '25:10', '13 PM', '1:75 AM']) {
+    const hit = rateLimitFromEvent('result', { is_error: true, error: CODEX_LIMIT(when) }, at);
+    assert.equal(hit?.kind, 'rate_limit', when);
+    assert.equal(hit?.resetsAt, null, when);
+  }
+  // A dry account keeps no reopening, whatever its sentence says.
+  const dry = rateLimitFromEvent('result', { is_error: true, error: 'Insufficient credits, try again at 1:56 AM.' }, at);
+  assert.equal(dry?.kind, 'exhausted');
+  assert.equal(dry?.resetsAt, null);
+});
+
+test('a persisted codex notice counts "try again at" from the date of the event', () => {
+  const at = local(2026, 11, 2, 0, 23);
+  const hit = bestRateLimit([{ type: 'result', payload: { is_error: true, error: CODEX_LIMIT('1:56 AM') }, timestamp: at }]);
+  assert.equal(hit?.resetsAt, local(2026, 11, 2, 1, 57));
+});

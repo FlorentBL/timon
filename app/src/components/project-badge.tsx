@@ -86,7 +86,7 @@ export function ProjectBadge({
   );
 }
 
-function ProjectLogo({ icon, size }: { icon?: string | null; size: Size }) {
+export function ProjectLogo({ icon, size }: { icon?: string | null; size: Size }) {
   if (!icon) return <Folder className={ICON[size]} />;
   if (isUrl(icon)) {
     const px = LOGO_PX[size];

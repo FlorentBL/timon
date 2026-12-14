@@ -5,6 +5,8 @@
 
 > **PluginUiDocuments** = `object`
 
+`ctx.ui.documents` (see `PluginContext`).
+
 ## Methods
 
 ### create()
@@ -27,6 +29,8 @@
 
 > **dismiss**(`id`): `Promise`\<[`PluginOwnUiDocument`](PluginOwnUiDocument.md) \| `undefined`\>
 
+Removes a document this plugin created; `undefined` for any other.
+
 #### Parameters
 
 ##### id
@@ -42,6 +46,8 @@
 ### findByRef()
 
 > **findByRef**(`provider`, `ref`): `Promise`\<[`PluginOwnUiDocument`](PluginOwnUiDocument.md) \| `undefined`\>
+
+The document of THIS plugin tied to an external reference.
 
 #### Parameters
 

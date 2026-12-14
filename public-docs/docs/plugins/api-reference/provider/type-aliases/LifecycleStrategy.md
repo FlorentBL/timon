@@ -5,6 +5,8 @@
 
 > **LifecycleStrategy** = `object`
 
+Hooks around a mission's life.
+
 ## Methods
 
 ### dispose()?

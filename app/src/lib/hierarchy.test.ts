@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveHierarchy, type HierarchyAgent, type HierarchyWorkspace } from './hierarchy';
+import { dropsReportsTo, reportsOutsideProject, resolveHierarchy, type HierarchyAgent, type HierarchyWorkspace } from './hierarchy';
 
 const agents: HierarchyAgent[] = [
   { name: 'main', role: 'orchestrator' },
@@ -74,4 +74,33 @@ test('between orchestrators with no line between them, the {slug}.main name then
   const two = (names: string[]) => resolveHierarchy(names.map((name) => ({ name, role: 'orchestrator', project: 'lab' })), [], null).leadOfProject.get('lab');
   assert.equal(two(['lab.zeta', 'lab.main']), 'lab.main');
   assert.equal(two(['lab.zeta', 'lab.alpha']), 'lab.alpha');
+});
+
+test('a line to an agent of another project, or of none, takes the agent out of its project', () => {
+  const lead = { name: 'lab.main', role: 'orchestrator', project: 'lab', reports_to: 'blog.lead' };
+  assert.equal(reportsOutsideProject(lead, agents), 'blog.lead');
+  assert.equal(reportsOutsideProject({ ...lead, reports_to: 'main' }, agents), 'main');
+  // Inside its project, in any case: the line keeps it in its group.
+  assert.equal(reportsOutsideProject({ name: 'blog.coder', project: 'Blog', reports_to: 'blog.lead' }, agents), null);
+  // No project to leave, no line, an unknown manager or a line to itself: nothing to say.
+  assert.equal(reportsOutsideProject({ name: 'free', reports_to: 'main' }, agents), null);
+  assert.equal(reportsOutsideProject({ name: 'stray', project: 'nowhere' }, agents), null);
+  assert.equal(reportsOutsideProject({ name: 'stray', project: 'nowhere', reports_to: 'ghost' }, agents), null);
+  assert.equal(reportsOutsideProject({ name: 'stray', project: 'nowhere', reports_to: 'stray' }, agents), null);
+});
+
+test('a change of project or a promotion to orchestrator drops a line out of the project', () => {
+  const coder = { name: 'stray', role: 'coder', project: 'nowhere', reports_to: 'blog.lead' };
+  // Moved to shop: blog.lead is out of it.
+  assert.equal(dropsReportsTo(coder, { ...coder, project: 'shop' }, agents), true);
+  // Moved into the manager's own project: the line now stays inside it.
+  assert.equal(dropsReportsTo(coder, { ...coder, project: 'BLOG' }, agents), false);
+  // Made the orchestrator of its project while reporting out of it.
+  assert.equal(dropsReportsTo(coder, { ...coder, role: 'orchestrator' }, agents), true);
+  // Neither moved nor promoted: the line set by hand stays, out of the project or not.
+  assert.equal(dropsReportsTo(coder, { ...coder, role: 'reviewer' }, agents), false);
+  const lead = { ...coder, role: 'orchestrator' };
+  assert.equal(dropsReportsTo(lead, lead, agents), false);
+  // Out of every project: no group to keep it in.
+  assert.equal(dropsReportsTo(coder, { ...coder, project: null }, agents), false);
 });

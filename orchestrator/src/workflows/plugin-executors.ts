@@ -3,6 +3,7 @@ import { integrationRegistries, integrationRequestIdentity, runIntegrationCallba
 import { integrationJson, parseIntegrationValue, PluginIntegrationError } from '../plugins/integration-primitives.js';
 import type { PluginWorkflowExecutorResult } from '../plugins/integration-types.js';
 import { pluginNodeReference } from './nodes/registry.js';
+import { runWithTriggerOrigin, triggerOriginOfRunRecord } from '../triggers/origin.js';
 import type { WorkflowDefinition } from './schema.js';
 
 const active = new Map<string, { runId: string; controller: AbortController }>();
@@ -43,7 +44,10 @@ export async function executePluginWorkflowNode(
   const operation = { runId, controller: new AbortController() };
   active.set(operationKey, operation);
   try {
-    const result = await lease.invoke((definition, signal) => runIntegrationCallback(lease.pluginId, ownerUserId, async () => {
+    // A run a native trigger started is that trigger's output, down to the
+    // business events its plugin nodes publish (the event source's loop guard).
+    const origin = triggerOriginOfRunRecord(run.trigger);
+    const result = await lease.invoke((definition, signal) => runWithTriggerOrigin(origin, () => runIntegrationCallback(lease.pluginId, ownerUserId, async () => {
       const output = await definition.execute({
         signal, identity: Object.freeze({ ownerUserId }), runId, nodeId: node.id,
         config: parseIntegrationValue(definition.configSchema, node.config),
@@ -55,7 +59,7 @@ export async function executePluginWorkflowNode(
         throw new Error('Workflow executor returned an invalid result or undeclared port');
       }
       return { port: parsed.port, output: parsed.output! };
-    }), {
+    })), {
       signal: operation.controller.signal,
       timeoutMs: timeoutMs === undefined ? undefined : Math.min(300_000, Math.max(1, Math.floor(timeoutMs))),
     });

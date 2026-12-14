@@ -25,9 +25,9 @@ import { deleteSkill, getSkill, isSystemSkillId, listSkills, upsertSkill } from 
 import { nonOperatorSkillRefusal } from '../users/skills-mcp-guard.js';
 import { pluginAgentOrigin } from './agent-origin.js';
 
-import type { PluginSkillSummary, PluginSkillErrorCode, ScopedSkills } from './contract/skills.js';
-export type { ScopedSkills } from './contract/skills.js';
-export type { PluginSkillSummary, PluginSkill, PluginSkillErrorCode } from './contract/skills.js';
+import type { PluginSkillSummary, PluginSkillErrorCode, ScopedSkills } from './sdk-contract/skills.js';
+export type { ScopedSkills } from './sdk-contract/skills.js';
+export type { PluginSkillSummary, PluginSkill, PluginSkillErrorCode } from './sdk-contract/skills.js';
 
 export class PluginSkillError extends Error {
   constructor(readonly code: PluginSkillErrorCode, message: string) {

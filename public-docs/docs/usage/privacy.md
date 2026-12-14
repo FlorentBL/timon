@@ -8,7 +8,7 @@ Timon runs on your computer, and your agents' work stays there. A few things lea
 - [**usage statistics**](#usage-statistics), anonymous and optional, so we know what to fix first;
 - [**your email address and its codes**](#your-email-address), so a verification or reset code can reach you;
 - [**licence data**](#your-licence), so your licence key works on this computer;
-- [**the agency offer**](#the-agency-offer), only if you ask for it.
+- [**the partner program application**](#the-partner-program-application), only if you apply.
 
 What your agents send to the AI providers you connect goes to those providers, under their own terms, and never through us. What Timon keeps on your own computer is described in [What Timon keeps on your computer](#what-timon-keeps-on-your-computer).
 
@@ -75,7 +75,7 @@ The AI model is sent only when it is one of the models Timon lists for that prov
 - the names of your projects, agents, skills, routines or MCP servers, and the names of their tools;
 - paths, web addresses and commands;
 - error messages;
-- your email, user name, account or computer name, nor whether you asked for the agency offer;
+- your email, user name, account or computer name, nor whether you applied to the partner program;
 - your licence key.
 
 ### Who you are to us
@@ -122,21 +122,23 @@ On activation, Timon also sends your operating system (Windows, macOS or Linux) 
 
 None of this travels with usage statistics, and turning them off does not change it: your licence needs it. Removing the licence from this computer tells the server, with the key and the installation identifier only, that the seat is free again.
 
-## The agency offer
+## The partner program application
 
-If you said you use Timon for an agency, the setup screen and **Settings › Profile** offer to email you the agency offer. Nothing is sent unless you tick the box yourself; it is a consent of its own, separate from usage statistics, so it is sent even when statistics are off.
+If you said you use Timon for an agency, the setup screen, **Settings › License** and **Settings › Profile** let you apply to the partner program, with the same form as on the website. Nothing is sent unless you fill it in and tick the box yourself; it is a consent of its own, separate from usage statistics, so it is sent even when statistics are off.
 
-When you ask for it, Timon sends the Timon team, and nothing else:
+When you apply, Timon sends the Timon team, and nothing else:
 
 - the email address you entered, in lowercase;
+- your agency's name, your first and last name, and your country;
+- your phone number and your message, only if you wrote them;
 - that you use Timon for an agency;
-- the language of the app, so the email is in it;
+- the language of the app, so the answer is in it;
 - the Timon version;
-- the date of the consent text you accepted.
+- the date of the privacy policy you accepted.
 
-The team uses that address to send you this offer only. If your computer is offline, the request waits and is sent when Timon next starts or is back online. Timon keeps, in the Timon folder, your address while the request waits or is active, and a withdrawal token the server returns; neither ever goes into usage statistics.
+The team uses this information to answer your application only. If your computer is offline, the application waits and is sent when Timon next starts or is back online. Timon keeps, in the Timon folder, your address while the application waits or is active, the rest of the form only until it is sent, and a withdrawal token the server returns; none of it ever goes into usage statistics.
 
-To withdraw, open **Settings › Profile**: the **Agency offer** row shows whether you are subscribed, and **Withdraw** tells the Timon team to stop. If you are offline, the withdrawal waits and is sent as soon as possible.
+To withdraw, open **Settings › License** or **Settings › Profile**: the **Partner program** row shows whether your application was sent, and **Withdraw the application**, in its **…** menu, tells the Timon team to stop. If you are offline, the withdrawal waits and is sent as soon as possible.
 
 ## What Timon keeps on your computer
 

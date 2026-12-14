@@ -1,0 +1,15 @@
+{
+  "triggersPage": {
+    "editor": {
+      "pluginEventSelected": "{plugin} · {event}",
+      "pathHintPlugin": "Dotted paths into the event data: payload.id, payload.items.0.name; id and event read the envelope. \"is one of\" takes values separated by commas.",
+      "templateHintPlugin": "Insert a value of the event with {example}: the values sit under payload.",
+      "payloadUnlisted": "This plugin does not list its fields: look for them under payload, for example {example}."
+    },
+    "disableUnavailable": "Disable (on, but this plugin event cannot fire right now)",
+    "test": {
+      "payloadPlugin": "Event payload (JSON, pasted)",
+      "payloadPluginHint": "This JSON is the event's payload: {example} in the actions reads that field here."
+    }
+  }
+}

@@ -14,6 +14,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { registerRoutes } from './routes.js';
 import { startPermissionExpiry } from '../../permissions.js';
+import { startElicitationExpiry } from '../../elicitations.js';
 import { startStdioBridgeLifecycle } from '../../mcp-stdio-bridges.js';
 import { startMissionTitles } from '../../mission-titles.js';
 import { purgeChatAttachments } from '../../chat-attachments.js';
@@ -98,7 +99,7 @@ function purgeProviderSessions(): void {
   }
 }
 
-/** The temporary folders fenced missions were handed as `TMPDIR`, once the mission is over. */
+/** The temporary folders missions were handed as `TMPDIR`, fenced or not, once the mission is over. */
 function purgeMissionTmp(): void {
   const removed = purgeMissionTmpDirs(TIMON_HOME, missionLifetime);
   if (removed.length) console.log(`[fence] ${removed.length} temporary folder(s) of finished missions removed`);
@@ -117,6 +118,8 @@ export function apply(ctx: Context): void {
   // zombie missions (done by `boot.ts` after the audit): otherwise the cards of
   // dead missions would stay open forever.
   ctx.effect(() => startPermissionExpiry());
+  // Same for the MCP elicitations a mission left open.
+  ctx.effect(() => startElicitationExpiry());
 
   // The stdio MCP servers the daemon runs for a mission end with it (TODO #1071).
   ctx.effect(() => startStdioBridgeLifecycle());

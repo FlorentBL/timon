@@ -3,16 +3,17 @@
  * `ctx.triggers.test`. Who may *execute* is the caller's business and comes in
  * as `mayExecute`: a route checks its request, a plugin its manifest and caller.
  */
+import { randomUUID } from 'node:crypto';
 import { runActions } from './actions.js';
 import { scheduleInput } from './engine.js';
 import { evaluateFilter } from './filter.js';
 import { TRIGGER_HOOK_BODY_LIMIT } from './hook-path.js';
-import type { testTriggerSchema } from './schema.js';
+import { isBusinessEventName, type testTriggerSchema } from './schema.js';
 import { publicHeaders } from './signature.js';
 import { excerptOf, recordDelivery, type Trigger } from './store.js';
 import type { z } from 'zod';
-import type { TriggerTestResult } from '../plugins/contract/automation.js';
-export type { TriggerTestResult } from '../plugins/contract/automation.js';
+import type { TriggerTestResult } from '../plugins/sdk-contract/automation.js';
+export type { TriggerTestResult } from '../plugins/sdk-contract/automation.js';
 
 export type TriggerTestBody = z.infer<typeof testTriggerSchema>;
 export type TriggerTestRefusal = { status: number; error: string };
@@ -27,9 +28,12 @@ export function runTriggerTest<R extends { status: number } = TriggerTestRefusal
   if (Buffer.byteLength(JSON.stringify(payload) ?? '') > TRIGGER_HOOK_BODY_LIMIT) {
     return { refused: { status: 413, error: 'payload too large' } };
   }
+  const event = trigger.source === 'event' ? trigger.config.event : null;
   const input = trigger.source === 'schedule'
     ? scheduleInput(trigger, Date.now())
-    : { body: payload, headers: publicHeaders(body.headers ?? {}) };
+    : isBusinessEventName(event)
+      ? { body: { event, id: randomUUID(), payload }, headers: {} }
+      : { body: payload, headers: publicHeaders(body.headers ?? {}) };
   if (trigger.source !== 'schedule' && !evaluateFilter(trigger.filter, input)) {
     return { result: { status: 'ignored', reason: 'filter' } };
   }

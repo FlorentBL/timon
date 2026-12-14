@@ -1,7 +1,7 @@
 /**
  * Input validation guards of the tasks/roles routes.
  *
- * PURE module: no runtime import (no database, no disk) to stay
+ * PURE module: no database or disk access, to stay
  * testable without side effects — see `task-guards.test.ts`.
  *
  * Same discipline as the validation of `pipeline` / `backend_override` /
@@ -18,6 +18,8 @@
  * take them. That is what `checkScheduledAtPlausibility` below covers —
  * validating the SHAPE says nothing of the SEMANTIC correctness.
  */
+
+import { posix, win32 } from 'node:path';
 
 /** Epoch ms at 2001-09-09. A lower timestamp is almost always an
  *  epoch in SECONDS passed as is: it would land in the past, hence
@@ -94,12 +96,20 @@ export function checkScheduledAtPlausibility(
     + `now, not the night after. Task created anyway.`;
 }
 
-/** Normalises a path for comparison: trailing slash removed, empty string
- *  brought back to null. No realpath (this module stays pure / without I/O). */
-export function normalizeCwd(cwd: string | null | undefined): string | null {
+/** Normalises path spellings without consulting the file system. */
+export function normalizeCwd(
+  cwd: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
   if (typeof cwd !== 'string') return null;
-  const trimmed = cwd.trim().replace(/\/+$/, '');
-  return trimmed || null;
+  const trimmed = cwd.trim();
+  if (!trimmed) return null;
+  if (platform !== 'win32') return trimmed.replace(/\/+$/, '') || posix.sep;
+
+  // Windows can have case-sensitive directories, but drive letters are case-insensitive.
+  const normalized = win32.normalize(trimmed).replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
+  if (normalized === win32.parse(normalized).root) return normalized;
+  return normalized.replace(/\\$/, '');
 }
 
 export type RoleCwdInput = {
@@ -113,6 +123,8 @@ export type RoleCwdInput = {
   /** Does the agent already exist on disk? An agent to create cannot be checked. */
   agentExists: boolean;
   force?: boolean;
+  /** Path rules to compare with; the daemon's own platform by default. */
+  platform?: NodeJS.Platform;
 };
 
 /**
@@ -129,8 +141,9 @@ export type RoleCwdInput = {
 export function checkRoleAgentCwd(input: RoleCwdInput): string | null {
   if (input.force) return null;
   if (!input.agentExists) return null;
-  const agentCwd = normalizeCwd(input.agentCwd);
-  const projectCwd = normalizeCwd(input.projectCwd);
+  const platform = input.platform ?? process.platform;
+  const agentCwd = normalizeCwd(input.agentCwd, platform);
+  const projectCwd = normalizeCwd(input.projectCwd, platform);
   if (!agentCwd || !projectCwd) return null;
   if (agentCwd === projectCwd) return null;
   return `agent "${input.agent}" has cwd ${agentCwd}, different from the cwd of project `

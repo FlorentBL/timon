@@ -5,11 +5,15 @@
 
 > **PluginTransportRequest** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Properties
 
 ### body
 
 > `readonly` **body**: `Uint8Array`
+
+Exact bytes: authenticate before decoding or returning a message.
 
 ***
 

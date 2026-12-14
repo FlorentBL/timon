@@ -4,3 +4,5 @@
 # Type Alias: PluginForgeChecks
 
 > **PluginForgeChecks** = `Readonly`\<\{ `checks`: readonly [`PluginForgeCheck`](PluginForgeCheck.md)[]; `draft`: `boolean`; `mergeable`: `"mergeable"` \| `"conflicting"` \| `"unknown"`; `mergeState`: [`PluginForgeMergeState`](PluginForgeMergeState.md); `number`: `number`; `review`: `"approved"` \| `"changes_requested"` \| `"review_required"` \| `null`; `state`: `"open"` \| `"closed"` \| `"merged"`; \}\>
+
+The readiness of a pull request: its checks, mergeability and review.

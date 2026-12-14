@@ -17,12 +17,12 @@ import { todoEventAudience } from './todo-events.js';
 
 import type {
   PluginBrowserRecordingEventKind, PluginBrowserRecordingEvent,
-} from './contract/browser-recordings.js';
+} from './sdk-contract/browser-recordings.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginBrowserRecordingEventKind, PluginBrowserRecordingEvent, PluginBrowserRecordingEventMap,
   PluginBrowserRecordingEventHandler,
-} from './contract/browser-recordings.js';
+} from './sdk-contract/browser-recordings.js';
 
 export const PLUGIN_BROWSER_RECORDING_EVENT_KINDS = Object.freeze([
   'browser_recording_started', 'browser_recording_stopped', 'browser_recording_reviewed',

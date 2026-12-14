@@ -4,3 +4,6 @@
 # Type Alias: PluginForgeRepository
 
 > **PluginForgeRepository** = `Readonly`\<\{ `project`: `string`; `repo`: `string`; `url`: `string`; \}\>
+
+The GitHub repository of a project whose integration opens pull requests.
+Nothing about the account Timon signs in with: a plugin never learns it.

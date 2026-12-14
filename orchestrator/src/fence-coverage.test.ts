@@ -6,7 +6,7 @@ import './test-home.js';
 import '../tests/helpers/paid-license.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const { mountOfficialProviders, stubCodexSignIn } = await import('../tests/helpers/official-providers.js');
@@ -79,6 +79,29 @@ test('a path the kernel refuses while the policy grants it fails the profile, an
   const text = formatFenceCoverage(report);
   assert.match(text, /codex\s+✗/);
   assert.match(text, /write refused by the kernel, the mission needs it/);
+});
+
+test('doctor checks the shared cache even when empty and checks the private profiles separately', async (t) => {
+  const oldCache = join(TIMON_HOME, 'provider-cache', 'provider-acp');
+  const profilesDir = join(oldCache, 'profiles');
+  const cache = join(TIMON_HOME, 'provider-cache', '.shared', 'provider-acp');
+  mkdirSync(profilesDir, { recursive: true });
+  t.after(() => rmSync(oldCache, { recursive: true, force: true }));
+  const asked: string[][] = [];
+  const report = await fenceCoverage({
+    cfg: AUTO, fence: FENCE, profiles: ['opencode'], witness: faithfulKernel(asked),
+    launch: async (_profile, _missionId, cwd) => ({ cmd: 'opencode', args: [], cwd, initialStdin: null }),
+  });
+  const opencode = report.profiles[0]!;
+  assert.equal(opencode.ok, true, JSON.stringify(opencode));
+  const read = opencode.checks.find((c) => c.access === 'read' && c.display.endsWith(join('.shared', 'provider-acp')));
+  const write = opencode.checks.find((c) => c.access === 'write' && c.why === 'the shared cache of provider-acp');
+  const privateProfiles = opencode.checks.find((c) => c.display.endsWith(join('provider-acp', 'profiles')));
+  assert.deepEqual([read?.kernel, write?.kernel, privateProfiles?.kernel], ['allowed', 'allowed', 'refused']);
+  assert.equal(privateProfiles?.expect, 'refused');
+  assert.equal(asked.flat().includes(oldCache), false);
+  assert.equal(existsSync(cache), false);
+  assert.equal(existsSync(profilesDir), true);
 });
 
 test('the real launch of each profile is built, its paths checked, and what it wrote is gone', async () => {

@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react';
 import type { MissionSummary } from './types';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { useAgentLabel } from '@/lib/agent-label';
 
 function firstLine(s: string | undefined, max: number): string {
   if (!s) return '';
@@ -42,6 +43,7 @@ export function MissionPicker({
 }) {
   const [missions, setMissions] = useState<MissionSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const agentShown = useAgentLabel(agentName);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,7 +72,7 @@ export function MissionPicker({
     <div className="flex h-full flex-col overflow-hidden p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-foreground">
-          {t('multichat.picker.title', { agent: agentName })}
+          {t('multichat.picker.title', { agent: agentShown })}
         </h3>
         <button
           type="button"

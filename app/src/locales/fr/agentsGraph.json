@@ -1,11 +1,12 @@
 {
   "agentsPage": {
     "graph": {
-      "workspace": "Espace de travail",
-      "readout": "{nodes, plural, one {# nœud} other {# nœuds}} · {edges, plural, one {# lien} other {# liens}} · {subagents, plural, one {# sous-agent} other {# sous-agents}}",
-      "readoutIdle": "graphe des agents",
+      "workspace": "Workspace",
       "newTask": "Nouvelle tâche",
-      "newAgent": "Nouvel agent"
+      "newAgent": "Nouvel agent",
+      "style": "Style du canvas",
+      "constellation": "Constellation",
+      "all": "Tous"
     }
   }
 }

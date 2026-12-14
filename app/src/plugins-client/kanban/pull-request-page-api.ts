@@ -140,6 +140,9 @@ export type PullRequestPage = {
   filesMore: number;
   checks: PageCheck[];
   checksMore: number;
+  /** Fields the account or gh could not read (`statusCheckRollup`: the
+   *  checks); absent from an older daemon. */
+  unreadable?: string[];
   threads: PageThread[];
   threadsMore: number;
   threadsError: string | null;

@@ -22,6 +22,8 @@ export type McpToolContext = { call: McpRestCall; env: McpToolEnv; hostFiles: bo
 
 export type McpCatalog = {
   TOOLS: readonly McpToolDef[];
+  /** The tools that show a card: their `message` is posted above it (`chat-post.ts`). */
+  CARD_TOOLS: ReadonlySet<string>;
   httpCaller(base: string, identityHeaders: Record<string, string>): McpRestCall;
   runTool(name: string, args: Record<string, unknown>, ctx: McpToolContext): Promise<unknown>;
   TextResult: new (text: string) => { text: string };

@@ -5,11 +5,15 @@
 
 > **UsageStrategy** = `object`
 
+Account consumption; absent = the provider exposes none (never zero).
+
 ## Methods
 
 ### probe()
 
 > **probe**(`profile?`, `options?`): `Promise`\<[`AccountUsage`](AccountUsage.md) \| `null`\>
+
+`profile` says whether the probe applies (a third-party endpoint behind the same CLI has no such quota).
 
 #### Parameters
 

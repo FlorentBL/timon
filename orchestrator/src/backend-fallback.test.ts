@@ -144,6 +144,26 @@ test('an exact time corrects an estimate, even to shorten it', () => {
   clearBackendCooldown('claude');
 });
 
+test('a codex "try again at <time>" sidelines it until that time, not for the default window', async () => {
+  const { rateLimitFromEvent } = await import('./rate-limit.js');
+  clearBackendCooldown('codex');
+  const target = new Date(Date.now() + 90 * 60 * 1000);
+  const h12 = target.getHours() % 12 || 12;
+  const clock = `${h12}:${String(target.getMinutes()).padStart(2, '0')} ${target.getHours() < 12 ? 'AM' : 'PM'}`;
+  const error = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+    + `https://chatgpt.com/settings/usage to purchase more credits or try again at ${clock}.`;
+  const rl = rateLimitFromEvent('result', { type: 'result', subtype: 'error', is_error: true, error });
+  assert.ok(rl);
+  noteBackendRateLimit('codex', rl);
+  target.setSeconds(60, 0);
+  assert.equal(dbApi.getBackendCooldown('codex')?.until, target.getTime());
+  assert.equal(dbApi.getBackendCooldown('codex')?.exact, 1);
+  // A later sentence with no time is an estimate: it leaves the exact time alone.
+  noteBackendRateLimit('codex', hit({ window: null, source: 'text' }));
+  assert.equal(dbApi.getBackendCooldown('codex')?.until, target.getTime());
+  clearBackendCooldown('codex');
+});
+
 test('a stale cooldown is purged on read', () => {
   dbApi.setBackendCooldown('claude', Date.now() - 1_000, 'five_hour');
   assert.equal(isBackendCoolingDown('claude'), false);

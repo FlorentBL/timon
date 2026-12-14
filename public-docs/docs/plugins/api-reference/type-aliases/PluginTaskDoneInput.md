@@ -5,6 +5,8 @@
 
 > **PluginTaskDoneInput** = `object`
 
+Closing a task as done. `comment` is required: the pilot and the board read it.
+
 ## Properties
 
 ### comment
@@ -17,8 +19,12 @@
 
 > `optional` **mergedSha?**: `string`
 
+7–40 hex chars; a `merge` task cannot be closed without it.
+
 ***
 
 ### summary?
 
 > `optional` **summary?**: `string`
+
+Human-facing one-liner shown on the board.

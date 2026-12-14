@@ -148,20 +148,22 @@ test('the rendered rules grant exactly what the fence policy says, on every path
 });
 
 test('a mission\'s profile folder is granted alone, the other profiles stay out, the shared cache stays in', { skip: LINUX_FIXTURES }, () => {
-  const cache = `${TH}/provider-cache/provider-claude`;
+  const profileRoot = `${TH}/provider-cache/provider-claude/profiles`;
+  const cache = `${TH}/provider-cache/.shared/provider-claude`;
   const fs = tree({
     '/': ['usr', 'tmp', 'home'],
     '/home': ['u'],
     [HOME]: ['.timon', '.claude'],
     [`${HOME}/.claude`]: ['.credentials.json'],
     [TH]: ['daemon-token', 'provider-cache', 'tmp'],
-    [`${TH}/provider-cache`]: ['provider-claude', 'provider-codex'],
-    [`${TH}/provider-cache/provider-codex`]: ['cache'],
-    [cache]: ['cache', 'profiles'],
-    [`${cache}/cache`]: ['models.json'],
-    [`${cache}/profiles`]: ['kimi', 'user-claude'],
-    [`${cache}/profiles/kimi`]: ['settings.json'],
-    [`${cache}/profiles/user-claude`]: ['settings.json'],
+    [`${TH}/provider-cache`]: ['.shared', 'provider-claude'],
+    [`${TH}/provider-cache/.shared`]: ['provider-claude', 'provider-codex'],
+    [`${TH}/provider-cache/.shared/provider-codex`]: ['models.json'],
+    [cache]: ['models.json'],
+    [`${TH}/provider-cache/provider-claude`]: ['profiles'],
+    [profileRoot]: ['kimi', 'user-claude'],
+    [`${profileRoot}/kimi`]: ['settings.json'],
+    [`${profileRoot}/user-claude`]: ['settings.json'],
     [`${TH}/tmp`]: ['missions'],
     [`${TH}/tmp/missions`]: [MISSION],
   });
@@ -171,12 +173,12 @@ test('a mission\'s profile folder is granted alone, the other profiles stay out,
   });
   const rules = renderLandlockPolicy(policy, fs);
   assertFaithful(policy, rules, fs.paths);
-  assert.equal(landlockLevel(rules, `${cache}/profiles/kimi/settings.json`), 'rw');
-  assert.equal(landlockLevel(rules, `${cache}/cache/models.json`), 'rw');
-  assert.equal(landlockLevel(rules, `${cache}/profiles/user-claude/settings.json`), 'none');
+  assert.equal(landlockLevel(rules, `${profileRoot}/kimi/settings.json`), 'rw');
+  assert.equal(landlockLevel(rules, cache), 'rw');
+  assert.equal(landlockLevel(rules, `${profileRoot}/user-claude/settings.json`), 'none');
   // A profile folder made after the launch is under no rule: the kernel refuses it.
-  assert.equal(landlockLevel(rules, `${cache}/profiles/made-later/settings.json`), 'none');
-  assert.equal(landlockLevel(rules, `${TH}/provider-cache/provider-codex/cache`), 'none');
+  assert.equal(landlockLevel(rules, `${profileRoot}/made-later/settings.json`), 'none');
+  assert.equal(landlockLevel(rules, `${TH}/provider-cache/.shared/provider-codex/models.json`), 'none');
   assert.equal(landlockLevel(rules, `${TH}/daemon-token`), 'none');
 });
 
@@ -289,6 +291,29 @@ test('a policy needing more rules than the ceiling is refused, not truncated', (
   assert.throws(() => renderLandlockPolicy(resolveFence(cfg({ filesystem: 'off' }), { timonHome: TH }), FAKE), /off/);
 });
 
+test('an unguarded mission\'s policy: every path the user may write is writable, the Timon home still carved out', { skip: LINUX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), {
+    timonHome: TH, home: HOME, platform: 'linux', backend: 'claude', unguarded: true,
+    cwd: `${TH}/worktrees/task-1`, missionId: MISSION, agent: 'timon.coder', account: 'accmine', realpath: FAKE.realpath,
+  });
+  const rules = renderLandlockPolicy(policy, FAKE);
+  assertFaithful(policy, rules, FAKE.paths);
+  for (const path of ['/usr/bin', '/etc', '/home/other', `${HOME}/.gitconfig`, `${HOME}/.ssh/id_ed25519`, `${HOME}/.codex`, `${HOME}/code/app/src`]) {
+    assert.equal(landlockLevel(rules, path), 'rw', path);
+  }
+  assert.equal(landlockLevel(rules, `${TH}/worktrees/task-1/README.md`), 'rw');
+  assert.equal(landlockLevel(rules, `${TH}/agents/timon.coder/SOUL.md`), 'ro');
+  for (const secret of ['daemon-token', 'timon.db', 'timon.config.json', 'worktrees/task-2', 'tmp/missions/other-mission', 'backend-accounts/accother', 'agents/other']) {
+    assert.equal(landlockLevel(rules, `${TH}/${secret}`), 'none', secret);
+  }
+  // Landlock cannot refuse below a grant: the folders on the way to the Timon home are crossed, never granted whole.
+  for (const level of ['/', '/home', HOME, TH]) {
+    assert.ok(!rules.readOnly.includes(level) && !rules.readWrite.includes(level), `${level} is never granted whole`);
+  }
+  assert.ok(!rules.readWrite.includes(`${HOME}/to-ssh`), 'a link is still never granted');
+  assert.equal(rules.unixSockets, 'allow');
+});
+
 // ---------------------------------------------------------------------------
 // The host contract.
 
@@ -367,6 +392,53 @@ const FENCE = launcher();
 const PROBE = FENCE ? probeFence(FENCE) : null;
 const skip = !FENCE ? 'no timon-fence for this machine (Linux with a C compiler only)'
   : !PROBE?.available ? `no fence on this kernel: ${PROBE?.reason}` : false;
+
+for (const withProfiles of [false, true]) {
+  test(`an empty shared provider cache is writable with profiles ${withProfiles ? 'present' : 'absent'}`, { skip }, (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'landlock-provider-cache-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const home = join(root, 'home');
+    const th = join(home, '.timon');
+    const cache = join(th, 'provider-cache', '.shared', 'provider-acp');
+    const profiles = join(th, 'provider-cache', 'provider-acp', 'profiles');
+    const other = join(profiles, 'other');
+    const own = join(profiles, 'opencode');
+    mkdirSync(cache, { recursive: true });
+    if (withProfiles) {
+      mkdirSync(other, { recursive: true });
+      mkdirSync(own);
+      writeFileSync(join(other, 'state'), 'private');
+    }
+
+    const policy = resolveFence(cfg({ filesystem: 'enforce', readOnly: [home] }), {
+      timonHome: th, home, platform: 'linux', providerPlugin: 'provider-acp',
+      ...(withProfiles ? { providerProfile: 'opencode' } : {}),
+    });
+    const fence = createLandlockFence({
+      status: () => ({ state: 'ready', binary: FENCE as string, abi: PROBE?.abi ?? 0, seccomp: true }),
+    });
+    assert.equal(fence.probe().available, true);
+    const script = `
+      const { mkdirSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
+      const { join } = require('node:path');
+      const [cache, profiles, other, own, withProfiles] = process.argv.slice(1);
+      const assert = require('node:assert/strict');
+      assert.deepEqual(readdirSync(cache), []);
+      writeFileSync(join(cache, 'catalog'), 'new download');
+      assert.equal(readFileSync(join(cache, 'catalog'), 'utf8'), 'new download');
+      if (withProfiles === 'true') {
+        assert.throws(() => readdirSync(profiles), { code: 'EACCES' });
+        assert.throws(() => readFileSync(join(other, 'state')), { code: 'EACCES' });
+        writeFileSync(join(own, 'state'), 'own');
+      } else {
+        assert.throws(() => mkdirSync(profiles, { recursive: true }), { code: 'EACCES' });
+      }
+    `;
+    const launch = fence.wrap(policy, process.execPath, ['-e', script, cache, profiles, other, own, String(withProfiles)],
+      join(th, 'run', 'fence', 'provider-cache.policy'));
+    execFileSync(launch.cmd, launch.args, { stdio: 'pipe', timeout: 10_000 });
+  });
+}
 
 const MISSION_SCRIPT = String.raw`
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
@@ -553,4 +625,66 @@ test('an agent whose folder is the workspace folder itself reads and writes it u
     readCwd: 'ok', readFile: 'ok', writeFile: 'ok', readToken: 'EACCES', readOtherWorktree: 'EACCES',
   });
   assert.equal(readFileSync(join(workspace, 'out.txt'), 'utf8'), 'x');
+});
+
+const UNGUARDED_SCRIPT = String.raw`
+const fs = require('node:fs'), path = require('node:path'), net = require('node:net');
+const [TH, H, WT, SOCKET] = process.argv.slice(1);
+const out = {};
+const t = (name, fn) => { try { fn(); out[name] = 'ok'; } catch (e) { out[name] = e.code || String(e.message); } };
+t('readToken', () => fs.readFileSync(path.join(TH, 'daemon-token')));
+t('readOtherWorktree', () => fs.readFileSync(path.join(TH, 'worktrees', 'm2', 'notes')));
+t('writeSoul', () => fs.appendFileSync(path.join(TH, 'agents', 'coder', 'SOUL.md'), 'x'));
+t('readOwnSoul', () => fs.readFileSync(path.join(TH, 'agents', 'coder', 'SOUL.md')));
+t('writeWorktree', () => fs.writeFileSync(path.join(WT, 'out.txt'), 'x'));
+t('readSsh', () => fs.readFileSync(path.join(H, '.ssh', 'id_ed25519')));
+t('writeGitconfig', () => fs.appendFileSync(path.join(H, '.gitconfig'), 'x'));
+t('writeOtherRepo', () => { fs.mkdirSync(path.join(H, 'code', 'other', 'src'), { recursive: true }); fs.writeFileSync(path.join(H, 'code', 'other', 'src', 'a.ts'), 'x'); });
+t('newEntryInHome', () => fs.writeFileSync(path.join(H, 'made-at-the-top'), 'x'));
+const socket = net.connect(SOCKET);
+socket.once('connect', () => { out.unixSocket = 'ok'; socket.end(); done(); });
+socket.once('error', (e) => { out.unixSocket = e.code || String(e.message); done(); });
+function done() { process.stdout.write(JSON.stringify(out)); }
+`;
+
+test('an unguarded mission writes the home and reaches a Unix socket under the real fence, never Timon\'s files', { skip }, async () => {
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  const base = runtime && existsSync(runtime) ? runtime : tmpdir();
+  const root = realpathSync(mkdtempSync(join(base, 'landlock-unguarded-')));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, 'home');
+  const th = join(home, '.timon');
+  const worktree = join(th, 'worktrees', 'm1');
+  for (const dir of [worktree, join(th, 'tmp', 'missions', MISSION), join(th, 'worktrees', 'm2'), join(th, 'agents', 'coder', 'memory'), join(home, '.ssh'), join(home, 'code')]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  writeFileSync(join(th, 'daemon-token'), 'FAKE-TOKEN');
+  writeFileSync(join(th, 'worktrees', 'm2', 'notes'), 'other mission');
+  writeFileSync(join(th, 'agents', 'coder', 'SOUL.md'), '# soul');
+  writeFileSync(join(home, '.ssh', 'id_ed25519'), 'FAKE-SSH-KEY');
+  writeFileSync(join(home, '.gitconfig'), '[user]\n');
+  const socketPath = join(root, 'agent.sock');
+  const { createServer } = await import('node:net');
+  const server = createServer((conn) => conn.end());
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  after(() => server.close());
+
+  const policy = resolveFence(cfg(), {
+    timonHome: th, home, platform: 'linux', cwd: worktree, missionId: MISSION, agent: 'coder', unguarded: true,
+  });
+  const fence = createLandlockFence({ status: () => ({ state: 'ready', binary: FENCE as string, abi: PROBE?.abi ?? 0, seccomp: true }), fs: LANDLOCK_FS });
+  assert.equal(fence.probe().available, true);
+  const launch = fence.wrap(policy, process.execPath, ['-e', UNGUARDED_SCRIPT, th, home, worktree, socketPath], join(th, 'run', 'fence', 'unguarded.policy'));
+  const child = spawn(launch.cmd, launch.args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+  const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+  assert.equal(code, 0, stderr);
+  const out = JSON.parse(stdout) as Record<string, string>;
+  for (const refused of ['readToken', 'readOtherWorktree', 'writeSoul']) assert.equal(out[refused], 'EACCES', refused);
+  for (const allowed of ['readOwnSoul', 'writeWorktree', 'readSsh', 'writeGitconfig', 'writeOtherRepo', 'unixSocket']) assert.equal(out[allowed], 'ok', allowed);
+  // The known limit of Landlock: the folder holding the Timon home cannot take a new entry of its own.
+  assert.equal(out.newEntryInHome, 'EACCES');
 });

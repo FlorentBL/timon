@@ -14,8 +14,8 @@
 import { backupStatus, enableBackupRoutine, type BackupStatus } from '../routines.js';
 import { auditPluginAction, PluginAdminError, type AdminCallerScope } from './admin-support.js';
 
-import type { PluginBackupStatus } from './contract/backup.js';
-export type { PluginBackupArchive, PluginBackupStatus } from './contract/backup.js';
+import type { PluginBackupStatus } from './sdk-contract/backup.js';
+export type { PluginBackupArchive, PluginBackupStatus } from './sdk-contract/backup.js';
 
 export type ScopedBackup = {
   status(): PluginBackupStatus;

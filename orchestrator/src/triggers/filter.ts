@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { lookup, PATH_RE, type TriggerInput } from './payload.js';
 import { compileSafeRegex, MAX_PROGRAM, SafeRegexError, type SafeRegex } from './safe-regex.js';
-import type { Filter as ContractFilter, FilterLeaf as ContractFilterLeaf } from '../plugins/contract/automation.js';
+import type { Filter as ContractFilter, FilterLeaf as ContractFilterLeaf } from '../plugins/sdk-contract/automation.js';
 import type { Assert, Equals } from '../type-equality.js';
 
 const scalar = z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]);

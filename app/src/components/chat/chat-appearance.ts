@@ -48,8 +48,6 @@ export type ChatAppearance = {
   showUsage: boolean;
   /** The model name (and its brand mark), left of the composer's top bar. */
   showModel: boolean;
-  /** The reasoning-effort menu. Only ever painted by models that expose one. */
-  showEffort: boolean;
   /** The mission's permission-mode menu. Only painted during a mission whose
    *  backend can change its level, for an account with a choice to make. */
   showPermission: boolean;
@@ -69,6 +67,8 @@ export type ChatAppearance = {
    * that entered it.
    */
   focusMode: boolean;
+  /** The conversation's title, centred above the thread. */
+  showTitle: boolean;
   /** What Enter does while a turn runs; Ctrl/Cmd+Enter does the other. */
   enterWhileWorking: WorkingEnterMode;
 };
@@ -88,7 +88,6 @@ export const CHAT_APPEARANCE_DEFAULTS: ChatAppearance = {
   // composer up on every thread.
   showUsage: false,
   showModel: true,
-  showEffort: true,
   showPermission: true,
   showBranch: true,
   showContext: true,
@@ -96,6 +95,7 @@ export const CHAT_APPEARANCE_DEFAULTS: ChatAppearance = {
   // dark theme a borderless card melted into the page.
   showInputBorder: true,
   focusMode: false,
+  showTitle: true,
   enterWhileWorking: 'steer',
 };
 
@@ -109,7 +109,6 @@ export const CHAT_APPEARANCE_SCOPE = 'chat.appearance';
  */
 export const COMPOSER_TOGGLES = [
   'showModel',
-  'showEffort',
   'showPermission',
   'showBranch',
   'showContext',
@@ -149,12 +148,12 @@ export function readAppearance(raw: unknown): ChatAppearance {
       : CHAT_APPEARANCE_DEFAULTS.toolCalls,
     showUsage: bool(o.showUsage, CHAT_APPEARANCE_DEFAULTS.showUsage),
     showModel: bool(o.showModel, CHAT_APPEARANCE_DEFAULTS.showModel),
-    showEffort: bool(o.showEffort, CHAT_APPEARANCE_DEFAULTS.showEffort),
     showPermission: bool(o.showPermission, CHAT_APPEARANCE_DEFAULTS.showPermission),
     showBranch: bool(o.showBranch, CHAT_APPEARANCE_DEFAULTS.showBranch),
     showContext: bool(o.showContext, CHAT_APPEARANCE_DEFAULTS.showContext),
     showInputBorder: bool(o.showInputBorder, CHAT_APPEARANCE_DEFAULTS.showInputBorder),
     focusMode: bool(o.focusMode, CHAT_APPEARANCE_DEFAULTS.focusMode),
+    showTitle: bool(o.showTitle, CHAT_APPEARANCE_DEFAULTS.showTitle),
     enterWhileWorking: WORKING_ENTER_MODES.includes(o.enterWhileWorking as WorkingEnterMode)
       ? (o.enterWhileWorking as WorkingEnterMode)
       : CHAT_APPEARANCE_DEFAULTS.enterWhileWorking,
@@ -162,7 +161,7 @@ export function readAppearance(raw: unknown): ChatAppearance {
 }
 
 /** Flips one boolean. The mode is set, not toggled — hence its own setter. */
-export function toggleAppearance(a: ChatAppearance, key: ComposerToggle | 'flatBubbles' | 'showInputBorder' | 'focusMode'): ChatAppearance {
+export function toggleAppearance(a: ChatAppearance, key: ComposerToggle | 'flatBubbles' | 'showInputBorder' | 'focusMode' | 'showTitle'): ChatAppearance {
   return { ...a, [key]: !a[key] };
 }
 

@@ -36,7 +36,13 @@ export type IntegrationRead = {
 
 /** How the project's jobs land, without the rest of the setting. `valid` is
  *  false when the stored setting no longer validates (the default applies). */
-export type LandingModeRead = { mode: IntegrationMode; configured: boolean; valid: boolean };
+export type LandingModeRead = {
+  mode: IntegrationMode;
+  configured: boolean;
+  valid: boolean;
+  /** Whether pull requests can be listed (a GitHub remote is named). An older daemon omits it. */
+  forgeReady?: boolean;
+};
 
 /** What the dialog writes. `null` clears the account, the folder or the URL. */
 export type IntegrationPatch = {
@@ -110,7 +116,10 @@ export function readLandingMode(project: string, fetchImpl: typeof fetch = fetch
   return call(`${base(project)}/mode`, undefined, (body) => {
     const b = body as Record<string, unknown> | null;
     if (!b || (b.mode !== 'local' && b.mode !== 'pr')) return undefined;
-    return { mode: b.mode, configured: b.configured === true, valid: b.valid !== false };
+    return {
+      mode: b.mode, configured: b.configured === true, valid: b.valid !== false,
+      ...(typeof b.forgeReady === 'boolean' ? { forgeReady: b.forgeReady } : {}),
+    };
   }, fetchImpl);
 }
 

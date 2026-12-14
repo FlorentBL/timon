@@ -1,6 +1,6 @@
 /**
- * Who the account uses Timon for, and the agency offer an `agency` account may
- * ask for. Pure helpers over the daemon's routes (through the Next proxy), so
+ * Who the account uses Timon for, and the partner program an `agency` account
+ * may apply to. Pure helpers over the daemon's routes (through the Next proxy), so
  * the onboarding step, the Settings row and their tests share them.
  *
  * The daemon owns both: it stores the answer (`PUT /api/onboarding/usage-kind`)
@@ -45,15 +45,72 @@ export function parseAgencyOffer(raw: unknown): AgencyOfferView | null {
   };
 }
 
-/** The status line's i18n key for a state. */
-export function agencyOfferStatusKey(view: AgencyOfferView): string {
-  switch (view.state) {
-    case 'subscribed': return 'agencyOffer.status.subscribed';
-    case 'pending': return 'agencyOffer.status.pending';
-    case 'withdrawing': return 'agencyOffer.status.withdrawing';
-    case 'rejected': return view.error === 'invalid' ? 'agencyOffer.status.invalid' : 'agencyOffer.status.refused';
-    default: return 'agencyOffer.status.none';
+/**
+ * The application form. Its rules are the site's, checked again by the daemon
+ * (`partner-lead.ts`): the browser only spares a round trip.
+ */
+export type AgencyApplicationDraft = {
+  agencyName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  country: string;
+  message: string;
+  consent: boolean;
+};
+export type AgencyApplicationField = keyof AgencyApplicationDraft;
+
+export const APPLICATION_LIMITS = { agencyName: 120, firstName: 80, lastName: 80, email: 254, phone: 32, message: 2000 } as const;
+
+export const EMPTY_APPLICATION: AgencyApplicationDraft = Object.freeze({
+  agencyName: '', firstName: '', lastName: '', email: '', phone: '', country: '', message: '', consent: false,
+});
+
+export type ApplicationProblem = { key: string; vars?: Record<string, number> };
+
+const PHONE = /^[0-9 +().-]*$/;
+const COUNTRY = /^[A-Z]{2}$/;
+
+/** What stops the form from being sent, field by field: an i18n key each, never the value. */
+export function applicationProblems(draft: AgencyApplicationDraft): Partial<Record<AgencyApplicationField, ApplicationProblem>> {
+  const problems: Partial<Record<AgencyApplicationField, ApplicationProblem>> = {};
+  const required = (field: 'agencyName' | 'firstName' | 'lastName'): void => {
+    const value = draft[field].trim();
+    if (!value) problems[field] = { key: 'agencyApplication.error.required' };
+    else if (value.length > APPLICATION_LIMITS[field]) problems[field] = { key: 'agencyApplication.error.tooLong', vars: { max: APPLICATION_LIMITS[field] } };
+  };
+  required('agencyName');
+  required('firstName');
+  required('lastName');
+  if (!problems.agencyName && /[\r\n]/.test(draft.agencyName)) problems.agencyName = { key: 'agencyApplication.error.singleLine' };
+  if (!looksLikeEmail(draft.email)) problems.email = { key: 'agencyApplication.error.email' };
+  const phone = draft.phone.trim();
+  if (phone.length > APPLICATION_LIMITS.phone) problems.phone = { key: 'agencyApplication.error.tooLong', vars: { max: APPLICATION_LIMITS.phone } };
+  else if (!PHONE.test(phone)) problems.phone = { key: 'agencyApplication.error.phone' };
+  if (!COUNTRY.test(draft.country)) problems.country = { key: 'agencyApplication.error.country' };
+  if (draft.message.trim().length > APPLICATION_LIMITS.message) {
+    problems.message = { key: 'agencyApplication.error.tooLong', vars: { max: APPLICATION_LIMITS.message } };
   }
+  if (!draft.consent) problems.consent = { key: 'agencyApplication.error.consent' };
+  return problems;
+}
+
+/** The body the daemon takes: trimmed, the empty optional fields left out. */
+export function applicationBody(draft: AgencyApplicationDraft, locale: string): Record<string, string | boolean> {
+  const phone = draft.phone.trim();
+  const message = draft.message.trim();
+  return {
+    email: draft.email.trim(),
+    locale,
+    consent: draft.consent,
+    agencyName: draft.agencyName.trim(),
+    firstName: draft.firstName.trim(),
+    lastName: draft.lastName.trim(),
+    country: draft.country,
+    ...(phone ? { phone } : {}),
+    ...(message ? { message } : {}),
+  };
 }
 
 /** A plausible address, as the field checks it before the daemon does. */
@@ -96,12 +153,12 @@ export async function loadAgencyOffer(fetcher: Fetcher = fetch): Promise<AgencyO
   return parseAgencyOffer(await res.json()) ?? NO_AGENCY_OFFER;
 }
 
-/** Asks for the offer; the daemon answers with the state it reached (sent, waiting, or refused). */
-export async function subscribeAgencyOffer(email: string, locale: string, fetcher: Fetcher = fetch): Promise<AgencyOfferView> {
+/** Applies; the daemon answers with the state it reached (sent, waiting, or refused). */
+export async function subscribeAgencyOffer(draft: AgencyApplicationDraft, locale: string, fetcher: Fetcher = fetch): Promise<AgencyOfferView> {
   const res = await fetcher(AGENCY_OFFER_PATH, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: email.trim(), locale }),
+    body: JSON.stringify(applicationBody(draft, locale)),
   });
   if (!res.ok) throw await failure(res);
   return parseAgencyOffer(await res.json()) ?? NO_AGENCY_OFFER;

@@ -13,6 +13,7 @@
  * this browser profile. Attaching is the operator's gesture, never automatic.
  */
 
+import { useAgentLabels } from '@/lib/agent-label';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Check, EyeOff, GraduationCap, Hand, Loader2, MessageSquare, Pencil, Puzzle, RotateCw, ShieldAlert, Trash2, Variable, X } from 'lucide-react';
 import { useBrowserChrome } from '@/components/browser-chrome';
@@ -32,7 +33,7 @@ import { apiErrorMessage } from '@/lib/api-error';
 const iconButton = 'rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40';
 const action = 'inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
 const primary = 'inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40';
-const field = 'min-w-0 rounded-md border border-input bg-background px-2 py-1 text-xs';
+const field = 'min-w-0 rounded-md border border-input bg-background px-2 py-1 text-xs [@media_(pointer:coarse)]:text-[16px]';
 const FINISHED_MISSION = new Set(['completed', 'failed', 'terminated']);
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -102,6 +103,7 @@ function RecordingList() {
 type Editing = { step: number; kind: 'rename' | 'param'; value: string };
 
 function RecordingDetail({ id }: { id: string }) {
+  const labelOf = useAgentLabels();
   const recording = useBrowserRecording();
   const [detail, setDetail] = useState<BrowserRecordingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +222,7 @@ function RecordingDetail({ id }: { id: string }) {
                       <label className="flex flex-col gap-1 text-xs">
                         <span className="font-medium">{t('browserPanel.recording.learnAgent')}</span>
                         <select className={field} value={learnAgent} disabled={working} onChange={(event) => setLearnAgent(event.target.value)}>
-                          {learnAgents.map((agent) => <option key={agent.name} value={agent.name}>{agent.name}</option>)}
+                          {learnAgents.map((agent) => <option key={agent.name} value={agent.name}>{labelOf(agent.name)}</option>)}
                         </select>
                         <span className="text-[11px] text-muted-foreground">{t('browserPanel.recording.learnAgentHint')}</span>
                       </label>
@@ -331,6 +333,7 @@ type SkillRow = { id: string; title: string };
  * nothing while the recording names none.
  */
 function LearnedCard({ meta }: { meta: BrowserRecordingMeta }) {
+  const labelOf = useAgentLabels();
   const missionId = meta.learnMissionId;
   const [mission, setMission] = useState<MissionStatus | null>(null);
   const [skillId, setSkillId] = useState<string | null>(meta.learnedSkillId ?? null);
@@ -420,7 +423,7 @@ function LearnedCard({ meta }: { meta: BrowserRecordingMeta }) {
                   return (
                     <button key={agent.name} type="button" className={attached ? action : primary} disabled={attached || attaching !== null} onClick={() => void attach(skill.id, agent)}>
                       {attached ? <Check className="size-3.5" /> : attaching === `${skill.id}:${agent.name}` && <Loader2 className="size-3.5 animate-spin" />}
-                      {attached ? t('browserPanel.recording.attached', { agent: agent.name }) : t('browserPanel.recording.attach', { agent: agent.name })}
+                      {attached ? t('browserPanel.recording.attached', { agent: labelOf(agent.name) }) : t('browserPanel.recording.attach', { agent: labelOf(agent.name) })}
                     </button>
                   );
                 })}

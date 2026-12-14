@@ -65,7 +65,7 @@ async function mount() {
   const render = async (t: Task, extra: Partial<ComponentProps<typeof Card>> = {}) => {
     const props: ComponentProps<typeof Card> = {
       task: t, byId: new Map([[t.id, t]]), now: NOW,
-      agent: { name: t.agent_name, accent: '#888', iconUrl: null, fallback: 'C', roleKey: 'coder', known: true },
+      agent: { name: t.agent_name, label: t.agent_name, accent: '#888', iconUrl: null, fallback: 'C', roleKey: 'coder', known: true },
       agentRole: 'Coder', todo: null, needsAction: false, dragging: false, modelTarget: { agent: t.agent_name },
       onOpen: () => { gestures.push('open'); },
       onStop: () => { gestures.push('stop'); },
@@ -206,12 +206,53 @@ test('a blocked or interrupted task says why in the context zone, and a finished
     assert.match(m.text('context'), /Waits for a review/);
     assert.match(m.text('context'), /rate_limit/, 'the raw cause stays grepable');
     assert.equal(m.zone('actions'), null, 'mark-merged waits for the popup on a blocked task');
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'Waits for a review', mission_id: 'm-3' }));
+    assert.ok(m.zone('actions')?.querySelector('[aria-label="Open the mission"]'), 'a blocked task that ran a mission keeps its button');
 
     await m.render(task({ status: 'DONE', awaiting_merge: true, mission_id: 'm-2' }));
     assert.equal(m.zone('context'), null);
     assert.ok(m.zone('actions')?.querySelector('[aria-label="Open the mission"]'));
     assert.ok(m.zone('actions')?.querySelector(`[aria-label="${MERGE_LABEL}"]`), 'a finished code task awaiting its merge');
     assert.ok(!m.card().querySelector('[data-board-card-title]')?.className.includes('line-through'), 'a finished task is not struck through');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a blocked task that started a mission keeps the button to open it', async () => {
+  const m = await mount();
+  try {
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'The mission failed', mission_id: 'm-3' }));
+    assert.ok(m.zone('actions')?.querySelector('[aria-label="Open the mission"]'), 'the failed mission can be opened');
+
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'Waits for a review' }));
+    assert.equal(m.zone('actions'), null, 'no mission, no button');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a ready task the dispatcher holds says why and since when, and loses it once it starts', async () => {
+  const m = await mount();
+  try {
+    await m.render(task({ status: 'PENDING', dispatch_wait: {
+      code: 'load', reason: 'high load (load1=9.92 > threshold 5.40)', load1: 9.92, threshold: 5.4,
+      since: NOW - 7 * 60_000, checked_at: NOW,
+    } }));
+    const line = m.zone('context')?.querySelector<HTMLElement>('[data-dispatch-wait="load"]');
+    assert.ok(line, 'the waiting-to-start line');
+    assert.match(line.textContent ?? '', /Waiting to start: machine load 9\.9 > 5\.4/);
+    assert.match(line.textContent ?? '', /for 7\smin/);
+
+    await m.render(task({ status: 'PENDING', dispatch_wait: {
+      code: 'global_cap', reason: 'global cap reached (4/4 live missions)', current: 4, max: 4, since: NOW, checked_at: NOW,
+    } }));
+    assert.match(m.text('context'), /Waiting to start: 4\/4 missions running/);
+
+    await m.render(task({ status: 'IN_PROGRESS', mission_id: 'm-1', started_at: NOW, dispatch_wait: {
+      code: 'max_parallel', reason: 'x', current: 8, max: 8, since: NOW, checked_at: NOW,
+    } }));
+    assert.ok(!m.card().querySelector('[data-dispatch-wait]'), 'only a PENDING task says it');
   } finally {
     await m.unmount();
   }

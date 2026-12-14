@@ -4,3 +4,5 @@
 # Type Alias: PluginAgentLookEyes
 
 > **PluginAgentLookEyes** = `"pill"` \| `"big"` \| `"happy"` \| `"wink"` \| `"surprised"` \| `"squint"` \| `"sleepy"` \| `"heart"` \| `"star"` \| `"code"`
+
+Resting eye expression.

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useAgentLabel, useAgentLabels } from '@/lib/agent-label';
+import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -75,7 +76,7 @@ export function payloadOf(selection: Selection): string[] | '*' | null {
   return selection.kind === 'all' ? '*' : [...selection.names].sort();
 }
 
-const sameSelection = (a: Selection, b: Selection): boolean =>
+export const sameSelection = (a: Selection, b: Selection): boolean =>
   JSON.stringify(payloadOf(a)) === JSON.stringify(payloadOf(b));
 
 /** Agents ticked in the list for a selection. An inherited selection shows
@@ -101,6 +102,29 @@ async function refusalReason(res: Response): Promise<string> {
   return t('orchestration.reasonUnknown');
 }
 
+/** Writes a delegation list through its own protected route, which the
+ *  editor's Save calls after the agent itself is stored. A refusal comes back
+ *  as a sentence to show, never as a throw: the rest of the save stands. */
+export async function writeOrchestrates(
+  name: string,
+  selection: Selection,
+): Promise<{ ok: true; agent: OrchestrationAgent } | { ok: false; message: string }> {
+  try {
+    const res = await fetch(`/api/ui/agents/${encodeURIComponent(name)}/orchestrates`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orchestrates: payloadOf(selection) }),
+    });
+    if (!res.ok) {
+      const reason = await refusalReason(res);
+      return { ok: false, message: t(res.status === 403 ? 'orchestration.denied' : 'orchestration.failed', { reason }) };
+    }
+    return { ok: true, agent: (await res.json()) as OrchestrationAgent };
+  } catch (e) {
+    return { ok: false, message: t('orchestration.failed', { reason: String((e as Error).message || e) }) };
+  }
+}
+
 export type OrchestrationSectionProps = {
   /** `null` for an agent not created yet: nothing to write to. */
   agent: OrchestrationAgent | null;
@@ -110,11 +134,12 @@ export type OrchestrationSectionProps = {
   teams?: readonly OrchestrationTeam[];
   /** The projects, for the avatar an agent without a picture borrows. */
   projects?: readonly KnownProject[];
-  /** The daemon's answer after a write, to refresh what the editor holds. */
-  onSaved?: (agent: OrchestrationAgent) => void;
-  /** Whether a selection is picked but not applied yet, so the host can warn
-   *  before it throws it away. `false` after Apply and for another agent. */
-  onDirtyChange?: (dirty: boolean) => void;
+  /** The pick held in the editor's draft; absent, the stored list. The
+   *  editor's Save writes it (`writeOrchestrates`), as it does every other tab. */
+  selection?: Selection | null;
+  onSelectionChange: (selection: Selection) => void;
+  /** Why the last Save could not write the list. */
+  error?: string | null;
 };
 
 function TeamTag({ team, mine }: { team: OrchestrationTeam | undefined; mine: boolean }) {
@@ -140,11 +165,12 @@ function Row({ agent, roster, projects, tags }: {
   projects: readonly KnownProject[];
   tags?: React.ReactNode;
 }) {
+  const shown = useAgentLabel(agent.name);
   return (
     <>
       <FramedFace visage={agentFace(agent.name, roster, projects)} className="size-7" glyphClassName="text-[11px]" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[12.5px] font-medium">{agent.name}</span>
+        <span className="truncate text-[12.5px] font-medium">{shown}</span>
         {(agent.project || agent.role) && (
           <span className="truncate text-[11px] text-muted-foreground">{[agent.role, agent.project].filter(Boolean).join(' · ')}</span>
         )}
@@ -154,36 +180,12 @@ function Row({ agent, roster, projects, tags }: {
   );
 }
 
-export function OrchestrationSection({ agent: given, roster, teams = [], projects = [], onSaved, onDirtyChange }: OrchestrationSectionProps) {
-  // What the daemon last said. Held here as well as by the editor so the list
-  // is right the moment a write succeeds, whether or not the host passes the
-  // answer back down.
-  const [agent, setAgent] = useState(given);
-  const initial = useMemo(() => selectionOf(agent?.orchestrates), [agent?.orchestrates]);
-  const [selection, setSelection] = useState<Selection>(initial);
+export function OrchestrationSection({ agent, roster, teams = [], projects = [], selection: picked, onSelectionChange: setSelection, error }: OrchestrationSectionProps) {
+  const labelOf = useAgentLabels();
   const [filter, setFilter] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Another agent, or a list rewritten elsewhere (graph, another tab): start
-  // over from what the daemon holds.
-  // Only what this tab shows counts: the host hands over the whole agent, and
-  // a Save of another tab must not wipe a selection still waiting for Apply.
-  const givenKey = JSON.stringify(given ? [given.name, given.orchestrates ?? null, given.effective_orchestrates ?? null, given.orchestrates_source ?? null] : null);
-  useEffect(() => {
-    setAgent(given);
-    setSelection(selectionOf(given?.orchestrates));
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [givenKey]);
-
+  const initial = selectionOf(agent?.orchestrates);
+  const selection = picked ?? initial;
   const dirty = !!agent && !sameSelection(selection, initial);
-  // The tab unmounts on a tab switch and the selection goes with it: a flag left
-  // raised would warn about an edit that no longer exists.
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-    return () => { if (dirty) onDirtyChange?.(false); };
-  }, [dirty, onDirtyChange]);
 
   if (!agent) {
     return <p className="text-[12px] text-muted-foreground">{t('orchestration.saveFirst')}</p>;
@@ -221,31 +223,6 @@ export function OrchestrationSection({ agent: given, roster, teams = [], project
     const next = new Set(checked);
     next.delete(name);
     setSelection({ kind: 'list', names: names.filter((n) => next.has(n)) });
-  };
-
-  const apply = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/ui/agents/${encodeURIComponent(agent.name)}/orchestrates`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ orchestrates: payloadOf(selection) }),
-      });
-      if (!res.ok) {
-        const reason = await refusalReason(res);
-        setError(t(res.status === 403 ? 'orchestration.denied' : 'orchestration.failed', { reason }));
-        return;
-      }
-      const saved = (await res.json()) as OrchestrationAgent;
-      setAgent(saved);
-      setSelection(selectionOf(saved.orchestrates));
-      onSaved?.(saved);
-    } catch (e) {
-      setError(t('orchestration.failed', { reason: String((e as Error).message || e) }));
-    } finally {
-      setSaving(false);
-    }
   };
 
   const state = dirty
@@ -354,7 +331,7 @@ export function OrchestrationSection({ agent: given, roster, teams = [], project
                       )}
                       <TeamTag team={teamOf(a.team)} mine={!!myTeam && a.team === myTeam.id} />
                     </>} />
-                  <button type="button" data-orchestration-remove={a.name} aria-label={t('orchestration.remove', { name: a.name })}
+                  <button type="button" data-orchestration-remove={a.name} aria-label={t('orchestration.remove', { name: labelOf(a.name) })}
                     onClick={() => remove(a.name)}
                     className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
                     <Trash2 className="size-3.5" aria-hidden />
@@ -372,11 +349,6 @@ export function OrchestrationSection({ agent: given, roster, teams = [], project
         </p>
       )}
 
-      <div className="flex justify-end">
-        <Button type="button" size="sm" data-orchestration-apply disabled={!dirty || saving} onClick={apply}>
-          {saving ? t('orchestration.applying') : t('orchestration.apply')}
-        </Button>
-      </div>
     </div>
   );
 }

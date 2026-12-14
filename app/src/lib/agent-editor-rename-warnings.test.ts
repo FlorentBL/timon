@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { renameFollowUps } from './agent-rename';
 import { waitUntil } from './test-wait';
+import { AGENTS_CHANGED_EVENT, type AgentRename } from './agents-changed';
+import { FOLD_STORAGE_KEY } from './graph-fold';
+import { PINS_STORAGE_KEY } from './graph-pins';
 
 test('renameFollowUps reads the answer and survives a malformed one', () => {
   assert.deepEqual(renameFollowUps({ ok: true }), { triggers: [], warnings: [] });
@@ -50,6 +53,13 @@ test('renaming from the agent form shows the triggers to check, and is quiet whe
   let renameAnswer: Record<string, unknown> = {};
   let renamed: { from: string; body: unknown } | null = null;
   let current = 'Zeus';
+  const renames: AgentRename[] = [];
+  window.addEventListener(AGENTS_CHANGED_EVENT, (event) => {
+    const rename = (event as CustomEvent<AgentRename | undefined>).detail;
+    if (rename) renames.push(rename);
+  });
+  window.localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify({ Zeus: { dx: 16, dy: 24 } }));
+  window.localStorage.setItem(FOLD_STORAGE_KEY, JSON.stringify({ Zeus: false }));
   install('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const rename = /^\/api\/ui\/agents\/([^/]+)\/rename$/.exec(url);
@@ -67,10 +77,15 @@ test('renaming from the agent form shows the triggers to check, and is quiet whe
   });
 
   const root = createRoot(document.getElementById('root')!);
-  const nameInput = () => document.querySelector<HTMLInputElement>('[role="tabpanel"] input');
+  const nameInput = () => document.querySelector<HTMLInputElement>('[data-agent-editor-name]');
+  const identifierInput = () => document.querySelector<HTMLInputElement>('[data-agent-editor-identifier]');
+  // The identifier is the advanced edit: folded behind its button, the Name field is the display name.
   const renameTo = async (name: string) => {
     await waitUntil(React.act, () => nameInput()?.value === current, 'editor shows the agent');
-    const input = nameInput()!;
+    assert.equal(identifierInput(), null, 'the identifier field is folded until asked for');
+    assert.equal(document.querySelector('[data-agent-editor-identifier-value]')?.textContent, current);
+    await React.act(async () => { document.querySelector<HTMLButtonElement>('[data-agent-editor-identifier-edit]')!.click(); });
+    const input = identifierInput()!;
     await React.act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, name);
       input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
@@ -91,6 +106,9 @@ test('renaming from the agent form shows the triggers to check, and is quiet whe
     };
     await renameTo('Jupiter');
     assert.deepEqual(renamed, { from: 'Zeus', body: { newName: 'Jupiter' } });
+    assert.deepEqual(renames, [{ oldName: 'Zeus', newName: 'Jupiter' }]);
+    assert.deepEqual(JSON.parse(window.localStorage.getItem(PINS_STORAGE_KEY)!), { Jupiter: { dx: 16, dy: 24 } });
+    assert.deepEqual(JSON.parse(window.localStorage.getItem(FOLD_STORAGE_KEY)!), { Jupiter: false });
     assert.equal(warned.length, 2);
     assert.match(warned[0]!.message, /Zeus is now Jupiter/);
     assert.match(warned[0]!.message, /the 2 triggers/);

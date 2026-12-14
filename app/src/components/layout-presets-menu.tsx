@@ -86,7 +86,7 @@ const ITEM = 'flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-x
 const ICON_BUTTON = 'rounded p-1 text-muted-foreground/70 outline-none transition-colors hover:text-primary focus-visible:text-primary disabled:pointer-events-none disabled:opacity-50';
 
 export function LayoutPresetsSection() {
-  const { key, sharedKey, previousSharedKey, owner, view } = useWorkspaceLayout();
+  const { key, sharedKey, previousSharedKey, formerSharedKey, owner, view } = useWorkspaceLayout();
   const { raw, update, ready } = useStoredLayout(sharedKey);
   const presets = useMemo(() => readPresets(raw), [raw]);
   // A chat's conversation and a terminal's shell stay out of a preset (§4 of
@@ -106,6 +106,11 @@ export function LayoutPresetsSection() {
   // the acting account (TIM-0137).
   const previousScope = previousPresetsSource(sharedKey, previousSharedKey, ready, folded.current);
   useFoldPresets(previousScope, previousScope, folded, presets, update);
+  // The arrangements saved on the page this view took over (`/projects`, now
+  // the Projects view of `/agents`): folded in once, then erased, by the
+  // same rule — a preset of the same name or id already here wins.
+  const formerScope = previousPresetsSource(sharedKey, formerSharedKey, ready, folded.current);
+  useFoldPresets(formerScope, formerScope, folded, presets, update);
 
   // `null` = no form open, `''` = saving a new one, an id = renaming that one.
   const [editing, setEditing] = useState<string | null>(null);
@@ -240,7 +245,7 @@ export function LayoutPresetsSection() {
         }}
         placeholder={t('appearance.menu.presets.namePlaceholder')}
         aria-label={t('appearance.menu.presets.namePlaceholder')}
-        className="min-w-0 flex-1 rounded border border-border bg-surface-2 px-2 py-1 text-xs outline-none focus:border-primary"
+        className="min-w-0 flex-1 rounded border border-border bg-surface-2 px-2 py-1 text-xs outline-none focus:border-primary [@media_(pointer:coarse)]:text-[16px]"
       />
       <button type="button" disabled={busy} onClick={onConfirm} aria-label={t('appearance.menu.presets.confirm')} title={t('appearance.menu.presets.confirm')} className={ICON_BUTTON}>
         <Check className="size-3.5" />

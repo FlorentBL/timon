@@ -1,6 +1,7 @@
 /**
  * Generic circuit breaker: N sterile turns in a row on the SAME backend mean
- * the backend is structurally unavailable, whatever it says about it.
+ * the backend is structurally unavailable, unless the stream identifies a
+ * request-specific refusal.
  *
  * WHY THIS MODULE EXISTS (incident of 2026-09-01, grok). `rate-limit.ts` reads
  * what the provider says: a window, a status, a sentence. That works only for
@@ -45,11 +46,14 @@
  */
 import { settingBool, settingInt } from './settings.js';
 import type { FenceRefusal } from './fence-refusal.js';
+import { isFailedResult } from './turn-retry.js';
 
 /** Why a trip fired. `burst` is the historical verdict — N shapeless bounces
  *  inside the window. `auth` is the CLI saying, in a structured field, that it
- *  could not authenticate: that one does not heal on its own. */
-export type BreakerCause = 'burst' | 'auth';
+ *  could not authenticate: that one does not heal on its own. `unreachable` is
+ *  a task's turn the provider dropped and that neither the provider's own
+ *  retries nor Timon's replays could get through. */
+export type BreakerCause = 'burst' | 'auth' | 'unreachable';
 
 /** A trip: the moment the count crosses the threshold, and everything needed
  *  to explain WHY afterwards. A breaker that fires without saying why is
@@ -132,6 +136,21 @@ export function isAuthFailureEvent(type: string, payload: unknown): boolean {
   return typeof p?.error === 'string' && AUTH_FAILURE_CODES.has(p.error);
 }
 
+// An invalid model or a malformed or oversized body can fail one request on
+// a working backend. A bare 404 can come from an incorrect backend URL.
+const REQUEST_ERROR_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
+
+/**
+ * The CLI can qualify a 404 with `model_not_found` on its synthetic assistant
+ * message. Only structured fields distinguish it from a missing endpoint.
+ */
+export function isRequestErrorEvent(type: string, payload: unknown): boolean {
+  if (type !== 'assistant' && (type !== 'result' || !isFailedResult(payload))) return false;
+  const p = asRecord(payload);
+  return p?.error === 'model_not_found'
+    || (typeof p?.api_error_status === 'number' && REQUEST_ERROR_STATUSES.has(p.api_error_status));
+}
+
 /**
  * Signature of a process that died mid-turn without ever emitting a `result`,
  * or null when the turn lasted long enough to have done something.
@@ -169,7 +188,14 @@ export function noteSterileTurn(
   // every retry is a mission lost for nothing. Counting to 3 also presumed the
   // bounces came fast; on 2026-09-17 each mission waited out the idle reaper
   // (10 min) before dying, and a window of 10 min never held more than one.
-  const threshold = cause === 'auth' ? 1 : Math.max(2, settingInt('TIMON_BREAKER_THRESHOLD'));
+  // An unreachable provider trips at 1 too: that one turn already IS the
+  // repetition — the provider's own retries, then Timon's replays, all failed.
+  // Waiting for a second such turn inside the window never happened: one series
+  // outlasts the 10 min window on its own, and the task looped on its dead
+  // backend instead of leaving on its fallback.
+  const threshold = cause === 'auth' || cause === 'unreachable'
+    ? 1
+    : Math.max(2, settingInt('TIMON_BREAKER_THRESHOLD'));
   const kept = (failures.get(backend) ?? []).filter((f) => now - f.at < windowMs);
   kept.push({ at: now, signature });
   failures.set(backend, kept);

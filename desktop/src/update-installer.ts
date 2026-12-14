@@ -11,9 +11,9 @@ import { INSTALL_PROGRESS_FILE, INSTALL_PROGRESS_LINE, UPDATE_STEPS } from './up
  *
  *  - Windows: the shell, still open, asks Windows for the administrator
  *    permission (UAC) on behalf of its own window; once granted, an elevated
- *    watcher runs the NSIS installer with `/S --updated --force-run`, the shell
- *    quits, and the installer starts the new Timon itself (`--force-run`, as
- *    the user, never elevated). Every OS command of this file lives here.
+ *    watcher runs the NSIS installer with `/S --updated`, the shell quits,
+ *    and Explorer reopens Timon with the desktop session's privileges.
+ *    Every OS command of this file lives here.
  *  - macOS: `installer -pkg … -target /` behind the system's administrator
  *    prompt (`osascript … with administrator privileges`).
  *  - Linux `.deb`: `pkexec`, then `apt-get` (or `dpkg` without apt).
@@ -43,7 +43,7 @@ export type SilentFormat = 'nsis' | 'pkg' | 'deb';
 export type SilentOutcome =
   /** macOS, Linux: the new version is installed; the shell restarts into it. */
   | { status: 'installed' }
-  /** Windows: the permission was granted and the elevated watcher runs the silent installer; the shell must quit now, the installer starts Timon again. */
+  /** Windows: the watcher took over the installation and relaunch, so the shell can quit. */
   | { status: 'handed_over' }
   /** The person dismissed the system's password prompt: the verified file stays ready. */
   | { status: 'cancelled' }
@@ -58,7 +58,7 @@ export type CommandResult = { code: number | null; stderr: string };
 export type InstallerSystem = {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
-  /** The running shell's executable: started again on Windows when the installer leaves no Timon running. */
+  /** The running shell's executable: reopened through Explorer after a Windows update attempt. */
   appExe: string;
   /** An executable file at this path. */
   executable: (path: string) => boolean;
@@ -88,16 +88,18 @@ export type SilentInput = {
 const SHA256 = /^[a-f0-9]{64}$/;
 
 /**
- * The flags the downloaded NSIS installer runs with. `/S` and the two
- * double-dash flags are electron-builder 25's (`NsisTarget.js` turns
- * `updated` and `force-run` into `isUpdated` / `isForceRun`): pages skipped,
- * the previous install mode and folder reused (`initMultiUser` reads them from
- * the registry, a per-machine install elevates by itself), the application
- * started once installed. `--timon-app-update` is ours (`installer.nsh`): it
- * lets the installer pause the Timon service under `/S`, which it never does
- * for an unattended install.
+ * The flags the downloaded NSIS installer runs with. `/S` and `--updated` are
+ * electron-builder's (`NsisTarget.js` turns `updated` into `isUpdated`): pages
+ * skipped, the previous install mode and folder reused (`initMultiUser` reads
+ * them from the registry, a per-machine install elevates by itself).
+ * `--timon-app-update` is ours (`installer.nsh`): it lets the installer pause
+ * the Timon service under `/S`, which it never does for an unattended install.
+ *
+ * Omitting `--force-run` leaves the relaunch to Explorer. NSIS's `StartApp`
+ * has launched Timon elevated after an in-app update, which blocks input
+ * from ordinary desktop apps.
  */
-export const NSIS_SILENT_ARGS = ['/S', '--updated', '--force-run', '--timon-app-update'] as const;
+export const NSIS_SILENT_ARGS = ['/S', '--updated', '--timon-app-update'] as const;
 
 /** Exit status of the root scripts below when the copy does not hash to the signed sha256. */
 export const CHECKSUM_EXIT = 65;
@@ -142,10 +144,11 @@ export const WINDOWS_NOT_STARTED = 'not-started';
  * rename it in between. Running elevated, the installer's own service pause
  * asks for nothing more.
  *
- * Once the installer is done, if no Timon runs in this session (a failed
- * install), the installed Timon is started again through Explorer, which
- * starts it as the person and not as administrator: the person is never left
- * without the app.
+ * As soon as the installer exits, Explorer reopens the installed Timon,
+ * including the previous version after an installer failure, without waiting
+ * for the service's task to run again: the desktop session's Explorer handles
+ * the request with its own privileges, and the new shell waits on the
+ * service's daemon while the pause's resume starts it.
  *
  * A silent installer says nothing on screen, and the shell has quit by then:
  * from its start to the new Timon's first window (about a minute on a Windows
@@ -276,7 +279,6 @@ export const WINDOWS_WATCHER = [
   '}',
   'Show-Steps',
   '$hold = $null',
-  '$exited = $null',
   'try {',
   '  $hold = [IO.File]::Open($installer, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)',
   '  $digest = [Security.Cryptography.SHA256]::Create().ComputeHash($hold)',
@@ -299,11 +301,24 @@ export const WINDOWS_WATCHER = [
   '} finally {',
   '  if ($hold) { $hold.Dispose() }',
   '}',
-  '$exited = [DateTime]::UtcNow',
   "if ($result -and $outcome -ne '0') { try { [IO.File]::WriteAllText($result, $outcome) } catch { } }",
   'Read-Feed',
-  // Installed: the service's task comes back (the pause's resume starts it once the installer has exited), half a minute at most.
-  "if ($outcome -eq '0') {",
+  // Started as soon as the installer exits, before the service is back: a shell
+  // that finds the boot task still Disabled waits on the service's daemon and
+  // never starts its own (`startDesktopService` answers `started` for a task
+  // that ran before, `windowsStartBranch` keeps the service branch).
+  // The service's relay can run as Timon.exe in this session without a window.
+  // If a desktop instance already opened, its single-instance lock handles the launch.
+  'if ([IO.File]::Exists($app)) {',
+  // The existing desktop Explorer handles the request with the session's privileges.
+  '  $again = New-Object System.Diagnostics.ProcessStartInfo',
+  "  $again.FileName = [IO.Path]::Combine($env:SystemRoot, 'explorer.exe')",
+  `  $again.Arguments = '"' + $app + '"'`,
+  '  $again.UseShellExecute = $false',
+  '  [Diagnostics.Process]::Start($again) | Out-Null',
+  '}',
+  // Only for the window's steps: the service's task comes back (the pause's resume starts it once the installer has exited), half a minute at most.
+  "if ($outcome -ne '0') { $failed = $step } elseif ($ui) {",
   '  $step = 6; Show-Steps',
   '  $until = [DateTime]::UtcNow.AddSeconds(30)',
   '  while ([DateTime]::UtcNow -lt $until) {',
@@ -311,24 +326,12 @@ export const WINDOWS_WATCHER = [
   "    if ($state -eq 'Running' -or $state -eq 'none') { break }",
   '    Pump 500',
   '  }',
-  '} else { $failed = $step }',
-  '$step = 7; Show-Steps',
-  // The installer's `--force-run` starts Timon as it exits: give it a moment to appear.
-  '$wait = 5000 - [int]([DateTime]::UtcNow - $exited).TotalMilliseconds',
-  'if ($wait -gt 0) { Pump $wait }',
-  '$name = [IO.Path]::GetFileNameWithoutExtension($app)',
-  '$session = (Get-Process -Id $PID).SessionId',
-  '$running = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })',
-  'if ($running.Count -eq 0 -and [IO.File]::Exists($app)) {',
-  // Explorer runs what it is given as the signed-in person, never with this process's rights.
-  '  $again = New-Object System.Diagnostics.ProcessStartInfo',
-  "  $again.FileName = [IO.Path]::Combine($env:SystemRoot, 'explorer.exe')",
-  `  $again.Arguments = '"' + $app + '"'`,
-  '  $again.UseShellExecute = $false',
-  '  [Diagnostics.Process]::Start($again) | Out-Null',
   '}',
+  '$step = 7; Show-Steps',
   // Kept until a Timon window of this session is up, a minute at most (23 s after the installer on the test machine).
   'if ($ui) {',
+  '  $name = [IO.Path]::GetFileNameWithoutExtension($app)',
+  '  $session = (Get-Process -Id $PID).SessionId',
   '  $until = [DateTime]::UtcNow.AddSeconds(60)',
   '  while ([DateTime]::UtcNow -lt $until) {',
   '    $shown = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne [IntPtr]::Zero })',

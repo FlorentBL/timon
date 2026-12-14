@@ -5,6 +5,8 @@
 
 > **PluginBusinessEventDefinition** = [`PluginIntegrationDefinition`](PluginIntegrationDefinition.md) & `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Type Declaration
 
 ### payloadSchema

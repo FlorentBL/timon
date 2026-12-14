@@ -5,11 +5,15 @@
 
 > **PluginTransportReply** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Properties
 
 ### checkpoint
 
 > **checkpoint**: [`PluginJsonValue`](PluginJsonValue.md)
+
+Persisted progress for transports that send multiple fragments.
 
 ***
 

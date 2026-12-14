@@ -5,6 +5,8 @@
 
 > **PluginSessionRequest** = `object`
 
+The request of a plugin route, as far as opening a session needs it.
+
 ## Methods
 
 ### header()

@@ -23,7 +23,7 @@ process.env.TIMON_BREAKER_STERILE_MS = '2000';
 
 const {
   sterileResultSignature, sterileExitSignature, noteSterileTurn,
-  noteProductiveTurn, breakerFailures, resetBreakers, isAuthFailureEvent,
+  noteProductiveTurn, breakerFailures, resetBreakers, isAuthFailureEvent, isRequestErrorEvent,
 } = await import('./backend-breaker.js');
 
 /** The incident's `result`, WITHOUT its error message: the breaker must not
@@ -151,6 +151,18 @@ test('an auth failure trips at the first bounce, a mute bounce does not', () => 
   assert.ok(trip, 'an authentication failure does not heal: one is enough');
   assert.equal(trip.cause, 'auth');
   assert.equal(trip.threshold, 1);
+});
+
+test('only structured request errors are excluded from backend outages', () => {
+  for (const status of [400, 413, 422]) {
+    assert.equal(isRequestErrorEvent('result', bounce({ api_error_status: status })), true);
+  }
+  for (const status of [401, 402, 403, 404, 408, 429, 503, 529]) {
+    assert.equal(isRequestErrorEvent('result', bounce({ api_error_status: status })), false);
+  }
+  assert.equal(isRequestErrorEvent('assistant', { error: 'model_not_found', api_error_status: 404 }), true);
+  assert.equal(isRequestErrorEvent('result', bounce({ is_error: false, subtype: 'success', api_error_status: 400 })), false);
+  assert.equal(isRequestErrorEvent('result', bounce({ errors: ['400 Invalid model name'] })), false);
 });
 
 test('a dialect mute on num_turns or duration_ms is never read as a bounce', () => {

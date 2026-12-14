@@ -57,6 +57,16 @@ An event trigger listens to what happens inside Timon:
 | `todo_done` | a TO DO idea is done: ticked, tagged done, or closed when the task that implements it is merged | `{todo.text}`, `{todo.project}`, `{todo.previous_progress}`, `{todo.urgency}`, `{todo.id}` (the idea's notes are not included) |
 | `todo_resolved` | a TO DO idea is given a new outcome (fixed, declined, duplicate, needs info, in progress, planned); clearing it or saving the same one again does not fire | `{todo.text}`, `{todo.resolution}`, `{todo.public_note}`, `{todo.duplicate_of}`, `{todo.project}`, `{todo.id}` (the idea's notes are not included; the public note is) |
 
+#### Plugin events
+
+A plugin can publish its own **business events**, for example `timon-mail:mail.received@1`. In the editor, the event picker lists them after the built-in ones, grouped by plugin, but only for plugins your account may use. From the command line or an agent's tools, name one in full: `<plugin id>:<name>@<version>`.
+
+A plugin event hands the trigger `{event}` (its full name), `{id}` and the plugin's own fields under `payload`: read them as `payload.subject` in a filter, and as `{payload.subject}` in a template. When you pick the event in the editor, the field names the plugin declares are offered as hints.
+
+A plugin event fires a trigger only when it was published **for the trigger's owner**, and while that account may use the plugin: nobody receives another account's event, a superadmin included (unlike the built-in events above). The same event published twice with the same `id` runs the actions once; the journal records the repeat as a duplicate. The data is **untrusted**, like a webhook's: a task created from it carries the same notice (see [Templates](#templates)).
+
+A trigger can be saved while its plugin event is not registered, for example because the plugin is switched off or removed. It stays in the list with a note saying so, never fires, and starts working again when the plugin is back, without saving it again.
+
 A trigger only sees events about your own tasks, missions, messages and notifications; a superadmin's triggers see everyone's.
 
 To avoid loops, what an event trigger creates never fires another trigger: an event trigger that creates a task will not be woken by that task finishing, and two event triggers cannot feed each other.
@@ -152,7 +162,7 @@ From a terminal, the same proposals are listed with `timon trigger proposals`, t
 
 What an agent can propose is limited: a schedule or an event source (never a webhook), and its other actions must be ones it could create on its own — approving lifts the script restriction and nothing else. An agent can never approve its own proposal, nor change or test a trigger that runs a script.
 
-**In Bypass, no card.** When the agent's conversation runs in **Bypass** (see [Permission mode of a conversation](./missions.md#permission-mode-of-a-conversation)) and your account holds **Run scripts on the host**, the trigger is created and switched on at once, as if you had approved the card: an agent in that mode can already run any command on its own, so the card would ask you nothing more. Its scripts are approved as they are at that moment, a line in the conversation names the trigger and the commands it runs, and it appears on the Triggers page, where you can review it or switch it off. The same limits apply (never a webhook source), and in every other mode, or without that permission on your account, the card is still shown.
+**In Bypass, no card.** When the agent's conversation runs in **Bypass** (see [Permission mode of a conversation](./missions.md#permission-mode-of-a-conversation)) and your account holds **Run scripts on the host**, the trigger is created and switched on at once, as if you had approved the card: an agent in that mode can already run any command on its own, so the card would ask you nothing more. Its scripts are approved as they are at that moment, a line in the conversation names the trigger and the commands it runs, and it appears on the Triggers page, where you can review it or switch it off. The same limits apply (never a webhook source), and in every other mode, or without that permission on your account, the card is still shown. Under the same conditions the agent can also re-approve the scripts of one of your script triggers (`timon trigger approve-script`), for example after a pinned file changed: the trigger keeps its id and its run journal, and the same line appears in the conversation. In every other mode that approval stays yours.
 
 ### Running a workflow
 
@@ -258,7 +268,7 @@ The same holds when you publish the background service for [Machines](./machines
 
 ## For agents
 
-Agents can manage triggers with the MCP tools `trigger_create`, `trigger_list`, `trigger_test` and `trigger_remove`, and you can do the same from the command line with `timon trigger list|create|test|remove` (see the [CLI reference](./cli-reference.md)). A trigger created by an agent can only do what that agent was allowed to do, and an agent can never create a webhook without a secret, one that runs a workflow, or one that sends calls outside; a trigger that runs a script becomes a proposal you approve, unless the agent's conversation runs in **Bypass** and you hold **Run scripts on the host**.
+Agents can manage triggers with the MCP tools `trigger_create`, `trigger_list`, `trigger_test` and `trigger_remove`, and you can do the same from the command line with `timon trigger list|create|test|remove` (see the [CLI reference](./cli-reference.md)). For an event trigger, `trigger_create`, `trigger_list` and `trigger_test` take a plugin event named `<plugin id>:<name>@<version>` in the `event` field; `trigger_test` with a sample payload runs your filter and templates on `{ event, id, payload }`. A trigger created by an agent can only do what that agent was allowed to do, and an agent can never create a webhook without a secret, one that runs a workflow, or one that sends calls outside; a trigger that runs a script becomes a proposal you approve, unless the agent's conversation runs in **Bypass** and you hold **Run scripts on the host**.
 
 A trigger keeps running after the conversation that created it has ended, so **a trigger an agent creates is saved switched off**: it shows dimmed in the list and runs only once you switch it on. Switching it on keeps it as the agent made it, limited to what that agent may do and to the agents it may hand work to. An agent cannot switch a trigger on, and when it changes what an enabled trigger does (its source, filter or actions), the trigger is switched off until you look at it again; renaming it or switching it off leaves it as it is. The same applies to routines.
 

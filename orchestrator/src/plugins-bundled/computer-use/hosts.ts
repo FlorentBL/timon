@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { apiError } from '../../api-error.js';
 import { NativeComputerError } from '../../native-computer-provider.js';
 import type { ComputerUseApp } from '../../agent-config.js';
-import { getDevice } from '../../users/devices.js';
+import { getDevice, listDevices } from '../../users/devices.js';
 
 /** A host is offline once it has not announced itself for this long (it does every 15 s). */
 export const HOST_OFFLINE_MS = 45_000;
@@ -35,6 +35,10 @@ export type HostCommand = {
   command: string;
   args: Record<string, unknown>;
   allowedApps: ComputerUseApp[];
+  /** The agent's own "All applications" switch, its exclusions and its default mode: the host intersects them with its policy. */
+  allApps?: true;
+  excludedApps?: string[];
+  mode?: ComputerUseApp['mode'];
 };
 
 type Pending = {
@@ -51,6 +55,8 @@ type Host = {
   platform: string;
   /** The desktop's own `status` answer, opaque to this daemon. */
   status: unknown;
+  /** The agents of this daemon whose request the host's person has not answered yet (announced by the host). */
+  pendingAgents: string[];
   lastSeen: number;
   queue: Pending[];
   inflight: Pending | null;
@@ -59,12 +65,12 @@ type Host = {
 
 const hosts = new Map<string, Host>();
 
-export type HostView = { id: string; name: string; platform: string; status: unknown; online: boolean; lastSeen: number };
+export type HostView = { id: string; name: string; platform: string; status: unknown; pendingAgents: string[]; online: boolean; lastSeen: number };
 
 function isOnline(host: Host, now: number): boolean { return now - host.lastSeen <= timing.offlineMs; }
 
 /** The host announces itself: registers it, or refreshes its name, platform and status. */
-export function announceHost(input: { id: string; ownerUserId: string | null; name: string; platform: string; status: unknown }, now = Date.now()): HostView | null {
+export function announceHost(input: { id: string; ownerUserId: string | null; name: string; platform: string; status: unknown; pending?: string[] }, now = Date.now()): HostView | null {
   let host = hosts.get(input.id);
   if (!host) {
     if (hosts.size >= HOSTS_MAX) {
@@ -73,19 +79,20 @@ export function announceHost(input: { id: string; ownerUserId: string | null; na
       if (!stale) return null;
       hosts.delete(stale.id);
     }
-    host = { id: input.id, ownerUserId: input.ownerUserId, name: input.name, platform: input.platform, status: input.status, lastSeen: now, queue: [], inflight: null, waiter: null };
+    host = { id: input.id, ownerUserId: input.ownerUserId, name: input.name, platform: input.platform, status: input.status, pendingAgents: [], lastSeen: now, queue: [], inflight: null, waiter: null };
     hosts.set(input.id, host);
   }
   host.ownerUserId = input.ownerUserId;
   host.name = input.name;
   host.platform = input.platform;
   host.status = input.status;
+  host.pendingAgents = input.pending ?? [];
   host.lastSeen = now;
   return view(host, now);
 }
 
 function view(host: Host, now: number): HostView {
-  return { id: host.id, name: host.name, platform: host.platform, status: host.status, online: isOnline(host, now), lastSeen: host.lastSeen };
+  return { id: host.id, name: host.name, platform: host.platform, status: host.status, pendingAgents: host.pendingAgents, online: isOnline(host, now), lastSeen: host.lastSeen };
 }
 
 /** What a person sees: their own hosts (every host for a superadmin). */
@@ -201,4 +208,25 @@ export function computerMachineOwnerRefusal(
     return { code: 'computer_machine_not_yours', message: 'This computer is not one of your paired devices: pick a machine of your own account.' };
   }
   return null;
+}
+
+/** The name a person knows a machine by: what its host announced, else its device's name, else the id. */
+export function machineDisplayName(machineId: string): string {
+  return getHost(machineId)?.name ?? getDevice(machineId)?.name ?? machineId;
+}
+
+/**
+ * A machine as an agent names it: the current name or the id of a device of THIS person (a host announces
+ * itself under its device id). Null when none of their active devices matches, whether it exists or not:
+ * the answer does not tell whose a device is.
+ */
+export function resolveOwnMachine(ownerUserId: string, asked: string): { id: string; name: string } | null {
+  const wanted = asked.trim().toLowerCase();
+  if (!wanted) return null;
+  const own = listDevices(ownerUserId).filter((device) => device.revoked_at === null);
+  const byId = own.find((device) => device.id.toLowerCase() === wanted);
+  const byName = own.filter((device) => (getHost(device.id)?.name ?? device.name).trim().toLowerCase() === wanted || device.name.trim().toLowerCase() === wanted);
+  // A name shared by two devices names none of them: the id decides.
+  const device = byId ?? (byName.length === 1 ? byName[0] : undefined);
+  return device ? { id: device.id, name: machineDisplayName(device.id) } : null;
 }

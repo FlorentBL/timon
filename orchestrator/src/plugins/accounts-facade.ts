@@ -27,8 +27,8 @@ import {
   auditPluginAction, parseAdminInput, PluginAdminError, type AdminCallerScope,
 } from './admin-support.js';
 
-import type { PluginAccountUser, PluginBackendAccount } from './contract/accounts.js';
-export type { PluginAccountUser, PluginBackendAccount } from './contract/accounts.js';
+import type { PluginAccountUser, PluginBackendAccount } from './sdk-contract/accounts.js';
+export type { PluginAccountUser, PluginBackendAccount } from './sdk-contract/accounts.js';
 
 export type ScopedAccounts = {
   users: {

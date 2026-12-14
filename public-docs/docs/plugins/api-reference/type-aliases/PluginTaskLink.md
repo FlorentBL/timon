@@ -5,6 +5,8 @@
 
 > **PluginTaskLink** = `object`
 
+Where a task lives outside Timon (a GitHub card, a Linear issue…).
+
 ## Properties
 
 ### created\_at
@@ -22,6 +24,8 @@
 ### plugin\_id
 
 > **plugin\_id**: `string` \| `null`
+
+Plugin that wrote the link — set by the daemon, never by the caller.
 
 ***
 

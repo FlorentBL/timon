@@ -254,6 +254,16 @@ test('a forge that cannot answer refuses the repair as unavailable', async () =>
   assert.equal(out.code, 'landing_repair_unavailable');
 });
 
+test('checks the account cannot read are no failing check to repair: unavailable, said why', async () => {
+  const before = dbApi.listLandingRepairs(ROW.id).length;
+  view = viewOf({ checks: [], unreadable: ['statusCheckRollup'] });
+  const out = await ask('checks');
+  assert.equal(out.status, 502);
+  assert.equal(out.code, 'landing_repair_unavailable');
+  assert.match(JSON.stringify(out), /cannot read the checks/);
+  assert.equal(dbApi.listLandingRepairs(ROW.id).length, before);
+});
+
 test('review comments: the unresolved threads, bounded, as data; conflict: the merge of the target, never a rebase', async () => {
   threads = { ok: true, threads: Array.from({ length: 15 }, (_, i) => thread(i)), unresolved: 15, truncated: false };
   const comments = await ask('comments');

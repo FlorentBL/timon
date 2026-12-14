@@ -1,5 +1,7 @@
 'use client';
 
+import { glyphOf } from '@/components/agent-avatar';
+import { useAgentLabels } from '@/lib/agent-label';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Area,
@@ -51,6 +53,7 @@ function paletteFor(name: string) {
 }
 
 export function DashboardClient() {
+  const labelOf = useAgentLabels();
   const locale = getLocale();
   const formats = useMemo(() => ({
     number: numberFormat(undefined, locale),
@@ -108,10 +111,10 @@ export function DashboardClient() {
                     className="grid size-[28px] shrink-0 place-items-center rounded-lg text-[10px] font-bold text-[#0c0c0c]"
                     style={{ background: paletteFor(name) }}
                   >
-                    {name.charAt(0).toUpperCase()}
+                    {glyphOf(labelOf(name))}
                   </span>
                   <div className="min-w-0">
-                    <span className="block truncate text-[12px]">{name}</span>
+                    <span className="block truncate text-[12px]">{labelOf(name)}</span>
                     <span className="tabular-nums text-[10px] text-muted-foreground">
                       {m.id.slice(0, 8)}
                     </span>
@@ -235,10 +238,10 @@ export function DashboardClient() {
                   className="grid size-[28px] shrink-0 place-items-center rounded-lg text-[10px] font-bold text-[#0c0c0c]"
                   style={{ background: paletteFor(a.agent) }}
                 >
-                  {a.agent.charAt(0).toUpperCase()}
+                  {glyphOf(labelOf(a.agent))}
                 </span>
                 <div className="min-w-0">
-                  <div className="mb-1.5 truncate text-[12px]">{a.agent}</div>
+                  <div className="mb-1.5 truncate text-[12px]">{labelOf(a.agent)}</div>
                   <div className="relative h-1.5 overflow-hidden rounded bg-muted">
                     <span
                       className="absolute inset-y-0 left-0 rounded bg-gradient-to-r from-primary to-[hsl(var(--salmon-2))]"

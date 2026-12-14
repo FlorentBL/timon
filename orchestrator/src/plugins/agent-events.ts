@@ -19,13 +19,13 @@ import { currentWriteOrigin, type WriteOrigin } from '../write-origin.js';
 import { pluginAgentOrigin } from './agent-origin.js';
 import { createPluginEventSubscriber } from './plugin-event-hub.js';
 
-import type { PluginAgentEventKind, PluginAgentSnapshot, PluginAgentEvent } from './contract/agents.js';
+import type { PluginAgentEventKind, PluginAgentSnapshot, PluginAgentEvent } from './sdk-contract/agents.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginAgentEventKind, PluginAgentOrigin, PluginAgentSnapshot, PluginAgentCreatedEvent,
   PluginAgentUpdatedEvent, PluginAgentDeletedEvent, PluginAgentEvent, PluginAgentEventMap,
   PluginAgentEventHandler,
-} from './contract/agents.js';
+} from './sdk-contract/agents.js';
 
 export const PLUGIN_AGENT_EVENT_KINDS = Object.freeze(['agent_created', 'agent_updated', 'agent_deleted'] as const);
 /** `PluginAgentEventKind` spells this list out in the public contract; compilation fails if they part. */

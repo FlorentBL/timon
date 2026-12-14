@@ -22,11 +22,11 @@ import {
 import type {
   PluginBrowserAnnotation, PluginBrowserAnnotationRef, PluginBrowserAnnotationDetail,
   PluginBrowserAnnotationResolution, PluginBrowserAnnotationFilter,
-} from './contract/browser-annotations.js';
+} from './sdk-contract/browser-annotations.js';
 export type {
   PluginBrowserAnnotation, PluginBrowserAnnotationRef, PluginBrowserAnnotationDetail,
   PluginBrowserAnnotationResolution, PluginBrowserAnnotationFilter,
-} from './contract/browser-annotations.js';
+} from './sdk-contract/browser-annotations.js';
 
 export type ScopedBrowserAnnotations = {
   list(filter?: PluginBrowserAnnotationFilter): PluginBrowserAnnotation[];

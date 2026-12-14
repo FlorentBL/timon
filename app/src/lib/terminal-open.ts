@@ -7,7 +7,7 @@
  */
 
 import type { TerminalOpenRequest, TerminalScope, TerminalSession, TerminalStatus, TerminalUnavailableReason } from './terminal-web';
-import { scopeKey } from './terminal-web';
+import { scopeKey, typedAtPrompt } from './terminal-web';
 
 export const TERMINAL_ISLAND_CONTENT = '@timon/terminal-web:session';
 
@@ -86,7 +86,8 @@ export async function openTerminalSession(
   const pick = pickSession(status.sessions, key, request);
   const session = pick.kind === 'use' ? pick.session : await deps.create({ ...(pick.cwd ? { cwd: pick.cwd } : {}), scope });
   // Queued before the island mounts, so the view that mounts finds it waiting.
-  if (request.insert) deps.insert(session.id, request.insert);
+  // The line is emptied first: a second request types over the first, never glued to it.
+  if (request.insert) deps.insert(session.id, typedAtPrompt(session.shell, request.insert));
   const shown = deps.show({ type: TERMINAL_ISLAND_CONTENT, params: { scope: key, sessionId: session.id } });
   return shown ? { kind: 'opened', sessionId: session.id } : { kind: 'refused', sessionId: session.id };
 }

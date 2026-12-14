@@ -12,7 +12,7 @@
  * type, the routes, the plugin facade and the tests all read it.
  */
 import { z } from 'zod';
-import type { PluginAgentAvatarMode, PluginAgentLook } from './plugins/contract/agents.js';
+import type { PluginAgentAvatarMode, PluginAgentLook } from './plugins/sdk-contract/agents.js';
 import type { Assert, Equals } from './type-equality.js';
 
 /** Head silhouettes. */

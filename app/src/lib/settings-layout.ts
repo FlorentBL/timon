@@ -166,6 +166,7 @@ const GROUP_PLACEMENT: Readonly<Record<string, Placement>> = {
 
 const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   TIMON_BRAIN_VAULT: { category: 'memory', tab: 'obsidian' },
+  TIMON_VAULT_AGENT_WRITE: { category: 'memory', tab: 'obsidian' },
   TIMON_VAULT_MCP_SERVER: { category: 'memory', tab: 'obsidian' },
   TIMON_PREAPPROVED_MCP_TOOLS: { category: 'missions', tab: 'permissions' },
   // What an agent's MCP servers receive, next to what they may call without asking.
@@ -194,6 +195,8 @@ const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   // Switched from the "…" menu of the Updates pane, not as rows of their own under Plugins.
   TIMON_UPDATES_CHECK: { category: 'system', tab: 'updates' },
   TIMON_NOTICES_CHECK: { category: 'system', tab: 'updates' },
+  // The Updates pane's own "Update channel" row.
+  TIMON_UPDATE_CHANNEL: { category: 'system', tab: 'updates' },
 };
 
 /** Bundled plugins whose settings belong to a functional category. */

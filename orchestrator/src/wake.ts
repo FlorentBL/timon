@@ -93,13 +93,14 @@ import {
   switchMissionBackend,
   loadConfig,
 } from './agent.js';
-import { enqueueMissionReturn } from './mission-return.js';
+import { discardLegacyWorkflowReturns, enqueueMissionReturn } from './mission-return.js';
 import { cooldownReason, redirectIfStillDry } from './backend-fallback.js';
 import { agentDir } from './paths.js';
 import { canonicalAgentName } from './agent-config.js';
 import { BackendAccountError } from './backends/account-launch.js';
 import { daemonMessage, decodeDaemonMessage } from './daemon-message.js';
 import { notifyUser } from './notify.js';
+import { reviewReachesCap } from './verification-loop.js';
 import { createNotification } from './notifications.js';
 import { sandboxCascadeNotice } from './sandbox-cascade.js';
 import { mainAgentName, mainAgentNameOrSeed } from './main-agent.js';
@@ -678,6 +679,20 @@ async function routeToOwnerMissions(
   const defer = (missionId: string, msgs: AgentMessageRow[], exactReply: boolean, why: string): void => {
     const tries = (routeDeferrals.get(missionId) ?? 0) + 1;
     routeDeferrals.set(missionId, tries);
+    // A live owner inside an active turn is making progress (a parent long in
+    // `mission_wait`): forking a second mission of the same agent next to it
+    // duplicates the work. The fallback is for an owner that is dead or idle;
+    // a hung turn is the hung reaper's job, which ends it and frees the batch.
+    if (isRunning(missionId) && getTurnState(missionId)?.turnActive) {
+      // Quiet: first deferral, then once per ceiling, not every sweep.
+      if (tries === 1 || tries % MAX_ROUTE_DEFERRALS === 0) {
+        console.log(
+          `[wake] ${agent}: mission ${missionId.slice(0, 8)} busy (${why}) — owner alive in an active turn, ` +
+          `delivery deferred (${tries} sweeps, ${msgs.length} msg)`,
+        );
+      }
+      return;
+    }
     if (exactReply || tries <= MAX_ROUTE_DEFERRALS) {
       console.log(
         `[wake] ${agent}: mission ${missionId.slice(0, 8)} busy (${why}) — delivery deferred ` +
@@ -1420,6 +1435,12 @@ function todoReturnFields(task: TaskRow): Pick<ReturnPayload, 'todo_closed' | 't
   }
 }
 
+/** The review cap this closure stops the chain on, for the pilot. */
+function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached'> {
+  const cap = reviewReachesCap(task);
+  return cap === null ? {} : { review_cap_reached: cap };
+}
+
 /**
  * Send the work return up to the pilot AT TASK CLOSURE.
  *
@@ -1486,6 +1507,7 @@ export function handleTaskDone(taskId: string): void {
       // Its code, for the screen to read the reason in the reader's language.
       blocked_reason_code: decodeDaemonMessage(task.blocked_reason_code),
       group_id: task.group_id,
+      ...capReturnField(task),
       ...todoReturnFields(task),
     }),
   });
@@ -1940,6 +1962,7 @@ export function startWake(): () => void {
   // Every agent with deliverable messages is woken (no longer only *.main),
   // each in its own mission → wakes in parallel (the global cap throttles them).
   try {
+    discardLegacyWorkflowReturns();
     const expired = dbApi.expireStalePending(MESSAGE_STALE_MS);
     if (expired) console.log(`[wake] boot: ${expired} message(s) expired stale message(s)`);
   } catch (err) {

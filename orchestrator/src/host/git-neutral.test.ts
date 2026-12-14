@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -15,6 +15,8 @@ const {
   localGitPath, localRemoteProblem, parseSubmoduleNames, reachedGitUrls, scannedGitConfig,
 } = await import('./git-neutral.js');
 type GitConfigEntry = import('./git-neutral.js').GitConfigEntry;
+const { HOST_CACHE_TTL_MS, setHostCacheClockForTest } = await import('./host-cache.js');
+const { setMissionWritableRootsSource } = await import('./mission-writable.js');
 
 const host = createGenericHost(TimonConfigSchema.parse({}));
 const hasGit = spawnSync('git', ['--version']).status === 0;
@@ -249,6 +251,30 @@ test('the PATH git gets loses every folder a mission can write', () => {
   assert.deepEqual(env.PATH?.split(sep), [kept, join(tmpdir(), 'elsewhere')]);
 });
 
+// The filtered PATH is kept for one cache window: a PATH or a write list that
+// changes is filtered anew at once, a link swapped on disk once the window has passed.
+test('the PATH git gets follows a changed PATH and write list at once, a swapped link within one window', { skip: process.platform === 'win32' }, (t) => {
+  let now = 5_000;
+  setHostCacheClockForTest(() => now);
+  t.after(() => setHostCacheClockForTest(null));
+  const root = mkdtempSync(join(tmpdir(), 'timon-git-path-'));
+  const [a, b, safe] = ['a', 'b', 'safe'].map((name) => join(root, name));
+  for (const dir of [a, b, safe]) mkdirSync(dir);
+  const link = join(root, 'link');
+  symlinkSync(safe, link);
+  assert.equal(neutralGitEnv({ PATH: [a, link].join(delimiter) }).PATH, [a, link].join(delimiter));
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, [a, b, link].join(delimiter), 'a new PATH, filtered at once');
+  setMissionWritableRootsSource(() => [b]);
+  t.after(() => setMissionWritableRootsSource(() => []));
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, [a, link].join(delimiter), 'a new write list, applied at once');
+  rmSync(link);
+  mkdirSync(join(HOME, 'worktrees', 'w'), { recursive: true });
+  symlinkSync(join(HOME, 'worktrees', 'w'), link);
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, [a, link].join(delimiter), 'within the window');
+  now += HOST_CACHE_TTL_MS;
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, a, 'the window passed: the link is read again');
+});
+
 /** Every witness `trappedRepo` plants. */
 const WITNESSES = [
   'alternate-refs', 'filter', 'fsmonitor', 'gpg', 'hook-post-checkout', 'hook-pre-commit',
@@ -442,4 +468,26 @@ test('a configuration scan that fails stops the call', { skip: !hasGit }, async 
   const missing = join(tmpdir(), 'timon-no-such-repo-', String(process.pid));
   const r = await host.execAsync('git', ['-C', missing, 'status'], { timeout: 30_000 });
   assert.notEqual(r.code, 0);
+});
+
+test('concurrent Git reads share a config scan and a later read scans again', { skip: !hasGit }, async (t) => {
+  const repo = mkdtempSync(join(HOME, 'scan-batch-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  assert.equal(host.exec('git', ['init', '-q'], { cwd: repo }).code, 0);
+  const trace = join(repo, 'trace');
+  const previous = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  t.after(() => {
+    if (previous === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = previous;
+  });
+  const scans = () => (readFileSync(trace, 'utf8').match(/built-in: git .*config --list/g) ?? []).length;
+  const read = () => host.execAsync('git', ['status', '--porcelain'], { cwd: repo });
+  const results = await Promise.all([read(), read(), host.execAsync('git', ['-C', repo, 'diff', '--numstat'])]);
+  assert.ok(results.every((result) => result.code === 0));
+  assert.equal(scans(), 1);
+
+  assert.equal(host.exec('git', ['config', 'status.showUntrackedFiles', 'no'], { cwd: repo }).code, 0);
+  assert.equal((await read()).stdout, '');
+  assert.equal(scans(), 2);
 });

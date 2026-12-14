@@ -949,7 +949,7 @@ function ExistingBranchList({
           placeholder={t('taskForm.seriesPlan.branch.search')}
           aria-label={t('taskForm.seriesPlan.branch.search')}
           onChange={(e) => setQuery(e.target.value)}
-          className={cn('h-7 w-full rounded px-2 text-[12px] outline-none placeholder:text-muted-foreground/60', VEIL)}
+          className={cn('h-7 w-full rounded px-2 text-[12px] outline-none placeholder:text-muted-foreground/60 [@media_(pointer:coarse)]:text-[16px]', VEIL)}
           data-testid="plan-branch-search"
         />
       )}
@@ -1107,7 +1107,7 @@ function BranchField({
                   autoComplete="off"
                   aria-invalid={refused}
                   onChange={(e) => onTopic(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent outline-none disabled:opacity-70"
+                  className="min-w-0 flex-1 bg-transparent outline-none disabled:opacity-70 [@media_(pointer:coarse)]:text-[16px]"
                   data-testid="plan-branch-input"
                 />
               </div>
@@ -1477,7 +1477,7 @@ export function SeriesPlanForm({
         onChange={(e) => setNote(e.target.value)}
         placeholder={t('taskForm.seriesPlan.notePlaceholder')}
         className={cn(
-          'min-h-[52px] w-full resize-y rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug transition-colors',
+          'min-h-[52px] w-full resize-y rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug transition-colors [@media_(pointer:coarse)]:text-[16px]',
           'placeholder:text-muted-foreground/60 focus-visible:bg-foreground/[0.06] dark:focus-visible:bg-foreground/[0.10] disabled:opacity-70',
           VEIL,
           FOCUS_RING,

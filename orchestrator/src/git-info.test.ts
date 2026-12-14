@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GitNoAnswerError, gitDashboard, gitInfo, gitLog, gitWorktrees, parseNumstat } from './git.js';
+import { GitNoAnswerError, gitCheckout, gitDashboard, gitInfo, gitLog, gitWorktrees, parseNumstat } from './git.js';
 import { getHost } from './host/index.js';
 import type { ExecOpts } from './host/types.js';
 import { agentConfig, agentDir } from './paths.js';
@@ -202,6 +202,39 @@ test('a read gets more than a blink: 1.5 s told a busy machine it had no reposit
     return withoutClock(name, args, opts);
   });
   await gitInfo('project-agent', project);
-  assert.equal(budgets.length, 7);
+  assert.equal(budgets.length, 4, 'one metadata read and no second probe for the same project folder');
   for (const ms of budgets) assert.ok(ms >= 5000, `a git read has ${ms} ms`);
+});
+
+test('Git reads share concurrent work, expire, and catch up immediately after checkout', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'timon-git-read-cache-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = repoWithCommit(root, 'cache');
+  git(repo, 'branch', 'other');
+  agentOn('cache-agent', repo);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const exec = t.mock.method(getHost(), 'execAsync', withoutClock);
+  const read = () => Promise.all([
+    gitInfo('cache-agent', repo, true),
+    gitDashboard(repo, true),
+    gitWorktrees(repo, true),
+  ]);
+  const [first, concurrent] = await Promise.all([read(), read()]);
+  assert.deepEqual(concurrent, first);
+  assert.equal(exec.mock.calls.filter(({ arguments: [, args] }) => args.includes('status')).length, 1);
+  assert.equal(exec.mock.calls.filter(({ arguments: [, args] }) => args.includes('--is-inside-work-tree')).length, 1);
+  assert.equal(exec.mock.calls.filter(({ arguments: [, args] }) => args.includes('worktree') && args.includes('list')).length, 1);
+
+  const spawns = exec.mock.callCount();
+  assert.deepEqual(await read(), first);
+  assert.equal(exec.mock.callCount(), spawns);
+  writeFileSync(join(repo, 'a.txt'), 'edited\n');
+  now += 5_001;
+  const [agent, dash] = await read();
+  assert.equal(agent.dirty, true);
+  assert.deepEqual(dash.unstaged, ['a.txt']);
+  assert.equal((await gitCheckout(repo, 'other')).ok, true);
+  const [checkedOut] = await read();
+  assert.equal(checkedOut.branch, 'other');
 });

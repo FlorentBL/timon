@@ -234,7 +234,7 @@ test('every guard test exists and reads inert content, not the workflows', () =>
 const ci = readWorkflow('ci.yml');
 
 test('ci.yml: the changes job runs the base\'s classifier on the merge commit, without credentials', () => {
-  assert.deepEqual([...ci.jobs().keys()], ['changes', 'test', 'docs']);
+  assert.deepEqual([...ci.jobs().keys()], ['changes', 'test', 'docs', 'npm-packages']);
   assert.equal(ci.keyOf('changes', 'needs'), undefined);
   assert.equal(ci.keyOf('changes', 'if'), undefined, 'it runs on every event, the script decides');
   assert.deepEqual(ci.blockOf('changes', 'permissions'), ['      contents: read', '      actions: read'], 'reads runs and artifacts, writes nothing');
@@ -508,4 +508,25 @@ test('ci.yml: a tested push drops Linux and the docs build, never macOS or Windo
   assert.equal(ci.keyOf('docs', 'name'), 'public docs policy', 'a required check keeps its name');
   assert.equal(ci.keyOf('docs', 'needs'), 'changes');
   assert.equal(ci.keyOf('docs', 'if'), `\${{ !cancelled() && !(${tested}) }}`, 'skipped on a tested push only, even when changes fails');
+});
+
+test('ci.yml: the npm packages are built, checked as a consumer gets them, packed and held to MIT, as release.yml publishes them', () => {
+  assert.equal(ci.keyOf('npm-packages', 'needs'), 'changes');
+  // Inert content only, or a push whose pull request tested the tree: nothing to build.
+  assert.equal(ci.keyOf('npm-packages', 'if'), "${{ !cancelled() && !(needs.changes.result == 'success' && (needs.changes.outputs.suites == 'guards' || github.event_name == 'push' && needs.changes.outputs.suites == 'tested')) }}");
+  const body = ci.job('npm-packages').join('\n');
+  assert.doesNotMatch(body, /secrets\.|github\.token|id-token/);
+  assert.match(body, /persist-credentials: false/);
+  for (const name of ['sdk', 'provider-testing']) {
+    const step = ci.stepNamed('npm-packages', `Build and check the ${name === 'sdk' ? 'SDK' : 'provider bench'} as a plugin author gets it`);
+    assert.match(step, new RegExp(`working-directory: packages/${name}$`, 'm'));
+    assert.match(step, /npm run build\n\s+npm run verify-consumer/);
+  }
+  const pack = ci.stepNamed('npm-packages', 'Pack both packages without writing them');
+  assert.match(pack, /for package in sdk provider-testing; do/);
+  assert.match(pack, /npm pack --dry-run --ignore-scripts/);
+  const mit = ci.stepNamed('npm-packages', "The SDK's dist is MIT only");
+  assert.match(mit, /working-directory: orchestrator/);
+  assert.match(mit, /npm test -- src\/backends\/sdk-mit-dist\.test\.ts src\/backends\/sdk-publish\.test\.ts$/m);
+  for (const file of ['sdk-mit-dist.test.ts', 'sdk-publish.test.ts']) assert.ok(existsSync(join(ROOT, 'orchestrator', 'src', 'backends', file)), file);
 });

@@ -3,9 +3,9 @@
 /**
  * What the occupant of a project's window reads (`project-edit-dialog.tsx`):
  * the project, and the gestures the host keeps. The occupant draws the window
- * and holds the draft; the host reads the record, writes it, deletes the
- * project and settles the fate of its agents, so a replacement never needs a
- * route of the daemon.
+ * (the product's is the project's side panel) and holds the draft; the host
+ * reads the record, writes it, deletes the project and settles the fate of
+ * its agents, so a replacement never needs a route of the daemon.
  *
  * Internal for now: the slot `project.edit.dialog` is reserved, not declared,
  * and this hook is not exported by `@timon/ui`. Both reach the SDK with the
@@ -24,7 +24,17 @@ export type ProjectEditFields = {
   workspace: string;
   cwd: string;
   speech: string;
+  /** The manual status: `archived`, or anything else a live project carries (empty = none). */
+  status: string;
 };
+
+/**
+ * How a write went: the record as stored once it succeeded, else the field the
+ * refusal is about (`null` when it names none) and the words to show under it.
+ */
+export type ProjectWriteResult =
+  | { ok: true; fields: ProjectEditFields }
+  | { ok: false; field: keyof ProjectEditFields | null; error: string };
 
 /** The agents a deletion was refused for, and where they could go. */
 export type ProjectAgentsFate = { agents: string[]; others: string[] };
@@ -33,19 +43,38 @@ export type ProjectAgentsFate = { agents: string[]; others: string[] };
 export type ProjectAgentsChoice = { mode: 'delete' | 'detach' } | { mode: 'move'; to: string };
 
 export type ProjectEditDialogValue = {
-  /** `null` = creation; otherwise the slug of the project being edited. */
+  /**
+   * `null` = creation; otherwise the slug of the project being edited. A
+   * creation that succeeds turns into the edition of the new project: the
+   * window stays open on it.
+   */
   slug: string | null;
+  /**
+   * The tab the window opens on, for the project it was opened on (a tab id of
+   * `project-panel/`, e.g. `project`; `settings` is its former name); absent,
+   * the first tab.
+   */
+  initialTab?: string;
   /** The stored record once read (edit only); `null` while it is read, on creation, or when it cannot be read. */
   project: ProjectEditFields | null;
-  /** The gesture under way: the occupant greys its buttons. */
+  /** The gesture under way: a write (one or several fields) or the deletion. */
   busy: 'save' | 'delete' | null;
   /**
-   * Creates or updates the project from `fields`; empty fields are left out.
-   * The host says how it went (a refused slug, the daemon's refusal, a
-   * working directory it cannot use), closes the window and resolves `true`
-   * once written.
+   * Creates the project from `fields`, or rewrites every field of the one
+   * edited; empty fields are left out. A refusal comes back with its field (a
+   * refused slug, a name missing, the daemon's refusal), never as a toast: the
+   * occupant shows it under the field. The window stays open: on creation,
+   * `slug` becomes the new project's.
    */
-  save: (fields: ProjectEditFields) => Promise<boolean>;
+  save: (fields: ProjectEditFields) => Promise<ProjectWriteResult>;
+  /**
+   * Writes the fields of `patch` alone on the project edited (edit only; its
+   * slug is not one of them, the daemon has no rename). An empty value clears
+   * the field, except the name, which is refused. A refusal names the field.
+   */
+  update: (patch: Partial<Omit<ProjectEditFields, 'slug'>>) => Promise<ProjectWriteResult>;
+  /** The last write that succeeded since the window opened, in epoch ms; 0 for none. */
+  savedAt: number;
   /**
    * Deletes the project after asking for confirmation (edit only, `null` on
    * creation). When agents are left in it, the daemon refuses and `fate`

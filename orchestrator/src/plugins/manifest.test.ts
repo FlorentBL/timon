@@ -52,6 +52,23 @@ test('a complete manifest is accepted as is', () => {
   assert.deepEqual(res.manifest.client?.external, []);
 });
 
+test('MCP attachment declarations require API 26, a permission and a public HTTP endpoint shape', () => {
+  const permissions = ['mcp:attach'];
+  const server = { id: 'search', url: 'https://mcp.example.test/tools' };
+  const read = (decl: unknown) => readManifest(pkg({ permissions, mcpServers: [decl] }));
+  assert.ok(read(server).ok);
+  assert.ok(read({ ...server, url: 'http://93.184.216.34/mcp' }).ok);
+  assert.equal(readManifest(pkg({ apiVersion: 25, permissions, mcpServers: [server] })).ok, false);
+  assert.equal(readManifest(pkg({ mcpServers: [server] })).ok, false);
+  assert.equal(readManifest(pkg({ permissions })).ok, false);
+  assert.equal(read({ ...server, type: 'stdio', command: 'tool' }).ok, false);
+  for (const url of [
+    'file://example.test/mcp', 'https://127.0.0.1/mcp', 'https://[::1]/mcp', 'https://alias.localhost/mcp',
+    'https://user:pass@mcp.example.test/tools', 'https://mcp.example.test/tools?key=example',
+    'https://mcp.example.test/tools#example',
+  ]) assert.equal(read({ ...server, url }).ok, false, url);
+});
+
 test('a minimal manifest gets safe defaults', () => {
   const res = readManifest(pkg({}));
   assert.ok(res.ok);
@@ -415,7 +432,9 @@ test('the public permissions page lists the sensitive permissions in the order o
   const end = text.indexOf('\n## ', start + 1);
   const section = text.slice(start, end === -1 ? undefined : end);
   const listed = [...section.matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
-  assert.deepEqual(listed, [...SENSITIVE_PLUGIN_PERMISSIONS]);
+  // google:use stays off the public page until Google verifies the app behind ctx.google.
+  const unpublished: readonly string[] = ['google:use'];
+  assert.deepEqual(listed, SENSITIVE_PLUGIN_PERMISSIONS.filter((p) => !unpublished.includes(p)));
 });
 
 // TODO #578: the SDK reference showed `PluginManifest` as `Omit<PluginManifestFields, 'kind'> & …`
@@ -781,6 +800,10 @@ test('a slot opened by API 17 needs a manifest that declares it', () => {
     assert.ok(res.ok, res.ok ? '' : res.message);
   }
   assert.equal(SLOT_API_VERSIONS['updates.dialog'], 17);
+  assert.equal(SLOT_API_VERSIONS['agents.canvas.style'], 23);
+  assert.equal(SLOT_API_VERSIONS['agents.help.item'], 23);
+  assert.equal(SLOT_API_VERSIONS['agents.workspace.selector'], 23);
+  assert.equal(SLOT_API_VERSIONS['agents.workspace.menu'], 23);
 });
 
 test('a slot opened by API 19 needs a manifest that declares it', () => {
@@ -793,6 +816,16 @@ test('a slot opened by API 19 needs a manifest that declares it', () => {
   assert.equal(SLOT_API_VERSIONS['kanban.todo.landing'], 19);
 });
 
+test('the project.signal slot opens with API 24', () => {
+  // A host 23 has neither the slot nor `useProjectSignal`: a line declared at
+  // 23 would load there and its browser half die on the missing export.
+  assert.match(refusal(pkg({ apiVersion: 23, client: { slots: ['project.signal'] } })),
+    /names `project\.signal`, which needs `apiVersion: 24`/);
+  const res = readManifest(pkg({ apiVersion: 24, client: { slots: ['project.signal'] } }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.equal(SLOT_API_VERSIONS['project.signal'], 24);
+});
+
 test('http:public-images needs API 20 and is shown apart at install', () => {
   // A host 19 has no `ctx.fetchPublicImage`: the plugin would load there and
   // find the member missing, without a word to its author.
@@ -802,6 +835,39 @@ test('http:public-images needs API 20 and is shown apart at install', () => {
   assert.ok(res.ok, res.ok ? '' : res.message);
   // No allowlist stands behind it, unlike `http:outbound`: the install sheet is the consent.
   assert.ok((SENSITIVE_PLUGIN_PERMISSIONS as readonly string[]).includes('http:public-images'));
+});
+
+test('business events between plugins need API 22: a released host 21 refuses them as unknown permissions', () => {
+  // Without the guard a host 21 answers with an unknown-permission error that hides the cause.
+  const listens = ['acme-mail:mail.received@1'];
+  assert.match(refusal(pkg({ apiVersion: 21, permissions: ['events:listen'], listens })),
+    /permission `events:listen` .* needs `apiVersion: 22` or later/);
+  assert.match(refusal(pkg({ apiVersion: 21, listens })), /`listens` .* needs `apiVersion: 22` or later/);
+  assert.match(refusal(pkg({ apiVersion: 21, permissions: ['events:publish', 'events:publish:users'] })),
+    /permission `events:publish:users` .* needs `apiVersion: 22` or later/);
+  for (const manifest of [{ permissions: ['events:listen'], listens }, { permissions: ['events:publish', 'events:publish:users'] }]) {
+    const res = readManifest(pkg({ apiVersion: 22, ...manifest }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+  }
+  // The business events of API 3 stay open to a plugin that declared 3.
+  assert.ok(readManifest(pkg({ apiVersion: 3, permissions: ['events:register', 'events:publish'] })).ok);
+});
+
+test('ctx.google needs API 22, the sensitive google:use permission and a google block, together', () => {
+  // A host 21 has no `ctx.google`: the plugin would load there and find the member missing.
+  const google = { scopes: ['gmail.readonly', 'gmail.compose'], why: 'Prepares replies.' };
+  assert.match(refusal(pkg({ apiVersion: 21, permissions: ['google:use'], google })),
+    /`ctx\.google` .* needs `apiVersion: 22` or later/);
+  assert.match(refusal(pkg({ apiVersion: 22, google })), /`google` requires permission `google:use`/);
+  assert.match(refusal(pkg({ apiVersion: 22, permissions: ['google:use'] })),
+    /permission `google:use` requires a `google` block/);
+  // Timon never asks Google for full mail, settings or full Drive: they cannot be declared.
+  for (const scopes of [['mail.google.com/'], ['drive'], [], ['gmail.readonly', 'gmail.readonly']]) {
+    assert.equal(readManifest(pkg({ apiVersion: 22, permissions: ['google:use'], google: { scopes } })).ok, false, scopes.join(','));
+  }
+  const res = readManifest(pkg({ apiVersion: 22, permissions: ['google:use'], google }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.ok((SENSITIVE_PLUGIN_PERMISSIONS as readonly string[]).includes('google:use'));
 });
 
 test('the job and Publish on GitHub dialogs join wave 19', () => {

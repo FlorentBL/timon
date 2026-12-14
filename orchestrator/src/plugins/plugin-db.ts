@@ -16,7 +16,7 @@
 import Database from 'better-sqlite3';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { PluginSqlDatabase, PluginSqlStatement } from './contract/core.js';
+import type { PluginSqlDatabase, PluginSqlStatement } from './sdk-contract/core.js';
 
 /** File name of a plugin's database inside its data folder. */
 export const PLUGIN_DB_FILE = 'plugin.db';

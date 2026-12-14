@@ -50,7 +50,7 @@ import { dbApi, type TaskRow } from './db.js';
 import { settingBool, settingInt } from './settings.js';
 import { WORKTREES_ROOT, currentBranch, deleteBranchGuarded, removeWorktreeGuarded } from './worktree.js';
 import { disposeDoneTaskWorktree, taskHolders } from './worktree-service.js';
-import { classifyOrphan, isWithinGrace } from './worktree-gc-guards.js';
+import { classifyOrphan, clearFailure, inBackoff, isWithinGrace, recordFailure } from './worktree-gc-guards.js';
 import { purgeShell, sweepShells } from './worktree-shell.js';
 import { removeBuildCaches } from './worktree-build-cache.js';
 import { execFileHost } from './host/index.js';
@@ -93,6 +93,13 @@ async function branchExists(repo: string, branch: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** A removal that was kept or failed: remembered, so it is not probed again at once, and said once. */
+function noteFailure(path: string, label: string, reason: string, now: number): void {
+  const { failures, log } = recordFailure(path, now);
+  if (log === 'first') console.warn(`[worktree-gc] ${label} kept: ${reason}`);
+  else if (log === 'give-up') console.warn(`[worktree-gc] ${label} kept ${failures} times in a row (${reason}); retrying hourly, remove it by hand if it is not needed`);
 }
 
 /** `awaiting`: integrated into a branch that has not landed yet. */
@@ -157,10 +164,12 @@ function integratedHolders(task: TaskRow, repo: string): string[] | null {
  *  descendants inherit the parent's worktree through the deps): the removal
  *  detaches it from all of them at once, so each task is read again first and
  *  the ones already detached are skipped. */
-async function collectFromTasks(graceMs: number, now: number): Promise<Outcome> {
+async function collectFromTasks(tasks: TaskRow[], graceMs: number, now: number, prune: Set<string>): Promise<Outcome> {
   const out: Outcome = { disposed: 0, kept: 0, awaiting: 0 };
+  // The chain shares one worktree: it is probed once per sweep, not once per task row.
+  const seen = new Set<string>();
 
-  for (const listed of dbApi.listTasks()) {
+  for (const listed of tasks) {
     if (!listed.worktree_path || !listed.branch_name) continue;
     // BLOCKED is NOT terminal: its worktree carries work to resume.
     if (listed.status !== 'DONE') continue;
@@ -180,24 +189,35 @@ async function collectFromTasks(graceMs: number, now: number): Promise<Outcome> 
       holders = integrated;
     }
 
+    // The probes that cost git processes start here, once per folder.
+    if (seen.has(listed.worktree_path)) continue;
+    seen.add(listed.worktree_path);
     const task = dbApi.getTask(listed.id);
     if (!task || task.status !== 'DONE' || !task.worktree_path || !task.branch_name) continue;
+    if (inBackoff(task.worktree_path, now)) {
+      out.kept += 1;
+      continue;
+    }
     // Only count what really existed: the database keeps pointers to
     // worktrees unmounted long ago, counting them would announce hundreds of
     // imaginary deletions.
     const existed = existsSync(task.worktree_path) || (await branchExists(repo, task.branch_name));
     try {
-      const result = await disposeDoneTaskWorktree(task, repo, holders ? { holders } : {});
+      const result = await disposeDoneTaskWorktree(task, repo, { holders, gc: true });
       if (!result.ok) {
         out.kept += 1;
+        if (result.gitFailed) noteFailure(task.worktree_path, task.branch_name, result.reason, now);
         continue;
       }
+      clearFailure(task.worktree_path);
       if (existed && (result.folder === 'removed' || result.branch === 'deleted')) {
+        prune.add(repo);
         out.disposed += 1;
         console.log(`[worktree-gc] disposed ${task.branch_name} (task ${task.id.slice(0, 8)} DONE, ${holders ? `in ${task.base_branch ?? 'its base'}` : 'merged'})`);
       }
     } catch (err) {
-      console.warn(`[worktree-gc] failed on ${task.branch_name}: ${(err as Error).message}`);
+      out.kept += 1;
+      noteFailure(task.worktree_path, task.branch_name, (err as Error).message, now);
     }
   }
   return out;
@@ -214,9 +234,8 @@ async function collectFromTasks(graceMs: number, now: number): Promise<Outcome> 
  *  task that is not DONE is never touched, read again right before the
  *  deletion. A fresh branch has no commit of its own, so git calls it
  *  "merged" — that is how a live task lost its worktree on 2026-09-20. */
-async function collectDetachedBranches(graceMs: number, now: number): Promise<Outcome> {
+async function collectDetachedBranches(tasks: TaskRow[], graceMs: number, now: number): Promise<Outcome> {
   const out: Outcome = { disposed: 0, kept: 0, awaiting: 0 };
-  const tasks = dbApi.listTasks();
   const claimed = new Set(
     tasks.filter((t) => t.status !== 'DONE' && t.branch_name).map((t) => t.branch_name),
   );
@@ -245,7 +264,7 @@ async function collectDetachedBranches(graceMs: number, now: number): Promise<Ou
       if (!fresh || fresh.status !== 'DONE' || fresh.worktree_path || fresh.branch_name !== branch) return false;
       return !dbApi.listTasks().some((t) => t.branch_name === branch && (t.status !== 'DONE' || t.worktree_path));
     };
-    const result = await deleteBranchGuarded(repo, branch, holders, stillClaimed);
+    const result = await deleteBranchGuarded(repo, branch, holders, stillClaimed, true);
     if (result.branch === 'kept') {
       // Typically not merged, or checked out elsewhere: the next pass reads it again.
       out.kept += 1;
@@ -263,17 +282,22 @@ async function collectDetachedBranches(graceMs: number, now: number): Promise<Ou
 /** Folders of `~/.timon/worktrees/` no task talks about any more — task
  *  deleted from the database, or worktree recreated under another path. The DB cannot
  *  see them: the disk has to be listed. */
-async function collectOrphans(known: Set<string>, graceMs: number, now: number): Promise<Outcome> {
+async function collectOrphans(known: Set<string>, graceMs: number, now: number, prune: Set<string>): Promise<Outcome> {
   const out: Outcome = { disposed: 0, kept: 0, awaiting: 0 };
   if (!existsSync(WORKTREES_ROOT)) return out;
 
   for (const entry of readdirSync(WORKTREES_ROOT)) {
     const path = join(WORKTREES_ROOT, entry);
     // The folder carries its task's id: a task in the database is enough to
-    // claim it, even if its worktree_path column is not written yet.
+    // claim it, even if its worktree_path column is not written yet — unless
+    // that task is DONE, past its grace and records no worktree: it let go of
+    // the folder and nothing but the disk still names it.
+    const owner = dbApi.getTask(entry);
+    const released = Boolean(owner && owner.status === 'DONE' && !owner.worktree_path && !tooFresh(owner, graceMs, now));
     const verdict = classifyOrphan({
       isKnownPath: known.has(path),
-      taskExists: Boolean(dbApi.getTask(entry)),
+      taskExists: Boolean(owner),
+      taskReleased: released,
       withinGrace: isWithinGrace(path, graceMs, now),
     });
     if (verdict === 'skip') continue;
@@ -290,27 +314,56 @@ async function collectOrphans(known: Set<string>, graceMs: number, now: number):
       continue;
     }
 
+    if (inBackoff(path, now)) {
+      out.kept += 1;
+      continue;
+    }
+
+    // A released task's work must be where its task says (merge sha, base,
+    // HEAD) and, on an integration branch, its chain must have settled.
+    let holders: string[] = ['HEAD'];
+    if (owner) {
+      if (hasLanded(owner, repo)) holders = taskHolders(owner);
+      else {
+        const integrated = integratedHolders(owner, repo);
+        if (!integrated) {
+          out.awaiting += 1;
+          continue;
+        }
+        holders = integrated;
+      }
+    }
+
     // Its own branch only (a task's or a merger's), read from the folder.
     const checkedOut = await currentBranch(path);
     const branch = checkedOut === `timon/task/${entry}` || checkedOut === `timon/merge/${entry}` ? checkedOut : null;
-    const unclaimed = (): boolean => !dbApi.getTask(entry) && !dbApi.listTasks().some((t) => t.worktree_path === path);
+    const unclaimed = (): boolean => {
+      const task = dbApi.getTask(entry);
+      if (task && (task.status !== 'DONE' || task.worktree_path)) return false;
+      return !dbApi.listTasks().some((t) => t.worktree_path === path || (branch !== null && t.status !== 'DONE' && t.branch_name === branch));
+    };
     try {
       const result = await removeWorktreeGuarded({
         path,
         sourceRepo: repo,
-        holders: ['HEAD'],
+        holders,
         branch,
+        gc: true,
         claim: () => (unclaimed() ? () => undefined : null),
         stillClaimed: unclaimed,
       });
       if (!result.ok) {
         out.kept += 1;
+        if (result.gitFailed) noteFailure(path, `orphan ${entry.slice(0, 8)}`, result.reason, now);
         continue;
       }
+      clearFailure(path);
+      if (result.folder === 'removed') prune.add(repo);
       out.disposed += 1;
-      console.log(`[worktree-gc] disposed orphan ${entry.slice(0, 8)} (no task in the database)`);
+      console.log(`[worktree-gc] disposed orphan ${entry.slice(0, 8)} (${owner ? 'its task is DONE and records no worktree' : 'no task in the database'})`);
     } catch (err) {
-      console.warn(`[worktree-gc] failed on orphan ${entry.slice(0, 8)}: ${(err as Error).message}`);
+      out.kept += 1;
+      noteFailure(path, `orphan ${entry.slice(0, 8)}`, (err as Error).message, now);
     }
   }
   return out;
@@ -321,10 +374,10 @@ async function collectOrphans(known: Set<string>, graceMs: number, now: number):
  * task naming the folder is DONE and past the grace: the folder stays for its
  * landing or its unmerged work, the cache git ignores does not.
  */
-async function collectBuildCaches(graceMs: number, now: number): Promise<number> {
+async function collectBuildCaches(snapshot: TaskRow[], graceMs: number, now: number): Promise<number> {
   if (!settingBool('TIMON_WORKTREE_GC_BUILD_CACHE')) return 0;
   const owners = new Map<string, TaskRow[]>();
-  for (const t of dbApi.listTasks()) {
+  for (const t of snapshot) {
     if (!t.worktree_path) continue;
     owners.set(t.worktree_path, [...(owners.get(t.worktree_path) ?? []), t]);
   }
@@ -351,15 +404,17 @@ export async function reconcileStaleWorktrees(): Promise<void> {
 
   const graceMs = Math.max(0, settingInt('TIMON_WORKTREE_GC_GRACE_MIN')) * 60_000;
   const now = Date.now();
+  const tasks = dbApi.listTasks();
+  const prune = new Set<string>();
 
   const known = new Set(
-    dbApi.listTasks().map((t) => t.worktree_path).filter((p): p is string => Boolean(p)),
+    tasks.map((t) => t.worktree_path).filter((p): p is string => Boolean(p)),
   );
 
-  const fromTasks = await collectFromTasks(graceMs, now);
-  const detached = await collectDetachedBranches(graceMs, now);
-  const orphans = await collectOrphans(known, graceMs, now);
-  await collectBuildCaches(graceMs, now);
+  const fromTasks = await collectFromTasks(tasks, graceMs, now, prune);
+  const detached = await collectDetachedBranches(tasks, graceMs, now);
+  const orphans = await collectOrphans(known, graceMs, now, prune);
+  await collectBuildCaches(tasks, graceMs, now);
 
   // The two passes above start from the database, and a shell is precisely
   // what the database forgot: `clearTaskWorktree` drops the path once the
@@ -367,6 +422,7 @@ export async function reconcileStaleWorktrees(): Promise<void> {
   // existing task. So the disk is swept directly, sparing only what a
   // non-DONE task still claims.
   const live = new Set<string>();
+  // Use fresh ownership for the filesystem sweep, after the awaited passes.
   for (const t of dbApi.listTasks()) {
     if (t.status === 'DONE') continue;
     live.add(t.id);
@@ -384,7 +440,7 @@ export async function reconcileStaleWorktrees(): Promise<void> {
 
   // The kept branches are told once per pass, aggregated: it is a piece of
   // information ("unintegrated work is lying around"), not an alert to repeat
-  // line by line every two minutes.
+  // line by line at each interval.
   console.log(
     `[worktree-gc] ${disposed} worktree(s) disposed` +
     (kept > 0 ? `, ${kept} kept — not merged, not clean or still in use, deletion refused` : '') +
@@ -394,13 +450,22 @@ export async function reconcileStaleWorktrees(): Promise<void> {
   // `worktree prune` removes the entries whose folder disappeared under git.
   // Without it, `git worktree list` keeps ghosts that block a
   // recreation at the same path.
-  const repos = new Set<string>();
-  for (const t of dbApi.listTasks()) {
-    const cwd = repoOfAgent(t.agent_name);
-    if (cwd) repos.add(cwd);
-  }
-  for (const repo of repos) {
+  for (const repo of prune) {
     try { await exec('git', ['-C', repo, 'worktree', 'prune'], { timeout: 10_000 }); }
-    catch { /* repo unavailable: the next pass will retry */ }
+    catch { /* repo unavailable */ }
   }
+}
+
+const WORKTREE_GC_INTERVAL_MS = 10 * 60_000;
+
+/** Reconciliation also checks more urgent invariants on a shorter interval. */
+export function createWorktreeGcRunner(run = reconcileStaleWorktrees): () => Promise<void> {
+  let next = -Infinity;
+  return async () => {
+    const now = Date.now();
+    if (now < next) return;
+    next = Infinity;
+    try { await run(); }
+    finally { next = now + WORKTREE_GC_INTERVAL_MS; }
+  };
 }

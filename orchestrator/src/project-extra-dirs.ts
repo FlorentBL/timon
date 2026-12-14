@@ -21,6 +21,8 @@ import {
 } from './agent-extra-dirs.js';
 import { dbApi } from './db.js';
 import { readMetaFile, writeMeta } from './projects.js';
+import { settingBool } from './settings.js';
+import { configuredVaultRoot } from './vault-root.js';
 
 /** What the project row holds, well-formed entries only; never checked against the disk. */
 export function storedProjectExtraDirs(json: string | null | undefined): AgentExtraDir[] {
@@ -90,7 +92,33 @@ export function mergeExtraDirs(...lists: ReadonlyArray<readonly AgentExtraDir[]>
   return [...byPath].map(([path, mode]) => ({ path, mode }));
 }
 
-/** The folders a mission of `agent` in `project` gets: the agent's, then the project's. */
+/**
+ * The configured vault (`TIMON_BRAIN_VAULT`) as a `write` folder of every
+ * mission, unless `TIMON_VAULT_AGENT_WRITE` is off. The preamble and the
+ * project instructions ask agents to note decisions there, yet no agent had it
+ * among its folders: `auto` showed a card, or refused the write on a mission
+ * nobody watches. Checked like any extra folder: a vault set on a whole home
+ * or a folder of credentials is left out.
+ */
+export function vaultWriteDirs(warn: (message: string) => void = () => {}): AgentExtraDir[] {
+  if (!settingBool('TIMON_VAULT_AGENT_WRITE')) return [];
+  const vault = configuredVaultRoot();
+  if (!vault) return [];
+  const problem = extraDirProblem(vault);
+  if (problem) {
+    warn(`vault ${vault} left out of the writable folders: ${problem}`);
+    return [];
+  }
+  return [{ path: resolve(vault), mode: 'write' }];
+}
+
+/**
+ * The folders a mission of `agent` in `project` gets: the agent's, the
+ * project's, then the vault. A vault a person listed for the agent or the
+ * project keeps the mode they gave it, `read` included.
+ */
 export function missionExtraDirs(agent: string, project: string | null | undefined, warn: (message: string) => void = () => {}): AgentExtraDir[] {
-  return mergeExtraDirs(launchExtraDirs(agent, warn), launchProjectExtraDirs(project, warn));
+  const given = mergeExtraDirs(launchExtraDirs(agent, warn), launchProjectExtraDirs(project, warn));
+  const vault = vaultWriteDirs(warn).filter((v) => !given.some((d) => resolve(d.path) === v.path));
+  return mergeExtraDirs(given, vault);
 }

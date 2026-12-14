@@ -23,6 +23,19 @@ export const PI_REASONING_LEVELS = Object.freeze(['low', 'medium', 'high']);
 const LIST_TIMEOUT_MS = 20_000;
 
 /**
+ * Pi prints a token count with one decimal and a unit (`184.3K`, `1M`) or as a bare integer.
+ * @param {string | undefined} cell
+ * @returns {number | undefined} undefined for `-`, an empty cell or a unit it does not know
+ */
+export function parsePiTokenCount(cell) {
+  const match = /^(\d+(?:\.\d+)?)([kKmM]?)$/.exec((cell ?? '').trim());
+  if (!match) return undefined;
+  const factor = { '': 1, k: 1_000, m: 1_000_000 }[/** @type {'' | 'k' | 'm'} */ (match[2].toLowerCase())];
+  const value = Math.round(Number(match[1]) * factor);
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+/**
  * @param {string} output what `pi --list-models` printed
  * @returns {DiscoveredModel[] | null} null when the output is not the table (the list cannot be told)
  */
@@ -34,6 +47,7 @@ export function parsePiModelList(output) {
   const providerCol = header.indexOf('provider');
   const modelCol = header.indexOf('model');
   const thinkingCol = header.indexOf('thinking');
+  const contextCol = header.indexOf('context');
   /** @type {DiscoveredModel[]} */
   const models = [];
   const seen = new Set();
@@ -45,9 +59,12 @@ export function parsePiModelList(output) {
     const slug = `${provider}/${model}`;
     if (seen.has(slug)) continue;
     seen.add(slug);
-    models.push(thinkingCol >= 0 && cells[thinkingCol]?.toLowerCase() === 'yes'
-      ? { slug, supportedReasoningLevels: [...PI_REASONING_LEVELS] }
-      : { slug });
+    const contextWindow = contextCol >= 0 ? parsePiTokenCount(cells[contextCol]) : undefined;
+    models.push({
+      slug,
+      ...(thinkingCol >= 0 && cells[thinkingCol]?.toLowerCase() === 'yes' ? { supportedReasoningLevels: [...PI_REASONING_LEVELS] } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
+    });
   }
   return models;
 }

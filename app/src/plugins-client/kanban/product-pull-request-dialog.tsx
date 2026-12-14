@@ -25,7 +25,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
-  ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleMinus, ExternalLink, GitCommitHorizontal, GitMerge,
+  ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, CircleMinus, ExternalLink, GitCommitHorizontal, GitMerge,
   GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, Lock, MoreHorizontal, RefreshCw, ScrollText, Tag, X,
 } from 'lucide-react';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -326,8 +326,9 @@ const TONE = {
   quiet: 'text-muted-foreground',
 } as const;
 
-const BOX_CHECKS: Record<'none' | 'failed' | 'pending' | 'passed', BoxLine> = {
+const BOX_CHECKS: Record<'none' | 'unreadable' | 'failed' | 'pending' | 'passed', BoxLine> = {
   none: { icon: CircleMinus, tone: TONE.quiet },
+  unreadable: { icon: CircleHelp, tone: TONE.quiet },
   failed: { icon: CircleAlert, tone: TONE.bad },
   pending: { icon: CircleDot, tone: TONE.warn },
   passed: { icon: CircleCheck, tone: TONE.good },
@@ -363,7 +364,8 @@ const STATUS_LINE = 'flex min-w-0 items-start gap-2 px-1.5 py-1 text-xs font-med
 /** What GitHub says of the pull request's checks, merge state and review decision. */
 function PageLines({ page, onShowChecks }: { page: PullRequestPage; onShowChecks: () => void }) {
   const counts = checkCounts(page.checks);
-  const checks = page.checks.length === 0 ? 'none' : counts.fail > 0 ? 'failed' : counts.pending > 0 ? 'pending' : 'passed';
+  const checks = page.checks.length === 0 ? (checksUnreadable(page) ? 'unreadable' : 'none')
+    : counts.fail > 0 ? 'failed' : counts.pending > 0 ? 'pending' : 'passed';
   const merge = mergeState(page);
   return (
     <>
@@ -372,7 +374,7 @@ function PageLines({ page, onShowChecks }: { page: PullRequestPage; onShowChecks
         <BoxIcon line={BOX_CHECKS[checks]} />
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-medium leading-4">{t(`pullRequests.detail.box.checks.${checks}`)}</span>
-          {checks !== 'none' && (
+          {checks !== 'none' && checks !== 'unreadable' && (
             <span className="block text-[11px] tabular-nums text-muted-foreground">{t('pullRequests.detail.box.checksCount', counts)}</span>
           )}
         </span>
@@ -586,10 +588,17 @@ function CheckRow({ check, readLog: read }: { check: PageCheck; readLog: PullReq
   );
 }
 
+/** The account could not read the checks: an empty list says nothing. */
+function checksUnreadable(page: PullRequestPage): boolean {
+  return page.unreadable?.includes('statusCheckRollup') === true;
+}
+
 const CHECK_ORDER: Record<PageCheck['status'], number> = { fail: 0, pending: 1, pass: 2, skipped: 3 };
 
 function ChecksTab({ page, readLog }: { page: PullRequestPage; readLog: PullRequestDialogValue['readCheckLog'] }) {
-  if (page.checks.length === 0) return <p className="text-xs text-muted-foreground">{t('pullRequests.detail.noChecks')}</p>;
+  if (page.checks.length === 0) {
+    return <p className="text-xs text-muted-foreground">{t(checksUnreadable(page) ? 'pullRequests.detail.checksUnreadable' : 'pullRequests.detail.noChecks')}</p>;
+  }
   const sorted = [...page.checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
   const counts = checkCounts(page.checks);
   return (

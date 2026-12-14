@@ -39,12 +39,12 @@ const TERMINAL = { type: '@timon/terminal-web:session', params: { scope: 'projec
 const BROWSER = { type: '@timon/browser-embedded:view', params: { agent: '<chat-agent>', display: 'auto' } };
 
 /**
- * Pages no tour hides: the chat (reached from Agents), the TIMs, the projects
- * with their Kanban, the Brain, and Settings. A menu that keeps only Cockpit
- * and Agents left a newcomer without the pages the product is built around
- * (TODO #904).
+ * Pages no tour hides: the chat and the projects (both reached from Agents,
+ * whose views hold the project grid), the TIMs, the Kanban, the Brain, and
+ * Settings. A menu that keeps only Cockpit and Agents left a newcomer without
+ * the pages the product is built around (TODO #904).
  */
-export const ESSENTIAL_NAV_PAGES: readonly string[] = ['/', '/agents', '/bots', '/projects', '/kanban', '/brain', '/settings'];
+export const ESSENTIAL_NAV_PAGES: readonly string[] = ['/', '/agents', '/bots', '/kanban', '/brain', '/settings'];
 
 /**
  * The advanced pages a newcomer can do without at first. Only the product's

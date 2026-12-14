@@ -11,6 +11,8 @@
 
 > `optional` **active?**: `boolean`
 
+`true` (default): not dismissed. `false`: dismissed ones only.
+
 ***
 
 ### limit?

@@ -8,17 +8,21 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, test } from 'node:test';
 import { setImmediate as drain, setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { Context } from '@deepseek-ai/cordis';
 import express from 'express';
 import type { PluginWorkflowExecutorDefinition, PluginWorkflowTriggerContext, PluginWorkflowTriggerDefinition } from '../plugins/integration-types.js';
 
 const { db, dbApi } = await import('../db.js');
 const { integrationRegistries, integrationRequestIdentity } = await import('../plugins/integration-host.js');
+const { createPluginContext, daemonHost } = await import('../plugins/context.js');
+const { readManifest } = await import('../plugins/manifest.js');
 const { PluginIntegrationScope } = await import('../plugins/integration-registry.js');
 const { currentPluginOwnerUserId, currentPluginViewer, runPluginRequest } = await import('../plugins/als.js');
 const { rowVisible } = await import('../users/owned.js');
 const { createRun, advance, reconcile, cancelRun } = await import('./engine.js');
 const { armWorkflowTriggers, disarmWorkflowTriggers, tickWorkflowTriggers } = await import('./triggers.js');
-const { publishPluginBusinessEvent, refreshPluginWorkflowTriggers, startPluginWorkflowTriggers } = await import('./plugin-triggers.js');
+const { publishPluginBusinessEvent } = await import('../plugins/business-events.js');
+const { refreshPluginWorkflowTriggers, startPluginWorkflowTriggers } = await import('./plugin-triggers.js');
 const { parseWorkflowDefinition, parseWorkflowDraft, parseStoredWorkflowDefinition } = await import('./schema.js');
 const { workflowNodeSpec } = await import('./nodes/registry.js');
 const { pluginExecutorActive } = await import('./plugin-executors.js');
@@ -104,14 +108,26 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-test('a versioned event reaches its output only for its trusted owner, with durable retry deduplication', async () => {
-  const alice = owner().user; const bob = owner().user;
-  const event = registerEvent();
-  const own = business(alice.id, event.id);
-  const foreign = business(bob.id, event.id);
-  const unowned = business(null, event.id);
+test('a background event uses the named account for workflow delivery and durable retry deduplication', async (t) => {
+  const root = new Context();
+  let ctx!: Context;
+  const fiber = await root.plugin({ name: pluginId, apply(inner: Context) { ctx = inner; } });
+  t.after(() => fiber.dispose());
+  const manifest = readManifest({ timon: { id: pluginId, apiVersion: 22, permissions: ['events:register', 'events:publish', 'events:publish:users'] } });
+  assert.ok(manifest.ok);
+  const plugin = createPluginContext(ctx, { manifest: manifest.manifest, version: '1.0.0' }, daemonHost(root));
+  plugin.businessEvents.register({
+    name: 'message.received', version: 1, payloadSchema: z.object({ text: z.string() }).catchall(z.json()),
+  });
+
+  const alice = owner([`plugin:${pluginId}`, 'events:publish']).user;
+  const bob = owner([`plugin:${pluginId}`, 'events:publish']).user;
+  const event = `${pluginId}:message.received@1`;
+  const own = business(alice.id, event);
+  const foreign = business(bob.id, event);
+  const unowned = business(null, event);
   const input = { id: 'provider-1', payload: { text: 'delivered', identity: { ownerUserId: bob.id } }, identity: { ownerUserId: bob.id } };
-  const [runId] = await publishPluginBusinessEvent(pluginId, event.id, alice.id, input);
+  const [runId] = await plugin.businessEvents.publish(event, input, { ownerUserId: alice.id });
   assert.ok(runId);
   assert.equal((await completed(runId)).status, 'completed');
   assert.equal(dbApi.getWorkflowRun(runId)?.owner_user_id, alice.id);
@@ -119,10 +135,14 @@ test('a versioned event reaches its output only for its trusted owner, with dura
   assert.equal(JSON.parse(dbApi.getWorkflowRun(runId)!.trigger).meta.identity.ownerUserId, alice.id);
   assert.equal(dbApi.listWorkflowRuns(foreign).length, 0);
   assert.equal(dbApi.listWorkflowRuns(unowned).length, 0);
-  assert.deepEqual(await publishPluginBusinessEvent(pluginId, event.id, alice.id, input), []);
+  assert.deepEqual(await plugin.businessEvents.publish(event, input, { ownerUserId: alice.id }), []);
   await stopRuntime(); stopRuntime = startPluginWorkflowTriggers(false);
-  assert.deepEqual(await publishPluginBusinessEvent(pluginId, event.id, alice.id, input), []);
+  assert.deepEqual(await plugin.businessEvents.publish(event, input, { ownerUserId: alice.id }), []);
   assert.equal(dbApi.listWorkflowRuns(own).length, 1);
+  const [bobRun] = await plugin.businessEvents.publish(event, input, { ownerUserId: bob.id });
+  assert.ok(bobRun);
+  assert.equal((await completed(bobRun)).owner_user_id, bob.id);
+  assert.equal(dbApi.listWorkflowRuns(foreign).length, 1);
 });
 
 test('events enforce the registered version, connection and filter', async () => {

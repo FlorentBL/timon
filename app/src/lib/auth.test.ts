@@ -7,6 +7,7 @@ import {
   readAuthMe,
   pageRequiresLogin,
   shouldRedirectOn401,
+  shouldRedirectToEmailCode,
 } from './auth';
 
 test('authentication rejects empty, truncated and HTML responses with safe context', async () => {
@@ -119,3 +120,19 @@ test('on a remote machine, permissions and "is it mine" are the acting account\'
   const older = readAuthMe({ user: localUser, acting: { machine: 'vps', user: remoteUser } });
   assert.equal(meCan(older, 'projects:manage'), true);
 });
+
+test('an invited person who owes the mailed code is sent to /verify-email, which still needs a session', () => {
+  assert.equal(pageRequiresLogin('/verify-email'), true, 'the code is typed from the session the invitation opened');
+  assert.equal(shouldRedirectToEmailCode('/chat', '/api/ui/agents', 'email_code_required'), true);
+  assert.equal(shouldRedirectToEmailCode('/chat', '/api/ui/agents', 'forbidden'), false, 'another refusal is the page\'s own');
+  assert.equal(shouldRedirectToEmailCode('/chat', '/api/ui/agents', undefined), false);
+  assert.equal(shouldRedirectToEmailCode('/verify-email', '/api/ui/agents', 'email_code_required'), false, 'already there');
+  assert.equal(shouldRedirectToEmailCode('/invite', '/api/ui/agents', 'email_code_required'), false, 'the invitation shows the code in place');
+  assert.equal(shouldRedirectToEmailCode('/login', '/api/ui/agents', 'email_code_required'), false);
+  assert.equal(shouldRedirectToEmailCode('/chat', 'https://elsewhere.test/x', 'email_code_required'), false, 'only our own proxy speaks for the daemon');
+
+  assert.equal(readAuthMe({ user: null, emailCodeRequired: true }).emailCodeRequired, true);
+  assert.equal(readAuthMe({ user: null }).emailCodeRequired, false, 'a daemon older than the field');
+  assert.equal(readAuthMe({ user: null, emailCodeRequired: 'yes' }).emailCodeRequired, false);
+});
+

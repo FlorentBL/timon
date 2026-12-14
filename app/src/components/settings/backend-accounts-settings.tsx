@@ -30,11 +30,12 @@ import {
 } from '@/lib/backend-accounts';
 import { copyToClipboard } from '@/lib/clipboard';
 import { t } from '@/lib/i18n';
+import { formatTime } from '@/lib/intl';
 import { cn } from '@/lib/utils';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 
 const POLL_MS = 1500;
-const field = 'h-7 w-full rounded-md border border-border bg-background px-2 text-[12px]';
+const field = 'h-7 w-full rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 /** An account as the core's directory names it: never an e-mail. */
 type UserOption = { id: string; name: string };
@@ -53,7 +54,9 @@ export function AccountStatusChip({ account }: { account: BackendAccount }): Rea
   const status = accountStatus(account);
   return (
     <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px]', STATUS_TONE[status])}>
-      {t(`backendAccounts.status.${status}`)}
+      {status === 'cooldown' && account.cooldownUntil
+        ? t('backendAccounts.status.cooldownUntil', { time: formatTime(account.cooldownUntil) })
+        : t(`backendAccounts.status.${status}`)}
     </span>
   );
 }

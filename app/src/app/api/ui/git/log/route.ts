@@ -1,4 +1,4 @@
-import { proxyJson } from '@/lib/ui/proxy';
+import { proxyGitRead } from '@/lib/ui/proxy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,5 +11,5 @@ export async function GET(req: Request): Promise<Response> {
     const value = url.searchParams.get(key);
     if (value) qs.set(key, value);
   }
-  return proxyJson('GET', `/api/git/log?${qs}`);
+  return proxyGitRead(req, `/api/git/log?${qs}`);
 }

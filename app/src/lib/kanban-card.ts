@@ -5,7 +5,7 @@
  */
 import type { BackendCatalog, CatalogBackend } from '@/lib/backends';
 import { t } from '@/lib/i18n';
-import { formatDate, formatTime } from '@/lib/intl';
+import { formatDate, formatNumber, formatTime } from '@/lib/intl';
 
 type StatusLookup = ReadonlyMap<string, { status: string }>;
 
@@ -75,6 +75,39 @@ export function pendingPermissionLine(p: PendingPermission, now: number): { labe
   const deadline = p.expires_at === null ? null : t('kanbanPage.card.pendingDeadline', { left: keep(formatWait(p.expires_at - now)) });
   const others = p.count > 1 ? t('kanbanPage.card.pendingOthers', { count: p.count - 1 }) : null;
   return { label, deadline, title: [label, deadline, others].filter(Boolean).join(' · ') };
+}
+
+/** Why the dispatcher holds a ready task, as the daemon sends it (#195). */
+export type DispatchWait = {
+  code: 'load' | 'global_cap' | 'max_parallel' | 'disk' | (string & {});
+  /** English sentence of the daemon journal: a fallback, never shown as is. */
+  reason: string;
+  load1?: number;
+  threshold?: number;
+  current?: number;
+  max?: number;
+  since: number;
+  checked_at: number;
+};
+
+/**
+ * The card's "waiting to start" line of a ready PENDING task the dispatcher
+ * holds: the machine's reason with its figures, and since when.
+ */
+export function dispatchWaitLine(w: DispatchWait, now: number): { label: string; since: string; title: string } {
+  const figure = (n: number | undefined) => formatNumber(n ?? 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const count = (n: number | undefined) => String(n ?? 0);
+  const label = w.code === 'load'
+    ? t('kanbanPage.card.holdLoad', { load: figure(w.load1), threshold: figure(w.threshold) })
+    : w.code === 'global_cap'
+      ? t('kanbanPage.card.holdGlobalCap', { current: count(w.current), max: count(w.max) })
+      : w.code === 'max_parallel'
+        ? t('kanbanPage.card.holdMaxParallel', { current: count(w.current), max: count(w.max) })
+        : w.code === 'disk'
+          ? t('kanbanPage.card.holdDisk')
+          : t('kanbanPage.card.holdOther');
+  const since = t('kanbanPage.card.holdSince', { age: formatWait(now - w.since).replace(/ /g, '\u00a0') });
+  return { label, since, title: `${label} · ${since}` };
 }
 
 /** How long a running task has been at it: "26 min", "1 h 05". */

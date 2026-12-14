@@ -10,10 +10,11 @@
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { checkCwd, cwdProblem } from './cwd-check.js';
-import { join, normalize, resolve, sep } from 'node:path';
+import { basename, join, normalize, resolve, sep } from 'node:path';
 import { agentDir } from './paths.js';
 import { execFileHost } from './host/index.js';
-import { apiError } from './plugins/contract/api-error.js';
+import { apiError } from './api-error.js';
+import { GitReadCache, invalidateGitReads } from './git-read-cache.js';
 
 const exec = execFileHost;
 
@@ -38,7 +39,7 @@ export type GitInfo = {
   foreignRepo?: boolean;
 };
 
-async function loadAgentCwd(agentName: string): Promise<string | null> {
+function loadAgentCwd(agentName: string): string | null {
   const cfgPath = join(agentDir(agentName), 'config.json');
   if (!existsSync(cfgPath)) return null;
   try {
@@ -83,6 +84,41 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
   }
 }
 
+type CheckoutFacts = { inside: boolean; gitDir?: string; commonDir?: string; fetchHead?: string };
+const factsReads = new GitReadCache<CheckoutFacts>();
+
+async function readCheckoutFacts(cwd: string): Promise<CheckoutFacts> {
+  const raw = await gitFact(cwd, ['rev-parse', '--is-inside-work-tree', '--git-dir', '--git-common-dir', '--git-path', 'FETCH_HEAD']);
+  const fields = (raw ?? '').split('\n');
+  if (fields[0] !== 'true') return { inside: false };
+  if (fields.length === 4) {
+    const [, gitDir, commonDir, fetchHead] = fields;
+    return { inside: true, gitDir, commonDir, fetchHead };
+  }
+  // Git prints path fields without a delimiter escape. A newline in any
+  // path needs the individual probes to keep the paths whole.
+  const [gitDir, commonDir, fetchHead] = await Promise.all(['--git-dir', '--git-common-dir', '--git-path'].map(
+    (arg) => gitFact(cwd, arg === '--git-path' ? ['rev-parse', arg, 'FETCH_HEAD'] : ['rev-parse', arg]),
+  ));
+  return { inside: true, gitDir: gitDir ?? undefined, commonDir: commonDir ?? undefined, fetchHead: fetchHead ?? undefined };
+}
+
+export function checkoutFacts(cwd: string, cached: boolean): Promise<CheckoutFacts> {
+  return cached ? factsReads.read(cwd, () => readCheckoutFacts(cwd), (facts) => facts.inside) : readCheckoutFacts(cwd);
+}
+
+const porcelainReads = new GitReadCache<string | null>();
+export function gitPorcelain(cwd: string, cached: boolean): Promise<string | null> {
+  const load = () => gitSlow(cwd, ['status', '--porcelain']);
+  return cached ? porcelainReads.read(cwd, load, (raw) => raw !== null) : load();
+}
+
+const branchReads = new GitReadCache<string | null>();
+function checkoutBranch(cwd: string, cached: boolean): Promise<string | null> {
+  const load = () => gitFact(cwd, ['branch', '--show-current']);
+  return cached ? branchReads.read(cwd, load, (value) => value !== null) : load();
+}
+
 /**
  * `projectCwd` (the project's folder, null when it has none) asks whether the
  * agent's repository is the project's: both `--git-common-dir` resolve to the
@@ -96,9 +132,19 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
  * its last known state on a failed read. `status` and `diff` stay best-effort,
  * their cost grows with the repository: one too big for them still has a branch.
  */
-export async function gitInfo(agentName: string, projectCwd?: string | null): Promise<GitInfo> {
+export async function gitInfo(agentName: string, projectCwd?: string | null, cached = false): Promise<GitInfo> {
+  const cwd = loadAgentCwd(agentName);
+  const load = () => readGitInfo(cwd, projectCwd, cached);
+  // Keep the omitted project distinct from an explicitly unavailable one.
+  return cached && cwd
+    ? agentReads.read(JSON.stringify([cwd, projectCwd, projectCwd === undefined]), load, (info) => info.repo)
+    : load();
+}
+
+const agentReads = new GitReadCache<GitInfo>();
+
+async function readGitInfo(cwd: string | null, projectCwd: string | null | undefined, cached: boolean): Promise<GitInfo> {
   const empty: GitInfo = { repo: false, branch: null, dirty: false, worktree: null, added: 0, removed: 0 };
-  const cwd = await loadAgentCwd(agentName);
   if (!cwd) return empty;
   // `--show-current` is empty in detached HEAD; that's fine.
   // Independent reads, run in parallel. `rev-parse --is-inside-work-tree`
@@ -110,24 +156,16 @@ export async function gitInfo(agentName: string, projectCwd?: string | null): Pr
   // `--numstat` rather than `--shortstat`: the summary line is translated
   // by git's locale, the per-file counts are not. No HEAD yet (fresh repo):
   // the read fails and counts as nothing changed.
-  const [branch, status, inRepo, gitDir, commonDir, numstat, projectCommonDir] = await Promise.all([
-    gitFact(cwd, ['branch', '--show-current']),
-    git(cwd, ['status', '--porcelain']),
-    gitFact(cwd, ['rev-parse', '--is-inside-work-tree']),
-    gitFact(cwd, ['rev-parse', '--git-dir']),
-    gitFact(cwd, ['rev-parse', '--git-common-dir']),
+  const sameFolder = cwd === projectCwd;
+  const [branch, status, { inside, gitDir, commonDir }, numstat, otherCommonDir] = await Promise.all([
+    checkoutBranch(cwd, cached),
+    gitPorcelain(cwd, cached),
+    checkoutFacts(cwd, cached),
     gitSlow(cwd, ['diff', '--numstat', '--no-ext-diff', 'HEAD']),
-    projectCwd && checkCwd(projectCwd).ok ? gitFact(projectCwd, ['rev-parse', '--git-common-dir']) : Promise.resolve(null),
+    !sameFolder && projectCwd && checkCwd(projectCwd).ok ? gitFact(projectCwd, ['rev-parse', '--git-common-dir']) : Promise.resolve(null),
   ]);
-  if (inRepo !== 'true') return empty;
-
-  let worktree: string | null = null;
-  if (gitDir && commonDir && gitDir !== commonDir) {
-    // gitDir like '/path/repo/.git/worktrees/<name>' — last segment is
-    // the worktree name.
-    const segs = gitDir.split('/');
-    worktree = segs[segs.length - 1] || null;
-  }
+  if (!inside) return empty;
+  const worktree = gitDir && commonDir && gitDir !== commonDir ? basename(gitDir) : null;
 
   const info: GitInfo = {
     repo: true,
@@ -137,6 +175,7 @@ export async function gitInfo(agentName: string, projectCwd?: string | null): Pr
     ...parseNumstat(numstat ?? ''),
   };
   if (projectCwd !== undefined) {
+    const projectCommonDir = sameFolder ? commonDir : otherCommonDir;
     // `--git-common-dir` may be relative to the folder it was asked from.
     // A project with no folder or no repository has no branch of the agent's
     // either: the agent is elsewhere.
@@ -236,8 +275,8 @@ function detectBase(localBranches: string[], current: string | null): string | n
 /** List of the branches occupied by a linked worktree (outside the main checkout).
  *  These branches can be neither switched to nor deleted. The main worktree
  *  is listed too; the caller tells it apart through `current`. */
-async function worktreeBranches(cwd: string): Promise<Set<string>> {
-  const raw = await gitSlow(cwd, ['worktree', 'list', '--porcelain', '-z']);
+async function worktreeBranches(cwd: string, cached: boolean): Promise<Set<string>> {
+  const raw = await worktreeList(cwd, cached);
   if (!raw) return new Set();
   return new Set(parseWorktreePorcelain(raw, cwd).flatMap((w) => (w.branch ? [w.branch] : [])));
 }
@@ -245,15 +284,20 @@ async function worktreeBranches(cwd: string): Promise<Set<string>> {
 const NOT_A_REPOSITORY = 'not a git repository';
 
 /** The error of a read that needs a repository, null when `cwd` is one. */
-async function notARepository(cwd: string): Promise<string | null> {
+async function notARepository(cwd: string, cached: boolean): Promise<string | null> {
   try {
-    return (await gitFact(cwd, ['rev-parse', '--is-inside-work-tree'])) === 'true' ? null : NOT_A_REPOSITORY;
+    return (await checkoutFacts(cwd, cached)).inside ? null : NOT_A_REPOSITORY;
   } catch (error) {
     return (error as Error).message;
   }
 }
 
-export async function gitDashboard(cwd: string): Promise<GitDashboard> {
+const dashboardReads = new GitReadCache<GitDashboard>();
+export function gitDashboard(cwd: string, cached = false): Promise<GitDashboard> {
+  return cached ? dashboardReads.read(cwd, () => readGitDashboard(cwd, true), (value) => value.ok) : readGitDashboard(cwd, false);
+}
+
+async function readGitDashboard(cwd: string, cached: boolean): Promise<GitDashboard> {
   const empty: GitDashboard = {
     ok: false, repo: cwd, base: null, currentBranch: null,
     branches: [], staged: [], unstaged: [], untracked: [],
@@ -261,17 +305,17 @@ export async function gitDashboard(cwd: string): Promise<GitDashboard> {
   const problem = cwd ? cwdProblem(cwd) : 'cwd not found';
   if (problem) return { ...empty, error: problem };
 
-  const notRepo = await notARepository(cwd);
+  const notRepo = await notARepository(cwd, cached);
   if (notRepo === NOT_A_REPOSITORY) return { ...empty, ...apiError('not_a_repository', notRepo) };
   if (notRepo) return { ...empty, error: notRepo };
 
-  const current = (await git(cwd, ['branch', '--show-current'])) || null;
+  const current = await checkoutBranch(cwd, cached).catch(() => null) || null;
 
   // ── Working tree (porcelain v1) ──
   const staged: string[] = [];
   const unstaged: string[] = [];
   const untracked: string[] = [];
-  const status = await git(cwd, ['status', '--porcelain']);
+  const status = await gitPorcelain(cwd, cached);
   if (status) {
     for (const line of status.split('\n')) {
       if (!line) continue;
@@ -288,23 +332,23 @@ export async function gitDashboard(cwd: string): Promise<GitDashboard> {
   // Format delimited by \x1f (unit separator) to tolerate `|` in the subjects.
   const refs = await gitSlow(cwd, [
     'for-each-ref',
-    '--format=%(refname:short)\x1f%(committerdate:unix)\x1f%(contents:subject)',
+    '--format=%(refname:short)\x1f%(objectname)\x1f%(committerdate:unix)\x1f%(contents:subject)',
     'refs/heads',
   ]);
   const names: string[] = [];
-  const rows: { name: string; ts: number; subject: string }[] = [];
+  const rows: { name: string; sha: string; ts: number; subject: string }[] = [];
   if (refs) {
     for (const line of refs.split('\n')) {
       if (!line) continue;
-      const [name, unix, ...rest] = line.split('\x1f');
-      if (!name) continue;
+      const [name, sha, unix, ...rest] = line.split('\x1f');
+      if (!name || !sha) continue;
       names.push(name);
-      rows.push({ name, ts: (Number(unix) || 0) * 1000, subject: rest.join('\x1f') || '' });
+      rows.push({ name, sha, ts: (Number(unix) || 0) * 1000, subject: rest.join('\x1f') || '' });
     }
   }
 
   const base = detectBase(names, current);
-  const occupied = await worktreeBranches(cwd);
+  const occupied = await worktreeBranches(cwd, cached);
 
   // Branches merged into the base (list of names).
   const mergedSet = new Set<string>();
@@ -313,12 +357,19 @@ export async function gitDashboard(cwd: string): Promise<GitDashboard> {
     if (merged) for (const n of merged.split('\n')) if (n) mergedSet.add(n.trim());
   }
 
+  const baseSha = rows.find((row) => row.name === base)?.sha;
+  const comparisons = new Map<string, Promise<string | null>>();
   const branches: GitBranch[] = await Promise.all(rows.map(async (r) => {
     let ahead = 0;
     let behind = 0;
-    if (base && r.name !== base) {
+    if (baseSha && r.sha !== baseSha) {
       // rev-list --left-right --count base...branch → "behind\tahead"
-      const counts = await gitSlow(cwd, ['rev-list', '--left-right', '--count', `${base}...${r.name}`]);
+      let comparison = comparisons.get(r.sha);
+      if (!comparison) {
+        comparison = gitSlow(cwd, ['rev-list', '--left-right', '--count', `${baseSha}...${r.sha}`]);
+        comparisons.set(r.sha, comparison);
+      }
+      const counts = await comparison;
       if (counts) {
         const [b, a] = counts.split(/\s+/).map((v) => Number(v) || 0);
         behind = b || 0;
@@ -434,13 +485,25 @@ export function parseWorktreePorcelain(raw: string, cwd: string): GitWorktree[] 
   return out;
 }
 
-export async function gitWorktrees(cwd: string): Promise<GitWorktreeList> {
+const worktreeReads = new GitReadCache<GitWorktreeList>();
+const worktreeListReads = new GitReadCache<string | null>();
+function worktreeList(cwd: string, cached: boolean): Promise<string | null> {
+  const load = () => gitSlow(cwd, ['worktree', 'list', '--porcelain', '-z']);
+  return cached ? worktreeListReads.read(cwd, load, (raw) => raw !== null) : load();
+}
+
+export function gitWorktrees(cwd: string, cached = false): Promise<GitWorktreeList> {
+  const load = () => readGitWorktrees(cwd, cached);
+  return cached ? worktreeReads.read(cwd, load, (value) => value.ok) : load();
+}
+
+async function readGitWorktrees(cwd: string, cached: boolean): Promise<GitWorktreeList> {
   const empty: GitWorktreeList = { ok: false, repo: cwd, worktrees: [] };
   const problem = cwd ? cwdProblem(cwd) : 'cwd not found';
   if (problem) return { ...empty, error: problem };
-  const notRepo = await notARepository(cwd);
+  const notRepo = await notARepository(cwd, cached);
   if (notRepo) return { ...empty, error: notRepo };
-  const raw = await gitSlow(cwd, ['worktree', 'list', '--porcelain', '-z']);
+  const raw = await worktreeList(cwd, cached);
   if (raw === null) return { ...empty, error: 'git worktree list failed' };
   return { ok: true, repo: cwd, worktrees: parseWorktreePorcelain(raw, cwd) };
 }
@@ -514,17 +577,23 @@ export function parseGitLog(raw: string): GitCommit[] {
 /** The commits of every local branch, remote branch and tag (plus HEAD when
  *  detached), newest first, children always before their parents, bounded by
  *  `limit`. `--all` is avoided on purpose: it drags the stash and notes in. */
-export async function gitLog(cwd: string, opts: { limit: number; skip: number }): Promise<GitLog> {
+const logReads = new GitReadCache<GitLog>();
+export function gitLog(cwd: string, opts: { limit: number; skip: number }, cached = false): Promise<GitLog> {
+  const load = () => readGitLog(cwd, opts, cached);
+  return cached ? logReads.read(JSON.stringify([cwd, opts.limit, opts.skip]), load, (value) => value.ok) : load();
+}
+
+async function readGitLog(cwd: string, opts: { limit: number; skip: number }, cached: boolean): Promise<GitLog> {
   const empty: GitLog = { ok: false, repo: cwd, head: null, currentBranch: null, truncated: false, commits: [] };
   const problem = cwd ? cwdProblem(cwd) : 'cwd not found';
   if (problem) return { ...empty, error: problem };
-  const notRepo = await notARepository(cwd);
+  const notRepo = await notARepository(cwd, cached);
   if (notRepo) return { ...empty, error: notRepo };
   const limit = Math.min(Math.max(1, Math.trunc(opts.limit)), GIT_LOG_MAX);
   const skip = Math.max(0, Math.trunc(opts.skip));
   const [head, current] = await Promise.all([
     git(cwd, ['rev-parse', '--verify', '-q', 'HEAD']),
-    git(cwd, ['branch', '--show-current']),
+    checkoutBranch(cwd, cached).catch(() => null),
   ]);
   const raw = await gitSlow(cwd, [
     // A user's `log.showSignature` would put gpg output in stdout.
@@ -559,6 +628,8 @@ export async function gitCheckout(cwd: string, branch: string): Promise<{ ok: bo
   } catch (err) {
     const e = err as { stderr?: string; message?: string };
     return { ok: false, error: (e.stderr || e.message || 'checkout failed').trim() };
+  } finally {
+    invalidateGitReads();
   }
 }
 
@@ -581,5 +652,7 @@ export async function gitDeleteBranch(
   } catch (err) {
     const e = err as { stderr?: string; message?: string };
     return { ok: false, error: (e.stderr || e.message || 'deletion failed').trim() };
+  } finally {
+    invalidateGitReads();
   }
 }

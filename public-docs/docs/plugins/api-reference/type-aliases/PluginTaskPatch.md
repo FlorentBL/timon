@@ -11,6 +11,8 @@
 
 > `optional` **agent?**: `string`
 
+Assign the task to another agent (a delegation, like the field at creation).
+
 ***
 
 ### clearScheduledAt?
@@ -46,6 +48,11 @@
 ### status?
 
 > `optional` **status?**: `string`
+
+`PENDING`, `IN_PROGRESS`, `DONE` or `BLOCKED` on a mirror task. On a task
+that runs: `PENDING` only (re-queue) — closing goes through `done` /
+`block`, which ask for the comment or the reason. A re-queue obeys the same
+crash-loop rule as an agent's.
 
 ***
 

@@ -231,3 +231,35 @@ test('anonymous: neither creates nor edits', async () => {
   assert.equal((await api('PATCH', `/api/triggers/${id}`, { enabled: false }, null)).status, 401);
   assert.equal(getTriggerRow(id)!.enabled, 1);
 });
+
+const approveScript = (id: string, as: string | null) => api('POST', `/api/triggers/${id}/approve-script`, {}, as);
+
+test('approve-script by an agent: allowed in a no-safeguard mission whose owner may run scripts, told in the thread', async () => {
+  const created = await create('bypass');
+  const id = String((created.body.trigger as Json).id);
+  const before = threadEvents(bypass, id).length;
+  const approved = await approveScript(id, 'bypass');
+  assert.equal(approved.status, 200);
+  assert.equal(getScriptPins(id).length, 1);
+  const events = threadEvents(bypass, id);
+  assert.equal(events.length, before + 1);
+  const payload = JSON.parse(events.at(-1)!.payload) as { scripts: Array<{ cwd: string }> };
+  assert.deepEqual(payload.scripts.map((s) => s.cwd), [projectDir]);
+});
+
+test('approve-script by an agent: still refused in another mode, without scripts:run, or on another account\'s trigger', async () => {
+  const created = await create('bypass');
+  const id = String((created.body.trigger as Json).id);
+  for (const as of ['auto', 'bob-bypass']) {
+    const refused = await approveScript(id, as);
+    assert.equal(refused.status, 403, as);
+    assert.equal((refused.body as { code?: string }).code ?? (refused.body as { error?: { code?: string } }).error?.code, 'trigger_script_approve_by_agent');
+  }
+  // Allowed mode and capability, but not its owner's trigger: not found.
+  const adminOnly = await api('POST', '/api/triggers', {
+    source: 'schedule', name: 'bob-owned', config: { cron: '*/5 7-22 * * *' }, actions: [script],
+  }, 'bypass');
+  const other = String((adminOnly.body.trigger as Json).id);
+  db.prepare(`UPDATE triggers SET owner_user_id = ? WHERE id = ?`).run(bob.id, other);
+  assert.equal((await approveScript(other, 'bypass')).status, 404);
+});

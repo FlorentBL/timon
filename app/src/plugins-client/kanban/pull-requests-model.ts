@@ -22,6 +22,7 @@ export type PullReview = {
 import { currentAccount, onAccountChange } from '@/lib/account-change';
 import type { JobLinks } from './landing-api';
 import type { BranchGestures, BranchLock } from './forge-branch-api';
+import type { LandingModeRead } from './project-integration-api';
 
 /** The way back from a pull request (`forge-links.ts`): our job behind it, when the reader sees it. */
 export type PullRequestLinks = JobLinks & { job_id: string | null };
@@ -118,8 +119,27 @@ export function shouldReadPulls(front: boolean, readAt: number | null, now: numb
  */
 export const HIDDEN_PULLS_CHECK_MS = HIDDEN_PULLS_FRESH_MS / 4;
 
+/**
+ * Whether the daemon is asked for the list at all. Not before the project's
+ * mode is known, nor for a project that merges locally: the answer is a
+ * refusal (409) nobody sees. Behind another tab, a setting that cannot list
+ * (invalid, no GitHub remote) is not asked either; in front, the refusal is
+ * read once and shown.
+ */
+export function canReadPulls(mode: LandingModeRead | null, front: boolean): boolean {
+  if (!mode || (mode.valid && mode.mode === 'local')) return false;
+  return front || (mode.valid && mode.forgeReady !== false);
+}
+
 /** The last list read per project, shared by every PR widget of the page. */
 const lastRead = new Map<string, { list: PullRequestList; at: number }>();
+
+/**
+ * When the list was last asked for, answered or refused. A refusal sets no
+ * list, and a hidden tab that only looked at the list's age asked again at
+ * every check (every 15 seconds); the attempt ages like a list read.
+ */
+const lastTry = new Map<string, number>();
 
 export function lastPullList(slug: string): { list: PullRequestList; at: number } | undefined {
   return lastRead.get(slug);
@@ -127,11 +147,29 @@ export function lastPullList(slug: string): { list: PullRequestList; at: number 
 
 export function keepPullList(slug: string, list: PullRequestList, at = Date.now()): void {
   lastRead.set(slug, { list, at });
+  lastTry.set(slug, at);
+}
+
+/** A read of `slug` that brought no list. */
+export function notePullsTried(slug: string, at = Date.now()): void {
+  lastTry.set(slug, at);
+}
+
+/** When `slug` was last asked for, for `shouldReadPulls`; null when never. */
+export function pullsCheckedAt(slug: string): number | null {
+  return lastTry.get(slug) ?? null;
+}
+
+/** Drops what was read for `slug`: its setting changed, the next check reads again. */
+export function forgetPullList(slug: string): void {
+  lastRead.delete(slug);
+  lastTry.delete(slug);
 }
 
 /** For tests: a page that starts with nothing read. */
 export function forgetPullListsForTests(): void {
   lastRead.clear();
+  lastTry.clear();
 }
 
 // Another account's pull requests are not this one's: a tab remounted within
@@ -139,7 +177,7 @@ export function forgetPullListsForTests(): void {
 // change.
 let followedAccount: string | null = currentAccount();
 onAccountChange((owner) => {
-  if (followedAccount !== null && owner !== followedAccount) lastRead.clear();
+  if (followedAccount !== null && owner !== followedAccount) { lastRead.clear(); lastTry.clear(); }
   followedAccount = owner;
 });
 

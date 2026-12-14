@@ -72,6 +72,7 @@ import {
   type SecretSummary,
 } from '@/lib/secrets';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
+import { sharedGet } from '@/lib/shared-read';
 
 type Project = { slug: string; name?: string };
 type Agent = { name: string };
@@ -134,7 +135,7 @@ export function SecretsClient() {
     void (async () => {
       const [rp, ra, rg, rm, rc] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
         fetch('/api/ui/plugins', { cache: 'no-store' }),
         // Superadmin only, and the one list with a provider that still waits for its key.
         fetch('/api/ui/backends/manage', { cache: 'no-store' }),
@@ -238,7 +239,7 @@ export function SecretsClient() {
           onChange={(e) => setProjectFilter(e.target.value)}
           aria-label={t('secretsPage.filterProject')}
           title={t('secretsPage.filterProjectHint')}
-          className="h-8 rounded-md border border-input bg-background px-2 text-[13px]"
+          className="h-8 rounded-md border border-input bg-background px-2 text-[13px] [@media_(pointer:coarse)]:text-[16px]"
         >
           <option value="">{t('secretsPage.allProjects')}</option>
           {projects.map((p) => (
@@ -497,7 +498,7 @@ function EditorForm({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
-            className="h-8 rounded-md border border-border bg-background px-2 text-[12px]"
+            className="h-8 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]"
             value={scopeKind}
             onChange={(e) => setScopeKind(e.target.value as ScopeChoice)}
           >
@@ -509,7 +510,7 @@ function EditorForm({
           </select>
           {scopeKind === 'global' ? null : (
             <select
-              className="h-8 min-w-[10rem] rounded-md border border-border bg-background px-2 text-[12px]"
+              className="h-8 min-w-[10rem] rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]"
               value={scopeRef}
               onChange={(e) => setScopeRef(e.target.value)}
             >

@@ -337,7 +337,8 @@ async function collect(ctx: ExportContext, request: Selection, policy: Policy, n
 
     agents.push({
       key,
-      displayName: clip(displayName, 100),
+      // The name the user reads travels with the agent; the key stays derived from its identifier.
+      displayName: clip(packName ? displayName : text(def.displayName ?? def.name), 100),
       instructions: text(systemPrompt),
       ...(def.directives ? { directives: text(def.directives.slice(0, 20_000)) } : {}),
       ...(docs.length ? { docs } : {}),

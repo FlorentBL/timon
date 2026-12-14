@@ -5,11 +5,15 @@
 
 > **PluginNotifications** = `object`
 
+`ctx.notifications` (see `PluginContext`).
+
 ## Methods
 
 ### dismiss()
 
 > **dismiss**(`id`): `Promise`\<`boolean`\>
+
+`true` when a notification of the caller's view was open and is now closed.
 
 #### Parameters
 

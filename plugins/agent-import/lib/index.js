@@ -18,6 +18,17 @@ var PICK_TEAM_EVENT = "timon:agent-import:pick-team";
 var PICK_FOLDER_EVENT = "timon:agent-import:pick-folder";
 var FOLDER_SOURCE_IDS = ["markdown-agents", "yaml-agents"];
 
+// src/display-name.ts
+var DISPLAY_NAME_MAX = 64;
+var UNWANTED_RE = /(?:\s*[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]\s*)+/gu;
+var VISIBLE_RE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+function importedDisplayName(sourceName, identifier) {
+  const cleaned = sourceName.normalize("NFC").replace(UNWANTED_RE, " ").trim();
+  const shown = [...cleaned].slice(0, DISPLAY_NAME_MAX).join("").trim();
+  if (!shown || !VISIBLE_RE.test(shown) || shown === identifier) return null;
+  return shown;
+}
+
 // ../../orchestrator/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
@@ -2395,10 +2406,12 @@ async function applyAgent(ctx, records, { sourceApp, provenance }, plan, teams, 
       }
     });
   }
+  const shown = importedDisplayName(plan.source.displayName, name2);
   const write = async (fallback) => {
     if (creating) {
       await ctx.agents.create({
         name: name2,
+        ...shown ? { displayName: shown } : {},
         systemPrompt: plan.systemPrompt,
         role: plan.role,
         ...plan.directives !== null ? { directives: plan.directives } : {},
@@ -2408,6 +2421,7 @@ async function applyAgent(ctx, records, { sourceApp, provenance }, plan, teams, 
       });
     } else {
       await ctx.agents.update(name2, {
+        ...shown ? { displayName: shown } : {},
         systemPrompt: plan.systemPrompt,
         ...plan.directives !== null ? { directives: plan.directives } : {},
         ...settings(fallback),
@@ -9972,7 +9986,8 @@ async function collect(ctx, request, policy, now) {
     };
     agents.push({
       key,
-      displayName: clip6(displayName, 100),
+      // The name the user reads travels with the agent; the key stays derived from its identifier.
+      displayName: clip6(packName ? displayName : text(def.displayName ?? def.name), 100),
       instructions: text(systemPrompt),
       ...def.directives ? { directives: text(def.directives.slice(0, 2e4)) } : {},
       ...docs.length ? { docs } : {},

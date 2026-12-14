@@ -6,9 +6,9 @@
  * trails) go on without the link. Only a signed-in person purges, their own
  * missions unless they are a superadmin, and never a running one.
  */
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -18,6 +18,10 @@ import express from 'express';
 import { postTestAccount } from '../../../tests/helpers/accounts.js';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-mission-purge-'));
+// The CLIs' stores are looked for under the user's home: a throwaway one here.
+const HOME = mkdtempSync(join(tmpdir(), 'timon-mission-purge-home-'));
+process.env.HOME = HOME;
+process.env.USERPROFILE = HOME;
 await import('../../../tests/helpers/paid-license.js');
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 
@@ -26,7 +30,9 @@ const { registerRoutes: registerUserRoutes } = await import('../users/routes.js'
 const { registerRoutes: registerMissionRoutes } = await import('./routes.js');
 const { db, dbApi } = await import('../../db.js');
 const { SESSION_COOKIE } = await import('../../users/session.js');
-const { MISSION_REFERENCES, NOT_MISSION_REFERENCES, missionFolders, purgeMissionRows } = await import('../../mission-purge.js');
+const {
+  MISSION_REFERENCES, NOT_MISSION_REFERENCES, missionFolders, purgeMissionRows, purgeMissionSessions, sessionFileDeletable,
+} = await import('../../mission-purge.js');
 const { chatAttachmentsRoot } = await import('../../chat-attachments.js');
 const { whileTurnPrepares } = await import('../../agent.js');
 const { ensureEgressSchema } = await import('../../egress/journal.js');
@@ -167,6 +173,10 @@ test('the owner purges their mission: the conversation goes, what outlives it st
   const attachments = join(chatAttachmentsRoot(), id, randomUUID());
   mkdirSync(attachments, { recursive: true });
   writeFileSync(join(attachments, 'a.txt'), 'x');
+  const emptySeries = join(process.env.TIMON_HOME!, 'series-worktrees', id);
+  const busySeries = join(process.env.TIMON_HOME!, 'series-worktrees', other);
+  mkdirSync(emptySeries, { recursive: true });
+  mkdirSync(join(busySeries, 'checkout'), { recursive: true });
 
   const r = await purge(id, { cookie: bea });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -189,6 +199,9 @@ test('the owner purges their mission: the conversation goes, what outlives it st
   const task = db.prepare(`SELECT mission_id, creator_mission_id FROM tasks WHERE id = ?`).get(taskId) as { mission_id: string | null; creator_mission_id: string | null };
   assert.deepEqual({ ...task }, { mission_id: null, creator_mission_id: null });
   assert.ok(!existsSync(join(chatAttachmentsRoot(), id)));
+  assert.ok(!existsSync(emptySeries), 'the empty folder its fence was given goes');
+  assert.equal((await purge(other, { cookie: bea })).status, 200);
+  assert.ok(existsSync(join(busySeries, 'checkout')), 'a pilot checkout is never removed with its mission');
   // Recorded, and a second purge finds nothing.
   assert.equal(count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'mission.purge' AND target = ?`, id), 1);
   assert.equal((await purge(id, { cookie: bea })).status, 404);
@@ -273,4 +286,83 @@ test('the purge never names a folder outside the mission\'s own', () => {
   const folders = missionFolders(randomUUID(), '../escape');
   assert.ok(folders.every((f) => f.startsWith(process.env.TIMON_HOME as string)));
   assert.ok(!folders.some((f) => f.includes('escape')));
+});
+
+function touch(path: string): string {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, '{}\n');
+  return path;
+}
+
+test('the purge deletes the transcripts the CLI kept of the mission\'s sessions, and nothing else', async () => {
+  const id = mission(beaId);
+  const current = randomUUID();
+  const earlier = randomUUID();
+  db.prepare(`UPDATE missions SET session_id = ? WHERE id = ?`).run(current, id);
+  dbApi.insertEvent(id, 'system', { subtype: 'init', session_id: earlier });
+  const project = join(HOME, '.claude', 'projects', 'home-bea-app');
+  const transcript = touch(join(project, `${current}.jsonl`));
+  const subagents = touch(join(project, current, 'subagents', 'agent-1.jsonl'));
+  const neighbour = touch(join(project, `${randomUUID()}.jsonl`));
+  const rollout = touch(join(process.env.TIMON_HOME!, 'backend-accounts', 'acc1', 'sessions', '2026', '12', '06', `rollout-2026-12-06T01-00-00-${earlier}.jsonl`));
+
+  const r = await purge(id, { cookie: bea });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((r.json as { session_files: number }).session_files, 3);
+  assert.equal((r.json as { files_left: number }).files_left, 0);
+  assert.ok(!existsSync(transcript));
+  assert.ok(!existsSync(join(project, current)), 'its own folder of sub-agents goes');
+  assert.ok(!existsSync(subagents));
+  assert.ok(!existsSync(rollout), 'a session it ran on earlier goes too');
+  assert.ok(existsSync(neighbour), 'another session of the same project stays');
+  assert.ok(existsSync(project), 'the store folder itself stays');
+});
+
+test('a session another mission still holds is kept with it', async () => {
+  const first = mission(beaId);
+  const second = mission(beaId);
+  const shared = randomUUID();
+  db.prepare(`UPDATE missions SET session_id = ? WHERE id IN (?, ?)`).run(shared, first, second);
+  const transcript = touch(join(HOME, '.claude', 'projects', 'home-bea-shared', `${shared}.jsonl`));
+
+  assert.equal((await purge(first, { cookie: bea })).status, 200);
+  assert.ok(existsSync(transcript), 'the mission that resumed it still runs on it');
+  const r = await purge(second, { cookie: bea });
+  assert.equal(r.status, 200);
+  assert.equal((r.json as { session_files: number }).session_files, 1);
+  assert.ok(!existsSync(transcript));
+});
+
+test('a session file is deleted only inside a store, never through a link nor a store folder whole', () => {
+  const root = mkdtempSync(join(tmpdir(), 'purge-store-'));
+  const outside = mkdtempSync(join(tmpdir(), 'purge-outside-'));
+  const sid = randomUUID();
+  const inside = touch(join(root, 'projects', 'p', `${sid}.jsonl`));
+  const away = touch(join(outside, `${sid}.jsonl`));
+  assert.equal(sessionFileDeletable(inside, sid, [root]), true);
+  assert.equal(sessionFileDeletable(away, sid, [root]), false, 'outside every store');
+  assert.equal(sessionFileDeletable(join(root, 'projects', '..', '..', basename(outside), `${sid}.jsonl`), sid, [root]), false, 'a `..` out of the store');
+  assert.equal(sessionFileDeletable(inside, randomUUID(), [root]), false, 'another session\'s file');
+  mkdirSync(join(root, 'projects', `${sid}-and-more`), { recursive: true });
+  assert.equal(sessionFileDeletable(join(root, 'projects', `${sid}-and-more`), sid, [root]), false, 'a folder not named after the session');
+  mkdirSync(join(root, 'file-history', sid), { recursive: true });
+  assert.equal(sessionFileDeletable(join(root, 'file-history', sid), sid, [root]), true);
+  const storeNamedAfter = join(outside, sid);
+  mkdirSync(storeNamedAfter);
+  assert.equal(sessionFileDeletable(storeNamedAfter, sid, [storeNamedAfter]), false, 'the store itself');
+  let linked = false;
+  try {
+    symlinkSync(away, join(root, 'projects', 'p', `link-${sid}.jsonl`));
+    symlinkSync(outside, join(root, 'projects', 'via'), 'junction');
+    linked = true;
+  } catch { /* links need a privilege on some Windows setups */ }
+  if (linked) {
+    assert.equal(sessionFileDeletable(join(root, 'projects', 'p', `link-${sid}.jsonl`), sid, [root]), false, 'a link');
+    assert.equal(sessionFileDeletable(join(root, 'projects', 'via', `${sid}.jsonl`), sid, [root]), false, 'a folder reached through a link');
+  }
+
+  const result = purgeMissionSessions([sid], [root]);
+  assert.equal(result.removed, 2);
+  assert.ok(!existsSync(inside));
+  assert.ok(existsSync(away), 'nothing outside the store is touched');
 });

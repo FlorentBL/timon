@@ -5,6 +5,11 @@
 
 > **PluginTodoPatch** = `object`
 
+An edit of an idea, as `PATCH /api/project-todo/:id` takes it: the core
+fields below, plus the fields of the plugins extending the notebook — e.g.
+`resolution`, `public_note`, `duplicate_of` of `@timon/todo-outcomes`. A key
+no one owns is refused (`invalid`).
+
 ## Indexable
 
 > \[`extensionField`: `string`\]: `unknown`
@@ -38,6 +43,8 @@
 ### status?
 
 > `optional` **status?**: `"open"` \| `"done"`
+
+`promoted` is not settable: an idea is promoted with its task.
 
 ***
 

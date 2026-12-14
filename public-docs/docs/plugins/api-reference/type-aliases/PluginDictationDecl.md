@@ -4,3 +4,5 @@
 # Type Alias: PluginDictationDecl
 
 > **PluginDictationDecl** = `DictationShapes`\[`"decl"`\]
+
+What a `dictation` plugin says of itself (API 14).

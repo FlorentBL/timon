@@ -33,6 +33,42 @@ export function ghEnv(configDir: string | null, base: NodeJS.ProcessEnv = proces
   return env;
 }
 
+/**
+ * The oldest `gh` that knows every field the daemon asks of a pull request:
+ * `closingIssuesReferences` came with 2.72.0. An older one refuses the whole
+ * read, so `timon doctor` says so before a job lands (GH #171).
+ */
+export const GH_MIN_VERSION = '2.72.0';
+
+function versionParts(version: string): [number, number, number] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** The version `gh --version` prints first (`gh version 2.86.0 (2026-01-21)`), or null. */
+export function ghVersionOf(output: string): string | null {
+  return /^gh version (\d+\.\d+\.\d+)/m.exec(output)?.[1] ?? null;
+}
+
+/** Whether `version` is older than `GH_MIN_VERSION`; false when it cannot be read. */
+export function ghTooOld(version: string): boolean {
+  const have = versionParts(version);
+  const need = versionParts(GH_MIN_VERSION)!;
+  if (!have) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (have[i]! !== need[i]!) return have[i]! < need[i]!;
+  }
+  return false;
+}
+
+/** What `timon doctor` says of the `gh --version` output, or null when nothing needs saying. */
+export function ghVersionWarning(output: string): string | null {
+  const version = ghVersionOf(output);
+  if (!version || !ghTooOld(version)) return null;
+  return `gh ${version} is older than ${GH_MIN_VERSION}: pull requests are read without the issues they close. `
+    + 'Install a newer gh from https://cli.github.com (distribution packages are often behind).';
+}
+
 const GITHUB_HOST = 'github.com';
 const HOST_NAME = /^[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9](?:[a-z0-9-]{0,62}))*$/;
 

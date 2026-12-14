@@ -20,8 +20,8 @@ import { declaredBinary } from './declared-binaries.js';
 import { tailscaleManualInstallCommand } from './tailscale-install.js';
 import { builtinBinaries } from '../backends/builtin-declarations.js';
 import type { InstallPlatform, ProviderInstallPlan } from '../backends/provider-declarations.js';
-import type { LinuxRelease, PackageManager, SupervisorKind } from '../plugins/contract/system.js';
-export type { LinuxRelease, PackageManager, SupervisorKind } from '../plugins/contract/system.js';
+import type { LinuxRelease, PackageManager, SupervisorKind } from '../plugins/sdk-contract/system.js';
+export type { LinuxRelease, PackageManager, SupervisorKind } from '../plugins/sdk-contract/system.js';
 
 /**
  * `KEY=value` / `KEY="value"`, comments and blank lines ignored.

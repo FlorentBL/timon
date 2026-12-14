@@ -152,12 +152,23 @@ export const HIDDEN_LIST_FRESH_MS = 60_000;
 
 /**
  * Whether the widget reads its list now: always in front; behind another tab
- * only when the list it has (or the one a widget mounted before left) is
- * older than `HIDDEN_LIST_FRESH_MS`, or missing.
+ * only when the last read (or the one a widget mounted before made),
+ * answered or refused, is older than `HIDDEN_LIST_FRESH_MS`, or missing, and
+ * did not end on a settled refusal.
  */
-export function shouldRead(front: boolean, readAt: number | null, now: number): boolean {
-  return front || readAt === null || now - readAt >= HIDDEN_LIST_FRESH_MS;
+export function shouldRead(front: boolean, readAt: number | null, now: number, refusal: string | null = null): boolean {
+  if (front) return true;
+  if (refusal !== null && SETTLED_REFUSALS.has(refusal)) return false;
+  return readAt === null || now - readAt >= HIDDEN_LIST_FRESH_MS;
 }
+
+/**
+ * Refusals that only a change of the setting lifts: a project with no GitHub
+ * remote (`not_configured`, every project that merges locally) or whose list
+ * is switched off (`disabled`). Behind another tab, they are not asked again:
+ * the tab reads again once brought forward, or on another project.
+ */
+export const SETTLED_REFUSALS: ReadonlySet<string> = new Set(['not_configured', 'disabled']);
 
 /**
  * How often a hidden tab checks the age of its list. Read only at mount and

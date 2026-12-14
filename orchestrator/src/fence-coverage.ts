@@ -21,7 +21,7 @@
  * too: a provider and the fence that disagree on a folder show here, on this
  * machine, not only in the test matrix. Whatever the build wrote lives in the
  * check's own mission folders, removed with them (`disposeProviderScratch`), and
- * in the plugin's shared folders (`provider-cache/<plugin>`): those it made are
+ * in the plugin's cache and profile folders: those it made are
  * removed when they are still empty, and left alone otherwise, since a mission
  * may have started using them meanwhile. Nothing else is created but a probe
  * file in each folder a mission writes, removed with it. No CLI runs.
@@ -40,7 +40,9 @@ import type { BuildSpawnOpts, SpawnResult } from './backends/types.js';
 import { splitBackendInstance } from './backends/instance-id.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
 import { getHost } from './host/index.js';
-import { fenceAccess, missionTmpDir, resolveFence, type FencePolicy, type FenceTarget } from './host/isolation.js';
+import {
+  fenceAccess, missionTmpDir, PROVIDER_PROFILES, providerSharedCacheDir, resolveFence, type FencePolicy, type FenceTarget,
+} from './host/isolation.js';
 import { nodeRuntime } from './host/node-runtime.js';
 import type { HostFence } from './host/types.js';
 import { witnessFenceAccess, type FenceAccessWitness } from './host/fence-witness.js';
@@ -179,9 +181,15 @@ async function profileCoverage(profile: string, ctx: {
   const account = credentialAccountOf(profile) ?? undefined;
   const instance = splitBackendInstance(profile);
   const providerProfile = plugin && !account && !instance.accountId ? instance.backend : undefined;
-  const sharedRoot = plugin ? join(timonHome, 'provider-cache', plugin) : null;
-  /** The plugin's shared folders, and `provider-cache` itself on a home that never had one. */
-  const sharedFolders = (): string[] => (sharedRoot ? [...foldersBelow(dirname(sharedRoot), 0), ...foldersBelow(sharedRoot)] : []);
+  const cache = plugin ? providerSharedCacheDir(timonHome, plugin) : null;
+  const profileRoot = plugin ? join(timonHome, 'provider-cache', plugin) : null;
+  const profilesDir = profileRoot ? join(profileRoot, PROVIDER_PROFILES) : null;
+  const sharedFolders = (): string[] => cache && profileRoot ? [
+    ...foldersBelow(dirname(profileRoot), 0),
+    ...foldersBelow(dirname(cache), 0),
+    ...foldersBelow(cache),
+    ...foldersBelow(profileRoot),
+  ] : [];
   const sharedBefore = sharedFolders();
   const makeDir = (dir: string): void => {
     if (existsSync(dir)) return;
@@ -201,6 +209,9 @@ async function profileCoverage(profile: string, ctx: {
       ...(plugin ? [{ dir: join(timonHome, 'provider-runs', plugin, missionId), why: `the CLI's per-mission home (${plugin})` }] : []),
     ];
     for (const { dir } of own) makeDir(dir);
+    // A real fenced launch also makes the cache, even when it has no downloads yet.
+    // Clean it up with the other shared folders, only if still empty.
+    if (cache) mkdirSync(cache, { recursive: true, mode: 0o700 });
     // Built before the policy, as a launch does: the folders the build makes are then there to grant.
     let spec: SpawnResult | null = null;
     let launchError: string | null = null;
@@ -228,8 +239,8 @@ async function profileCoverage(profile: string, ctx: {
     }
     // Shared by the plugin's missions, or the profile's: checked where they exist.
     const shared = [
-      ...(plugin ? [{ dir: join(timonHome, 'provider-cache', plugin), why: `the shared cache of ${plugin}` }] : []),
-      ...(plugin && providerProfile ? [{ dir: join(timonHome, 'provider-cache', plugin, 'profiles', providerProfile), why: 'the profile\'s own folder' }] : []),
+      ...(cache ? [{ dir: cache, why: `the shared cache of ${plugin}` }] : []),
+      ...(profilesDir && providerProfile ? [{ dir: join(profilesDir, providerProfile), why: 'the profile\'s own folder' }] : []),
       ...(account ? [{ dir: join(timonHome, 'backend-accounts', account), why: 'the account\'s sign-in folder' }] : []),
     ];
     for (const { dir, why } of shared) {
@@ -254,6 +265,7 @@ async function profileCoverage(profile: string, ctx: {
       if (need.access === 'write') plan(isDir(real) ? probeIn(real) : need.path, 'write', 'allowed', need.why);
     }
     for (const path of privateFiles(timonHome)) plan(path, 'read', 'refused', 'a private file of Timon');
+    if (profilesDir && isDir(profilesDir)) plan(profilesDir, 'read', 'refused', 'the provider\'s private profiles');
     const policyOf = (path: string, access: 'read' | 'write'): 'allowed' | 'refused' => {
       const granted = fenceAccess(policy, realPathOf(path));
       return (access === 'read' ? granted.read : granted.write) ? 'allowed' : 'refused';

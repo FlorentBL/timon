@@ -8,6 +8,11 @@
  *     MCP server in the wild today since they don't pre-register clients.
  *   - Authorization code flow with PKCE S256 (RFC 7636).
  *   - Refresh tokens.
+ *   - Clients registered by hand as native apps, with no DCR (Google's agent
+ *     client): a loopback redirect (`loopbackRedirectUri`), the publisher's
+ *     own authorize parameters, the `id_token` kept apart, and flows of
+ *     another kind finished by the module that owns them
+ *     (`registerOAuthFlowCompletion`) behind the same callback route.
  *
  * A pending flow (its code_verifier is a secret) lives in memory and, sealed
  * under the vault's master key, in the database (`mcp-oauth-pending.ts`): a
@@ -18,12 +23,13 @@
  * already happened instead of "unknown state".
  */
 import { createHash, randomBytes } from 'node:crypto';
-import type { OAuthClient, OAuthMetadata, OAuthTokens } from './plugins/contract/mcp-servers.js';
+import type { OAuthClient, OAuthMetadata, OAuthTokens } from './plugins/sdk-contract/mcp-servers.js';
 import {
   clearPendingFlowsForTests, dropPendingFlow, forgetPendingFlows, pendingFlowHashes, pendingStateHash,
-  reapPendingFlows, savePendingFlow, takePendingFlow, type PendingFlowHeader,
+  reapPendingFlows, savePendingFlow, takePendingFlow, type OAuthFlowKind, type PendingFlowHeader,
 } from './mcp-oauth-pending.js';
-export type { OAuthClient, OAuthMetadata, OAuthTokens } from './plugins/contract/mcp-servers.js';
+export type { OAuthClient, OAuthMetadata, OAuthTokens } from './plugins/sdk-contract/mcp-servers.js';
+export { OAUTH_FLOW_KINDS, type OAuthFlowKind } from './mcp-oauth-pending.js';
 
 export type PendingAuth = {
   mcp_id: string;
@@ -37,10 +43,22 @@ export type PendingAuth = {
   return_to?: string;
   /** The app page the browser goes back to (`OAUTH_RETURN_PATHS`), `/mcp` when absent. */
   return_path?: OAuthReturnPath;
+  /**
+   * A flow that is not an MCP server's own authorization: the callback hands
+   * it to the completion its kind registered (`registerOAuthFlowCompletion`).
+   * `mcp_id` then only labels the flow and names no server.
+   */
+  kind?: OAuthFlowKind;
+  /** What that completion needs to finish the flow; it validates it itself. */
+  payload?: unknown;
 };
 
-/** Where a finished authorization may send the browser back: a closed list, never a caller's path. */
-export const OAUTH_RETURN_PATHS = ['/mcp', '/apps'] as const;
+/**
+ * Where a finished authorization may send the browser back: a closed list,
+ * never a caller's path. `/connectors/google` is the Google connector's page,
+ * which starts its own consents and reads their outcome itself.
+ */
+export const OAUTH_RETURN_PATHS = ['/mcp', '/apps', '/connectors/google'] as const;
 export type OAuthReturnPath = typeof OAUTH_RETURN_PATHS[number];
 
 export function oauthReturnPath(value: unknown): OAuthReturnPath | undefined {
@@ -49,6 +67,18 @@ export function oauthReturnPath(value: unknown): OAuthReturnPath | undefined {
 
 /** Path of the callback the publisher sends the browser back to (a public route: `state` + PKCE are its credential). */
 export const OAUTH_CALLBACK_PATH = '/api/mcp/oauth/callback';
+
+/**
+ * The redirect URI of a client registered by hand as a native app (RFC 8252
+ * §7.3), whatever public address the daemon also has. Such a publisher (Google
+ * for a desktop client) accepts any port and path on a loopback host and
+ * nothing else: the public https callback would be refused. `127.0.0.1`
+ * rather than `localhost` (RFC 8252 §8.3): a name can resolve elsewhere, and
+ * the daemon always listens on that address (`listen-hosts.ts`).
+ */
+export function loopbackRedirectUri(port: number): string {
+  return `http://127.0.0.1:${port}${OAUTH_CALLBACK_PATH}`;
+}
 
 /**
  * The redirect URI registered with a publisher. A public https address when
@@ -205,6 +235,43 @@ export function forgetOAuthFlows(mcpId: string): void {
   for (const [k, v] of USED) if (v.mcp_id === mcpId) USED.delete(k);
   for (const [k, v] of EXPIRED_ROWS) if (v.mcp_id === mcpId) EXPIRED_ROWS.delete(k);
   forgetPendingFlows(mcpId);
+}
+
+/**
+ * How a flow of another kind ends once its code arrived. Resolves with the
+ * sentence the callback page shows; rejects with an `OAuthExchangeError` (or
+ * an error whose message is safe to show, see `OAuthFlowError`) otherwise.
+ */
+export type OAuthFlowCompletion = (flow: PendingAuth, code: string) => Promise<{ message: string }>;
+
+const COMPLETIONS = new Map<OAuthFlowKind, OAuthFlowCompletion>();
+
+/**
+ * The module that owns a kind of flow finishes it: the shared callback route
+ * carries state, PKCE, replays and the way back to the app, and the module
+ * stores what it obtained. Returns the disposer of the registration.
+ */
+export function registerOAuthFlowCompletion(kind: OAuthFlowKind, complete: OAuthFlowCompletion): () => void {
+  COMPLETIONS.set(kind, complete);
+  return () => {
+    if (COMPLETIONS.get(kind) === complete) COMPLETIONS.delete(kind);
+  };
+}
+
+/** The completion of a kind of flow, or null while the module that owns it is off. */
+export function oauthFlowCompletion(kind: OAuthFlowKind): OAuthFlowCompletion | null {
+  return COMPLETIONS.get(kind) ?? null;
+}
+
+/**
+ * A completion's failure whose message is written for the callback page and
+ * the log: it names neither a code, a token nor a publisher's body.
+ */
+export class OAuthFlowError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OAuthFlowError';
+  }
 }
 
 /** Test hook: how many flows each table holds, a flow both in memory and stored counting once. */
@@ -383,6 +450,11 @@ export async function dynamicRegister(
   return { client_id, client_secret: typeof j.client_secret === 'string' ? j.client_secret : undefined };
 }
 
+/**
+ * `extra` carries a publisher's own parameters (Google's `access_type`,
+ * `prompt`, `include_granted_scopes`, `login_hint`). It cannot replace one of
+ * the parameters the flow relies on: those are set after it.
+ */
 export function buildAuthorizeUrl(
   metadata: OAuthMetadata,
   client: OAuthClient,
@@ -390,8 +462,10 @@ export function buildAuthorizeUrl(
   state: string,
   challenge: string,
   scope?: string,
+  extra?: Readonly<Record<string, string>>,
 ): string {
   const u = new URL(metadata.authorization_endpoint);
+  for (const [key, value] of Object.entries(extra ?? {})) u.searchParams.set(key, value);
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('client_id', client.client_id);
   u.searchParams.set('redirect_uri', redirectUri);
@@ -409,6 +483,21 @@ export async function exchangeCode(
   code: string,
   codeVerifier: string,
 ): Promise<OAuthTokens> {
+  return (await exchangeCodeWithIdToken(metadata, client, redirectUri, code, codeVerifier)).tokens;
+}
+
+/**
+ * `exchangeCode`, keeping the OpenID Connect `id_token` of the response apart
+ * from the tokens: it says who consented (`sub`), and has no place among the
+ * credentials an MCP server stores.
+ */
+export async function exchangeCodeWithIdToken(
+  metadata: OAuthMetadata,
+  client: OAuthClient,
+  redirectUri: string,
+  code: string,
+  codeVerifier: string,
+): Promise<TokenResponse> {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     code,
@@ -430,6 +519,9 @@ export async function exchangeCode(
   }
   return parseTokenResponse(await tokenResponseJson(r, 'token exchange failed'));
 }
+
+/** A token response: the tokens, and the `id_token` when the publisher sent one. */
+export type TokenResponse = { tokens: OAuthTokens; id_token?: string };
 
 /**
  * The error codes a publisher may send (RFC 6749 §4.1.2.1 and §5.2, plus
@@ -473,12 +565,15 @@ async function tokenResponseJson(r: Response, what: string): Promise<unknown> {
 }
 
 /**
- * A refused refresh names its HTTP status only: the provider's body may echo
- * the refresh token it refuses, and this error ends up in the daemon's log.
+ * A refused refresh names its HTTP status and, from a closed list, the OAuth
+ * error code: the provider's body may echo the refresh token it refuses, and
+ * this error ends up in the daemon's log. The code tells a grant that is gone
+ * for good (`invalid_grant`: revoked, expired, password changed) from a
+ * passing failure.
  */
 export class OAuthRefreshError extends Error {
-  constructor(readonly status: number) {
-    super(`refresh failed: HTTP ${status}`);
+  constructor(readonly status: number, readonly code: OAuthErrorCode | null = null) {
+    super(`refresh failed: HTTP ${status}${code ? ` (${code})` : ''}`);
     this.name = 'OAuthRefreshError';
   }
 }
@@ -500,25 +595,28 @@ export async function refreshTokens(
     body: body.toString(),
   });
   if (!r.ok) {
-    await r.body?.cancel().catch(() => undefined);
-    throw new OAuthRefreshError(r.status);
+    const errorCode = await r.json()
+      .then((j: unknown) => oauthErrorCode((j as { error?: unknown } | null)?.error))
+      .catch(() => null);
+    throw new OAuthRefreshError(r.status, errorCode);
   }
-  const next = parseTokenResponse(await tokenResponseJson(r, 'refresh failed'));
+  const next = parseTokenResponse(await tokenResponseJson(r, 'refresh failed')).tokens;
   // Servers may omit refresh_token on refresh → keep the old one.
   if (!next.refresh_token) next.refresh_token = refreshToken;
   return next;
 }
 
-function parseTokenResponse(j: unknown): OAuthTokens {
+function parseTokenResponse(j: unknown): TokenResponse {
   const o = (j ?? {}) as Record<string, unknown>;
   const access_token = o.access_token;
   if (typeof access_token !== 'string') throw new OAuthExchangeError('token response missing access_token');
   const expires_in = typeof o.expires_in === 'number' ? o.expires_in : undefined;
-  return {
+  const tokens: OAuthTokens = {
     access_token,
     token_type: typeof o.token_type === 'string' ? o.token_type : 'Bearer',
     refresh_token: typeof o.refresh_token === 'string' ? o.refresh_token : undefined,
     expires_at: expires_in ? Date.now() + expires_in * 1000 : undefined,
     scope: typeof o.scope === 'string' ? o.scope : undefined,
   };
+  return typeof o.id_token === 'string' ? { tokens, id_token: o.id_token } : { tokens };
 }

@@ -10,7 +10,9 @@ import { join, posix, win32 } from 'node:path';
 import type { TimonConfig } from '../config/schema.js';
 import { TIMON_HOME } from '../paths.js';
 import type { Capability, ExecOpts, ExecResult, Host, SpawnOpts } from './types.js';
-import { findExecutableBinary, resolvePinnedBinary, withNpmNativeEnv, type BinarySearchOptions } from './binary-path.js';
+import { findExecutableBinary, resolvePinnedBinary, usableExecutable, withNpmNativeEnv, type BinarySearchOptions } from './binary-path.js';
+import { hostCache } from './host-cache.js';
+import { missionWritableRoots } from './mission-writable.js';
 import { containersSuppression } from './containers-policy.js';
 import { spawnDetachedGeneric } from './detached.js';
 import { inspectListenPort } from './listen-port.js';
@@ -27,8 +29,7 @@ import {
 /** Where the adapter reads `host.binaries` at each resolution. */
 export type BinaryPins = () => Record<string, string | null>;
 
-function resolveBin(pins: BinaryPins, name: string, options: BinarySearchOptions): string {
-  const configured = pins()[name];
+function searchBin(name: string, configured: string | null | undefined, options: BinarySearchOptions): string {
   if (configured) {
     const pinned = resolvePinnedBinary(name, configured, options);
     if (pinned) return pinned;
@@ -37,6 +38,38 @@ function resolveBin(pins: BinaryPins, name: string, options: BinarySearchOptions
   const resolved = findExecutableBinary(name, options);
   if (resolved) return resolved;
   throw new Error(`binary "${name}" not found in PATH`);
+}
+
+/**
+ * What each name resolved to, kept for one window of `host-cache.ts`: the
+ * search checks a dozen candidates, and the daemon resolves `git` for every
+ * git call and a CLI for every spawn. The key holds what the search reads
+ * besides the disk and the rest of the environment: the name, its pin, PATH
+ * and the live write list, so a pin, a PATH or a configuration that changes
+ * is searched anew at once. A file found is checked again at each read (one
+ * `stat`, and still outside the folders a mission writes): a binary removed or
+ * moved is searched for again at once, never handed to a spawn. A binary
+ * installed by hand is found once the window has passed, one installed from
+ * the app at once (`recheckBinaries` clears the caches). A caller simulating
+ * another machine (`options`) reads the disk every time.
+ */
+const resolvedBins = hostCache<{ file: string } | { error: string }>();
+
+function resolveBin(pins: BinaryPins, name: string, options: BinarySearchOptions): string {
+  const configured = pins()[name];
+  if (Object.keys(options).length > 0) return searchBin(name, configured, options);
+  const key = JSON.stringify([name, configured ?? null, process.env.PATH ?? process.env.Path ?? '', missionWritableRoots()]);
+  const known = resolvedBins.get(key);
+  if (known && 'error' in known) throw new Error(known.error);
+  if (known && usableExecutable(known.file)) return known.file;
+  try {
+    const file = searchBin(name, configured, options);
+    resolvedBins.set(key, { file });
+    return file;
+  } catch (error) {
+    resolvedBins.set(key, { error: (error as Error).message });
+    throw error;
+  }
 }
 
 /**
@@ -68,6 +101,17 @@ export function unresolvedBinaryPath(name: string, platform: NodeJS.Platform, ru
  */
 export function serviceSpawnOptions(cwd: string): SpawnOptions {
   return { cwd, detached: true, stdio: 'ignore', windowsHide: true };
+}
+
+/**
+ * Every launch of the host hides its console unless its caller asks for one.
+ * On Windows a console program started without it gets a `conhost.exe` of its
+ * own: each git the daemon runs cost one, hundreds a minute under a busy board,
+ * each one inspected by the antivirus (#343). With inherited stdio node keeps
+ * the console anyway, so a command meant for the user's terminal still reaches it.
+ */
+export function hiddenWindow<O extends { windowsHide?: boolean | undefined }>(opts: O): O {
+  return { ...opts, windowsHide: opts.windowsHide ?? true };
 }
 
 function resultOf(r: ReturnType<typeof spawnSync>): ExecResult {
@@ -188,23 +232,53 @@ export function createGenericHost(
     const names = parseSubmoduleNames(gitmodulesScanArgs(args, top.stdout.trim()).map((a) => run(a).stdout));
     return finishGitCall(args, opts, parseGitConfigList(r.stdout, scoped), names);
   };
+  type GitConfigScan = { entries: GitConfigEntry[] } | { failed: ExecResult };
+  const queuedScans = new Map<string, Promise<GitConfigScan>>();
+
+  function asyncConfigScan(
+    file: string,
+    scan: NonNullable<ReturnType<typeof gitScanArgs>>,
+    opts: ExecOpts,
+    run: (args: string[]) => Promise<ExecResult>,
+  ): Promise<GitConfigScan> {
+    const read = async (): Promise<GitConfigScan> => {
+      let r = await run(scan.scoped);
+      if (r.code === 0) return { entries: parseGitConfigList(r.stdout, true) };
+      if (r.timedOut) return { failed: r };
+      r = await run(scan.plain);
+      return r.code === 0 ? { entries: parseGitConfigList(r.stdout, false) } : { failed: r };
+    };
+    if (opts.env || (opts.cwd && typeof opts.cwd !== 'string')) return read();
+    const location = scan.scoped.slice(0, -5);
+    const simpleCwd = location.length === 2 && location[0] === '-C' && !opts.cwd;
+    const key = JSON.stringify([file, simpleCwd ? location[1] : opts.cwd, simpleCwd ? [] : location, opts.timeout]);
+    const queued = queuedScans.get(key);
+    if (queued) return queued;
+    // Close admission before Git starts reading. A later call needs its own
+    // scan: local config, includes and conditional includes can change outside Timon.
+    const result = Promise.resolve().then(() => {
+      queuedScans.delete(key);
+      return read();
+    });
+    queuedScans.set(key, result);
+    return result;
+  }
+
   const gitCallAsync = async (file: string, args: string[], opts: ExecOpts): Promise<GitCall> => {
     const scan = gitScanArgs(args);
     if (!scan) return finishGitCall(args, opts, null);
-    let scoped = true;
     const run = (scanArgs: string[]) => {
       const l = launch(file, scanArgs);
       return execFileResult(l.file, l.args, { ...scanOptions(opts), ...l.extra });
     };
-    let r = await run(scan.scoped);
-    if (r.code !== 0 && !r.timedOut) { scoped = false; r = await run(scan.plain); }
-    if (r.code !== 0) return { failed: r };
+    const config = await asyncConfigScan(file, scan, opts, run);
+    if ('failed' in config) return config;
     const toplevel = gitToplevelArgs(args);
-    if (!toplevel) return finishGitCall(args, opts, parseGitConfigList(r.stdout, scoped));
+    if (!toplevel) return finishGitCall(args, opts, config.entries);
     const top = await run(toplevel);
     if (top.code !== 0) return { failed: top };
     const outputs = await Promise.all(gitmodulesScanArgs(args, top.stdout.trim()).map(async (a) => (await run(a)).stdout));
-    return finishGitCall(args, opts, parseGitConfigList(r.stdout, scoped), parseSubmoduleNames(outputs));
+    return finishGitCall(args, opts, config.entries, parseSubmoduleNames(outputs));
   };
 
   // The native build behind an npm launcher (C1 `npmNative`) gets what the launcher would have given it.
@@ -217,21 +291,22 @@ export function createGenericHost(
     const call = name === 'git' ? gitCallSync(file, args, opts) : { args, opts: nativeOpts(file, opts) };
     if ('failed' in call) return call.failed;
     const l = launch(file, call.args);
-    return resultOf(spawnSync(l.file, l.args, { ...call.opts, ...l.extra, encoding: 'utf8' }));
+    return resultOf(spawnSync(l.file, l.args, { ...hiddenWindow(call.opts), ...l.extra, encoding: 'utf8' }));
   };
   const execAsync = async (name: string, args: string[], opts: ExecOpts = {}): Promise<ExecResult> => {
     const file = bin(name);
     const call = name === 'git' ? await gitCallAsync(file, args, opts) : { args, opts: nativeOpts(file, opts) };
     if ('failed' in call) return call.failed;
     const l = launch(file, call.args);
-    return execFileResult(l.file, l.args, { ...call.opts, ...l.extra });
+    return execFileResult(l.file, l.args, { ...hiddenWindow(call.opts), ...l.extra });
   };
   // A spawn must NEVER fail with a synchronous exception: the callers
   // (agent.ts first of all) rely on the child's `error` event to
   // finalise cleanly. Unresolved binary → a path that cannot exist is passed
   // and node reports the ENOENT through that channel.
   const spawn = (name: string, args: string[], spawnOpts: SpawnOpts = {}): ChildProcess => {
-    const { scope, jobRun, ...opts } = spawnOpts;
+    const { scope, jobRun, ...rest } = spawnOpts;
+    const opts = hiddenWindow(rest);
     const start = scope && process.platform === 'linux' ? scopedSpawn(scope, bin)
       : jobRun && process.platform === 'win32' ? jobRunSpawn(jobRun)
         : nodeSpawn;

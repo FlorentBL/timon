@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, CircleUserRound, Copy, FolderInput, LocateFixed, MessageSquare, Network, Settings2, Shapes, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, CircleUserRound, Copy, FolderInput, Layers, LocateFixed, MessageSquare, Network, Settings2, Shapes, Trash2 } from 'lucide-react';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { deleteAgentAfterConfirm } from '@/components/agent-editor/delete-agent';
 import { useCan } from '@/hooks/use-me';
@@ -10,15 +9,18 @@ import { ChatLink } from '@/components/chat/chat-link';
 import { chatHref } from '@/lib/chat-island-params';
 import type { Hierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
+import { agentLabel } from '@/lib/agent-label';
 import type { FoldInfo, PoleRecord } from './agents-client';
-import { NativeViewCover } from '@/lib/native-view-cover';
+import { DropdownMenuItem, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
+import { AgentMenuActions, AgentPointerMenu } from '@/components/agent-editor/agent-menu';
+import { WorkspaceMenuItems, type WorkspaceMenuHost } from './workspace-menu';
 
 export type MenuTarget = { id: string; x: number; y: number };
 
-type Agent = { name: string; project?: string | null };
+type Agent = { name: string; display_name?: string | null; role?: string | null; project?: string | null };
 
 /** Right-click menu of a graph node (or of a row of the Organization tree). */
-export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pinned, onClose, onReportsTo, onMovePole, onEditPole, onDuplicate, onToggleFold, onResetPosition }: {
+export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pinned, workspaceMenu, onClose, onReportsTo, onMovePole, onEditPole, onDuplicate, onRename, onToggleFold, onResetPosition }: {
   target: MenuTarget;
   agents: readonly Agent[];
   poles: readonly PoleRecord[];
@@ -29,20 +31,21 @@ export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pi
   fold?: FoldInfo | null;
   /** The node was moved by hand on the graph. */
   pinned?: boolean;
+  /** The canvas's side of a workspace's own menu; absent outside the canvas (the Organization tree's tests). */
+  workspaceMenu?: (pole: PoleRecord) => WorkspaceMenuHost;
   onClose: () => void;
   onReportsTo: (agent: string, manager: string | null) => void;
   onMovePole: (agent: string, project: string, pole: PoleRecord | null) => void;
   onEditPole: (pole: PoleRecord) => void;
   onDuplicate: (agent: string) => void;
+  onRename?: (agent: string) => void;
   onToggleFold?: () => void;
   onResetPosition?: () => void;
 }) {
-  const [mode, setMode] = useState<'root' | 'reports' | 'pole'>('root');
+  const [mode, setMode] = useState<'root' | 'reports' | 'pole' | 'workspace'>('root');
   // The agent's face is its config: only an account that may edit agents gets the entry.
   const canEditAgents = useCan('agents:manage') === true;
   const [query, setQuery] = useState('');
-  const box = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: target.x, top: target.y });
 
   const poleSlug = target.id.startsWith('workspace:') ? target.id.slice('workspace:'.length) : hierarchy.workspaceOfLead.get(target.id) ?? null;
   const pole = poleSlug ? poles.find((p) => p.slug === poleSlug) ?? null : null;
@@ -53,136 +56,128 @@ export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pi
   // agents:manage, and the main orchestrator's seat must be handed over first.
   const canDelete = !!agent && canEditAgents && agent.name.toLowerCase() !== mainAgent?.toLowerCase();
 
-  // Keep the menu inside the window, whichever corner was clicked.
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setPos({
-      left: Math.max(8, Math.min(target.x, window.innerWidth - r.width - 8)),
-      top: Math.max(8, Math.min(target.y, window.innerHeight - r.height - 8)),
-    });
-  }, [target.x, target.y, mode]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    // Capture phase: d3-zoom and d3-drag stop the mousedown's propagation, so a
-    // bubbling listener never hears a click on the graph (TIM-0123).
-    const onDown = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onDown, true);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown, true); };
-  }, [onClose]);
-
   const q = query.trim().toLowerCase();
-  const item = 'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12.5px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none';
+  const back = (
+    <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setMode('root'); setQuery(''); }}>
+      <ArrowLeft />{t('agentsPage.menuBack')}
+    </DropdownMenuItem>
+  );
+  const editPole = pole && (
+    <DropdownMenuItem onSelect={() => onEditPole(pole)}>
+      <Shapes />{t('agentsPage.editPoleNamed', { name: pole.name })}
+    </DropdownMenuItem>
+  );
+  const workspaceItems = pole && workspaceMenu ? <WorkspaceMenuItems pole={pole} {...workspaceMenu(pole)} /> : null;
 
   const picker = (entries: Array<{ key: string; label: string; onPick: () => void }>) => (
     <>
-      <button type="button" className={item} onClick={() => { setMode('root'); setQuery(''); }}>
-        <ArrowLeft className="size-3.5" />{t('agentsPage.menuBack')}
-      </button>
+      {back}
       <input
         autoFocus
+        onKeyDown={(e) => { if (e.key.length === 1 || e.key === ' ') e.stopPropagation(); }}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={t('agentsPage.menuSearch')}
-        className="my-1 h-8 w-full rounded border border-input bg-card px-2 text-[12.5px]"
+        className="my-1 h-8 w-full rounded border border-input bg-card px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]"
       />
       <div className="max-h-64 overflow-y-auto">
         {entries.filter((e) => !q || e.label.toLowerCase().includes(q)).map((e) => (
-          <button type="button" key={e.key} className={item} onClick={() => { e.onPick(); onClose(); }}>
+          <DropdownMenuItem key={e.key} onSelect={e.onPick}>
             <span className="truncate">{e.label}</span>
-          </button>
+          </DropdownMenuItem>
         ))}
       </div>
     </>
   );
 
-  // In `<body>`: the menu is placed in window coordinates (the pointer's, a
-  // button's rectangle), and the page may sit in an island of the workspace,
-  // where a `fixed` element resolves against the island instead (§1).
-  return createPortal(
-    <div
-      ref={box}
-      role="menu"
-      className="fixed z-[60] w-64 rounded-lg border border-border bg-popover p-1 shadow-elev-3"
-      style={{ left: pos.left, top: pos.top }}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <NativeViewCover />
-      <div className="truncate px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">
-        {pole && !agent ? pole.name : target.id}
-      </div>
+  // A lead's menu switched to its workspace names the workspace; otherwise the agent, by the name people read.
+  const namesWorkspace = !!pole && (!agent || mode === 'workspace');
+  const label = namesWorkspace ? pole.name : agent ? agentLabel(agent) : target.id;
+  return (
+    <AgentPointerMenu x={target.x} y={target.y} label={label} onClose={onClose}>
+      <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground">
+        <span className="block truncate">{label}</span>
+        {/* The identifier, under the name the user gave: it is what a message or a task addresses. */}
+        {agent && !namesWorkspace && label !== agent.name && (
+          <span data-menu-agent-identifier className="block truncate text-[10.5px] font-normal text-muted-foreground/80">{agent.name}</span>
+        )}
+      </DropdownMenuLabel>
       {mode === 'root' && (
         <>
           {agent && (
             <>
-              <ChatLink className={item} href={chatHref(agent.name)} onClick={onClose}>
-                <MessageSquare className="size-3.5" />{t('agentsPage.menuChat')}
-              </ChatLink>
-              <button type="button" className={item} onClick={() => { openAgentEditor({ agent: agent.name }); onClose(); }}>
-                <Settings2 className="size-3.5" />{t('agentsPage.menuConfigure')}
-              </button>
+              <DropdownMenuItem asChild>
+                <ChatLink href={chatHref(agent.name)}>
+                  <MessageSquare />{t('agentsPage.menuChat')}
+                </ChatLink>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openAgentEditor({ agent: agent.name })}>
+                <Settings2 />{t('agentsPage.menuConfigure')}
+              </DropdownMenuItem>
               {canEditAgents && (
-                <button type="button" className={item} data-menu-change-avatar onClick={() => { openAgentEditor({ agent: agent.name, tab: 'avatar' }); onClose(); }}>
-                  <CircleUserRound className="size-3.5" />{t('agentsPage.menuChangeAvatar')}
-                </button>
+                <DropdownMenuItem data-menu-change-avatar onSelect={() => openAgentEditor({ agent: agent.name, tab: 'avatar' })}>
+                  <CircleUserRound />{t('agentsPage.menuChangeAvatar')}
+                </DropdownMenuItem>
               )}
-              <button type="button" className={item} onClick={() => { onDuplicate(agent.name); onClose(); }}>
-                <Copy className="size-3.5" />{t('agentsPage.menuDuplicate')}
-              </button>
-              <button type="button" className={item} onClick={() => setMode('reports')}>
-                <Network className="size-3.5" />{t('agentsPage.menuReportsTo')}
-              </button>
+              <DropdownMenuItem onSelect={() => onDuplicate(agent.name)}>
+                <Copy />{t('agentsPage.menuDuplicate')}
+              </DropdownMenuItem>
+              <AgentMenuActions agent={{ name: agent.name, role: agent.role ?? null }} onRename={onRename} />
+              <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setMode('reports'); }}>
+                <Network />{t('agentsPage.menuReportsTo')}
+              </DropdownMenuItem>
               {leadsProject && (
-                <button type="button" className={item} onClick={() => setMode('pole')}>
-                  <FolderInput className="size-3.5" />{t('agentsPage.menuMovePole')}
-                </button>
+                <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setMode('pole'); }}>
+                  <FolderInput />{t('agentsPage.menuMovePole')}
+                </DropdownMenuItem>
               )}
             </>
           )}
+          {/* A grouping node is its workspace: the workspace's menu is the node's. */}
+          {!agent && workspaceItems}
           {fold && onToggleFold && (
-            <button type="button" className={item} onClick={() => { onToggleFold(); onClose(); }}>
+            <DropdownMenuItem onSelect={onToggleFold}>
               {fold.folded
-                ? <><ChevronsUpDown className="size-3.5" />{t('agentsPage.menuUnfold')}</>
-                : <><ChevronsDownUp className="size-3.5" />{t('agentsPage.menuFold')}</>}
-            </button>
+                ? <><ChevronsUpDown />{t('agentsPage.menuUnfold')}</>
+                : <><ChevronsDownUp />{t('agentsPage.menuFold')}</>}
+            </DropdownMenuItem>
           )}
           {pinned && onResetPosition && (
-            <button type="button" className={item} onClick={() => { onResetPosition(); onClose(); }}>
-              <LocateFixed className="size-3.5" />{t('agentsPage.menuResetPosition')}
-            </button>
+            <DropdownMenuItem onSelect={onResetPosition}>
+              <LocateFixed />{t('agentsPage.menuResetPosition')}
+            </DropdownMenuItem>
           )}
-          {pole && (
-            <button type="button" className={item} onClick={() => { onEditPole(pole); onClose(); }}>
-              <Shapes className="size-3.5" />{t('agentsPage.editPoleNamed', { name: pole.name })}
-            </button>
-          )}
+          {/* A lead agent's node is both: the workspace's menu opens from the agent's. */}
+          {agent && pole && workspaceItems
+            ? (
+              <DropdownMenuItem data-menu-workspace onSelect={(e) => { e.preventDefault(); setMode('workspace'); }}>
+                <Layers />{t('agentsPage.menuWorkspace', { name: pole.name })}
+              </DropdownMenuItem>
+            )
+            : editPole}
           {/* Last, set apart by a gap: the one entry that removes something. */}
           {canDelete && agent && (
-            <button
-              type="button"
-              className={`${item} mt-1 text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10`}
+            <DropdownMenuItem
+              className="mt-1 text-destructive focus:bg-destructive/10 focus:text-destructive"
               data-menu-delete-agent
-              onClick={() => { onClose(); void deleteAgentAfterConfirm(agent.name); }}
+              onSelect={() => { void deleteAgentAfterConfirm(agent.name, { label: agentLabel(agent) }); }}
             >
-              <Trash2 className="size-3.5" />{t('agentsPage.menuDelete')}
-            </button>
+              <Trash2 />{t('agentsPage.menuDelete')}
+            </DropdownMenuItem>
           )}
         </>
       )}
+      {mode === 'workspace' && <>{back}{workspaceItems}{editPole}</>}
       {mode === 'reports' && agent && picker([
         { key: '', label: t('agentsPage.menuDefault'), onPick: () => onReportsTo(agent.name, null) },
         ...agents
           .filter((a) => a.name !== agent.name)
-          .map((a) => ({ key: a.name, label: a.name, onPick: () => onReportsTo(agent.name, a.name) })),
+          .map((a) => ({ key: a.name, label: agentLabel(a), onPick: () => onReportsTo(agent.name, a.name) })),
       ])}
       {mode === 'pole' && agent && project && picker([
         { key: '', label: t('agentsPage.menuNoPole'), onPick: () => onMovePole(agent.name, project, null) },
         ...poles.map((p) => ({ key: p.slug, label: p.name, onPick: () => onMovePole(agent.name, project, p) })),
       ])}
-    </div>,
-    document.body,
+    </AgentPointerMenu>
   );
 }

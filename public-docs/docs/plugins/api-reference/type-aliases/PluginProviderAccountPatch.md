@@ -5,6 +5,10 @@
 
 > **PluginProviderAccountPatch** = `object`
 
+What the account provider may change on an account that is not a superadmin.
+`password` is hashed by the core and closes the account's other sessions;
+`status: 'disabled'` closes them all; `active` re-checks the licence.
+
 ## Properties
 
 ### name?

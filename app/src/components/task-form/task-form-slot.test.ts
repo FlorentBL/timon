@@ -141,8 +141,12 @@ test('the slot is declared at boot, and an empty slot still paints the product f
 test('the kanban module registers the product form as the fallback of task.form', () => {
   const source = readFileSync(resolve(process.cwd(), 'src', 'plugins-client', 'kanban.tsx'), 'utf8');
   assert.match(source, /ctx\.register\(\{ slot: TASK_FORM_SLOT, fallback: true \}, ProductTaskForm\)/);
-  for (const screen of ['src/plugins-client/kanban/kanban-page.tsx', 'src/app/agents/agents-client.tsx', 'src/app/agents-grid/agents-grid-client.tsx']) {
+  // The Agents page (canvas and project grid alike) opens it from its action menu.
+  for (const screen of ['src/plugins-client/kanban/kanban-page.tsx', 'src/app/agents/agents-action-dialogs.tsx']) {
     assert.match(readFileSync(resolve(process.cwd(), screen), 'utf8'), /<TaskFormModal/, `${screen} opens the form through its host`);
+  }
+  for (const screen of ['src/app/agents/agents-client.tsx', 'src/app/agents-grid/agents-grid-client.tsx']) {
+    assert.doesNotMatch(readFileSync(resolve(process.cwd(), screen), 'utf8'), /<TaskForm(?:Modal)?\b/, `${screen} holds no second host nor a bare form`);
   }
 });
 

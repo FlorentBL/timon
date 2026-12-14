@@ -5,6 +5,8 @@
 
 > **PluginOwnTrigger** = [`PluginTriggerInfo`](PluginTriggerInfo.md) & `object`
 
+A trigger this plugin owns: its definition too. No secret, ever.
+
 ## Type Declaration
 
 ### actions
@@ -27,6 +29,8 @@
 
 > **grants**: `string`[]
 
+Permissions frozen on it: what its actions may do.
+
 ### lastRunAt
 
 > **lastRunAt**: `number` \| `null`
@@ -46,3 +50,5 @@
 ### url
 
 > **url**: `string` \| `null`
+
+Webhook triggers only: `/api/triggers/hooks/<slug>`.

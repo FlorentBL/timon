@@ -1,0 +1,23 @@
+{
+  "queuedTurns": {
+    "title": "En attente ({count})",
+    "clearAll": "Tout vider",
+    "clearConfirm": "Retirer tous les messages en attente ?",
+    "clearYes": "Retirer",
+    "clearNo": "Garder",
+    "replyTo": "En réponse à : {excerpt}",
+    "noText": "(pièces jointes seules)",
+    "attachments": "{count, plural, one {# pièce jointe} other {# pièces jointes}}",
+    "editLabel": "Modifier le message en attente",
+    "edit": "Modifier",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "remove": "Supprimer",
+    "moveUp": "Monter",
+    "moveDown": "Descendre",
+    "sendNow": "Envoyer maintenant",
+    "sendNowFiles": "Un message avec des fichiers ne peut pas rediriger le tour en cours : il reste en attente.",
+    "sendNowRefused": "L'agent n'a pas pris le message maintenant : il reste en attente.",
+    "attachmentsLost": "Certaines pièces jointes sont trop volumineuses pour être conservées : elles seront perdues au rechargement de la page."
+  }
+}

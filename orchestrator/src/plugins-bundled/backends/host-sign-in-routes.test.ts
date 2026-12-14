@@ -88,13 +88,33 @@ type PtyRun = { file: string; args: string[]; env: Record<string, string>; typed
 const ptyRuns: PtyRun[] = [];
 /** What the fake prints after a code: the token, or the CLI's refusal. */
 let ptyAnswer: 'token' | 'refuse' = 'token';
+/**
+ * How the fake signs in: through the pasted code, or through a browser it opened itself that
+ * finishes alone (Claude Code 2.1.332), then the token unasked and exit 0 — after its code
+ * prompt, or with no prompt at all.
+ */
+let ptySignIn: 'code' | 'browser-after-prompt' | 'browser-no-prompt' = 'code';
+const TOKEN_SCREEN = `\u001b[32mcreated\u001b[39m\r\nYour\u001b[6GOAuth\u001b[12Gtoken\u001b[18G(valid\u001b[25Gfor\u001b[29G1\u001b[31Gyear):\r\n\u001b[33m${LONG_LIVED}\u001b[39m\r\n`;
 setTokenPtySpawn((file, args, opts) => {
   const run: PtyRun = { file, args, env: opts.env, typed: [], killed: false };
   ptyRuns.push(run);
   const data: Array<(text: string) => void> = [];
   const exits: Array<(event: { exitCode: number }) => void> = [];
   const emit = (text: string) => { for (const listener of data) listener(text); };
-  setImmediate(() => emit(`Welcome\r\n\u001b]8;id=x;${AUTHORIZE}\u0007${AUTHORIZE.slice(0, 30)}\u001b]8;;\u0007\r\nPaste code here if prompted >`));
+  const exit = () => { for (const listener of exits) listener({ exitCode: 0 }); };
+  const signIn = ptySignIn;
+  setImmediate(() => {
+    emit(signIn === 'browser-no-prompt'
+      ? 'Opening browser to sign in\u2026\r\n'
+      : `Welcome\r\n\u001b]8;id=x;${AUTHORIZE}\u0007${AUTHORIZE.slice(0, 30)}\u001b]8;;\u0007\r\nPaste code here if prompted >`);
+    if (signIn === 'code') return;
+    // The token arrives split across two reads, cut in its middle, as a pseudo-terminal may deliver it.
+    const cut = TOKEN_SCREEN.indexOf(LONG_LIVED) + 40;
+    setTimeout(() => {
+      emit(TOKEN_SCREEN.slice(0, cut));
+      setImmediate(() => { emit(TOKEN_SCREEN.slice(cut)); exit(); });
+    }, 20);
+  });
   return {
     pid: 4242,
     onData: (listener) => { data.push(listener); },
@@ -103,10 +123,10 @@ setTokenPtySpawn((file, args, opts) => {
       run.typed.push(text);
       if (text !== `${TOKEN_CODE}\r`) return;
       setImmediate(() => emit(ptyAnswer === 'token'
-        ? `\u001b[32mcreated\u001b[39m\r\nYour\u001b[6GOAuth\u001b[12Gtoken\u001b[18G(valid\u001b[25Gfor\u001b[29G1\u001b[31Gyear):\r\n\u001b[33m${LONG_LIVED}\u001b[39m\r\n`
+        ? TOKEN_SCREEN
         : '\u001b[31mOAuth\u001b[7Gerror:\u001b[14GThat code wasn\'t accepted.\u001b[39m'));
     },
-    kill() { run.killed = true; for (const listener of exits) listener({ exitCode: 0 }); },
+    kill() { run.killed = true; exit(); },
   };
 });
 
@@ -290,6 +310,34 @@ test('a long-lived token is minted in a pseudo-terminal and goes to the provider
     assert.ok(!text.includes(TOKEN_CODE), 'the pasted code came back or was logged');
   }
 });
+
+// Claude Code 2.1.332 finishes the sign-in in the browser it opened, prints the token unasked and exits 0.
+for (const signIn of ['browser-after-prompt', 'browser-no-prompt'] as const) {
+  test(`a token the CLI prints with no code pasted is kept (${signIn})`, async () => {
+    ptySignIn = signIn;
+    setProviderSignInForTest('claude', false);
+    try {
+      const started = await call('POST', `${HOST}/token`, { cookie: admin, body: {} });
+      assert.equal(started.status, 202, started.text);
+      const done = await until(`${HOST}/token`, admin, over);
+      assert.equal(done.state, 'connected', JSON.stringify(done));
+      assert.equal(done.codeSent, false);
+      assert.equal(providerSignedIn('claude'), true);
+
+      const run = ptyRuns.at(-1)!;
+      assert.deepEqual(run.typed, [], 'nothing was typed into the CLI');
+      assert.ok(!existsSync(run.env.CLAUDE_CONFIG_DIR!), 'the throwaway folder is gone');
+      const { openProviderCredentialStore } = await import('../../backends/provider-credential-store.js');
+      const { CLAUDE_TOKEN_STORE, CLAUDE_TOKEN_KEY } = await import('../../../official-providers/provider-claude/lib/token.js');
+      const kept = openProviderCredentialStore({ store: CLAUDE_TOKEN_STORE, key: CLAUDE_TOKEN_KEY, marker: 'claude-token-configured' }).read();
+      assert.equal(kept, LONG_LIVED, 'the whole token, not the part of it the first read held');
+      assert.equal((await call('GET', HOST, { cookie: admin })).json.hostSignIn!.token!.stored, true);
+      for (const text of [...replies, ...logged]) assert.ok(!text.includes(LONG_LIVED), 'the token came back to a browser or was logged');
+    } finally {
+      ptySignIn = 'code';
+    }
+  });
+}
 
 test('a code the CLI refuses ends the token flow as rejected', async () => {
   ptyAnswer = 'refuse';

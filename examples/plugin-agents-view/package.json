@@ -1,0 +1,27 @@
+{
+  "name": "@timon-ai/plugin-agents-view",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.31.0"
+  },
+  "timon": {
+    "id": "example-agents-view",
+    "apiVersion": 23,
+    "kind": "behavior",
+    "label": "Orbit view",
+    "description": "Adds a view to the Agents page, picked in its view selector beside Canvas and Projects, and an entry to a workspace's menu on the canvas that opens it: the starting point of a view of your own (a 3D scene, a table, a timeline).",
+    "permissions": [],
+    "client": {
+      "slots": ["agents.view", "agents.workspace.menu"],
+      "external": ["react", "@timon/ui"],
+      "mode": "esm"
+    },
+    "settings": [],
+    "license": { "required": false }
+  }
+}

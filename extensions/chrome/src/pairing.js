@@ -53,6 +53,22 @@ export function isRemoteBase(baseUrl) {
   return normalizeBaseUrl(baseUrl) === null && checkRemoteUrl(baseUrl).baseUrl !== undefined;
 }
 
+/**
+ * The locale key of the message for a failed pairing, so that the person is told what to do and not just "failed".
+ * `err` is what api.pair threw (an ApiError: kind, status, code). Pure, so node --test can run it.
+ *  - unreachable: nothing answered at that address (the daemon is stopped, the port is wrong, or the browser blocks local access);
+ *  - 401 / invalid_code: the code is wrong, expired or already used;
+ *  - 429: too many attempts;
+ *  - 403 / 421: the daemon answered but refused this caller (the address is not one it serves, or it did not see an extension).
+ */
+export function pairFailureKey(err) {
+  if (err?.kind === 'unreachable') return 'pairUnreachable';
+  if (err?.status === 401 || err?.code === 'invalid_code') return 'pairCodeRefused';
+  if (err?.status === 429) return 'pairTooMany';
+  if (err?.status === 403 || err?.status === 421) return 'pairRefused';
+  return 'pairingFailed';
+}
+
 /** The optional host permission to ask for one remote Timon: that origin and nothing else. */
 export const originPermission = (baseUrl) => ({ origins: [`${baseUrl}/*`] });
 

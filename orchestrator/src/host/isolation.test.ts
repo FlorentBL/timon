@@ -51,6 +51,7 @@ const FRAMING_REFUSED: readonly string[] = [
   'plugin-token-key', 'setup-token', 'update-token', 'remote-key', 'remote.db', 'secrets.env',
   'license.jwt', 'license.key', 'license.state.json', 'license.enrollment-secret', 'license.state.json.tmp-7',
   'device-id', 'install-id', 'partner-leads.json', 'partner-leads.json.tmp-7', 'cli-daemons.json',
+  'standalone-apps.json', 'standalone-apps.json.tmp-7-0', 'standalone-apps.json.corrupt-1',
   'timon.db', 'timon.db-wal', 'timon.db-shm', 'timon.db-journal',
   'integrations.db', 'integrations.db-wal', 'integrations.db-shm',
   'timon.config.json', 'timon.config.json.bak-20261025',
@@ -351,7 +352,8 @@ test('fence: the mission writes its worktree, its repository, its TMPDIR and its
   assert.equal(access(policy, `${TH}/tmp/missions/${MISSION}/x`), 'rw');
   assert.equal(access(policy, `${TH}/provider-runs/provider-codex/${MISSION}/config.toml`), 'rw');
   assert.equal(access(policy, `${TH}/provider-runs/provider-codex/other/config.toml`), 'none');
-  assert.equal(access(policy, `${TH}/provider-cache/provider-codex/cache`), 'rw');
+  assert.equal(access(policy, `${TH}/provider-cache/.shared/provider-codex`), 'rw');
+  assert.equal(access(policy, `${TH}/provider-cache/.shared`), 'none');
   assert.equal(access(policy, `${TH}/codex-runs/${MISSION}`), 'rw');
   assert.equal(access(policy, '/tmp/x'), 'rw');
   assert.equal(access(policy, '/dev/null'), 'rw');
@@ -399,9 +401,11 @@ test('fence: the mission\'s own account is writable, every other account is refu
 
 test('fence: a mission reaches its own profile\'s folder of the provider cache, never another profile\'s', { skip: POSIX_FIXTURES }, () => {
   const cache = `${TH}/provider-cache/provider-claude`;
+  const shared = `${TH}/provider-cache/.shared/provider-claude`;
   const kimi = resolveFence(cfg(), fullTarget({ backend: 'kimi', account: undefined, providerPlugin: 'provider-claude', providerProfile: 'kimi' }));
   assert.equal(access(kimi, `${cache}/profiles/kimi/projects/-code-app/s1.jsonl`), 'rw', 'its own profile folder');
-  assert.equal(access(kimi, `${cache}/cache/models.json`), 'rw', 'the plugin\'s shared cache');
+  assert.equal(access(kimi, shared), 'rw', 'the plugin\'s shared cache');
+  assert.equal(access(kimi, cache), 'none', 'the parent of every profile stays private');
   // Another profile of the same plugin: neither its folder nor one not made yet, where a planted hook would wait for it.
   for (const path of [`${cache}/profiles/user-claude/settings.json`, `${cache}/profiles/not-made-yet/settings.json`]) {
     assert.equal(access(kimi, path), 'none', path);
@@ -416,7 +420,7 @@ test('fence: a mission reaches its own profile\'s folder of the provider cache, 
   // No profile, no profile folder; a profile id that is not a plain folder name, none either.
   const none = resolveFence(cfg(), fullTarget({ providerPlugin: 'provider-claude' }));
   assert.equal(access(none, `${cache}/profiles/kimi/x`), 'none');
-  assert.equal(access(none, `${cache}/cache/x`), 'rw');
+  assert.equal(access(none, `${shared}/x`), 'rw');
   const odd = resolveFence(cfg(), fullTarget({ account: undefined, providerPlugin: 'provider-claude', providerProfile: '../kimi' }));
   assert.equal(access(odd, `${cache}/profiles/kimi/x`), 'none');
   assert.ok(odd.ignored.some((i) => i.path === '../kimi'));
@@ -552,6 +556,7 @@ test('fence: a handed-over path never opens a whole zone of the Timon home', { s
     [{ cwd: `${TH}/backend-accounts` }, `${TH}/backend-accounts/acc-other/.credentials.json`],
     [{ cwd: `${TH}/tmp` }, `${TH}/tmp/missions/other/x`],
     [{ cwd: `${TH}/worktrees` }, `${TH}/worktrees/task-2/src/a.ts`],
+    [{ cwd: `${TH}/series-worktrees` }, `${TH}/series-worktrees/other/checkout/src/a.ts`],
     [{ timonRead: [`${TH}/agents`] }, `${TH}/agents/timon.main/memory/learnings.jsonl`],
   ];
   for (const [over, victim] of cases) {
@@ -589,6 +594,7 @@ test('fence: a handed-over path never lands in another account\'s or mission\'s 
     `${TH}/provider-cache/provider-codex`,
     `${TH}/codex-runs/${other}`,
     `${TH}/grok-runs/${other}/x`,
+    `${TH}/series-worktrees/${other}/checkout`,
   ]) {
     const policy = resolveFence(cfg(), fullTarget({ cwd: path, gitDirs: [path] }));
     assert.equal(policy.ignored.filter((i) => i.path === path).length, 2, `${path} must be dropped twice`);
@@ -654,6 +660,18 @@ test('fence: the mission\'s own folder is refused when a link leads it elsewhere
   const policy = resolveFence(cfg(), linkTarget({ account: 'acc-linked' }));
   assert.ok(policy.ignored.some((i) => i.path === own && i.reason.includes('a link leads it elsewhere')));
   assert.equal(access(policy, join(LTH, 'backend-accounts', 'acc-other', '.credentials.json')), 'none');
+});
+
+test('fence: a series worktree folder cannot redirect a pilot grant outside the Timon home', { skip: linkSkip }, () => {
+  const seriesRoot = join(LTH, 'series-worktrees');
+  const slot = join(seriesRoot, 'pilot');
+  const outside = join(LINKS, 'unrelated');
+  mkdirSync(seriesRoot);
+  mkdirSync(outside);
+  symlinkSync(outside, slot, 'dir');
+  const policy = resolveFence(cfg(), linkTarget({ pilotSeriesId: 'pilot' }));
+  assert.ok(policy.ignored.some((i) => i.path === slot && i.reason.includes('must not be a link')));
+  assert.ok(!policy.rw.includes(outside));
 });
 
 test('fence: an agent\'s package cache is refused when a link leads it to another agent\'s', { skip: linkSkip }, () => {
@@ -1071,4 +1089,85 @@ test('extraDirFenceProblem: the refusal names the reason, `fenceAccess` gives th
     realpath: () => { throw new Error('ENOENT'); },
   });
   assert.match(missing ?? '', /does not exist/);
+});
+
+test('extraDirFenceProblem: a folder on another disk than the home is accepted (Windows)', { skip: process.platform !== 'win32' && 'drive letters are Windows paths' }, () => {
+  const home = 'C:\\Users\\tester';
+  const check = (path: string, isolation: Record<string, unknown> = {}) => extraDirFenceProblem(cfg(isolation), path, {
+    timonHome: `${home}\\.timon`, home, platform: 'win32', realpath: (p: string) => p, timonHomeEntries: [],
+  });
+  assert.equal(check('D:\\Agency\\client-site'), null, 'a folder of another disk');
+  assert.equal(check(`${home}\\projects\\library`), null, 'a folder of the home disk');
+  assert.match(check('D:\\') ?? '', /root of a disk/);
+  assert.match(check(`${home}\\.ssh`) ?? '', /credentials/);
+  assert.match(check('D:\\Private\\diary', { deny: ['D:\\Private'] }) ?? '', /credentials/, 'a refused folder of another disk stays refused');
+});
+
+/* ── An unguarded mission (`FenceTarget.unguarded`: bypassPermissions, danger-full-access) ── */
+
+const { fenceConfigWritesCredentialStore } = await import('./isolation.js');
+
+test('fence, unguarded: the user\'s home and the system are writable, sockets and credentials open', { skip: POSIX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), fullTarget({ unguarded: true }));
+  assert.equal(policy.enabled, true);
+  assert.equal(policy.unguarded, true);
+  assert.equal(policy.unixSockets, 'allow', 'Docker, ssh-agent, the session bus and the keychain behind it');
+  for (const path of [
+    `${FAKE_HOME}/.gitconfig`, `${FAKE_HOME}/.local/bin/tool`, `${FAKE_HOME}/other-repo/a.ts`, '/opt/data/x', '/tmp/x',
+    // `git push` over SSH, `gh`, the cloud CLIs, another backend's CLI.
+    `${FAKE_HOME}/.ssh/known_hosts`, `${FAKE_HOME}/.config/gh/hosts.yml`, `${FAKE_HOME}/.aws/credentials`,
+    `${FAKE_HOME}/.config/gcloud/configurations`, `${FAKE_HOME}/.gnupg/pubring.kbx`, `${FAKE_HOME}/.codex/auth.json`,
+  ]) {
+    assert.equal(access(policy, path), 'rw', path);
+  }
+  assert.equal(fenceAccess(policy, `${FAKE_HOME}/.local/bin/tool`).exec, true);
+  // An exception that keeps the sockets closed does not narrow what the person chose.
+  const narrowed = resolveFence(cfg({ unixSockets: 'deny', exceptions: { agents: { 'timon.coder': { unixSockets: 'deny' } } } }), fullTarget({ unguarded: true }));
+  assert.equal(narrowed.unixSockets, 'allow');
+});
+
+test('fence, unguarded: the Timon home stays closed but for the mission\'s own folders, and so do the other Timon homes', { skip: POSIX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), fullTarget({ unguarded: true, timonHomeEntries: FRAMING_REFUSED }));
+  for (const name of FRAMING_REFUSED) {
+    assert.equal(access(policy, `${TH}/${name}`), 'none', `${name} must stay out of reach`);
+    assert.equal(access(policy, `${TH}/${name}/inner`), 'none', `${name}/… must stay out of reach`);
+  }
+  assert.equal(access(policy, TH), 'none');
+  assert.equal(access(policy, `${TH}/a-file-added-tomorrow`), 'none', 'still an allow-list');
+  assert.equal(access(policy, `${TH}/worktrees/task-2/src/a.ts`), 'none', 'another mission\'s worktree');
+  assert.equal(access(policy, `${TH}/backend-accounts/acc-other/x`), 'none', 'another account');
+  assert.equal(access(policy, `${TH}/agents/timon.main/SOUL.md`), 'none', 'another agent');
+  // The mission's own folders keep the level they have under a guarded level.
+  assert.equal(access(policy, `${TH}/worktrees/task-1/src/a.ts`), 'rw');
+  assert.equal(access(policy, `${TH}/tmp/missions/${MISSION}/x`), 'rw');
+  assert.equal(access(policy, `${TH}/agents/timon.coder/SOUL.md`), 'r');
+  assert.equal(access(policy, `${TH}/agents/timon.coder/memory/x`), 'rw');
+  // public-name-ok: the archive's home is a Timon home too
+  assert.equal(access(policy, `${FAKE_HOME}/.pkos/daemon-token`), 'none');
+  // A refusal a person wrote by name still holds.
+  const denied = resolveFence(cfg({ deny: ['~/private'] }), fullTarget({ unguarded: true }));
+  assert.equal(access(denied, `${FAKE_HOME}/private/diary.md`), 'none');
+  // No grant from the configuration reaches into the Timon home either.
+  const configured = resolveFence(cfg({ writable: ['~/.timon'], allow: ['~/.timon/daemon-token'] }), fullTarget({ unguarded: true }));
+  assert.equal(access(configured, `${TH}/daemon-token`), 'none');
+  assert.equal(access(configured, `${TH}/timon.db`), 'none');
+});
+
+test('fence, unguarded: a guarded level and an off fence are what they were', { skip: POSIX_FIXTURES }, () => {
+  const guarded = resolveFence(cfg(), fullTarget({ unguarded: false }));
+  assert.equal(guarded.unguarded, undefined);
+  assert.equal(guarded.unixSockets, 'deny');
+  assert.equal(access(guarded, `${FAKE_HOME}/.gitconfig`), 'rx');
+  assert.equal(access(guarded, `${FAKE_HOME}/.ssh/known_hosts`), 'none');
+  assert.deepEqual(resolveFence(cfg(), fullTarget()), guarded);
+  assert.equal(resolveFence(cfg({ filesystem: 'off' }), fullTarget({ unguarded: true })).enabled, false);
+});
+
+test('fence, unguarded: the macOS login keychain is writable, so the CLI renews its sign-in itself', { skip: POSIX_FIXTURES }, () => {
+  const home = '/Users/tester';
+  const policy = resolveFence(cfg(), fullTarget({ unguarded: true, platform: 'darwin', home, timonHome: `${home}/.timon`, cwd: `${home}/code/app`, gitDirs: [] }));
+  assert.equal(fenceWritesCredentialStore(policy, 'darwin', home), true);
+  assert.equal(fenceConfigWritesCredentialStore(cfg(), { agent: 'timon.coder', unguarded: true }, 'darwin', home), true);
+  assert.equal(fenceConfigWritesCredentialStore(cfg(), { agent: 'timon.coder' }, 'darwin', home), false);
+  assert.equal(fenceConfigWritesCredentialStore(cfg(), { agent: 'timon.coder', unguarded: true }, 'linux', home), false, 'no such store elsewhere');
 });

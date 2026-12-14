@@ -18,7 +18,11 @@ export type FenceRefusedPayload = {
   stage?: unknown;
   backend?: unknown;
   timonHome?: unknown;
+  /** An entry of the Timon home the fence refuses on purpose (configuration, secrets, tokens), computed by the daemon. */
+  kept?: unknown;
   grantable?: unknown;
+  /** The mission ran unguarded (bypass): its fence keeps only Timon's own files. */
+  unguarded?: unknown;
 };
 
 function text(value: unknown, fallback: string): string {
@@ -30,6 +34,8 @@ export type FenceSuspectedPayload = {
   said?: unknown;
   mechanism?: unknown;
   backend?: unknown;
+  /** Cf. `FenceRefusedPayload.unguarded`. */
+  unguarded?: unknown;
 };
 
 /**
@@ -38,7 +44,7 @@ export type FenceSuspectedPayload = {
  * policy, so the fence is named as the likely cause, with where it is changed.
  */
 export function fenceSuspicionNotice(payload: FenceSuspectedPayload): string {
-  return t('chatPage.fenceSuspected', {
+  return t(payload.unguarded === true ? 'chatPage.fenceSuspectedUnguarded' : 'chatPage.fenceSuspected', {
     said: text(payload.said, 'Operation not permitted'),
     mechanism: payload.mechanism === 'seatbelt' ? 'seatbelt' : 'landlock',
     backend: text(payload.backend, '?'),
@@ -60,9 +66,18 @@ export function fenceRefusalNotice(payload: FenceRefusedPayload): string {
     stage: payload.stage === 'launch' ? 'launch' : 'run',
     settingsPath: settingsPath('system', 'security'),
   };
-  // The gesture depends on where the path is: a defect of Timon has a workaround,
-  // a credential folder none, any other folder an exception.
-  if (payload.timonHome === true) return t('chatPage.fenceRefusedTimonHome', vars);
+  // The gesture depends on where the path is: an entry of the Timon home kept on purpose, met by a
+  // running turn, needs nothing; any other path of the home (at launch, or a hole in what the fence
+  // reopens) is a defect of Timon with a workaround; a credential folder has none; any other folder
+  // takes an exception.
+  // Unguarded (bypass), the fence keeps only Timon's own files: a refusal there is that protection,
+  // named with the one setting that lifts it.
+  const unguarded = payload.unguarded === true;
+  if (payload.timonHome === true) {
+    const kept = payload.kept === true && vars.stage === 'run';
+    if (kept && unguarded) return t('chatPage.fenceRefusedTimonFiles', vars);
+    return t(kept ? 'chatPage.fenceRefusedTimonHomeKept' : 'chatPage.fenceRefusedTimonHome', vars);
+  }
   if (payload.grantable === true) return t('chatPage.fenceRefusedGrantable', vars);
-  return t('chatPage.fenceRefusedProtected', vars);
+  return t(unguarded ? 'chatPage.fenceRefusedProtectedUnguarded' : 'chatPage.fenceRefusedProtected', vars);
 }

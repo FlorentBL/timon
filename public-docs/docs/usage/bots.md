@@ -5,9 +5,9 @@ sidebar_position: 2
 
 ## The view you land on
 
-**TIMs** is where Timon opens once onboarding is over: your main TIM's chat, ready to talk to, with the list of your TIMs beside it. A TIM is one of your agents that belongs to no project; the list groups them by team, the main TIM pinned at the top, centred. The dot after a name shows what the TIM is doing (working, waiting for an answer).
+**TIMs** is where Timon opens once onboarding is over: your main TIM's chat, ready to talk to, with the list of your agents beside it. The main TIM is pinned at the top, centred. Below it come your TIMs, the agents that belong to no project, grouped by team; then the agents of your projects, one section per project, headed by the project's name, colour and logo, in alphabetical order. A click on a project's heading folds its section; folded, it still shows the agent whose chat is open. The dot after a name shows what the agent is doing (working, waiting for an answer).
 
-The screen is made of two islands: the list on the left, the chat on the rest. Pick a TIM in the list and its chat replaces the one on the right, with no page change; the back button returns to the TIM you had open. A link to `/bots?agent=<name>` opens that TIM's chat directly (the address keeps its former name, so links and saved layouts still work).
+The screen is made of two islands: the list on the left, the chat on the rest. Pick a TIM in the list and its chat replaces the one on the right, with no page change; the back button returns to the TIM you had open. A link to `/bots?agent=<name>` opens that agent's chat directly (the address keeps its former name, so links and saved layouts still work). A link to an agent the list does not show, because it does not exist or your account cannot see it, opens the view with no chat selected.
 
 ## Arrange it like any view
 
@@ -21,6 +21,6 @@ The **TIMs** card is in the widget gallery: drop it on the cockpit, in a sidebar
 
 ## Search, create a TIM or a team
 
-The bar at the foot of the list searches the TIMs by name or role, and holds **New TIM** (the agent editor), **New team** and **Import agents**.
+The bar at the foot of the list searches every agent of the list by name or role, and a project by its name, and holds **New TIM** (the agent editor), **New team** and **Import agents**.
 
-The **…** of a TIM, or a right click on it, opens its menu: **Move to a team** lists the teams (with **Back** to return), **Leave its team** takes it out, and **Export** downloads it alone as a `.zip` another Timon imports. You can also drag a TIM onto a team, or onto **No team**. A right click on the empty space of the list offers **New TIM** and **New team**. The **…** of a team's heading, or a right click on it, renames or deletes the team; deleting a team keeps its TIMs.
+The **…** of a TIM, or a right click on it, opens its menu: **Move to a team** lists the teams (with **Back** to return), **Leave its team** takes it out, and **Export** downloads it alone as a `.zip` another Timon imports. You can also drag a TIM onto a team, or onto **No team**. Teams are for TIMs: an agent of a project is neither moved into a team nor dragged, and its menu only holds what plugins add there, such as **Export**. A right click on the empty space of the list offers **New TIM** and **New team**. The **…** of a team's heading, or a right click on it, renames or deletes the team; deleting a team keeps its TIMs.

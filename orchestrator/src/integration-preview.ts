@@ -74,6 +74,8 @@ const StoredChecksSchema = z.object({
   closing_issues: z.array(z.object({ repo: z.string().nullable(), number: z.number(), url: z.string().nullable() })).default([]),
   /** Review threads nobody resolved; null when the forge could not say. */
   unresolved_threads: z.number().nullable().default(null),
+  /** The pull request's fields the account or gh could not read (`OPTIONAL_PULL_FIELDS`). */
+  unreadable: z.array(z.string()).default([]),
 });
 
 export type StoredChecks = z.infer<typeof StoredChecksSchema>;
@@ -111,6 +113,7 @@ function storedFrom(view: PullRequestChecks, unresolvedThreads: number | null, n
     labels: view.labels,
     closing_issues: view.closingIssues,
     unresolved_threads: unresolvedThreads,
+    unreadable: view.unreadable ?? [],
   };
 }
 
@@ -129,6 +132,8 @@ export type IntegrationChecksView = {
   /** The issues the forge will close at the merge, as the description says. */
   closing_issues: StoredChecks['closing_issues'];
   unresolved_threads: StoredChecks['unresolved_threads'];
+  /** `statusCheckRollup` here: the account cannot read the checks, `items` is not "none". */
+  unreadable: StoredChecks['unreadable'];
 };
 
 /** One job's landing, without the repository's path. */
@@ -171,6 +176,7 @@ export function integrationView(row: IntegrationRow): IntegrationView {
         labels: stored.labels,
         closing_issues: stored.closing_issues,
         unresolved_threads: stored.unresolved_threads,
+        unreadable: stored.unreadable,
       }
     : null;
   const open = row.state === 'open';

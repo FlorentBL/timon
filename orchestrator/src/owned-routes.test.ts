@@ -70,7 +70,7 @@ test('HTTP routes do not call dbApi owned-reads; they go through scopedDb', () =
  * `ownedMissionOr404` helper built on it) would re-open the write IDOR the
  * audit found: kill / fork / reconfigure the mission of another user.
  */
-const OWNED_MUTATION_PREFIXES = ['/api/missions/:id', '/api/workflows/:id', '/api/human/:id', '/api/permissions/:id'];
+const OWNED_MUTATION_PREFIXES = ['/api/missions/:id', '/api/workflows/:id', '/api/human/:id', '/api/permissions/:id', '/api/elicitations/:id'];
 const ROUTE_HEAD = /app\.(get|post|put|patch|delete)\(\s*'([^']+)'/g;
 
 test('HTTP mutations on missions / workflows / cards are viewer-scoped', () => {

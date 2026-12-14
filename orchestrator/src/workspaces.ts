@@ -149,7 +149,8 @@ export function createWorkspace(input: { name: string; slug?: string; color?: st
 }
 
 export function updateWorkspace(slug: string, patch: { name?: string; color?: string | null; lead_agent?: string | null }): Workspace {
-  if (!getWorkspace(slug)) throw new Error(`unknown workspace: "${slug}"`);
+  const ws = getWorkspace(slug);
+  if (!ws) throw new Error(`unknown workspace: "${slug}"`);
   checkLead(patch.lead_agent);
   const name = patch.name?.trim();
   if (patch.name !== undefined && !name) throw new Error('name must not be empty');

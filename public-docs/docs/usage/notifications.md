@@ -13,7 +13,9 @@ Agents and Timon itself raise three kinds of notification: **Need you** (an agen
 
 Marking a notification as read removes it from the menu and from the badge; it stays in the archive.
 
-A **Need you** notification also clears by itself once the action it asked for is done: answering a permission or a question, running or refusing a command request, applying or ignoring a proposal, deciding the last Dreaming track, or approving the plugin whose card asked for it. After a restart of Timon, permission cards that can no longer be answered are removed too. A **Need you** notification an agent sends itself clears when you write in that agent's conversation, or when the task it names is done; one that is tied to neither clears after 24 hours, and none stays longer than 7 days. Reports and alerts stay until you mark them as read.
+A **Need you** notification also clears by itself once the action it asked for is done: answering a permission or a question, running or refusing a command request, applying or ignoring a proposal, deciding the last Dreaming track, or approving the plugin whose card asked for it. After a restart of Timon, permission cards that can no longer be answered are removed too. A **Need you** notification an agent sends itself clears when you write in that agent's conversation, or when the task it names is done; one that is tied to neither clears after 24 hours, and none stays longer than 7 days. A **Task blocked** alert clears when its task is unblocked or deleted. Other reports and alerts stay until you mark them as read.
+
+From a terminal, `timon notify list` lists the active notifications (`--archived` for the archive, `--json` for a script), and `timon notify dismiss <id>` marks one as read; `timon notify dismiss --all [--type alert]` marks them all, or all of one kind.
 
 The **Copy** button of a notification (in the bell's menu, the Notifications widget, the notification column and the archive) puts its title and its whole text on the clipboard, to paste an error message elsewhere. It works over plain HTTP on a local network too.
 

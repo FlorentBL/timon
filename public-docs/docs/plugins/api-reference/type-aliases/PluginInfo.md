@@ -17,6 +17,8 @@
 
 > **builtin**: `boolean`
 
+Shipped with the product: can be disabled, never uninstalled.
+
 ***
 
 ### description
@@ -47,6 +49,8 @@
 
 > **reason**: `string` \| `null`
 
+Why it is not running, when it is not.
+
 ***
 
 ### route
@@ -58,6 +62,8 @@
 ### signed
 
 > **signed**: `boolean` \| `null`
+
+Third-party only: Ed25519 admission.
 
 ***
 
@@ -71,11 +77,15 @@
 
 > **state**: `string`
 
+What the daemon does with it right now.
+
 ***
 
 ### tier
 
 > **tier**: `string` \| `null`
+
+`core` modules cannot be switched off; `null` for a third-party plugin.
 
 ***
 
@@ -83,8 +93,12 @@
 
 > **version**: `string`
 
+Empty for a bundled module.
+
 ***
 
 ### wanted
 
 > **wanted**: `boolean` \| `"auto"` \| `null`
+
+Bundled only: what the configuration asks for.

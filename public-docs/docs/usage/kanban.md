@@ -33,6 +33,13 @@ agent's project. The TO DO column follows the project and the search; the Done c
 loads only the matching tasks. The
 browser remembers your filters; **Reset filters** shows the whole board again.
 
+The **Task queue** widget in the cockpit and side rails lists only `PENDING`
+and `IN_PROGRESS` Kanban tasks, never standalone conversations. Its project
+filter follows the same rule as the board; in a chat, it follows the chat's
+project. Counts include every matching task, even when the widget limits the
+cards shown. A running task opens its linked mission in the runner's chat;
+a task without a linked mission opens the runner's chat.
+
 ### Read a card
 
 Each card opens with the agent that runs the task: its avatar, its name and the
@@ -66,7 +73,8 @@ tab tells what it already holds:
   Markdown: **Preview** shows it as the agent's brief will read.
 - **Execution**: the agent, chosen from cards with its picture and role; the
   model, with its logo (**Project role** shows the model the task inherits);
-  the backend that goes with it; the permission mode; the fallback if the quota
+  the backend that goes with it; the permission mode, among those that backend
+  can run ([Auto](agents.md) only where its CLI has a judge); the fallback if the quota
   runs out, or **Never switch on its own**; and for a `code` task, the pipeline
   (set at creation only).
 - **Dependencies**: the tasks that must be done before this one starts, with a
@@ -112,7 +120,9 @@ weigh up to 15 MB, and a task holds up to 20 files (100 MB in total).
 - **The agent reads them.** When the task starts, its agent is told where each
   file is on this machine and opens it with its own tools, images included.
   The automatic reviews and repair iterations of the same work receive the
-  original task's files too.
+  original task's files too. Under [mission isolation](mission-isolation.md),
+  the mission that runs the task reads these files, read-only, and no other
+  task's.
 - **They live as long as the task.** Deleting the task deletes its files.
 - **Who can use them.** Attaching or removing a file needs the right to change
   Kanban tasks; seeing them needs the right to read the Kanban. Nobody sees the
@@ -135,9 +145,17 @@ Agents see the list of a task's files with `kanban_get` (`timon task get`).
 
 A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it.
 
+An agent Timon creates this way works in the project's registered folder, whatever the task type and whichever agent the task names: a lead that belongs to no project can hand a task to a project by naming itself, and the project's code tasks still get a worktree, a review and a merge. When the project has no registered folder and the named agent does not belong to it, Timon cannot create the role agent: the task is blocked with that reason, and `kanban_add` warns about it when you create the task. Register the project's folder, or assign one of its agents, then retry the task.
+
+When you specify a project with a registered folder for a `code` or `merge` task, choose an agent whose working directory is in that project's repository. For a `code` task in a project without Git, choose an agent in the project's folder. Timon rejects a mismatched assignment even when the project has a pinned role. A queued task whose worktree belongs to another repository is blocked before it starts.
+
+For `research` tasks, Timon uses the project's **Research** role. If Timon creates the agent, it names it `<project>.researcher`. Agents with the older `researcher` role ID are still eligible and receive the **Research** directives unless you defined a custom role with that ID.
+
 An agent pinned to the role for the project (`timon project set-role <project> <type> <agent>`) comes first: it runs every task of that type, whichever agent the task names. When a task runs under another agent than the one it names, its card shows the agent that runs it, its picture and its model, with **assigned to** and the agent the task names underneath; hover it for the reason (role pinned for the project, agent of another project or holding another role, orchestrator). A task still waiting already shows the agent it will be handed to, and the task form says **Will be run by** under the agent field. Once the task has run, the card shows the agent and the model its mission really used, and its **mission** link opens that agent's chat. The other places that list tasks say the same: the **Tasks** widget, each box of the series graph and the linked tasks of a TO DO idea name the agent that runs the task and its model, with the same reason on hover. Creating such a task still works: `kanban_add` and `timon task create` answer with a warning naming the agent that will run it. The daemon log says it too, for example `task … → mission … (acme.coder) (resolved from acme.builder-ui: the coder role is pinned to acme.coder in roles.json)`.
 
 An agent Timon creates this way runs on the backend and model of the orchestrator that created the task, so a mission on Codex gets Codex agents. Without that information it is a Claude agent. A task created by an orchestrator that is not on Claude, with no backend or model of its own, takes the orchestrator's backend and model, unless the series, the project's role, or the agent itself sets one. An account that may not choose a backend itself (no privileged-config permission) never gets one this way: its tasks run on the agent's own backend. The same account cannot name such a backend as a task's fallback or in a series' models and fallbacks either: only a backend that asks you before each tool use, or a remote one, is accepted there, and `none` (no fallback) always is.
+
+On Windows, Timon accepts both `D:\Vault` and `d:/Vault` as spellings of the same project folder when you assign an agent to a project role.
 
 The model a task runs on is read, in this order: the task's own backend and model (`timon task create --backend --model`), then the choice made for its **group of workstreams** in the planner (`timon series role set --group`), then the choice made for the whole series (`timon series role set`), then the project's role (`timon project set-role`), then the agent's own configuration. Each level fills only what the level above left empty: a group that sets a model but no backend keeps the series' backend. The series and group choices live with the series and never change the project's roles. The agent's own model only goes with the agent's own backend: a task sent to another backend without a model (`--backend codex` on an agent set to Claude Opus) runs on that backend's default model.
 
@@ -335,7 +353,7 @@ Inspect a task with `timon task get TASK_ID` and its Git context with `timon wor
 timon task done TASK_ID --comment-file result.md --merged-sha FULL_MERGE_SHA
 ```
 
-Only close work after it is actually complete. A `code-self` task requires the full 40-character merge SHA. Use `timon task block TASK_ID --reason "…"` when a real blocker remains.
+Only close work after it is actually complete. A `code-self` task requires the full 40-character merge SHA: without it the task stays blocked, and `timon task done` / `timon task mark-as-done` print its real status and the reason, then exit with an error. Use `timon task block TASK_ID --reason "…"` when a real blocker remains.
 
 Timon checks a `merge` task before closing it as done: the branch it integrates must be in its base branch, and the merge SHA must be in the base, contain that branch and not be recorded already on another task. Otherwise the closing is refused with what to do. When the branch was already in the base before the merge task started, close it with the full SHA of the branch head.
 
@@ -354,7 +372,7 @@ Each return is a card:
 
 Everything written for the orchestrator (task id, full comment, review JSON) sits behind **Details**. The orchestrator still receives all the returns of a batch together, in one message, once the reviews and merges that follow its coding tasks are done too.
 
-Returns go to the orchestrator of the task's series, and so does the alert of a task blocked before any agent started it (a branch that already exists, for example), even when another orchestrator is your main agent. A task an orchestrator creates with `kanban_add`, or with `timon task create` from its own terminal, belongs to its series. A task created otherwise (from the board, or by a raw call to the API) belongs to none: its returns go to your main agent, and its reviews use the project's roles instead of the series' ones. Your main agent also hears of a series task when its orchestrator is gone (mission or agent deleted); the message then says who piloted the series, so that it does not take another orchestrator's work for its own. To attach such a task to a series, with the reviews, merge and documentation tasks of its chain, run `timon task attach TASK_ID --series SERIES_ID` (the series id, or the id of the orchestrator mission piloting it; `--series current` from inside that mission), or ask the orchestrator to use `kanban_attach_series`.
+Returns go to the orchestrator of the task's series, and so does the alert of a task blocked before any agent started it (a branch that already exists, for example), even when another orchestrator is your main agent. A task an orchestrator creates with `kanban_add`, or with `timon task create` from its own terminal, belongs to its series. A task created otherwise (from the board, or by a raw call to the API) belongs to none: its returns go to the project's orchestrator, or to your main agent when the project has none, and its reviews use the project's roles instead of the series' ones. Your main agent also hears of a series task when its orchestrator is gone (mission or agent deleted); the message then says who piloted the series, so that it does not take another orchestrator's work for its own. An agent a project role pins to a task type (`timon project set-role`) is never taken for the project's orchestrator, and an agent created without a role is an orchestrator: give a coder or a reviewer its role with `timon agent create|update --role`. To attach such a task to a series, with the reviews, merge and documentation tasks of its chain, run `timon task attach TASK_ID --series SERIES_ID` (the series id, or the id of the orchestrator mission piloting it; `--series current` from inside that mission), or ask the orchestrator to use `kanban_attach_series`.
 
 
 ## When a task keeps failing
@@ -365,7 +383,11 @@ An agent that ends its turn with its task still open is asked twice whether it i
 
 An agent can no longer restart such a task as it is: it has to change its agent, backend or model in the same update (clearing a backend or model the task was pinned to counts, the project's default then applies), and its restart waits a few minutes. After six failures, only you can restart it, by setting it back to Pending from the Kanban or with `timon task update <id> --status PENDING` in a terminal. Your restart starts at once and gives the task a fresh set of retries. Fix the cause shown in the reason first: restarting a task without changing anything gives the same failure.
 
+A task blocked by a usage limit waits for the quota to reopen, and restarts on its own after that. To run it now instead, run `timon task retry TASK_ID` (agents: `kanban_retry`): the task goes back to Pending at once, the wait is cleared, and it keeps its place in its chain (review round, series, branch and worktree). Add `--agent NAME` to run it on another agent, or `--backend NAME --model SLUG` (both, taken from `timon backends`) to run it on another backend. Only a Blocked task can be retried; any other status is refused. A retry from an agent follows the same limits as a restart through `timon task update` (see below).
+
 Interruptions caused by a usage limit, an account without credit or a backend that is unavailable are not counted: those tasks move to their fallback plan, or restart on their own once the backend reopens. The exception is a task whose mission keeps stopping while its backend is out of quota, with no sign of the limit in that mission's own output: after three such stops, the next ones count as ordinary failures.
+
+Run `timon task block TASK_ID --reason "…"` to cancel that automatic retry, even if the task already shows **Blocked**. Timon saves your reason and keeps the task blocked until you move it back to **Pending**.
 
 ## A branch merged outside Timon
 
@@ -375,6 +397,8 @@ A `code` task can also be **Done** without its merge: its review or its merge ne
 
 From a terminal, `timon task mark-merged TASK_ID --sha SHA [--comment TEXT]` does the same for a blocked task or a done one.
 
+A pull request merged with **squash** leaves no commit of the task's branch in the base. Timon accepts it all the same when merging the branch into the base would change nothing, that is when the base already holds everything the branch changed; a branch with a commit the squash did not carry, or whose empty history changes nothing, is still refused. The same check lets the automatic cleanup reclaim the worktree and branch of such a task.
+
 Timon refuses a commit that your local copy of the repository has and that is not in the task's base branch. A commit it does not have yet (a pull request merged on GitHub and not fetched) is accepted and noted as not verified in the task's comment.
 
 ## A task waiting on you
@@ -383,13 +407,25 @@ When the agent of a running task asks for a permission or asks you a question, i
 
 `timon task get TASK_ID` and `timon status MISSION_ID` report the same wait: a `pending_permission` field in their JSON (`kind`, `tool_name`, `since`, `expires_at`, `remaining_ms`, `count`), and one readable line on stderr, so a script reading stdout is not disturbed. Agents read the same field with `kanban_get` and `mission_status`. On a running task the field is `null` when nothing waits, and also when your account can read the task but not its mission: the right to read every task does not include the right to read every mission.
 
+`timon task list` prints the same line on stderr for each running task that waits.
+
+The delay before an autonomous mission's Allow / Deny card is refused comes from **Delay before auto-deny** in Settings. A project can have its own: `timon project card-timeout my-app --minutes 20` (`0` never refuses, `--reset` goes back to the global setting; the same is `PUT /api/projects/:slug/card-timeout` with `{ "card_timeout_ms": … }`, which needs `projects:manage`). The project's delay applies to the tasks of that project; a form (`question`, `kanban_plan`) keeps its own longer delay, but never expires before a card of the project. The ceiling stays 80 % of **Blocked turn before reap**, whatever the project sets. A delay per role is not available yet.
+
+## A task waiting to start
+
+Timon holds back new tasks while the machine is busy: the one-minute load is above the threshold (`TIMON_LOAD_THRESHOLD` per core, 0.9 by default), the live-mission cap (`TIMON_MAX_LIVE_MISSIONS`) or the parallel-task cap (`TIMON_MAX_PARALLEL`) is reached, or the disk is almost full. A pending task that is ready to run says so on its card: **Waiting to start: machine load 9.9 > 5.4 for 7 min**, **Waiting to start: 4/4 missions running**, **Waiting to start: 8/8 tasks running** or **Waiting to start: disk almost full**. The line goes as soon as the task starts. A task that still waits for one of its dependencies does not show it: it waits for that task, not for the machine.
+
+`timon task get TASK_ID` reports the same hold: a `dispatch_wait` field in its JSON (`code`, `reason`, `since`, and the figures: `load1` and `threshold`, or `current` and `max`), and one line on stderr. `timon task list` carries the field on every held task, and agents read it with `kanban_get` and `kanban_list`. `timon health` prints the load threshold next to the current load, and a `dispatch` line while the whole queue is held, with its reason and since when; `timon health --json` returns them as `loadThreshold` and `dispatchHold`.
+
 ## Detach a task's worktree
 
-A pending or blocked task that has a worktree shows **Detach the worktree** in its editor. It removes the task's working folder and keeps its branch with its commits; when the task runs again, it gets a new folder on that same branch. Timon refuses it while the task is running, and Git refuses a folder that still has uncommitted changes: commit or discard them first. Once the task is done and its work merged, Timon deletes that branch, as it does for any finished task.
+A pending or blocked task that has a worktree shows **Detach the worktree** in its editor. From the CLI, run `timon worktree detach TASK_ID`. Detaching removes the folder and keeps the local branch and commits. A code or merge task that runs again can reuse that branch. Timon refuses to detach while a task or mission is using the folder.
+
+Detaching protects tracked edits and untracked files. Git-ignored files and untracked generated directories (`.grepai`, `node_modules`, `__pycache__`, `.pytest_cache`) can be removed with the folder. To discard other uncommitted changes and untracked files on a blocked task, run `timon worktree detach TASK_ID --discard` and confirm the prompt. For scripts, pass `--discard --yes` to confirm explicitly. A pending task sharing the folder also prevents discard. If `HEAD` points to a commit outside every local branch, save it on a branch before detaching.
 
 ## When Timon removes a finished task's worktree
 
-Timon removes a task's worktree and its local branch once the task is done and its work merged, either automatically (a few minutes after the task closes) or when you run `timon worktree dispose TASK_ID`. Before removing anything it checks the folder itself: the worktree must have no uncommitted change and no untracked file, and its current commit, not the one recorded at the merge, must already be in the merged work, the task's base or the repository's current branch. Every task sharing the folder must be done, and Timon checks again right before Git removes it. Git is never asked to force the removal, and `--force` no longer forces anything. A worktree that fails a check is kept as it is: commit or discard what it holds, and the next pass removes it. `timon worktree dispose` refuses a task that is not done: detach its worktree instead to free the folder and keep its branch.
+Timon removes a task's worktree and its local branch once the task is done and its work merged, either automatically (a few minutes after the task closes) or when you run `timon worktree dispose TASK_ID`. Tracked changes and untracked files protect the folder, with the same exceptions for Git-ignored files and generated directories as for detach. The current commit must already be in the merged work, the task's base or the repository's current branch. Every task sharing the folder must be done, and Timon checks again right before Git removes it. Use `timon worktree detach TASK_ID` to free a blocked task's folder and keep its branch.
 
 In a project that lands its jobs through pull requests, the worktrees wait for the job's pull request to be merged. When it is merged on the forge without Timon seeing it, a finished task's folder still goes once its current commit is in the remote's target branch as your last fetch left it (for example `origin/main`), with the same checks and a merge recorded in its chain; its branch is kept. `TIMON_WORKTREE_GC_REMOTE_TARGET` turns this off. A worktree kept after its task is done also loses its build cache: a `.next` folder at its root or one level down, only when Git ignores it, once every task of the worktree is done (`TIMON_WORKTREE_GC_BUILD_CACHE`).
 
@@ -406,8 +442,8 @@ When less than 3 GB is free where Timon keeps its worktrees, no task starts and 
 Use the task’s delete action and confirm the removal. A Pending or Blocked task
 can be deleted when no other work still needs it. If deletion is refused, the
 board explains what to resolve first and names the tasks in the way: stop its
-running mission, delete or edit the tasks that depend on it, or ask the project
-maintainer to review and dispose of its worktree. Tasks recorded as pipeline run
+running mission, delete or edit the tasks that depend on it, or review and detach
+its worktree. Tasks recorded as pipeline run
 steps are retained for that run’s history.
 
 Each card shows its links: **depends on N** for the tasks it waits for, and
@@ -421,7 +457,9 @@ chain**: its reviews and repair iterations point at it, and its card shows
 Deleting it alone is refused; the board then offers to delete the whole chain at
 once, with the same checks for every task in it. Agents do the same with
 `kanban_delete` and `chain: true`, and the CLI with
-`timon task delete <id> --chain`.
+`timon task delete <id> --chain`. If deletion reports a blocked merge task with
+its own worktree, use the merge task ID shown in the error to detach it, then
+retry the chain deletion from the root task ID.
 
 A refused deletion leaves the task intact. If your session has expired, sign in
 again; if Timon is unreachable, check your connection and retry.

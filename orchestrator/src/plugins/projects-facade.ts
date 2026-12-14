@@ -41,11 +41,11 @@ import { listWorkspaceRecords } from '../workspaces.js';
 import type {
   PluginProject, PluginWorkspace, PluginProjectInput, PluginProjectPatch, PluginProjectWarning,
   PluginProjectWrite, PluginRoleSpec, PluginRoleInput, PluginProjectRoles, PluginProjectErrorCode,
-} from './contract/projects.js';
+} from './sdk-contract/projects.js';
 export type {
   PluginProject, PluginWorkspace, PluginProjectInput, PluginProjectPatch, PluginProjectWarning,
   PluginProjectWrite, PluginRoleSpec, PluginRoleInput, PluginProjectRoles, PluginProjectErrorCode,
-} from './contract/projects.js';
+} from './sdk-contract/projects.js';
 
 export class PluginProjectError extends Error {
   constructor(readonly code: PluginProjectErrorCode, message: string) {

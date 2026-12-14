@@ -20,7 +20,7 @@ import { spawnInNewSession, spawnInScope } from './detached.js';
 import { createGenericHost } from './generic.js';
 import { createLandlockFence } from './landlock.js';
 import {
-  isolationArgsFor, resolveIsolation, sandboxSupported, SCOPE_SANDBOX_REASON,
+  isolationArgsFor, resolveIsolation,
   type IsolationTarget, type LauncherKind,
 } from './isolation.js';
 import { hasSystemd, systemctl } from './systemd.js';
@@ -163,12 +163,12 @@ export function createLinuxHost(config: TimonConfig, pins?: BinaryPins): Host {
   // resolution keeps a single question to ask — does the host have a keyring.
   const keyring = config.secrets.keyring === 'off' ? undefined : createSecretToolKeyring(base, binaryPins);
 
-  // One line per boot, on purpose. An operator who set `host.isolation` — or
-  // who read the audit and assumes agents are jailed — must not have to read
-  // the source to learn that the masking is inert on this launcher.
-  if (config.host.isolation.filesystem !== 'off' && !sandboxSupported(MISSION_LAUNCHER)) {
-    console.warn(`[host] mission filesystem masking is INERT: ${SCOPE_SANDBOX_REASON}`);
-  }
+  // No boot line about the systemd masking being inert on a scope: what
+  // protects a mission is the fence, and only a probe knows whether it holds.
+  // The launch decision says it (`resources.ts`: fenced once, unfenced once
+  // per cause, refused under "enforce"), and `timon doctor` shows the masking
+  // as INERT exactly when no fence applies. A line here, before any probe,
+  // told a fenced machine its missions were unprotected.
   if (config.host.isolation.runAs) {
     console.warn(
       `[host] host.isolation.runAs="${config.host.isolation.runAs}" is IGNORED: `

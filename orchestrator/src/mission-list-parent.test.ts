@@ -1,7 +1,9 @@
 /**
  * `GET /api/missions` carries each mission's `parent_mission_id`, which the
  * chat rail groups by: null for a mission started by hand, the launcher's id
- * for a mission spawned by another one. An anonymous caller gets nothing.
+ * for a mission spawned by another one, and `parent_agent`, the launcher's
+ * agent, which the Agents canvas draws the delegation from. An anonymous
+ * caller gets nothing.
  */
 import { createTestAccount } from '../tests/helpers/accounts.js';
 import { test } from 'node:test';
@@ -57,7 +59,7 @@ async function login(email: string, password: string): Promise<string> {
   throw new Error('no session cookie');
 }
 
-type ListBody = { missions: { id: string; parent_mission_id?: string | null }[] };
+type ListBody = { missions: { id: string; parent_mission_id?: string | null; parent_agent?: string | null }[] };
 
 async function list(cookie?: string): Promise<{ status: number; text: string }> {
   const res = await fetch(`${base}/api/missions?limit=100`, {
@@ -80,4 +82,13 @@ test('a mission started by hand has an explicit null parent; a spawned one names
   assert.ok(root && 'parent_mission_id' in root, 'the field is always present');
   assert.equal(root.parent_mission_id, null);
   assert.equal(body.missions.find((m) => m.id === child)?.parent_mission_id, orchestrator);
+});
+
+test('each mission names the agent that launched it, null for one started by hand', async () => {
+  const r = await list(await login('admin@example.com', 'admin-secret'));
+  const body = JSON.parse(r.text) as ListBody;
+  const root = body.missions.find((m) => m.id === orchestrator);
+  assert.ok(root && 'parent_agent' in root, 'the field is always present');
+  assert.equal(root.parent_agent, null);
+  assert.equal(body.missions.find((m) => m.id === child)?.parent_agent, 'acme.main');
 });

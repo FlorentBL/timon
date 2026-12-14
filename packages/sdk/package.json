@@ -1,23 +1,35 @@
 {
   "name": "@timon-ai/sdk",
-  "version": "0.1.0",
+  "version": "0.31.0",
   "license": "MIT",
-  "private": true,
-  "description": "TypeScript contracts for Timon plugins, and the kit for provider authors (runtime code + conformance suite)",
+  "description": "TypeScript contracts for Timon plugins: the plugin context and manifest, and the types and constants a provider is written against",
+  "keywords": [
+    "timon",
+    "timon-plugin",
+    "plugin",
+    "sdk",
+    "typescript",
+    "ai-agents"
+  ],
+  "homepage": "https://docs.timon-ai.com/plugins/quickstart",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ai-timon/timon.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/ai-timon/timon/issues"
+  },
   "type": "module",
-  "types": "./dist/packages/sdk/src/index.d.ts",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/packages/sdk/src/index.d.ts",
-      "default": "./dist/packages/sdk/src/index.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./provider": {
-      "types": "./dist/packages/sdk/src/provider.d.ts",
-      "default": "./dist/packages/sdk/src/provider.js"
-    },
-    "./testing": {
-      "types": "./dist/packages/sdk/src/testing.d.ts",
-      "default": "./dist/packages/sdk/src/testing.js"
+      "types": "./dist/provider.d.ts",
+      "default": "./dist/provider.js"
     },
     "./ui": {
       "types": "./dist/ui.d.ts"
@@ -33,10 +45,12 @@
   "peerDependencies": {
     "@types/node": ">=20"
   },
-  "peerDependenciesMeta": {
-    "@types/node": {
-      "optional": true
-    }
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "typecheck": "node ../../orchestrator/node_modules/typescript/bin/tsc --noEmit",

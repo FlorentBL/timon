@@ -36,7 +36,7 @@ const TONE: Record<IsolationTone, string> = {
   refusing: 'bg-destructive/15 text-destructive',
 };
 
-const field = 'w-full rounded-md border border-border bg-background px-2 text-[12px]';
+const field = 'w-full rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 export function MissionIsolationSettings(): ReactElement {
   const [state, setState] = useState<IsolationSettingsState | null>(null);

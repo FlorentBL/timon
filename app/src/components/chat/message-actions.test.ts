@@ -16,7 +16,7 @@ async function makeEnv() {
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   };
   for (const key of [
-    'window', 'self', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Element', 'Node', 'NodeFilter',
+    'window', 'self', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'Node', 'NodeFilter',
     'DocumentFragment', 'MutationObserver', 'CustomEvent', 'Event', 'KeyboardEvent', 'getComputedStyle',
     'requestAnimationFrame', 'cancelAnimationFrame', 'SVGElement',
   ] as const) install(key, key === 'self' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
@@ -29,13 +29,20 @@ async function makeEnv() {
 
 type View = import('./message-actions').ChatMessageView;
 type Reply = import('./message-actions').ComposerReply;
+type Edit = import('./message-actions').ChatEditApi;
 
 const AGENT: View = {
   role: 'agent', eventId: 12, missionId: 'm1',
   markdown: '**Done.** The plan has three steps.', html: '<p><strong>Done.</strong> The plan has three steps.</p>',
 };
 
-async function paint(message: View, onReply: (reply: Reply | null) => void = () => {}) {
+async function paint(
+  message: View,
+  onReply: (reply: Reply | null) => void = () => {},
+  edit: Edit | null = null,
+  /** Painted instead of the action bar: the editor of an open message. */
+  editor: { eventId: number; initial: string } | null = null,
+) {
   const e = await env;
   const { createRoot } = await import('react-dom/client');
   const mod = await import('./message-actions');
@@ -48,7 +55,12 @@ async function paint(message: View, onReply: (reply: Reply | null) => void = () 
   await e.React.act(async () => {
     root.render(e.React.createElement(mod.ComposerReplyProvider, {
       value: replyApi,
-      children: e.React.createElement(mod.MessageActionBar, { message }),
+      children: e.React.createElement(mod.ChatEditProvider, {
+        value: edit,
+        children: editor
+          ? e.React.createElement(mod.MessageEditor, editor)
+          : e.React.createElement(mod.MessageActionBar, { message }),
+      }),
     }));
   });
   const labels = () => Array.from(document.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'));
@@ -140,5 +152,89 @@ test('the examples/plugin-message-action template adds its button with the SDK a
   } finally {
     await ui.done();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Edit sits under the user\'s own messages only, waits for the turn, and cuts nothing when clicked', async () => {
+  const USER: View = { ...AGENT, role: 'user', markdown: 'yes', html: '<p>yes</p>' };
+  const opened: number[] = [];
+  const sent: Array<[number, string]> = [];
+  const api: Edit = {
+    allowed: true, busy: false, agentName: 'Ada', editingId: null,
+    startEdit: (id) => { opened.push(id); },
+    cancelEdit: () => {},
+    submitEdit: async (id, text) => { sent.push([id, text]); return true; },
+    undoableId: null, undo: async () => {},
+  };
+
+  const agent = await paint(AGENT, undefined, api);
+  try { assert.ok(!agent.labels().includes('Edit')); } finally { await agent.done(); }
+  const notOffered = await paint(USER, undefined, { ...api, allowed: false });
+  try { assert.ok(!notOffered.labels().includes('Edit')); } finally { await notOffered.done(); }
+
+  const busy = await paint(USER, undefined, { ...api, busy: true });
+  try {
+    const button = busy.button('Edit')!;
+    assert.equal(button.getAttribute('aria-disabled'), 'true');
+    await busy.React.act(async () => { button.click(); });
+    assert.deepEqual(opened, []);
+  } finally { await busy.done(); }
+
+  const ui = await paint(USER, undefined, api);
+  try {
+    await ui.React.act(async () => { ui.button('Edit')!.click(); });
+    // The click opens the editor; nothing is cut or sent before the new text goes out.
+    assert.deepEqual(opened, [12]);
+    assert.deepEqual(sent, []);
+  } finally {
+    await ui.done();
+  }
+});
+
+test('the editor sends the new text on Enter, gives up on Escape, and refuses an empty message', async () => {
+  const sent: Array<[number, string]> = [];
+  let cancelled = 0;
+  const api: Edit = {
+    allowed: true, busy: false, agentName: 'Ada', editingId: 12,
+    startEdit: () => {},
+    cancelEdit: () => { cancelled++; },
+    submitEdit: async (id, text) => { sent.push([id, text]); return true; },
+    undoableId: null, undo: async () => {},
+  };
+  const ui = await paint(AGENT, undefined, api, { eventId: 12, initial: 'yes' });
+  try {
+    const area = document.querySelector('textarea')!;
+    assert.equal(area.value, 'yes');
+    assert.equal(document.activeElement, area);
+    const type = async (value: string) => {
+      await ui.React.act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
+        setter.call(area, value);
+        area.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+    const press = async (key: string, shiftKey = false) => {
+      await ui.React.act(async () => {
+        area.dispatchEvent(new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+      });
+    };
+    const sendButton = () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Send')!;
+
+    await type('   ');
+    assert.equal(sendButton().disabled, true);
+    await press('Enter');
+    assert.deepEqual(sent, []);
+
+    await type('no, the other one');
+    await press('Enter', true);
+    assert.deepEqual(sent, [], 'Shift+Enter breaks the line');
+    await press('Enter');
+    await ui.until(() => sent.length === 1, 'the edited message');
+    assert.deepEqual(sent, [[12, 'no, the other one']]);
+
+    await press('Escape');
+    assert.equal(cancelled, 1);
+  } finally {
+    await ui.done();
   }
 });

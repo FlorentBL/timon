@@ -5,6 +5,8 @@
 
 > **PluginTransports** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Methods
 
 ### register()

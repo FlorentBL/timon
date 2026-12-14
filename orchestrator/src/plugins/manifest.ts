@@ -18,6 +18,7 @@
  * The field's key comes from `BRAND.manifestKey` and is never hard-coded:
  * it is a public contract frozen with Phase P, and it has a single source.
  */
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import { binaryIdentityProblem, credentialDirProblem } from '../backends/provider-declarations.js';
 import { BACKEND_HOME_DIRS, providerBackendsProblems } from '../backends/builtin-declarations.js';
@@ -26,6 +27,11 @@ import { WEBHOOK_FORMAT_IDS, WEBHOOK_FORMATS_API_VERSION } from './webhook-forma
 import { PLUGIN_HOOK_NAME_RE, RESERVED_PLUGIN_ID } from './webhook-path.js';
 import { SECRET_NAME_RE } from '../secrets/resolve.js';
 import { reservedRouteSegment } from './reserved-routes.js';
+import { parseIntegrationId } from './integration-primitives.js';
+import {
+  STANDALONE_MIN_SIZE, STANDALONE_PERMISSIONS, STANDALONE_ROUTE_RE, standaloneAppNameProblem,
+} from '../standalone-apps/format.js';
+import { classifyAddress } from './net-guard.js';
 
 /**
  * Version of the `PluginContext` contract (§10.4) this daemon implements.
@@ -153,11 +159,100 @@ import { reservedRouteSegment } from './reserved-routes.js';
  * shipped in 0.1.12, so a new kind opens a new wave: a manifest declaring
  * `team` must declare 21, so a host 20 refuses it instead of installing a
  * plugin that does nothing.
+ *
+ * 22 — business events between plugins: `ctx.businessEvents.on` with the
+ * sensitive `events:listen` permission and the manifest's `listens` list, and
+ * the `ownerUserId` option of `ctx.businessEvents.publish` under the sensitive
+ * `events:publish:users` permission. API 21 shipped in 0.1.13 knowing none of
+ * them, and such a host refuses these permissions as unknown, which hides the
+ * cause: a manifest using any of them must declare 22 so the refusal names it.
+ * The same unreleased wave opens `ctx.google` (sensitive `google:use`, the
+ * manifest's `google.scopes`): Gmail, Calendar and Drive through Google's
+ * remote MCP servers, the token kept in the daemon. A manifest using either
+ * must declare 22.
+ * Also the `plugin` transport of `ctx.mcpServers.put`: an MCP server that is a
+ * route of the plugin's own, reached by agents with their mission's identity.
+ * Not a manifest field: `put` refuses it for a plugin declaring less.
+ *
+ * 23 — the Agents page redesign, in the browser only. A view of the Agents
+ * page says how the page's view selector lists it (`view` of
+ * `slots.register`, for `agents.view`) and reads the page with
+ * `useAgentsView`. `agents.view` itself predates the wave and stays out of
+ * `SLOT_API_VERSIONS`: a view written before it keeps loading. The canvas
+ * styles use the same selector metadata and the new `agents.canvas.style`
+ * slot and `useAgentsCanvasStyle` hook. The canvas's workspace selector is
+ * the `agents.workspace.selector` slot, read with
+ * `useAgentsWorkspaceSelector`, and a workspace's own menu on the canvas takes
+ * entries through `agents.workspace.menu`, read with `useAgentsWorkspaceMenu`.
+ * The page's help popup takes a line from a plugin through the
+ * `agents.help.item` slot. These were numbered 18 on their branch, written
+ * before `main` shipped 18 to 21, so they moved to 22, then to 23 once `main`
+ * shipped 22 (docs/SDK-COMPAT.md §122-§126, §147).
+ *
+ * 24 — the state lines of a project, in the browser only. The
+ * `project.signal` slot: one line per occupant on a project's card and in its
+ * panel (git, containers, a CI, an index…), read with `useProjectSignal`,
+ * painted with `ProjectSignalLine` and `ProjectSignalAction`, and the
+ * problems a line reports for the project's health, its main action and the
+ * Projects view's "To do" band. A manifest naming the slot must declare 24:
+ * a host 23 has neither the slot nor the hook (docs/SDK-COMPAT.md §148).
+ *
+ * 26 — the host half can ask the operator for approval of mission spawning
+ * or a declared HTTP host with `ctx.permissions.request`, and a manifest can
+ * declare the remote MCP servers it may ask to attach (`mcpServers`).
+ *
+ * 27 — a model's context window in what a provider discovers. An entry of
+ * `ModelsStrategy.discover` / `Dialect.discoverModels` may carry
+ * `contextWindow` (tokens): a positive integer reaches the catalogue for a
+ * model the profile gives no window, below the profile's own figure and the
+ * one the user typed. Additive and not gated: an older Timon drops the field,
+ * so a provider that needs the gauge filled declares 27. 25 and 26 are taken
+ * by two waves not on `main` yet (docs/SDK-COMPAT.md §156, §157, §158).
+ *
+ * 28 — a plugin's profile on the official Responses provider. A profile
+ * registered with `ctx.backends.registerProfile` on a provider the release
+ * ships that serves the OpenAI Responses API (`codex`), with no command of its
+ * own, a `providerConfig` whose `wireApi` is `'responses'` and an `env`
+ * function that returns only the variable `providerConfig.envKey` names,
+ * launches as that provider's own profile: the provider keeps the launch line,
+ * the program and its identity check; the plugin only supplies the token, at
+ * every launch. Everything else stays third party (no mission token, no vault,
+ * no sign-in folder, `host:exec` unchanged). A profile that would run a program
+ * no plugin may run (`claude`, `codex`) and does not qualify is refused at
+ * registration from 28 on, and kept inactive with its reason before
+ * (docs/SDK-COMPAT.md §160).
+ *
+ * 30 — the `standalone` block of a `page` plugin: its page installed as an app
+ * of the system, with a window of its own, a name and an icon (Dock, taskbar,
+ * launcher). The block is strict, unlike the manifest around it: it names what
+ * the desktop writes on the system, so a misspelt key is refused rather than
+ * ignored. A manifest carrying it must declare 30. 29 is taken by the
+ * marketplace wave, not on `main` yet (docs/SDK-COMPAT.md §164).
+ *
+ * 31 — a read-only mission (`missions.spawn({ readOnly: true })`: the `plan`
+ * mode at every turn, no MCP server, no pre-allow, a backend that cannot
+ * guarantee it refused) and a plugin's own sealed secrets
+ * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165.
  */
-export const PLUGIN_API_VERSION = 21;
+export const PLUGIN_API_VERSION = 31;
+
+/** First contract that knows the `standalone` block of a `page` plugin. */
+export const STANDALONE_API_VERSION = 30;
+
+/** First contract whose `registerProfile` refuses, rather than keeps inactive, a profile that could never launch. */
+export const PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION = 28;
 
 /** First contract that knows `ctx.fetchPublicImage` and the `http:public-images` permission. */
 export const PUBLIC_IMAGES_API_VERSION = 20;
+
+/** First contract that knows `ctx.businessEvents.on`, `listens` and `events:publish:users`. */
+export const EVENTS_LISTEN_API_VERSION = 22;
+
+/** First contract that knows `ctx.google`, the `google:use` permission and the `google` block. */
+export const GOOGLE_API_VERSION = 22;
+
+/** First contract whose `ctx.mcpServers.put` takes a `plugin` transport (a route of the plugin's own). */
+export const MCP_PLUGIN_ROUTE_API_VERSION = 22;
 
 /** First contract that knows the `team` kind and the `timon.team` block. */
 export const TEAM_API_VERSION = 21;
@@ -208,6 +303,14 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'chat.fence': 19,
   'agent.folders': 20,
   'kanban.pull.dialog': 20,
+  'agents.canvas.style': 23,
+  'agents.action.menu': 23,
+  'agents.action': 23,
+  'agents.node.card': 23,
+  'agents.workspace.selector': 23,
+  'agents.workspace.menu': 23,
+  'agents.help.item': 23,
+  'project.signal': 24,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */
@@ -297,6 +400,9 @@ export const PLUGIN_PERMISSIONS = [
   'backends:register',
   'events:register',
   'events:publish',
+  'events:publish:users',
+  // Receives the business events of another plugin, named in the manifest's `listens`. Sensitive.
+  'events:listen',
   'workflows:read',
   'workflows:run',
   'workflows:triggers:register',
@@ -352,6 +458,10 @@ export const PLUGIN_PERMISSIONS = [
   'forge:propose',
   // API 20 — images from any public host (`ctx.fetchPublicImage`). Sensitive.
   'http:public-images',
+  // API 22 — Gmail, Calendar and Drive of the Google accounts granted to the plugin (`ctx.google`). Sensitive.
+  'google:use',
+  // API 26 — asks a person to attach a server of `mcpServers` to an agent. Sensitive.
+  'mcp:attach',
 ] as const;
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
@@ -404,6 +514,8 @@ export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'secrets:broker', // calls an API or fetches a git credential under a brokered identity
   'mcp:issue', // issues bearer tokens for the remote MCP
   'connections:users:read', // other accounts' connections and their secrets
+  'events:listen', // receives the payloads another plugin publishes: reading that plugin's data
+  'events:publish:users', // publishes events under another account's identity, so that account's workflows run
   'accounts:read', // lists accounts
   'accounts:manage', // disables accounts, shares subscription accounts
   'plugins:read', // which plugins and modules are installed, and in what state
@@ -427,6 +539,8 @@ export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'forge:read', // a project's issues and pull requests, read with the project's GitHub account, private repositories included
   'forge:propose', // puts a public comment, to be published under the project's GitHub account, before a person
   'http:public-images', // GETs any public host with no allowlist: the URL it asks for is seen by that host
+  'google:use', // reads, and within its scopes writes, the mail, calendar and files of the Google accounts granted to it
+  'mcp:attach', // asks to give an agent the tools of a remote MCP server; each attachment waits for a person's consent
 ] as const satisfies readonly PluginPermission[]);
 
 /**
@@ -610,6 +724,38 @@ const TeamSchema = z.object({
     ),
 });
 
+/**
+ * The `standalone` block of a `page` plugin (API 30): its page installed as an
+ * app of the system. `z.strictObject`, unlike the manifest: every key ends up
+ * written on the system by the desktop (a launcher's name, its icon, what its
+ * window may do), so an unknown one is a mistake to name, not a future field
+ * to ignore. Formats in `standalone-apps/format.ts`, contract in docs/PLUGINS.md.
+ */
+const PluginStandaloneSchema = z.strictObject({
+  enabled: z.boolean().default(true),
+  route: z.string()
+    .regex(STANDALONE_ROUTE_RE, 'invalid `standalone.route` (expected a path relative to the plugin\'s `route`: `\'\'` for the page itself, or lowercase segments such as `inbox` — no leading `/`, host, scheme, query, `..`, space or control character)')
+    .default(''),
+  defaultName: z.string().superRefine((name, ctx) => {
+    const why = standaloneAppNameProblem(name);
+    if (why) ctx.addIssue({ code: 'custom', message: `invalid \`standalone.defaultName\`: ${why}` });
+  }),
+  icon: z.string().regex(
+    /^(?!\/)(?!.*\.\.)[\w./-]+\.(svg|png)$/,
+    'invalid `standalone.icon` (expected an SVG or PNG of the package, e.g. `app-icon.svg`)',
+  ),
+  minSize: z.strictObject({
+    width: z.number().int().min(STANDALONE_MIN_SIZE.width.min).max(STANDALONE_MIN_SIZE.width.max),
+    height: z.number().int().min(STANDALONE_MIN_SIZE.height.min).max(STANDALONE_MIN_SIZE.height.max),
+  }).optional(),
+  permissions: z.array(z.enum(STANDALONE_PERMISSIONS, {
+    error: `unknown \`standalone.permissions\` entry (expected one of: ${STANDALONE_PERMISSIONS.join(', ')})`,
+  })).max(STANDALONE_PERMISSIONS.length)
+    .refine((list) => new Set(list).size === list.length, 'duplicate `standalone.permissions` entry')
+    .default([]),
+});
+export type PluginStandaloneDecl = z.infer<typeof PluginStandaloneSchema>;
+
 const PluginSettingSchema = z.object({
   key: z.string().min(1),
   type: z.enum(['string', 'number', 'boolean', 'secret']),
@@ -703,7 +849,7 @@ const DICTATION_ENGINE_ID_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
  * `*.example.com` for its subdomains. Never a URL, a port or a path: the
  * operator reads it as a destination.
  */
-const POLICY_HOST_RE = /^(\*\.)?(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+export const POLICY_HOST_RE = /^(\*\.)?(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 const DictationEngineDeclSchema = z.object({
   id: z.string().regex(DICTATION_ENGINE_ID_RE, 'invalid engine id (expected a slug: `acme-whisper`)'),
@@ -795,6 +941,60 @@ const PluginHttpDeclSchema = z.object({
 });
 export type PluginHttpDecl = z.infer<typeof PluginHttpDeclSchema>;
 
+/** First contract whose manifest declares `mcpServers` and the `mcp:attach` permission. */
+export const MCP_ATTACH_API_VERSION = 26;
+
+/** The id of a server in `mcpServers`: a slug, unique within the manifest. */
+export const PLUGIN_MCP_SERVER_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * The URL of a declared MCP server, as far as reading it can tell: `http(s)`, a
+ * and no credentials, query or fragment. The address is checked again when a
+ * person approves and at each launch (`mcp-url-guard.ts`).
+ */
+function mcpServerUrlRefusal(raw: string): string | null {
+  let url: URL;
+  try { url = new URL(raw); } catch { return 'invalid url'; }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'the url must be http or https';
+  if (url.username || url.password) return 'the url must not carry credentials';
+  if (/[?#]/.test(url.href)) return 'the url must not carry a query or a fragment';
+  const host = url.hostname.replace(/^\[|\]$|\.$/g, '').toLowerCase();
+  if (isIP(host)) return classifyAddress(host) === 'public' ? null : 'the url must use a public IP address';
+  if (host.startsWith('*.') || !POLICY_HOST_RE.test(host) || host.endsWith('.localhost')) {
+    return 'the url must name a public host';
+  }
+  return null;
+}
+
+const PluginMcpServerDeclSchema = z.strictObject({
+  id: z.string().regex(PLUGIN_MCP_SERVER_ID_RE, 'invalid MCP server id (expected a slug: `acme-search`)'),
+  name: z.string().min(1).max(80).regex(/^[^\u0000-\u001f\u007f]+$/, 'invalid name (expected one line of text)').optional(),
+  url: z.string().max(2_048).superRefine((value, check) => {
+    const refusal = mcpServerUrlRefusal(value);
+    if (refusal) check.addIssue({ code: 'custom', message: refusal });
+  }).transform((value) => new URL(value).href),
+  why: DeclReasonSchema.optional(),
+});
+export type PluginMcpServerDecl = z.infer<typeof PluginMcpServerDeclSchema>;
+
+/**
+ * The Google scopes a plugin may ask for (`ctx.google`, API 22), in Google's
+ * short form: only those on Timon's consent screen. `PluginGoogleScope` spells
+ * this list out in the public contract.
+ */
+export const PLUGIN_GOOGLE_SCOPES = [
+  'gmail.readonly', 'gmail.compose', 'gmail.modify',
+  'calendar.calendarlist.readonly', 'calendar.events.freebusy', 'calendar.events.readonly', 'calendar.events',
+  'drive.readonly', 'drive.file',
+] as const;
+
+const PluginGoogleDeclSchema = z.object({
+  scopes: z.array(z.enum(PLUGIN_GOOGLE_SCOPES)).min(1).max(PLUGIN_GOOGLE_SCOPES.length)
+    .refine((list) => new Set(list).size === list.length, 'duplicate scope'),
+  why: DeclReasonSchema.optional(),
+});
+export type PluginGoogleDecl = z.infer<typeof PluginGoogleDeclSchema>;
+
 const PluginClientSchema = z.object({
   /**
    * Slots the browser half has the right to fill. The admission is
@@ -876,6 +1076,8 @@ export const PluginManifestSchema = z.object({
   mascot: PluginMascotSchema.optional(),
   /** Read for `kind: team` only (API 21); see `TeamSchema`. */
   team: TeamSchema.optional(),
+  /** Read for `kind: page` only (API 30); see `PluginStandaloneSchema`. */
+  standalone: PluginStandaloneSchema.optional(),
   /**
    * The vault entries and the hosts the plugin will ask for, by name, so the
    * install sheet can show them (TODO #599). Optional and not defaulted: a
@@ -888,15 +1090,37 @@ export const PluginManifestSchema = z.object({
     .optional(),
   http: PluginHttpDeclSchema.optional(),
   /**
+   * API 26 — remote MCP servers the plugin may ask to attach to an agent
+   * (`ctx.permissions.request`, permission `mcp:attach`). A declaration attaches
+   * nothing: each attachment waits for a person's consent.
+   */
+  mcpServers: z.array(PluginMcpServerDeclSchema).min(1).max(10)
+    .refine((list) => new Set(list.map((s) => s.id)).size === list.length, 'duplicate MCP server id')
+    .optional(),
+  /**
    * API 15 — folder of the package holding the migrations of the plugin's own
    * database (`NNN-name.sql`, numbered from 1). Requires `storage:sql`.
    */
   migrations: z.string().min(1).max(200).optional(),
   /**
+   * Business events of other plugins this plugin listens to
+   * (`ctx.businessEvents.on`), by full name `<plugin>:<name>@<version>`.
+   * Requires `events:listen`; a name absent from this list cannot be listened to.
+   */
+  listens: z.array(z.string().refine((name) => parseIntegrationId(name) !== undefined,
+    'invalid event name (expected `<plugin>:<name>@<version>`, e.g. `timon-mail:mail.received@1`)')).max(50)
+    .refine((list) => new Set(list).size === list.length, 'duplicate event name')
+    .optional(),
+  /**
    * API 15 — routes reachable without a session, under the plugin's own prefix
    * (`/api/plugins/<id>/…`), behind the core's rate limit, body ceiling and
    * cross-site refusal. Requires `http:public`.
    */
+  /**
+   * API 22 — the Google scopes `ctx.google` may ask for, shown with `why` on
+   * the install sheet. Requires `google:use`, which requires it back.
+   */
+  google: PluginGoogleDeclSchema.optional(),
   routes: z.object({
     publicPaths: z.array(z.object({
       method: z.enum(['GET', 'POST']),
@@ -991,6 +1215,12 @@ function kindMismatch(manifest: PluginManifest): string | null {
     if (reserved) return `\`route: ${manifest.route}\` is under \`${reserved}\`, a route of the product — a page takes a path of its own, such as one named after the plugin.`;
   } else if (manifest.route) {
     return '`route` is only read for `kind: page`.';
+  }
+
+  // A standalone app is a page in a window of its own: without a page there is nothing to open.
+  if (manifest.standalone) {
+    if (!kinds.includes('page')) return '`standalone` is read only for `kind: page` — the app opens the plugin\'s page in a window of its own.';
+    if (manifest.apiVersion < STANDALONE_API_VERSION) return `\`standalone\` needs \`apiVersion: ${STANDALONE_API_VERSION}\` or later.`;
   }
 
   for (const kind of kinds) {
@@ -1109,6 +1339,14 @@ function secretsHttpMismatch(manifest: PluginManifest): string | null {
   if (hosts.length && !manifest.permissions.includes('http:outbound')) {
     return `\`http.hosts\` names ${hosts.map((h) => h.host).join(', ')} but the plugin does not declare \`http:outbound\`.`;
   }
+  const servers = manifest.mcpServers ?? [];
+  if (servers.length && !manifest.permissions.includes('mcp:attach')) {
+    return `\`mcpServers\` names ${servers.map((s) => s.id).join(', ')} but the plugin does not declare \`mcp:attach\`.`;
+  }
+  // Unlike a host, the permission alone names nothing a person could consent to.
+  if (manifest.permissions.includes('mcp:attach') && !servers.length) {
+    return 'the plugin declares `mcp:attach` but no server in `mcpServers`.';
+  }
   return null;
 }
 
@@ -1214,6 +1452,21 @@ export function readManifest(
   if (manifest.migrations && !manifest.permissions.includes('storage:sql')) {
     return fail('manifest', '`migrations` requires permission `storage:sql`');
   }
+  // Listening and publishing for a named account are contract 22: a manifest written for an older one cannot know them.
+  if (manifest.apiVersion < EVENTS_LISTEN_API_VERSION) {
+    if (manifest.permissions.includes('events:listen')) {
+      return fail('manifest', `permission \`events:listen\` (listening to another plugin's business events) needs \`apiVersion: ${EVENTS_LISTEN_API_VERSION}\` or later`);
+    }
+    if (manifest.listens !== undefined) {
+      return fail('manifest', `\`listens\` (listening to another plugin's business events) needs \`apiVersion: ${EVENTS_LISTEN_API_VERSION}\` or later`);
+    }
+    if (manifest.permissions.includes('events:publish:users')) {
+      return fail('manifest', `permission \`events:publish:users\` (publishing a business event for a named account) needs \`apiVersion: ${EVENTS_LISTEN_API_VERSION}\` or later`);
+    }
+  }
+  if (manifest.listens?.length && !manifest.permissions.includes('events:listen')) {
+    return fail('manifest', '`listens` requires permission `events:listen`');
+  }
   if (manifest.webhooks?.length && !manifest.permissions.includes('webhooks:receive')) {
     return fail('manifest', '`webhooks` requires permission `webhooks:receive`');
   }
@@ -1221,6 +1474,19 @@ export function readManifest(
   const forge = manifest.permissions.find((permission) => permission === 'forge:read' || permission === 'forge:propose');
   if (forge && manifest.apiVersion < FORGE_API_VERSION) {
     return fail('manifest', `permission \`${forge}\` needs \`apiVersion: ${FORGE_API_VERSION}\` or later`);
+  }
+  // `ctx.google` is contract 22; the permission and the block go together.
+  if ((manifest.permissions.includes('google:use') || manifest.google) && manifest.apiVersion < GOOGLE_API_VERSION) {
+    return fail('manifest', `\`ctx.google\` (permission \`google:use\`, block \`google\`) needs \`apiVersion: ${GOOGLE_API_VERSION}\` or later`);
+  }
+  if (manifest.google && !manifest.permissions.includes('google:use')) {
+    return fail('manifest', '`google` requires permission `google:use`');
+  }
+  if (manifest.permissions.includes('google:use') && !manifest.google) {
+    return fail('manifest', 'permission `google:use` requires a `google` block naming the scopes the plugin asks for');
+  }
+  if ((manifest.permissions.includes('mcp:attach') || manifest.mcpServers) && manifest.apiVersion < MCP_ATTACH_API_VERSION) {
+    return fail('manifest', `\`mcpServers\` and permission \`mcp:attach\` need \`apiVersion: ${MCP_ATTACH_API_VERSION}\` or later`);
   }
   // `ctx.fetchPublicImage` is contract 20: a manifest written for an older one cannot know it.
   if (manifest.permissions.includes('http:public-images') && manifest.apiVersion < PUBLIC_IMAGES_API_VERSION) {

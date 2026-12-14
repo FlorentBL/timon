@@ -63,10 +63,15 @@ machine (loopback address). There is no analytics, no telemetry, no remote code 
   and sent to your local daemon. The daemon keeps a 300-character excerpt of each reading, never the page. For a watch read
   by Timon, the daemon itself fetches the public page, without your cookies.
 
-- Only if you switch on **Autonomous agents** (off by default): the name and account label you typed for this Chrome profile, the
+- Unless you switch **Autonomous agents** off (on by default): the name and account label you typed for this Chrome profile, the
   addresses of the sites the agents are on and how many tabs each has, to your own daemon. What an agent reads in its window
   (page text, outline, screenshots, the result of `javascript_exec`) goes to the agent that asked, through your daemon and
-  the agent's model provider like any other tool result. The extension also keeps a random key in its own storage and reports it
+  the agent's model provider like any other tool result. So do the name, state, size and path on your computer of the files
+  that agent's own pages downloaded or that it fetched with `downloads` (never your other downloads, nor another agent's).
+  The same goes for what the agent asks about a page it works on: its console messages and its requests (address, method, status, size, timing, headers), with cookies,
+  `Authorization` and anything that looks like a token, key, secret or password hidden before the agent gets them, and the answer's body only if you switched **JavaScript** on.
+  The extension keeps this in memory only, for that agent's own tabs, and forgets it when the tab closes or you stop the agent.
+  The extension also keeps a random key in its own storage and reports it
   to your daemon, which looks for it in this browser's profile folders on your computer to learn which profile this is, so it can
   open the profile when it is closed. The daemon reads the browser's profile list and the extensions' storage files for that key
   only, keeps the folder name it found, and sends nothing anywhere. Agents act with the sessions you are signed in to in that profile,

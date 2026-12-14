@@ -33,11 +33,11 @@ import {
 import type {
   PluginForgeChecks, PluginForgeErrorCode, PluginForgeIssue, PluginForgeIssueDetails, PluginForgeProposal,
   PluginForgeProposalInput, PluginForgeProposeResult, PluginForgePull, PluginForgePullDetails, PluginForgeRepository,
-} from './contract/forge.js';
+} from './sdk-contract/forge.js';
 export type {
   PluginForgeChecks, PluginForgeErrorCode, PluginForgeIssue, PluginForgeIssueDetails, PluginForgeProposal,
   PluginForgeProposalInput, PluginForgeProposeResult, PluginForgePull, PluginForgePullDetails, PluginForgeRepository,
-} from './contract/forge.js';
+} from './sdk-contract/forge.js';
 
 export class PluginForgeError extends Error {
   constructor(readonly code: PluginForgeErrorCode, message: string = code) {

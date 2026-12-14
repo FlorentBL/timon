@@ -10,8 +10,8 @@
  */
 import { PluginAdminError, type AdminCallerScope } from './admin-support.js';
 
-import type { PluginBrowserSession } from './contract/browser.js';
-export type { PluginBrowserSession } from './contract/browser.js';
+import type { PluginBrowserSession } from './sdk-contract/browser.js';
+export type { PluginBrowserSession } from './sdk-contract/browser.js';
 
 export type ScopedBrowser = {
   list(): PluginBrowserSession[];

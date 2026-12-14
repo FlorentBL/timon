@@ -92,8 +92,8 @@ test('agent_list returns the look, null when the agent has none', async () => {
     const [reply] = await session(base, [{ method: 'tools/call', params: { name: 'agent_list', arguments: {} } }]);
     const listed = JSON.parse(reply!.result!.content![0]!.text) as { agents: { name: string; look: unknown }[] };
     assert.deepEqual(listed.agents, [
-      { name: 'a.b', role: 'coder', reports_to: null, orchestrator: false, icon_url: null, look: LOOK },
-      { name: 'c.d', role: null, reports_to: null, orchestrator: false, icon_url: null, look: null },
+      { name: 'a.b', display_name: null, role: 'coder', reports_to: null, orchestrator: false, icon_url: null, look: LOOK },
+      { name: 'c.d', display_name: null, role: null, reports_to: null, orchestrator: false, icon_url: null, look: null },
     ]);
   }, {
     status: 200,

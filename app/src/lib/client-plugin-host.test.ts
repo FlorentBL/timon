@@ -25,7 +25,8 @@ test('without AppFrame, the host fills the rail anyway — the /agents case', ()
   mountBundledClients(null);
 
   const entries = slotEntries('nav.item');
-  assert.ok(entries.length >= 14, `expected every product entry, got ${entries.length}`);
+  // Projects has no entry of its own: it is a view of the Agents page.
+  assert.ok(entries.length >= 13, `expected every product entry, got ${entries.length}`);
   assert.equal(entries[0]?.pluginId, '@timon/ui-layout', 'the cockpit stays the first entry');
   const orders = entries.map((e) => e.order);
   assert.deepEqual(orders, [...orders].sort((a, b) => a - b));

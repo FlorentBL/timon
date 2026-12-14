@@ -1,9 +1,11 @@
+import { useAgentLabels } from '@/lib/agent-label';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTranslator } from '@timon/ui';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { ChatLink } from '@/components/chat/chat-link';
 import { chatHref } from '@/lib/chat-island-params';
 import type { HierarchyWorkspace } from '@/lib/hierarchy';
+import { sharedGet } from '@/lib/shared-read';
 import { CARD_HEIGHT, CARD_WIDTH, canReportTo, companyMembers, layoutCompany, legacyManagers, readOrganization, setTitle, withoutManagers, type Agent, type Organization } from './model';
 
 const t = createTranslator({
@@ -65,6 +67,7 @@ const CSS = `
 .timon-company .co-node small { font-size:11px; color:hsl(var(--muted-foreground)); }
 .timon-company .co-empty { flex:1; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; padding:32px; text-align:center; }
 @media(max-width:600px) { .timon-company .co-search { order:3; width:100%; margin-left:0; } .timon-company .co-tools { margin-left:auto; } .timon-company .co-editor { max-height:40dvh; overflow:auto; } }
+@media (pointer: coarse) { .timon-company input, .timon-company select { font-size: 16px; } }
 @media(prefers-reduced-motion:reduce) { .timon-company .co-node { transition:none; } }
 `;
 
@@ -85,7 +88,7 @@ async function writeReportsTo(agent: string, manager: string | null, signal?: Ab
 }
 
 async function readAgents(signal: AbortSignal): Promise<Agent[]> {
-  const res = await fetch('/api/ui/agents', { cache: 'no-store', signal });
+  const res = await sharedGet('/api/ui/agents', { signal });
   if (!res.ok) throw new Error('agents');
   const body = await res.json();
   if (!Array.isArray(body.agents)) throw new Error('agents');
@@ -93,6 +96,7 @@ async function readAgents(signal: AbortSignal): Promise<Agent[]> {
 }
 
 export function CompanyView() {
+  const labelOf = useAgentLabels();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [workspaces, setWorkspaces] = useState<HierarchyWorkspace[]>([]);
@@ -157,7 +161,7 @@ export function CompanyView() {
   const scene = useMemo(() => layoutCompany(members), [members]);
   const selected = members.find(member => member.id === selection);
   const search = query.trim().toLocaleLowerCase();
-  const matches = (id: string, title: string) => !search || `${id} ${title}`.toLocaleLowerCase().includes(search);
+  const matches = (id: string, title: string) => !search || `${labelOf(id)} ${id} ${title}`.toLocaleLowerCase().includes(search);
   const found = members.some(member => matches(member.id, member.title));
 
   const fit = useCallback((overview = false) => {
@@ -216,14 +220,14 @@ export function CompanyView() {
       : <>
         {stale && <p className="co-notice" role="status">{t('stale')}</p>}
         {repaired.length > 0 && <p className="co-notice" role="status">{t('repaired')}</p>}
-        {selected ? <form className="co-editor" onSubmit={save} aria-label={t('edit', { name: selected.id })}>
+        {selected ? <form className="co-editor" onSubmit={save} aria-label={t('edit', { name: labelOf(selected.id) })}>
           <fieldset disabled={saving}>
-            <strong>{selected.id}</strong>
+            <strong title={selected.id}>{labelOf(selected.id)}</strong>
             <label>{t('title')}<input list="company-roles" required maxLength={80} value={draft.title} onChange={event => setDraft(value => ({ ...value, title: event.target.value }))} /></label>
             <datalist id="company-roles">{ROLES.map(role => <option key={role} value={role} />)}</datalist>
             <label>{t('manager')}<select value={draft.manager} onChange={event => setDraft(value => ({ ...value, manager: event.target.value }))}>
               <option value="">{t('root')}</option>
-              {members.filter(member => canReportTo(members, selected.id, member.id)).map(member => <option key={member.id} value={member.id}>{member.title} · {member.id}</option>)}
+              {members.filter(member => canReportTo(members, selected.id, member.id)).map(member => <option key={member.id} value={member.id}>{member.title} · {labelOf(member.id)}</option>)}
             </select></label>
             <button type="submit" className="co-primary">{t(saving ? 'saving' : 'save')}</button>
             <button type="button" onClick={() => setSelection(null)}>{t('cancel')}</button>
@@ -236,8 +240,8 @@ export function CompanyView() {
           <div style={{ width: scene.width * zoom, height: scene.height * zoom, margin: '0 auto' }}>
             <div className="co-world" style={{ width: scene.width, height: scene.height, transform: `scale(${zoom})` }}>
               <svg className="co-edges" width={scene.width} height={scene.height} aria-hidden="true"><g fill="none" stroke="hsl(var(--muted-foreground) / 0.6)" strokeWidth="1.5">{scene.edges.map(edge => <path key={edge.id} d={edge.path} />)}</g></svg>
-              {scene.nodes.map(node => <button type="button" className="co-node" key={node.id} data-agent={node.id} aria-pressed={selection === node.id} data-dim={!matches(node.id, node.title)} aria-label={`${node.title} · ${node.id} · ${t('reportingTo', { manager: node.manager ?? t('root') })}`} disabled={saving} style={{ width: CARD_WIDTH, height: CARD_HEIGHT, left: node.x, top: node.y }} onClick={() => { setSelection(node.id); setDraft({ title: node.title, manager: node.manager ?? '', initialManager: node.manager ?? '' }); setSaveError(''); setSaved(false); }}>
-                <strong title={node.title}>{node.title}</strong><span className="co-muted" title={node.id}>{node.id}</span><small>{t(members.filter(member => member.manager === node.id).length === 1 ? 'report' : 'reports', { count: members.filter(member => member.manager === node.id).length })}</small>
+              {scene.nodes.map(node => <button type="button" className="co-node" key={node.id} data-agent={node.id} aria-pressed={selection === node.id} data-dim={!matches(node.id, node.title)} aria-label={`${node.title} · ${labelOf(node.id)} · ${t('reportingTo', { manager: node.manager ? labelOf(node.manager) : t('root') })}`} disabled={saving} style={{ width: CARD_WIDTH, height: CARD_HEIGHT, left: node.x, top: node.y }} onClick={() => { setSelection(node.id); setDraft({ title: node.title, manager: node.manager ?? '', initialManager: node.manager ?? '' }); setSaveError(''); setSaved(false); }}>
+                <strong title={node.title}>{node.title}</strong><span className="co-muted" title={node.id}>{labelOf(node.id)}</span><small>{t(members.filter(member => member.manager === node.id).length === 1 ? 'report' : 'reports', { count: members.filter(member => member.manager === node.id).length })}</small>
               </button>)}
             </div>
           </div>

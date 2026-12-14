@@ -26,6 +26,16 @@ import { settingBool, settingStr } from './settings.js';
 import { oneShotTarget } from './backends/index.js';
 
 const LIBRARIAN_NAME = 'TIMON.librarian';
+
+/** By role as well as by name: a renamed librarian stays a system agent. */
+function isLibrarianMission(agentName: string): boolean {
+  if (agentName === LIBRARIAN_NAME) return true;
+  try {
+    return (loadConfig(agentName).role ?? '').toLowerCase() === 'librarian';
+  } catch {
+    return false;
+  }
+}
 const MIN_USER_TURNS = 3;
 const TRANSCRIPT_CHAR_CAP = 12_000;
 const MAX_FACTS = 8;
@@ -88,7 +98,7 @@ export function missionWorthCapturing(missionId: string): boolean {
   const mission = dbApi.getMission(missionId);
   if (!mission) return false;
   // Skip archiving / system missions (no lesson, and avoids wasting the LLM).
-  if (mission.agent_name === LIBRARIAN_NAME) return false;
+  if (isLibrarianMission(mission.agent_name)) return false;
   const task = dbApi.getTaskByMission(missionId);
   if (task && task.type === 'doc') return false;
   if (dbApi.countUserMessages(missionId) < MIN_USER_TURNS) return false;

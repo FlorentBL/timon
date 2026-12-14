@@ -3,7 +3,8 @@
 /**
  * The conversation's project, at the left of the strip above the composer,
  * and its menu: "Project settings…" opens the project's window (name, folder,
- * integrations), the one the agents grid opens, without leaving the chat.
+ * integrations), the one the agents grid opens, on its Settings tab, without
+ * leaving the chat.
  *
  * The pill already names the project the conversation runs in: its menu is
  * where a person looks for that project's gestures, the column menu being
@@ -62,7 +63,7 @@ export function ComposerProjectMenu({ project }: { project: string | null }): Re
           </span>
         </DropdownMenuContent>
       </DropdownMenu>
-      {editing && <ProjectEditDialog slug={project} onSaved={() => undefined} onClose={() => setEditing(false)} />}
+      {editing && <ProjectEditDialog slug={project} tab="settings" onSaved={() => undefined} onClose={() => setEditing(false)} />}
     </>
   );
 }

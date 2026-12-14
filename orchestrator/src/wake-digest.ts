@@ -67,6 +67,9 @@ export type ReturnPayload = {
   todo_progress?: { id: number; progress: string; landed?: number; total?: number; integrating?: string }[];
   /** Landed ideas whose coder reported an OS test still owed (A-TESTER-MULTI-OS.md). */
   todo_os_test?: number[];
+  /** Review rounds of the chain's cap, when this review's `changes_requested`
+   *  stops the chain on it: the root goes BLOCKED until a person lifts it. */
+  review_cap_reached?: number;
   /** Final report of a mission WITHOUT a task (`mission_spawn` delegation):
    *  the last text written by the agent, already shortened by the producer. A
    *  task does not carry one — its `done_comment` says the same thing. */
@@ -235,6 +238,15 @@ function returnBody(p: ReturnPayload, share = Infinity, missionId: string | null
   // down, the orchestrator never has to re-parse it (nor query the database).
   if (p.task_type === 'review') {
     text(`Verdict: ${parseReviewVerdict(p.done_comment ?? null).verdict}`);
+  }
+  // Without it a pilot read `changes_requested` as "rework next" and requeued
+  // the last code round of a chain the cap had just stopped.
+  if (p.review_cap_reached) {
+    text(
+      `Review cap reached: this chain ran its ${p.review_cap_reached} review rounds and stops here. ` +
+      `Its first task is BLOCKED until a person lifts the cap: do not requeue any task of the chain, ` +
+      `tell the user the chain waits for them.`,
+    );
   }
   if (p.task_status === 'BLOCKED') {
     text(`Blocked reason: ${p.blocked_reason ?? '(not given)'}`);

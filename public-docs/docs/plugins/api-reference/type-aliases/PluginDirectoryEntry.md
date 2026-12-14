@@ -5,6 +5,8 @@
 
 > **PluginDirectoryEntry** = `object`
 
+One person of the directory: an id and a display name, nothing else.
+
 ## Properties
 
 ### id

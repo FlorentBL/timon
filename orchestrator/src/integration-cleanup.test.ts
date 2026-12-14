@@ -6,7 +6,7 @@
 import './test-home.js';
 import assert from 'node:assert/strict';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { db, dbApi } from './db.js';
 import { getForgeProposalByKey, publishForgeProposal } from './forge-proposals.js';
@@ -45,6 +45,7 @@ test('a landed job loses its local branch and its pilot\'s worktree, and nothing
   }
   assert.equal(has(job.repo, `refs/heads/${job.branch}`), false, 'the branch goes');
   assert.equal(existsSync(job.pilot), false, 'the pilot worktree goes');
+  assert.ok(existsSync(dirname(job.pilot)), 'the series parent survives checkout removal');
   taskUntouched(job);
   assert.equal(remoteHas(job, job.branch), true, 'the remote copy is never deleted by the pass');
   assert.ok(dbApi.getIntegrationById(row.id)?.cleaned_at, 'the row is dealt with once');
@@ -56,8 +57,9 @@ test('a landed job loses its local branch and its pilot\'s worktree, and nothing
 });
 
 test('a person approves the remote deletion: the branch goes, leased on the commit that landed', async () => {
-  const { job, row } = await landedJob();
+  const { job, row } = await landedJob({ legacyPilotPath: true });
   assert.equal(await cleanIntegration(row, deps(job)), 'cleaned');
+  assert.ok(!existsSync(job.pilot), 'a checkout at the old location can still be cleaned');
   const proposal = getForgeProposalByKey(job.slug, remoteDeletionKey(row))!;
   const out = await publishForgeProposal(job.slug, proposal.id, 'user-ada', undefined, proposalDeps(job));
   assert.equal(out.ok, true);

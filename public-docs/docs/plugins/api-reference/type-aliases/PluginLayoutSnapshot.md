@@ -4,3 +4,5 @@
 # Type Alias: PluginLayoutSnapshot
 
 > **PluginLayoutSnapshot** = `Readonly`\<`Record`\<`string`, `unknown`\>\>
+
+What `get` returns: the owner's view of it, as the MCP tools read it (zones, catalog, tree…).

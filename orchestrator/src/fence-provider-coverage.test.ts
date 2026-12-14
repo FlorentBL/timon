@@ -193,7 +193,7 @@ function launchNeeds(spec: SpawnResult, missionId: string): Need[] {
     const scratch = join(runs, plugin, missionId);
     if (!existsSync(scratch)) continue;
     add(scratch, true, `scratch folder of ${plugin}`);
-    const cache = join(TIMON_HOME, 'provider-cache', plugin);
+    const cache = join(TIMON_HOME, 'provider-cache', '.shared', plugin);
     if (existsSync(cache)) add(cache, true, `shared cache of ${plugin}`);
   }
   // A link is followed by the kernel: what counts is where it leads, not the folder it sits in.

@@ -17,7 +17,7 @@ import {
 import { partialTextDelta, streamJsonUser } from './stream-json.js';
 import { rateLimitFromEvent } from '../../rate-limit.js';
 
-const kit = await import('../../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../../packages/provider-testing/src/index.js');
 const codexPlugin = await import('../../../official-providers/provider-codex/lib/index.js') as { apply(ctx: unknown): void };
 const codexCtx = kit.createProviderContext();
 codexPlugin.apply(codexCtx);
@@ -70,7 +70,7 @@ test('the factories write what the codex dialect writes', () => {
   );
   assert.deepEqual(
     codex({ type: 'turn.completed', usage: { input_tokens: 5, cached_input_tokens: 2, output_tokens: 3 } }),
-    [resultSuccessEvent({ usage: { inputTokens: 5, outputTokens: 3, cacheReadInputTokens: 2 } })],
+    [(({ type, payload }) => ({ type, payload: { ...(payload as object), usage_scope: 'session' } }))(resultSuccessEvent({ usage: { inputTokens: 5, outputTokens: 3, cacheReadInputTokens: 2 } }))],
   );
   assert.deepEqual(
     codex({ type: 'turn.failed', error: { message: 'boom' } }),
@@ -100,6 +100,13 @@ test('an error result carries the HTTP status the usage-limit detector reads', (
   assert.equal(rateLimitFromEvent(hit402.type, hit402.payload)?.kind, 'exhausted');
   const plain = resultErrorEvent({ error: 'syntax error in the prompt' });
   assert.equal(rateLimitFromEvent(plain.type, plain.payload), null);
+});
+
+test('result helpers mark reported costs as per-turn amounts', () => {
+  const success = resultSuccessEvent({ totalCostUsd: 0.3 });
+  const failure = resultErrorEvent({ error: 'interrupted', totalCostUsd: 0.2 });
+  assert.equal((success.payload as { cost_scope?: string }).cost_scope, 'turn');
+  assert.equal((failure.payload as { cost_scope?: string }).cost_scope, 'turn');
 });
 
 test('extractInitSessionId reads the init and nothing else', () => {

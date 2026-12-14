@@ -6,6 +6,8 @@
  *
  * The guard reads every provider listed in `builtin-plugins.json` and refuses any import
  * specifier that is not a Node built-in, the SDK, or a file inside the plugin's own package.
+ * The conformance bench, `@timon-ai/provider-testing`, is AGPL and a test devDependency: a
+ * test file may import it, the code the plugin ships may not, so no AGPL code leaves with it.
  */
 import '../test-home.js';
 import { test } from 'node:test';
@@ -27,10 +29,34 @@ export function importSpecifiers(source: string): string[] {
   return [...[...code.matchAll(STATIC_IMPORT)], ...[...code.matchAll(DYNAMIC_IMPORT)]].map((match) => match[1]!);
 }
 
+const BENCH = '@timon-ai/provider-testing';
+
+/**
+ * Whether `file` of the package at `dir` is a test file: under `test/`, or named `*.test.*`,
+ * and never shipped code (`lib/`, `src/`, an entry of the manifest).
+ */
+export function isTestFile(file: string, dir: string, entries: ReadonlySet<string> = new Set()): boolean {
+  const resolved = resolve(file);
+  if (entries.has(resolved)) return false;
+  const segments = relative(dir, resolved).split(sep);
+  if (segments[0] === 'lib' || segments[0] === 'src') return false;
+  return segments[0] === 'test' || /\.test\.[^.]+$/.test(segments[segments.length - 1] ?? '');
+}
+
 /** Why `specifier`, imported from `file` of the package at `dir`, is not allowed; null when it is. */
-export function importProblem(specifier: string, file: string, dir: string): string | null {
+export function importProblem(
+  specifier: string,
+  file: string,
+  dir: string,
+  entries: ReadonlySet<string> = new Set(),
+): string | null {
   if (specifier.startsWith('node:')) return null;
   if (specifier === '@timon-ai/sdk' || specifier.startsWith('@timon-ai/sdk/')) return null;
+  if (specifier === BENCH || specifier.startsWith(`${BENCH}/`)) {
+    return isTestFile(file, dir, entries)
+      ? null
+      : `\`${specifier}\` is the AGPL conformance bench: only a test file may import it, never shipped code`;
+  }
   if (specifier.startsWith('.') || isAbsolute(specifier)) {
     const target = resolve(dirname(file), specifier);
     const rel = relative(dir, target);
@@ -69,13 +95,31 @@ function clientExternals(dir: string): { file: string; external: Set<string> } |
   }
 }
 
+/** Every file the manifest of the package at `dir` names as an entry (`main`, `module`, `exports`). */
+function manifestEntries(dir: string): Set<string> {
+  const entries = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string') entries.add(resolve(dir, value));
+    else if (Array.isArray(value)) value.forEach(collect);
+    else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+  };
+  try {
+    const json = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;
+    collect([json.main, json.module, json.exports]);
+  } catch {
+    // No readable manifest: nothing is an entry, `lib/` and `src/` stay shipped code.
+  }
+  return entries;
+}
+
 /** What the files of the package at `dir` import that they may not. */
 function packageProblems(dir: string): string[] {
   const client = clientExternals(dir);
+  const entries = manifestEntries(dir);
   return sourceFiles(dir).flatMap((file) =>
     importSpecifiers(readFileSync(file, 'utf8')).flatMap((specifier) => {
       if (client && file === client.file && client.external.has(specifier)) return [];
-      const problem = importProblem(specifier, file, dir);
+      const problem = importProblem(specifier, file, dir, entries);
       return problem ? [`${relative(dir, file)}: ${problem}`] : [];
     }));
 }
@@ -107,6 +151,17 @@ test('the guard itself: what it lets through and what it refuses', () => {
     'node:path', '@timon-ai/sdk/provider', './grok.js', '../lib/other.js', '../../../src/backends/types.js', 'express',
   ]);
   assert.deepEqual(found.map((specifier) => importProblem(specifier, file, dir) === null), [true, true, true, true, false, false]);
+
+  // The AGPL bench: accepted in a test file, refused in the code the plugin ships.
+  const bench = '@timon-ai/provider-testing';
+  assert.equal(importProblem(bench, join(dir, 'test', 'conformance.test.mjs'), dir), null);
+  assert.equal(importProblem(`${bench}/fixtures`, join(dir, 'test', 'helpers', 'host.mjs'), dir), null);
+  assert.equal(importProblem(bench, join(dir, 'conformance.test.mjs'), dir), null);
+  assert.match(importProblem(bench, file, dir) ?? '', /only a test file/);
+  assert.match(importProblem(bench, join(dir, 'src', 'index.ts'), dir) ?? '', /only a test file/);
+  assert.match(importProblem(bench, join(dir, 'lib', 'index.test.js'), dir) ?? '', /only a test file/);
+  const entry = join(dir, 'test', 'entry.test.js');
+  assert.match(importProblem(bench, entry, dir, new Set([entry])) ?? '', /only a test file/);
 });
 
 /** The provider templates of `examples/` that carry code: written as a third party writes, so held to the same rule. */

@@ -390,6 +390,26 @@ export function isBackendCoolingDown(backend: string | null | undefined): boolea
   return true;
 }
 
+/** A backend (or account instance) sidelined right now, as `timon health` and the
+ *  backend catalogue show it. */
+export type ActiveBackendCooldown = {
+  backend: string;
+  /** `rate_limit` (usage window), `exhausted` (no credit), `unavailable` (breaker/auth). */
+  kind: string;
+  window: string | null;
+  until: number;
+  /** True when `until` comes from the provider, false when estimated. */
+  exact: boolean;
+};
+
+/** The cooldowns whose reopening is still ahead. Read-only: an expired row is
+ *  simply left out (the spawn path purges it), so a status read never writes. */
+export function activeBackendCooldowns(now = Date.now()): ActiveBackendCooldown[] {
+  return dbApi.listBackendCooldowns()
+    .filter((row) => row.until > now)
+    .map((row) => ({ backend: row.backend, kind: row.kind, window: row.quota_window, until: row.until, exact: row.exact === 1 }));
+}
+
 /**
  * Where to look for a fallback from: a task stores a bare backend, but its
  * mission may run on an account of it (TODO #52) — what is dry, and what must

@@ -20,19 +20,19 @@ import { type DbViewer } from '../db.js';
 import {
   DENY_REASONS, getPending, listPending, questionSnapshot, resolvePermission,
 } from '../permissions.js';
-import type { QuestionSnapshot } from '../question-bus.js';
+import type { FormQuestionSnapshot } from '../question-bus.js';
 import { planGroupNames, validateSeriesPlanAnswer, type SeriesPlanAnswer } from '../series-plan.js';
 import { scopedDb } from '../users/scoped-db.js';
 
 import type {
   PluginQuestionOptionActor, PluginQuestion, PluginQuestionAnswer, PluginQuestionResolution,
   PluginQuestionListFilter, PluginQuestionErrorCode,
-} from './contract/questions.js';
+} from './sdk-contract/questions.js';
 export type {
   PluginQuestionOptionActor, PluginQuestionOption, PluginQuestionItem, PluginQuestionPlan,
   PluginQuestion, PluginQuestionAnswerValue, PluginQuestionAnswer, PluginQuestionResolution,
   PluginQuestionListFilter, PluginQuestionErrorCode,
-} from './contract/questions.js';
+} from './sdk-contract/questions.js';
 
 export class PluginQuestionError extends Error {
   constructor(readonly code: PluginQuestionErrorCode, message: string = code) {
@@ -57,7 +57,7 @@ const optionActor = (v: unknown): PluginQuestionOptionActor | null => (v === 'ag
 const isAnswerText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_ANSWER_CHARS;
 
 /** The card as a plugin reads it: a whitelist of what the form shows, nothing of the agent's wider payload. */
-export function projectQuestion(card: QuestionSnapshot): PluginQuestion {
+export function projectQuestion(card: FormQuestionSnapshot): PluginQuestion {
   const input = isRecord(card.input) ? card.input : {};
   const base = { id: card.id, missionId: card.missionId, agent: card.agent, kind: card.kind, createdAt: card.createdAt, expiresAt: card.expiresAt };
   if (card.kind === 'series_plan') {
@@ -130,8 +130,8 @@ function answerDefect(card: PluginQuestion, answer: Record<string, unknown>): st
 
 export function questionsFor(scope: QuestionCallerScope): ScopedQuestions {
   const { pluginId, viewer } = scope;
-  const visible = (card: QuestionSnapshot): boolean => !!scopedDb(viewer).getMission(card.missionId);
-  const open = (id: unknown): QuestionSnapshot | undefined => {
+  const visible = (card: FormQuestionSnapshot): boolean => !!scopedDb(viewer).getMission(card.missionId);
+  const open = (id: unknown): FormQuestionSnapshot | undefined => {
     if (typeof id !== 'string') return undefined;
     const p = getPending(id);
     const card = p && questionSnapshot(p);

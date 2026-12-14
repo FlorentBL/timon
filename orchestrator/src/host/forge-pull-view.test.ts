@@ -491,3 +491,21 @@ test('the timeline query asks the pictures of the author, participants, assignee
     assert.ok(query.includes(field), field);
   }
 });
+
+test('a page whose checks the account cannot read still opens, and says so', async () => {
+  const asked: string[] = [];
+  const gh: GhRunner = async (args) => {
+    const json = args.find((a) => a.startsWith('--json=')) ?? '';
+    asked.push(json);
+    if (json.includes('statusCheckRollup')) {
+      return { code: 1, stdout: '', stderr: 'GraphQL: Resource not accessible by personal access token (repository.pullRequest.statusCheckRollup)' };
+    }
+    return { code: 0, stdout: JSON.stringify({ ...PAGE, statusCheckRollup: undefined }), stderr: '' };
+  };
+  const page = await githubPullPageReader(null, { gh }).pullRequestPage('acme/widgets', 42);
+  assert.ok(page.ok);
+  assert.equal(page.page.title, 'Add a dark theme');
+  assert.deepEqual(page.page.checks, []);
+  assert.deepEqual(page.page.unreadable, ['statusCheckRollup']);
+  assert.equal(asked.length, 2);
+});

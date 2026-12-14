@@ -53,7 +53,11 @@ test('Agent chat is a widget, Settings a page, the kernel a backend', () => {
     assert.deepEqual(bundledIdentity(id).slots, ['chat.right.widget'], id);
     assert.equal(bundledIdentity(id).route, null, id);
   }
-  assert.deepEqual(bundledIdentity('@timon/agents').slots, ['nav.item', 'cockpit.widget', 'settings.agenttrash', 'agent.mascot', 'agent.lookstyler', 'agent.folders']);
+  assert.deepEqual(bundledIdentity('@timon/agents').slots, ['nav.item', 'cockpit.widget', 'settings.agenttrash', 'agent.mascot', 'agent.lookstyler', 'agent.folders', 'agents.view', 'agents.canvas.style', 'agents.action.menu', 'agents.workspace.selector', 'agents.node.card']);
+  // One menu entry for agents and projects: the grid is a view of `/agents`.
+  assert.deepEqual(bundledIdentity('@timon/projects').slots, ['cockpit.widget']);
+  assert.equal(bundledIdentity('@timon/projects').route, '/projects');
+  assert.equal(bundledIdentity('@timon/agents-projects').route, '/agents?view=projects');
   // A host module that also occupies the browser's chrome (TODO #461): still `behavior`, its slots named.
   assert.deepEqual(bundledIdentity('@timon/browser-recording').kind, ['behavior']);
   assert.deepEqual(bundledIdentity('@timon/browser-recording').slots, ['browser.toolbar', 'browser.drawer']);

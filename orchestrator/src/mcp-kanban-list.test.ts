@@ -85,3 +85,13 @@ test('a cut list says so: truncated, shown, total, hint', async () => {
   assert.match(out.hint, /limit/);
   assert.equal(out.items.length, 1);
 });
+
+test('a ready task the dispatcher holds keeps the reason in its short row', async () => {
+  const { runTool } = await loadMcpCatalog();
+  const dispatch_wait = { code: 'max_parallel', reason: 'parallel task cap reached (8/8 tasks running)', since: 5, checked_at: 9, current: 8, max: 8 };
+  const held = { ...TASK, id: 't2', status: 'PENDING', blocked_reason: null, dispatch_wait };
+  const { call } = recorder({ tasks: [held, { ...TASK, id: 't3', status: 'PENDING', blocked_reason: null }], total: 2, truncated: false });
+  const rows = await runTool('kanban_list', {}, ctx(call, { project: 'acme' })) as Array<Record<string, unknown>>;
+  assert.deepEqual(rows[0]!.dispatch_wait, { code: 'max_parallel', reason: dispatch_wait.reason, since: 5 });
+  assert.equal(rows[1]!.dispatch_wait, undefined);
+});

@@ -49,6 +49,7 @@ import {
 } from '../db.js';
 import { validateScheduledAt } from '../task-guards.js';
 import { gitTaskRefusal } from '../task-git.js';
+import { taskWorkspaceRefusal } from '../task-workspace.js';
 import { isMirrorTask } from '../task-mirror.js';
 import { countTaskAttachments } from '../attachments.js';
 import { assertSpawnAllowed, PluginPolicyError } from './policy.js';
@@ -67,11 +68,11 @@ import { linkSchema } from '../plugins-bundled/kanban/todo-api.js';
 import type {
   PluginTask, PluginTaskLink, PluginTaskLinkInput, PluginTaskInput, PluginTaskPatch, PluginTaskFilter,
   PluginTaskDoneInput, PluginTaskErrorCode,
-} from './contract/tasks.js';
+} from './sdk-contract/tasks.js';
 export type {
   PluginTask, PluginTaskLink, PluginTaskLinkInput, PluginTaskInput, PluginTaskPatch, PluginTaskFilter,
   PluginTaskDoneInput, PluginTaskErrorCode,
-} from './contract/tasks.js';
+} from './sdk-contract/tasks.js';
 
 export class PluginTaskError extends Error {
   constructor(readonly code: PluginTaskErrorCode, message: string, readonly reason?: string) {
@@ -273,7 +274,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
         }, agentConfig(agent), RESTRICTED);
         if (refusalOfOverrides) throw new PluginTaskError('forbidden', refusalOfOverrides);
       }
-      const git = gitTaskRefusal(type, { cwd: agentConfig(agent)?.cwd ?? null });
+      const cwd = agentConfig(agent)?.cwd ?? null;
+      if (type === 'code' || type === 'merge') {
+        const detail = taskWorkspaceRefusal({ project: input.project ?? null, agent_name: agent }, cwd);
+        if (detail) throw new PluginTaskError('invalid', detail);
+      }
+      const git = gitTaskRefusal(type, { cwd });
       if (git) throw new PluginTaskError('invalid', git);
     }
     if (mirror) {
@@ -474,6 +480,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
           extra_mcp_servers: list(task.extra_mcp_servers),
         }, agentConfig(agent), RESTRICTED);
         if (refusal) throw new PluginTaskError('forbidden', refusal);
+      }
+      const nextAgent = agent ?? task.agent_name;
+      const nextType = type ?? task.type;
+      if (!mirror && (nextAgent !== task.agent_name || nextType !== task.type) && (nextType === 'code' || nextType === 'merge')) {
+        const detail = taskWorkspaceRefusal({ project: task.project, agent_name: nextAgent }, agentConfig(nextAgent)?.cwd ?? null);
+        if (detail) throw new PluginTaskError('invalid', detail);
       }
       const requeue = status === 'PENDING' && task.status !== 'PENDING' && task.status !== 'IN_PROGRESS' && !mirror;
       if (requeue) {

@@ -5,11 +5,18 @@
 
 > **PluginTodos** = `object`
 
+`ctx.kanban.todos`: the notebook as the CALLER sees it (see `PluginContext`).
+
 ## Properties
 
 ### attachments
 
 > **attachments**: `object`
+
+The files attached to an idea the caller sees (`not_found` otherwise):
+`list` and `read` need `todos:read`, `add` and `remove` `todos:write`. They
+go with the idea when it is deleted, and a promotion copies them into the
+task. API 15.
 
 #### add()
 
@@ -33,6 +40,8 @@
 
 > **list**(`todoId`): `Promise`\<[`PluginTodoAttachment`](PluginTodoAttachment.md)[]\>
 
+Oldest first.
+
 ##### Parameters
 
 ###### todoId
@@ -46,6 +55,8 @@
 #### read()
 
 > **read**(`todoId`, `attachmentId`): `Promise`\<`Uint8Array`\<`ArrayBufferLike`\>\>
+
+The file's bytes; `not_found` when there is no such file.
 
 ##### Parameters
 
@@ -64,6 +75,8 @@
 #### remove()
 
 > **remove**(`todoId`, `attachmentId`): `Promise`\<`boolean`\>
+
+`false` when there was no such file.
 
 ##### Parameters
 
@@ -88,6 +101,8 @@
 #### findByRef()
 
 > **findByRef**(`provider`, `ref`): `Promise`\<[`PluginTodo`](PluginTodo.md) \| `undefined`\>
+
+The idea a ticket points at, `undefined` when none or not visible.
 
 ##### Parameters
 
@@ -143,6 +158,8 @@
 
 > **set**(`todoId`, `link`): `Promise`\<[`PluginTodoLink`](PluginTodoLink.md)\>
 
+Ties the idea to a ticket, or refreshes url/label of that tie.
+
 ##### Parameters
 
 ###### todoId
@@ -163,6 +180,8 @@
 
 > **close**(`id`): `Promise`\<[`PluginTodo`](PluginTodo.md)\>
 
+Progress `done`. A promoted idea comes back unchanged: its chain closes it.
+
 #### Parameters
 
 ##### id
@@ -178,6 +197,10 @@
 ### create()
 
 > **create**(`input`, `links?`): `Promise`\<\{ `created`: `boolean`; `item`: [`PluginTodo`](PluginTodo.md); \}\>
+
+New idea with its links, in one transaction. A link already tied to an
+ idea the caller sees returns that idea with `created: false`; tied to an
+ idea it cannot see, `conflict`.
 
 #### Parameters
 
@@ -198,6 +221,9 @@ readonly [`PluginTodoLinkInput`](PluginTodoLinkInput.md)[]
 ### delete()
 
 > **delete**(`id`): `Promise`\<`void`\>
+
+Deletes the idea and its links. `todo_deleted` follows, with this plugin
+ as `origin`. `not_found` when the caller does not see it.
 
 #### Parameters
 
@@ -231,6 +257,9 @@ readonly [`PluginTodoLinkInput`](PluginTodoLinkInput.md)[]
 
 > **list**(`filter?`): `Promise`\<[`PluginTodo`](PluginTodo.md)[]\>
 
+The ideas the caller sees (in a job: the ones this plugin created), open
+ first, with their links.
+
 #### Parameters
 
 ##### filter?
@@ -246,6 +275,15 @@ readonly [`PluginTodoLinkInput`](PluginTodoLinkInput.md)[]
 ### promote()
 
 > **promote**(`id`, `input`): `Promise`\<\{ `item`: [`PluginTodo`](PluginTodo.md); `task`: `unknown`; \}\>
+
+Turns the idea into a `PENDING` task and marks it promoted, as the TO DO
+detail does. Needs `todos:write` AND `kanban:write`: a promotion spawns
+work for an agent. The task carries the idea, so its chain closes it.
+`conflict` when the idea was promoted already, `invalid` on a refused
+input (`base`, `pipeline`, `type`, a project that no longer exists).
+With nobody in front (a job, a webhook delivery, an event handler) the
+task that runs is a spawn: `forbidden` with `reason: 'spawn_policy'` until
+the operator approves the plugin in `pluginPolicy.spawn`.
 
 #### Parameters
 
@@ -266,6 +304,9 @@ readonly [`PluginTodoLinkInput`](PluginTodoLinkInput.md)[]
 ### update()
 
 > **update**(`id`, `patch`): `Promise`\<[`PluginTodo`](PluginTodo.md)\>
+
+Edits the idea through the same path as the PATCH route, extensions
+ included. The events it causes carry `origin: { kind: 'plugin', id }`.
 
 #### Parameters
 

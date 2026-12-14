@@ -41,6 +41,17 @@ Installation accepts npm specifications, archives or local directories and runs 
 
 Timon watches the source files of every installed plugin. Save a change to any file of the host half — the entry or a file it imports, such as `lib/core.js` — and the plugin is remounted within a couple of seconds, with no daemon restart. A plugin linked from your working copy in developer mode is picked up the same way. Only files inside the plugin's own directory are reloaded; a file imported from outside it, or from `node_modules`, keeps its first version until the daemon restarts.
 
+## Tests that run without Timon
+
+Your plugin's own tests run with Node.js's test runner, outside Timon. `@timon-ai/sdk` gives them the types of the contract. A provider or a dictation engine also has a conformance bench, `@timon-ai/provider-testing`: the checks Timon applies to its own providers and engines, run on a recorded transcript or on fake audio, with no CLI, no account and no network ([provider bench](providers.md#test-your-provider-with-the-conformance-bench), [dictation bench](dictation.md#test-it)). Both are development dependencies:
+
+```bash
+npm install --save-dev @timon-ai/sdk @timon-ai/provider-testing
+node --test test/
+```
+
+Take the bench whose minor version matches your SDK: `0.31.x` of both describes API 31 ([Which version](overview.md#which-version)). The SDK is under the MIT licence. The bench is under AGPL-3.0 with the plugin exception: it stays in `devDependencies`, and your package's `files` leaves your tests and the bench out of what you ship ([Licences](overview.md#licences)).
+
 ## Verify actual behaviour
 
 - Install the package through the real loader and inspect its reported state.
@@ -52,4 +63,4 @@ Timon watches the source files of every installed plugin. Save a change to any f
 - Test light/dark themes, keyboard controls, narrow layouts and error states.
 - Supply fake external services or injectable test doubles; tests should not need real paid API keys.
 
-For an authorised source checkout, the runtime includes plugin example and backend contract tests under `orchestrator/src/plugins/examples.test.ts` and `orchestrator/src/backends/contract.test.ts`. A copied fixture alone does not prove that a plugin can pass admission and run through the actual loader.
+In a clone of the [public repository](https://github.com/ai-timon/timon), the runtime includes plugin example and backend contract tests under `orchestrator/src/plugins/examples.test.ts` and `orchestrator/src/backends/contract.test.ts`. A copied fixture alone does not prove that a plugin can pass admission and run through the actual loader.

@@ -22,7 +22,14 @@ import { isSealed } from './secrets/box.js';
 import { vaultEnabled } from './secrets/availability.js';
 import { mcpOAuthPendingIdentity } from './secrets/sealed-columns.js';
 import { openWithVault, sealWithVault } from './secrets/store.js';
-import type { OAuthClient, OAuthMetadata } from './plugins/contract/mcp-servers.js';
+import type { OAuthClient, OAuthMetadata } from './plugins/sdk-contract/mcp-servers.js';
+
+/**
+ * Flows that are not an MCP server's own authorization, finished by the
+ * module that owns their kind (`registerOAuthFlowCompletion` in `oauth.ts`).
+ */
+export const OAUTH_FLOW_KINDS = ['google'] as const;
+export type OAuthFlowKind = typeof OAUTH_FLOW_KINDS[number];
 
 /** What a pending flow carries, as `oauth.ts` hands it over. */
 export type PendingFlow = {
@@ -34,6 +41,8 @@ export type PendingFlow = {
   created_at: number;
   return_to?: string;
   return_path?: string;
+  kind?: OAuthFlowKind;
+  payload?: unknown;
 };
 
 /** The clear part of a row: enough to link a refused callback back to its app. */
@@ -59,6 +68,9 @@ const flowSchema = z.object({
   created_at: z.number(),
   return_to: z.string().optional(),
   return_path: z.string().optional(),
+  kind: z.enum(OAUTH_FLOW_KINDS).optional(),
+  // Sealed with the rest; the completion of its kind validates it.
+  payload: z.unknown().optional(),
 });
 
 type Row = {

@@ -146,6 +146,27 @@ test('a mission token reads its launcher\'s accounts but never manages them', as
   assert.equal((await call('POST', '/api/backends/accounts', { bearer: secret, body: { backend: 'claude', name: 'Agent' } })).status, 403);
 });
 
+test('an account shows cooldownUntil only while its cooldown is ahead, and only to who may list it (#283)', async () => {
+  const listAda = async () => (await call('GET', '/api/backends/accounts', { cookie: ada })).json.accounts!.find((a) => a.id === adaAccount.id) as Account & { cooldownUntil?: number };
+  assert.equal((await listAda()).cooldownUntil, undefined);
+  const until = Date.now() + 3_600_000;
+  dbApi.setBackendCooldown(adaAccount.instance, until, 'five_hour', true, 'rate_limit');
+  try {
+    const live = await listAda();
+    assert.equal(live.state, 'cooldown');
+    assert.equal(live.cooldownUntil, until);
+    // Bob was not granted Ada's account: nothing about it reaches him.
+    const bobList = (await call('GET', '/api/backends/accounts', { cookie: bob })).json.accounts!;
+    assert.ok(!bobList.some((a) => a.id === adaAccount.id));
+    assert.equal(JSON.stringify((await call('GET', '/api/backends/catalog', { cookie: bob })).json).includes(adaAccount.instance), false);
+    assert.equal((await call('GET', '/api/backends/accounts')).status === 200, false, 'anonymous is refused');
+    dbApi.setBackendCooldown(adaAccount.instance, Date.now() - 1_000, null, false, 'rate_limit');
+    assert.equal((await listAda()).cooldownUntil, undefined);
+  } finally {
+    dbApi.clearBackendCooldown(adaAccount.instance);
+  }
+});
+
 test('reactivating an account that must sign in again, then deleting it', async () => {
   setBackendAccountStatus(adaAccount.id, 'reauth');
   assert.equal((await call('GET', '/api/backends/accounts', { cookie: ada })).json.accounts!.find((a) => a.id === adaAccount.id)!.state, 'reauth');

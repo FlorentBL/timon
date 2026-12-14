@@ -105,6 +105,33 @@ test('on Windows, names AND prefixes are matched without case', () => {
   assert.deepEqual(posix, { PATH: '/usr/bin' });
 });
 
+for (const mixedCase of [false, true]) {
+  test(`Windows toolchain variables survive filtering (${mixedCase ? 'mixed-case' : 'canonical'} names)`, () => {
+    const variables = {
+      ProgramData: 'C:\\ProgramData',
+      ProgramFiles: 'C:\\Program Files',
+      'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+      ProgramW6432: 'C:\\Program Files',
+      CommonProgramFiles: 'C:\\Program Files\\Common Files',
+      'CommonProgramFiles(x86)': 'C:\\Program Files (x86)\\Common Files',
+      PROCESSOR_ARCHITECTURE: 'AMD64',
+      OS: 'Windows_NT',
+    };
+    const expected = Object.fromEntries(Object.entries(variables).map(([name, value]) => [
+      mixedCase ? name.toLowerCase() : name, value,
+    ]));
+    const env = systemEnv({
+      ...expected,
+      ProgramFiles_SECRET: 'leak',
+      PROCESSOR_SECRET: 'leak',
+      TELEGRAM_BOT_TOKEN: 'leak',
+      Timon_Remote_Master: 'leak',
+    }, { platform: 'win32' });
+
+    assert.deepEqual(env, expected, 'system locations and identifiers survive without passing daemon secrets');
+  });
+}
+
 test('the TIMON_* prefix is NOT whitelisted as a family', () => {
   // Only the two pointers are listed one by one; anything else under that prefix
   // is a daemon secret.

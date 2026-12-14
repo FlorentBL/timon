@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 
-const PACKAGES = ['app', 'orchestrator', 'desktop', 'packages/sdk', 'public-docs'];
+const PACKAGES = ['app', 'orchestrator', 'desktop', 'packages/sdk', 'packages/provider-testing', 'public-docs'];
 const PARENTS = ['plugins', 'examples', 'orchestrator/official-providers'];
 const UNIX_COMMAND = /^(rm|cp|mv|mkdir|touch|ln|chmod|chown|cat|sed|awk|grep|ls|head|tail|which|whoami|ps|pgrep|pkill|kill|sh|bash|systemctl|launchctl|open|xdg-open|export|env|source)(\s|$)/;
 

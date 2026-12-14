@@ -1,31 +1,29 @@
 'use client';
 
 /**
- * The project identity popup: creation and editing, shared by every view.
- *
- * Extracted verbatim from the old `/projects` page (plugin `@timon/projects`)
- * when the agents grid became the only projects view: the form there was
- * already a popup, it did not need rewriting to change host.
+ * A project's window: creation and editing, shared by every view.
  *
  * The input contract is a slug, not a project object: a caller with only a
  * card at hand (the grid) does not have to carry every field of the record.
- * The dialog therefore reads the record itself when it edits.
+ * The window therefore reads the record itself when it edits.
  *
  * Split in two, the shape of a replaceable dialog (`job-dialog.tsx`): the
- * host, `ProjectEditDialog`, is what the agents grid, a project's card and
- * the chat's project menu open; it reads the record and keeps every call to
- * the daemon (write, delete, the fate of the agents left). The product's
- * window, `ProductProjectEditDialog`, reads them from `useProjectEditDialog()`
- * and only paints and holds the draft. It becomes the fallback of the
- * reserved slot `project.edit.dialog` once the next client API declares it.
+ * host, `ProjectEditDialog`, is what the agents grid, a project's card, the
+ * canvas and the chat's project menu open; it reads the record and keeps
+ * every call to the daemon (write, delete, the fate of the agents left). The
+ * product's window, `ProductProjectEditDialog`, reads them from
+ * `useProjectEditDialog()` and only paints and holds the draft: the project's
+ * side panel (`project-panel/`), a drawer on a phone. It becomes the fallback
+ * of the reserved slot `project.edit.dialog` once the next client API
+ * declares it.
+ *
+ * The window stays open after a write: a field saved from the panel's
+ * Project tab leaves the panel where it was, and a creation turns into the
+ * edition of the new project, its form saving each field from then on.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
   DialogContent,
@@ -35,16 +33,13 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
-import { reportDirectoryPick, useDirectoryPicker } from '@/components/directory-browser';
-import { autoColor } from '@/lib/project-visual';
-import { LogoField } from '@/components/logo-field';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
-import { apiErrorMessage } from '@/lib/api-error';
-import { ProjectSettingsSlot } from '@/components/project-settings-slot';
+import { apiErrorMessage, parseApiError } from '@/lib/api-error';
 import { announceProjectsChanged } from '@/hooks/use-project-meta';
+import { ProductProjectPanel } from '@/components/project-panel/project-panel';
 import {
   ProjectEditDialogContext, useProjectEditDialog,
-  type ProjectAgentsChoice, type ProjectAgentsFate, type ProjectEditDialogValue, type ProjectEditFields,
+  type ProjectAgentsChoice, type ProjectAgentsFate, type ProjectEditDialogValue, type ProjectEditFields, type ProjectWriteResult,
 } from './project-edit-dialog-context';
 
 type Project = {
@@ -55,31 +50,33 @@ type Project = {
   workspace?: string | null;
   cwd?: string | null;
   speech?: string | null;
+  status?: string | null;
 };
-
-type Draft = ProjectEditFields;
 
 const SLUG_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64);
-}
+/** The fields a write carries besides the slug. */
+const WRITTEN: readonly (keyof ProjectEditFields)[] = ['name', 'color', 'icon', 'workspace', 'cwd', 'speech', 'status'];
 
-const EMPTY_DRAFT: Draft = {
-  slug: '',
-  name: '',
-  color: '',
-  icon: '',
-  workspace: '',
-  cwd: '',
-  speech: '',
-};
+const EMPTY_RECORD: ProjectEditFields = { slug: '', name: '', color: '', icon: '', workspace: '', cwd: '', speech: '', status: '' };
+
+/** The daemon's words for a slug another project holds (`createProject`, projects.ts). */
+const TAKEN = /already exists/i;
+
+/**
+ * The field a refusal of several fields is about, read from the daemon's
+ * English (the zod path that starts it, or the words of `project-service.ts`):
+ * the panel shows it under that field. `null` when it names none.
+ */
+export function fieldOfRefusal(message: string): keyof ProjectEditFields | null {
+  const path = /^(name|color|icon|workspace|cwd|speech|status|slug)\b\s*:/.exec(message.trim());
+  if (path) return path[1] as keyof ProjectEditFields;
+  if (TAKEN.test(message) || /\bslug\b/i.test(message)) return 'slug';
+  if (/\bcwd\b|working directory/i.test(message)) return 'cwd';
+  if (/\bworkspace\b/i.test(message)) return 'workspace';
+  if (/\bicon\b/i.test(message)) return 'icon';
+  return null;
+}
 
 /** Slugs of the other projects, offered as the destination of the agents. */
 async function otherProjects(slug: string): Promise<string[]> {
@@ -96,6 +93,8 @@ async function otherProjects(slug: string): Promise<string[]> {
 export type ProjectEditDialogProps = {
   /** `null` = creation; otherwise the slug of the project to edit. */
   slug: string | null;
+  /** The tab to open on (`settings`…); the overview when absent. */
+  tab?: string;
   /** Called after a successful write: the caller reloads its list. */
   onSaved: () => void;
   onClose: () => void;
@@ -104,15 +103,22 @@ export type ProjectEditDialogProps = {
 /** What a save answers when the daemon cannot use the cwd it just accepted. */
 type CwdWarning = { field: string; error: 'missing' | 'denied' | 'not-a-directory'; code: string; path: string };
 
-export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: ProjectEditDialogProps): ReactElement {
+export function ProjectEditDialog({ slug: openedOn, tab: initialTab, onSaved, onClose }: ProjectEditDialogProps): ReactElement {
+  // A creation that succeeds moves the window onto the new project.
+  const [editingSlug, setEditingSlug] = useState<string | null>(openedOn);
+  useEffect(() => { setEditingSlug(openedOn); }, [openedOn]);
   const [project, setProject] = useState<{ slug: string; fields: ProjectEditFields } | null>(null);
+  // The record as the last write left it, read by writes still in flight.
+  const recordRef = useRef(project);
+  recordRef.current = project;
   const [busy, setBusy] = useState<ProjectEditDialogValue['busy']>(null);
   // Set when the daemon refuses to delete a project that still has agents: the user picks their fate.
   const [fate, setFate] = useState<ProjectAgentsFate | null>(null);
 
   // The full record is not in the props: read it again on open.
   useEffect(() => {
-    setProject(null);
+    // A creation already wrote the record of its new project: no blank beat while it is read again.
+    setProject((before) => (before && before.slug === editingSlug ? before : null));
     setFate(null);
     if (editingSlug === null) return;
     let cancelled = false;
@@ -133,6 +139,7 @@ export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: Proje
             workspace: p.workspace ?? '',
             cwd: p.cwd ?? '',
             speech: p.speech ?? '',
+            status: p.status ?? '',
           },
         });
       } catch {
@@ -144,22 +151,20 @@ export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: Proje
     };
   }, [editingSlug]);
 
-  const save = useCallback(async (draft: ProjectEditFields): Promise<boolean> => {
-    const slug = draft.slug.trim();
-    if (!SLUG_RE.test(slug)) {
-      toast.error(t('projectsPage.invalidSlug'));
-      return false;
-    }
+  // Several fields can be in flight at once (each field saves on its own): the window is busy until the last one answers.
+  const writes = useRef(0);
+  const [savedAt, setSavedAt] = useState(0);
+
+  /** Sends one write and says how it went; the record shown follows it. */
+  const write = useCallback(async (
+    slug: string,
+    isEdit: boolean,
+    body: Record<string, string>,
+    sent: readonly (keyof ProjectEditFields)[],
+  ): Promise<ProjectWriteResult> => {
+    writes.current += 1;
     setBusy('save');
-    const body: Record<string, string> = { slug };
-    if (draft.name.trim()) body.name = draft.name.trim();
-    if (draft.color.trim()) body.color = draft.color.trim();
-    if (draft.icon.trim()) body.icon = draft.icon.trim();
-    if (draft.workspace.trim()) body.workspace = draft.workspace.trim();
-    if (draft.cwd.trim()) body.cwd = draft.cwd.trim();
-    if (draft.speech.trim()) body.speech = draft.speech.trim();
     try {
-      const isEdit = !!editingSlug;
       const url = isEdit
         ? `/api/ui/projects/${encodeURIComponent(slug)}/meta`
         : '/api/ui/projects';
@@ -169,13 +174,18 @@ export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: Proje
         body: JSON.stringify(body),
       });
       if (!r.ok) {
-        const j = await r.json().catch(() => ({}));
-        throw new Error(apiErrorMessage(j, { status: r.status }));
+        const j: unknown = await r.json().catch(() => ({}));
+        const detail = parseApiError(j);
+        const english = String(detail?.params.detail ?? detail?.message ?? '');
+        // One field sent: the refusal is about it, whatever the daemon's words.
+        const field = sent.length === 1 ? sent[0] ?? null : fieldOfRefusal(english);
+        const error = field === 'slug' && TAKEN.test(english) ? t('projectPanel.slugTaken') : apiErrorMessage(j, { status: r.status });
+        return { ok: false, field, error: error.slice(0, 240) };
       }
-      toast.success(t(isEdit ? 'projectsPage.updated' : 'projectsPage.created', { slug }));
+      if (!isEdit) toast.success(t('projectsPage.created', { slug }));
       // A privileged save is accepted even when the daemon cannot use the path:
       // say so now, not when a card later shows an empty signal row.
-      const saved = await r.json().catch(() => ({})) as { warnings?: CwdWarning[] };
+      const saved = await r.json().catch(() => ({})) as { meta?: { color?: string | null }; warnings?: CwdWarning[] };
       for (const w of saved.warnings ?? []) {
         if (w.field !== 'cwd') continue;
         const key = w.error === 'denied' ? 'cwdWarnDenied'
@@ -183,17 +193,58 @@ export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: Proje
           : 'cwdWarnMissing';
         toast.warning(t(`projectsPage.${key}`, { path: w.path, code: w.code }));
       }
+      // A field the daemon did not receive kept its value: the record shown keeps it too.
+      const kept = recordRef.current?.slug === slug ? recordRef.current.fields : { ...EMPTY_RECORD, slug };
+      const fields: ProjectEditFields = { ...kept, slug };
+      for (const key of Object.keys(body) as (keyof ProjectEditFields)[]) {
+        if (key in fields) fields[key] = body[key] ?? '';
+      }
+      // A colour put back on auto is the one the daemon drew: show that one.
+      if (body.color === '') fields.color = saved.meta?.color ?? '';
+      recordRef.current = { slug, fields };
+      setProject(recordRef.current);
+      setSavedAt(Date.now());
       announceProjectsChanged();
       onSaved();
-      onClose();
-      return true;
+      if (!isEdit) setEditingSlug(slug);
+      return { ok: true, fields };
     } catch (e) {
-      toast.error(String((e as Error).message || e).slice(0, 120));
-      return false;
+      return { ok: false, field: sent.length === 1 ? sent[0] ?? null : null, error: String((e as Error).message || e).slice(0, 240) };
     } finally {
-      setBusy(null);
+      writes.current -= 1;
+      if (writes.current === 0) setBusy(null);
     }
-  }, [editingSlug, onSaved, onClose]);
+  }, [onSaved]);
+
+  const save = useCallback(async (draft: ProjectEditFields): Promise<ProjectWriteResult> => {
+    const slug = draft.slug.trim();
+    if (!draft.name.trim()) return { ok: false, field: 'name', error: t('projectPanel.nameRequired') };
+    if (!SLUG_RE.test(slug)) return { ok: false, field: 'slug', error: t('projectsPage.invalidSlug') };
+    const body: Record<string, string> = { slug };
+    const sent: (keyof ProjectEditFields)[] = [];
+    for (const key of WRITTEN) {
+      const value = draft[key].trim();
+      if (value) {
+        body[key] = value;
+        sent.push(key);
+      }
+    }
+    const isEdit = !!editingSlug;
+    // An emptied colour is the one field sent empty: it puts the project back on
+    // its auto colour. Only when the record had one, so an unread record clears nothing.
+    const stored = project?.slug === slug ? project.fields.color : '';
+    if (isEdit && !draft.color.trim() && stored) body.color = '';
+    return write(slug, isEdit, body, ['slug', ...sent]);
+  }, [editingSlug, project, write]);
+
+  const update = useCallback(async (patch: Partial<Omit<ProjectEditFields, 'slug'>>): Promise<ProjectWriteResult> => {
+    const keys = (Object.keys(patch) as (keyof typeof patch)[]).filter((key) => WRITTEN.includes(key));
+    if (!editingSlug) return { ok: false, field: keys[0] ?? null, error: t('projectPanel.notCreated') };
+    if (patch.name !== undefined && !patch.name.trim()) return { ok: false, field: 'name', error: t('projectPanel.nameRequired') };
+    const body: Record<string, string> = { slug: editingSlug };
+    for (const key of keys) body[key] = (patch[key] ?? '').trim();
+    return write(editingSlug, true, body, keys);
+  }, [editingSlug, write]);
 
   /** `query` is empty on the first attempt; the daemon answers 409 with the agent list when some are left. */
   const removeWith = useCallback(async (query: string): Promise<boolean> => {
@@ -241,15 +292,19 @@ export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: Proje
 
   const value = useMemo<ProjectEditDialogValue>(() => ({
     slug: editingSlug,
+    // A creation that turns into an edition stays on the first tab, whatever the opener asked.
+    initialTab: editingSlug !== null && editingSlug === openedOn ? initialTab : undefined,
     // A record read for the project open before is not this one's.
     project: project && project.slug === editingSlug ? project.fields : null,
     busy,
     save,
+    update,
+    savedAt,
     remove: editingSlug ? remove : null,
     fate: editingSlug ? fate : null,
     settleFate,
     close: onClose,
-  }), [editingSlug, project, busy, save, remove, fate, settleFate, onClose]);
+  }), [editingSlug, openedOn, initialTab, project, busy, save, update, savedAt, remove, fate, settleFate, onClose]);
 
   return (
     <ProjectEditDialogContext.Provider value={value}>
@@ -258,45 +313,29 @@ export function ProjectEditDialog({ slug: editingSlug, onSaved, onClose }: Proje
   );
 }
 
-/** The product's window: the fields, the project's settings rows, the danger zone and the agents' fate. */
+/**
+ * The product's window: the project's side panel (`project-panel/`), and the
+ * question of the agents' fate when a deletion is refused for them, which
+ * stays a dialog.
+ */
 export function ProductProjectEditDialog(): ReactElement | null {
   const host = useProjectEditDialog();
+  if (!host) return null;
+  return (
+    <>
+      <ProductProjectPanel />
+      <ProjectAgentsFateDialog />
+    </>
+  );
+}
+
+/** A refused deletion: move, detach or delete the agents left, then delete again. */
+function ProjectAgentsFateDialog(): ReactElement | null {
+  const host = useProjectEditDialog();
   const editingSlug = host?.slug ?? null;
-  const record = host?.project ?? null;
   const fate = host?.fate ?? null;
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [fateMode, setFateMode] = useState<'delete' | 'detach' | 'move'>('move');
   const [fateTarget, setFateTarget] = useState('');
-  const [browsing, setBrowsing] = useState(false);
-  // The working directory lives on the active machine: its daemon lists the
-  // folders when the OS dialog of this computer would be the wrong disk (TIM-0136).
-  const directoryPicker = useDirectoryPicker();
-  const slugInputRef = useRef<HTMLInputElement>(null);
-  // Tracks whether the user edited the slug by hand; if so, stop rewriting it
-  // from the name (the usual auto-slug form UX).
-  const slugTouched = useRef(editingSlug !== null);
-
-  // On creation, the slug is the first field to fill; on edit it is locked,
-  // so there is nothing to focus.
-  useEffect(() => {
-    if (editingSlug !== null) return;
-    const id = setTimeout(() => slugInputRef.current?.focus(), 60);
-    return () => clearTimeout(id);
-  }, [editingSlug]);
-
-  // Immediate seed so the title and the slug field are right from the first
-  // frame; the full record arrives right after.
-  useEffect(() => {
-    setDraft(editingSlug === null ? EMPTY_DRAFT : { ...EMPTY_DRAFT, slug: editingSlug });
-  }, [editingSlug]);
-
-  // The record arrives after the first render: if the user already typed,
-  // overwriting it would steal their input. Only seed a draft that is still
-  // untouched.
-  useEffect(() => {
-    if (!record) return;
-    setDraft((d) => (d.name || d.color || d.icon || d.workspace || d.cwd || d.speech ? d : record));
-  }, [record]);
 
   // A refused deletion: preselect the first other project, or detaching when there is none.
   useEffect(() => {
@@ -306,187 +345,14 @@ export function ProductProjectEditDialog(): ReactElement | null {
   }, [fate]);
 
   if (!host) return null;
-  const saving = host.busy === 'save';
-  const deleting = host.busy === 'delete';
-  const onClose = host.close;
-  const save = () => { void host.save(draft); };
-  const remove = () => { void host.remove?.(); };
   const dropFate = () => { void host.settleFate(null); };
-
-  async function browseCwd() {
-    setBrowsing(true);
-    try {
-      const picked = await directoryPicker.pick(draft.cwd);
-      if (picked.status === 'chosen') setDraft((d) => ({ ...d, cwd: picked.path }));
-      else reportDirectoryPick(picked);
-    } finally {
-      setBrowsing(false);
-    }
-  }
 
   async function confirmFate() {
     await host?.settleFate(fateMode === 'move' ? { mode: 'move', to: fateTarget } : { mode: fateMode });
   }
 
-  const previewColor = draft.color.trim() || autoColor(draft.name || draft.slug || 'project');
-
   return (
     <>
-      <Dialog open onOpenChange={(v) => { if (!v) onClose(); }}>
-        <DialogContent className="sm:max-w-[520px]">
-          <DialogHeader>
-            <DialogTitle>
-              {editingSlug ? t('projectsPage.editTitle', { slug: editingSlug }) : t('projectsPage.createTitle')}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-3.5">
-            {/* The logo on top, centred: it is the project's identity, not one
-                form field among others. */}
-            <LogoField
-              value={draft.icon}
-              onChange={(icon) => setDraft((d) => ({ ...d, icon }))}
-              accent={previewColor}
-              fallback={(draft.name || draft.slug || '·').slice(0, 2).toUpperCase()}
-              disabled={saving}
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t('projectsPage.name')}>
-                <Input
-                  value={draft.name}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    setDraft((d) => ({
-                      ...d,
-                      name,
-                      slug: slugTouched.current ? d.slug : slugify(name),
-                    }));
-                  }}
-                  placeholder={t('projectsPage.namePlaceholder')}
-                  disabled={saving}
-                />
-              </Field>
-              <Field label={t('projectsPage.slug')}>
-                <Input
-                  ref={slugInputRef}
-                  value={draft.slug}
-                  onChange={(e) => {
-                    slugTouched.current = true;
-                    setDraft((d) => ({ ...d, slug: e.target.value }));
-                  }}
-                  placeholder={t('projectsPage.slugPlaceholder')}
-                  disabled={saving || !!editingSlug}
-                  
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t('projectsPage.color')}>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={draft.color || previewColor}
-                    onChange={(e) => setDraft((d) => ({ ...d, color: e.target.value }))}
-                    className="h-9 w-12 cursor-pointer rounded border border-border bg-transparent"
-                    disabled={saving}
-                  />
-                  <Input
-                    value={draft.color}
-                    onChange={(e) => setDraft((d) => ({ ...d, color: e.target.value }))}
-                    placeholder={t('editPage.colorAuto')}
-                    /* code-font: hex colour value */ className="font-mono"
-                    disabled={saving}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDraft((d) => ({ ...d, color: '' }))}
-                    disabled={saving}
-                    title={t('projectsPage.autoColor')}
-                  >
-                    {t('projectsPage.auto')}
-                  </Button>
-                </div>
-              </Field>
-              <Field label={t('projectsPage.workspace')}>
-                <Input
-                  value={draft.workspace}
-                  onChange={(e) => setDraft((d) => ({ ...d, workspace: e.target.value }))}
-                  placeholder={t('projectsForm.workspacePlaceholder')}
-                  disabled={saving}
-                />
-              </Field>
-            </div>
-            {/* An absolute path does not fit in half a width. */}
-            <Field label={t('projectsPage.workingDirectory')}>
-              <div className="flex gap-1.5">
-                <Input
-                  value={draft.cwd}
-                  onChange={(e) => setDraft((d) => ({ ...d, cwd: e.target.value }))}
-                  placeholder={t('projectsPage.cwdPlaceholder')}
-                  /* code-font: file path */ className="min-w-0 font-mono text-xs"
-                  disabled={saving}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => void browseCwd()}
-                  disabled={saving || deleting || browsing}
-                >
-                  {t('setupPage.browse')}
-                </Button>
-                {directoryPicker.dialog}
-              </div>
-            </Field>
-            <Field label={t('projectsPage.speech')}>
-              <Textarea
-                value={draft.speech}
-                onChange={(e) => setDraft((d) => ({ ...d, speech: e.target.value }))}
-                placeholder={t('projectsForm.speechPlaceholder')}
-                rows={3}
-                disabled={saving}
-              />
-            </Field>
-            {editingSlug && <ProjectSettingsSlot project={editingSlug} />}
-            {/* Danger zone, edit only. Deletion lives ONLY here: on a grid of
-                twenty-five cards, a hover trash glyph makes the fatal click
-                too easy to give by mistake. */}
-            {editingSlug && (
-              <div className="mt-1 flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-                <div className="min-w-0">
-                  <div className="text-[12px] font-medium text-destructive">
-                    {t('projectsPage.dangerZone')}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {t('projectsPage.dangerZoneHint')}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  className="shrink-0 gap-1.5"
-                  onClick={remove}
-                  disabled={saving || deleting}
-                  title={t('projectsPage.delete')}
-                >
-                  <Trash2 className="size-3.5" />
-                  {deleting ? t('projectsPage.deleting') : t('projectsPage.delete')}
-                </Button>
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={onClose} disabled={saving || deleting}>
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={save} disabled={saving || deleting}>
-              {saving ? t('projectsPage.saving') : editingSlug ? t('projectsPage.save') : t('projectsPage.create')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       {fate && editingSlug && (
         <Dialog open onOpenChange={(v) => { if (!v) dropFate(); }}>
           <DialogContent className="sm:max-w-[460px]">
@@ -516,7 +382,7 @@ export function ProductProjectEditDialog(): ReactElement | null {
                     {mode === 'move' && fateMode === 'move' && (
                       <select
                         aria-label={t('projectsPage.fate.target')}
-                        className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                        className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]"
                         value={fateTarget}
                         onChange={(e) => setFateTarget(e.target.value)}
                       >
@@ -541,16 +407,5 @@ export function ProductProjectEditDialog(): ReactElement | null {
         </Dialog>
       )}
     </>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
-        {label}
-      </Label>
-      {children}
-    </div>
   );
 }

@@ -59,6 +59,28 @@ test('the needs of a launch: Timon home paths of its arguments, environment and 
   assert.equal(by[PROJECT], undefined);
 });
 
+test('a path inside a permission rule is a pattern the CLI matches, never a file it reads', POSIX_ONLY, () => {
+  const secrets = join(TH, 'secrets.env');
+  const banned = [`Read(${secrets})`, `Read(${secrets}*)`, `Edit(/${join(TH, 'timon.config.json')})`, `Bash(cat ${join(TH, 'daemon-token')}:*)`, 'mcp__timon__agent_delete'];
+  const launch = (args: string[]) => launchFenceNeeds({ args, workspace: 'rw' }, TH);
+  // The launch of the tester's agent (macOS, 0.1.12): its bans were read as needs, and every launch was cancelled.
+  assert.deepEqual(launch(['-p', '--disallowedTools', banned.join(',')]), []);
+  assert.deepEqual(launch([`--disallowedTools=${banned.join(' ')}`]), []);
+  assert.deepEqual(launch(['--settings', JSON.stringify({ permissions: { deny: banned } })]), [], 'a rule of a JSON configuration');
+  assert.equal(fencePreflight(policy(), launch(['--disallowedTools', banned.join(',')])), null);
+  // The rest is still checked: a bare path, one beside the rules, one in code that only looks like a call.
+  const bare = launch(['--disallowedTools', `Read(${secrets})`, secrets]);
+  assert.deepEqual(bare.map((need) => need.path), [secrets]);
+  assert.equal(fencePreflight(policy(), bare)?.path, secrets, 'a path the CLI is told to read is refused at launch');
+  assert.deepEqual(launch([`Read(${secrets}) ${join(TH, 'run', 'a')}`]).map((need) => need.path), [join(TH, 'run', 'a')], 'after a closed rule');
+  assert.deepEqual(launch([`require("${join(TH, 'run', 'b')}")`]).map((need) => need.path), [join(TH, 'run', 'b')], 'a quoted call');
+  assert.deepEqual(launch([`(${join(TH, 'run', 'c')})`]).map((need) => need.path), [join(TH, 'run', 'c')], 'a parenthesis with no tool name');
+  assert.deepEqual(launch([`x/Read(${join(TH, 'run', 'd')})`]).map((need) => need.path), [join(TH, 'run', 'd')], 'a name glued to a path');
+  assert.deepEqual(launch([`Read(${join(TH, 'run', 'e')}`]).map((need) => need.path), [join(TH, 'run', 'e')], 'a rule never closed');
+  const env = launchFenceNeeds({ args: [], env: { CODEX_HOME: SCRATCH }, cwd: join(TH, 'run'), workspace: 'rw' }, TH);
+  assert.deepEqual(env.map((need) => need.path).sort(), [join(TH, 'run'), SCRATCH].sort(), 'the environment and the working folder');
+});
+
 test('the preflight passes a launch whose folders the fence opens', () => {
   const needs = launchFenceNeeds({ args: [], env: { CODEX_HOME: SCRATCH, TMPDIR: join(TH, 'tmp', 'missions', MISSION) }, workspace: 'rw' }, TH);
   assert.equal(needs.length, 2);
@@ -122,6 +144,26 @@ test('a refusal in a CLI\'s output is the fence\'s only when the policy refuses 
   assert.equal(fenceRefusalInOutput(`permission denied: ${join(PROJECT, 'a')}`, p, { osAllows: yes }), null, 'the fence opens the working folder');
 });
 
+test('no write refusal is inferred from a path that merely shares a line with the words (#424)', POSIX_ONLY, () => {
+  const p = policy();
+  const yes = () => true;
+  const outside = join(HOME, 'other-repo', 'doc.md');
+  // A search hit quoting the words: the path is the file searched, not a refused one.
+  assert.equal(fenceRefusalInOutput(`${outside}:32:- Permission denied is what the fence says`, p, { osAllows: yes }), null);
+  // One JSON line carrying another mission's text: a real refusal of that mission, plus paths it read.
+  const json = JSON.stringify({ text: `read ${outside} then cat: ${join(HOME, 'other-repo', 'x')}: ok`, trace: 'bash failed: Permission denied' });
+  assert.equal(fenceRefusalInOutput(json, p, { osAllows: yes }), null);
+  assert.equal(fenceRefusalInOutput(`Permission denied while reading the notes in ${outside}`, p, { osAllows: yes }), null);
+  // The output of a command that only reads cannot be a refused write.
+  const dotfile = join(HOME, '.gitconfig');
+  const line = `fatal: could not lock config file ${dotfile}: Operation not permitted`;
+  assert.deepEqual(fenceRefusalInOutput(line, p, { osAllows: yes }), { path: dotfile, access: 'write' });
+  assert.equal(fenceRefusalInOutput(line, p, { osAllows: yes, readOnly: true }), null);
+  // A refused read still counts for a read-only command.
+  const token = join(TH, 'daemon-token');
+  assert.deepEqual(fenceRefusalInOutput(`cat: ${token}: Permission denied`, p, { osAllows: yes, readOnly: true }), { path: token, access: 'read' });
+});
+
 test('the structured refusal: Timon home and credentials are never grantable, the rest is', () => {
   const p = policy();
   const base = { stage: 'run' as const, policy: p, mechanism: 'seatbelt' as const, missionId: MISSION, agent: 'a', backend: 'codex', timonHome: TH, home: HOME };
@@ -129,11 +171,35 @@ test('the structured refusal: Timon home and credentials are never grantable, th
   assert.equal(inHome.timonHome, true);
   assert.equal(inHome.grantable, false);
   assert.equal(inHome.display, join('~', '.timon', 'daemon-token'));
-  assert.match(fenceRefusalMessage(inHome), /defect of Timon/);
+  // Met by a turn while running (`timon doctor --report` in a mission): the protection working, not a defect.
+  assert.equal(inHome.kept, true);
+  assert.match(fenceRefusalMessage(inHome), /This is intended/);
   assert.match(fenceRefusalMessage(inHome), /Seatbelt/);
+  const configRefusal = fenceRefusal({ ...base, path: join(TH, 'timon.config.json'), access: 'read' });
+  assert.equal(configRefusal.kept, true);
+  const config = fenceRefusalMessage(configRefusal);
+  assert.match(config, /read ~\/\.timon\/timon\.config\.json/);
+  assert.match(config, /keeps Timon's own files/);
+  assert.doesNotMatch(config, /defect of Timon|Off/, 'never offers to turn the fence off');
+  assert.equal(fenceRefusal({ ...base, path: join(TH, 'timon.config.json.bak-1'), access: 'read' }).kept, true, 'a copy a prefix catches');
+  // A hole in the folders the fence reopens, met while running: still a defect of Timon.
+  const hole = fenceRefusal({ ...base, path: join(TH, 'provider-runs', 'x', 'y'), access: 'write' });
+  assert.equal(hole.timonHome, true);
+  assert.equal(hole.kept, false);
+  assert.match(fenceRefusalMessage(hole), /defect of Timon/);
+  assert.match(fenceRefusalMessage(hole), /Mission isolation to Off/);
+  // Handed to the CLI by Timon at launch: a defect, with the workaround, even on an entry kept on purpose.
+  for (const path of [join(TH, 'run', 'x.toml'), join(TH, 'secrets.env')]) {
+    const atLaunch = fenceRefusalMessage(fenceRefusal({ ...base, stage: 'launch', path, access: 'read' }));
+    assert.match(atLaunch, /Mission not started/);
+    assert.match(atLaunch, /defect of Timon/);
+    assert.match(atLaunch, /Mission isolation to Off/);
+  }
   const ssh = fenceRefusal({ ...base, path: join(HOME, '.ssh', 'id_ed25519'), access: 'read' });
   assert.equal(ssh.timonHome, false);
   assert.equal(ssh.grantable, false, 'a credential folder stays closed');
+  assert.equal(ssh.kept, false);
+  assert.match(fenceRefusalMessage(ssh), /always keeps this folder from missions/);
   const cache = fenceRefusal({ ...base, path: join(HOME, '.cache', 'tool'), access: 'write' });
   assert.equal(cache.grantable, true);
   assert.match(fenceRefusalMessage(cache), /writable exceptions in Settings › System › Security/);
@@ -169,9 +235,41 @@ test('a refusal naming no path is a suspicion; one naming a path is left to the 
   assert.equal(pathlessRefusalIn(`Operation not permitted ${'x'.repeat(400)}`)?.length, 200);
   const message = fenceSuspicionMessage({
     missionId: MISSION, agent: 'a', backend: 'codex', mechanism: 'seatbelt', stage: 'run',
-    said: 'Operation not permitted (os error 1)', setting: { category: 'system', tab: 'security' },
+    said: 'Operation not permitted (os error 1)', unguarded: false, setting: { category: 'system', tab: 'security' },
   });
   assert.match(message, /the macOS sandbox \(Seatbelt\)/);
   assert.match(message, /Settings › System › Security/);
   assert.match(message, /extra folders/);
+  const unguarded = fenceSuspicionMessage({
+    missionId: MISSION, agent: 'a', backend: 'codex', mechanism: 'landlock', stage: 'run',
+    said: 'Operation not permitted (os error 1)', unguarded: true, setting: { category: 'system', tab: 'security' },
+  });
+  assert.match(unguarded, /full access/);
+  assert.match(unguarded, /Timon's own files/);
+  assert.doesNotMatch(unguarded, /extra folders/, 'nothing else is closed to add');
+});
+
+test('an unguarded mission: a refusal names the protection of Timon\'s files, the path and the setting that lifts it', () => {
+  const p = policy({ unguarded: true });
+  assert.equal(p.unguarded, true);
+  const base = { stage: 'run' as const, policy: p, mechanism: 'landlock' as const, missionId: MISSION, agent: 'a', backend: 'codex', timonHome: TH, home: HOME };
+  const token = fenceRefusal({ ...base, path: join(TH, 'daemon-token'), access: 'write' });
+  assert.equal(token.unguarded, true);
+  assert.equal(token.kept, true);
+  assert.equal(token.grantable, false);
+  const said = fenceRefusalMessage(token);
+  assert.match(said, /protection of Timon's files \(Landlock\)/);
+  assert.match(said, /write to ~\/\.timon\/daemon-token/);
+  assert.match(said, /Mission isolation to Off in Settings › System › Security/);
+  assert.doesNotMatch(said, /This is intended|defect of Timon/);
+  // The refusal is confirmed by the policy: the home and the credentials are open, the Timon home is not.
+  assert.equal(fenceRefusalInOutput(`cat: ${join(HOME, '.ssh', 'id_ed25519')}: Permission denied`, p, { osAllows: () => true }), null);
+  assert.deepEqual(
+    fenceRefusalInOutput(`echo: ${join(TH, 'daemon-token')}: Operation not permitted`, p, { osAllows: () => true }),
+    { path: join(TH, 'daemon-token'), access: 'read' },
+  );
+  // A hole in the mission's own folders is still a defect, whatever the level.
+  assert.match(fenceRefusalMessage(fenceRefusal({ ...base, path: join(TH, 'provider-runs', 'x', 'y'), access: 'write' })), /defect of Timon/);
+  // A guarded mission keeps the wording it had.
+  assert.equal(fenceRefusal({ ...base, policy: policy(), path: join(TH, 'daemon-token'), access: 'read' }).unguarded, false);
 });

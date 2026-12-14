@@ -120,6 +120,20 @@ role denies that permission on purpose (agent-to-agent messages, for one): only
 an administrator can lift it. A message between two agents of different teams
 is refused with `out_of_scope` and names both agents.
 
+## Windows: .NET commands fail only in missions
+
+If `dotnet restore`, `dotnet build` or `dotnet test` fails in a mission with
+NuGet's `Value cannot be null (path1)` but works in the built-in terminal,
+update Timon. Missions retain the daemon's `ProgramData`, `ProgramFiles`,
+`ProgramFiles(x86)`, `ProgramW6432`, `CommonProgramFiles`,
+`CommonProgramFiles(x86)`, `PROCESSOR_ARCHITECTURE` and `OS` variables when
+present, including differently capitalized names on Windows.
+
+Keep `secrets.inheritEnv` disabled: these system variables pass through the
+restricted environment without exposing the daemon's secrets. If the error
+persists, check that the variables are present in the daemon's OS account and
+send the diagnostic report.
+
 ## Windows: the installer ends with code -1073741819
 
 `-1073741819` is `0xC0000005` written as a signed number. A tester's Timon installer returned it when it started from an administrator session, and nothing was installed; the same command in a normal PowerShell window worked. (TIM-0160)
@@ -326,6 +340,16 @@ A daemon environment key is available to missions only with the explicit
 environment. A variable set only in your terminal may not reach a service or
 desktop application. Setup and the diagnostic check the main agent's access. The diagnostic checks local credential availability; it
 does not contact the provider or verify whether a session has expired.
+
+## Windows: `codex login` fails with `persist_failed`
+
+Earlier versions of Timon exposed your Codex sign-in to missions through
+hard links when Windows refused a symbolic link (Developer Mode off), and Codex
+refuses to save a sign-in file that has more than one link. Run one Codex
+mission after updating: Timon gives `%USERPROFILE%\.codex\auth.json` a file of its
+own again, then `codex login` works. Missions now run on a copy of your sign-in,
+and when Codex renews the sign-in during a mission, Timon copies it back to
+`auth.json` at the end of the turn.
 
 ## Codex fails with "env: node: No such file or directory"
 

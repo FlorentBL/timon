@@ -20,7 +20,9 @@ import { toolLabel } from '@/lib/tool-label';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import type { GoogleContentMark } from '@/lib/google-content';
 import type { ToolCallsMode } from './chat-appearance';
+import { GoogleContentBadge, GoogleToolResult } from './google-content-block';
 
 export type ToolCallProps = {
   name?: string;
@@ -36,6 +38,9 @@ export type ToolCallProps = {
   /** The turn ended before the result came (killed, cut, restarted). Only
    *  meaningful without a result: a late one wins. */
   interrupted?: boolean;
+  /** The result was read from a Google account: drawn in its own block, which
+   *  replaces the content with the expiry marker once it is gone. */
+  google?: GoogleContentMark;
 };
 
 /** Over without an answer: the call says it was cut short, never that it runs. */
@@ -68,22 +73,25 @@ function chipTooltip({ name, title, intent, interrupted, result }: Pick<ToolCall
 }
 
 /** Status badge of a call: its error, or that it was cut short. */
-function ToolBadge({ interrupted, result }: Pick<ToolCallProps, 'interrupted' | 'result'>) {
+function ToolBadge({ interrupted, result, google }: Pick<ToolCallProps, 'interrupted' | 'result' | 'google'>) {
+  if (google && result && !result.isError) return <GoogleContentBadge mark={google} />;
   if (result?.isError) return <span className="tool-result-badge">{t('chatCards.toolError')}</span>;
   if (isCutShort({ interrupted, result })) return <span className="tool-interrupted-badge">{t('chatCards.toolInterrupted')}</span>;
   return null;
 }
 
-function ToolBody({ headHtml, result }: Pick<ToolCallProps, 'headHtml' | 'result'>) {
+function ToolBody({ headHtml, result, google }: Pick<ToolCallProps, 'headHtml' | 'result' | 'google'>) {
   return (
     <div className="tool-block-body">
       <div dangerouslySetInnerHTML={{ __html: headHtml }} />
-      {result && <div dangerouslySetInnerHTML={{ __html: result.html }} />}
+      {result && (google
+        ? <GoogleToolResult mark={google} resultHtml={result.html} />
+        : <div dangerouslySetInnerHTML={{ __html: result.html }} />)}
     </div>
   );
 }
 
-export function ToolCall({ name, title, icon: Icon, headHtml, result, interrupted, mode = 'dropdown' }: ToolCallProps & {
+export function ToolCall({ name, title, icon: Icon, headHtml, result, interrupted, google, mode = 'dropdown' }: ToolCallProps & {
   mode?: ToolCallsMode;
 }) {
   return (
@@ -94,9 +102,9 @@ export function ToolCall({ name, title, icon: Icon, headHtml, result, interrupte
         <ChevronRight className="tool-summary-chevron size-3 shrink-0" aria-hidden />
         <Icon className="size-3.5 shrink-0" aria-hidden />
         <span className="tool-summary-name">{toolLabel(name, title)}</span>
-        <ToolBadge interrupted={interrupted} result={result} />
+        <ToolBadge interrupted={interrupted} result={result} google={google} />
       </summary>
-      <ToolBody headHtml={headHtml} result={result} />
+      <ToolBody headHtml={headHtml} result={result} google={google} />
     </details>
   );
 }
@@ -223,9 +231,9 @@ export function ToolCallStack({ tools, running = [], live = false }: {
         <div className="tool-stack-open">
           <div className="tool-stack-open-name">
             {toolLabel(open.name, open.title)}
-            <ToolBadge interrupted={open.interrupted} result={open.result} />
+            <ToolBadge interrupted={open.interrupted} result={open.result} google={open.google} />
           </div>
-          <ToolBody headHtml={open.headHtml} result={open.result} />
+          <ToolBody headHtml={open.headHtml} result={open.result} google={open.google} />
         </div>
       )}
     </div>

@@ -771,7 +771,10 @@ type TokenFlow = {
   driver: ProviderTokenDriver;
   dir: string;
   pty: TokenPty | null;
-  /** The screen's last bytes, until the prompt is read. Never logged, wiped at the end. */
+  /**
+   * The screen's last bytes until a code is sent. Never logged, wiped at the end. Kept past the
+   * prompt: the CLI can finish the sign-in in a browser of its own and print the token unasked.
+   */
   output: string;
   /** What the CLI drew after the code was sent: where the token, or the refusal, appears. */
   afterCode: string;
@@ -818,8 +821,8 @@ function ptyCommand(cmd: string, args: string[], env: Record<string, string>): L
   return { ...launch, file: path };
 }
 
-function tokenSeen(flow: TokenFlow): boolean {
-  const token = flow.driver.token(flow.afterCode);
+function tokenSeen(flow: TokenFlow, screen: string): boolean {
+  const token = flow.driver.token(screen);
   if (!token) return false;
   try {
     flow.driver.save(token);
@@ -837,6 +840,8 @@ function tokenSeen(flow: TokenFlow): boolean {
  * Starts minting a long-lived token for the host's `backend`. The CLI runs in a
  * throwaway private folder, in a pseudo-terminal; the person opens the page,
  * pastes its code, and the token the CLI prints goes to the provider's store.
+ * A CLI that completes the sign-in through a browser it opened itself prints the
+ * token with no code typed: it is read all the same, before or after the prompt.
  */
 export function startHostToken(backend: string, initiator: LoginInitiator): LoginView {
   const driver = hostDeclaration(backend)?.token;
@@ -872,13 +877,14 @@ export function startHostToken(backend: string, initiator: LoginInitiator): Logi
     if (flow.done) return;
     if (flow.view.codeSent) {
       flow.afterCode = (flow.afterCode + data).slice(-OUTPUT_CAP);
-      if (tokenSeen(flow)) return;
+      if (tokenSeen(flow, flow.afterCode)) return;
       if (driver.rejected(flow.afterCode)) finishToken(flow, 'failed', 'code_rejected');
       return;
     }
-    if (flow.view.prompt) return;
     // A rolling tail: the CLI redraws its screen, and the address comes after its banner.
     flow.output = (flow.output + data).slice(-OUTPUT_CAP);
+    if (tokenSeen(flow, flow.output)) return;
+    if (flow.view.prompt) return;
     const prompt = driver.parse(flow.output);
     if (prompt) {
       flow.output = '';
@@ -888,7 +894,7 @@ export function startHostToken(backend: string, initiator: LoginInitiator): Logi
   pty.onExit(() => {
     flow.pty = null;
     if (flow.done) return;
-    if (flow.view.codeSent && tokenSeen(flow)) return;
+    if (tokenSeen(flow, flow.view.codeSent ? flow.afterCode : flow.output)) return;
     finishToken(flow, 'failed', flow.view.codeSent ? 'code_rejected' : 'cli_failed');
   });
   const expire = setTimeout(() => finishToken(flow, 'failed', 'expired'), ttlMs);

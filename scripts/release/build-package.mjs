@@ -21,7 +21,11 @@
  *     build (nightly.yml, never published) follows the rc rule;
  *  2. writes the version into orchestrator/, app/ and desktop/package.json of
  *     the checkout, and `orchestrator/build-info.json` (channel, expiry). No
- *     commit, no tag: the checkout is a throwaway one;
+ *     commit, no tag: the checkout is a throwaway one. With
+ *     TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID and _SECRET, the Google agent client
+ *     goes to its git-ignored generated file (desktop/scripts/google-agent-client.mjs),
+ *     which the daemon release stages and signs; without them the package
+ *     ships no pair and its Google connector says so;
  *  3. `npm ci --include=dev` in the three packages (a shell that inherited
  *     NODE_ENV=production would skip typescript and electron), the web app
  *     build, the desktop build, the native dependencies, then electron-builder
@@ -61,6 +65,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BUILD_INFO_FILE, PACKAGE_CHANNELS, createBuildInfo, writeBuildInfo } from '../../desktop/scripts/build-info.mjs';
+import { GOOGLE_AGENT_CLIENT_ENV, GOOGLE_AGENT_CLIENT_SOURCE, googleAgentClientFromEnv, syncGoogleAgentClient } from '../../desktop/scripts/google-agent-client.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const PACKAGES = ['orchestrator', 'app', 'desktop'];
@@ -390,7 +395,8 @@ function git(args, cwd) {
  */
 export function stepEnv(env, step) {
   const clean = { ...env };
-  for (const name of [...Object.values(KEY_PEM_ENV), ...Object.values(KEY_FILE_ENV)]) delete clean[name];
+  // The Google pair is in its generated file by then: no step needs the variables.
+  for (const name of [...Object.values(KEY_PEM_ENV), ...Object.values(KEY_FILE_ENV), ...Object.values(GOOGLE_AGENT_CLIENT_ENV)]) delete clean[name];
   return { ...clean, ...step.env };
 }
 
@@ -439,14 +445,18 @@ export function inspect(opts, { env = process.env, platform = process.platform, 
     }
   } catch (error) { blockers.push(error.message); }
   const signing = signingEnv(env, platform);
-  return { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing, blockers };
+  // No pair is not a blocker (a nightly, a fork); a malformed one is.
+  let google = null;
+  try { google = googleAgentClientFromEnv(env); } catch (error) { blockers.push(error.message); }
+  return { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing, google, blockers };
 }
 
 const show = (checkout, path) => (isInside(path, checkout) ? relative(checkout, path) || '.' : path);
 
 /** The plan, as lines: what a dry run prints and what a real run announces. */
 export function describe(state, opts) {
-  const { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing } = state;
+  const { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing, google } = state;
+  const googleFile = ['orchestrator', ...GOOGLE_AGENT_CLIENT_SOURCE].join('/');
   const placeholder = { privateKey: '<private key>', publicKey: '<public key>' };
   const plan = buildPlan({ checkout, platform, keys: placeholder, work: paths.work, signing });
   const lines = [
@@ -454,12 +464,14 @@ export function describe(state, opts) {
     `output    ${paths.dir}`,
     `build     ${BUILD_INFO_FILE}: channel ${buildInfo.channel}, expires ${buildInfo.expiresAt ?? 'never'}${opts.expires || opts.noExpiry ? '' : ' (default: 90 days after the build)'}`,
     `keys      ${keys ? keys.source : 'none'}`,
+    `google    ${google ? `agent client from ${GOOGLE_AGENT_CLIENT_ENV.clientId} and ${GOOGLE_AGENT_CLIENT_ENV.clientSecret}` : 'no agent client: the Google connector will say it is not available in this build'}`,
     `signing   ${signing.mode === 'none' ? `no OS identity: CSC_IDENTITY_AUTO_DISCOVERY=false${platform === 'darwin' ? ', ad-hoc signature' : ''}` : `identity from ${signing.from.join(', ')}`}`,
     `1. version ${opts.version} in ${PACKAGES.map((pkg) => `${pkg}/package.json`).join(', ')}`,
     `2. orchestrator/${BUILD_INFO_FILE}`,
-    ...plan.map((step, i) => `${i + 3}. ${step.label}   (cwd ${show(checkout, step.cwd)}, NODE_ENV=${step.env.NODE_ENV}${step.env.TIMON_NEXT_STANDALONE ? ', TIMON_NEXT_STANDALONE=1' : ''})`),
+    `3. ${google ? 'write' : 'remove any'} ${googleFile} (git-ignored)`,
+    ...plan.map((step, i) => `${i + 4}. ${step.label}   (cwd ${show(checkout, step.cwd)}, NODE_ENV=${step.env.NODE_ENV}${step.env.TIMON_NEXT_STANDALONE ? ', TIMON_NEXT_STANDALONE=1' : ''})`),
   ];
-  let n = plan.length + 3;
+  let n = plan.length + 4;
   if (platform === 'darwin') lines.push(`${n++}. codesign --verify the packaged .app, then record how it is signed`);
   lines.push(`${n++}. move the ${INSTALLER_FORMATS[os].map(([, format]) => format).join(', ')} installers from ${show(checkout, paths.work)} to ${show(checkout, paths.dir)}`);
   lines.push(`${n++}. ${SUMS_FILE} and ${SUMMARY_FILE} in ${show(checkout, paths.dir)}`);
@@ -499,6 +511,9 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       if (versionOf(source) !== opts.version) writeFileSync(file, setVersion(source, opts.version));
     }
     console.log(`wrote ${writeBuildInfo(checkout, buildInfo)}`);
+    // Never the values: only whether this package carries a pair.
+    const google = syncGoogleAgentClient(join(checkout, 'orchestrator'), state.google);
+    console.log(google === 'written' ? 'Google agent client: written for the daemon release' : `Google agent client: none${google === 'removed' ? ' (an earlier run\'s file removed)' : ''}, the Google connector will say it is not available in this build`);
     // The work folder is this script's own scratch space: a stale one would
     // mix an earlier run's installers into this one.
     rmSync(paths.work, { recursive: true, force: true });

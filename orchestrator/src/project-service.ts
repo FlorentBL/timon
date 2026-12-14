@@ -26,6 +26,7 @@ export const ProjectMetaBody = z.object({
   // already stored, so a bound a legacy value could exceed would lock the
   // project out of any save.
   name: z.string().max(500).optional(),
+  /** Empty = back to the colour drawn from the name (`writeMeta`). */
   color: z.string().max(200).optional(),
   // The edit dialog sends the stored icon back, but a stored value that breaks
   // this rule already reads as null (`projectIcon`), so it cannot lock a save.

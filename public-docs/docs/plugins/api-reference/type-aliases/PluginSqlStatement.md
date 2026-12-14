@@ -5,6 +5,8 @@
 
 > **PluginSqlStatement** = `object`
 
+A prepared statement of the plugin's own database. Parameters bind positionally or by name.
+
 ## Methods
 
 ### all()

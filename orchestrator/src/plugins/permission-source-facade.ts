@@ -6,7 +6,7 @@
 import { PermissionSourceHeldError, registerPermissionSource } from '../users/permission-source.js';
 import { permissionCatalog } from '../users/permission-catalog.js';
 import { currentGallery } from './runtime.js';
-import type { PluginPermissionCatalog, PluginPermissionSource, PluginPermissionSourceHandle } from './contract/accounts.js';
+import type { PluginPermissionCatalog, PluginPermissionSource, PluginPermissionSourceHandle } from './sdk-contract/accounts.js';
 
 export class PermissionSourceError extends Error {
   constructor(public readonly code: 'not_trusted' | 'held' | 'invalid', message: string) {

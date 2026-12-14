@@ -136,8 +136,10 @@
       "removeApp": "Remove {app}",
       "modeFor": "Mode for {app}",
       "modeForeground": "foreground",
+      "modeVirtual": "free pointer",
       "modeBackground": "background",
       "request": "{agent} on {machine} asks to control {apps}",
+      "requestAllApps": "all applications (except the ones you exclude on its side)",
       "requestNoApp": "this computer",
       "requestHint": "Allowing adds it to the list below, with these applications and modes. You can change or remove it later.",
       "requestBadge": "Computer-use request",
@@ -146,7 +148,12 @@
       "allowed": "{agent} is allowed.",
       "refused": "{agent} was refused.",
       "saveFailed": "Could not save the sharing settings.",
-      "answerFailed": "Could not apply your answer: the request may have expired."
+      "answerFailed": "Could not apply your answer: the request may have expired.",
+      "allApps": "All applications for {agent}",
+      "allAppsLabel": "All applications",
+      "allAppsWarning": "This agent can drive every application on this computer except the excluded ones; the applications listed below only set their own mode. Only turn it on for an agent you trust.",
+      "excludedCount": "{count, plural, =0 {No application excluded} one {# application excluded} other {# applications excluded}}",
+      "excludedEdit": "Edit exclusions"
     }
   }
 }

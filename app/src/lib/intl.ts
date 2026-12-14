@@ -254,6 +254,18 @@ export function languageDisplayName(code: string, locale?: Locale): string | nul
   }
 }
 
+/** A country's name in the interface language (`BE` → "Belgium", `Belgique` in French); null when unknown. */
+export function regionDisplayName(code: string, locale?: Locale): string | null {
+  const tag = intlLocale(locale);
+  try {
+    const names = cached('dnr', tag, undefined, () => new Intl.DisplayNames([tag], { type: 'region' }));
+    const name = names.of(code);
+    return name && name !== code ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Text order of the language, for sorting titles and names. */
 export function compareText(a: string, b: string, locale?: Locale): number {
   return collator(locale).compare(a, b);

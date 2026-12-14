@@ -117,9 +117,10 @@ export function AgentChip({
   const toIsland = canDragToIsland(bus);
   const menuItems: FileMenuItem[] = [
     ...chatSplitActions(bus, agent.name, missionId).map((a) => ({ ...a, icon: <Columns2 className="size-3.5" /> })),
-    ...tabMenuItems({ agent, pinned, onTogglePin, onDismiss, shape, pinMove }),
+    ...tabMenuItems({ agent, name: identity.label, pinned, onTogglePin, onDismiss, shape, pinMove }),
   ];
-  const title = `${agent.name} — ${stateLabel}${pendingLabel ? ` (${pendingLabel})` : ''}`;
+  const shown = identity.label;
+  const title = `${shown} — ${stateLabel}${pendingLabel ? ` (${pendingLabel})` : ''}`;
   const link = (children: ReactNode, className: string) => (
     <ChatLink
       href={href}
@@ -141,7 +142,7 @@ export function AgentChip({
     </ChatLink>
   );
   const contextMenu = menu && menuItems.length > 0 && (
-    <FileContextMenu x={menu.x} y={menu.y} label={t('workingAgents.tabMenu', { name: agent.name })} items={menuItems} onClose={closeMenu} />
+    <FileContextMenu x={menu.x} y={menu.y} label={t('workingAgents.tabMenu', { name: shown })} items={menuItems} onClose={closeMenu} />
   );
 
   if (shape === 'avatar') {
@@ -190,7 +191,7 @@ export function AgentChip({
               className="truncate text-foreground"
               style={agent.color ? { color: agent.color } : undefined}
             >
-              {agent.name}
+              {shown}
             </span>
             {agent.pending_count > 0 && (
               <span
@@ -221,8 +222,8 @@ export function AgentChip({
             data-chip-close
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDismiss(); }}
             className={cn('grid size-4 place-items-center rounded text-muted-foreground/60 transition-colors hover:text-destructive', reveal)}
-            title={t('strip.dismiss', { name: agent.name })}
-            aria-label={t('strip.dismiss', { name: agent.name })}
+            title={t('strip.dismiss', { name: shown })}
+            aria-label={t('strip.dismiss', { name: shown })}
           >
             <X className="size-2.5 md:size-3" />
           </button>
@@ -241,8 +242,8 @@ export function AgentChip({
             pinned ? 'text-primary hover:text-muted-foreground' : 'text-muted-foreground/60 hover:text-foreground',
             reveal,
           )}
-          title={pinned ? t('strip.unpin', { name: agent.name }) : t('strip.pin', { name: agent.name })}
-          aria-label={pinned ? t('strip.unpin', { name: agent.name }) : t('strip.pin', { name: agent.name })}
+          title={pinned ? t('strip.unpin', { name: shown }) : t('strip.pin', { name: shown })}
+          aria-label={pinned ? t('strip.unpin', { name: shown }) : t('strip.pin', { name: shown })}
         >
           {pinned ? <PinOff className="size-2.5 md:size-3" /> : <Pin className="size-2.5 md:size-3" />}
         </button>}
@@ -257,15 +258,16 @@ export function AgentChip({
  * (the drag's keyboard and touch form), and — on the bare avatar, which has no
  * buttons — pin and close.
  */
-function tabMenuItems({ agent, pinned, onTogglePin, onDismiss, shape, pinMove }: {
+function tabMenuItems({ agent, name, pinned, onTogglePin, onDismiss, shape, pinMove }: {
   agent: ActiveAgent;
+  /** The name people read, written in every entry. */
+  name: string;
   pinned: boolean;
   onTogglePin: (() => void) | null;
   onDismiss: (() => void) | null;
   shape: TabShape;
   pinMove: PinMove | null;
 }): FileMenuItem[] {
-  const name = agent.name;
   const items: FileMenuItem[] = [];
   if (pinMove?.earlier) {
     items.push({ key: 'move-earlier', label: t(pinMove.vertical ? 'workingAgents.moveUp' : 'workingAgents.moveLeft', { name }), icon: pinMove.vertical ? <ArrowUp className="size-3.5" /> : <ArrowLeft className="size-3.5" />, onSelect: pinMove.earlier });

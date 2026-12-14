@@ -75,6 +75,8 @@
     "setup_team_unavailable": "このインストールではチームのセットアップを利用できません。",
     "setup_team_preset_locked": "チームの作成はすでに始まっています。選択したチームを再開してください。",
     "setup_team_instance_not_empty": "Timon にはすでにあなたのエージェントや作業があります。すべてをそのままにしてセットアップを完了するには「ゼロから始める」を選んでください。",
-    "setup_team_failed": "チームを完全には作成できませんでした。もう一度試すと、止まったところから続行します。"
+    "setup_team_failed": "チームを完全には作成できませんでした。もう一度試すと、止まったところから続行します。",
+    "agent_display_name_refused": "{reason, select, control {名前は 1 行に収め、制御文字を含めないでください。} bidi {名前には文字の方向を変える文字を使えません。} invisible {名前には表示される文字が 1 文字以上必要です。} too_long {名前が長すぎます（最大 64 文字）。} other {この名前は使用できません。}}",
+    "workspace_refused": "ワークスペースの変更は拒否されました: {detail}"
   }
 }

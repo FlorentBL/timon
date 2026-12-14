@@ -14,7 +14,7 @@ import { Context } from '@deepseek-ai/cordis';
 const { createPluginContext, daemonHost } = await import('./context.js');
 type PluginContext = import('./context.js').PluginContext;
 const { readManifest } = await import('./manifest.js');
-const { getAgent, upsertAgent, writeDoc, readDoc } = await import('../agent.js');
+const { getAgent, upsertAgent, writeDoc, readDoc, patchAgentConfig } = await import('../agent.js');
 const { loadConfig } = await import('../agent-config.js');
 const { getMcp } = await import('../mcp.js');
 const { skillDir, skillFile } = await import('../paths.js');
@@ -142,6 +142,7 @@ test('apply creates the agent with its documents, skills, MCP server, rules and 
     const name = `${source}.ada`;
     const cfg = loadConfig(name)!;
     assert.equal(cfg.created_by, 'plugin:agent-import');
+    assert.equal(cfg.display_name, 'ADA', 'the name it had at the source is the one people read');
     assert.equal(cfg.role, 'research');
     assert.deepEqual(cfg.mcp_servers, ['ada-search']);
     assert.match(readDoc(name, 'SOUL.md') ?? '', /^# ADA\n\n\*Research assistant\*\n\nI am ada\./);
@@ -184,6 +185,39 @@ test('names: a name taken gets -2, a prefix used by another writer falls back to
     assert.deepEqual(twins.agents.map((a) => a.finalName), ['shared', 'shared-2']);
     const invalid = await as(ada, () => engine.preview(manifestOf(source, [agent('cy')]), { prefix: source, agents: [{ sourceRef: 'cy-ref', name: '../etc' }] }));
     assert.equal(invalid.agents[0]!.finalName, `${source}.cy`);
+  } finally { await dispose(); }
+});
+
+test('the display name of the source is fitted to the rule, follows the source, and yields to a hand rename', async () => {
+  const { engine, dispose } = await loaded();
+  try {
+    const source = app();
+    // A line break, a right-to-left override and more than 64 characters: fitted, not refused.
+    const long = `Grace\nHopper \u202e${'x'.repeat(80)}`;
+    const m = manifestOf(source, [agent('grace', { displayName: long }), agent('plain', { displayName: `${source}.plain` })]);
+    const result = await as(ada, () => engine.apply(m));
+    assert.deepEqual(result.agents.map((a) => a.status), ['created', 'created'], JSON.stringify(result));
+    const shown = loadConfig(`${source}.grace`)!.display_name!;
+    assert.match(shown, /^Grace Hopper x+$/);
+    assert.equal([...shown].length, 64);
+    assert.equal(loadConfig(`${source}.plain`)!.display_name, undefined, 'a name equal to the identifier is not written twice');
+
+    const renamed = await as(ada, () => engine.apply(manifestOf(source, [agent('grace', { displayName: 'Renamed at the source' })])));
+    assert.equal(renamed.agents[0]!.status, 'updated', JSON.stringify(renamed));
+    assert.equal(loadConfig(`${source}.grace`)!.display_name, 'Renamed at the source');
+
+    // Renamed here by hand: the next import leaves the whole agent alone.
+    patchAgentConfig(`${source}.grace`, { display_name: 'Amazing Grace' });
+    // The record is marked by an `agent_updated` listener, which runs after
+    // the write: under load the next import could otherwise start before it.
+    const next = manifestOf(source, [agent('grace', { displayName: 'Renamed again' })]);
+    for (let waited = 0; (await as(ada, () => engine.preview(next))).agents[0]!.action !== 'skip'; waited += 20) {
+      assert.ok(waited < 5000, 'the hand rename never reached the import record');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const again = await as(ada, () => engine.apply(next));
+    assert.equal(again.agents[0]!.status, 'skipped', JSON.stringify(again));
+    assert.equal(loadConfig(`${source}.grace`)!.display_name, 'Amazing Grace');
   } finally { await dispose(); }
 });
 

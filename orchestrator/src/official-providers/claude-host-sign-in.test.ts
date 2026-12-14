@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProviderContext } from '../../../packages/sdk/src/testing/index.js';
+import { createProviderContext } from '../../../packages/provider-testing/src/index.js';
 import { createClaudeProvider } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
@@ -57,6 +57,19 @@ test('the token is read after the line that announces it, and only there', () =>
   assert.equal(parseSetupToken(TOKEN_SCREEN), LONG_LIVED);
   assert.equal(parseSetupToken(`${PROMPT_SCREEN}\r\n sk-ant-oat01-not-announced-yet-aaaaaaaaaaaaaaaa`), null);
   assert.equal(parseSetupToken(PROMPT_SCREEN), null);
+});
+
+test('a token cut by the end of a read is not taken for a whole one', () => {
+  const cut = TOKEN_SCREEN.indexOf(LONG_LIVED) + 40;
+  assert.equal(parseSetupToken(TOKEN_SCREEN.slice(0, cut)), null);
+  assert.equal(parseSetupToken(TOKEN_SCREEN.slice(0, TOKEN_SCREEN.indexOf(LONG_LIVED) + LONG_LIVED.length)), null);
+  assert.equal(parseSetupToken(TOKEN_SCREEN.slice(0, TOKEN_SCREEN.indexOf(LONG_LIVED) + LONG_LIVED.length + 1)), LONG_LIVED);
+});
+
+// Claude Code 2.1.332: the browser it opened finishes the sign-in, and the token follows its banner with no prompt.
+test('a token printed with no code prompt before it is read', () => {
+  assert.equal(parseSetupToken(`Opening${ESC}[9Gbrowser${ESC}[17Gto${ESC}[20Gsign${ESC}[25Gin\u2026\r\n${TOKEN_SCREEN}`), LONG_LIVED);
+  assert.equal(parseSetupToken(`${PROMPT_SCREEN}\r\n${TOKEN_SCREEN}`), LONG_LIVED);
 });
 
 test('a refused code is told apart from a screen still drawing', () => {

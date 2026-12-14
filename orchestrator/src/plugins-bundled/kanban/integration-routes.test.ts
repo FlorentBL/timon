@@ -75,7 +75,7 @@ test('the mode alone is read by any signed-in caller, never anonymously', async 
   for (const who of ['bare', 'viewer', 'reader'] as const) {
     const res = await call('GET', MODE, who);
     assert.equal(res.status, 200, who);
-    assert.deepEqual(await res.json(), { mode: 'local', configured: false, valid: true }, who);
+    assert.deepEqual(await res.json(), { mode: 'local', configured: false, valid: true, forgeReady: false }, who);
   }
   // No write hides behind the read: the setting itself stays a manager's.
   assert.equal((await call('PUT', MODE, 'viewer', { mode: 'pr' })).status, 404);
@@ -85,11 +85,15 @@ test('the mode alone is read by any signed-in caller, never anonymously', async 
   try {
     const res = await call('GET', MODE, 'viewer');
     const text = await res.text();
-    assert.deepEqual(JSON.parse(text), { mode: 'pr', configured: true, valid: true });
+    assert.deepEqual(JSON.parse(text), { mode: 'pr', configured: true, valid: true, forgeReady: false });
     // The account and the folder are a manager's to read.
     assert.ok(!text.includes('ai-bot') && !text.includes(ghDir), text);
+    assert.equal((await call('PUT', URL_, 'manager', { remote_url: 'https://github.com/acme/private.git' })).status, 200);
+    assert.deepEqual(await (await call('GET', MODE, 'viewer')).json(), {
+      mode: 'pr', configured: true, valid: true, forgeReady: true,
+    });
     dbApi.setProjectIntegration('acme', '{"mode":"sideways"}');
-    assert.deepEqual(await (await call('GET', MODE, 'bare')).json(), { mode: 'local', configured: true, valid: false });
+    assert.deepEqual(await (await call('GET', MODE, 'bare')).json(), { mode: 'local', configured: true, valid: false, forgeReady: false });
   } finally {
     assert.equal((await call('DELETE', URL_, 'manager')).status, 200);
   }

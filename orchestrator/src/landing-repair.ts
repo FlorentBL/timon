@@ -166,7 +166,11 @@ type ForgeData = { kind: RepairKind; title: string; payload: Record<string, unkn
 
 async function checksData(
   repository: string, number: number, view: PullRequestChecks, forge: ForgeCheckLogReader,
-): Promise<ForgeData | string> {
+): Promise<ForgeData | string | { unavailable: string }> {
+  // An empty list read without the checks would say "nothing is failing".
+  if (view.unreadable?.includes('statusCheckRollup')) {
+    return { unavailable: 'the account gh signs in with cannot read the checks of this pull request (a fine-grained token cannot)' };
+  }
   const failing = view.checks.filter((c) => c.status === 'fail');
   if (failing.length === 0) return 'no check of the pull request is failing';
   const read = failing.slice(0, REPAIR_CHECK_LIMIT);

@@ -23,7 +23,7 @@
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fenceAccess, type FencePolicy } from './host/isolation.js';
+import { fenceAccess, isRefusedTimonEntry, type FencePolicy } from './host/isolation.js';
 import type { FenceMechanism } from './host/types.js';
 import type { FenceGrantOffer } from './fence-grant.js';
 
@@ -53,12 +53,25 @@ export type FenceRefusal = {
   missionId: string;
   agent: string | null;
   backend: string;
-  /** The path lies in the Timon home: a defect of Timon, which no exception opens. */
+  /** The path lies in the Timon home, which no exception opens: a defect of Timon, unless `kept`. */
   timonHome: boolean;
+  /**
+   * The path is under an entry of the Timon home the fence refuses on purpose
+   * (`isRefusedTimonEntry`: configuration, secrets, tokens, databases). Met by a
+   * running turn, such a refusal is the protection working, not a defect; any
+   * other path of the home (a hole in the folders it reopens) still is one.
+   */
+  kept: boolean;
   /** Whether an exception may open it: never in the Timon home nor a credential folder. */
   grantable: boolean;
   /** Why the fence dropped its own grant on this path (a folder not made before the launch), when it did. */
   dropped: string | null;
+  /**
+   * The mission runs unguarded (`bypassPermissions`, `danger-full-access`): its
+   * fence keeps only Timon's own files from it, so a refusal is that protection,
+   * which only turning the fence off lifts, never a folder to add to an exception.
+   */
+  unguarded: boolean;
   setting: typeof FENCE_SETTING;
   /** Set when the thread records it (`withFenceGrantOffer`): what a person's answer names. */
   id?: string;
@@ -94,13 +107,42 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 /** Environment variables that name a folder the CLI keeps its state in, hence writes. */
 const WRITTEN_ENV = /(?:^|_)HOME$|^TMPDIR$/;
 
+/** The tool name a permission rule opens with, right before its parenthesis. */
+const RULE_TOOL = /[A-Za-z_][\w-]*$/;
+/** What may stand before a rule's tool name: the start of the text, a list separator, a JSON quote. */
+const RULE_BOUNDARY = /[\s,;=:"'[{]/;
+/** Characters a rule's parenthesised pattern never holds: a quote or a parenthesis means code, not a rule. */
+const NOT_IN_RULE = /[()"'`]/;
+/** The rest of a rule after the path: its closing parenthesis, before any quote or parenthesis. */
+const RULE_TAIL = /^[^()"'`]*\)/;
+
+/**
+ * Whether `text[start, end)` lies inside a permission rule `Tool(…)`
+ * (`Read(/x)`, `Edit(//x)`, `Bash(cat /x:*)`), alone or in a list, in an
+ * argument or a JSON configuration. Such a path is a pattern the CLI matches
+ * its tool calls against, an allowance or a ban, never a file it opens: an
+ * agent that bans `Read(~/.timon/secrets.env)` asks for nothing to be read.
+ */
+function insidePermissionRule(text: string, start: number, end: number): boolean {
+  const open = text.lastIndexOf('(', start - 1);
+  if (open <= 0 || NOT_IN_RULE.test(text.slice(open + 1, start))) return false;
+  const before = text.slice(Math.max(0, open - 256), open);
+  const tool = RULE_TOOL.exec(before);
+  if (!tool) return false;
+  const at = open - tool[0].length;
+  if (at > 0 && !RULE_BOUNDARY.test(text.charAt(at - 1))) return false;
+  return RULE_TAIL.test(text.slice(end));
+}
+
 /**
  * Every path under the Timon home a launch hands its CLI: in its arguments
  * (whole or inside a value, a JSON configuration included), its environment,
  * its program and its working directory. A state folder named by the
  * environment (`CODEX_HOME`, `TMPDIR`) and a writable working directory are
  * written to; anything else is read. The Timon home itself is never a need:
- * it stays refused, only folders inside it are reopened.
+ * it stays refused, only folders inside it are reopened. Neither is a path
+ * written inside a permission rule (`insidePermissionRule`): a refusal of the
+ * fence on a file an agent forbids itself would cancel every launch of it.
  */
 export function launchFenceNeeds(launch: {
   cmd?: string | null;
@@ -120,7 +162,10 @@ export function launchFenceNeeds(launch: {
     else if (access === 'write' && same.access === 'read') Object.assign(same, { access, why });
   };
   const scan = (text: string, access: FenceAccessKind, why: string): void => {
-    for (const match of text.matchAll(pattern)) add(match[0], access, why);
+    for (const match of text.matchAll(pattern)) {
+      if (insidePermissionRule(text, match.index, match.index + match[0].length)) continue;
+      add(match[0], access, why);
+    }
   };
   if (launch.cmd) scan(launch.cmd, 'read', 'the program of the CLI');
   launch.args.forEach((arg, i) => scan(arg, 'read', `argument ${i + 1} of the CLI`));
@@ -162,6 +207,20 @@ const REFUSAL_WORDS = /operation not permitted|permission denied|\bEPERM\b|\bEAC
 /** An absolute POSIX path in a line of output: the fence exists on Linux and macOS only. */
 const POSIX_PATH = /(?:^|[\s'"`(=:,[{<])(\/[^\s'"`,;)\]}>]+)/g;
 
+/**
+ * Whether `path` (found at `start`..`end` of `line`) is the path of the refusal itself, not just a
+ * path sharing the line with the words: the OS and shell print `<path>: Permission denied`, and
+ * Node prints `EACCES: permission denied, open '<path>'`. A search hit (`<path>:32:- …`) or a JSON
+ * line quoting a refusal has paths with no such tie, and must not raise a write card.
+ */
+function isRefusedPath(line: string, start: number, end: number): boolean {
+  const after = line.slice(end);
+  if (/^['"`]?\s*:\s*(?:[^\s:]+\s+){0,2}?(?:permission denied|operation not permitted|EPERM|EACCES|os error)/i.test(after)) return true;
+  if (/^['"`]?\s*\((?:EPERM|EACCES|os error)/i.test(after)) return true;
+  const before = line.slice(0, start);
+  return /(?:permission denied|operation not permitted|\bEPERM\b|\bEACCES\b)[:,]?\s*(?:[a-z_]+\s+){0,2}['"`]?$/i.test(before);
+}
+
 /** Whether the daemon, outside the fence, may do this: then a refusal is the fence's, not the OS's. */
 function osAllows(path: string, access: FenceAccessKind): boolean {
   let current = path;
@@ -188,18 +247,26 @@ function osAllows(path: string, access: FenceAccessKind): boolean {
 export function fenceRefusalInOutput(
   output: string,
   policy: FencePolicy,
-  options: { osAllows?: (path: string, access: FenceAccessKind) => boolean; realpath?: (p: string) => string } = {},
+  options: {
+    osAllows?: (path: string, access: FenceAccessKind) => boolean;
+    realpath?: (p: string) => string;
+    /** The output of a command that only reads: it cannot have been refused a write. */
+    readOnly?: boolean;
+  } = {},
 ): { path: string; access: FenceAccessKind } | null {
   if (!policy.enabled || !output) return null;
   const allowed = options.osAllows ?? osAllows;
   for (const line of output.split('\n')) {
     if (!REFUSAL_WORDS.test(line)) continue;
     for (const match of line.matchAll(POSIX_PATH)) {
-      const path = (match[1] ?? '').replace(/[.:]+$/, '');
+      const raw = match[1] ?? '';
+      const path = raw.replace(/[.:]+$/, '');
       if (!path || !isAbsolute(path)) continue;
+      const start = (match.index ?? 0) + match[0].length - raw.length;
+      if (!isRefusedPath(line, start, start + path.length)) continue;
       const access = accessOf(policy, path, options.realpath);
       if (!access.read && allowed(path, 'read')) return { path: resolve(path), access: 'read' };
-      if (access.read && !access.write && allowed(path, 'write')) return { path: resolve(path), access: 'write' };
+      if (!options.readOnly && access.read && !access.write && allowed(path, 'write')) return { path: resolve(path), access: 'write' };
     }
   }
   return null;
@@ -214,22 +281,27 @@ const TOOL_OUTPUT_SCAN_CHARS = 200_000;
  * dialect reports its tool outputs this way (`stream-json-spans.ts`), codex's
  * command runs included.
  */
-export function toolResultTexts(payload: unknown): string[] {
+export function toolResultEntries(payload: unknown): Array<{ id: string | null; text: string }> {
   const content = (payload as { message?: { content?: unknown } } | null)?.message?.content;
   if (!Array.isArray(content)) return [];
-  const texts: string[] = [];
+  const entries: Array<{ id: string | null; text: string }> = [];
   for (const block of content) {
     if (block === null || typeof block !== 'object') continue;
-    const { type, content: inner } = block as { type?: unknown; content?: unknown };
+    const { type, content: inner, tool_use_id: id } = block as { type?: unknown; content?: unknown; tool_use_id?: unknown };
     if (type !== 'tool_result') continue;
     const text = typeof inner === 'string'
       ? inner
       : Array.isArray(inner)
         ? inner.flatMap((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? [(part as { text: string }).text] : [])).join('\n')
         : '';
-    if (text) texts.push(text.slice(0, TOOL_OUTPUT_SCAN_CHARS));
+    if (text) entries.push({ id: typeof id === 'string' ? id : null, text: text.slice(0, TOOL_OUTPUT_SCAN_CHARS) });
   }
-  return texts;
+  return entries;
+}
+
+/** The texts of `toolResultEntries`, without the id of the call that produced them. */
+export function toolResultTexts(payload: unknown): string[] {
+  return toolResultEntries(payload).map((entry) => entry.text);
 }
 
 /** A refusal with no path: `Operation not permitted (os error 1)` is how a Rust CLI (codex) words one. */
@@ -265,13 +337,20 @@ export type FenceSuspicion = {
   stage: 'run';
   /** The CLI's own line, trimmed. */
   said: string;
+  /** Cf. `FenceRefusal.unguarded`: only Timon's own files could have been refused. */
+  unguarded: boolean;
   setting: typeof FENCE_SETTING;
 };
 
 /** The suspicion in one English paragraph, for the daemon's log. The thread renders its own, translated. */
 export function fenceSuspicionMessage(suspicion: FenceSuspicion): string {
-  return `The ${suspicion.backend} CLI stopped on "${suspicion.said}" without naming a path. `
-    + `This mission runs in the mission fence (${fenceMechanismName(suspicion.mechanism)}), which may be what refused it: `
+  const head = `The ${suspicion.backend} CLI stopped on "${suspicion.said}" without naming a path. `;
+  if (suspicion.unguarded) {
+    return `${head}This mission runs in full access: the mission fence (${fenceMechanismName(suspicion.mechanism)}) `
+      + 'only keeps Timon\'s own files from it, which is the cause only if the command touched them. '
+      + 'Setting Mission isolation to Off in Settings › System › Security lifts that protection too.';
+  }
+  return `${head}This mission runs in the mission fence (${fenceMechanismName(suspicion.mechanism)}), which may be what refused it: `
     + 'add the folder the agent needs to its extra folders, or see Mission isolation in Settings › System › Security.';
 }
 
@@ -293,6 +372,10 @@ export function fenceRefusal(input: {
   const real = realPathOf(path);
   const timonHomes = [resolve(input.timonHome), realPathOf(input.timonHome)];
   const inTimonHome = timonHomes.some((home) => contains(home, path) || contains(home, real));
+  const kept = timonHomes.some((home) => [path, real].some((candidate) => {
+    if (candidate === home || !contains(home, candidate)) return false;
+    return isRefusedTimonEntry(relative(home, candidate).split(sep)[0] ?? '');
+  }));
   const credential = input.policy.deny.some((denied) => contains(denied, path) || contains(denied, real));
   const userHome = resolve(input.home ?? homedir());
   const display = contains(userHome, path) ? join('~', relative(userHome, path)) : path;
@@ -306,8 +389,10 @@ export function fenceRefusal(input: {
     agent: input.agent,
     backend: input.backend,
     timonHome: inTimonHome,
+    kept,
     grantable: !inTimonHome && !credential,
     dropped: input.dropped ?? null,
+    unguarded: input.policy.unguarded === true,
     setting: FENCE_SETTING,
   };
 }
@@ -331,9 +416,27 @@ export function fenceRefusalMessage(refusal: FenceRefusal): string {
   const when = refusal.stage === 'launch' ? 'Mission not started: the' : 'The';
   const head = `${when} mission fence (${fenceMechanismName(refusal.mechanism)}) does not let this mission ${verb} ${refusal.display}, which its ${refusal.backend} CLI needs`;
   const dropped = refusal.dropped ? ` (${refusal.dropped} when the fence was computed)` : '';
+  // A running turn that meets an entry the fence refuses on purpose (`timon doctor` reading the
+  // configuration) is the protection working: turning it off is no fix. Anything else of the home
+  // (at launch, or a hole in the folders it reopens) is a defect of Timon.
+  // Unguarded, the fence keeps nothing else: naming the protection and the one setting that lifts it.
+  if (refusal.unguarded && refusal.timonHome && refusal.stage === 'run' && refusal.kept) {
+    return `The protection of Timon's files (${fenceMechanismName(refusal.mechanism)}) does not let this mission ${verb} `
+      + `${refusal.display}. In full access a mission reaches everything else; Timon's own files (its configuration, `
+      + 'secrets and tokens) stay out of its reach. Setting Mission isolation to Off in Settings › System › Security '
+      + 'lifts it, for every mission.';
+  }
+  if (refusal.timonHome && refusal.stage === 'run' && refusal.kept) {
+    return `${head}${dropped}. This is intended: the fence always keeps Timon's own files (its configuration, `
+      + 'secrets and tokens) from missions; nothing needs to change.';
+  }
   if (refusal.timonHome) {
     return `${head}${dropped}. This is a defect of Timon, not of your setup: please report it. `
       + 'Workaround: Settings › System › Security, set Mission isolation to Off, then start the mission again.';
+  }
+  if (!refusal.grantable && refusal.unguarded) {
+    return `${head}${dropped}. Even in full access the fence keeps this folder from missions (another Timon home, `
+      + 'or a path listed in host.isolation.deny); see Settings › System › Security.';
   }
   if (!refusal.grantable) {
     return `${head}${dropped}. The fence always keeps this folder from missions (credentials, or a path `

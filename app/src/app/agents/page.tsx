@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 export default function AgentsPage() {
   // Suspense required: the route reads `?view=` through useSearchParams to
-  // serve the links that predate the split into independent routes.
+  // know which of its views to show.
   return (
     <ModulePageGate>
       <Suspense fallback={null}>

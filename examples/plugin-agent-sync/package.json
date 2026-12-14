@@ -6,6 +6,9 @@
   "type": "module",
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.31.0"
+  },
   "timon": {
     "id": "agent-sync-example",
     "apiVersion": 7,

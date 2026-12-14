@@ -1,4 +1,4 @@
-import type { PendingPermission } from '@/lib/kanban-card';
+import type { DispatchWait, PendingPermission } from '@/lib/kanban-card';
 import type { TaskRunBy } from '@/lib/task-runner';
 
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'BLOCKED';
@@ -62,6 +62,8 @@ export type Task = {
   run_by?: TaskRunBy | null;
   /** Running task whose mission waits on a card in the chat (TODO #1094). */
   pending_permission?: PendingPermission | null;
+  /** Ready PENDING task the dispatcher holds (machine load, a cap, the disk). */
+  dispatch_wait?: DispatchWait | null;
   /** DONE code task whose chain never landed: its dependents wait (TIM-0109). */
   awaiting_merge?: boolean;
   /** TO DO idea the task carries out; its tags show on the card. */

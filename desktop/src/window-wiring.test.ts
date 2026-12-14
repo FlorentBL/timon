@@ -14,6 +14,8 @@ import { ViewPool } from './view-pool.js';
 import { machineForDetachedWindow, parseOpenWindowRequest } from './window-open.js';
 import { launchedOtherBuild } from './shell-build.js';
 import { BROWSER_HOST_LAUNCH, launchedByBrowserHost } from './browser-host.js';
+import { shellLinkFromArgv } from './standalone-link.js';
+import { routeFromArgv } from './mac-app-handoff.js';
 import { parseWindowSchemeReport } from './appearance.js';
 import { framelessWindowOptions, parseWindowFrameAction, type WindowFrameAction } from './window-frame.js';
 import {
@@ -120,6 +122,8 @@ test('V3: one request hook for the session names the machine of the window each 
   let listener: ((details: unknown, callback: (answer: { requestHeaders: Record<string, string> }) => void) => void) | null = null;
   runInNewContext(`${compile(functionText('installMachineHeader'))}\ninstallMachineHeader()`, {
     windows, withMachineHeader,
+    // A standalone app's window (contents 40) belongs to this computer.
+    standalone: { pinnedFor: (id: number) => (id === 40 ? { origin: ORIGIN, machineId: LOCAL_MACHINE_ID } : null) },
     session: { defaultSession: { webRequest: { onBeforeSendHeaders: (fn: typeof listener) => { listener = fn; } } } },
   });
   assert.ok(listener);
@@ -134,6 +138,7 @@ test('V3: one request hook for the session names the machine of the window each 
   assert.deepEqual(sent(21), { 'X-Timon-Machine': 'nas' }, 'V4: each page of a window names its own machine');
   assert.deepEqual(sent(20), { 'X-Timon-Machine': 'vps' }, 'V4: the hidden page keeps its machine');
   assert.deepEqual(sent(2), {}, 'the window\'s own webContents is no page');
+  assert.deepEqual(sent(40), { 'X-Timon-Machine': LOCAL_MACHINE_ID }, 'an app window always names this computer');
 });
 
 test('browser panels attach in every local window; hidden and remote pages cannot steal them', () => {
@@ -220,9 +225,12 @@ function secondInstanceHandler(): string {
   return body;
 }
 
-function secondLaunch(input: { daemonUp: boolean; failed: boolean; launch?: unknown }): string[] {
+function secondLaunch(input: { daemonUp: boolean; failed: boolean; launch?: unknown; argv?: string[]; mailApp?: string; pageOpens?: boolean }): string[] {
   const calls: string[] = [];
-  const context = {
+  const context: Record<string, unknown> = {
+    routeFromArgv,
+    pendingRoute: null,
+    openTimonAt: (route: string) => { calls.push(`page ${route}`); return input.pageOpens ?? true; },
     daemonUp: input.daemonUp, desktopHome: 'home', app: { isPackaged: true }, uiLocale: () => 'fr',
     ownBuild: '0.1.5+100', launchedOtherBuild, launchedByBrowserHost, DISPLAY_NAME: 'Timon',
     staleShellCopy: () => ({ message: 'm', detail: 'd' }),
@@ -231,13 +239,56 @@ function secondLaunch(input: { daemonUp: boolean; failed: boolean; launch?: unkn
     loadDesktopConfig: () => ({ app: { listen: {} } }), originOf: () => ORIGIN,
     windows: { list: () => [{ pages: { list: () => [{ view: { startup: { state: input.failed ? 'failed' : 'ready' } } }] } }] },
     rearmAppIfDown: () => { calls.push('rearm'); },
-    showWindow: () => { calls.push('show'); },
+    showTimon: () => { calls.push('show'); },
     openNewWindow: () => { calls.push('new'); },
+    shellLinkFromArgv,
+    standalone: { mailApp: () => input.mailApp ?? null },
+    openStandaloneLink: (link: { id: string; window: boolean; mailto?: string }) => {
+      calls.push(`app ${link.id}${link.window ? ' window' : ''}${link.mailto ? ` ${link.mailto}` : ''}`);
+    },
     console: { log: () => {}, warn: () => {} },
   };
-  runInNewContext(compile(`(${secondInstanceHandler()})({}, [], '', ${JSON.stringify(input.launch ?? null)})`), context);
+  runInNewContext(compile(`${functionText('openShellLink')}\n(${secondInstanceHandler()})({}, ${JSON.stringify(input.argv ?? [])}, '', ${JSON.stringify(input.launch ?? null)})`), context);
+  if (context.pendingRoute) calls.push(`pending ${String(context.pendingRoute)}`);
   return calls.sort();
 }
+
+test('a second launch for a page of Timon (an app\'s "Open Timon", macOS) opens that page, or keeps it for the first window', () => {
+  const argv = ['/Applications/Timon.app/Contents/MacOS/Timon', '--timon-route=/kanban?project=x'];
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, argv }), ['page /kanban?project=x']);
+  assert.deepEqual(secondLaunch({ daemonUp: false, failed: false, argv, pageOpens: false }), ['page /kanban?project=x', 'pending /kanban?project=x']);
+  // Not a path of the interface: the usual second launch.
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, argv: ['timon', '--timon-route=//evil.example'] }), ['new']);
+});
+
+test('macOS: a process started from an app\'s bundle runs that app, before any of Timon\'s own launches', () => {
+  const dispatch = source.slice(source.indexOf('const macApp = '), source.indexOf('} else if (browserHostRequested'));
+  assert.match(dispatch, /const macApp = app\.isPackaged \? macAppOfThisProcess\(\) : null;/);
+  assert.ok(dispatch.indexOf('runMacAppProcess(macApp)') < dispatch.indexOf('UNINSTALL_HELPER_FLAG'), 'the app is recognised before the uninstall helper');
+  // The app's own window goes through its bundle on macOS, through this shell elsewhere.
+  assert.match(functionText('openStandaloneLink'), /openAppWindow\(windowsOf, link\.id, link\.mailto\)/);
+  assert.match(functionText('appLaunchers'), /process\.platform === 'darwin' \? macAppBundles\(\) : createAppInstaller\(\)/);
+});
+
+test('an email link opens a new message in the app the person made their email app, and nothing when there is none', () => {
+  const id = 'app_0123456789abcdef';
+  const mail = 'mailto:ada@example.org?subject=Hi';
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, mailApp: id, argv: ['C:\\Timon\\Timon.exe', mail] }), [`app ${id} window ${mail}`]);
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, argv: ['C:\\Timon\\Timon.exe', mail] }), [], 'no email app: the link is dropped, no window');
+  // An email link and an app link together: neither is guessed, the usual second launch.
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, mailApp: id, argv: ['timon', mail, `timon://app/${id}`] }), ['new']);
+});
+
+test('a second launch from an app\'s launcher opens that app, nothing else, whatever the interface is doing', () => {
+  const id = 'app_0123456789abcdef';
+  for (const [daemonUp, failed] of [[true, false], [true, true], [false, false]] as const) {
+    assert.deepEqual(secondLaunch({ daemonUp, failed, argv: ['C:\\Timon\\Timon.exe', `timon://app/${id}?window=1`] }), [`app ${id} window`]);
+  }
+  // Even from another build: the app opens in this shell's own window.
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, launch: { build: '0.1.6' }, argv: ['timon', `timon://app/${id}`] }), [`app ${id}`]);
+  // A link that does not read is no app launch: the usual second launch.
+  assert.deepEqual(secondLaunch({ daemonUp: true, failed: false, argv: ['timon', `timon://app/${id}?window=1&x=1`] }), ['new']);
+});
 
 test('a browser host waiting for the home asks for the lock again and again: no window, no notice', () => {
   for (const daemonUp of [true, false]) {
@@ -749,8 +800,11 @@ function zoomApplier(records: { pages: ZoomContents[] }[]) {
   const written: number[] = [];
   /** Every call on every page, in the order they happened. */
   const calls: string[] = [];
+  /** The sizes the standalone app windows were given. */
+  const apps: number[] = [];
   const context: Record<string, unknown> = {
     currentUiZoom: 1, desktopHome: 'home', UI_ZOOM_CHANNELS,
+    standalone: { applyZoom: (factor: number) => { apps.push(factor); } },
     liveWindows: () => records.map((record) => ({ pages: { list: () => record.pages.map((contents) => ({ contents })) } })),
     contentsOf: (page: { contents: ZoomContents }) => ({
       isDestroyed: () => page.contents.destroyed,
@@ -768,17 +822,18 @@ function zoomApplier(records: { pages: ZoomContents[] }[]) {
   };
   runInNewContext(compile(functionText('applyUiZoom')), context);
   const apply = runInNewContext('applyUiZoom', context) as (factor: UiZoomFactor, persist: boolean) => number;
-  return { apply, written, calls, current: () => runInNewContext('currentUiZoom', context) as number };
+  return { apply, written, calls, apps, current: () => runInNewContext('currentUiZoom', context) as number };
 }
 
 test('zoom: every page of every window takes the size, told first so its next resize measures with it', () => {
   const pages = [zoomContents(10), zoomContents(11), zoomContents(20), zoomContents(30, true)];
-  const { apply, written, current } = zoomApplier([{ pages: pages.slice(0, 2) }, { pages: pages.slice(2) }]);
+  const { apply, written, current, apps } = zoomApplier([{ pages: pages.slice(0, 2) }, { pages: pages.slice(2) }]);
   assert.equal(apply(1.25, true), 1.25);
   assert.equal(current(), 1.25);
   for (const page of pages.slice(0, 3)) assert.deepEqual(page.log, [`send ${UI_ZOOM_CHANNELS.changed} 1.25`, 'zoom 1.25']);
   assert.deepEqual(pages[3]!.log, [], 'a destroyed page is left alone');
   assert.deepEqual(written, [1.25]);
+  assert.deepEqual(apps, [1.25], 'the standalone app windows share the size of this screen');
   apply(1, false);
   assert.deepEqual(written, [1.25], 'a size not meant to persist is not written');
 });
@@ -793,10 +848,11 @@ test('zoom: every page of every window is told before any page is zoomed', () =>
 
 test('zoom: the size the interface already has changes nothing, sends nothing and writes nothing', () => {
   const pages = [zoomContents(10), zoomContents(20)];
-  const { apply, written, calls, current } = zoomApplier([{ pages: pages.slice(0, 1) }, { pages: pages.slice(1) }]);
+  const { apply, written, calls, current, apps } = zoomApplier([{ pages: pages.slice(0, 1) }, { pages: pages.slice(1) }]);
   assert.equal(apply(1, true), 1, 'Ctrl+0 at 100 %');
   assert.deepEqual(written, []);
   assert.deepEqual(calls, []);
+  assert.deepEqual(apps, []);
   apply(2, true);
   calls.length = 0;
   for (let tick = 0; tick < 5; tick += 1) assert.equal(apply(2, true), 2, 'a wheel held at 200 %');

@@ -20,11 +20,11 @@ import {
   accountOf, ownMission, pluginAudit, PluginLayoutError, unwrapReply, type LayoutCallerScope,
 } from './layout-facade.js';
 
-import type { PluginCommandRequest, ScopedChat } from './contract/layout.js';
-export type { ScopedChat } from './contract/layout.js';
+import type { PluginCommandRequest, ScopedChat } from './sdk-contract/layout.js';
+export type { ScopedChat } from './sdk-contract/layout.js';
 export type {
   PluginMediaInput, PluginMediaShown, PluginCommandInput, PluginCommandReceipt, PluginCommandRequest,
-} from './contract/layout.js';
+} from './sdk-contract/layout.js';
 
 export type ChatCallerScope = Pick<LayoutCallerScope, 'pluginId' | 'viewer' | 'ownerUserId'>;
 

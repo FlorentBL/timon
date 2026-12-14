@@ -26,8 +26,8 @@ export async function POST(req: Request, props: { params: Promise<{ command: str
   const { command } = await props.params;
   const upstream = uiComputerUpstream('POST', command);
   if (!upstream) return refused();
-  // Only the probe carries a body, and only its window id is forwarded.
-  const body = uiComputerBody(command, command === 'a11y_probe_app' ? await req.json().catch(() => null) : null);
+  // Only the probe, the reset and the cursor settings carry a body: a window id, a fixed kind, validated settings.
+  const body = uiComputerBody(command, command === 'a11y_probe_app' || command === 'reset_permission' || command === 'cursor_settings' ? await req.json().catch(() => null) : null);
   if (!body) return Response.json({ error: 'invalid_arguments' }, { status: 400, headers: { 'cache-control': 'no-store' } });
   return proxyJson(upstream.method, upstream.path, body);
 }

@@ -42,8 +42,8 @@ import type { WidgetProps } from '@/components/widget-host/widget-props';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront } from '@/components/widget-host/widget-self';
 import { sharedGet } from '@/lib/shared-read';
 import {
-  anyReviewRunning, branchChip, branchLock, filterByAuthor, keepPullList, lastPullList, pullAuthors, pullMenuActions, pullRequestActions,
-  reviewBadge, shouldReadPulls, HIDDEN_PULLS_CHECK_MS, type PullActionId, type PullBranchWork, type PullRequestItem, type PullRequestList, type PullWork,
+  anyReviewRunning, branchChip, branchLock, canReadPulls, filterByAuthor, forgetPullList, keepPullList, lastPullList, notePullsTried,
+  pullAuthors, pullMenuActions, pullRequestActions, pullsCheckedAt, reviewBadge, shouldReadPulls, HIDDEN_PULLS_CHECK_MS, type PullActionId, type PullBranchWork, type PullRequestItem, type PullRequestList, type PullWork,
   type ReviewBadge,
 } from './pull-requests-model';
 import { diffLineKind, getLanding, type Landing } from './landing-api';
@@ -128,32 +128,51 @@ export function PullRequestsWidget({ handle, className }: WidgetProps) {
     else toast.error(out.message);
   };
 
+  // Every read waits for the project's mode (`canReadPulls`): a project that
+  // merges locally has no list to ask for.
+  const front = useWidgetInFront();
+  const frontNow = useRef(front);
+  frontNow.current = front;
+  const landingMode = useLandingMode(slug);
+  const modeNow = useRef(landingMode);
+  modeNow.current = landingMode;
+
   const reload = useCallback(async (quiet = false) => {
     if (!slug) { setLoad({ kind: 'idle' }); return; }
+    if (!canReadPulls(modeNow.current, frontNow.current)) return;
     if (!quiet) setLoad({ kind: 'loading' });
     try {
       const res = await sharedGet(projectPath(slug));
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) { setLoad({ kind: 'error', message: apiErrorMessage(json, { status: res.status }) }); return; }
+      if (!res.ok) {
+        notePullsTried(slug);
+        setLoad({ kind: 'error', message: apiErrorMessage(json, { status: res.status }) });
+        return;
+      }
       keepPullList(slug, json as PullRequestList);
       setLoad({ kind: 'ready', list: json as PullRequestList });
     } catch (err) {
+      notePullsTried(slug);
       setLoad({ kind: 'error', message: (err as Error).message });
     }
   }, [slug]);
 
+  useEffect(() => { setAuthor(null); }, [slug]);
   // The list comes from `gh` on the daemon's side. Behind another tab of the
-  // Git stack (kept mounted for its count), a list read less than a minute
-  // ago is enough; in front, or older, it is read again.
-  const front = useWidgetInFront();
-  const frontNow = useRef(front);
-  frontNow.current = front;
+  // Git stack (kept mounted for its count), a list read (or refused) less
+  // than a minute ago is enough; in front, or older, it is read again. Run
+  // again once the mode is known, and at every change of the setting.
   useEffect(() => {
-    setAuthor(null);
+    if (slug && landsLocally(landingMode)) {
+      // Turned to local: no count of pull requests stays on the tab.
+      forgetPullList(slug);
+      setLoad({ kind: 'idle' });
+      return;
+    }
     const known = slug ? lastPullList(slug) : undefined;
-    if (known) setLoad({ kind: 'ready', list: known.list });
-    if (shouldReadPulls(frontNow.current, known?.at ?? null, Date.now())) void reload(!!known);
-  }, [reload, slug]);
+    setLoad(known ? { kind: 'ready', list: known.list } : { kind: 'idle' });
+    if (shouldReadPulls(frontNow.current, slug ? pullsCheckedAt(slug) : null, Date.now())) void reload(!!known);
+  }, [reload, slug, landingMode]);
   // Brought to the front: read again, behind what it already shows.
   const wasFront = useRef(front);
   useEffect(() => {
@@ -162,13 +181,14 @@ export function PullRequestsWidget({ handle, className }: WidgetProps) {
   }, [front, reload]);
   // Left behind, its count is kept no older than the freshness above: the
   // list is read again once the last one, this tab's or another's, has aged.
+  const hiddenReads = canReadPulls(landingMode, false);
   useEffect(() => {
-    if (front || !slug) return;
+    if (front || !slug || !hiddenReads) return;
     const timer = setInterval(() => {
-      if (shouldReadPulls(false, lastPullList(slug)?.at ?? null, Date.now())) void reload(true);
+      if (shouldReadPulls(false, pullsCheckedAt(slug), Date.now())) void reload(true);
     }, HIDDEN_PULLS_CHECK_MS);
     return () => clearInterval(timer);
-  }, [front, slug, reload]);
+  }, [front, slug, hiddenReads, reload]);
 
   // Its checks and its landing do not change the list of open pull requests.
   useLandingChanges(() => { void reload(true); }, useCallback(
@@ -176,9 +196,10 @@ export function PullRequestsWidget({ handle, className }: WidgetProps) {
     [slug],
   ), slug);
   useLandingFallbackPoll(() => { if (frontNow.current) void reload(true); });
-  // Turned to pull requests from the shortcut below: the list exists from now on.
-  useEffect(() => (slug ? onIntegrationChanged(slug, () => { void reload(); }) : undefined), [slug, reload]);
-  const landingMode = useLandingMode(slug);
+  // The setting changed (turned to pull requests from the shortcut below, a
+  // new remote): what was read no longer holds. The mode read again then
+  // runs the read above.
+  useEffect(() => (slug ? onIntegrationChanged(slug, () => { forgetPullList(slug); }) : undefined), [slug]);
 
   const pulls = load.kind === 'ready' ? load.list.pulls : [];
   const running = anyReviewRunning(pulls);

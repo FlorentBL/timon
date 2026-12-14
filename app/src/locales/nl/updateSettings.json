@@ -23,7 +23,7 @@
       "update": "Bijwerken",
       "more": "Meer updateacties",
       "notes": "Release-opmerkingen",
-      "download": "Installatieprogramma downloaden",
+      "download": "Downloaden voor deze computer",
       "allInstallers": "Alle installatieprogramma’s",
       "automaticOff": "Automatische controle uitzetten",
       "automaticOn": "Automatische controle aanzetten",
@@ -33,7 +33,16 @@
       "lockedConfig": "timon.config.json bepaalt dit.",
       "showClosedNotices": "Gesloten kaarten weer tonen",
       "closedNoticesShown": "Gesloten kaarten worden weer getoond.",
-      "closedNoticesFailed": "De gesloten kaarten konden niet opnieuw worden getoond."
+      "closedNoticesFailed": "De gesloten kaarten konden niet opnieuw worden getoond.",
+      "channel": {
+        "title": "Updatekanaal",
+        "stable": "Stabiel",
+        "beta": "Bèta",
+        "status": {
+          "stable": "Versies zodra ze in bèta getest zijn",
+          "beta": "Nieuwe versies zodra ze verschijnen"
+        }
+      }
     }
   }
 }

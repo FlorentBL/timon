@@ -61,8 +61,25 @@ test('an absent, corrupt or invalid cache is no cache', () => {
   assert.equal(codexAccountLevels(), null, 'not JSON');
   writeFileSync(CACHE, JSON.stringify({ models: 'gpt-5.5' }));
   assert.equal(codexAccountLevels(), null, 'wrong shape');
+  writeFileSync(CACHE, JSON.stringify({ models: [{ slug: 'gpt-5.5', supported_reasoning_levels: levels('low; rm -rf', 'high') }] }));
+  assert.deepEqual(codexAccountLevels()?.get('gpt-5.5'), ['high'], 'a level that is not a plain name never reaches a CLI argument');
   writeFileSync(CACHE, JSON.stringify({ models: [{ slug: 'gpt-5.5', supported_reasoning_levels: levels('low; rm -rf') }] }));
-  assert.equal(codexAccountLevels(), null, 'a level that is not a plain name never reaches a CLI argument');
+  assert.equal(codexAccountLevels()?.has('gpt-5.5'), false, 'with no plain level left, the profile\'s levels apply');
+});
+
+test('one entry of an unknown shape is skipped, the rest of the account still counts', () => {
+  process.env['CODEX_HOME'] = CODEX_HOME;
+  writeFileSync(CACHE, JSON.stringify({
+    models: [
+      { slug: 'gpt-6.2-sol', visibility: 'list', priority: 1, supported_reasoning_levels: levels('low', 'high') },
+      { slug: 'gpt-next', visibility: 'list', priority: '2' },
+      { slug: 'gpt-6.2-astra', visibility: 'list', priority: 3, supported_reasoning_levels: [{ effort: 'Turbo Boost' }, { effort: 'max' }] },
+      { slug: 'gpt-null', visibility: null, supported_reasoning_levels: null },
+    ],
+  }));
+  assert.deepEqual(codexAccountSlugs(), ['gpt-6.2-sol', 'gpt-6.2-astra']);
+  assert.deepEqual(codexAccountModels()?.map((model) => model.slug), ['gpt-6.2-sol', 'gpt-6.2-astra']);
+  assert.deepEqual(codexAccountLevels()?.get('gpt-6.2-astra'), ['max']);
 });
 
 // ── codexAccountSlugs ────────────────────────────────────────────────────────
@@ -112,7 +129,7 @@ test('codexAccountSlugs: absent, corrupt or invalid cache returns null', () => {
   assert.equal(codexAccountSlugs(), null, 'wrong shape');
 });
 
-test('the ceilings and names the core\'s schema held are still held: 500 models, 12 levels, a slug of 1 to 200 characters, a visibility that is a string', () => {
+test('the ceilings and names the core\'s schema held are still held, per entry: 500 models, 12 levels, a slug of 1 to 200 characters, a visibility that is a string', () => {
   process.env['CODEX_HOME'] = CODEX_HOME;
   const model = (extra: object = {}) => ({ slug: 'gpt-5.5', visibility: 'list', ...extra });
   writeFileSync(CACHE, JSON.stringify({ models: Array.from({ length: 500 }, (_, i) => model({ slug: `m${i}` })) }));
@@ -123,10 +140,15 @@ test('the ceilings and names the core\'s schema held are still held: 500 models,
   writeFileSync(CACHE, JSON.stringify({ models: [model({ supported_reasoning_levels: twelve })] }));
   assert.equal(codexAccountLevels()?.get('gpt-5.5')?.length, 12);
   writeFileSync(CACHE, JSON.stringify({ models: [model({ supported_reasoning_levels: [...twelve, { effort: 'l12' }] })] }));
-  assert.equal(codexAccountLevels(), null, 'thirteen levels');
-  for (const bad of [{ slug: '' }, { slug: 'x'.repeat(201) }, { slug: 5 }, { visibility: 3 }, { supported_reasoning_levels: [{ effort: 'Low' }] }, { supported_reasoning_levels: [{}] }, { supported_reasoning_levels: 'low' }]) {
+  assert.equal(codexAccountLevels()?.has('gpt-5.5'), false, 'thirteen levels: none taken');
+  for (const bad of [{ slug: '' }, { slug: 'x'.repeat(201) }, { slug: 5 }, { visibility: 3 }]) {
     writeFileSync(CACHE, JSON.stringify({ models: [model(), model({ slug: 'other', ...bad })] }));
-    assert.equal(codexAccountSlugs(), null, JSON.stringify(bad));
+    assert.deepEqual(codexAccountSlugs(), ['gpt-5.5'], `entry skipped: ${JSON.stringify(bad)}`);
+  }
+  for (const bad of [{ supported_reasoning_levels: [{ effort: 'Low' }] }, { supported_reasoning_levels: [{}] }, { supported_reasoning_levels: 'low' }]) {
+    writeFileSync(CACHE, JSON.stringify({ models: [model(), model({ slug: 'other', ...bad })] }));
+    assert.deepEqual(codexAccountSlugs(), ['gpt-5.5', 'other'], `model kept: ${JSON.stringify(bad)}`);
+    assert.equal(codexAccountLevels()?.has('other'), false, `no level taken: ${JSON.stringify(bad)}`);
   }
   writeFileSync(CACHE, JSON.stringify({ models: [model({ slug: 'a'.repeat(200) })], an_unknown_key: { nested: true } }));
   assert.equal(codexAccountSlugs()?.length, 1, 'unknown keys are tolerated');
@@ -194,7 +216,7 @@ test('codexAccountModels: a valid cache that lists nothing visible is an empty l
   assert.deepEqual(codexAccountModels(), []);
 });
 
-test('codexAccountModels: an absent, corrupt or mistyped cache is no cache, for every reader', () => {
+test('codexAccountModels: an absent or corrupt cache is no cache, a mistyped entry is skipped, for every reader', () => {
   process.env['CODEX_HOME'] = CODEX_HOME;
   rmSync(CACHE, { force: true });
   assert.equal(codexAccountModels(), null, 'absent');
@@ -203,8 +225,8 @@ test('codexAccountModels: an absent, corrupt or mistyped cache is no cache, for 
   const model = (extra: object = {}) => ({ slug: 'gpt-6.2-sol', visibility: 'list', priority: 1, ...extra });
   for (const bad of [{ priority: '1' }, { priority: true }, { display_name: 42 }, { display_name: 'x'.repeat(201) }, { context_window: '272000' }, { context_window: {} }]) {
     writeFileSync(CACHE, JSON.stringify({ models: [model(), model({ slug: 'other', ...bad })] }));
-    assert.equal(codexAccountModels(), null, JSON.stringify(bad));
-    assert.equal(codexAccountSlugs(), null, `slugs() shares the verdict: ${JSON.stringify(bad)}`);
+    assert.deepEqual(codexAccountModels()?.map((entry) => entry.slug), ['gpt-6.2-sol'], JSON.stringify(bad));
+    assert.deepEqual(codexAccountSlugs(), ['gpt-6.2-sol'], `slugs() shares the verdict: ${JSON.stringify(bad)}`);
   }
 });
 

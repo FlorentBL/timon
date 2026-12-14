@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initials, nodeCaption, nodeInitials, truncate } from './graph-labels';
+import { initials, nodeCaption, nodeInitials, nodeName, truncate } from './graph-labels';
 
 test("a project's orchestrator is captioned by its project, once", () => {
   const lead = { id: 'video-factory.main', kind: 'orchestrator', project: 'video-factory' };
@@ -21,4 +21,19 @@ test('long captions are cut, initials never exceed two letters', () => {
   assert.equal(initials('_main.perso'), 'MP');
   assert.equal(initials('timon'), 'TI');
   assert.equal(initials('...'), '?');
+});
+
+test('an agent the user named is captioned by that name, its project orchestrator included', () => {
+  const named = { id: 'video-factory.main', kind: 'orchestrator', project: 'video-factory', displayName: 'Ada (v2) 🚀' };
+  assert.equal(nodeCaption(named), 'Ada (v2) 🚀');
+  assert.equal(nodeInitials(named), 'AV');
+  assert.equal(nodeName(named), 'Ada (v2) 🚀');
+  assert.equal(nodeName({ id: 'timon.coder', kind: 'coder' }), 'timon.coder');
+  assert.equal(nodeInitials({ id: 'x', kind: 'coder', displayName: '马斯克' }), '马斯');
+});
+
+test('a caption is cut between characters, never inside an emoji', () => {
+  const cut = truncate(`${'🚀'.repeat(20)}`);
+  assert.equal([...cut].length, 18);
+  assert.equal(cut, `${'🚀'.repeat(17)}…`);
 });

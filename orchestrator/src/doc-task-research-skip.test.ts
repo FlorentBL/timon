@@ -23,13 +23,21 @@ mkdirSync(agentDir('acme.librarian'), { recursive: true });
 writeFileSync(join(agentDir('acme.librarian'), 'config.json'), JSON.stringify({ role: 'librarian', project: PROJECT }));
 writeFileSync(join(agentDir('acme.librarian'), 'system-prompt.md'), 'librarian');
 
-async function docFor(type: TaskRow['type'], link: { todoId?: number; triggerId?: string; routineId?: string } = {}): Promise<TaskRow | undefined> {
+function ranMission(taskId: string): void {
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'acme.worker', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(taskId, missionId);
+}
+
+async function docFor(type: TaskRow['type'], link: { todoId?: number; triggerId?: string; routineId?: string; noMission?: boolean } = {}): Promise<TaskRow | undefined> {
   const id = randomUUID();
   dbApi.createTask(id, `${type} task`, 'acme.worker', { type, project: PROJECT });
   if (link.todoId !== undefined) dbApi.setTaskTodoId(id, link.todoId);
   if (link.triggerId !== undefined) db.prepare(`UPDATE tasks SET trigger_id = ? WHERE id = ?`).run(link.triggerId, id);
   if (link.routineId !== undefined) dbApi.setTaskRoutine(id, link.routineId);
-  dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'done' });
+  // A task that ran has a mission; `noMission` simulates a hand-closed one.
+  if (!link.noMission) ranMission(id);
+  dbApi.updateTaskStatus(id, 'DONE', { doneComment: type === 'merge' ? `merged ${'a'.repeat(40)}` : 'done' });
   await maybeCreateDocTask(dbApi.getTask(id)!);
   return dbApi.listTasks().find((t) => t.type === 'doc' && t.deps.includes(id));
 }
@@ -58,4 +66,25 @@ test('a chore opened by a routine gets no doc', async () => {
 test('a code or research task opened by a routine keeps its doc', async () => {
   assert.ok(await docFor('code', { routineId: 'rtn-1' }));
   assert.ok(await docFor('research', { routineId: 'rtn-1' }));
+});
+
+test('#319: a review task gets no doc, a merge and a code-only task do', async () => {
+  assert.equal(await docFor('review'), undefined);
+  assert.ok(await docFor('merge'));
+  const id = randomUUID();
+  dbApi.createTask(id, 'code only', 'acme.worker', { type: 'code', project: PROJECT, pipeline: 'code-self' });
+  ranMission(id);
+  dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'done' });
+  await maybeCreateDocTask(dbApi.getTask(id)!);
+  // code-self is the user's explicit fast mode: no doc, as before.
+  assert.equal(dbApi.listTasks().find((t) => t.type === 'doc' && t.deps.includes(id)), undefined);
+});
+
+test('#319: a chore opened by an event trigger gets no doc', async () => {
+  assert.equal(await docFor('chore', { triggerId: 'trg-1' }), undefined);
+});
+
+test('#319: a task that never had a mission gets no doc', async () => {
+  assert.equal(await docFor('chore', { noMission: true }), undefined);
+  assert.equal(await docFor('code', { noMission: true }), undefined);
 });

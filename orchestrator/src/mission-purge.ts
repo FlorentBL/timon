@@ -9,13 +9,14 @@
  * link. `mission-purge.test.ts` reads the schema and fails on a column that
  * names a mission without a line here, so a new table cannot be forgotten.
  */
-import { readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readdirSync, realpathSync, rmdirSync, rmSync, type Stats } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { db, eventsArchiveAttached } from './db.js';
 import { TIMON_HOME, agentDir } from './paths.js';
 import { chatAttachmentsRoot } from './chat-attachments.js';
 import { providerRunsDir } from './backends/provider-scratch.js';
-import { missionTmpDir } from './host/isolation.js';
+import { missionTmpDir, SERIES_WORKTREES_ENTRY } from './host/isolation.js';
+import { cliSessionRoots, findCliSessionFiles } from './host/cli-session-files.js';
 
 /**
  * `delete`: the row belongs to the conversation and goes with it.
@@ -36,6 +37,7 @@ export const MISSION_REFERENCES: readonly MissionReference[] = [
   { table: 'mission_stats', column: 'mission_id', fate: 'delete', why: 'counters of its events' },
   { table: 'mission_prelude_fold', column: 'mission_id', fate: 'delete', why: 'display state of its history' },
   { table: 'mission_remote_resume', column: 'mission_id', fate: 'delete', why: 'how to resume it on another machine' },
+  { table: 'mission_rewind_pending', column: 'mission_id', fate: 'delete', why: 'a rewind of its thread waiting for its next spawn' },
   { table: 'mission_project_writes', column: 'mission_id', fate: 'delete', why: 'its writes into other projects' },
   { table: 'mission_user_state', column: 'mission_id', fate: 'delete', why: 'per-account archive and pin of it' },
   { table: 'backend_account_missions', column: 'mission_id', fate: 'delete', why: 'the account it was pinned to' },
@@ -56,6 +58,7 @@ export const MISSION_REFERENCES: readonly MissionReference[] = [
   // Logs read per mission.
   { table: 'egress_log', column: 'mission_id', fate: 'delete', why: 'its network journal' },
   { table: 'skill_reads', column: 'mission_id', fate: 'delete', why: 'skills it read' },
+  { table: 'google_touches', column: 'mission_id', fate: 'delete', why: 'its Google reads: the content they point at goes with it' },
   // What outlives it: the link goes, the row stays.
   { table: 'tasks', column: 'mission_id', fate: 'detach', why: 'the task stays on the board' },
   { table: 'tasks', column: 'creator_mission_id', fate: 'detach', why: 'tasks it created stay' },
@@ -155,5 +158,101 @@ export function purgeMissionFiles(missionId: string, agentName: string | null): 
       failed.push(dir);
     }
   }
+  // The folder a pilot's fence was given goes only when empty: a checkout in it may hold
+  // uncommitted work, and git still lists it. The cleanup after landing removes that checkout.
+  if (SAFE_SEGMENT.test(missionId)) {
+    try { rmdirSync(join(TIMON_HOME, SERIES_WORKTREES_ENTRY, missionId)); } catch { /* absent, or a checkout still in it */ }
+  }
   return failed;
+}
+
+/**
+ * Every CLI session the mission ran on: the one it holds now, and those its
+ * `init` events named (a rewind, a backend switch or an id its CLI renewed
+ * leave earlier ones behind). Read BEFORE `purgeMissionRows`, which takes the
+ * events.
+ */
+export function missionSessionIds(missionId: string): string[] {
+  const ids = new Set<string>();
+  const row = db.prepare(`SELECT session_id FROM missions WHERE id = ?`).get(missionId) as { session_id: string | null } | undefined;
+  if (row?.session_id) ids.add(row.session_id);
+  const tables = eventsArchiveAttached() ? ['events', 'archive.events'] : ['events'];
+  for (const table of tables) {
+    const rows = db.prepare(
+      `SELECT DISTINCT json_extract(payload, '$.session_id') AS sid FROM ${table}
+        WHERE mission_id = ? AND type = 'system' AND json_extract(payload, '$.subtype') = 'init'`,
+    ).all(missionId) as { sid: unknown }[];
+    for (const { sid } of rows) if (typeof sid === 'string' && sid) ids.add(sid);
+  }
+  return [...ids];
+}
+
+function realOrNull(path: string): string | null {
+  try { return realpathSync(path); } catch { return null; }
+}
+
+/**
+ * May the purge delete `path` as a file of session `sessionId`? Only what
+ * belongs to that one session, inside a CLI's own store:
+ *  - its name holds the session id, and a folder is named exactly after it
+ *    (Claude Code's `<id>/` of sub-agents): a folder that merely contains the
+ *    id in a longer name could hold other sessions;
+ *  - it is not a link (deleting a link's target would reach out of the store);
+ *  - its real parent is inside one of `roots`, the root itself excluded, so a
+ *    store folder is never deleted whole and a path through a link or a `..`
+ *    is refused.
+ */
+export function sessionFileDeletable(path: string, sessionId: string, roots: readonly string[]): boolean {
+  const name = basename(path);
+  if (!name.includes(sessionId)) return false;
+  let stat: Stats;
+  try { stat = lstatSync(path); } catch { return false; }
+  if (stat.isSymbolicLink()) return false;
+  if (stat.isDirectory() && name !== sessionId) return false;
+  const parent = realOrNull(dirname(path));
+  if (!parent) return false;
+  return roots.some((root) => {
+    const real = realOrNull(root);
+    if (!real) return false;
+    const rel = relative(real, parent);
+    return !rel.startsWith('..') && !isAbsolute(rel);
+  });
+}
+
+export type SessionPurgeResult = {
+  /** Files and folders deleted. */
+  removed: number;
+  /** Sessions kept because another mission still runs on them. */
+  shared: number;
+  /** Paths that could not go (refused by `sessionFileDeletable`, or a failed delete). */
+  left: number;
+};
+
+/**
+ * Deletes the transcripts the CLIs kept of `sessionIds`, outside the Timon
+ * home. AFTER `purgeMissionRows`: a session another mission still holds (a
+ * wake that resumed it) is that mission's history too, and is kept. The files
+ * are found by session id in the folders the providers declared
+ * (`cli-session-files.ts`), never by a pattern over a store.
+ */
+export function purgeMissionSessions(
+  sessionIds: readonly string[],
+  roots: readonly string[] = cliSessionRoots(TIMON_HOME),
+): SessionPurgeResult {
+  const result: SessionPurgeResult = { removed: 0, shared: 0, left: 0 };
+  const stillHeld = db.prepare(`SELECT 1 FROM missions WHERE session_id = ? LIMIT 1`);
+  for (const sessionId of sessionIds) {
+    if (stillHeld.get(sessionId)) { result.shared++; continue; }
+    for (const path of findCliSessionFiles(sessionId, roots)) {
+      if (!sessionFileDeletable(path, sessionId, roots)) { result.left++; continue; }
+      try {
+        rmSync(path, { recursive: true, force: true });
+        result.removed++;
+      } catch (err) {
+        console.warn(`[mission-purge] a CLI session file could not be removed: ${(err as Error).message}`);
+        result.left++;
+      }
+    }
+  }
+  return result;
 }

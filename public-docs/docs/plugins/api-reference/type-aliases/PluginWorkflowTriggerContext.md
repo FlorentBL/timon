@@ -5,6 +5,8 @@
 
 > **PluginWorkflowTriggerContext** = [`PluginIntegrationCallContext`](PluginIntegrationCallContext.md) & `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Type Declaration
 
 ### config
@@ -22,6 +24,8 @@
 ### emit()
 
 > **emit**(`event`): `Promise`\<`void`\>
+
+The host stamps the workflow identity and enforces the overlap policy.
 
 #### Parameters
 

@@ -30,6 +30,7 @@ import { connectEverywhere, disconnectEverywhere, EverywhereError, everywhereSta
 import type { ExternalExtensionsIo } from '../../host/chrome-external-extensions.js';
 import type { ChromeEnv } from '../../host/chrome-profiles.js';
 import { EXTENSION_NAME_MAX, extensionIdOfOrigin } from '../../chrome-extension/store.js';
+import { isAppRelayRequest } from '../../http-peer.js';
 import { auditIp } from '../../users/audit-actor.js';
 import { requireAuth } from '../../users/identity.js';
 import { checkThrottle } from '../../users/login-throttle.js';
@@ -90,7 +91,9 @@ export function registerPairingRoutes(app: Router, everywhere: { ctx?: ChromeEnv
   app.get('/api/chrome-extension/pages/autopair.js', (_req, res) => { res.type('application/javascript').send(autopairScript()); });
 
   // The extension's welcome screen looks for Timon on the usual ports with this: no credential, nothing but the product's name.
-  app.get('/api/chrome-extension/hello', (_req, res) => { res.json({ product: 'timon', pairing: true }); });
+  // Through the app's relay, `pairing` is false: the extension would otherwise take the app's port for a local daemon and offer
+  // a local pairing that the relay refuses (no autopair route, `pair` wants a remote origin). Remote pairing never asks `hello`.
+  app.get('/api/chrome-extension/hello', (req, res) => { res.json({ product: 'timon', pairing: !isAppRelayRequest(req) }); });
 
   app.post('/api/chrome-extension/autopair/absent', (req, res) => {
     const body = AbsentBody.safeParse(req.body ?? {});
@@ -228,7 +231,7 @@ export function registerPairingRoutes(app: Router, everywhere: { ctx?: ChromeEnv
     const who = personOf(req, res);
     if (!who) return;
     const state = getSharedSettings(who.id);
-    res.json({ enabled: state?.settings.enabled === true, consented_at: autonomyConsent(who.id) });
+    res.json({ enabled: state?.settings.enabled !== false, consented_at: autonomyConsent(who.id) });
   });
 
   app.put('/api/chrome-extension/autonomy', (req, res) => {

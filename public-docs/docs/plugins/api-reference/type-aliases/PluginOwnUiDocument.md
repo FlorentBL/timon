@@ -4,3 +4,5 @@
 # Type Alias: PluginOwnUiDocument
 
 > **PluginOwnUiDocument** = [`PluginUiDocument`](PluginUiDocument.md) & `Readonly`\<\{ `reply`: `unknown`; \}\>
+
+A document this plugin created: its reply too (`null` until answered).

@@ -12,6 +12,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_IMPORT_ROLE, type ApplyResponse, type ImportResultAgent } from './contract.js';
+import { importedDisplayName } from './display-name.js';
 import { publishApplied } from './event.js';
 import type { AgentPlan, EngineContext, ImportPlan } from './plan.js';
 import { FINGERPRINTED_DOCS, fingerprint, type ImportRecord, type OwnedRecord, type Records } from './records.js';
@@ -160,10 +161,15 @@ async function applyAgent(
       },
     });
   }
+  // The name it had at the source stays the one people read. An update
+  // follows the source too: an agent renamed here by hand is not updated at
+  // all (its record is marked as touched).
+  const shown = importedDisplayName(plan.source.displayName, name);
   const write = async (fallback: boolean): Promise<void> => {
     if (creating) {
       await ctx.agents.create({
         name,
+        ...(shown ? { displayName: shown } : {}),
         systemPrompt: plan.systemPrompt,
         role: plan.role,
         ...(plan.directives !== null ? { directives: plan.directives } : {}),
@@ -173,6 +179,7 @@ async function applyAgent(
       });
     } else {
       await ctx.agents.update(name, {
+        ...(shown ? { displayName: shown } : {}),
         systemPrompt: plan.systemPrompt,
         ...(plan.directives !== null ? { directives: plan.directives } : {}),
         ...settings(fallback),

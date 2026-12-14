@@ -5,6 +5,8 @@
 
 > **PluginConnectionSecretField** = `object`
 
+A secret the generic form asks for. The value goes to the vault, never to `config`.
+
 ## Properties
 
 ### label

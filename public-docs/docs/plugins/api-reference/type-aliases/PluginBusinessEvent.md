@@ -5,6 +5,8 @@
 
 > **PluginBusinessEvent** = [`PluginBusinessEventInput`](PluginBusinessEventInput.md) & `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Type Declaration
 
 ### connectionId?
@@ -22,3 +24,5 @@
 ### type
 
 > **type**: `string`
+
+Qualified event registration id, including its version.

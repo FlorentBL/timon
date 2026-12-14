@@ -156,6 +156,20 @@ test('the layout is deterministic', () => {
   for (const id of w.ids) assert.deepEqual(one.get(id), two.get(id));
 });
 
+test('renaming an agent leaves it in the same slot among its siblings', () => {
+  const ids = ['lead', 'archives', 'writing', 'support'];
+  const links = ids.slice(1).map((target) => ({ source: 'lead', target }));
+  const before = layoutForest(ids, links, opts);
+  const after = layoutForest(
+    ['lead', 'zebra', 'writing', 'support'],
+    links.map((link) => link.target === 'archives' ? { ...link, target: 'zebra' } : link),
+    { ...opts, orderKey: (id) => id === 'zebra' ? 'archives' : id },
+  );
+  assert.deepEqual(after.get('zebra'), before.get('archives'));
+  assert.deepEqual(after.get('support'), before.get('support'));
+  assert.deepEqual(after.get('writing'), before.get('writing'));
+});
+
 test('unfolding a project leaves its constellation where it was', () => {
   // Several constellations; the smallest one gets a project unfolded, which
   // made it outrank its neighbours and repack elsewhere.

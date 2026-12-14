@@ -14,10 +14,11 @@ const WITNESS_CLI = witnessCli(`${process.env.TIMON_HOME}-bin`);
 const { dbApi, db } = await import('../db.js');
 const { createBrowserProfile, resolveBrowserProfile } = await import('../browser-profiles.js');
 const { bus } = await import('../bus.js');
-const { patchAgentConfig, loadConfig, getTurnState, killAgent, upsertAgent, getAgent } = await import('../agent.js');
+const { patchAgentConfig, loadConfig, getTurnState, killAgent, reapStaleMissions, respawnWithResume, upsertAgent, getAgent } = await import('../agent.js');
 const { registerDialect, registerProfile } = await import('../backends/registry.js');
 const { ensureWorkflowCoordinator, flushWorkflowReports, purgeLegacyWorkflowCoordinators, reportToWorkflowCoordinator } = await import('./coordinator.js');
 const { startWorkflowRun, completeWorkflowTurn, advance } = await import('./engine.js');
+const { discardLegacyWorkflowReturns } = await import('../mission-return.js');
 
 const seen: Array<{ agent: string; mission: string; input: string; browserProfileId?: string | null }> = [];
 const dialect: Dialect = {
@@ -38,6 +39,22 @@ const dialect: Dialect = {
 };
 registerDialect('workflow-test', 'workflow-witness', dialect);
 registerProfile('workflow-test', { id: 'workflow-witness', dialect: 'workflow-witness', label: 'Witness', vendor: 'Test', custom: true, defaultModel: 'witness', models: [{ slug: 'witness', label: 'Witness' }] });
+registerDialect('workflow-test', 'workflow-persistent', {
+  ...dialect,
+  persistentProcess: true,
+  async buildSpawn(opts) {
+    const init = { type: 'system', payload: { subtype: 'init', session_id: `witness-${opts.missionId}` } };
+    const script = `
+      console.log(JSON.stringify(${JSON.stringify(init)}));
+      require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+        setTimeout(() => console.log(JSON.stringify({ type: 'result', payload: { result: JSON.parse(line) } })), 30);
+      });
+    `;
+    return { cmd: WITNESS_CLI, args: ['-e', script], cwd: opts.cfg.cwd, initialStdin: `${JSON.stringify(opts.message)}\n` };
+  },
+  writeUserInput(proc, input) { proc.stdin.write(`${JSON.stringify(input)}\n`); },
+});
+registerProfile('workflow-test', { id: 'workflow-persistent', dialect: 'workflow-persistent', label: 'Persistent witness', vendor: 'Test', custom: true, defaultModel: 'witness', models: [{ slug: 'witness', label: 'Witness' }] });
 
 async function until(check: () => boolean) {
   const deadline = Date.now() + 5000;
@@ -120,6 +137,11 @@ for (const backend of ['workflow-witness', 'workflow-witness-other']) test(`an a
     assert.equal(child.owner_user_id, parent.owner_user_id);
     assert.equal(child.trace_id, parent.trace_id);
     assert.equal(context.output, 'Documentation complete.');
+    // A one-shot backend's process exits after every turn: once its attempt
+    // has settled, nothing will ever end the node mission but its own exit.
+    await until(() => dbApi.getMission(child.id)?.status === 'completed');
+    assert.ok(dbApi.getMission(child.id)?.ended_at);
+    assert.equal(dbApi.getMission(parent.id)?.status, 'running', 'the pilot still owes its final report');
     const report = dbApi.getMessage(`workflow-report:${run.id}:node:docs:1`)!;
     assert.equal(report.to_mission, parent.id);
     assert.equal(report.from_mission, child.id);
@@ -137,6 +159,50 @@ for (const backend of ['workflow-witness', 'workflow-witness-other']) test(`an a
     }
     assert.ok(seen.some((entry) => entry.mission === parent.id && entry.input.includes(report.payload)));
     assert.equal(dbApi.getMessage(report.id)?.status, 'picked');
+    assert.equal(dbApi.getMessage(final.id)?.status, 'picked');
+    await until(() => dbApi.getMission(parent.id)?.status === 'completed');
+    assert.ok(dbApi.getMission(parent.id)?.ended_at);
+    assert.deepEqual(dbApi.listInbox(agent, { status: 'pending', limit: 20 }), []);
+  } finally {
+    bus.off('event', listener);
+    for (const mission of dbApi.listMissionsByTrace(runId)) killAgent(mission.id, { source: 'test' });
+  }
+});
+
+test('missions left running by an ended run on a one-shot backend are closed, and their stray returns discarded', async () => {
+  const { row, agent } = seed();
+  const listener = (event: { kind: string; type?: string; missionId: string; payload?: unknown }) => {
+    if (event.kind === 'event' && event.type === 'result') completeWorkflowTurn(event.missionId, event.payload);
+  };
+  bus.on('event', listener);
+  let runId = '';
+  try {
+    const run = startWorkflowRun(row.id, { trigger: { kind: 'api' }, draft: true });
+    runId = run.id;
+    await until(() => dbApi.getWorkflowRun(run.id)?.status === 'completed');
+    const missions = dbApi.listMissionsByTrace(run.id);
+    const pilot = missions.find((mission) => mission.workflow_node_id === null)!;
+    const node = missions.find((mission) => mission.workflow_node_id === 'docs')!;
+    await until(() => !getTurnState(pilot.id) && !getTurnState(node.id));
+    // The state an older version left behind: both rows open with no process,
+    // and the node's generic return pinned to the pilot.
+    db.prepare("UPDATE missions SET status = 'running', ended_at = NULL WHERE trace_id = ?").run(run.id);
+    db.prepare("UPDATE agent_messages SET status = 'picked' WHERE to_mission = ? AND status = 'pending'").run(pilot.id);
+    const stray = randomUUID();
+    dbApi.enqueueMessage({ id: stray, fromMission: node.id, fromAgent: node.agent_name, toAgent: agent, toMission: pilot.id,
+      kind: 'notification', payload: JSON.stringify({ kind: 'mission_complete', mission_id: node.id, status: 'completed' }) });
+    db.prepare("UPDATE workflow_runs SET status = 'running' WHERE id = ?").run(run.id);
+    const later = Date.now() + 86_400_000;
+    reapStaleMissions([], later);
+    assert.equal(dbApi.getMission(node.id)?.status, 'terminated', 'a settled node needs no further turn');
+    assert.equal(dbApi.getMission(pilot.id)?.status, 'running', 'a pilot stays open while its run is');
+    db.prepare("UPDATE workflow_runs SET status = 'completed' WHERE id = ?").run(run.id);
+    reapStaleMissions([], later);
+    assert.equal(dbApi.getMission(pilot.id)?.status, 'terminated');
+    assert.ok(dbApi.getMission(pilot.id)?.ended_at);
+    discardLegacyWorkflowReturns();
+    assert.equal(dbApi.getMessage(stray)?.status, 'expired');
+    assert.deepEqual(dbApi.listInbox(agent, { status: 'pending', limit: 20 }), []);
   } finally {
     bus.off('event', listener);
     for (const mission of dbApi.listMissionsByTrace(runId)) killAgent(mission.id, { source: 'test' });
@@ -151,6 +217,40 @@ test('a pilot launch failure fails the run without dispatching any sub-agent', a
   assert.match(dbApi.getWorkflowRun(run.id)?.error ?? '', /witness launch refused/);
   assert.ok(dbApi.listWorkflowRunNodes(run.id).every((node) => node.status === 'skipped' && node.mission_id === null));
   assert.equal(dbApi.listMissionsByTrace(run.id).length, 1);
+});
+
+test('a persistent pilot can finish its report and resume the canvas conversation after the run', async () => {
+  const { row, agent } = seed();
+  patchAgentConfig(agent, { backend: 'workflow-persistent' as never });
+  const listener = (event: { kind: string; type?: string; missionId: string; payload?: unknown }) => {
+    if (event.kind === 'event' && event.type === 'result') completeWorkflowTurn(event.missionId, event.payload);
+  };
+  bus.on('event', listener);
+  let runId = '';
+  try {
+    const run = startWorkflowRun(row.id, { trigger: { kind: 'api' }, draft: true });
+    runId = run.id;
+    await until(() => dbApi.getWorkflowRun(run.id)?.status === 'completed');
+    const pilot = dbApi.listMissionsByTrace(run.id).find((mission) => mission.workflow_node_id === null)!;
+    await until(() => getTurnState(pilot.id)?.turnActive === false);
+    reapStaleMissions([]);
+    assert.equal(dbApi.getMission(pilot.id)?.status, 'running', 'the final report is still queued');
+    await flushWorkflowReports();
+    assert.equal(dbApi.getMessage(`workflow-report:${run.id}:terminal`)?.status, 'picked');
+    assert.equal(getTurnState(pilot.id)?.turnActive, true);
+    reapStaleMissions([]);
+    assert.equal(dbApi.getMission(pilot.id)?.status, 'running', 'the pilot is still writing its summary');
+    await until(() => getTurnState(pilot.id)?.turnActive === false);
+    reapStaleMissions([]);
+    await until(() => dbApi.getMission(pilot.id)?.status === 'terminated');
+    assert.equal(await respawnWithResume(pilot.id, 'Follow-up from the canvas.'), true);
+    await until(() => getTurnState(pilot.id)?.turnActive === false);
+    assert.ok(dbApi.getMission(pilot.id)?.session_id);
+    assert.equal(dbApi.getWorkflowRun(run.id)?.status, 'completed');
+  } finally {
+    bus.off('event', listener);
+    for (const mission of dbApi.listMissionsByTrace(runId)) killAgent(mission.id, { source: 'test' });
+  }
 });
 
 for (const parallel of [false, true]) test(`same backend/model still runs as a sub-agent reporting to the pilot (parallel=${parallel})`, async () => {

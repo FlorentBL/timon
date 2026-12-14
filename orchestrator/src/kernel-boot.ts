@@ -68,6 +68,7 @@ import { installDaemonShutdown, onDaemonShutdown, requestDaemonShutdown } from '
 import { inspectListenPort } from './host/listen-port.js';
 import { endRecordedMissionProcesses, missionProcessDir, sweepOpsFor } from './host/mission-processes.js';
 import { bus } from './bus.js';
+import { markHttpListening } from './http-ready.js';
 import { backendNames, onBackendsChanged, onCatalogModelsChanged, primeModelDiscovery } from './backends/index.js';
 import { onProviderSignInChanged, primeProviderSignIn, setSignInEnv } from './backends/sign-in-state.js';
 import { mainAgentAuthEnv } from './doctor.js';
@@ -93,6 +94,8 @@ import { closePluginSecretCards } from './secrets/plugins.js';
 import { attachBundledReconciler, createBundledReconciler } from './kernel/bundled-reload.js';
 import { PluginLoader } from './plugins/loader.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.js';
+import { sweepPluginSpawnApprovers } from './plugins/spawn-approver.js';
+import { closePluginMcpAttachRequests } from './plugins/mcp-attach.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
 import { settlePluginPackage } from './plugins/package-binding.js';
 import { closePluginLaunchCard } from './backends/launch-card.js';
@@ -118,6 +121,8 @@ import { refreshBuiltInBrowser } from './built-in-browser.js';
  * `listen: false` for tests: they want the tree, not an open port.
  */
 export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDescriptor[] } = {}): Promise<Context> {
+  // Missions started after this instant are this process's own: the zombie sweep leaves them alone (#300).
+  const bootedAt = Date.now();
   // VERY FIRST gesture of the boot: `~/.timon/secrets.env` must be in
   // `process.env` before anything reads it — the config (whose
   // `env > config > table` resolution gives env the priority), the host
@@ -252,12 +257,19 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
       onFailure: (id, message) => notifyPluginFailure(id, message),
       // `timon plugin remove` edits the file from another process (TODO #663),
       // and so does an operator who closes developer mode by hand.
-      beforePass: () => { narrowLivePluginGrants(); narrowLiveDeveloperMode(); },
+      beforePass: () => {
+        narrowLivePluginGrants();
+        // An approval gone from the file takes its approver along: a later one never inherits it.
+        // The file, not the live copy: a CLI approval waits there for the restart, its approver with it.
+        sweepPluginSpawnApprovers();
+        narrowLiveDeveloperMode();
+      },
       // A package gone without `timon plugin remove` leaves its grants behind (TODO #671).
       settlePackage: (id, pkg) => { settlePluginPackage(id, pkg); },
       // The remover already closed them in the database; only the daemon can
       // close them on the devices and forget what it carded (TODO #661, #663).
       onRemoved: (id) => {
+        closePluginMcpAttachRequests(id);
         void closePluginSecretCards(id);
         void closePluginSpawnCards(id);
         void closePluginLaunchCard(id);
@@ -337,7 +349,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
     console.warn('[timon] leftover mission descendants sweep failed:', (err as Error).message);
   }
   try {
-    const ids = sweepZombieMissions(reattached);
+    const ids = sweepZombieMissions(reattached, bootedAt);
     if (ids.length) console.log(`[timon] swept ${ids.length} zombie mission(s) on boot`);
   } catch (err) {
     console.warn('[timon] zombie sweep failed:', (err as Error).message);
@@ -367,6 +379,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
         server.on('upgrade', (req, socket, head) => ctx.http.handleUpgrade(req, socket, head));
       }
       console.log(`[timon] orchestrator (kernel) listening on http://localhost:${port}`);
+      markHttpListening();
       // The app and the browser host start beside the daemon: give them time to offer the browser.
       setTimeout(() => {
         void refreshBuiltInBrowser().then((report) => {
@@ -383,6 +396,9 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
           process.exit(1);
         });
     });
+  } else {
+    // No API is meant to answer (embedded or test boot): nothing to wait for.
+    markHttpListening();
   }
   return ctx;
 }

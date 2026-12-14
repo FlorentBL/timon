@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ghConfigFolder, ghCredentialsStamp, ghEnv, ghForgeHost, ghLogin, parseGhHosts, type GhRunner } from './gh.js';
+import { GH_MIN_VERSION, ghConfigFolder, ghCredentialsStamp, ghEnv, ghForgeHost, ghLogin, ghTooOld, ghVersionOf, ghVersionWarning, parseGhHosts, type GhRunner } from './gh.js';
 import type { ExecOpts } from './types.js';
 
 test('a named config folder wins: the tokens that would override it are removed', () => {
@@ -119,4 +119,18 @@ test('no stamp when the token gh uses lives in the keyring: any folder can switc
   // A host listed twice: the safe answer.
   assert.equal(stampOf(['github.com:', '    oauth_token: in-file', 'github.com:', '    user: a']), null);
   assert.equal(stampOf([]), null);
+});
+
+test('a gh older than the minimum version is told apart from a newer one', () => {
+  assert.equal(ghVersionOf('gh version 2.46.0 (2024-03-20)\nhttps://github.com/cli/cli/releases/tag/v2.46.0\n'), '2.46.0');
+  assert.equal(ghVersionOf('something else'), null);
+  assert.equal(ghTooOld('2.46.0'), true, 'the Ubuntu package that does not know closingIssuesReferences');
+  assert.equal(ghTooOld('2.71.9'), true);
+  assert.equal(ghTooOld(GH_MIN_VERSION), false);
+  assert.equal(ghTooOld('2.105.0'), false, 'compared as numbers, not as text');
+  assert.equal(ghTooOld('3.0.0'), false);
+  assert.equal(ghTooOld('dev'), false, 'a version it cannot read is not called old');
+  assert.match(ghVersionWarning('gh version 2.46.0 (2024-03-20)') ?? '', /gh 2\.46\.0 is older than 2\.72\.0.*cli\.github\.com/);
+  assert.equal(ghVersionWarning('gh version 2.86.0 (2026-01-21)'), null);
+  assert.equal(ghVersionWarning(''), null);
 });

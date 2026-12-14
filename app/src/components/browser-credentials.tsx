@@ -6,7 +6,7 @@ import { nativeBrowserRequest, type BrowserCommand } from '@/lib/native-browser'
 import { t } from '@/lib/i18n';
 
 type Credential = { id: string; profileId: string; origin: string; label: string; usernameHint: string; createdAt: string; updatedAt: string };
-const inputClass = 'w-full rounded border border-input bg-background px-2 py-1.5 text-xs';
+const inputClass = 'w-full rounded border border-input bg-background px-2 py-1.5 text-xs [@media_(pointer:coarse)]:text-[16px]';
 const actionClass = 'rounded border border-border px-2 py-1.5 text-xs hover:bg-muted disabled:opacity-40';
 export function credentialOrigin(url: string): string { try { const value = new URL(url); return /^https?:$/.test(value.protocol) ? value.origin : ''; } catch { return ''; } }
 

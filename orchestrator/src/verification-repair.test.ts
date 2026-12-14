@@ -104,6 +104,29 @@ test('reconcile respects the iteration cap and leaves the root alone', async () 
   assert.ok(reviewId);
 });
 
+test('the review cap blocks the root and keeps its first-round report', async () => {
+  const { rootId, reviewId } = mkChain(CR, VERIFICATION_MAX_ITERATIONS);
+  await runTaskChain(reviewId);
+  const root = dbApi.getTask(rootId);
+  assert.equal(root?.status, 'BLOCKED');
+  assert.match(root?.blocked_reason ?? '', /cap of \d+ iterations reached/);
+  assert.equal(root?.done_comment, 'code done');
+});
+
+test('a status change without a comment keeps it on a close or a block, clears it on a requeue', () => {
+  const id = mkTask('code');
+  dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'first report' });
+  dbApi.updateTaskStatus(id, 'BLOCKED', { blockedReason: 'held by hand' });
+  assert.equal(dbApi.getTask(id)?.done_comment, 'first report');
+  dbApi.updateTaskStatus(id, 'DONE', {});
+  assert.equal(dbApi.getTask(id)?.done_comment, 'first report');
+  dbApi.updateTaskStatus(id, 'BLOCKED', { blockedReason: 'again', doneComment: null });
+  assert.equal(dbApi.getTask(id)?.done_comment, null, 'an explicit null clears');
+  dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'second report' });
+  dbApi.updateTaskStatus(id, 'PENDING');
+  assert.equal(dbApi.getTask(id)?.done_comment, null, 'a new attempt starts without the old verdict');
+});
+
 test('reconcile skips a pass review, a BLOCKED root and reviews older than 6 h', async () => {
   const pass = mkChain('verdict: pass');
   const blocked = mkChain(CR);

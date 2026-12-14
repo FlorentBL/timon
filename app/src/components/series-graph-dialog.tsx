@@ -13,6 +13,7 @@
  * so it refreshes exactly when the page underneath does.
  */
 
+import { useAgentLabels } from '@/lib/agent-label';
 import { useMemo, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -107,6 +108,7 @@ function GraphNodeBox<T extends SeriesTask>({
   catalog: BackendCatalog;
   onOpen: (task: T) => void;
 }) {
+  const labelOf = useAgentLabels();
   const [expanded, setExpanded] = useState(false);
   const task = node.task;
   const iteration = task.iteration ?? 1;
@@ -162,7 +164,7 @@ function GraphNodeBox<T extends SeriesTask>({
             task.status === 'IN_PROGRESS' ? 'text-muted-foreground/80' : 'text-muted-foreground/55',
           )}
         >
-          <span className="min-w-0 truncate">{run.agent}</span>
+          <span className="min-w-0 truncate">{labelOf(run.agent)}</span>
           {run.model && (
             <span className="inline-flex min-w-0 shrink items-center gap-1" data-task-model={run.model}>
               {!run.mark.empty && (

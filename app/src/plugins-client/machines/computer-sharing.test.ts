@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseConsentRequests, parseSharingPolicy, withAgentApps, withoutAgent, type SharingPolicy } from '@/lib/machines/computer-sharing';
+import { parseConsentRequests, parseSharingPolicy, withAgentAllApps, withAgentApps, withoutAgent, type SharingPolicy } from '@/lib/machines/computer-sharing';
 
 async function withDom<T>(run: (ctx: { React: typeof import('react'); root: import('react-dom/client').Root; doc: Document }) => Promise<T>): Promise<T> {
   const { JSDOM } = await import('jsdom');
@@ -14,7 +14,7 @@ async function withDom<T>(run: (ctx: { React: typeof import('react'); root: impo
     if (!saved.has(key)) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   };
-  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'DocumentFragment', 'ShadowRoot', 'Element', 'SVGElement', 'MutationObserver', 'HTMLInputElement', 'CustomEvent', 'FocusEvent']) {
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'DocumentFragment', 'ShadowRoot', 'Element', 'SVGElement', 'MutationObserver', 'HTMLInputElement', 'CustomEvent', 'FocusEvent', 'NodeFilter', 'PointerEvent', 'HTMLButtonElement']) {
     install(key, key === 'window' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
   }
   install('self', dom.window);
@@ -29,6 +29,8 @@ async function withDom<T>(run: (ctx: { React: typeof import('react'); root: impo
     return await run({ React, root, doc: dom.window.document });
   } finally {
     await React.act(async () => root.unmount());
+    // Radix's focus scope dispatches its unmount event on a timer: it must still find jsdom's globals.
+    await new Promise((resolve) => setTimeout(resolve, 10));
     for (const [key, desc] of saved) {
       if (desc) Object.defineProperty(globalThis, key, desc); else delete (globalThis as Record<string, unknown>)[key];
     }
@@ -51,6 +53,21 @@ test('withAgentApps adds or replaces one agent, withoutAgent drops it, the rest 
   assert.deepEqual(withAgentApps(base, 'b', []).agents.map((e) => e.agent), ['a', 'b']);
   assert.deepEqual(withAgentApps(base, 'a', [{ app: 'Notes', mode: 'background' }]).agents, [{ agent: 'a', apps: [{ app: 'Notes', mode: 'background' }] }]);
   assert.deepEqual(withoutAgent(base, 'a'), { share: true, agents: [] });
+});
+
+test('"All applications" is read from the daemon, defaults when the exclusions are absent, and survives an application edit', () => {
+  const read = parseSharingPolicy({ policy: { share: true, agents: [
+    { agent: 'a', apps: [], allApps: true, excludedApps: ['Vault', ' vault ', ''] },
+    { agent: 'b', apps: [], allApps: true },
+    { agent: 'c', apps: [], allApps: 'yes', excludedApps: ['x'] },
+  ] } });
+  assert.deepEqual(read.agents[0], { agent: 'a', apps: [], allApps: true, excludedApps: ['Vault'] });
+  assert.ok(read.agents[1]!.excludedApps!.includes('Terminal'));
+  assert.deepEqual(read.agents[2], { agent: 'c', apps: [] });
+  assert.equal(withAgentApps(read, 'a', [{ app: 'Notes', mode: 'background' }]).agents[0]!.allApps, true);
+  const off = withAgentAllApps(read, 'a', { on: false });
+  assert.deepEqual(off.agents[0], { agent: 'a', apps: [] });
+  assert.deepEqual(withAgentAllApps(off, 'a', { on: true, excluded: ['Mail'] }).agents[0], { agent: 'a', apps: [], allApps: true, excludedApps: ['Mail'] });
 });
 
 const policy: SharingPolicy = { share: true, agents: [{ agent: 'bot', apps: [{ app: 'Notes', mode: 'foreground' }] }] };
@@ -102,5 +119,40 @@ test('a request card names the agent, the machine and the application; Allow and
     await React.act(async () => { (doc.querySelector('[data-computer-request-allow]') as HTMLElement).click(); });
     await React.act(async () => { (doc.querySelector('[data-computer-request-refuse]') as HTMLElement).click(); });
     assert.deepEqual(answers, ['r1:allow', 'r1:refuse']);
+  });
+});
+
+test('an "All applications" request says so on the card, and a confirmed agent keeps it through an edit', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    await mount(React, root, { requests: [{ id: 'r2', agent: 'bot', apps: [], allApps: true, at: 1 }] });
+    assert.match(doc.querySelector('[data-computer-request]')!.textContent ?? '', /bot on VPS asks to control all applications/);
+    assert.ok(doc.querySelector('[data-computer-request-allow]'));
+  });
+  const raw = { policy: { share: true, agents: [{ agent: 'bot', apps: [], allApps: true }] } };
+  const parsed = parseSharingPolicy(raw);
+  assert.equal(parsed.agents[0]!.allApps, true);
+  assert.equal(withAgentApps(parsed, 'bot', [{ app: 'Notes', mode: 'foreground' }]).agents[0]!.allApps, true);
+  assert.equal(parseConsentRequests({ requests: [{ id: 'r', agent: 'bot', allApps: true }] })[0]!.allApps, true);
+});
+
+test('each agent has an "All applications" switch with a short warning and its exclusions, edited in a dialog', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const saved: SharingPolicy[] = [];
+    await mount(React, root, { onPolicy: (next: SharingPolicy) => saved.push(next) });
+    assert.equal(doc.querySelector('[data-computer-sharing-all-apps]')?.getAttribute('data-computer-sharing-all-apps'), 'off');
+    assert.ok(!doc.querySelector('[data-computer-sharing-excluded-edit]'));
+    await React.act(async () => { (doc.querySelector('[data-computer-sharing-all-apps-switch]') as HTMLElement).click(); });
+    const on = saved.at(-1)!.agents[0]!;
+    assert.equal(on.allApps, true);
+    assert.ok(on.excludedApps!.includes('Terminal'));
+    assert.deepEqual(on.apps, [{ app: 'Notes', mode: 'foreground' }]);
+
+    const wide: SharingPolicy = { share: true, agents: [{ agent: 'bot', apps: [], allApps: true, excludedApps: ['Vault'] }] };
+    await mount(React, root, { policy: wide, onPolicy: (next: SharingPolicy) => saved.push(next) });
+    assert.equal(doc.querySelector('[data-computer-sharing-all-apps]')?.getAttribute('data-computer-sharing-all-apps'), 'on');
+    assert.match(doc.querySelector('[data-computer-sharing-all-apps]')!.textContent ?? '', /trust/);
+    assert.match(doc.querySelector('[data-computer-sharing-excluded-count]')!.textContent ?? '', /1/);
+    await React.act(async () => { (doc.querySelector('[data-computer-sharing-excluded-edit]') as HTMLElement).click(); });
+    assert.ok(doc.querySelector('[data-computer-use-excluded-dialog]'), 'the exclusions open in a dialog');
   });
 });

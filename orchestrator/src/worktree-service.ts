@@ -7,6 +7,8 @@
 import { existsSync } from 'node:fs';
 import { loadConfig } from './agent.js';
 import { dbApi, type TaskRow } from './db.js';
+import { liveTaskHolder } from './task-launch-guard.js';
+import { taskWorkspaceRefusal } from './task-workspace.js';
 import {
   createWorktree, isGitRepo, releaseWorktreeFolder, removeWorktreeGuarded,
   type GuardedRemovalResult, type WorktreeInfo,
@@ -41,6 +43,8 @@ export function worktreeOfTask(task: TaskRow): {
 
 export async function createTaskWorktree(task: TaskRow, base?: string): Promise<WorktreeInfo> {
   const cfg = loadConfig(task.agent_name);
+  const detail = taskWorkspaceRefusal(task, cfg.cwd ?? null);
+  if (detail) throw new WorktreeServiceError('invalid', detail);
   if (!cfg.cwd) throw new WorktreeServiceError('invalid', 'agent has no cwd');
   if (!(await isGitRepo(cfg.cwd))) throw new WorktreeServiceError('invalid', `agent cwd is not a git repo: ${cfg.cwd}`);
   if (base !== undefined && !BASE_REF.test(base)) throw new WorktreeServiceError('invalid', `invalid base ref: "${base}"`);
@@ -62,6 +66,13 @@ export function taskHolders(task: TaskRow): string[] {
   return [task.merged_commit_sha, task.base_branch, 'HEAD'].filter((ref): ref is string => Boolean(ref));
 }
 
+// Dispatch must not hand a worktree to a new mission while Git is removing it.
+const detachingWorktrees = new Set<string>();
+
+export function worktreeIsDetaching(path: string | null): boolean {
+  return path !== null && detachingWorktrees.has(path);
+}
+
 /**
  * Removes a DONE task's worktree and branch under the guards of
  * `removeWorktreeGuarded`. The task is read again and the folder detached from
@@ -75,6 +86,7 @@ export async function disposeDoneTaskWorktree(
   opts: {
     /** Refs the worktree's HEAD must be in, instead of the task's own holders. */
     holders?: readonly string[];
+    gc?: boolean;
   } = {},
 ): Promise<GuardedRemovalResult> {
   const path = task.worktree_path;
@@ -86,7 +98,9 @@ export async function disposeDoneTaskWorktree(
     sourceRepo: repo,
     holders: opts.holders ?? taskHolders(task),
     branch,
+    gc: opts.gc,
     claim: () => {
+      if (worktreeIsDetaching(path)) return null;
       const fresh = dbApi.getTask(task.id);
       if (!fresh || fresh.status !== 'DONE' || fresh.worktree_path !== path) return null;
       const ids = dbApi.detachDoneTaskWorktree(task.id, path);
@@ -119,7 +133,7 @@ export async function disposeTaskWorktree(task: TaskRow): Promise<{ disposed: bo
     return { disposed: true };
   }
   if (task.status !== 'DONE') {
-    throw new WorktreeServiceError('busy', `The task is ${task.status}, not DONE: its worktree is kept. Detach it instead to free the folder and keep its branch.`);
+    throw new WorktreeServiceError('busy', `The task is ${task.status}, not DONE: its worktree is kept. Use timon worktree detach ${task.id} to free the folder and keep its branch once the task has stopped.`);
   }
   const cfg = loadConfig(task.agent_name);
   if (!cfg.cwd) throw new WorktreeServiceError('invalid', 'agent has no cwd');
@@ -133,19 +147,40 @@ export async function disposeTaskWorktree(task: TaskRow): Promise<{ disposed: bo
  * Detaches a task from its worktree (TIM-0113): the folder goes, the branch and
  * its commits stay, and the next dispatch reattaches to the branch. Unlike
  * {@link disposeTaskWorktree}, which deletes the branch once it is merged,
- * this is safe on unmerged work — and git refuses a folder with uncommitted
- * changes. Never on a running task: its agent is working in that folder.
+ * this can keep unmerged commits. Discarding changes requires a blocked task
+ * and explicit consent. A running task sharing the folder always keeps it.
  */
-export async function detachTaskWorktree(task: TaskRow): Promise<{ detached: boolean }> {
-  if (!task.worktree_path) return { detached: false };
-  if (task.status === 'IN_PROGRESS') throw new WorktreeServiceError('busy', 'The task is running in this worktree. Stop it first.');
-  if (existsSync(task.worktree_path)) {
-    try {
-      await releaseWorktreeFolder(task.worktree_path);
-    } catch (err) {
-      throw new WorktreeServiceError('failed', (err as Error).message);
+export async function detachTaskWorktree(
+  task: TaskRow,
+  { discard = false, canDetach = () => true }: { discard?: boolean; canDetach?: (owner: TaskRow) => boolean } = {},
+): Promise<{ detached: boolean }> {
+  const path = task.worktree_path;
+  if (!path) return { detached: false };
+  if (worktreeIsDetaching(path)) throw new WorktreeServiceError('busy', 'This worktree is already being detached.');
+  const check = () => {
+    const fresh = dbApi.getTask(task.id);
+    if (fresh?.worktree_path !== path) throw new WorktreeServiceError('busy', 'The task no longer uses this worktree.');
+    const owners = dbApi.tasksOnWorktree(path);
+    if (owners.some((owner) => !canDetach(owner))) {
+      throw new WorktreeServiceError('busy', 'This worktree is shared with a task you cannot change.');
     }
+    if (owners.some((owner) => owner.status === 'IN_PROGRESS' || liveTaskHolder(owner, path))) {
+      throw new WorktreeServiceError('busy', 'A task or mission is running in this worktree. Stop it first.');
+    }
+    if (discard && (fresh.status !== 'BLOCKED' || owners.some((owner) => owner.status === 'PENDING'))) {
+      throw new WorktreeServiceError('busy', 'Only a blocked task may discard uncommitted changes, and no pending task may share its worktree.');
+    }
+  };
+  check();
+  detachingWorktrees.add(path);
+  try {
+    if (existsSync(path)) await releaseWorktreeFolder(path, { discard, check });
+    dbApi.detachWorktreeOwners(path);
+    return { detached: true };
+  } catch (err) {
+    if (err instanceof WorktreeServiceError) throw err;
+    throw new WorktreeServiceError('failed', (err as Error).message);
+  } finally {
+    detachingWorktrees.delete(path);
   }
-  dbApi.detachTaskWorktree(task.id);
-  return { detached: true };
 }

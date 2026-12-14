@@ -6,8 +6,8 @@
 import { bundledModuleRows } from '../kernel/capabilities.js';
 import type { AdminCallerScope } from './admin-support.js';
 
-import type { PluginModuleInfo } from './contract/modules.js';
-export type { PluginModuleInfo } from './contract/modules.js';
+import type { PluginModuleInfo } from './sdk-contract/modules.js';
+export type { PluginModuleInfo } from './sdk-contract/modules.js';
 
 export type ScopedModules = { list(): PluginModuleInfo[] };
 

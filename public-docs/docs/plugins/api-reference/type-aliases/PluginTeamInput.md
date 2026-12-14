@@ -16,3 +16,5 @@
 ### name
 
 > **name**: `string`
+
+1 to 160 characters.

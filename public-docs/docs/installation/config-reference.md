@@ -92,6 +92,12 @@ Generated from the configuration schema and the loader's environment override ta
 | `ui.home` | "cockpit" &#124; "chat" &#124; "kanban" | "cockpit" | Initial application destination. | — |
 | `telemetry` | object | See child fields | Anonymous usage statistics sent to the Timon team. | — |
 | `telemetry.enabled` | boolean | Not set | Share anonymous usage statistics: true or false. Unset follows the app setting (on by default); any other value turns sharing off without invalidating the file. The TIMON_TELEMETRY environment variable overrides it. | — |
+| `google` | object | See child fields | Google connector for agents. | — |
+| `google.agentClient` | object | See child fields | Google OAuth client used to connect Gmail, Calendar and Drive for agents; official builds carry their own. | — |
+| `google.agentClient.clientId` | string | Not set | OAuth client ID of a Google Cloud desktop-app client. | — |
+| `google.agentClient.clientSecret` | string | Not set | Client secret of that client, sent only to Google's token endpoint. | — |
+| `google.agentClient.testing` | boolean | Not set | Whether the client's consent screen is still in Testing, where Google asks to reconnect every 7 days. | — |
+| `google.confirmedActions` | boolean | false | Let missions someone is watching use Google's tools that ask a confirmation first (sending mail, deleting an event, sharing a file); needs an agent provider that relays MCP confirmations. Unattended missions never get them. | — |
 | `settings` | object | {} | Registry overrides keyed by setting name; environment overrides still take precedence. | Same key as each registry setting |
 
 Record-valued fields accept arbitrary keys within their declared value type. Module and plugin entries accept a boolean, `"auto"`, or an options object with optional `enabled`; registry values accept strings, numbers and booleans. See [Configuration](configuration.md) for precedence and safe installation examples.

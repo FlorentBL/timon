@@ -56,6 +56,9 @@ const preview: LandingPreview = {
 
 type Ctx = { React: typeof import('react'); calls: string[] };
 
+/** The jobs the list answers; a test may swap them. */
+let listed: Landing[] = [branchJob, openJob];
+
 async function show(run: (ctx: Ctx) => Promise<void>) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -79,7 +82,7 @@ async function show(run: (ctx: Ctx) => Promise<void>) {
     calls.push(`${init?.method ?? 'GET'} ${url}`);
     if (url.endsWith('/job-open/checks')) return Response.json({ landing: settled, fresh: true });
     if (url.endsWith('/job-branch/preview')) return Response.json(preview);
-    if (url.startsWith('/api/ui/kanban/landings')) return Response.json({ landings: [branchJob, openJob] });
+    if (url.startsWith('/api/ui/kanban/landings')) return Response.json({ landings: listed });
     return Response.json({});
   });
   const { createRoot } = await import('react-dom/client');
@@ -136,7 +139,24 @@ test('one row per job, in groups, with its state, conflict and checks', async ()
     assert.ok(open.querySelector('[title="1 check failed"]'));
     assert.ok(!open.querySelector('[title="3 checks passed"]'));
     assert.ok(!open.querySelector('[title$="running"]'));
+    assert.ok(!open.querySelector('[data-landing-checks-unreadable]'));
   });
+});
+
+test('checks the account cannot read are said, not shown as none', async () => {
+  listed = [{
+    ...openJob, conflict: false, checks_running: false,
+    checks: { ...openJob.checks!, mergeable: 'mergeable', counts: { pass: 0, fail: 0, pending: 0, skipped: 0 }, unreadable: ['statusCheckRollup'] },
+  }];
+  try {
+    await show(async () => {
+      const badge = card('job-open').querySelector('[data-landing-checks-unreadable]');
+      assert.ok(badge, 'a badge says the checks are unknown');
+      assert.match(badge.getAttribute('title') ?? '', /cannot read them/);
+    });
+  } finally {
+    listed = [branchJob, openJob];
+  }
 });
 
 test('the preview shows the diff, the commits and the dry pre-checks', async () => {

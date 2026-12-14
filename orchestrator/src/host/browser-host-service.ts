@@ -132,7 +132,7 @@ export function browserHostService(opts: ServiceOpts, input: {
     enabled: () => browserHostEnabled(input),
     refusal: () => {
       if (!browserHostEnabled(input)) return `turned off (${BROWSER_HOST_SETTING})`;
-      if (linuxGraphicalSession(input.env, opts.exec)) return 'this machine has a desktop session, where the Timon app runs the browser';
+      if (linuxGraphicalSession(input.env, opts.exec, opts.uid)) return 'this account has a desktop session, where the Timon app runs the browser';
       if (!desktop) return 'this package runs from a temporary mount (AppImage): install the .deb package on a server';
       if (!existsSync(desktop)) return `${desktop} is missing`;
       return null;

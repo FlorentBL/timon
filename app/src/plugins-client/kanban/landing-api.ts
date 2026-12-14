@@ -19,6 +19,9 @@ export type LandingChecks = {
   /** Absent from an older daemon. */
   merge_state?: string;
   unresolved_threads?: number | null;
+  /** Fields the account or gh could not read: `statusCheckRollup` means the
+   *  checks are unknown, not absent. */
+  unreadable?: string[];
 };
 
 /** What a repair of one of our jobs fixes (`orchestrator/src/landing-repair.ts`). */

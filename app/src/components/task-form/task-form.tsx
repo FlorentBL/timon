@@ -20,7 +20,10 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { resolveRole } from '@/lib/roles';
-import { asBackend, capabilitiesFor, defaultModelFor, useBackendCatalog, type BackendCatalog } from '@/lib/backends';
+import {
+  asBackend, capabilitiesFor, defaultModelFor, supportedPermissionModesFor, useBackendCatalog, type BackendCatalog,
+} from '@/lib/backends';
+import { permissionModeHint, permissionModeLabel } from '@/lib/permission-modes';
 import { BackendLimitsBadge } from '@/components/backend-limits-badge';
 import { BrandMark } from '@/components/brand-mark';
 import { ModelPickerPopover, pickLabel, type ModelPick, type ModelPickerTriggerProps } from '@/components/model-picker';
@@ -38,7 +41,7 @@ import { useAttachmentItems } from '@/components/use-attachment-items';
 import { DetailShell } from '@/components/detail-shell';
 import { useTaskForm, type TaskFormAgent, type TaskFormValue } from './task-form-context';
 import {
-  buildBody, buildInitial, formProblems, NO_FALLBACK, PERMISSION_MODES, PIPELINES, PRIORITIES, tabCounts, tabOfProblem,
+  buildBody, buildInitial, formProblems, NO_FALLBACK, PIPELINES, PRIORITIES, tabCounts, tabOfProblem, taskPermissionOptions,
   TASK_FORM_TABS, TASK_TYPES, type FormProblem, type FormState, type TaskFormTab, type TaskStatus,
 } from './task-form-model';
 import {
@@ -155,6 +158,19 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const fallbackPick = fallbackNever ? null : taskModelPick(catalog, form.fallback_backend_override, form.fallback_model_override);
   const target = { agent: form.agent_name, project: agent?.project };
 
+  // Ticking a box of the preview. On an existing task it is saved at once, with
+  // the stored fields and the description as it reads now: the other unsaved
+  // edits of the form wait for their own Save.
+  const toggleTask = (next: string) => {
+    update('description', next);
+    if (!isEdit) return;
+    setSaving(true);
+    void host.submit(buildBody({ ...buildInitial(task, host.defaultAgent, host.agents), description: next }, 'edit')).then((result) => {
+      setSaving(false);
+      if (!result.ok) toast.error(t('taskForm.toast.saveFailed', { error: result.error }));
+    });
+  };
+
   // ── Submit ───────────────────────────────────────────────────────────────
   async function submit(e: { preventDefault(): void }) {
     e.preventDefault();
@@ -205,8 +221,14 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
     className: tab === key ? 'flex flex-col gap-5' : 'hidden',
   });
 
-  const permOptions = PERMISSION_MODES.includes(form.permission_mode_override)
-    ? PERMISSION_MODES : [...PERMISSION_MODES, form.permission_mode_override];
+  // The modes of the backend the task runs on: its own override, else what it inherits.
+  const perm = taskPermissionOptions(
+    supportedPermissionModesFor(catalog, (pick ?? inherited)?.backend),
+    form.permission_mode_override,
+  );
+  const permChoices: ChoiceOption<string>[] = perm.modes.map((v) => (v === 'default'
+    ? { value: v, label: t('taskForm.permissionModes.default') }
+    : { value: v, label: permissionModeLabel(v), hint: permissionModeHint(v) ?? undefined }));
   const typeOptions: ChoiceOption<FormState['type']>[] = TASK_TYPES.map((type) => {
     const rv = resolveRole(type);
     return { value: type, label: type, icon: rv?.icon, color: rv?.color };
@@ -393,8 +415,8 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             className={FIELD_PAPER_CLASS}
             id={ids.perm}
             label={t('taskForm.permission')}
-            value={form.permission_mode_override}
-            options={permOptions.map((v) => ({ value: v, label: PERMISSION_MODES.includes(v) ? t(`taskForm.permissionModes.${v}`) : v }))}
+            value={perm.shown}
+            options={permChoices}
             onChange={(v) => update('permission_mode_override', v)}
             icon={ShieldCheck}
           />
@@ -525,7 +547,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             {isEdit && task.worktree_path && canDetachWorktree(task) && (
               <WorktreeDetachSection taskId={task.id} path={task.worktree_path} branch={task.branch_name} onDetached={host.finish} />
             )}
-            <DescriptionField id={ids.description} value={form.description} onChange={(v) => update('description', v)} />
+            <DescriptionField id={ids.description} value={form.description} onChange={(v) => update('description', v)} onToggleTask={toggleTask} taskBoxesDisabled={saving} />
             {isEdit && task.done_comment && (
               <Field label={t('taskForm.report')}>
                 <p data-task-report="" className={cn('whitespace-pre-wrap rounded-lg px-3.5 py-2.5 text-[13px] text-foreground/90', PAPER_CLASS)}>{task.done_comment}</p>
@@ -624,7 +646,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
  */
 // A block of the rail: the rail is the island, its blocks are apart by its gap.
 const ASIDE_BLOCK = 'flex flex-col gap-4';
-const SMALL_FIELD_CLASS = cn('h-7 max-w-[10rem] rounded-md px-2 text-[13px] text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring', FIELD_PAPER_CLASS);
+const SMALL_FIELD_CLASS = cn('h-7 max-w-[10rem] rounded-md px-2 text-[13px] text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]', FIELD_PAPER_CLASS);
 
 function inheritedPick(
   catalog: BackendCatalog,

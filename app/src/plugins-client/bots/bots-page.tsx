@@ -8,7 +8,9 @@
  * both (`botsSeedTree`). The selected bot lives in `?agent=`, not in a state
  * of this component: a deep link opens the right conversation, the back
  * button walks back through the bots that were visited, and the rail's island
- * talks to this one through the URL alone.
+ * talks to this one through the URL alone. A link naming an agent this view
+ * does not list (unknown, a workspace hub, or one the account cannot see)
+ * opens the view with nothing selected, never a chat with a stranger.
  *
  * Right after the onboarding the page is also where the main TIM welcomes its
  * person (`bots-welcome.tsx`): while the daemon says the welcome has not ended
@@ -37,7 +39,8 @@ import { useBotPick, useBotStates } from './bots-rail-widget';
 import { BotsEndedWelcome, BotsWelcome, botsChatMode, useEndedWelcome } from './bots-welcome';
 import { CloisonnementStrip } from './cloisonnement';
 import { mainBotOf } from './types';
-import { useBots } from './use-bots';
+import { linkedBot, useBots } from './use-bots';
+import { agentLabel } from '@/lib/agent-label';
 
 // Loaded on demand: the page paints before the chat is fetched.
 const ChatClient = dynamic(() => import('@/app/chat/chat-client').then((m) => m.ChatClient), { ssr: false });
@@ -69,8 +72,8 @@ function useSeedBotsIslands(): void {
 export function BotsPage(): React.ReactElement {
   const params = useSearchParams();
   const router = useRouter();
-  const selected = params.get('agent');
-  const { bots, teams, loading, refresh } = useBots();
+  const asked = params.get('agent');
+  const { bots, teams, projects, loading, refresh } = useBots();
   const [drawer, setDrawer] = useState(false);
   const states = useBotStates();
   const bus = useIslandBus();
@@ -80,8 +83,13 @@ export function BotsPage(): React.ReactElement {
   // open, ready to talk to. `replace`: there is nothing to go back to.
   const main = mainBotOf(bots);
   useEffect(() => {
-    if (!selected && !loading && main) router.replace(`${BOTS_ROUTE}?agent=${encodeURIComponent(main)}`);
-  }, [selected, loading, main, router]);
+    if (!asked && !loading && main) router.replace(`${BOTS_ROUTE}?agent=${encodeURIComponent(main)}`);
+  }, [asked, loading, main, router]);
+
+  // Only an agent of the list is selected: the chat waits for the list, so a
+  // link to an agent it does not hold never opens that agent's conversation.
+  const selectedBot = useMemo(() => linkedBot(bots, asked), [bots, asked]);
+  const selected = selectedBot?.name ?? null;
 
   // The welcome, or the plain chat (`botsChatMode`).
   const caps = useCapabilities();
@@ -93,11 +101,6 @@ export function BotsPage(): React.ReactElement {
   const welcomeOver = caps !== null && caps.firstRun === false && caps.mainAgentOnboarding !== true;
   const ended = useEndedWelcome(selected && selected === main && welcomeOver && welcomeAgent !== selected ? selected : null);
   const chatMode = botsChatMode({ selected, main, caps, welcomeAgent, ended });
-
-  const selectedBot = useMemo(
-    () => bots.find((bot) => bot.name === selected) ?? null,
-    [bots, selected],
-  );
 
   // The rail's own island is the usual way to pick. Without it — a phone,
   // where islands become tabs, or the island closed — a drawer stands in.
@@ -119,7 +122,7 @@ export function BotsPage(): React.ReactElement {
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent side="left" className="w-[280px] p-0 sm:max-w-[280px]">
           <SheetTitle className="sr-only">{t('nav.bots')}</SheetTitle>
-          <BotsRail bots={bots} teams={teams} selected={selected} states={states} onSelect={pick} onChanged={refresh} />
+          <BotsRail bots={bots} teams={teams} projects={projects} selected={selected} states={states} onSelect={pick} onChanged={refresh} />
         </SheetContent>
       </Sheet>
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -130,10 +133,10 @@ export function BotsPage(): React.ReactElement {
             className="flex items-center gap-1.5 px-4 py-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
           >
             <PanelLeft className="size-3.5" />
-            {selected ?? t('bots.showRail')}
+            {selectedBot ? agentLabel(selectedBot) : t('bots.showRail')}
           </button>
         )}
-        {selected && selectedBot && (
+        {selectedBot && (
           <CloisonnementStrip
             bot={selectedBot}
             team={teams.find((team) => team.id === selectedBot.team) ?? null}
@@ -151,6 +154,9 @@ export function BotsPage(): React.ReactElement {
                 ? <BotsEndedWelcome key={`ended:${ended.missionId}`} welcome={ended} />
                 : chatMode === 'chat' && <ChatClient key={selected} forcedAgent={selected} compact chromeComplet />}
           </Suspense>
+        ) : loading ? (
+          // The list decides what a link may open: nothing is painted before it.
+          <div aria-hidden className="flex-1" />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
             <BotIcon className="size-8 text-muted-foreground/60" />

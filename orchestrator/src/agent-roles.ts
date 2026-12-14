@@ -336,6 +336,16 @@ export function getRole(id: string | null | undefined): AgentRole | null {
   return listRoles().find((r) => r.id === id) ?? null;
 }
 
+export function canonicalAgentRoleId(id: AgentRoleId): AgentRoleId {
+  return id === 'researcher' ? 'research' : id;
+}
+
+/** A custom role created to supply directives for older seeds keeps precedence. */
+export function getRoleForAgent(id: AgentRoleId | null | undefined): AgentRole | null {
+  const exact = getRole(id);
+  return exact ?? (id === 'researcher' ? getRole(canonicalAgentRoleId(id)) : null);
+}
+
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 
 export type CustomRoleInput = {

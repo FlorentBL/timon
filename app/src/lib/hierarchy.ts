@@ -35,6 +35,8 @@ export type Parent = { kind: 'agent'; id: string } | { kind: 'workspace'; slug: 
 export const workspaceNodeId = (slug: string) => `workspace:${slug}`;
 
 export type Hierarchy = {
+  /** The main agent the hierarchy was resolved around (`mainAgentOf`), if any. */
+  main: string | null;
   parentOf: Map<string, Parent>;
   /** Agent leading each pole, keyed by pole slug (only existing agents). */
   leadOfWorkspace: Map<string, string>;
@@ -135,5 +137,37 @@ export function resolveHierarchy(
     for (const n of path) done.add(n);
   }
 
-  return { parentOf, leadOfWorkspace, workspaceOfLead, workspaceOfProject, leadOfProject };
+  return { main, parentOf, leadOfWorkspace, workspaceOfLead, workspaceOfProject, leadOfProject };
+}
+
+/**
+ * The manager an explicit `reports_to` names when it sits outside the agent's
+ * own project: an existing agent of another project, or of none. Such a line
+ * wins over the default, so the agent is drawn in that manager's group and its
+ * project loses it (a project lead taken away leaves no group at all). Null
+ * for an agent without a project, without an explicit line, or whose line
+ * stays inside its project.
+ */
+export function reportsOutsideProject(agent: HierarchyAgent, agents: readonly HierarchyAgent[]): string | null {
+  const project = agent.project?.trim().toLowerCase();
+  const to = agent.reports_to;
+  if (!project || !to || to === agent.name) return null;
+  const manager = agents.find((a) => a.name === to);
+  if (!manager) return null;
+  return manager.project?.trim().toLowerCase() === project ? null : manager.name;
+}
+
+/**
+ * Whether moving an agent to another project, or making it an orchestrator,
+ * must drop its hand-set manager: the change is meant to put it under (or at
+ * the head of) its project, and a line out of that project would keep it
+ * drawn elsewhere. The one rule the canvas, the agent editor and the daemon's
+ * config route apply.
+ */
+export function dropsReportsTo(before: HierarchyAgent, after: HierarchyAgent, agents: readonly HierarchyAgent[]): boolean {
+  const key = (p: string | null | undefined) => p?.trim().toLowerCase() ?? '';
+  const moved = key(before.project) !== key(after.project);
+  const promoted = after.role === 'orchestrator' && before.role !== 'orchestrator';
+  if (!moved && !promoted) return false;
+  return reportsOutsideProject(after, agents) !== null;
 }

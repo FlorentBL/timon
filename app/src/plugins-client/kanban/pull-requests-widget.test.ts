@@ -97,6 +97,12 @@ type Self = { tabbed: boolean; selected: boolean };
  */
 type PageAnswer = object | (() => Promise<Response>);
 
+/** How the project lands, as `GET …/integration/mode` answers; the list's own answer when it refuses. */
+const daemon: { mode: Record<string, unknown>; pulls: (() => Response) | null } = {
+  mode: { mode: 'pr', configured: true, valid: true, forgeReady: true },
+  pulls: null,
+};
+
 async function mount(list: PullRequestItem[], self?: Self, keepRead = false, width?: number, page: PageAnswer = PAGE, proposals: object[] = []) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -133,7 +139,8 @@ async function mount(list: PullRequestItem[], self?: Self, keepRead = false, wid
     const url = String(input);
     calls.push({ url, method: init.method ?? 'GET', body: typeof init.body === 'string' ? init.body : null });
     if (url === '/api/ui/projects') return Response.json({ projects: [{ slug: 'acme', name: 'Acme' }] });
-    if (url === '/api/ui/projects/acme/pull-requests') return Response.json({ repo: 'acme/widgets', pulls: list });
+    if (url === '/api/ui/projects/acme/integration/mode') return Response.json(daemon.mode);
+    if (url === '/api/ui/projects/acme/pull-requests') return daemon.pulls ? daemon.pulls() : Response.json({ repo: 'acme/widgets', pulls: list });
     if (url === '/api/ui/projects/acme/forge-proposals') return Response.json({ proposals });
     if (url.endsWith('/review')) {
       return Response.json({
@@ -323,6 +330,62 @@ test('a hidden PR tab reads its list again once it has aged, without being broug
     await tick();
     assert.equal(reads(m.calls), inFront);
   } finally {
+    await m.unmount();
+  }
+});
+
+test('a project that merges locally is never asked for its pull requests, hidden or in front', async (t) => {
+  const reads = (calls: Call[]) => calls.filter((c) => c.url === '/api/ui/projects/acme/pull-requests').length;
+  const { HIDDEN_PULLS_CHECK_MS } = await import('./pull-requests-model');
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  daemon.mode = { mode: 'local', configured: false, valid: true, forgeReady: false };
+  const m = await mount([pull()], { tabbed: true, selected: false });
+  try {
+    for (let i = 0; i < 4; i += 1) { t.mock.timers.tick(HIDDEN_PULLS_CHECK_MS); await m.settle(); }
+    assert.equal(reads(m.calls), 0, 'no refusal every 15 seconds behind another tab');
+    await m.repaint({ tabbed: true, selected: true });
+    await m.settle();
+    assert.equal(reads(m.calls), 0);
+    assert.ok(document.querySelector('[data-local-landing="acme"]'), 'the local-mode line instead');
+  } finally {
+    daemon.mode = { mode: 'pr', configured: true, valid: true, forgeReady: true };
+    await m.unmount();
+  }
+});
+
+test('a hidden PR tab refused by the daemon waits a minute before asking again', async (t) => {
+  const reads = (calls: Call[]) => calls.filter((c) => c.url === '/api/ui/projects/acme/pull-requests').length;
+  const { HIDDEN_PULLS_CHECK_MS, notePullsTried } = await import('./pull-requests-model');
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  daemon.pulls = () => Response.json({ error: 'gh_failed' }, { status: 502 });
+  const m = await mount([pull()], { tabbed: true, selected: false });
+  try {
+    assert.equal(reads(m.calls), 1, 'read once, for the count');
+    for (let i = 0; i < 3; i += 1) { t.mock.timers.tick(HIDDEN_PULLS_CHECK_MS); await m.settle(); }
+    assert.equal(reads(m.calls), 1, 'the refusal ages like a list read');
+    notePullsTried('acme', Date.now() - 61_000);
+    t.mock.timers.tick(HIDDEN_PULLS_CHECK_MS);
+    await m.settle();
+    assert.equal(reads(m.calls), 2, 'a minute later, asked again');
+  } finally {
+    daemon.pulls = null;
+    await m.unmount();
+  }
+});
+
+test('a hidden PR tab is not asked while the project names no GitHub remote; in front it shows why', async () => {
+  const reads = (calls: Call[]) => calls.filter((c) => c.url === '/api/ui/projects/acme/pull-requests').length;
+  daemon.mode = { mode: 'pr', configured: true, valid: true, forgeReady: false };
+  daemon.pulls = () => Response.json({ error: 'pr_repository_unknown' }, { status: 409 });
+  const m = await mount([pull()], { tabbed: true, selected: false });
+  try {
+    assert.equal(reads(m.calls), 0);
+    await m.repaint({ tabbed: true, selected: true });
+    await m.settle();
+    assert.equal(reads(m.calls), 1);
+  } finally {
+    daemon.mode = { mode: 'pr', configured: true, valid: true, forgeReady: true };
+    daemon.pulls = null;
     await m.unmount();
   }
 });
@@ -690,6 +753,21 @@ test('the column lists only the fields a pull request has, and no block when it 
     await new Promise((r) => setTimeout(r, 30));
   } finally {
     await some.unmount();
+  }
+});
+
+test('checks the account cannot read are said in the card, not shown as none', async () => {
+  const m = await mount([pull()], undefined, false, undefined, { ...PAGE, checks: [], checksMore: 0, unreadable: ['statusCheckRollup'] });
+  try {
+    await m.choose(document.querySelector('[data-stack-project]'), 'acme');
+    await m.click(document.querySelector('[data-pull-row="12"] [data-pull-open]'));
+    const checks = document.querySelector('[data-pull-dialog] [data-pull-box-checks]');
+    assert.equal(checks?.getAttribute('data-pull-box-checks'), 'unreadable');
+    assert.match(checks?.textContent ?? '', /Checks not readable with this account/);
+    await m.key(document.activeElement ?? document.body, 'Escape');
+    await new Promise((r) => setTimeout(r, 30));
+  } finally {
+    await m.unmount();
   }
 });
 

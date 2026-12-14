@@ -18,6 +18,7 @@ import {
   findExecutableBinary, resolvePinnedBinary, type BinarySearchOptions,
 } from '../host/binary-path.js';
 import { installCommandFor, linuxRelease, readOsRelease } from '../host/machine.js';
+import { clearHostCaches } from '../host/host-cache.js';
 import { activeProfiles } from './registry.js';
 import { isRemoteDialect } from './types.js';
 import { baseBackendId } from './instance-id.js';
@@ -96,9 +97,12 @@ export function backendBinaryAvailable(backend: string): boolean {
 }
 
 /** Forgets the cached verdicts: a pin just written or removed must count for
- *  the next fallback decision, not 30 seconds later. */
+ *  the next fallback decision, not 30 seconds later. The host's own lookups
+ *  go too: "Check again" and the end of an install come through here, and a
+ *  CLI just installed must resolve at once. */
 export function invalidateBackendBinaryAvailability(): void {
   availability.clear();
+  clearHostCaches();
 }
 
 /** Test seam: fixes the verdict of `backendBinaryAvailable`; `null` restores

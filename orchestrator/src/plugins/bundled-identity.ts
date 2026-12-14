@@ -65,6 +65,16 @@ const LAYOUT_DECLARES: Record<string, SlotMode> = {
   'topbar.item': 'list',
   'cockpit.widget': 'list',
   'agents.view': 'keyed',
+  'agents.canvas.style': 'keyed',
+  'agents.action.menu': 'single',
+  'agents.action': 'list',
+  // The card a canvas node shows on hover or tap (single, the product's in fallback).
+  'agents.node.card': 'single',
+  'agents.workspace.selector': 'single',
+  // Entries a plugin adds to a workspace's menu on the canvas (right click on its node).
+  'agents.workspace.menu': 'list',
+  // Lines a plugin adds to the help popup of `/agents` (the "?" button).
+  'agents.help.item': 'list',
   'agents.left.widget': 'list',
   'agents.right.widget': 'list',
   // Agents/Bots action bar and onboarding's agent step (agent import, volet 7).
@@ -153,9 +163,12 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
     // `agent.mascot`: the meerkat, default occupant of the boot slot.
     // `agent.lookstyler`: its configurator, same footing.
     // `agent.folders`: an agent's or a project's extra folders, same footing.
-    slots: ['nav.item', 'cockpit.widget', 'settings.agenttrash', 'agent.mascot', 'agent.lookstyler', 'agent.folders'],
+    // `agents.view`: the canvas, the view `/agents` opens on.
+    // `agents.node.card`: the card of a canvas node, its fallback occupant.
+    slots: ['nav.item', 'cockpit.widget', 'settings.agenttrash', 'agent.mascot', 'agent.lookstyler', 'agent.folders', 'agents.view', 'agents.canvas.style', 'agents.action.menu', 'agents.workspace.selector', 'agents.node.card'],
   }),
   '@timon/company': page('/company', ['page', 'agents.view']),
+  // The Projects view of `/agents`, picked in the page's view selector.
   '@timon/agents-projects': page('/agents?view=projects', ['agents.view']),
   // The view and its rail of bots, a card `/bots` shows in an island of its
   // own and that can be dropped on any view.
@@ -170,8 +183,13 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
   // The official connectors: a section at the head of the MCP tab, and the
   // `apps.card` slot its cards are painted by. `/apps` is gone (it redirects).
   '@timon/mcp-apps': identity('behavior', { slots: ['mcp.featured', 'apps.card'] }),
-  '@timon/missions': identity(['page', 'widget'], { route: '/missions', slots: ['nav.item', 'cockpit.widget', 'chat.media', 'chat.fence'] }),
-  '@timon/projects': identity(['page', 'widget'], { route: '/projects', slots: ['nav.item', 'cockpit.widget'] }),
+  // Accounts and tokens only for now: its page comes with the interface step.
+  '@timon/google-connector': identity('behavior'),
+  '@timon/missions': identity(['page', 'widget'], { route: '/missions', slots: ['nav.item', 'cockpit.widget', 'chat.media', 'chat.fence', 'chat.elicitation'] }),
+  // No menu entry of its own any more: `/projects` redirects to the Projects
+  // view of `/agents`. The route stays named, so a grant written for it
+  // (`page:/projects`) still opens the module's card.
+  '@timon/projects': identity(['page', 'widget'], { route: '/projects', slots: ['cockpit.widget'] }),
   // The bell (top bar) and the same list as a movable card.
   '@timon/notifications': identity(['page', 'widget'], { route: '/notifications', slots: ['cockpit.widget'] }),
   '@timon/web-push': identity('behavior'),
@@ -191,8 +209,9 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
   // page is gone (c69d708b), its Git cards moved to `@timon/git` (TODO #275)
   // and its Files card to `@timon/files-widget` (TODO #311, #356).
   '@timon/kanban-code': identity('behavior'),
-  // Git status and Git remote cards of the chat rails (TODO #275).
-  '@timon/git': widget(['chat.left.widget', 'chat.right.widget']),
+  // Git status and Git remote cards of the chat rails (TODO #275), and the
+  // git line of a project's card and panel (`project.signal`).
+  '@timon/git': widget(['chat.left.widget', 'chat.right.widget', 'project.signal']),
   // The Triggers page (TODO #216) is the former Routines page, renamed:
   // `/routines` stays a route (it redirects there), so a grant written for it
   // still names something, and the routines half stands in for the page when
@@ -204,8 +223,9 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
   '@timon/agent-chat': widget(),
   '@timon/resources-guard': identity('behavior'),
   '@timon/vault': identity(['widget', 'page'], { slots: ['nav.item', 'cockpit.widget'], route: '/brain' }),
-  '@timon/grepai': widget(['chat.right.widget']),
-  '@timon/docker-supervision': widget(['chat.right.widget']),
+  // Each also paints its line on a project's card and panel (`project.signal`).
+  '@timon/grepai': widget(['chat.right.widget', 'project.signal']),
+  '@timon/docker-supervision': widget(['chat.right.widget', 'project.signal']),
   '@timon/browser-embedded': identity('behavior'),
   // The record button and its pill in the browser's address bar, the review drawer over the page.
   '@timon/browser-recording': identity('behavior', { slots: ['browser.toolbar', 'browser.drawer'] }),

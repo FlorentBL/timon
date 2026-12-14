@@ -68,7 +68,10 @@ precedence over this file.
 7. **Interface.** No monospace font outside code (mark a legitimate one with
    `code-font: <reason>`), no horizontal separator line, no vertical line
    between side-by-side areas: separate with spacing, grouping and surface
-   contrast. `app/src/lib/ui-style-rules.test.ts` guards it.
+   contrast. A picto in a menu item never keeps a colour of its own: it
+   inherits the item's, or hands its own over on hover and focus
+   (`MENU_FOLLOWS` in `app/src/lib/menu-colours.ts`).
+   `app/src/lib/ui-style-rules.test.ts` guards it.
 8. **One commit per step**, `type(scope): subject` in English, the body saying
    why. Moving code and changing it are separate commits. A daemon step and an
    interface step are separate commits.

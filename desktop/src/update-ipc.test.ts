@@ -280,11 +280,11 @@ function silentSetup(machine: { platform: NodeJS.Platform; arch: string; appImag
   return { ...s, inputs };
 }
 
-test('install, Windows: the silent installer is handed the verified file, then the shell quits; it starts Timon again', async () => {
+test('install, Windows: the watcher takes over the installation and relaunch', async () => {
   const s = silentSetup(WIN, null, { status: 'handed_over' });
   await s.call(UPDATE_CHANNELS.start);
   assert.deepEqual(await s.call(UPDATE_CHANNELS.install, { confirmed: true }), { status: 'restarting' });
-  assert.deepEqual(s.events, ['silent nsis', 'quit'], 'no relaunch from here: the installer does it');
+  assert.deepEqual(s.events, ['silent nsis', 'quit']);
   assert.match(s.inputs[0]!.path, /Timon\.Setup\.0\.1\.8\.exe$/);
   assert.equal(s.inputs[0]!.sha256, SHA);
   // The window shown while the installer runs names the version, in the person's language.

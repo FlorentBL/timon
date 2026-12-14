@@ -19,11 +19,12 @@
  * The worktree lives outside `WORKTREES_ROOT` on purpose: the worktree GC
  * disposes of every folder there no task claims, uncommitted work included.
  */
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { dbApi, type SeriesPlanLandingRecord } from './db.js';
 import { baseRefLabel, ensureIntegrationBranch, type IntegrationRefusalCode } from './git-integration.js';
 import { execFileHost } from './host/index.js';
+import { isFenceSegment, SERIES_WORKTREES_ENTRY } from './host/isolation.js';
 import { TIMON_HOME } from './paths.js';
 import { checkPlanBranch, landingSetting, planBranchName, planProject } from './plan-landing.js';
 import { integrationBaseRef } from './project-integration.js';
@@ -32,7 +33,22 @@ import { isGitRepo, prepareWorktreeDependencies } from './worktree.js';
 const exec = execFileHost;
 
 /** Where the pilots of sequential jobs code, one folder per series. */
-export const SERIES_WORKTREES_ROOT = join(TIMON_HOME, 'series-worktrees');
+export const SERIES_WORKTREES_ROOT = join(TIMON_HOME, SERIES_WORKTREES_ENTRY);
+
+/** Older jobs put their checkout in the parent folder itself. Keep those checkouts in place. */
+export function seriesWorktreePath(root: string, seriesId: string): string | null {
+  if (!isFenceSegment(seriesId)) return null;
+  const slot = join(root, seriesId);
+  for (const dir of [root, slot]) {
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) return null;
+  }
+  const legacyGit = lstatSync(join(slot, '.git'), { throwIfNoEntry: false });
+  if (legacyGit) return legacyGit.isFile() ? slot : null;
+  const checkout = join(slot, 'checkout');
+  const stat = lstatSync(checkout, { throwIfNoEntry: false });
+  return stat && !stat.isDirectory() ? null : checkout;
+}
 
 export type SeriesBranchRefusalCode =
   | 'series_not_found'
@@ -132,14 +148,15 @@ async function readyForBranch(path: string, branch: string, others: readonly str
 
 /** The pilot's worktree, created detached on `branch` when missing. */
 async function pilotWorktree(repo: string, seriesId: string, branch: string, others: readonly string[]): Promise<string | { busy: string }> {
-  const path = join(SERIES_WORKTREES_ROOT, seriesId);
+  const path = seriesWorktreePath(SERIES_WORKTREES_ROOT, seriesId);
+  if (!path) throw new Error('the series worktree path is not a directory');
   if (existsSync(path) && (await isGitRepo(path))) {
     const earlier = await readyForBranch(path, branch, others);
     if (earlier) return { busy: earlier };
     await prepareWorktreeDependencies(repo, path);
     return path;
   }
-  mkdirSync(SERIES_WORKTREES_ROOT, { recursive: true });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // A folder removed by hand leaves its entry in git, which would refuse the
   // path: prune only drops entries whose folder is gone.
   await exec('git', ['-C', repo, 'worktree', 'prune'], { timeout: 15_000 });

@@ -57,11 +57,15 @@ function readText(path: string): string | null {
  * or for a linked worktree in the shared directory its `commondir` names.
  */
 export function isGitDirectory(dir: string): boolean {
+  return commonDirectoryOf(dir) !== null;
+}
+
+function commonDirectoryOf(dir: string): string | null {
   const head = readText(join(dir, 'HEAD'));
-  if (head === null || !/^(?:ref: refs\/|[0-9a-f]{40})/.test(head)) return false;
+  if (head === null || !/^(?:ref: refs\/|[0-9a-f]{40})/.test(head)) return null;
   const commondir = readText(join(dir, 'commondir'));
   const common = commondir === null ? dir : resolve(dir, commondir.trim());
-  return isDirectory(join(common, 'objects')) && isDirectory(join(common, 'refs'));
+  return isDirectory(join(common, 'objects')) && isDirectory(join(common, 'refs')) ? common : null;
 }
 
 /**
@@ -69,12 +73,12 @@ export function isGitDirectory(dir: string): boolean {
  * the folder itself for a checkout, the `gitdir:` target of a file for a
  * worktree or a submodule (relative to the file, as git resolves it).
  */
-function gitDirectoryOf(entry: string): string | null {
-  if (isDirectory(entry)) return isGitDirectory(entry) ? entry : null;
+function commonDirectoryOfEntry(entry: string): string | null {
+  if (isDirectory(entry)) return commonDirectoryOf(entry);
   const match = /^gitdir: *(.+?)\s*$/.exec(readText(entry) ?? '');
   if (!match?.[1]) return null;
   const target = resolve(dirname(entry), match[1]);
-  return isGitDirectory(target) ? target : null;
+  return commonDirectoryOf(target);
 }
 
 /**
@@ -83,11 +87,17 @@ function gitDirectoryOf(entry: string): string | null {
  * invalid one is skipped, as git skips a folder that is not a git directory.
  */
 export function insideGitRepository(cwd: string): boolean {
+  return repositoryDirectory(cwd) !== null;
+}
+
+/** Git directory shared by the checkout and its linked worktrees. */
+export function repositoryDirectory(cwd: string): string | null {
   let dir = resolve(cwd);
   for (;;) {
-    if (gitDirectoryOf(join(dir, '.git')) !== null) return true;
+    const gitDir = commonDirectoryOfEntry(join(dir, '.git'));
+    if (gitDir !== null) return gitDir;
     const parent = dirname(dir);
-    if (parent === dir) return false;
+    if (parent === dir) return null;
     dir = parent;
   }
 }

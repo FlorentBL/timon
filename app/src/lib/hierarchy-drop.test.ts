@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveHierarchy, type HierarchyAgent } from './hierarchy';
-import { planDrop } from './hierarchy-drop';
+import { planDrop, projectDropId } from './hierarchy-drop';
 
 const agents: HierarchyAgent[] = [
   { name: 'main', role: 'orchestrator' },
@@ -41,4 +41,27 @@ test('only a project, carried by its lead, joins a pole', () => {
   // A role dropped on a pole's lead agent simply reports to that agent.
   assert.deepEqual(plan('blog.coder', 'pilot'), { kind: 'reportsTo', agent: 'blog.coder', manager: 'pilot' });
   assert.deepEqual(plan('workspace:lab', 'main'), { kind: 'none', reason: 'pole-source' });
+});
+
+test('an agent dropped on a project joins it, the lead of another project excepted', () => {
+  assert.deepEqual(plan('free', projectDropId('shop')), { kind: 'joinProject', agent: 'free', project: 'shop', clearReportsTo: false });
+  // A hand-set manager is dropped, so the agent hangs under its new project.
+  assert.deepEqual(plan('blog.coder', projectDropId('shop')), { kind: 'joinProject', agent: 'blog.coder', project: 'shop', clearReportsTo: false });
+  assert.deepEqual(planDrop('free', projectDropId('shop'), [...agents.slice(0, -1), { name: 'free', reports_to: 'pilot' }], poles, h),
+    { kind: 'joinProject', agent: 'free', project: 'shop', clearReportsTo: true });
+  // A manager inside the joined project is kept: the agent already hangs there.
+  assert.deepEqual(planDrop('free', projectDropId('shop'), [...agents.slice(0, -1), { name: 'free', reports_to: 'shop.main' }], poles, h),
+    { kind: 'joinProject', agent: 'free', project: 'shop', clearReportsTo: false });
+  assert.deepEqual(plan('blog.coder', projectDropId('Blog')), { kind: 'none', reason: 'unchanged' });
+  assert.deepEqual(plan('shop.main', projectDropId('blog')), { kind: 'none', reason: 'leads-project' });
+  assert.deepEqual(plan('workspace:lab', projectDropId('blog')), { kind: 'none', reason: 'pole-source' });
+});
+
+test('the main agent joins no project, whatever its name', () => {
+  assert.deepEqual(plan('main', projectDropId('shop')), { kind: 'none', reason: 'main' });
+  // It is the agent the hierarchy was resolved around, not a name.
+  const renamed = resolveHierarchy(agents, poles, 'free');
+  assert.deepEqual(planDrop('free', projectDropId('shop'), agents, poles, renamed), { kind: 'none', reason: 'main' });
+  assert.deepEqual(planDrop('main', projectDropId('shop'), agents, poles, renamed),
+    { kind: 'joinProject', agent: 'main', project: 'shop', clearReportsTo: false });
 });

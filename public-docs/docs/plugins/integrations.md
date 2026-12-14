@@ -8,7 +8,8 @@ Your plugin can feed Timon's workflows with events from another system, add node
 | Call | Permission |
 | --- | --- |
 | `ctx.businessEvents.register(definition)` | `events:register` |
-| `ctx.businessEvents.publish(type, input, options?)` | `events:publish` |
+| `ctx.businessEvents.publish(type, input, options?)` | `events:publish` (and the sensitive `events:publish:users`, API 22, to name an account from a job) |
+| `ctx.businessEvents.on(type, handler)` | `events:listen` (sensitive, API 22) and the event in the manifest's `listens` |
 | `ctx.workflows.registerTrigger(definition)` | `workflows:triggers:register` |
 | `ctx.workflows.registerExecutor(definition)` | `workflows:executors:register` |
 | `ctx.transports.register(definition)` | `transports:register` (sensitive) |
@@ -32,9 +33,47 @@ ctx.businessEvents.register({ name: 'issue.created', version: 1, payloadSchema: 
 const runs = await ctx.businessEvents.publish(`${ctx.id}:issue.created@1`, { id: 'ISSUE-42', payload: { title: 'Login fails', priority: 3 } })
 ```
 
-- Only the enabled workflows **of the same account** receive the event: in a request, the signed-in user; in a background job, your plugin. The account is never read from the payload: an `identity` or `ownerUserId` field in it grants nothing.
+- Only the enabled workflows **of the same account** receive the event: in a request, the signed-in user; in a background job, your plugin by default. With both `events:publish` and the sensitive `events:publish:users` permission, a job can pass `{ ownerUserId }` for an active account allowed to use the plugin and publish events. A request can only name its own account. The account is never read from the payload: an `identity` or `ownerUserId` field in it grants nothing.
 - `id` is the event's stable id in your system. Publish again with the same `id` after an error: the workflows already started are not started twice, and `publish` returns the runs it created (an empty list on a deduplicated retry).
 - Timon keeps no queue of events to deliver: if `publish` fails, retry it yourself.
+
+### Who receives an event
+
+An event reaches, for the account it was published for:
+
+- the account's enabled **workflows** that start from it;
+- the account's **event triggers** that name it (see [Triggers](../usage/triggers.md#events)), even when the Workflows module is switched off;
+- the **plugins** that listen to it, described below.
+
+All three get the same event, with the same `id`, and none of them can change what the others receive.
+
+### Listening to another plugin's events
+
+A plugin listens to an event another plugin registered with `ctx.businessEvents.on`. It needs the sensitive `events:listen` permission, because receiving the payload is reading the publisher's data, and it must list each full event name in the manifest:
+
+```json
+"timon": {
+  "id": "acme-triage",
+  "apiVersion": 22,
+  "permissions": ["events:listen"],
+  "listens": ["timon-mail:mail.received@1"]
+}
+```
+
+```js
+const stop = ctx.businessEvents.on('timon-mail:mail.received@1', async (event) => {
+  // event.id, event.type, event.payload, event.occurredAt, event.identity.ownerUserId
+  ctx.log.info(`mail received: ${event.payload.subject}`)
+})
+// stop() stops listening; unloading your plugin stops every listener.
+```
+
+Listening needs `apiVersion: 22` or later, and so does `events:publish:users`. A Timon older than API 22 refuses such a manifest with an unknown-permission error; declaring 22 makes the refusal say which version is missing.
+
+- A name that is not in `listens` throws when you call `on`. Subscribing before the publisher has registered the event works: delivery starts when it does.
+- The handler runs in the identity of the account the event was published for. That account must be allowed to use **both** plugins at delivery time; a plugin never receives another account's events, an administrator's included. Events a plugin published from a job under its own identity (no named account) reach no listener.
+- `event.payload` is the value the publisher's `payloadSchema` accepted, deep-frozen and bounded like any business event value. The publisher's connection id is not passed on.
+- Handlers run one at a time per listening plugin, in order, each within the default 30 seconds. A handler that throws is logged under your plugin id and affects neither the publisher's `publish` result nor the workflows and triggers started by the same event. A listener more than 1000 events behind drops new events.
 
 ## Workflow nodes
 

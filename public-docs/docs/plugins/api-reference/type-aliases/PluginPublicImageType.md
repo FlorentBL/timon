@@ -4,3 +4,5 @@
 # Type Alias: PluginPublicImageType
 
 > **PluginPublicImageType** = `"image/png"` \| `"image/jpeg"` \| `"image/gif"` \| `"image/webp"` \| `"image/avif"` \| `"image/x-icon"` \| `"image/svg+xml"`
+
+The formats recognised from the bytes. `image/svg+xml` only when the call asked for it.

@@ -23,7 +23,7 @@ import type { SecretTarget } from '../secrets/resolve.js';
 export type {
   AccountUsage, ApprovalScope, AssistantDeltaPayload, Backend, BackendCapabilities, BackendCapability, BackendName, BackendProfile, BuildSpawnOpts,
   AnyDialect, BackendLaunchContext, Dialect, ImageAttachment, NativeCompact, NativeCompactContext, NativeCompactResult,
-  EnvResolver, EnvValue, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel, PermissionRequest, PermissionWait,
+  ElicitationHostRequest, EnvResolver, EnvValue, HostRequestAnswer, HostRequestCancelledPayload, HostRequestKind, HostRequestPayload, HostRequestValue, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel, PermissionRequest, PermissionWait,
   ProfileRuntime, ProviderConfig, ProviderRetryKind, ProviderRetryPayload, RateLimitReporting, RemoteDialect, RemoteResumeState,
   RemoteSessionHost, RemoteSessionOpenArgs,
   RemoteSessionResume, SecretRef, SessionAnswer, SessionAskOutcome, SessionAskRequest, SessionCapabilities, SessionDriver, SessionEnd, SessionHost,
@@ -33,14 +33,14 @@ export type {
 export {
   probeLaunchContext,
   ASSISTANT_DELTA, BACKEND_CAPABILITIES, DEFAULT_BACKEND_CAPABILITIES, isRemoteDialect, NO_SESSION_CAPABILITIES, PERMISSION_MODELS, RATE_LIMIT_REPORTINGS,
-  REMOTE_RESUME_MAX_BYTES, SESSION_STORES, PROVIDER_RETRY, PROVIDER_RETRY_KINDS,
+  REMOTE_RESUME_MAX_BYTES, SESSION_STORES, PROVIDER_RETRY, PROVIDER_RETRY_KINDS, HOST_REQUEST, HOST_REQUEST_CANCELLED, HOST_REQUEST_KINDS,
 } from './types.js';
 export type { CatalogBackend, CatalogModel } from './catalog.js';
 export {
   backendCatalog, primeModelDiscovery, catalogBackend, backendIdForModel,
   catalogClaimsModel, onCatalogModelsChanged, startCatalogModelsWatch,
 } from './catalog.js';
-export { backendCapabilities, canReadSkillOnDemand, nativeCompactCommand, nativeCompactOf, resolveCapabilities } from './capabilities.js';
+export { backendCapabilities, canReadSkillOnDemand, nativeCompactCommand, nativeCompactOf, nativeRewindStrategy, resolveCapabilities } from './capabilities.js';
 export { activeProfiles, getDialect, inactiveProfiles, onBackendsChanged, type ResolvedProfile } from './registry.js';
 export { ProfileEnvError } from './credentials.js';
 
@@ -239,6 +239,8 @@ function backendFromProfile({ profile, dialect, runtimeFor }: ResolvedProfile): 
     // Missing from the dialect ⇒ missing from the backend: an undefined `backend.setModel`
     // is how the caller learns there is no hot switch.
     ...(dialect.setModel ? { setModel: dialect.setModel.bind(dialect) } : {}),
+    // Same rule: an undefined `backend.answerHostRequest` is how the daemon learns it must decline.
+    ...(dialect.answerHostRequest ? { answerHostRequest: dialect.answerHostRequest.bind(dialect) } : {}),
     ...(dialect.maxPromptBytes ? { maxPromptBytes: dialect.maxPromptBytes } : {}),
     ...(dialect.nativeCompact ? { nativeCompact: dialect.nativeCompact } : {}),
     ...(dialect.nativeCompact && 'run' in dialect.nativeCompact

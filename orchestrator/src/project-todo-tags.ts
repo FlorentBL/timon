@@ -4,7 +4,7 @@
  * on purpose (no free-form tags) so the notebook stays scannable. The front end
  * keeps a mirror in `app/src/lib/project-todo-tags.ts` (independent packages).
  */
-import type { TodoProgress as ContractTodoProgress, TodoUrgency as ContractTodoUrgency } from './plugins/contract/todos.js';
+import type { TodoProgress as ContractTodoProgress, TodoUrgency as ContractTodoUrgency } from './plugins/sdk-contract/todos.js';
 import type { Assert, Equals } from './type-equality.js';
 
 export const TODO_URGENCIES = ['critical', 'bug', 'minor', 'idea'] as const;

@@ -202,6 +202,23 @@ test('a one-time code pairs once, from the extension origin', async () => {
   assert.deepEqual(again.json, (await call('POST', '/api/chrome-extension/pair', { body: { code: 'ZZZZZ-ZZZZZ' }, origin: EXT_ORIGIN })).json);
 });
 
+test('every pairing refusal carries a stable code the extension can tell apart', async () => {
+  resetThrottle();
+  // The extension shows a different message for each of these (extensions/chrome/src/pairing.js, pairFailureKey).
+  const wrong = await call('POST', '/api/chrome-extension/pair', { body: { code: 'ZZZZZ-ZZZZZ' }, origin: EXT_ORIGIN });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.json.code, 'invalid_code');
+  assert.equal(wrong.res.headers.get('access-control-allow-origin'), EXT_ORIGIN, 'the refusal is readable by the extension, not swallowed as a network error');
+  const page = await call('POST', '/api/chrome-extension/pair', { body: { code: 'ZZZZZ-ZZZZZ' }, origin: 'http://127.0.0.1:3100' });
+  assert.equal(page.status, 403);
+  assert.equal(page.json.code, 'extension_origin_required');
+  // The preflight of a not-yet-paired extension is answered, or the browser would report the pairing as unreachable.
+  const preflight = await fetch(`${base}/api/chrome-extension/pair`, { method: 'OPTIONS', headers: { origin: EXT_ORIGIN, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), EXT_ORIGIN);
+  assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /content-type/);
+});
+
 test('an expired code is refused', async () => {
   resetThrottle();
   const user = dbApi.getActiveSuperadmin()!;

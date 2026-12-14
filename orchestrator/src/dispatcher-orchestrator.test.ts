@@ -16,6 +16,8 @@ import { join } from 'node:path';
 import { dbApi } from './db.js';
 import { agentDir } from './paths.js';
 import { taskOrchestrator } from './dispatcher.js';
+import { setRole } from './projects.js';
+import { projectOrchestratorName } from './main-agent.js';
 await import('../tests/helpers/claude-provider.js');
 
 
@@ -73,4 +75,62 @@ test('a creator id that names no mission falls back to the whole project deducti
   const lead = randomUUID();
   dbApi.createMission(lead, 'acme-lead', 'lead acme');
   assert.deepEqual(taskOrchestrator(dangling), { agent: 'acme-lead', missionId: lead });
+});
+
+// A coder and a reviewer made with `timon agent create`: no role was given, so
+// both were stamped `orchestrator`, and the project's roles.json pins them.
+agent('beta-coder', { cwd: process.env.TIMON_HOME, project: 'beta', role: 'orchestrator' });
+agent('beta-reviewer', { cwd: process.env.TIMON_HOME, project: 'beta', role: 'orchestrator' });
+setRole('beta', 'code', { agent: 'beta-coder' });
+setRole('beta', 'review', { agent: 'beta-reviewer' });
+
+test('an agent pinned to a task type is a worker, never the project pilot its stamped role claims', () => {
+  assert.equal(projectOrchestratorName('beta'), null);
+  // No pilot in the project: the return of a task created from a terminal goes
+  // to the main agent, not to the reviewer.
+  assert.equal(taskOrchestrator(task('beta-coder', 'code')).agent, '_main');
+});
+
+test('an orchestrator the roles.json does not pin still pilots its project, the same one every time', () => {
+  agent('beta-zed', { cwd: process.env.TIMON_HOME, project: 'beta', role: 'orchestrator' });
+  agent('beta-lead', { cwd: process.env.TIMON_HOME, project: 'beta', role: 'orchestrator' });
+  assert.equal(projectOrchestratorName('beta'), 'beta-lead');
+  assert.equal(taskOrchestrator(task('beta-coder', 'code')).agent, 'beta-lead');
+  // The seeded name wins over the alphabet.
+  agent('beta.main', { cwd: process.env.TIMON_HOME, project: 'beta', role: 'orchestrator' });
+  assert.equal(projectOrchestratorName('beta'), 'beta.main');
+});
+
+// A task given to the orchestrator agent itself, created outside any mission
+// (a routine, the app): the dispatcher spawns its mission BEFORE writing the
+// lineage, so that mission is the orchestrator's most recent running one.
+agent('gamma-lead', { cwd: process.env.TIMON_HOME, project: 'gamma', role: 'orchestrator' });
+
+test('the mission being linked is never its own parent through the orchestrator fallback', () => {
+  const triage = task('gamma-lead', 'doc');
+  const own = randomUUID();
+  dbApi.createMission(own, 'gamma-lead', 'triage the ideas');
+  // Its only mission is the one being linked: no parent rather than itself.
+  assert.deepEqual(taskOrchestrator(triage, own), { agent: 'gamma-lead', missionId: null });
+
+  const earlier = randomUUID();
+  dbApi.createMission(earlier, 'gamma-lead', 'pilot gamma');
+  assert.deepEqual(taskOrchestrator(triage, own), { agent: 'gamma-lead', missionId: earlier });
+});
+
+test('a creator that is the mission being linked is not kept as its parent', () => {
+  const own = randomUUID();
+  dbApi.createMission(own, 'gamma-lead', 'self-created');
+  const forged = { ...task('gamma-lead', 'doc'), creator_mission_id: own };
+  assert.notEqual(taskOrchestrator(forged, own).missionId, own);
+});
+
+test('the lineage writer drops a mission named as its own parent', () => {
+  const id = randomUUID();
+  dbApi.createMission(id, 'gamma-lead', 'loop');
+  dbApi.setMissionLineage(id, { parentMissionId: id, parentAgent: 'gamma-lead' });
+  const row = dbApi.getMission(id)!;
+  assert.equal(row.parent_mission_id, null);
+  // The rest of the lineage is still written.
+  assert.equal(row.parent_agent, 'gamma-lead');
 });

@@ -239,6 +239,13 @@ type Opened = { number: number } | { lookup: true };
  */
 const lastRead = new Map<string, { list: Candidates; at: number }>();
 
+/**
+ * The last read for each project, answered or refused, and its refusal. A
+ * refusal sets no list: a hidden tab that only looked at the list's age asked
+ * again at every check, every 15 seconds.
+ */
+const lastTry = new Map<string, { at: number; code: string | null }>();
+
 /** The widgets and rows listening for an imported idea that moved elsewhere. */
 const signalListeners = new Set<(signal: IssuesSignal) => void>();
 
@@ -257,6 +264,8 @@ function useIssuesSignal(project: string | null, onChange: () => void): void {
 /** Switches the project's list on or off; the refusal's message key, or null. */
 async function setEnabled(api: Api, project: string, enabled: boolean): Promise<string | null> {
   const out = await call(api, 'project', { method: 'PUT', body: { project, enabled } });
+  // A `disabled` refusal no longer holds: the next check reads again.
+  if (out.ok) lastTry.delete(project);
   return out.ok ? null : errorKey(out.code);
 }
 
@@ -276,7 +285,9 @@ function IssuesWidget({ api, handle, className }: { api: Api } & Partial<WidgetC
     if (!project) { setLoad({ kind: 'idle' }); return; }
     if (!quiet) setLoad({ kind: 'loading' });
     const out = await call<Candidates>(api, `candidates?${query(project)}`);
-    if (out.ok) lastRead.set(project, { list: out.value, at: Date.now() });
+    const at = Date.now();
+    if (out.ok) lastRead.set(project, { list: out.value, at });
+    lastTry.set(project, { at, code: out.ok ? null : out.code });
     setLoad(out.ok ? { kind: 'ready', list: out.value } : { kind: 'error', code: out.code });
   }, [api, project]);
 
@@ -285,8 +296,10 @@ function IssuesWidget({ api, handle, className }: { api: Api } & Partial<WidgetC
   useEffect(() => {
     setNotice(null);
     const known = project ? lastRead.get(project) : undefined;
+    const tried = project ? lastTry.get(project) : undefined;
     if (known) setLoad({ kind: 'ready', list: known.list });
-    if (shouldRead(frontNow.current, known?.at ?? null, Date.now())) void reload(!!known);
+    else if (tried?.code !== undefined && tried.code !== null) setLoad({ kind: 'error', code: tried.code });
+    if (shouldRead(frontNow.current, tried?.at ?? null, Date.now(), tried?.code ?? null)) void reload(!!known);
   }, [reload, project]);
   // Brought to the front: what it shows is read again, behind what it had.
   const wasFront = useRef(front);
@@ -299,7 +312,8 @@ function IssuesWidget({ api, handle, className }: { api: Api } & Partial<WidgetC
   useEffect(() => {
     if (front || !project) return;
     const timer = setInterval(() => {
-      if (shouldRead(false, lastRead.get(project)?.at ?? null, Date.now())) void reload(true);
+      const tried = lastTry.get(project);
+      if (shouldRead(false, tried?.at ?? null, Date.now(), tried?.code ?? null)) void reload(true);
     }, HIDDEN_LIST_CHECK_MS);
     return () => clearInterval(timer);
   }, [front, project, reload]);
@@ -873,12 +887,13 @@ export function apply(ctx: ClientContext): () => void {
       const signal = issuesSignal(payload);
       if (!signal) return;
       lastRead.delete(signal.project);
+      lastTry.delete(signal.project);
       for (const listen of signalListeners) listen(signal);
     }),
     // Another account's issues are not this one's: a tab remounted within the
     // minute must read its own. Client API 20; absent from an older host,
     // where the manifest's 19 still loads this half.
-    typeof ui.onAccountChange === 'function' ? ui.onAccountChange(() => lastRead.clear()) : () => {},
+    typeof ui.onAccountChange === 'function' ? ui.onAccountChange(() => { lastRead.clear(); lastTry.clear(); }) : () => {},
   ];
   return () => {
     for (const dispose of disposers.reverse()) dispose();

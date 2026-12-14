@@ -1,4 +1,4 @@
-import type { McpSource } from './plugins/contract/mcp-servers.js';
+import type { McpSource } from './plugins/sdk-contract/mcp-servers.js';
 import { isInjectedMcpServer, isInjectedMcpStubId } from './injected-mcp.js';
 
 interface DiscoveredEntry { id: string; name?: string; source?: McpSource }

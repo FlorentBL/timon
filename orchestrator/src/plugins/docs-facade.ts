@@ -10,8 +10,8 @@
 import { z } from 'zod';
 import { parseAdminInput, PluginAdminError, type AdminCallerScope } from './admin-support.js';
 
-import type { PluginDocHit } from './contract/docs.js';
-export type { PluginDocHit } from './contract/docs.js';
+import type { PluginDocHit } from './sdk-contract/docs.js';
+export type { PluginDocHit } from './sdk-contract/docs.js';
 
 export type ScopedDocs = {
   /** Pages matching the words of `query`, best first. `limit` 1 to 30, default 8. */

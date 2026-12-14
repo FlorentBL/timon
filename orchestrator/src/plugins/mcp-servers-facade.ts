@@ -14,6 +14,10 @@
  *    host — needs a superadmin as the caller of the request, never a job, and
  *    its binary passes the `host:exec` policy (`pluginPolicy.exec.allow`, the
  *    product's own binaries and the generic launchers never);
+ *  - a `plugin` server (API 22) is a route of the CALLING plugin's own: the
+ *    plugin id is the caller's, never read from the input, and the path is
+ *    under its prefix. Agents reach it through the relay with their
+ *    mission's identity (`mcp-relay-server.ts`);
  *  - a plugin changes or removes only the servers IT declared (`created_by`),
  *    a superadmin caller aside; what Timon injects, and the connectors the
  *    harness discovered, are never touched;
@@ -29,18 +33,20 @@
  */
 import { z } from 'zod';
 import {
-  deleteMcp, getMcp, listMcp, missionTransport, redactMcpServer, upsertMcp, type McpHttpConfig,
-  type McpServer, type McpStdioConfig, type McpStoredServer,
+  PLUGIN_ROUTE_PATH_MAX, deleteMcp, getMcp, isGoogleMcpServer, listMcp, McpManagedServerError, missionTransport,
+  pluginRoutePathRefusal, redactMcpServer, upsertMcp, upsertPluginRouteMcp, type McpHttpConfig, type McpServer,
+  type McpStdioConfig, type McpStoredServer,
 } from '../mcp.js';
+import { MCP_PLUGIN_ROUTE_API_VERSION, PLUGIN_API_VERSION } from './manifest.js';
 import { mcpDeclarationRefusal } from '../users/skills-mcp-guard.js';
 import { pluginAgentOrigin } from './agent-origin.js';
 import { assertExecAllowed } from './policy.js';
 
-import type { PluginMcpServer, PluginMcpServerErrorCode, ScopedMcpServers } from './contract/mcp-servers.js';
-export type { ScopedMcpServers } from './contract/mcp-servers.js';
+import type { PluginMcpServer, PluginMcpServerErrorCode, ScopedMcpServers } from './sdk-contract/mcp-servers.js';
+export type { ScopedMcpServers } from './sdk-contract/mcp-servers.js';
 export type {
   PluginMcpServer, PluginMcpServerSummary, PluginMcpServerInput, PluginMcpServerErrorCode,
-} from './contract/mcp-servers.js';
+} from './sdk-contract/mcp-servers.js';
 
 export class PluginMcpServerError extends Error {
   constructor(readonly code: PluginMcpServerErrorCode, message: string) {
@@ -54,6 +60,8 @@ export type McpServerCallerScope = {
   job: boolean;
   /** The request's caller is a superadmin: a stdio server and another's server are allowed. */
   superadmin: boolean;
+  /** The contract the plugin's manifest declares; absent: the daemon's own. */
+  apiVersion?: number;
 };
 
 const IdSchema = z.string().min(1).max(100).regex(/^[a-z0-9._-]+$/, 'invalid MCP server id');
@@ -63,6 +71,12 @@ const InputSchema = z.object({
   description: z.string().max(2_000).optional(),
   transport: z.discriminatedUnion('type', [
     z.object({ type: z.literal('http'), url: z.string().min(1).max(2_048), headers: Strings.optional() }).strict(),
+    // `plugin_id` only so that a `get` result can be written back: it must be the caller's.
+    z.object({
+      type: z.literal('plugin'),
+      path: z.string().min(1).max(PLUGIN_ROUTE_PATH_MAX),
+      plugin_id: z.string().max(214).optional(),
+    }).strict(),
     z.object({
       type: z.literal('stdio'),
       command: z.string().min(1).max(4_096),
@@ -114,6 +128,8 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
   const assertMayWrite = async (id: string, existing: McpServer | null, transport?: unknown, name?: string): Promise<void> => {
     const refusal = await mcpDeclarationRefusal({ id, name, transport, existing }, {
       relaxed: scope.superadmin,
+      // Its own routes only: `put` writes the caller's id, whatever the input says.
+      pluginRoutes: true,
       // Even a superadmin's request does not point an agent at the daemon's own
       // API through a plugin: the plugin's code is not the operator.
       allowLocalHttp: false,
@@ -123,6 +139,35 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
       need: 'that needs a superadmin as the caller of the request, or do it from the MCP servers page of the app',
     });
     if (refusal) throw new PluginMcpServerError('forbidden', refusal);
+  };
+
+  /** A route of the calling plugin's own: the id is the scope's, the path stays under its prefix. */
+  const putPluginRoute = (
+    serverId: string, existing: McpStoredServer | null,
+    fields: { name?: string; description?: string },
+    transport: { path: string; plugin_id?: string },
+  ): McpStoredServer => {
+    const declared = scope.apiVersion ?? PLUGIN_API_VERSION;
+    if (declared < MCP_PLUGIN_ROUTE_API_VERSION) {
+      throw new PluginMcpServerError('invalid', `transport \`plugin\` needs \`apiVersion: ${MCP_PLUGIN_ROUTE_API_VERSION}\` or later`);
+    }
+    if (transport.plugin_id !== undefined && transport.plugin_id !== scope.pluginId) {
+      throw new PluginMcpServerError('forbidden', 'a plugin MCP server can only name a route of the calling plugin');
+    }
+    const refusal = pluginRoutePathRefusal(transport.path);
+    if (refusal) throw new PluginMcpServerError('invalid', `transport.path: ${refusal}`);
+    try {
+      return upsertPluginRouteMcp({
+        id: serverId,
+        name: fields.name,
+        description: fields.description,
+        pluginId: scope.pluginId,
+        path: transport.path,
+        createdBy: existing ? existing.created_by : { mission_id: origin, agent: origin },
+      });
+    } catch (err) {
+      throw new PluginMcpServerError(err instanceof McpManagedServerError ? 'forbidden' : 'invalid', (err as Error).message);
+    }
   };
 
   return {
@@ -146,6 +191,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
         throw new PluginMcpServerError('not_found', `MCP server not found: ${serverId}`);
       }
       await assertMayWrite(serverId, existing, fields.transport, fields.name);
+      if (fields.transport.type === 'plugin') return publicServer(putPluginRoute(serverId, existing, fields, fields.transport));
       // A command on the host is a `host:exec`: the operator's allowlist and the
       // denylist of the product's own binaries apply, whoever is the caller.
       if (fields.transport.type === 'stdio') {
@@ -182,6 +228,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
       if (!existing) return false;
       if (scope.job && !mine(existing)) throw new PluginMcpServerError('not_found', `MCP server not found: ${serverId}`);
       await assertMayWrite(serverId, existing);
+      if (isGoogleMcpServer(serverId)) throw new PluginMcpServerError('forbidden', new McpManagedServerError(serverId).message);
       return deleteMcp(serverId);
     },
   };

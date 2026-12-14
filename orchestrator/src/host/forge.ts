@@ -28,7 +28,7 @@
  */
 import { z } from 'zod';
 import { urlAuthority } from '../git-remote-url.js';
-import { ghEnv, ghLogin, type GhLoginOutcome, type GhRunner } from './gh.js';
+import { GH_MIN_VERSION, ghEnv, ghLogin, type GhLoginOutcome, type GhRunner } from './gh.js';
 import { getHost } from './index.js';
 import type { ExecOpts, ExecResult } from './types.js';
 
@@ -52,6 +52,72 @@ export function maskedSecrets(text: string): string {
 /** What a command said, short, without anything shaped like a credential. */
 export function redactedOutput(text: string): string {
   return maskedSecrets(text).trim().slice(0, 400);
+}
+
+/**
+ * The fields of a pull request a read can go without. A fine-grained token
+ * cannot read the checks, and a `gh` older than `GH_MIN_VERSION` does not know
+ * the closing issues: either one used to fail the whole read (GH #171).
+ */
+export const OPTIONAL_PULL_FIELDS = ['statusCheckRollup', 'closingIssuesReferences'] as const;
+export type OptionalPullField = typeof OPTIONAL_PULL_FIELDS[number];
+
+const UNKNOWN_FIELD = /Unknown JSON field: "([A-Za-z]+)"/;
+/** How the forge words a field the account may not read. */
+const ACCESS_REFUSED = /Resource not accessible|not accessible by|FORBIDDEN|insufficient scope/i;
+
+function isOptionalPullField(field: string): field is OptionalPullField {
+  return (OPTIONAL_PULL_FIELDS as readonly string[]).includes(field);
+}
+
+/**
+ * The optional fields among `asked` that a failed `gh … --json` read blames:
+ * the one `gh` does not know, those the forge's error names, or, for a refusal
+ * that names none, every optional field asked. Empty when the failure is not
+ * theirs (a pull request that does not exist, a network error).
+ */
+export function refusedPullFields(output: string, asked: readonly string[]): OptionalPullField[] {
+  const optional = asked.filter(isOptionalPullField);
+  const unknown = UNKNOWN_FIELD.exec(output)?.[1];
+  // gh lists every field it knows after the unknown one: only that one counts.
+  if (unknown !== undefined) return optional.filter((f) => f === unknown);
+  const named = optional.filter((f) => new RegExp(`\\b${f}\\b`).test(output));
+  if (named.length > 0) return named;
+  return ACCESS_REFUSED.test(output) ? optional : [];
+}
+
+/** The reason a failed read gives: an unknown field asks for a newer `gh`. */
+export function ghReadFailure(result: ExecResult): ForgeReadFailure {
+  const unknown = UNKNOWN_FIELD.exec(result.stderr || result.stdout)?.[1];
+  if (unknown !== undefined) {
+    return { ok: false, code: 'gh_failed', reason: `this gh does not know the field "${unknown}": install gh ${GH_MIN_VERSION} or newer` };
+  }
+  return { ok: false, code: 'gh_failed', reason: redactedOutput(result.stderr || result.stdout) || `gh exited with code ${result.code}` };
+}
+
+export type GhAttempt = { ok: true; result: ExecResult } | ForgeReadFailure;
+export type DegradedRead = { ok: true; result: ExecResult; unreadable: OptionalPullField[] } | ForgeReadFailure;
+
+/**
+ * A `gh … --json <fields>` read that drops the optional fields the forge or
+ * `gh` refuses and asks again, instead of failing whole. `attempt` runs gh
+ * with the fields it is given and reports a non-zero exit as a result, not as
+ * a failure. Every retry asks for fewer fields, so it ends.
+ */
+export async function readWithoutRefusedFields(
+  fields: readonly string[], attempt: (fields: readonly string[]) => Promise<GhAttempt>,
+): Promise<DegradedRead> {
+  let asked = [...fields];
+  const unreadable: OptionalPullField[] = [];
+  for (;;) {
+    const out = await attempt(asked);
+    if (!out.ok) return out;
+    if (out.result.code === 0) return { ok: true, result: out.result, unreadable };
+    const refused = refusedPullFields(`${out.result.stderr}\n${out.result.stdout}`, asked);
+    if (refused.length === 0) return ghReadFailure(out.result);
+    unreadable.push(...refused);
+    asked = asked.filter((f) => !refused.some((r) => r === f));
+  }
 }
 
 /** `owner/name` of a GitHub push URL (ssh, scp-like or https, an ssh host
@@ -182,6 +248,9 @@ export type PullRequestChecks = {
   checks: PullRequestCheck[];
   labels: ForgeLabel[];
   closingIssues: IssueReference[];
+  /** The fields the account or `gh` could not read, left empty above:
+   *  `statusCheckRollup` unreadable is not a pull request without checks. */
+  unreadable?: OptionalPullField[];
 };
 
 export type PullRequestChecksOutcome =
@@ -288,7 +357,7 @@ export type IssueSummary = {
 
 export type IssueDetails = IssueSummary & {
   body: string;
-  /** The body was longer than `FORGE_BODY_LIMIT` and was cut. */
+  /** The body was longer than `ISSUE_BODY_LIMIT` and was cut. */
   bodyTruncated: boolean;
   stateReason: IssueStateReason | null;
 };
@@ -490,6 +559,10 @@ export const ISSUE_LIST_LIMIT = 50;
 export const FORGE_TITLE_LIMIT = 500;
 /** Most characters kept of a description written on the forge. */
 export const FORGE_BODY_LIMIT = 8_000;
+/** Most characters kept of one issue's body: GitHub's own ceiling, so an issue
+ *  read on its own arrives whole. Its last sections (acceptance criteria) are
+ *  what an agent plans from; a cut there loses them. */
+export const ISSUE_BODY_LIMIT = 65_536;
 /** Most unresolved review threads kept, and characters of each one's text. */
 export const REVIEW_THREAD_LIMIT = 20;
 export const REVIEW_THREAD_BODY_LIMIT = 1_000;
@@ -845,8 +918,8 @@ export function parseIssueDetails(stdout: string): IssueDetails | null {
   const clean = boundedText(parsed.data.body, Number.POSITIVE_INFINITY);
   return {
     ...issueSummaryOf(parsed.data),
-    body: clean.slice(0, FORGE_BODY_LIMIT),
-    bodyTruncated: clean.length > FORGE_BODY_LIMIT,
+    body: clean.slice(0, ISSUE_BODY_LIMIT),
+    bodyTruncated: clean.length > ISSUE_BODY_LIMIT,
     stateReason: parsed.data.stateReason,
   };
 }
@@ -1003,8 +1076,12 @@ function plainLabel(label: string): boolean {
 }
 
 /** What `gh pr list|view --json` is asked for a pull request's summary. */
-const PULL_SUMMARY_FIELDS = 'number,title,author,url,isDraft,updatedAt,headRepositoryOwner,headRepository,'
-  + 'maintainerCanModify,mergeStateStatus,labels,closingIssuesReferences';
+const PULL_SUMMARY_FIELDS = ['number', 'title', 'author', 'url', 'isDraft', 'updatedAt', 'headRepositoryOwner', 'headRepository',
+  'maintainerCanModify', 'mergeStateStatus', 'labels', 'closingIssuesReferences'];
+
+/** What `gh pr view --json` is asked for a pull request's checks. */
+const PULL_CHECKS_FIELDS = ['state', 'isDraft', 'mergeable', 'reviewDecision', 'mergeStateStatus', 'title', 'body',
+  'statusCheckRollup', 'labels', 'closingIssuesReferences'];
 
 /** What `gh pr view --json` is asked for a pull request's branch. */
 const PULL_BRANCH_FIELDS = 'state,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,'
@@ -1036,9 +1113,10 @@ export function githubForge(
     if (result.timedOut) return { ok: false, code: 'timed_out', reason: 'gh did not answer in time' };
     return { ok: true, result };
   };
-  const failed = (result: ExecResult): ForgeReadFailure => ({
-    ok: false, code: 'gh_failed', reason: redactedOutput(result.stderr || result.stdout) || `gh exited with code ${result.code}`,
-  });
+  // A `--json` read that goes without the optional fields gh or the account refuses.
+  const readFields = (args: string[], fields: readonly string[], maxBuffer?: number): Promise<DegradedRead> =>
+    readWithoutRefusedFields(fields, (asked) => read([...args, `--json=${asked.join(',')}`], maxBuffer));
+  const failed = ghReadFailure;
   const badTarget = (repo: string, number?: number): ForgeReadFailure | null =>
     !GITHUB_REPO.test(repo) || (number !== undefined && (!Number.isSafeInteger(number) || number <= 0))
       ? { ok: false, code: 'unexpected_answer', reason: 'not a pull request of a GitHub repository' }
@@ -1048,12 +1126,10 @@ export function githubForge(
     async listOpenPullRequests(repo) {
       const bad = badTarget(repo);
       if (bad) return bad;
-      const out = await read([
-        'pr', 'list', `--repo=${repo}`, '--state=open', `--limit=${PULL_LIST_LIMIT}`,
-        `--json=${PULL_SUMMARY_FIELDS}`,
-      ]);
+      const out = await readFields(
+        ['pr', 'list', `--repo=${repo}`, '--state=open', `--limit=${PULL_LIST_LIMIT}`], PULL_SUMMARY_FIELDS,
+      );
       if (!out.ok) return out;
-      if (out.result.code !== 0) return failed(out.result);
       const pulls = parsePullRequestList(out.result.stdout);
       return pulls
         ? { ok: true, pulls }
@@ -1062,12 +1138,11 @@ export function githubForge(
     async pullRequestDetails(repo, number) {
       const bad = badTarget(repo, number);
       if (bad) return bad;
-      const out = await read([
-        'pr', 'view', String(number), `--repo=${repo}`,
-        `--json=${PULL_SUMMARY_FIELDS},body,baseRefName,headRefName,headRefOid,additions,deletions,changedFiles,comments`,
-      ]);
+      const out = await readFields(
+        ['pr', 'view', String(number), `--repo=${repo}`],
+        [...PULL_SUMMARY_FIELDS, 'body', 'baseRefName', 'headRefName', 'headRefOid', 'additions', 'deletions', 'changedFiles', 'comments'],
+      );
       if (!out.ok) return out;
-      if (out.result.code !== 0) return failed(out.result);
       const pull = parsePullRequestDetails(out.result.stdout);
       return pull
         ? { ok: true, pull }
@@ -1155,26 +1230,13 @@ export function githubForge(
         : { ok: false, code: 'unexpected_answer', reason: 'gh did not answer the details of an issue' };
     },
     async pullRequestChecks(repo, number) {
-      if (!GITHUB_REPO.test(repo) || !Number.isSafeInteger(number) || number <= 0) {
-        return { ok: false, code: 'unexpected_answer', reason: 'not a pull request of a GitHub repository' };
-      }
-      let result: ExecResult;
-      try {
-        result = await gh(
-          ['pr', 'view', String(number), `--repo=${repo}`, '--json=state,isDraft,mergeable,reviewDecision,mergeStateStatus,title,body,statusCheckRollup,labels,closingIssuesReferences'],
-          { env: ghEnv(configDir), timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-        );
-      } catch {
-        return { ok: false, code: 'gh_missing', reason: 'the GitHub CLI (gh) was not found on this machine' };
-      }
-      if (result.timedOut) return { ok: false, code: 'timed_out', reason: 'gh did not answer in time' };
-      if (result.code !== 0) {
-        return { ok: false, code: 'gh_failed', reason: redactedOutput(result.stderr || result.stdout) || `gh exited with code ${result.code}` };
-      }
-      const view = parsePullRequestChecks(result.stdout);
-      return view
-        ? { ok: true, view }
-        : { ok: false, code: 'unexpected_answer', reason: 'gh did not answer the checks of a pull request' };
+      const bad = badTarget(repo, number);
+      if (bad) return bad;
+      const out = await readFields(['pr', 'view', String(number), `--repo=${repo}`], PULL_CHECKS_FIELDS, 4 * 1024 * 1024);
+      if (!out.ok) return out;
+      const view = parsePullRequestChecks(out.result.stdout);
+      if (!view) return { ok: false, code: 'unexpected_answer', reason: 'gh did not answer the checks of a pull request' };
+      return { ok: true, view: out.unreadable.length > 0 ? { ...view, unreadable: out.unreadable } : view };
     },
     async failedCheckLog(repo, checkUrl) {
       const bad = badTarget(repo);

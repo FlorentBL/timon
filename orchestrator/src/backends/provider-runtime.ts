@@ -7,8 +7,8 @@
  * to a session driver reached a plugin only when its author published again. A
  * provider now reaches the daemon's own copy, and a fix made here benefits every
  * installed plugin at once. The package `@timon-ai/sdk/provider` keeps what has no
- * behaviour — types, the contract's constants, trivial guards — and
- * `@timon-ai/sdk/testing` builds a stand-in `ctx` that holds a copy of this object
+ * behaviour — types and the contract's constants — and the test-only package
+ * `@timon-ai/provider-testing` builds a stand-in `ctx` that holds a copy of this object
  * for tests run outside the daemon.
  *
  * Rules of this module:

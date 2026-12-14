@@ -1,64 +1,71 @@
 'use client';
 
 /**
- * Project card of the `/agents` grid view.
+ * Project card of the Projects view of `/agents`: a project at a glance, in
+ * the language of the redesigned Agents page (a surface one step above its
+ * section, rounded, no border, no shadow, a steady height).
  *
- * One card = one project = one unit of work. The big circle opens the `.main`
- * (the only agent you really talk to), the small circles open the secondary
- * agents without putting them on the same visual level. The card foot carries
- * the three signals that ask for a human action: a frozen grepai index,
- * unpublished code, a docker stack down. Each is identified by its glyph (scan
- * magnifier, GitHub logo, Docker whale) rather than a text label: at this
- * size, three capital letters ate half the value.
+ * Top to bottom: the avatar (a ring moves while an agent of the project is in
+ * a mission), the name and the last activity, the agents of the project (a
+ * click opens one's conversation), then the project's state lines
+ * (`project.signal`: git, the containers, a plugin's CI…), each with its own
+ * gestures at the end of its row. On the right of the header, the "…" menu,
+ * always there, and before it the one problem no line shows (the commands
+ * the agents wait on), when there is one.
  *
- * Colour rule: colour signals, it does not decorate. At rest the card is
- * monochrome; amber and red only appear on what waits for a gesture, and a
- * role's colour only appears when its agent works (or on hover). Without this
- * discipline, twenty gaudy cards all look alike and a glance no longer sorts
- * anything.
+ * Sober on purpose (the maintainer, 03/12/2026: "a Christmas tree"): text and pictos are
+ * neutral, a problem colours its own picto only, one tint for what waits
+ * (`--warning`) and red for what is broken, no coloured chip, no summary line,
+ * and no health dot beside the activity: the text there stays neutral.
+ *
+ * A click on the card opens the project's window, through the same component
+ * every other surface opens it with.
+ *
+ * The list layout (`layout="row"`) shows the same reading on one compact line.
+ * Same state, same gestures: only the arrangement changes.
  */
 
-import { ChatLink } from '@/components/chat/chat-link';
-import { useState } from 'react';
+import { useState, type MouseEvent, type ReactElement } from 'react';
+import { toast } from 'sonner';
 import {
-  CloudUpload,
+  Archive,
+  CircleAlert,
   Eye,
   EyeOff,
-  ExternalLink,
-  GitBranch,
+  Loader2,
+  MessageSquare,
+  MoreHorizontal,
   Pencil,
-  Play,
-  RefreshCw,
-  RotateCw,
-  ScanSearch,
-  Square,
   SquareTerminal,
-  Upload,
-  Zap,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { ChatLink } from '@/components/chat/chat-link';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { AgentAvatar, agentIdentity, isHttpUrl, showsMascot } from '@/components/agent-avatar';
 import { ProjectEditDialog } from '@/components/project-edit-dialog';
+import { ProjectSignalSlot } from '@/components/project-signal/project-signal';
+import { useReportedProblems, type ProjectProblem } from '@/components/project-signal/problems';
+import { ATTENTION_TEXT, BROKEN_TEXT, GestureLink, Tip } from '@/components/project-signal/signal-line';
+import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { chatHref } from '@/lib/chat-island-params';
-import { useAccess } from '@/hooks/use-me';
-import { responseErrorText, type PermissionAccess } from '@/lib/permission-refusal';
-import { autoColor, isIconUrl } from '@/lib/project-visual';
-import { accentVars } from '@/lib/accent-color';
-import { resolveRole, type RoleVisual } from '@/lib/roles';
-import { RoleSvg } from '@/components/role-svg';
+import { autoColor } from '@/lib/project-visual';
 import { STATE_VISUALS, type ActiveState } from '@/lib/agent-state';
-import { avatarModeOf, lookOfAgent } from '@/components/agent-avatar';
-import { LiveAgentMascot } from '@/components/mascot/live-agent-mascot';
-import { DockerIcon, GithubIcon } from '@/components/brand-icons';
-import {
-  GitRemoteCreateDialog,
-  type CreateRemoteOptions,
-} from '@/components/git-remote-create-dialog';
-import { cwdValue } from './cwd-value';
-import type { Agent, Docker, GitRemote, Project, Watcher } from './types';
-import { GREPAI_STALE_AFTER_MS, humanAge } from './types';
-import { apiErrorMessage } from '@/lib/api-error';
-import { packOrigin, provenanceByAgent, usePackInstallations } from '@/lib/team-packs';
+import { openTerminalWindow } from '@/lib/terminal-web';
+import { agentLabel } from '@/lib/agent-label';
+import { resolveRole } from '@/lib/roles';
+import { isArchivedProject } from './project-status';
+import { lastSeenLabel, type Agent, type Project } from './types';
+import { cardPrimary, commandsProblem, HOST_SOURCE, readProject } from './project-health';
+import { ProjectDisc } from './project-disc';
+
+/** Whether the card shows the project's state lines; the view's switch flips it for every card. */
+export type ProjectCardSignals = 'shown' | 'hidden';
 
 export type ProjectCardProps = {
   project: Project;
@@ -66,12 +73,6 @@ export type ProjectCardProps = {
   secondaries: Agent[];
   /** Live state by agent name (thinking / needs_action / done). */
   stateByAgent: Map<string, ActiveState>;
-  watcher: Watcher | null;
-  git: GitRemote | null;
-  docker: Docker | null;
-  onWatcher: (w: Watcher) => void;
-  onGit: (g: GitRemote) => void;
-  onDocker: (d: Docker) => void;
   /** Hidden project, shown only because "show hidden" is on. */
   hidden: boolean;
   onToggleHidden: () => void;
@@ -79,195 +80,158 @@ export type ProjectCardProps = {
   onEdited: () => void;
   /** Commands its agents asked the user to decide, still waiting. */
   pendingCommands?: number;
+  /** Agents with a running mission on the project (`/api/projects/activity`). */
+  inMission?: readonly string[];
+  /** Last known activity, epoch ms; null or absent when none is known. */
+  lastActivity?: number | null;
+  /** `row`: one compact line of the list layout. */
+  layout?: 'card' | 'row';
+  /** `hidden`: logo, name, activity, agents and the "…" menu only. */
+  signals?: ProjectCardSignals;
 };
 
-type Severity = 'ok' | 'idle' | 'warn' | 'alert';
+/** Beyond this many faces, the rest is a "+N". */
+export const AGENT_STRIP_MAX = 6;
 
+/**
+ * One coloured mark per card: the lines' pictos keep their tint only for the
+ * worst of them, the first broken line, else the first waiting one. Every
+ * line still says its problem in words.
+ */
+const ONE_MARK = cn(
+  '[&:has(>[data-tone=broken])>[data-tone=attention]_[data-line-picto]]:text-muted-foreground',
+  '[&>[data-tone=broken]~[data-tone=broken]_[data-line-picto]]:text-muted-foreground',
+  '[&>[data-tone=attention]~[data-tone=attention]_[data-line-picto]]:text-muted-foreground',
+);
 
-/** Pulsing ring taken from the active agents banner: same colour code, so the
- *  same reading from one screen to the next. */
-function PulseRing({ state, inset }: { state: ActiveState; inset: string }) {
-  const vis = STATE_VISUALS[state];
-  if (!vis.pulse) return null;
-  return (
-    <span
-      className="pointer-events-none absolute animate-[ping_1.7s_ease-out_infinite] rounded-full opacity-70"
-      style={{ inset, border: `1.5px solid ${vis.colorVar}` }}
-      aria-hidden
-    />
-  );
+/**
+ * The card's surface, one step above its section, and one more on hover
+ * (`--timon-step-*`, globals.css): page, section, card and hovered card go
+ * one way in both themes. Opaque, so a hovered or dragged card never lets the
+ * section through. A hidden project shown again sits flat on its section:
+ * set aside, not faded out.
+ */
+function cardSurface(hidden: boolean): string {
+  return hidden
+    ? 'bg-[var(--timon-step-1)] hover:bg-[var(--timon-step-2)]'
+    : 'bg-[var(--timon-step-2)] hover:bg-[var(--timon-step-3)]';
 }
 
-function ProjectAvatar({ project }: { project: Project }) {
-  if (isIconUrl(project.icon)) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={project.icon as string} alt="" className="size-full rounded-full object-cover" />
-    );
+const ICON_BUTTON = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring';
+
+/**
+ * An agent's face in the strip: its own picture, mascot or emoji when it has
+ * one; otherwise its role's picto on a neutral disc. Six discs of the
+ * project's colour, each with the same letter, said nothing and lit the card.
+ */
+function AgentFace({ agent, color }: { agent: Agent; color: string }): ReactElement {
+  const identity = agentIdentity(agent, { color });
+  if (isHttpUrl(identity.iconUrl) || showsMascot(identity) || agent.emoji?.trim()) {
+    return <AgentAvatar identity={identity} size="sm" roleBadge={false} live={false} />;
   }
-  if (project.icon) return <span className="text-[24px] leading-none">{project.icon}</span>;
+  const Icon = resolveRole(agent.role)?.icon ?? null;
   return (
-    <span className="text-[15px] font-semibold uppercase text-[var(--accent)] dark:text-[var(--accent-dark)]">
-      {(project.name || project.slug).slice(0, 2)}
+    <span className="grid size-6 place-items-center rounded-[var(--avatar-radius)] bg-foreground/[0.07] text-[10px] font-semibold text-muted-foreground">
+      {Icon ? <Icon aria-hidden className="size-3.5" /> : identity.fallback}
     </span>
   );
 }
 
-function RoleGlyph({ role, className }: { role: RoleVisual | null; className?: string }) {
-  const Icon = role?.icon;
-  if (Icon) return <Icon className={className} />;
-  if (role?.iconSvg) {
-    return <RoleSvg svg={role.iconSvg} className={className} />;
+/**
+ * The agents of the project, in the order of their role, the orchestrator
+ * first. A face opens the agent's conversation, the same link as every other
+ * "open the chat" of the app, and never the project's window.
+ */
+export function AgentStrip({ agents, color }: { agents: readonly Agent[]; color: string }): ReactElement | null {
+  if (agents.length === 0) return null;
+  const shown = agents.slice(0, AGENT_STRIP_MAX);
+  const rest = agents.slice(AGENT_STRIP_MAX);
+  return (
+    <ul data-project-agents="" className="flex min-w-0 items-center gap-1">
+      {shown.map((agent) => {
+        const label = agentLabel(agent);
+        const role = agent.role?.trim() || null;
+        const tip = role ? t('agentsGrid.card.agentTip', { name: label, role }) : label;
+        return (
+          <li key={agent.name} className="shrink-0">
+            <Tip text={tip}>
+              <ChatLink
+                href={chatHref(agent.name)}
+                aria-label={t('agentsGrid.openAgent', { name: label })}
+                data-project-agent={agent.name}
+                draggable={false}
+                className="block rounded-[var(--avatar-radius)] outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <AgentFace agent={agent} color={color} />
+              </ChatLink>
+            </Tip>
+          </li>
+        );
+      })}
+      {rest.length > 0 && (
+        <li className="shrink-0">
+          <Tip text={rest.map(agentLabel).join(', ')}>
+            <span
+              tabIndex={0}
+              aria-label={t('agentsGrid.card.moreAgents', { count: rest.length })}
+              className="grid h-6 min-w-6 place-items-center rounded-[var(--avatar-radius)] bg-foreground/[0.06] px-1 text-[10.5px] font-medium tabular-nums text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              +{rest.length}
+            </span>
+          </Tip>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/**
+ * The card's one main action, a problem no line shows. Its picto takes the
+ * problem's tint unless `quiet` (a line already holds the card's coloured
+ * mark); its button stays neutral. A page outside the app opens in a new tab
+ * (`GestureLink`); a refused gesture keeps its tooltip, which says why.
+ */
+export function CardPrimaryAction({ problem, busy, onRun, quiet = false }: {
+  problem: ProjectProblem;
+  busy: boolean;
+  onRun: (run: () => unknown) => void;
+  quiet?: boolean;
+}): ReactElement | null {
+  const action = problem.action;
+  if (!action) return null;
+  const refusal = action.refusal ?? null;
+  const className = cn(
+    ICON_BUTTON,
+    '[&_svg]:size-4 hover:bg-foreground/[0.06]',
+    quiet ? 'text-foreground/80' : problem.tone === 'broken' ? BROKEN_TEXT : ATTENTION_TEXT,
+    (busy || refusal !== null) && 'cursor-not-allowed opacity-40 hover:bg-transparent',
+  );
+  const picto = busy ? <Loader2 aria-hidden className="animate-spin" /> : problem.icon ?? <CircleAlert aria-hidden />;
+  if (action.href && !action.run) {
+    return (
+      <Tip text={action.label}>
+        <GestureLink href={action.href} aria-label={action.label} data-project-primary={problem.key} className={className}>
+          {picto}
+        </GestureLink>
+      </Tip>
+    );
   }
-  return <Zap className={className} />;
-}
-
-/** Secondary agent circle: the job glyph alone. Monochrome at rest; the role
- *  colour only comes out on hover or when the agent works.
- *  An agent that picked its mascot as its head (`avatar: 'mascot'`) shows it
- *  instead, alive; without that pick the role glyph stays, so no existing
- *  agent changes its face here. */
-function SecondaryAgent({ agent, state, origin }: { agent: Agent; state: ActiveState | undefined; origin?: string }) {
-  const role = resolveRole(agent.role);
-  const mascot = avatarModeOf(agent.avatar) === 'mascot' ? lookOfAgent(agent) : null;
-  const color = agent.color || role?.color || 'hsl(var(--muted-foreground))';
-  const lit = state === 'thinking' || state === 'needs_action';
+  if (!action.run) return null;
+  const run = action.run;
   return (
-    <ChatLink
-      href={chatHref(agent.name)}
-      title={`${agent.name}${role ? ` — ${role.label}` : ''}${state ? ` · ${t(STATE_VISUALS[state].labelKey)}` : ''}${origin ? `
-${origin}` : ''}`}
-      className={cn(
-        'relative grid size-8 shrink-0 place-items-center rounded-full transition-colors',
-        // A mascot is its own frame: no disc behind it; its pulse still says it works.
-        mascot
-          ? 'text-muted-foreground hover:text-foreground'
-          : lit
-            ? 'border border-transparent'
-            : 'border border-border/70 bg-muted/30 text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-      )}
-      style={lit && !mascot ? { borderColor: color, background: `${color}1a`, color } : undefined}
-    >
-      {mascot
-        ? <LiveAgentMascot name={agent.name} look={mascot} size={28} />
-        : <RoleGlyph role={role} className="size-3.5" />}
-      {state && <PulseRing state={state} inset="-3px" />}
-      {state === 'done' && (
-        <span
-          className="absolute -right-px -top-px size-1.5 rounded-full"
-          style={{ background: STATE_VISUALS.done.colorVar }}
-          aria-hidden
-        />
-      )}
-    </ChatLink>
-  );
-}
-
-/** At rest the glyph stays discreet; only what waits for a gesture is coloured. */
-const ICON: Record<Severity, string> = {
-  ok: 'text-muted-foreground/55',
-  idle: 'text-muted-foreground/35',
-  warn: 'text-amber-500',
-  alert: 'text-red-500',
-};
-
-const VALUE: Record<Severity, string> = {
-  ok: 'text-foreground/75',
-  idle: 'text-muted-foreground/60',
-  warn: 'text-amber-600 dark:text-amber-400',
-  alert: 'text-red-600 dark:text-red-400',
-};
-
-function SignalRow({
-  severity,
-  label,
-  icon,
-  value,
-  children,
-}: {
-  severity: Severity;
-  /** The signal's nature in plain words: used as tooltip and accessible label,
-   *  since the glyph alone says nothing to a screen reader. */
-  label: string;
-  icon: React.ReactNode;
-  value: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      {/* The glyph carries the severity: the colour dot it replaces was
-          redundant and stole 30 px of label from the value, which ended up
-          truncated on half the cards. */}
-      <span
-        className={cn('flex size-3.5 shrink-0 items-center justify-center', ICON[severity])}
-        title={label}
+    <Tip text={refusal ?? action.label}>
+      <button
+        type="button"
+        // `aria-disabled` rather than `disabled`: a disabled button gets no pointer events, so its tooltip would never show.
+        aria-disabled={busy || refusal !== null || undefined}
+        onClick={() => { if (!busy && refusal === null) onRun(run); }}
+        aria-label={refusal ? `${action.label} — ${refusal}` : action.label}
+        data-project-primary={problem.key}
+        className={className}
       >
-        {icon}
-        <span className="sr-only">{label}</span>
-      </span>
-      <span className={cn('min-w-0 flex-1 truncate text-[11.5px]', VALUE[severity])} title={value}>
-        {value}
-      </span>
-      <span className="flex shrink-0 items-center gap-1">{children}</span>
-    </div>
-  );
-}
-
-/** Action to take: always visible, tinted with the severity. */
-function ActionButton({
-  onClick,
-  disabled,
-  title,
-  tone,
-  children,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  title: string;
-  tone: 'warn' | 'alert';
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className={cn(
-        'inline-flex h-[22px] items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-        tone === 'alert'
-          ? 'border-red-500/35 text-red-600 hover:bg-red-500/10 dark:text-red-400'
-          : 'border-amber-500/35 text-amber-600 hover:bg-amber-500/10 dark:text-amber-400',
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** Comfort action (fetch, stopping a healthy watcher): discreet at rest,
- *  revealed on card hover so it does not clutter the reading. */
-function QuietButton({
-  onClick,
-  disabled,
-  title,
-  children,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className="inline-flex size-[22px] items-center justify-center rounded border border-transparent text-muted-foreground/50 transition-all hover:border-border hover:text-foreground focus-visible:opacity-100 disabled:opacity-30 sm:opacity-0 sm:group-hover:opacity-100"
-    >
-      {children}
-    </button>
+        {picto}
+      </button>
+    </Tip>
   );
 }
 
@@ -276,534 +240,222 @@ export function ProjectCard({
   main,
   secondaries,
   stateByAgent,
-  watcher,
-  git,
-  docker,
-  onWatcher,
-  onGit,
-  onDocker,
   hidden,
   onToggleHidden,
   onEdited,
   pendingCommands = 0,
+  inMission = [],
+  lastActivity = null,
+  layout = 'card',
+  signals = 'shown',
 }: ProjectCardProps) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  // Publish, push and fetch are `projects:manage` (TODO #525).
-  const manage = useAccess('projects:manage');
+  const [busy, setBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  // The team pack each agent came from, closing its hover title.
-  const origins = new Map([...provenanceByAgent(usePackInstallations(secondaries.length > 0) ?? [])]
-    .map(([name, from]) => [name, packOrigin(from)] as const));
+  const reported = useReportedProblems(project.slug);
+  // The card renders again with every poll of its signals: "active … ago" follows.
+  const now = Date.now();
 
-  const color = project.color || autoColor(project.name || project.slug);
-  const mainState = main ? stateByAgent.get(main.name) : undefined;
+  const name = project.name || project.slug;
+  const color = project.color || autoColor(name);
+  // The commands are decided in the conversation of the agent that asked: the orchestrator's leads there.
+  const commands = commandsProblem(pendingCommands, {
+    icon: <SquareTerminal aria-hidden />,
+    action: main
+      ? { label: t('agentsGrid.card.decideCommands', { name: agentLabel(main) }), href: chatHref(main.name) }
+      : { label: t('agentsGrid.card.decideCommandsHere'), run: () => setEditOpen(true) },
+  });
+  const reading = readProject({ reported, own: [commands], lastActivity, now });
+  const shown = signals === 'shown';
+  const primary = shown ? cardPrimary(reading) : null;
+  const agents = main ? [main, ...secondaries] : secondaries;
+  // A line in trouble holds the card's one coloured mark; the main action then stays neutral.
+  const lineMarked = shown && reading.problems.some((p) => p.source !== HOST_SOURCE);
 
-  async function grepaiAct(action: 'start' | 'stop' | 'init') {
-    setBusy(`grepai:${action}`);
-    setErr(null);
-    try {
-      const r = await fetch(`/api/ui/grepai/${encodeURIComponent(project.slug)}/${action}`, {
-        method: 'POST',
-      });
-      const j = (await r.json()) as { watcher?: Watcher; error?: string };
-      if (!r.ok) throw new Error(apiErrorMessage(j, { status: r.status }));
-      if (j.watcher) onWatcher(j.watcher);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(null);
+  // The ring says someone works: a running mission, or a live state on one of its agents.
+  const liveStates = agents
+    .map((a) => stateByAgent.get(a.name))
+    .filter((s): s is ActiveState => s === 'thinking' || s === 'needs_action');
+  const ringState: ActiveState | null = liveStates.includes('needs_action')
+    ? 'needs_action'
+    : liveStates.length > 0 || inMission.length > 0 ? 'thinking' : null;
+
+  function fail(message: string) {
+    toast.error(message);
+  }
+
+  function openTerminal() {
+    if (!project.cwd) return;
+    if (!openTerminalWindow({ scope: { kind: 'project', slug: project.slug }, cwd: project.cwd })) {
+      fail(t('agentsGrid.card.terminalRefused'));
     }
   }
 
-  async function dockerAct(action: 'start' | 'stop' | 'restart') {
-    setBusy(`docker:${action}`);
-    setErr(null);
+  /** Runs the main action; its line toasts its own failures, a rejection left over is said here. */
+  async function runPrimary(run: () => unknown) {
+    setBusy(true);
     try {
-      const r = await fetch(`/api/ui/docker/${encodeURIComponent(project.slug)}/${action}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      });
-      const j = (await r.json()) as { docker?: Docker; error?: string };
-      if (!r.ok) throw new Error(apiErrorMessage(j, { status: r.status }));
-      if (j.docker) onDocker(j.docker);
+      await run();
     } catch (e) {
-      setErr((e as Error).message);
+      fail((e as Error).message);
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
-  async function gitAct(
-    action: 'push' | 'fetch' | 'create-remote',
-    body: unknown = {},
-  ): Promise<boolean> {
-    setBusy(`git:${action}`);
-    setErr(null);
-    let ok = false;
-    try {
-      const r = await fetch(`/api/ui/git-remote/${encodeURIComponent(project.slug)}/${action}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const j = (await r.json()) as { git?: GitRemote; error?: string };
-      if (!r.ok) throw new Error(responseErrorText(j, `HTTP ${r.status}`));
-      if (j.git) {
-        onGit(j.git);
-        ok = true;
-      }
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
-    return ok;
+  // A click anywhere on the card opens the project, except on its own controls
+  // and in what it portals (menu, dialogs): React bubbles those through here too.
+  function onCardClick(event: MouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    if (!event.currentTarget.contains(target)) return;
+    if (target.closest('a, button, [role="menuitem"], input, textarea')) return;
+    setEditOpen(true);
   }
 
-  // Same rule as the chat rail: close only on success, otherwise "name already
-  // taken" forces retyping the description and visibility.
-  const submitCreate = async (opts: CreateRemoteOptions) => {
-    if (await gitAct('create-remote', opts)) setCreateOpen(false);
-  };
+  const row = layout === 'row';
+  const lastSeen = lastSeenLabel(lastActivity, now);
 
-  return (
-    <article
-      className={cn(
-        'group relative flex flex-col gap-2.5 rounded-xl border border-border/60 bg-card/70 p-3.5 shadow-lg backdrop-blur transition-colors hover:border-primary/40',
-        // Dashes alone: a reduced opacity made hidden cards unreadable, while they
-        // are shown precisely to be read again.
-        hidden && 'border-dashed border-border',
+  const avatar = (
+    <ProjectDisc project={project} color={color} small={row}>
+      {ringState && (
+        <span
+          data-project-ring={ringState}
+          className="pointer-events-none absolute inset-[-4px] animate-[ping_1.7s_ease-out_infinite] rounded-full opacity-70 motion-reduce:animate-none"
+          style={{ border: `1.5px solid ${STATE_VISUALS[ringState].colorVar}` }}
+        />
       )}
-    >
-      <div className="absolute right-2 top-2 z-[1] flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => setEditOpen(true)}
-          title={t('projectsPage.editTitle', { slug: project.slug })}
-          aria-label={t('projectsPage.editTitle', { slug: project.slug })}
-          className="inline-flex size-[22px] items-center justify-center rounded border border-transparent text-muted-foreground/50 transition-all hover:border-border hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-        >
-          <Pencil className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleHidden}
-          title={hidden ? t('agentsGrid.showProject') : t('agentsGrid.hideProject')}
-          aria-label={hidden ? t('agentsGrid.showProject') : t('agentsGrid.hideProject')}
-          className={cn(
-            'inline-flex size-[22px] items-center justify-center rounded border border-transparent text-muted-foreground/50 transition-all hover:border-border hover:text-foreground',
-            !hidden && 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100',
-          )}
-        >
-          {hidden ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-        </button>
-      </div>
+    </ProjectDisc>
+  );
 
-      <div className="flex items-center gap-3">
-        {main ? (
-          <ChatLink
-            href={chatHref(main.name)}
-            title={t('agentsGrid.openAgent', { name: main.name })}
-            // The ring and the initials follow the theme: a near-black project
-            // colour would draw a ring nobody sees on the dark background.
-            className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--accent-soft)] shadow-[0_0_0_1.5px_var(--accent-border)] transition-transform hover:scale-[1.05] dark:bg-[var(--accent-soft-dark)] dark:shadow-[0_0_0_1.5px_var(--accent-border-dark)]"
-            style={accentVars(color)}
-          >
-            <ProjectAvatar project={project} />
-            {mainState && <PulseRing state={mainState} inset="-4px" />}
-          </ChatLink>
-        ) : (
-          // Same identity as with an orchestrator (logo, colour); the dashed
-          // ring alone says there is nobody to talk to.
-          <span
-            title={t('agentsGrid.noOrchestrator')}
-            className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full border-[1.5px] border-dashed border-[var(--accent-border)] bg-[var(--accent-soft)] dark:border-[var(--accent-border-dark)] dark:bg-[var(--accent-soft-dark)]"
-            style={accentVars(color)}
-          >
-            <ProjectAvatar project={project} />
+  const identity = (
+    <div className={cn('flex min-w-0 flex-col gap-0.5', row ? 'flex-1 md:w-56 md:flex-none' : 'flex-1')}>
+      <button
+        type="button"
+        onClick={() => setEditOpen(true)}
+        aria-label={t('agentsGrid.card.open', { name })}
+        className="flex min-w-0 items-center gap-1.5 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className={cn('truncate font-semibold leading-tight tracking-tight', row ? 'text-[13px]' : 'text-[14px]')}>{name}</span>
+        {isArchivedProject(project) && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground" data-project-archived="">
+            <Archive aria-hidden className="size-3" />{t('agentsGrid.card.archived')}
           </span>
         )}
+        {hidden && <EyeOff aria-label={t('agentsGrid.card.hidden')} className="size-3.5 shrink-0 text-muted-foreground" />}
+      </button>
+      <span className="truncate text-[11.5px] tabular-nums text-muted-foreground">
+        {lastSeen}
+        {inMission.length > 0 && <> · {t('agentsGrid.card.atWork', { count: inMission.length })}</>}
+      </span>
+    </div>
+  );
 
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="min-w-0 pr-12">
-            {/* Without an orchestrator there is nobody to talk to: the title
-                stays text. It pointed to /projects, which gave a link that looks
-                like it opens the project and leaves the page. */}
-            {main ? (
-              <ChatLink
-                href={chatHref(main.name)}
-                className="block truncate text-[14.5px] font-semibold leading-tight tracking-tight hover:underline"
-              >
-                {project.name || project.slug}
+  const actionsLabel = t('agentsGrid.card.actions', { name });
+  const actions = (
+    <div className={cn('flex shrink-0 items-center', row ? '-mr-1' : '-mr-1 -mt-1')}>
+      {primary && <CardPrimaryAction problem={primary} busy={busy} quiet={lineMarked} onRun={(run) => void runPrimary(run)} />}
+
+      {/* Always painted: a menu that appeared on hover pushed the button beside it. */}
+      <DropdownMenu modal={false}>
+        <Tip text={actionsLabel}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={actionsLabel}
+              className={cn(ICON_BUTTON, 'text-muted-foreground/70 hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:text-foreground')}
+            >
+              <MoreHorizontal aria-hidden className="size-4" />
+            </button>
+          </DropdownMenuTrigger>
+        </Tip>
+        <DropdownMenuContent align="end" className="min-w-52">
+          {main && (
+            <DropdownMenuItem asChild>
+              <ChatLink href={chatHref(main.name)}>
+                <MessageSquare aria-hidden />{t('agentsGrid.openAgent', { name: agentLabel(main) })}
               </ChatLink>
-            ) : (
-              <span
-                title={t('agentsGrid.noOrchestratorNothingToOpen')}
-                className="block truncate text-[14.5px] font-semibold leading-tight tracking-tight text-muted-foreground"
-              >
-                {project.name || project.slug}
-              </span>
-            )}
-            <span className="block truncate text-[10px] text-muted-foreground/60">
-              {project.slug}
-              {project.workspace ? ` · ${project.workspace}` : ''}
-            </span>
-            {pendingCommands > 0 && (
-              // Where they are decided is the mission's conversation, reached from the notification.
-              <span
-                role="status"
-                className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
-              >
-                <SquareTerminal className="size-3 shrink-0" />
-                <span className="truncate">{t('terminal.request.pendingBadge', { count: pendingCommands })}</span>
-              </span>
-            )}
-          </div>
-
-          {secondaries.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {secondaries.map((a) => (
-                <SecondaryAgent
-                  key={a.name}
-                  agent={a}
-                  state={stateByAgent.get(a.name)}
-                  origin={origins.get(a.name)}
-                />
-              ))}
-            </div>
+            </DropdownMenuItem>
           )}
+          {project.cwd && (
+            <DropdownMenuItem onSelect={openTerminal}>
+              <SquareTerminal aria-hidden />{t('agentsGrid.card.openTerminal')}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={onToggleHidden}>
+            {hidden ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+            {hidden ? t('agentsGrid.showProject') : t('agentsGrid.hideProject')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+            <Pencil aria-hidden />{t('agentsGrid.card.edit')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+
+  // The project's state lines, each with its gestures; nothing while no line has something to say.
+  const lines = shown ? (
+    <ProjectSignalSlot
+      project={project.slug}
+      mode="card"
+      asleep={reading.asleep}
+      className={cn(ONE_MARK, row && 'hidden w-60 shrink-0 sm:flex')}
+    />
+  ) : null;
+
+  const dialogs = editOpen ? (
+    <ProjectEditDialog slug={project.slug} onSaved={onEdited} onClose={() => setEditOpen(false)} />
+  ) : null;
+
+  if (row) {
+    return (
+      <TooltipProvider delayDuration={300} skipDelayDuration={300}>
+        <article
+          data-agents-context-local
+          data-project-card={project.slug}
+          data-project-layout="row"
+          data-project-signals-shown={signals}
+          onClick={onCardClick}
+          className={cn(
+            'group relative flex min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-card-foreground transition-colors', cardSurface(hidden),
+          )}
+        >
+          {avatar}
+          {identity}
+          <div className="hidden min-w-0 flex-1 md:flex">
+            <AgentStrip agents={agents} color={color} />
+          </div>
+          {lines}
+          {actions}
+          {dialogs}
+        </article>
+      </TooltipProvider>
+    );
+  }
+
+  return (
+    <TooltipProvider delayDuration={300} skipDelayDuration={300}>
+      <article
+        data-agents-context-local
+        data-project-card={project.slug}
+        data-project-signals-shown={signals}
+        onClick={onCardClick}
+        className={cn(
+          'group relative flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl p-3.5 text-card-foreground transition-colors', cardSurface(hidden),
+          shown && 'min-h-[9.5rem]',
+        )}
+      >
+        <div className="flex items-start gap-3">
+          {avatar}
+          {identity}
+          {actions}
         </div>
-      </div>
 
-      <div className="flex flex-col gap-1 pt-2">
-        <GrepaiRow watcher={watcher} busy={busy} onAct={grepaiAct} />
-        <GitRow
-          git={git}
-          busy={busy}
-          manage={manage}
-          onPush={() => gitAct('push')}
-          onFetch={() => gitAct('fetch')}
-          onCreate={() => {
-            setErr(null);
-            setCreateOpen(true);
-          }}
-        />
-        <DockerRow docker={docker} busy={busy} onAct={dockerAct} />
-        {err && <p className="break-words pl-[42px] text-[10px] text-red-500">{err}</p>}
-      </div>
+        <AgentStrip agents={agents} color={color} />
 
-      {git && (
-        <GitRemoteCreateDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-          defaultName={git.default_repo_name ?? project.slug}
-          branch={git.branch}
-          commits={git.ahead}
-          ghAccount={git.gh_account}
-          busy={busy === 'git:create-remote'}
-          error={err}
-          onSubmit={submitCreate}
-        />
-      )}
+        {lines}
 
-      {editOpen && (
-        <ProjectEditDialog
-          slug={project.slug}
-          onSaved={onEdited}
-          onClose={() => setEditOpen(false)}
-        />
-      )}
-    </article>
-  );
-}
-
-function GrepaiRow({
-  watcher,
-  busy,
-  onAct,
-}: {
-  watcher: Watcher | null;
-  busy: string | null;
-  onAct: (a: 'start' | 'stop' | 'init') => void;
-}) {
-  if (!watcher || watcher.state === 'no-cwd') {
-    return (
-      <SignalRow
-        severity={watcher?.cwd_error ? 'warn' : 'idle'}
-        label={t('agentsGrid.grepaiIndex')}
-        icon={<ScanSearch className="size-3.5" />}
-        value={cwdValue(watcher)}
-      />
-    );
-  }
-
-  const age = watcher.index_age_ms !== null ? humanAge(watcher.index_age_ms) : null;
-  const stale = watcher.index_age_ms !== null && watcher.index_age_ms > GREPAI_STALE_AFTER_MS;
-
-  if (watcher.state === 'running') {
-    return (
-      <SignalRow
-        severity={stale ? 'warn' : 'ok'}
-        label={t('agentsGrid.grepaiIndex')}
-        icon={<ScanSearch className="size-3.5" />}
-        value={stale ? t('agentsGrid.staleSince', { age: age ?? '' }) : t('agentsGrid.upToDate', { age: age ? ` · ${age}` : '' })}
-      >
-        <QuietButton
-          onClick={() => onAct('stop')}
-          disabled={busy !== null}
-          title={t('agentsGrid.stopGrepaiWatcher')}
-        >
-          <Square className="size-3" />
-        </QuietButton>
-      </SignalRow>
-    );
-  }
-
-  if (watcher.state === 'not-indexed') {
-    return (
-      <SignalRow
-        severity="idle"
-        label={t('agentsGrid.grepaiIndex')}
-        icon={<ScanSearch className="size-3.5" />}
-        value={t('agentsGrid.neverIndexed')}
-      >
-        <ActionButton
-          onClick={() => onAct('init')}
-          disabled={busy !== null}
-          title={t('agentsGrid.indexProject')}
-          tone="warn"
-        >
-          <Zap className="size-2.5" />
-          {busy === 'grepai:init' ? '…' : t('agentsGrid.index')}
-        </ActionButton>
-      </SignalRow>
-    );
-  }
-
-  return (
-    <SignalRow
-      severity="alert"
-      label={t('agentsGrid.grepaiIndex')}
-      icon={<ScanSearch className="size-3.5" />}
-      value={t('agentsGrid.watcherStopped', { age: age ? ` · ${age}` : '' })}
-    >
-      <ActionButton
-        onClick={() => onAct('start')}
-        disabled={busy !== null}
-        title={t('agentsGrid.restartGrepaiWatcher')}
-        tone="alert"
-      >
-        <Play className="size-2.5" />
-        {busy === 'grepai:start' ? '…' : t('agentsGrid.start')}
-      </ActionButton>
-    </SignalRow>
-  );
-}
-
-/** Docker line: present only when the project really has containers. Unlike
- *  the grepai index or the git remote, the absence of Docker is not a gap to
- *  fix; showing it would put a dead line on half the cards. */
-function DockerRow({
-  docker,
-  busy,
-  onAct,
-}: {
-  docker: Docker | null;
-  busy: string | null;
-  onAct: (a: 'start' | 'stop' | 'restart') => void;
-}) {
-  if (!docker || docker.state === 'no-cwd' || docker.state === 'none') return null;
-  if (docker.state === 'no-docker') {
-    return (
-      <SignalRow
-        severity="idle"
-        label={t('agentsGrid.dockerContainers')}
-        icon={<DockerIcon className="size-3.5" />}
-        value={t('agentsGrid.daemonUnreachable')}
-      />
-    );
-  }
-
-  const total = docker.containers.length;
-  const up = docker.containers.filter((c) => c.state === 'running').length;
-  const running = docker.state === 'running';
-  const host = docker.url?.replace(/^https?:\/\//, '') ?? null;
-  const value = running
-    ? t('agentsGrid.dockerRunning', { host: host ?? t('agentsGrid.containerCount', { count: total }) })
-    : docker.state === 'partial'
-      ? t('agentsGrid.dockerPartial', { up, total })
-      : t('agentsGrid.dockerStopped', { count: total });
-
-  return (
-    <SignalRow
-      severity={running ? 'ok' : docker.state === 'partial' ? 'warn' : 'idle'}
-      label={t('agentsGrid.dockerContainers')}
-      icon={<DockerIcon className="size-3.5" />}
-      value={value}
-    >
-      {docker.state !== 'running' && (
-        <ActionButton
-          onClick={() => onAct('start')}
-          disabled={busy !== null}
-          title={t('agentsGrid.startProjectContainers')}
-          tone="warn"
-        >
-          <Play className="size-2.5" />
-          {busy === 'docker:start' ? '…' : t('agentsGrid.start')}
-        </ActionButton>
-      )}
-      <QuietButton
-        onClick={() => onAct('restart')}
-        disabled={busy !== null || docker.state === 'stopped'}
-        title={t('agentsGrid.restartContainers')}
-      >
-        <RotateCw className={cn('size-3', busy === 'docker:restart' && 'animate-spin')} />
-      </QuietButton>
-      {up > 0 && (
-        <QuietButton
-          onClick={() => onAct('stop')}
-          disabled={busy !== null}
-          title={t('agentsGrid.stopContainers')}
-        >
-          <Square className="size-3" />
-        </QuietButton>
-      )}
-      {docker.url && (
-        <a
-          href={docker.url}
-          target="_blank"
-          rel="noreferrer"
-          title={t('agentsGrid.openUrl', { url: docker.url })}
-          className="inline-flex size-[22px] items-center justify-center rounded border border-transparent text-muted-foreground/50 transition-all hover:border-border hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
-        >
-          <ExternalLink className="size-3" />
-        </a>
-      )}
-    </SignalRow>
-  );
-}
-
-function GitRow({
-  git,
-  busy,
-  manage,
-  onPush,
-  onFetch,
-  onCreate,
-}: {
-  git: GitRemote | null;
-  busy: string | null;
-  manage: PermissionAccess;
-  onPush: () => void;
-  onFetch: () => void;
-  onCreate: () => void;
-}) {
-  // GitHub logo only when the remote really is one: a GitLab repository or a
-  // home-grown remote under the octocat would be a misreading.
-  const gitIcon = /github\.com/.test(git?.remote ?? '') ? (
-    <GithubIcon className="size-3.5" />
-  ) : (
-    <GitBranch className="size-3.5" />
-  );
-
-  if (!git) return <SignalRow severity="idle" label={t('agentsGrid.gitPublication')} icon={gitIcon} value="…" />;
-  if (git.state === 'no-cwd') {
-    return (
-      <SignalRow
-        severity={git.cwd_error ? 'warn' : 'idle'}
-        label={t('agentsGrid.gitPublication')}
-        icon={gitIcon}
-        value={cwdValue(git)}
-      />
-    );
-  }
-  if (git.state === 'not-a-repo') {
-    return (
-      <SignalRow severity="idle" label={t('agentsGrid.gitPublication')} icon={gitIcon} value={t('agentsGrid.notGitRepository')} />
-    );
-  }
-  if (git.state === 'no-remote') {
-    return (
-      <SignalRow
-        severity="alert"
-        label={t('agentsGrid.gitPublication')}
-        icon={gitIcon}
-        value={git.has_commits ? t('agentsGrid.unpublishedLocalOnly') : t('agentsGrid.unpublishedNoCommits')}
-      >
-        <ActionButton
-          onClick={onCreate}
-          disabled={busy !== null || !manage.allowed || !git.has_commits || !git.gh_available}
-          title={
-            manage.denied
-              ? manage.denied
-              : !git.gh_available
-                ? t('agentsGrid.ghCliMissing')
-                : !git.has_commits
-                  ? t('agentsGrid.noCommitToPublish')
-                  : t('agentsGrid.createRemoteAndPush')
-          }
-          tone="alert"
-        >
-          <CloudUpload className="size-2.5" />
-          {t('agentsGrid.publish')}
-        </ActionButton>
-      </SignalRow>
-    );
-  }
-
-  const pending = git.ahead ?? 0;
-  // The remote is only named when there is room for confusion: several remotes,
-  // or a tracked remote that is not `origin`. Otherwise it is noise.
-  const namedRemote =
-    git.remote_name && (git.remote_count > 1 || git.remote_name !== 'origin') ? git.remote_name : null;
-  const value = [
-    git.branch ?? '—',
-    pending > 0 ? t('agentsGrid.pendingPush', { count: pending }) : t('agentsGrid.upToDate', { age: '' }),
-    namedRemote,
-    git.dirty ? t('agentsGrid.uncommitted', { count: git.dirty }) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  return (
-    <SignalRow
-      severity={pending > 0 ? 'warn' : 'ok'}
-      label={t('agentsGrid.gitPublication')}
-      icon={gitIcon}
-      value={value}
-    >
-      {pending > 0 && (
-        <ActionButton
-          onClick={onPush}
-          disabled={busy !== null || !manage.allowed}
-          title={manage.denied ?? t('agentsGrid.gitPush', { count: pending })}
-          tone="warn"
-        >
-          <Upload className="size-2.5" />
-          {busy === 'git:push' ? '…' : t('agentsGrid.push', { count: pending })}
-        </ActionButton>
-      )}
-      <QuietButton
-        onClick={onFetch}
-        disabled={busy !== null || !manage.allowed}
-        title={manage.denied ?? t('agentsGrid.gitFetch')}
-      >
-        <RefreshCw className={cn('size-3', busy === 'git:fetch' && 'animate-spin')} />
-      </QuietButton>
-      {git.remote_web && (
-        <a
-          href={git.remote_web}
-          target="_blank"
-          rel="noreferrer"
-          title={git.remote ?? undefined}
-          className="inline-flex size-[22px] items-center justify-center rounded border border-transparent text-muted-foreground/50 transition-all hover:border-border hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
-        >
-          <ExternalLink className="size-3" />
-        </a>
-      )}
-    </SignalRow>
+        {dialogs}
+      </article>
+    </TooltipProvider>
   );
 }

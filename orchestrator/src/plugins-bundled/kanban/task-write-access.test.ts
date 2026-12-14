@@ -6,12 +6,17 @@
  */
 import '../../test-home.js';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
 import express from 'express';
 import { dbApi } from '../../db.js';
+import { agentDir } from '../../paths.js';
+import { writeRoles } from '../../projects.js';
 import { registerRoutes } from './routes.js';
 import { registerRoutes as registerTodoRoutes } from './project-todo-routes.js';
 await import('../../../tests/helpers/claude-provider.js');
@@ -179,6 +184,67 @@ test('PUT: the CLI\'s block gesture is accepted', async () => {
   assert.equal(dbApi.getTask(id)?.status, 'BLOCKED');
 });
 
+test('PUT: blocking a task by hand cancels the retry after a backend outage', async () => {
+  const id = seed();
+  assert.equal(dbApi.setTaskInterrupted(id, 'backend_unavailable', 'Circuit breaker opened'), 'blocked');
+
+  const reason = 'Wait for the operator';
+  const res = await put(id, 'writer', { status: 'BLOCKED', blocked_reason: reason });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal(dbApi.requeueBackendBlockedTask(id), false);
+  const task = dbApi.getTask(id);
+  assert.equal(task?.status, 'BLOCKED');
+  assert.equal(task?.blocked_reason, reason);
+  assert.equal(task?.interrupted_reason, null);
+});
+
+for (const [label, fields] of [
+  ['omitted', {}],
+  ['null', { blocked_reason: null }],
+  ['empty', { blocked_reason: '' }],
+  ['whitespace-only', { blocked_reason: ' \t ' }],
+] as const) {
+  test(`PUT: BLOCKED with blocked_reason ${label} keeps the backend retry`, async () => {
+    const id = seed();
+    assert.equal(dbApi.setTaskInterrupted(id, 'backend_unavailable', 'Circuit breaker opened'), 'blocked');
+
+    const res = await put(id, 'writer', { status: 'BLOCKED', ...fields });
+    assert.equal(res.status, 200, await res.clone().text());
+    const task = dbApi.getTask(id);
+    assert.equal(task?.status, 'BLOCKED');
+    assert.equal(task?.blocked_reason, 'Circuit breaker opened');
+    assert.equal(task?.interrupted_reason, 'backend_unavailable');
+    assert.equal(dbApi.requeueBackendBlockedTask(id), true);
+  });
+}
+
+test('PUT: a null reason on an already blocked task keeps the quota reopening time', async () => {
+  const id = seed();
+  const resetsAt = Date.now() + 60_000;
+  assert.equal(dbApi.setTaskInterrupted(id, 'rate_limit', 'Quota reached', resetsAt), 'blocked');
+
+  const res = await put(id, 'writer', { status: 'BLOCKED', blocked_reason: null });
+  assert.equal(res.status, 200, await res.clone().text());
+  const task = dbApi.getTask(id);
+  assert.equal(task?.blocked_reason, 'Quota reached');
+  assert.equal(task?.interrupted_reason, 'rate_limit');
+  assert.equal(task?.quota_resets_at, resetsAt);
+});
+
+test('POST /api/tasks/close: an explicit block clears the pending quota reopening', async () => {
+  const id = seed();
+  const resetsAt = Date.now() + 60_000;
+  assert.equal(dbApi.setTaskInterrupted(id, 'rate_limit', 'Quota reached', resetsAt), 'blocked');
+  assert.equal(dbApi.getTask(id)?.quota_resets_at, resetsAt);
+
+  const res = await call('POST', '/api/tasks/close', 'writer', { id, outcome: 'failed', reason: 'Wait for the operator' });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal(dbApi.requeueBackendBlockedTask(id), false);
+  const task = dbApi.getTask(id);
+  assert.equal(task?.status, 'BLOCKED');
+  assert.equal(task?.quota_resets_at, null);
+});
+
 // ── POST /api/tasks, promotion and DELETE /api/tasks/:id ───────────────────
 
 test('POST: anonymous is 401, kanban:read alone 403, and no task is created', async () => {
@@ -193,6 +259,39 @@ test('POST: anonymous is 401, kanban:read alone 403, and no task is created', as
 test('POST: a writer still creates a task', async () => {
   const res = await call('POST', '/api/tasks', 'writer', { title: 'Created by a writer', agent_name: 'witness', type: 'research' });
   assert.equal(res.status, 201, await res.clone().text());
+});
+
+test('POST: a code task cannot combine one project’s workspace with another project’s coder role', async () => {
+  for (const project of ['project-a', 'project-b']) {
+    const cwd = join(process.env.TIMON_HOME!, project);
+    const agent = `${project}.coder`;
+    mkdirSync(cwd);
+    execFileSync('git', ['init', '-q', cwd]);
+    dbApi.upsertProject(project, { cwd });
+    mkdirSync(agentDir(agent), { recursive: true });
+    writeFileSync(join(agentDir(agent), 'config.json'), JSON.stringify({ cwd, project, role: 'coder' }));
+    writeFileSync(join(agentDir(agent), 'system-prompt.md'), 'Test');
+  }
+  writeRoles('project-b', { code: { agent: 'project-b.coder' } });
+  const task = { title: 'Cross-project code task', type: 'code', agent_name: 'project-a.coder', project: 'project-b' };
+  const refused = await call('POST', '/api/tasks', 'writer', task);
+  assert.equal(refused.status, 400, await refused.clone().text());
+  assert.match((await refused.json() as { error: string }).error, /project-a\.coder.*project-b/);
+  assert.equal(dbApi.listTasks().some((row) => row.title === task.title), false);
+
+  const accepted = await call('POST', '/api/tasks', 'writer', { ...task, agent_name: 'project-b.coder' });
+  assert.equal(accepted.status, 201, await accepted.clone().text());
+  const { task: { id } } = await accepted.json() as { task: { id: string } };
+  assert.equal((await put(id, 'writer', { agent_name: 'project-a.coder' })).status, 400);
+  assert.equal(dbApi.getTask(id)?.agent_name, 'project-b.coder');
+
+  // No working directory of its own: the dispatcher routes it to the project's root.
+  const homeless = 'project-b.homeless';
+  mkdirSync(agentDir(homeless), { recursive: true });
+  writeFileSync(join(agentDir(homeless), 'config.json'), JSON.stringify({ project: 'project-b', role: 'coder' }));
+  writeFileSync(join(agentDir(homeless), 'system-prompt.md'), 'Test');
+  const inherited = await call('POST', '/api/tasks', 'writer', { ...task, title: 'Inherited workspace', agent_name: homeless });
+  assert.equal(inherited.status, 201, await inherited.clone().text());
 });
 
 test('POST: an unknown field is a 400 that names it, and no task is created', async () => {

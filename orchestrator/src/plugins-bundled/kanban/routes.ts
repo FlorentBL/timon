@@ -9,7 +9,7 @@ import express, { type Router } from 'express';
 import { z } from 'zod';
 import { AgentConfig, isRunning, killAgent, listAgents } from '../../agent.js';
 import { backendIdForModel, catalogClaimsModel } from '../../backends/catalog.js';
-import { asBackendName } from '../../backends/index.js';
+import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
 export { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from '../../code-gate.js';
 import { config } from '../../config/load.js';
@@ -35,6 +35,7 @@ import { concludeMerged, type Notify } from '../../integration-poller.js';
 import { applyTodoClosure } from '../../todo-closure.js';
 import { checkScheduledAtPlausibility, validateScheduledAt } from '../../task-guards.js';
 import { delegatingAgent, delegationRefusal } from '../../delegation-guard.js';
+import { chainCapHold } from '../../verification-loop.js';
 import { agentRequeueDelayMs, agentRequeueRefusal, isCorrection } from '../../crash-loop.js';
 import { loadConfig } from '../../agent-config.js';
 import { readSkillsAllowedTools } from '../../skills.js';
@@ -46,10 +47,11 @@ import {
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
+import { taskWorkspaceRefusal } from '../../task-workspace.js';
 import { taskOriginFromRequest, withTaskOrigin } from '../../task-origin.js';
 import { backendRefusal, landingRefusal, pipelineRefusal, planGroupRefusal, projectRefusal } from './task-field-guards.js';
 import { isClosingOnly, parseTaskUpdateBody } from './task-update-body.js';
-import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody } from './task-write-bodies.js';
+import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody, parseTaskRetryBody } from './task-write-bodies.js';
 import { parsePipelineCreateBody, parsePipelineRunBody, parsePipelineUpdateBody } from './pipeline-body.js';
 import { isOwnMissionTask, ownMissionTaskId } from './own-task.js';
 import { crossProjectRefusal, rejectCrossProject } from './project-fence.js';
@@ -58,6 +60,7 @@ import { countTaskAttachments, publicTaskAttachment, taskAttachmentsWithInherite
 import { apiError, type ApiErrorBody } from '../../api-error.js';
 import { pendingPermissionSummaries, type PendingPermissionSummary } from '../../permissions.js';
 import { withLandingBranchLock } from '../../landing-lock.js';
+import { dispatchWaitOf, type DispatchWait } from '../../dispatch-wait.js';
 
 /** `:id` of a series route, resolved by the shared rule (`series-service.ts`). */
 function resolveSeriesParam(req: express.Request): string | null {
@@ -124,6 +127,12 @@ function withPendingPermission(
 ): { pending_permission?: PendingPermissionSummary | null } {
   if (task.status !== 'IN_PROGRESS') return {};
   return { pending_permission: (task.mission_id && readable.get(task.mission_id)) || null };
+}
+
+/** Why a ready PENDING task has not started (#195); absent otherwise. */
+export function withDispatchWait(task: TaskRow, now = Date.now()): { dispatch_wait?: DispatchWait } {
+  const wait = dispatchWaitOf(task, now);
+  return wait ? { dispatch_wait: wait } : {};
 }
 
 /** A task as the list sends it by default: every column, long texts cut. */
@@ -242,7 +251,7 @@ const DELETE_REFUSALS: Record<Exclude<TaskDeleteResult, 'deleted'>, string> = {
   dependents: 'Other tasks depend on this task. Remove those dependencies, or delete those tasks first.',
   chain: 'This task is the root of a verification chain. Delete the whole chain (chain=1), or delete its other tasks first.',
   mission: 'This task still has a running mission. Stop the mission before deleting it.',
-  worktree: 'This task still has a worktree. Ask the project maintainer to review and dispose of it before deleting the task.',
+  worktree: 'This task still has a worktree. Review it and detach it before deleting the task.',
   pipeline: 'This task belongs to a pipeline run and must be kept for its history.',
 };
 
@@ -258,6 +267,7 @@ export function deleteRefusal(
   const hidden = outcome.blockers.length - shown.length;
   const kind: TaskLink['kind'] = result === 'chain' ? 'chain' : 'dep';
   let error = DELETE_REFUSALS[result];
+  if (result === 'worktree') error += ` Use timon worktree detach ${outcome.taskId}.`;
   if (outcome.taskId !== requested) error = `Chain task ${outcome.taskId}: ${error}`;
   if (shown.length > 0) {
     const ids = shown.slice(0, 10).map((t) => t.id).join(', ');
@@ -818,7 +828,12 @@ export function createTaskFromBody(
   if (landing) return { status: 400, json: { ...apiError('task_field_invalid', landing, { detail: landing }) } };
   // Refused here rather than BLOCKED at dispatch: the caller learns at once
   // that this host cannot run it (TODO #275).
-  const gitRefusal = gitTaskRefusal(type, { cwd: agentCwd(body.agent_name) });
+  const cwd = agentCwd(body.agent_name);
+  if (type === 'code' || type === 'merge') {
+    const detail = taskWorkspaceRefusal({ project: body.project ?? null, agent_name: body.agent_name }, cwd);
+    if (detail) return { status: 400, json: { ...apiError('task_field_invalid', detail, { detail }) } };
+  }
+  const gitRefusal = gitTaskRefusal(type, { cwd });
   if (gitRefusal) return { status: 400, json: { ...apiError('git_missing', gitRefusal) } };
   // The base becomes an argument of `git worktree add`: a leading `-` would be
   // read as a flag there. The dubious shape is refused here rather than
@@ -915,6 +930,7 @@ export function createTaskFromBody(
 export function reroutingWarning(task: TaskRow): string | null {
   let routing: TaskRouting;
   try { routing = previewTaskRouting(task); } catch { return null; }
+  if (routing.unroutable) return `task ${task.id.slice(0, 8)} will be blocked at dispatch: ${routing.unroutable}`;
   if (routing.agent === task.agent_name) return null;
   return `task ${task.id.slice(0, 8)} will be run by ${routing.agent}, not ${task.agent_name}: ` +
     `${describeRouting(task.agent_name, routing)} (backend and model follow ${routing.agent})`;
@@ -1238,6 +1254,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         attachment_count: attachmentCounts.get(t.id) ?? 0,
         ...(runner ? { run_by: runner } : {}),
         ...withPendingPermission(t, pending),
+        ...withDispatchWait(t),
         ...(codeAwaitsMerge(t, listChain) ? { awaiting_merge: true } : {}),
         // Only on a chain merged into an integration branch: 'integrated'
         // until that branch lands, then 'landed' (or 'closed').
@@ -1581,6 +1598,93 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     res.json({ series_id: seriesId, pilot_mission_id: pilot.id, attached: ids, task: scope.getTask(task.id) });
   });
 
+  // Runs a BLOCKED task again now (#282): the way out of a quota wait that the
+  // task would otherwise sit through, optionally on another agent or backend.
+  // It is the PUT's requeue with its refusals, minus everything that is not a
+  // retry: the chain (iteration, root, group, series, worktree) is not touched.
+  app.post('/api/tasks/:id/retry', (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (rejectIfDenied(req, res, 'kanban:write')) return;
+    const params = z.object({ id: z.string().min(1).max(255).regex(/^[A-Za-z0-9_-]+$/) }).safeParse(req.params);
+    if (!params.success) { res.status(400).json(apiError('task_invalid', 'Invalid task identifier.')); return; }
+    const parsed = parseTaskRetryBody(req.body ?? {});
+    if (!parsed.ok) { res.status(400).json(apiError('task_body_invalid', parsed.error, { detail: parsed.error })); return; }
+    const body = parsed.value;
+    const scope = scopedDb(viewerFromRequest(req));
+    const task = scope.getTask(params.data.id);
+    if (!task) { res.status(404).json(apiError('not_found', 'not found')); return; }
+    if (rejectCrossProject(req, res, task)) return;
+    if (task.status !== 'BLOCKED') {
+      res.status(409).json(apiError('task_retry_not_blocked',
+        `task refused: only a BLOCKED task can be retried, this one is ${task.status}`, { status: task.status }));
+      return;
+    }
+    if ((body.backend_override === undefined) !== (body.model_override === undefined)) {
+      const detail = 'backend and model go together: pass both, or neither';
+      res.status(400).json(apiError('task_field_invalid', detail, { detail }));
+      return;
+    }
+    const backendError = backendRefusal(body);
+    if (backendError) { res.status(400).json(apiError('task_field_invalid', backendError, { detail: backendError })); return; }
+    if (body.backend_override !== undefined) {
+      const slugs = backendCatalog().find((b) => b.id === body.backend_override)?.models.map((m) => m.slug) ?? [];
+      if (slugs.length > 0 && !slugs.includes(body.model_override ?? '')) {
+        const detail = `model "${body.model_override}" is not a model of backend "${body.backend_override}" (available: ${slugs.join(' | ')})`;
+        res.status(400).json(apiError('task_field_invalid', detail, { detail }));
+        return;
+      }
+    }
+    const reassigned = body.agent_name !== undefined && body.agent_name !== task.agent_name;
+    if (reassigned) {
+      const refusal = delegationRefusal(req, body.agent_name!);
+      if (refusal) {
+        res.status(403).json(apiError('orchestration_denied', `task refused: ${refusal}`, { detail: refusal }));
+        return;
+      }
+    }
+    const agent = body.agent_name ?? task.agent_name;
+    const overrideRefusal = taskOverrideDenied(req, body, agent, reassigned ? task : null, task);
+    if (overrideRefusal) {
+      forbidden(req, res, { kind: 'override', reason: overrideRefusal });
+      return;
+    }
+    if (reassigned && (task.type === 'code' || task.type === 'merge')) {
+      const detail = taskWorkspaceRefusal({ project: task.project, agent_name: agent }, agentCwd(agent));
+      if (detail) { res.status(400).json(apiError('task_field_invalid', detail, { detail })); return; }
+    }
+    // Same budget as a requeue through the PUT: an agent's retry of a task that
+    // keeps dying is refused, a person's resets it.
+    const retrier = delegatingAgent(req);
+    if (retrier !== null) {
+      const refusal = agentRequeueRefusal(task, reassigned || body.backend_override !== undefined);
+      if (refusal) {
+        auditRequest(req, 'task.requeue_refused', task.id);
+        res.status(409).json(apiError('crash_loop', refusal, { detail: refusal }));
+        return;
+      }
+    }
+    const hold = chainCapHold(task);
+    if (hold) {
+      auditRequest(req, 'task.requeue_refused', task.id);
+      res.status(409).json(apiError('verification_cap_held',
+        `task refused: chain root ${hold.rootId} reached the review cap; a person lifts it by moving that root off BLOCKED, then retries this task`));
+      return;
+    }
+    if (reassigned || body.backend_override !== undefined) {
+      dbApi.updateTask(task.id, {
+        agentName: body.agent_name,
+        backendOverride: body.backend_override,
+        modelOverride: body.model_override,
+      });
+    }
+    // Clears the blocked reason, the interruption cause and the quota wait with
+    // the status, so the dispatcher no longer holds the task for the reopening.
+    dbApi.updateTaskStatus(task.id, 'PENDING');
+    if (retrier === null) dbApi.resetTaskRequeues(task.id);
+    auditRequest(req, 'task.retry', `${task.id}${reassigned ? ` agent:${agent}` : ''}${body.backend_override ? ` backend:${body.backend_override}` : ''}`);
+    res.json({ task: scope.getTask(task.id) });
+  });
+
   app.get('/api/tasks/:id', (req, res) => {
     const scope = scopedDb(viewerFromRequest(req));
     const task = scope.getTask(req.params.id);
@@ -1592,6 +1696,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       ...task, effective_backend: backend, effective_model: model, attachments,
       ...(runner ? { run_by: runner } : {}),
       ...withPendingPermission(task, readablePendingPermissions([task], scope)),
+      ...withDispatchWait(task),
     } });
   });
 
@@ -1641,6 +1746,20 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         return;
       }
     }
+    // The review cap is lifted on the chain's root, never by requeuing one of
+    // its rounds: a pilot reading `changes_requested` took a DONE last round
+    // back to PENDING and got a fourth round. The dispatcher would block the
+    // round again; refusing here says why at once, and spares a pilot a wake
+    // per retry.
+    if (normalizeTaskStatusInput(body.status) === 'PENDING' && task.status !== 'PENDING') {
+      const hold = chainCapHold(task);
+      if (hold) {
+        auditRequest(req, 'task.requeue_refused', task.id);
+        res.status(409).json(apiError('verification_cap_held',
+          `task refused: chain root ${hold.rootId} reached the review cap; a person lifts it by moving that root off BLOCKED, then requeues this task`));
+        return;
+      }
+    }
     // A running task put back in the queue while its mission still runs: the
     // next tick would launch a second agent in the same worktree (TODO #1263,
     // night of 29/11/2026). Stopping the mission is what frees the task.
@@ -1683,6 +1802,12 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       }
       type = body.type;
     }
+    const nextType = type ?? task.type;
+    if ((reassigned || nextType !== task.type) && (nextType === 'code' || nextType === 'merge')) {
+      const agent = body.agent_name ?? task.agent_name;
+      const detail = taskWorkspaceRefusal({ project: task.project, agent_name: agent }, agentCwd(agent));
+      if (detail) { res.status(400).json(apiError('task_field_invalid', detail, { detail })); return; }
+    }
     const schedWarning = checkScheduledAtPlausibility(sched.value, Date.now());
     if (schedWarning) console.warn(`[tasks] ${schedWarning}`);
 
@@ -1700,7 +1825,10 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       // already carry its idea when `task_done` fires.
       if (todo.value !== undefined) dbApi.setTaskTodoId(req.params.id, todo.value);
       const nextStatus = normalizeTaskStatusInput(body.status);
-      if (nextStatus && nextStatus !== task.status) {
+      // Only a nonblank reason can replace an existing block and cancel its retry.
+      // A client may send null to leave the reason unchanged.
+      const replacesBlock = nextStatus === 'BLOCKED' && task.status === 'BLOCKED' && !!body.blocked_reason?.trim();
+      if (nextStatus && (nextStatus !== task.status || replacesBlock)) {
         // Terminal status: exactly the same path as `POST /api/tasks/close`
         // (code gate, transition, process stop). The non-terminal statuses
         // have neither a gate nor a process to stop.

@@ -5,6 +5,8 @@
 
 > **PluginWorkflowExecutorContext** = [`PluginIntegrationCallContext`](PluginIntegrationCallContext.md) & `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Type Declaration
 
 ### config
@@ -14,6 +16,8 @@
 ### idempotencyKey
 
 > `readonly` **idempotencyKey**: `string`
+
+Stable for retries of this node within this run; a new pass of a loop edge is a new operation with its own key.
 
 ### input
 

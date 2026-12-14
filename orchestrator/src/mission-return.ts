@@ -24,11 +24,28 @@
  * follow-up work. Only the trigger of the MESSAGE enqueue moves.
  */
 import { randomUUID } from 'node:crypto';
-import { dbApi } from './db.js';
+import { db, dbApi } from './db.js';
 import { decodeDaemonMessage } from './daemon-message.js';
 import { truncateFinalReport } from './wake-digest.js';
 
 export type MissionReturnStatus = 'completed' | 'failed' | 'terminated';
+
+/** Older versions queued a generic return from each workflow node to its pilot,
+ * on top of the engine's report. Pinned to a live pilot mission, it escapes the
+ * stale-message expiry and would wake the pilot after its run ended. */
+export function discardLegacyWorkflowReturns(): void {
+  db.prepare(
+    `UPDATE agent_messages AS message SET status = 'expired'
+     WHERE status = 'pending' AND kind = 'notification'
+       AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.kind') END = 'mission_complete'
+       AND EXISTS (
+         SELECT 1 FROM missions node JOIN missions pilot ON pilot.id = node.parent_mission_id
+         WHERE node.id = message.from_mission AND pilot.id = message.to_mission
+           AND node.workflow_node_id IS NOT NULL AND pilot.workflow_node_id IS NULL
+           AND node.workflow_run_id = pilot.workflow_run_id
+       )`,
+  ).run();
+}
 
 /**
  * Enqueue the return of `missionId` into its pilot's inbox, unless it has
@@ -37,6 +54,7 @@ export type MissionReturnStatus = 'completed' | 'failed' | 'terminated';
  * Nothing is sent when:
  *  - there is no `parent_agent` lineage, or the pilot is the mission's own agent
  *    (self-notification is useless);
+ *  - the mission runs a workflow node (the engine already reports it);
  *  - THIS mission's task already reported at closure (`tasks.return_notified`,
  *    posted by `wake.ts handleTaskDone` / `handleTaskBlocked`);
  *  - the mission already reported for this turn (`missions.return_notified`).
@@ -50,6 +68,11 @@ export function enqueueMissionReturn(
   const m = dbApi.getMission(missionId);
   if (!m || !m.parent_agent) return false;
   if (m.parent_agent === m.agent_name) return false;
+  // A workflow node reports to its pilot through the engine (`workflow-report:`
+  // rows, `finishAgentNode`), crash included. A second, generic return is pinned
+  // to the pilot mission, so it escapes the inbox expiry and wakes the pilot
+  // long after its run ended.
+  if (m.workflow_node_id) return false;
   const task = m.task_id ? dbApi.getTask(m.task_id) : null;
   if (task && dbApi.isTaskReturnNotified(task.id)) return false;
   if (dbApi.isMissionReturnNotified(missionId)) return false;

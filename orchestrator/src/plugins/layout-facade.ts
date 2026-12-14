@@ -32,13 +32,13 @@ import { currentGallery } from './runtime.js';
 
 import type {
   PluginLayoutErrorCode, PluginPresetInput, PluginLayoutReceipt, PluginLayoutProposal, ScopedLayout,
-} from './contract/layout.js';
-export type { ScopedLayout } from './contract/layout.js';
+} from './sdk-contract/layout.js';
+export type { ScopedLayout } from './sdk-contract/layout.js';
 export type {
   PluginLayoutErrorCode, PluginLayoutTarget, PluginLayoutSnapshot, PluginLayoutProposalInput,
   PluginWidgetsProposalInput, PluginIslandsProposalInput, PluginNavProposalInput, PluginNavigateInput,
   PluginPresetInput, PluginLayoutReceipt, PluginLayoutProposalKind, PluginLayoutProposal,
-} from './contract/layout.js';
+} from './sdk-contract/layout.js';
 
 export class PluginLayoutError extends Error {
   constructor(

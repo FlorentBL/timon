@@ -72,7 +72,7 @@ type NormalizedEvent = import('../backends/types.js').NormalizedEvent;
 type Dialect = import('../backends/types.js').Dialect;
 type NativeProviderDefinition = import('../backends/engine/definition.js').NativeProviderDefinition;
 
-const ARGS = ['--acp', '--approval-mode', 'default'];
+const ARGS = ['--acp', '--approval-mode', 'auto'];
 const dialect = (): Dialect => getDialect('qwen') as Dialect;
 
 function opts(over: Partial<BuildSpawnOpts> = {}, cfg: Partial<BuildSpawnOpts['cfg']> = {}): BuildSpawnOpts {
@@ -175,7 +175,7 @@ test('the profile names its program, pins the verified version, invents no model
   assert.equal(QWEN_PROFILE.envFrom, undefined);
 });
 
-test('buildSpawn: `qwen --acp --approval-mode default`; nothing goes on stdin or argv', async () => {
+test('buildSpawn: an `auto` mission is `qwen --acp --approval-mode auto`; nothing goes on stdin or argv', async () => {
   const o = opts();
   const spawn = await buildUnderSeal('qwen', o);
   assert.match(spawn.cmd, /qwen/);
@@ -183,6 +183,36 @@ test('buildSpawn: `qwen --acp --approval-mode default`; nothing goes on stdin or
   assert.equal(spawn.initialStdin, null);
   assert.equal(spawn.cwd, o.cfg.cwd);
   assert.ok(!spawn.args.some((a) => a.includes(o.systemPrompt) || a.includes(o.message)));
+});
+
+test('every permission mode launches Qwen Code in its own matching approval mode, never above it', async () => {
+  const cases: Array<[string | undefined, string]> = [
+    ['plan', 'plan'],
+    ['default', 'default'],
+    ['acceptEdits', 'auto-edit'],
+    ['auto', 'auto'],
+    ['dontAsk', 'default'],
+    ['bypassPermissions', 'yolo'],
+    // Sandbox names still stored by older agents.
+    ['read-only', 'plan'],
+    ['workspace-write', 'auto'],
+    ['danger-full-access', 'yolo'],
+    // Unset asks for everything; a value Timon does not know runs nothing.
+    [undefined, 'default'],
+    ['yolo', 'plan'],
+    ['typo', 'plan'],
+  ];
+  for (const [mode, expected] of cases) {
+    const spawn = await buildUnderSeal('qwen', opts({}, { permission_mode: mode }));
+    assert.deepEqual(spawn.args, ['--acp', '--approval-mode', expected], String(mode));
+  }
+});
+
+test('a daemon one-shot always opens in `plan`: Qwen Code\'s judge never runs what a transcript asks', async () => {
+  for (const mode of ['auto', 'bypassPermissions', undefined]) {
+    const spawn = await buildUnderSeal('qwen', opts({ oneShot: true }, { permission_mode: mode }));
+    assert.deepEqual(spawn.args, ['--acp', '--approval-mode', 'plan'], String(mode));
+  }
 });
 
 test('through the backend: Qwen Code asks, Timon\'s card answers', async () => {
@@ -199,9 +229,15 @@ test('through the backend: Qwen Code asks, Timon\'s card answers', async () => {
   }
 });
 
-test('only `plan` switches the agent\'s own mode; every other permission mode keeps `default`, where it asks', async () => {
-  assert.deepEqual({ ...QWEN_AGENT.sessionModes }, { plan: 'plan' });
-  const cases = [['plan', 'mode:plan via:set_mode'], ['default', /^mode:default /], ['acceptEdits', /^mode:default /], ['auto', /^mode:default /], ['bypassPermissions', /^mode:default /]] as const;
+test('the session mode follows the same table, by ids Qwen Code announces', async () => {
+  assert.deepEqual({ ...QWEN_AGENT.sessionModes }, {
+    plan: 'plan', default: 'default', acceptEdits: 'auto-edit', auto: 'auto', dontAsk: 'default', bypassPermissions: 'yolo',
+  });
+  const announced = RECORDED_SESSION_NEW.modes.availableModes.map((m) => m.id);
+  for (const [mode, id] of Object.entries(QWEN_AGENT.sessionModes ?? {})) assert.ok(announced.includes(id), `${mode} → ${id}`);
+  // The generic stand-in announces `default`, `plan` and `accept-edits`: a mapped mode it does not
+  // announce keeps the one the session opened in, which the launch already set.
+  const cases = [['plan', 'mode:plan via:set_mode'], ['default', /^mode:default /], ['auto', /^mode:default /]] as const;
   for (const [mode, expected] of cases) {
     const s = open({ permission_mode: mode }, { FAKE_ACP_MODES: '1' });
     try {
@@ -244,7 +280,7 @@ test('the model list comes from the agent\'s own `session/new`, started with the
   const resolved = await entry.runtimeFor();
   const found = await dialect().discoverModels!(resolved.runtime);
   assert.deepEqual(found.map((model) => (typeof model === 'string' ? model : model.slug)), ['$runtime|openai|qwen3-coder-plus(openai)']);
-  assert.deepEqual(JSON.parse(readFileSync(ARGV_FILE, 'utf8')), ARGS);
+  assert.deepEqual(JSON.parse(readFileSync(ARGV_FILE, 'utf8')), ['--acp'], 'the probe opens a session and runs no tool: no approval mode');
 });
 
 /* ── The version floor ─────────────────────────────────────────────────── */

@@ -29,13 +29,13 @@ import { integrationRequestIdentity } from './integration-host.js';
 
 import type {
   PluginTodoEventKind, PluginTodoEventLink, PluginTodoEvent, PluginTodoEventHandler,
-} from './contract/todos.js';
+} from './sdk-contract/todos.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginTodoEventKind, PluginTodoOrigin, PluginTodoEventLink, PluginTodoDoneEvent,
   PluginTodoResolvedEvent, PluginTodoDeletedEvent, PluginTodoEvent, PluginTodoEventMap,
   PluginTodoEventHandler,
-} from './contract/todos.js';
+} from './sdk-contract/todos.js';
 
 export const PLUGIN_TODO_EVENT_KINDS = Object.freeze(['todo_done', 'todo_resolved', 'todo_deleted'] as const);
 /** `PluginTodoEventKind` spells this list out in the public contract; compilation fails if they part. */

@@ -165,3 +165,26 @@ test('the human summary travels in the task_closed return', async () => {
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.summary, 'Le bouton Exporter marche.');
 });
+
+test('the return of a review that stops its chain on the cap says so, an earlier round does not', async () => {
+  const { VERIFICATION_MAX_ITERATIONS } = await import('./verification-loop.js');
+  const rootId = randomUUID();
+  dbApi.createTask(rootId, 'volet plafonné', 'p.coder', { type: 'code' });
+  const caps: Record<number, unknown> = {};
+  for (const iteration of [VERIFICATION_MAX_ITERATIONS - 1, VERIFICATION_MAX_ITERATIONS]) {
+    const reviewId = randomUUID();
+    const missionId = randomUUID();
+    dbApi.createTask(reviewId, `review iter:${iteration}`, 'p.reviewer', { type: 'review' });
+    dbApi.setTaskVerificationMeta(reviewId, iteration, rootId);
+    dbApi.createMission(missionId, 'p.reviewer', `review iter:${iteration}`);
+    dbApi.assignTaskMission(reviewId, missionId);
+    dbApi.updateTaskStatus(reviewId, 'DONE', { doneComment: 'verdict: changes_requested\n\nencore un défaut' });
+    handleTaskDone(reviewId);
+    const sent = dbApi.listInbox('_main', { limit: 50 })
+      .map((m) => JSON.parse(m.payload) as { kind?: string; task_id?: string; review_cap_reached?: number })
+      .find((p) => p.kind === 'task_closed' && p.task_id === reviewId);
+    caps[iteration] = sent?.review_cap_reached;
+  }
+  assert.equal(caps[VERIFICATION_MAX_ITERATIONS - 1], undefined);
+  assert.equal(caps[VERIFICATION_MAX_ITERATIONS], VERIFICATION_MAX_ITERATIONS);
+});

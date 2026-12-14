@@ -34,13 +34,13 @@ import { integrationRequestIdentity } from './integration-host.js';
 import { grantedKanbanProjects } from './policy.js';
 import { projectOfTask, toPluginTask } from './tasks-facade.js';
 
-import type { PluginTaskEventKind, PluginTaskEvent, PluginTaskEventHandler } from './contract/tasks.js';
+import type { PluginTaskEventKind, PluginTaskEvent, PluginTaskEventHandler } from './sdk-contract/tasks.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginTaskEventKind, PluginTaskOrigin, PluginTaskCreatedEvent, PluginTaskUpdatedEvent,
   PluginTaskAssignedEvent, PluginTaskUnblockedEvent, PluginTaskDeletedEvent, PluginTaskEvent,
   PluginTaskEventMap, PluginTaskEventHandler,
-} from './contract/tasks.js';
+} from './sdk-contract/tasks.js';
 
 export const PLUGIN_TASK_EVENT_KINDS = Object.freeze([
   'task_created', 'task_updated', 'task_assigned', 'task_deleted', 'task_unblocked',

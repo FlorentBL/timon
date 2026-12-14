@@ -184,7 +184,7 @@
     },
     "search": {
       "placeholder": "エージェントを検索…",
-      "label": "名前、プロジェクト、ポール、チームでエージェントを検索",
+      "label": "名前、プロジェクト、ワークスペース、チームでエージェントを検索",
       "clear": "検索をクリア",
       "ratio": "{count}/{total}",
       "count": "一致するエージェント {count} 体",
@@ -255,11 +255,13 @@
       "exhausted": "アカウントのクレジット切れ",
       "backend_unavailable": "バックエンドを利用不可",
       "overloaded": "モデルが過負荷",
+      "request_refused": "プロバイダーがリクエストを拒否",
       "permission_denied": "権限が拒否された",
       "killed": "プロセスが強制終了された",
       "stopped": "手動で停止",
       "timeout": "ターンの無応答が長すぎる",
       "turn_budget": "ターンの予算に到達",
+      "tool_loop": "同じツール呼び出しの繰り返し",
       "crash": "予期しない停止",
       "unknown": "原因不明"
     },

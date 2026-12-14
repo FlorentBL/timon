@@ -104,6 +104,7 @@ export function resultSuccessEvent(done: { usage?: TokenUsage; totalCostUsd?: nu
       subtype: 'success',
       is_error: false,
       total_cost_usd: done.totalCostUsd ?? 0,
+      ...(done.totalCostUsd !== undefined ? { cost_scope: 'turn' } : {}),
       ...(usage
         ? {
           usage: {
@@ -130,6 +131,7 @@ export function resultErrorEvent(failure: { error: string; apiErrorStatus?: numb
       is_error: true,
       error: failure.error,
       total_cost_usd: failure.totalCostUsd ?? 0,
+      ...(failure.totalCostUsd !== undefined ? { cost_scope: 'turn' } : {}),
       ...(failure.apiErrorStatus !== undefined ? { api_error_status: failure.apiErrorStatus } : {}),
     },
   };

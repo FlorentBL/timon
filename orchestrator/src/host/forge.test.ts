@@ -2,8 +2,8 @@ import '../test-home.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  actionsJobOf, assertNoForce, CHECK_LOG_TAIL_CHARS, deleteBranchArguments, CHECK_LOG_TAIL_LINES, checkLogTail, FORGE_BODY_LIMIT, FORGE_TITLE_LIMIT, githubForge, githubRepoFromUrl, gitTransport, ISSUE_COMMENT_LIMIT, ISSUE_LIST_LIMIT,
-  parseGeneralReviews, parsePullRequestBranch, parsePullRequestChecks, GENERAL_REVIEW_LIMIT, pushArguments, pushCommitArguments, redactedOutput, REVIEW_THREAD_BODY_LIMIT, REVIEW_THREAD_LIMIT, type GitRunner,
+  actionsJobOf, assertNoForce, CHECK_LOG_TAIL_CHARS, deleteBranchArguments, CHECK_LOG_TAIL_LINES, checkLogTail, FORGE_TITLE_LIMIT, githubForge, githubRepoFromUrl, gitTransport, ISSUE_BODY_LIMIT, ISSUE_COMMENT_LIMIT, ISSUE_LIST_LIMIT,
+  parseGeneralReviews, parsePullRequestBranch, parsePullRequestChecks, GENERAL_REVIEW_LIMIT, readWithoutRefusedFields, refusedPullFields, pushArguments, pushCommitArguments, redactedOutput, REVIEW_THREAD_BODY_LIMIT, REVIEW_THREAD_LIMIT, type GitRunner,
 } from './forge.js';
 import type { GhRunner } from './gh.js';
 import type { ExecOpts } from './types.js';
@@ -252,6 +252,74 @@ test('the checks of our pull request carry its merge state, labels and closing i
   assert.match(calls[0]!.args.join(' '), /--json=.*mergeStateStatus.*closingIssuesReferences/);
 });
 
+/** A gh that refuses `refuse` with `stderr` while it is asked, and answers `{state:'OPEN'}` once it is not. */
+function refusingGh(refuse: string, stderr: string) {
+  const asked: string[] = [];
+  const run: GhRunner = async (args) => {
+    const json = args.find((a) => a.startsWith('--json=')) ?? '';
+    asked.push(json);
+    if (json.includes(refuse)) return { code: 1, stdout: '', stderr };
+    return { code: 0, stdout: JSON.stringify({ state: 'OPEN', title: 't', statusCheckRollup: [] }), stderr: '' };
+  };
+  return { run, asked };
+}
+
+test('checks a fine-grained token cannot read leave the rest of the pull request readable', async () => {
+  const { run, asked } = refusingGh('statusCheckRollup',
+    'GraphQL: Resource not accessible by personal access token (repository.pullRequest.commits.nodes.0.commit.statusCheckRollup)');
+  const out = await githubForge(null, { gh: run }).pullRequestChecks('a/b', 9);
+  assert.ok(out.ok, 'one unreadable field no longer fails the whole read');
+  assert.equal(out.view.title, 't');
+  assert.deepEqual(out.view.unreadable, ['statusCheckRollup'], 'no checks read is said, not shown as none');
+  assert.equal(asked.length, 2);
+  assert.doesNotMatch(asked[1]!, /statusCheckRollup/);
+  assert.match(asked[1]!, /closingIssuesReferences/, 'only the refused field is dropped');
+});
+
+test('a gh that does not know closingIssuesReferences reads the pull request without it', async () => {
+  const { run, asked } = refusingGh('closingIssuesReferences',
+    'Unknown JSON field: "closingIssuesReferences"\nAvailable fields:\n  additions\n  statusCheckRollup\n');
+  const forge = githubForge(null, { gh: run });
+  const checks = await forge.pullRequestChecks('a/b', 9);
+  assert.ok(checks.ok);
+  assert.deepEqual(checks.view.unreadable, ['closingIssuesReferences']);
+  assert.match(asked[1]!, /statusCheckRollup/, 'a field gh lists as known stays asked');
+  // The list and the details retry the same way: two calls each, the second without the field.
+  await forge.listOpenPullRequests('a/b');
+  await forge.pullRequestDetails('a/b', 9);
+  assert.equal(asked.length, 6);
+  assert.match(asked[2]!, /closingIssuesReferences/);
+  assert.doesNotMatch(asked[3]!, /closingIssuesReferences/);
+  assert.match(asked[4]!, /closingIssuesReferences/);
+  assert.doesNotMatch(asked[5]!, /closingIssuesReferences/);
+});
+
+test('a failure no field causes stays a failure, and an unknown required field asks for a newer gh', async () => {
+  const notFound = refusingGh('state', 'GraphQL: Could not resolve to a PullRequest with the number of 9.');
+  const out = await githubForge(null, { gh: notFound.run }).pullRequestChecks('a/b', 9);
+  assert.ok(!out.ok);
+  assert.equal(out.code, 'gh_failed');
+  assert.equal(notFound.asked.length, 1, 'nothing is retried');
+  const unknown = refusingGh('state', 'Unknown JSON field: "mergeStateStatus"\nAvailable fields:\n  state\n');
+  const old = await githubForge(null, { gh: unknown.run }).pullRequestChecks('a/b', 9);
+  assert.ok(!old.ok);
+  assert.match(old.reason, /install gh 2\.72\.0 or newer/);
+});
+
+test('the refused fields are the ones the error blames, and the retries end', async () => {
+  const asked = ['state', 'statusCheckRollup', 'closingIssuesReferences'];
+  assert.deepEqual(refusedPullFields('Resource not accessible by integration', asked), ['statusCheckRollup', 'closingIssuesReferences']);
+  assert.deepEqual(refusedPullFields('HTTP 404: Not Found', asked), []);
+  assert.deepEqual(refusedPullFields('Unknown JSON field: "closingIssuesReferences"\nAvailable fields:\n  statusCheckRollup', asked), ['closingIssuesReferences']);
+  let calls = 0;
+  const out = await readWithoutRefusedFields(asked, async () => {
+    calls += 1;
+    return { ok: true, result: { code: 1, stdout: '', stderr: 'Resource not accessible by personal access token' } };
+  });
+  assert.equal(out.ok, false, 'a refusal that outlives the optional fields fails the read');
+  assert.equal(calls, 2);
+});
+
 function threadsAnswer(nodes: unknown[], totalCount = nodes.length): string {
   return JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { totalCount, nodes } } } } });
 }
@@ -401,13 +469,13 @@ test('issues: a failure or an odd answer is never a list, and carries no token',
 });
 
 test('one issue: its text bounded and stripped of control characters, its state and reason', async () => {
-  const body = `Steps\u0007 to reproduce\n${'y'.repeat(FORGE_BODY_LIMIT)}`;
+  const body = `Steps\u0007 to reproduce\n${'y'.repeat(ISSUE_BODY_LIMIT)}`;
   const { run, calls } = recorder({ stdout: JSON.stringify({ ...ISSUE, state: 'CLOSED', stateReason: 'NOT_PLANNED', body, comments: [{ body: 'dropped' }] }) });
   const out = await githubForge(null, { gh: run }).issueDetails('acme/app', 212);
   assert.ok(out.ok);
   assert.equal(out.issue.state, 'closed');
   assert.equal(out.issue.stateReason, 'not_planned');
-  assert.equal(out.issue.body.length, FORGE_BODY_LIMIT);
+  assert.equal(out.issue.body.length, ISSUE_BODY_LIMIT);
   assert.equal(out.issue.bodyTruncated, true);
   assert.ok(out.issue.body.startsWith('Steps to reproduce\n'));
   assert.ok(!('comments' in out.issue));
@@ -417,6 +485,14 @@ test('one issue: its text bounded and stripped of control characters, its state 
   assert.ok(open.ok);
   assert.equal(open.issue.bodyTruncated, false);
   assert.equal(open.issue.stateReason, null);
+
+  // A long issue, its acceptance criteria last, arrives whole: they are what
+  // an agent plans from.
+  const long = `${'x'.repeat(12_000)}\n## Acceptance criteria\n- the end`;
+  const whole = await githubForge(null, { gh: recorder({ stdout: JSON.stringify({ ...ISSUE, body: long, stateReason: '' }) }).run }).issueDetails('acme/app', 212);
+  assert.ok(whole.ok);
+  assert.equal(whole.issue.body, long);
+  assert.equal(whole.issue.bodyTruncated, false);
 });
 
 test('one issue: an odd number, a failure or an odd answer is never an issue', async () => {

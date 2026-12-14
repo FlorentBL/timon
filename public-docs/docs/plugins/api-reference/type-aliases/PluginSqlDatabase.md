@@ -5,6 +5,11 @@
 
 > **PluginSqlDatabase** = `object`
 
+The plugin's own SQLite database (API 15, permission `storage:sql`): a file of
+its own under its data folder, migrated by the core from the manifest's
+`migrations` folder before `apply`. Synchronous, like the queries it runs.
+`ATTACH`, `DETACH` and `load_extension` are refused.
+
 ## Methods
 
 ### prepare()
@@ -26,6 +31,8 @@
 ### transaction()
 
 > **transaction**\<`T`\>(`fn`): `T`
+
+Runs `fn` in one transaction: everything or nothing.
 
 #### Type Parameters
 

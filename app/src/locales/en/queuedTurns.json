@@ -1,0 +1,23 @@
+{
+  "queuedTurns": {
+    "title": "Queued ({count})",
+    "clearAll": "Clear all",
+    "clearConfirm": "Remove every queued message?",
+    "clearYes": "Remove",
+    "clearNo": "Keep",
+    "replyTo": "Replying to: {excerpt}",
+    "noText": "(attachments only)",
+    "attachments": "{count, plural, one {# attachment} other {# attachments}}",
+    "editLabel": "Edit the queued message",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "sendNow": "Send now",
+    "sendNowFiles": "A message with files cannot redirect the running turn: it stays queued.",
+    "sendNowRefused": "The agent did not take the message now: it stays queued.",
+    "attachmentsLost": "Some attachments are too large to keep: they will be lost if you reload the page."
+  }
+}

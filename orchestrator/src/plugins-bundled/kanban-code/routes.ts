@@ -16,9 +16,9 @@ import { scopedDb } from '../../users/scoped-db.js';
 import { createTaskWorktree, detachTaskWorktree, disposeTaskWorktree, WorktreeServiceError } from '../../worktree-service.js';
 import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { isOwnMissionTask } from '../kanban/own-task.js';
-import { rejectCrossProject } from '../kanban/project-fence.js';
+import { crossProjectRefusal, rejectCrossProject } from '../kanban/project-fence.js';
 import { mergeCloseRefusal, pullRequestCloseRefusal } from '../kanban/routes.js';
-import { parseEmptyBody, parseMergedShaBody, parseWorktreeCreateBody } from '../kanban/task-write-bodies.js';
+import { parseMergedShaBody, parseWorktreeCreateBody, parseWorktreeDetachBody } from '../kanban/task-write-bodies.js';
 import { apiError } from '../../api-error.js';
 
 export function registerRoutes(app: Router): void {
@@ -65,13 +65,17 @@ export function registerRoutes(app: Router): void {
   app.post('/api/tasks/:id/worktree/detach', async (req, res) => {
     if (!requireAuth(req, res)) return;
     if (rejectIfDenied(req, res, 'kanban:write')) return;
-    const parsed = parseEmptyBody(req.body);
+    const parsed = parseWorktreeDetachBody(req.body);
     if (!parsed.ok) { res.status(400).json(apiError('task_body_invalid', parsed.error, { detail: parsed.error })); return; }
-    const task = scopedDb(viewerFromRequest(req)).getTask(req.params.id);
+    const scope = scopedDb(viewerFromRequest(req));
+    const task = scope.getTask(req.params.id);
     if (!task) { res.status(404).json(apiError('task_not_found', 'Task not found.')); return; }
     if (rejectCrossProject(req, res, task)) return;
     try {
-      res.json({ ok: true, ...(await detachTaskWorktree(task)) });
+      res.json({ ok: true, ...(await detachTaskWorktree(task, {
+        discard: parsed.value.discard,
+        canDetach: (owner) => scope.getTask(owner.id) !== undefined && crossProjectRefusal(req, owner) === null,
+      })) });
     } catch (err) { answer(res, err); }
   });
 

@@ -25,11 +25,15 @@ export const INTERRUPTION_REASONS = [
   'exhausted',
   'backend_unavailable',
   'overloaded',
+  'request_refused',
   'permission_denied',
   'killed',
   'stopped',
   'timeout',
   'turn_budget',
+  'tool_loop',
+  'step_limit',
+  'token_budget',
   'crash',
   'unknown',
 ] as const;
@@ -70,6 +74,7 @@ const LABELS: Record<InterruptionReason, string> = {
   overloaded:
     'the provider reported the model at capacity (overloaded) — transient; the task '
     + 'moves to its fallback backend when one exists, otherwise it is replayed later',
+  request_refused: 'the provider rejected the request. Check the selected model and the provider error before restarting',
   permission_denied:
     'permission denied on a tool use (the CLI stops dead, the task is not closed out)',
   killed: 'process killed (manual stop or idle-mission reap)',
@@ -83,6 +88,12 @@ const LABELS: Record<InterruptionReason, string> = {
   // past `TIMON_REAP_TURN_MAX_MS`. Calling that "hung" sent people looking for
   // a frozen process that never existed (TIM-0094).
   turn_budget: 'turn ran past its duration budget while still active (turn budget reap)',
+  // Distinct from `turn_budget`: the turn was short, the agent was calling the
+  // same tool for the same result over and over (`tool-loop-guard.ts`).
+  tool_loop: 'the agent repeated the same tool call with the same result after being warned (tool loop breaker)',
+  // Opt-in ceilings (`usage-guard.ts`): the agent was warned at 80 %, then stopped.
+  step_limit: 'the turn reached its limit of tool calls (TIMON_MAX_STEPS_PER_TURN)',
+  token_budget: 'the mission reached its token budget (TIMON_MISSION_TOKEN_BUDGET)',
   crash: 'unexpected stop of the process or of the orchestrator',
   unknown:
     'undetermined cause — the process died without closing the task out and its '
@@ -185,6 +196,10 @@ export function interruptionMessage(
  *   - `turn_budget`: the turn was alive and working for hours. Replaying it
  *     identically would most likely burn the same budget again, up to
  *     `MAX_SYSTEM_REQUEUES` times over.
+ *   - `tool_loop`: the agent could not get past one step; the same brief on
+ *     the same backend meets the same wall.
+ *   - `step_limit`, `token_budget`: a ceiling the operator set; replaying the
+ *     same brief would spend up to it again.
  */
 const REQUEUEABLE: readonly InterruptionReason[] = ['killed', 'timeout', 'crash', 'overloaded'];
 
@@ -277,5 +292,5 @@ export function triggersBackendFallback(reason: InterruptionReason): boolean {
  * exhaust every task of the series), and `stopped`, which a human chose.
  */
 export function countsTowardCrashLoop(reason: InterruptionReason): boolean {
-  return !triggersBackendFallback(reason) && reason !== 'stopped';
+  return !triggersBackendFallback(reason) && reason !== 'stopped' && reason !== 'request_refused';
 }

@@ -5,7 +5,7 @@
  * Once a job's integration branch landed (its `integrations` row 'merged', its
  * landing replayed), two things it was built with serve no more and nothing
  * else removes: the local branch, and the worktree a sequential pilot coded in
- * (`series-worktrees/<series>`, which the worktree GC never lists). They are
+ * (under `series-worktrees/<series>`, which the worktree GC never lists). They are
  * removed here, once. Nothing else is:
  *
  * - the worktrees of the job's tasks are the worktree GC's, under the guards
@@ -52,7 +52,7 @@ import { getHost } from './host/index.js';
 import type { ExecResult } from './host/types.js';
 import { landedRef, proposeRemoteBranchDeletion, sacredBranch, type RemoteDeletionDeps } from './landing-branch-delete.js';
 import { withLandingBranchLock } from './landing-lock.js';
-import { SERIES_WORKTREES_ROOT } from './series-integration.js';
+import { seriesWorktreePath, SERIES_WORKTREES_ROOT } from './series-integration.js';
 import { settingBool, settingInt } from './settings.js';
 import { prepareWorktreeDependencies, unlinkBeforeRemoval } from './worktree.js';
 import { purgeShell } from './worktree-shell.js';
@@ -354,7 +354,8 @@ function pilotHolder(row: IntegrationRow): string {
 async function planPilot(pass: Pass, root: string): Promise<PilotPlan> {
   const { row } = pass;
   if (!row.series_id) return { step: 'done' };
-  const path = join(root, row.series_id);
+  const path = seriesWorktreePath(root, row.series_id);
+  if (!path) return { step: 'kept' };
   if (!existsSync(path)) return { step: 'done' };
   const name = `pilot worktree of series ${row.series_id.slice(0, 8)}`;
   const [own, repoDir] = await Promise.all([gitPath(path, '--git-common-dir'), gitPath(row.repo, '--git-common-dir')]);
@@ -387,7 +388,7 @@ async function planPilot(pass: Pass, root: string): Promise<PilotPlan> {
  * can move HEAD between its proof and the removal. `git worktree remove`
  * without `--force` refuses a folder that changed meanwhile.
  */
-async function removePilot(pass: Pass, plan: Extract<PilotPlan, { step: 'go' }>, root: string): Promise<Step> {
+async function removePilot(pass: Pass, plan: Extract<PilotPlan, { step: 'go' }>): Promise<Step> {
   const { row } = pass;
   const { path, holder, repoDir } = plan;
   const name = `pilot worktree of series ${row.series_id!.slice(0, 8)}`;
@@ -428,7 +429,7 @@ async function removePilot(pass: Pass, plan: Extract<PilotPlan, { step: 'go' }>,
     rmSync(headLock, { force: true });
     if (!removed && unlinked && existsSync(path)) await prepareWorktreeDependencies(row.repo, path).catch(() => undefined);
   }
-  purgeShell(root, path, 0, Date.now());
+  purgeShell(dirname(path), path, 0, Date.now());
   console.log(`[integration-cleanup] ${name} removed`);
   return 'done';
 }
@@ -475,7 +476,7 @@ async function cleanReserved(pass: Pass): Promise<CleanupResult> {
       if (step === 'waiting') return 'waiting';
       steps.push(step);
     }
-    if (pilot.step === 'go') steps.push(await removePilot(pass, pilot, root));
+    if (pilot.step === 'go') steps.push(await removePilot(pass, pilot));
     return steps.includes('waiting') ? 'waiting' : 'done';
   });
   if (outcome === 'waiting') return 'waiting';

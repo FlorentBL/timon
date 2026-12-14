@@ -14,6 +14,7 @@ import './test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { selectRules, type ReconcileCadence } from './reconcile.js';
+import { createWorktreeGcRunner } from './worktree-gc.js';
 
 function rule(name: string, cadence: ReconcileCadence) {
   return { name, cadence };
@@ -51,6 +52,22 @@ test('a both rule is played in both passes', () => {
   const rules = [rule('les-deux', 'both')];
   assert.equal(selectRules(rules, 'boot').length, 1);
   assert.equal(selectRules(rules, 'interval').length, 1);
+});
+
+test('worktree collection runs at boot and skips the ordinary two-minute ticks', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const scan = t.mock.fn(async () => {});
+  const run = createWorktreeGcRunner(scan);
+  await run();
+  for (let i = 0; i < 4; i++) {
+    now += 120_000;
+    await run();
+  }
+  assert.equal(scan.mock.callCount(), 1);
+  now += 120_000;
+  await run();
+  assert.equal(scan.mock.callCount(), 2);
 });
 
 test('a rule registered by a module joins the list, and its removal takes it out', async () => {

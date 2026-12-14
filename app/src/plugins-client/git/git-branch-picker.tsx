@@ -16,6 +16,7 @@ import { FolderGit2, GitBranch } from 'lucide-react';
 
 import { useAccess } from '@/hooks/use-me';
 import { cn } from '@/lib/utils';
+import { MENU_FOLLOWS } from '@/lib/menu-colours';
 import { t } from '@/lib/i18n';
 import { useGit, type AgentGitInfo } from '@/lib/git-store';
 import {
@@ -173,27 +174,27 @@ function BranchRow({ b, busy, onPick }: { b: PickerBranch; busy: boolean; onPick
         b.blocked === 'current' && 'data-[disabled]:opacity-100',
       )}
     >
-      <GitBranch className={cn('mt-0.5 !size-3', b.here ? 'text-primary' : 'text-muted-foreground/40')} />
+      <GitBranch className={cn('mt-0.5 !size-3', b.here ? 'text-primary' : 'text-muted-foreground/40', MENU_FOLLOWS)} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1">
-          <span className={cn('truncate', b.here ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+          <span className={cn('truncate', b.here ? 'font-semibold text-foreground' : 'text-muted-foreground', MENU_FOLLOWS)}>
             {b.name}
           </span>
           {b.current && (
-            <span className={cn(TAG, 'bg-primary/15 text-primary')}>{t('gitWidget.picker.current')}</span>
+            <span className={cn(TAG, 'bg-primary/15 text-primary', MENU_FOLLOWS)}>{t('gitWidget.picker.current')}</span>
           )}
           {b.worktree && (
-            <span className={cn(TAG, 'bg-sky-500/20 text-sky-400')}>{t('gitWidget.branches.worktree')}</span>
+            <span className={cn(TAG, 'bg-sky-500/20 text-sky-400', MENU_FOLLOWS)}>{t('gitWidget.branches.worktree')}</span>
           )}
           {(b.ahead > 0 || b.behind > 0) && (
             <span className="ml-auto shrink-0 text-[10px] font-medium tabular-nums">
-              {b.ahead > 0 && <span className="text-emerald-400">↑{b.ahead}</span>}
+              {b.ahead > 0 && <span className={cn('text-emerald-400', MENU_FOLLOWS)}>↑{b.ahead}</span>}
               {b.ahead > 0 && b.behind > 0 && ' '}
-              {b.behind > 0 && <span className="text-rose-400">↓{b.behind}</span>}
+              {b.behind > 0 && <span className={cn('text-rose-400', MENU_FOLLOWS)}>↓{b.behind}</span>}
             </span>
           )}
         </div>
-        {b.subject && <div className="truncate text-[10px] text-muted-foreground/50">{b.subject}</div>}
+        {b.subject && <div className={cn('truncate text-[10px] text-muted-foreground/50', MENU_FOLLOWS)}>{b.subject}</div>}
       </div>
     </DropdownMenuItem>
   );

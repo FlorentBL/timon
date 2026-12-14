@@ -55,6 +55,10 @@ export const SYSTEM_ENV_ALLOW: readonly string[] = Object.freeze([
   'SystemRoot', 'SystemDrive', 'windir', 'COMSPEC', 'PATHEXT',
   'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
   'HOMEDRIVE', 'HOMEPATH',
+  // .NET and NuGet use these system locations and platform identifiers.
+  'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
+  'CommonProgramFiles', 'CommonProgramFiles(x86)',
+  'PROCESSOR_ARCHITECTURE', 'OS',
 ]);
 
 /** Families passed through as a whole.

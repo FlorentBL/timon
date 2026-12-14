@@ -76,7 +76,7 @@ async function mount(plugins: unknown[] = []) {
   });
   const task: KanbanCardValue = {
     kind: 'task', density: 'card', task: TASK, board: new Map([[TASK.id, TASK]]), now: 2,
-    agent: { name: 'coder', accent: '#888', iconUrl: null, fallback: 'C', roleKey: null, known: true },
+    agent: { name: 'coder', label: 'coder', accent: '#888', iconUrl: null, fallback: 'C', roleKey: null, known: true },
     agentRole: null, todo: IDEA, needsAction: false, dragging: false, modelTarget: { agent: 'coder' },
     drag: { draggable: true, onDragStart: () => {}, onDragEnd: () => {} },
     open: () => { gestures.push(`open:${TASK.id}`); },

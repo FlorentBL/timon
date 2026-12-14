@@ -5,6 +5,8 @@
 
 > **PluginWebhookDecl** = `object`
 
+An incoming webhook (`ctx.webhooks.on`); `auth` names the signature format the host verifies.
+
 ## Properties
 
 ### auth

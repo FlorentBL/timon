@@ -9,13 +9,13 @@ import { requestJson, triggerApi, TRIGGERS_API } from './api';
 import { TriggerModal, TriggerModalTitle } from './modal';
 import {
   ACTION_TYPES, AUTH_SCHEMES, EVENT_KINDS, EVENT_VARIABLES, FILTER_OPS, MAX_ACTIONS, SCHEDULE_VARIABLES, TASK_TYPES, URGENCIES,
-  draftFromTrigger, draftToBody, emptyAction, emptyCondition, slugify,
-  type ActionDraft, type ActionType, type AuthScheme, type ConditionDraft, type DraftProblem, type EventKind, type FilterDraft,
+  draftFromTrigger, draftToBody, emptyAction, emptyCondition, isEventKind, PATH_RE, slugify,
+  type ActionDraft, type ActionType, type AuthScheme, type ConditionDraft, type BusinessEventInfo, type DraftProblem, type FilterDraft,
   type FilterOp, type TriggerDraft, type TriggerPublic, type TriggerSource,
 } from './model';
 
-export const INPUT = 'w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary';
-const SELECT = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary';
+export const INPUT = 'w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm [@media_(pointer:coarse)]:text-[16px] focus:outline-none focus:ring-1 focus:ring-primary';
+const SELECT = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm [@media_(pointer:coarse)]:text-[16px] focus:outline-none focus:ring-1 focus:ring-primary';
 const LABEL = 'mb-1 block text-[11px] text-muted-foreground';
 const HINT = 'mt-1 text-[11px] leading-relaxed text-muted-foreground';
 const STEPS = ['source', 'filter', 'action'] as const;
@@ -36,12 +36,32 @@ function Field({ label, htmlFor, children, hint }: { label: string; htmlFor: str
   );
 }
 
-function SourceStep({ draft, set, editing, slugTouched, onSlug }: {
+type BusinessEventGroup = { label: string; events: BusinessEventInfo[] };
+
+/**
+ * What the editor shows as an example for a plugin event, whose data is
+ * `{ event, id, payload }`: a plain field of its listing when it has one,
+ * else a neutral `payload.id`. `known` is false when the plugin lists no
+ * fields (a plain `{ parse }` schema), which earns the user a sentence.
+ */
+export type PluginPayload = { path: string; template: string; known: boolean };
+
+export function pluginPayload(event: BusinessEventInfo | undefined): PluginPayload {
+  const field = (event?.fields ?? []).find((name) => !name.includes('.') && PATH_RE.test(name));
+  const path = `payload.${field ?? 'id'}`;
+  return { path, template: `{${path}}`, known: event === undefined || event.fields != null };
+}
+
+function SourceStep({ draft, set, editing, slugTouched, onSlug, groups, eventVariables, unavailable, plugin }: {
   draft: TriggerDraft;
   set: (patch: Partial<TriggerDraft>) => void;
   editing: boolean;
   slugTouched: boolean;
   onSlug: (slug: string) => void;
+  groups: ReadonlyMap<string, BusinessEventGroup>;
+  eventVariables: readonly string[];
+  unavailable: TriggerPublic['unavailable'];
+  plugin: PluginPayload | null;
 }): React.ReactElement {
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   return (
@@ -94,9 +114,27 @@ function SourceStep({ draft, set, editing, slugTouched, onSlug }: {
 
       {draft.source === 'event' && (
         <Field label={t('triggersPage.editor.event')} htmlFor="trigger-event">
-          <select id="trigger-event" value={draft.event} onChange={(e) => set({ event: e.target.value as EventKind })} className={SELECT}>
+          <select id="trigger-event" value={draft.event} onChange={(e) => set({ event: e.target.value })} className={SELECT}>
             {EVENT_KINDS.map((kind) => <option key={kind} value={kind}>{t(`triggersPage.events.${kind}`)}</option>)}
+            {[...groups].map(([plugin, group]) => (
+              <optgroup key={plugin} label={group.label}>
+                {/* The closed select shows the option text: the chosen event names its plugin there, the open list keeps the group label alone. */}
+                {group.events.map(({ event, name, version }) => (
+                  <option key={event} value={event}>
+                    {event === draft.event ? t('triggersPage.editor.pluginEventSelected', { plugin: group.label, event: `${name}@${version}` }) : `${name}@${version}`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {!isEventKind(draft.event) && ![...groups.values()].some((group) => group.events.some(({ event }) => event === draft.event)) && (
+              <option value={draft.event}>{draft.event}</option>
+            )}
           </select>
+          {unavailable && <p className={HINT}>{t(`triggersPage.eventUnavailable.${unavailable}`)}</p>}
+          {/* code-font: template variables */}
+          {!isEventKind(draft.event) && eventVariables.length > 0 && (
+            <p className={HINT}>{t('triggersPage.editor.variables')} <code className="font-mono">{eventVariables.join(' ')}</code></p>
+          )}
         </Field>
       )}
 
@@ -111,7 +149,7 @@ function SourceStep({ draft, set, editing, slugTouched, onSlug }: {
             <Field label={t('triggersPage.editor.coalesceKey')} htmlFor="trigger-coalesce-key">
               {/* code-font: a path into the payload */}
               {/* i18n-exempt: payload field path */}
-              <input id="trigger-coalesce-key" value={draft.coalesceKey} onChange={(e) => set({ coalesceKey: e.target.value })} className={cn(INPUT, 'font-mono')} placeholder="pull_request.number" />
+              <input id="trigger-coalesce-key" value={draft.coalesceKey} onChange={(e) => set({ coalesceKey: e.target.value })} className={cn(INPUT, 'font-mono')} placeholder={plugin?.path ?? 'pull_request.number'} />
             </Field>
             <Field label={t('triggersPage.editor.coalesceQuiet')} htmlFor="trigger-coalesce-quiet">
               <input id="trigger-coalesce-quiet" inputMode="decimal" value={draft.coalesceQuietS} onChange={(e) => set({ coalesceQuietS: e.target.value })} className={INPUT} placeholder="60" />
@@ -133,8 +171,9 @@ function SourceStep({ draft, set, editing, slugTouched, onSlug }: {
   );
 }
 
-function ConditionRow({ condition, index, onChange, onRemove }: {
+function ConditionRow({ condition, index, plugin, onChange, onRemove }: {
   condition: ConditionDraft;
+  plugin: PluginPayload | null;
   index: number;
   onChange: (next: ConditionDraft) => void;
   onRemove: (() => void) | null;
@@ -147,7 +186,7 @@ function ConditionRow({ condition, index, onChange, onRemove }: {
         value={condition.path} onChange={(e) => onChange({ ...condition, path: e.target.value })}
         // code-font: a path into the payload
         // i18n-exempt: payload field name
-        className={cn(INPUT, 'w-44 flex-none font-mono text-xs')} placeholder="action"
+        className={cn(INPUT, 'w-44 flex-none font-mono text-xs')} placeholder={plugin?.path ?? 'action'}
       />
       <select
         aria-label={t('triggersPage.editor.conditionOp', { n: index + 1 })}
@@ -177,9 +216,10 @@ function ConditionRow({ condition, index, onChange, onRemove }: {
   );
 }
 
-function FilterStep({ draft, source, set }: {
+function FilterStep({ draft, source, plugin, set }: {
   draft: FilterDraft;
   source: TriggerSource;
+  plugin: PluginPayload | null;
   set: (filter: FilterDraft) => void;
 }): React.ReactElement {
   if (source === 'schedule') return <p className="text-[12px] text-muted-foreground">{t('triggersPage.editor.noFilterForSchedule')}</p>;
@@ -205,7 +245,7 @@ function FilterStep({ draft, source, set }: {
           </div>
           {conditions.map((condition, index) => (
             <ConditionRow
-              key={index} condition={condition} index={index}
+              key={index} condition={condition} index={index} plugin={plugin}
               onChange={(next) => set({ ...draft, conditions: conditions.map((c, i) => (i === index ? next : c)) })}
               onRemove={conditions.length > 1 ? () => set({ ...draft, conditions: conditions.filter((_, i) => i !== index) }) : null}
             />
@@ -213,7 +253,7 @@ function FilterStep({ draft, source, set }: {
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[12px]" onClick={() => set({ ...draft, conditions: [...conditions, emptyCondition()] })}>
             {t('triggersPage.editor.addCondition')}
           </Button>
-          <p className={HINT}>{t('triggersPage.editor.pathHint')}</p>
+          <p className={HINT}>{t(plugin ? 'triggersPage.editor.pathHintPlugin' : 'triggersPage.editor.pathHint')}</p>
         </>
       )}
       {draft.mode === 'json' && (
@@ -276,8 +316,9 @@ function WorkflowFields({ action, workflows, id, set }: {
   );
 }
 
-function ActionCard({ action, index, agents, workflows, onChange, onRemove }: {
+function ActionCard({ action, index, agents, workflows, plugin, onChange, onRemove }: {
   action: ActionDraft;
+  plugin: PluginPayload | null;
   index: number;
   agents: readonly string[];
   workflows: readonly WorkflowChoice[] | null;
@@ -309,11 +350,11 @@ function ActionCard({ action, index, agents, workflows, onChange, onRemove }: {
       {action.type === 'todo' && (
         <>
           <Field label={t('triggersPage.editor.todoText')} htmlFor={id('text')}>
-            <input id={id('text')} value={action.text} onChange={(e) => set({ text: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.todoText', { field: '{issue.title}' })} />
+            <input id={id('text')} value={action.text} onChange={(e) => set({ text: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.todoText', { field: plugin?.template ?? '{issue.title}' })} />
           </Field>
           <Field label={t('triggersPage.editor.todoNotes')} htmlFor={id('notes')}>
             {/* i18n-exempt: template field */}
-            <textarea id={id('notes')} rows={2} value={action.notes} onChange={(e) => set({ notes: e.target.value })} className={INPUT} placeholder="{issue.body}" />
+            <textarea id={id('notes')} rows={2} value={action.notes} onChange={(e) => set({ notes: e.target.value })} className={INPUT} placeholder={plugin?.template ?? '{issue.body}'} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('triggersPage.editor.project')} htmlFor={id('project')}>
@@ -344,7 +385,7 @@ function ActionCard({ action, index, agents, workflows, onChange, onRemove }: {
             </Field>
           </div>
           <Field label={t('triggersPage.editor.taskTitle')} htmlFor={id('title')}>
-            <input id={id('title')} value={action.title} onChange={(e) => set({ title: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.taskTitle', { field: '{issue.title}' })} />
+            <input id={id('title')} value={action.title} onChange={(e) => set({ title: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.taskTitle', { field: plugin?.template ?? '{issue.title}' })} />
           </Field>
           <Field label={t('triggersPage.editor.taskPrompt')} htmlFor={id('prompt')} hint={action.raw ? t('triggersPage.editor.rawPrompt') : undefined}>
             <textarea id={id('prompt')} rows={3} value={action.prompt} onChange={(e) => set({ prompt: e.target.value })} className={INPUT} />
@@ -374,7 +415,7 @@ function ActionCard({ action, index, agents, workflows, onChange, onRemove }: {
       {action.type === 'notify' && (
         <>
           <Field label={t('triggersPage.editor.notifyTitle')} htmlFor={id('ntitle')}>
-            <input id={id('ntitle')} value={action.notifyTitle} onChange={(e) => set({ notifyTitle: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.notifyTitle', { field: '{task.title}' })} />
+            <input id={id('ntitle')} value={action.notifyTitle} onChange={(e) => set({ notifyTitle: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.notifyTitle', { field: plugin?.template ?? '{task.title}' })} />
           </Field>
           <Field label={t('triggersPage.editor.notifyBody')} htmlFor={id('nbody')}>
             <textarea id={id('nbody')} rows={2} value={action.body} onChange={(e) => set({ body: e.target.value })} className={INPUT} />
@@ -451,24 +492,26 @@ function ActionCard({ action, index, agents, workflows, onChange, onRemove }: {
   );
 }
 
-function ActionStep({ draft, agents, workflows, set }: {
+function ActionStep({ draft, agents, workflows, variables, plugin, set }: {
   draft: TriggerDraft;
   agents: readonly string[];
   workflows: readonly WorkflowChoice[] | null;
+  variables: readonly string[];
+  plugin: PluginPayload | null;
   set: (actions: ActionDraft[]) => void;
 }): React.ReactElement {
-  const variables = draft.source === 'schedule' ? SCHEDULE_VARIABLES : draft.source === 'event' ? EVENT_VARIABLES[draft.event] : [];
   return (
     <div className="space-y-3">
       <p className={HINT}>
-        {t('triggersPage.editor.templateHint')}
+        {plugin ? t('triggersPage.editor.templateHintPlugin', { example: plugin.template }) : t('triggersPage.editor.templateHint')}
         {/* code-font: template variables */}
         {variables.length > 0 && <> {t('triggersPage.editor.variables')} <code className="font-mono">{variables.join(' ')}</code></>}
       </p>
+      {plugin && !plugin.known && <p className={HINT}>{t('triggersPage.editor.payloadUnlisted', { example: plugin.template })}</p>}
       {draft.source !== 'schedule' && <p className={HINT}>{t('triggersPage.editor.untrusted')}</p>}
       {draft.actions.map((action, index) => (
         <ActionCard
-          key={index} action={action} index={index} agents={agents} workflows={workflows}
+          key={index} action={action} index={index} agents={agents} workflows={workflows} plugin={plugin}
           onChange={(next) => set(draft.actions.map((a, i) => (i === index ? next : a)))}
           onRemove={draft.actions.length > 1 ? () => set(draft.actions.filter((_, i) => i !== index)) : null}
         />
@@ -497,6 +540,12 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
   const editing = trigger !== null;
   const [initial] = useState<TriggerDraft>(() => draftFromTrigger(trigger, source, agents[0] ?? ''));
   const [draft, setDraft] = useState<TriggerDraft>(initial);
+  const [groups, setGroups] = useState<ReadonlyMap<string, BusinessEventGroup>>(new Map());
+  const selectedEvent = [...groups.values()].flatMap((group) => group.events).find(({ event }) => event === draft.event);
+  const eventVariables = isEventKind(draft.event)
+    ? EVENT_VARIABLES[draft.event]
+    : (selectedEvent?.fields ?? []).filter((field) => !field.includes('.') && PATH_RE.test(field)).map((field) => `{payload.${field}}`);
+  const plugin = draft.source === 'event' && !isEventKind(draft.event) ? pluginPayload(selectedEvent) : null;
   const [step, setStep] = useState(0);
   const [slugTouched, setSlugTouched] = useState(editing);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
@@ -508,6 +557,29 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const resumeFocus = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (source !== 'event') return;
+    let active = true;
+    void Promise.all([
+      requestJson<{ events: BusinessEventInfo[] }>('GET', `${TRIGGERS_API}/business-events`),
+      requestJson<{ plugins: Array<{ id: string; label: string | null }> }>('GET', '/api/ui/plugins'),
+    ]).then(([catalog, plugins]) => {
+      if (!active || !catalog.ok) return;
+      const labels = new Map((plugins.ok ? plugins.data.plugins : []).map(({ id, label }) => [id, label]));
+      const grouped = new Map<string, BusinessEventGroup>();
+      for (const event of catalog.data.events) {
+        let group = grouped.get(event.plugin);
+        if (!group) {
+          group = { label: labels.get(event.plugin) ?? event.plugin, events: [] };
+          grouped.set(event.plugin, group);
+        }
+        group.events.push(event);
+      }
+      setGroups(grouped);
+    });
+    return () => { active = false; };
+  }, [source]);
 
   useEffect(() => {
     if (confirmingDiscard) return;
@@ -590,12 +662,18 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
         <div className="min-h-0 flex-1 overflow-auto pr-1">
           {step === 0 && (
             <SourceStep
-              draft={draft} set={set} editing={editing} slugTouched={slugTouched}
+              plugin={plugin} draft={draft} set={set} editing={editing} slugTouched={slugTouched}
+              groups={groups} eventVariables={eventVariables} unavailable={draft.event === initial.event ? trigger?.unavailable : null}
               onSlug={(slug) => { setSlugTouched(true); set({ slug: slug.toLowerCase() }); }}
             />
           )}
-          {step === 1 && <FilterStep draft={draft.filter} source={draft.source} set={(filter) => set({ filter })} />}
-          {step === 2 && <ActionStep draft={draft} agents={agents} workflows={workflows} set={(actions) => set({ actions })} />}
+          {step === 1 && <FilterStep draft={draft.filter} source={draft.source} plugin={plugin} set={(filter) => set({ filter })} />}
+          {step === 2 && (
+            <ActionStep draft={draft} agents={agents} workflows={workflows} plugin={plugin}
+              variables={source === 'schedule' ? SCHEDULE_VARIABLES : source === 'event' ? eventVariables : []}
+              set={(actions) => set({ actions })}
+            />
+          )}
         </div>
 
         {problem && <p role="alert" className="mt-3 text-[12px] text-destructive">{t(problem.key, problem.vars)}</p>}

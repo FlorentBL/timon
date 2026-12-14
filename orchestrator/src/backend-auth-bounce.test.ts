@@ -29,8 +29,9 @@ const { spawnAgent, upsertAgent, reapStaleMissions, isRunning } = await import('
 const { dbApi } = await import('./db.js');
 const { watchMissionComplete } = await import('./dispatcher.js');
 const { clearBackendCooldown, isBackendCoolingDown } = await import('./backend-fallback.js');
-const { resetBreakers } = await import('./backend-breaker.js');
+const { breakerFailures, resetBreakers } = await import('./backend-breaker.js');
 const { invalidateSettingsCache } = await import('./settings.js');
+const { registerFileProfile } = await import('./backends/registry.js');
 
 type FakeChild = ChildProcessWithoutNullStreams & { killed: boolean };
 
@@ -207,6 +208,113 @@ test('an isolated mute bounce finalises the mission as a crash, without setting 
   await until(() => dbApi.getMission(missionId)?.status !== 'running', 'mission finalised');
   assert.equal(isBackendCoolingDown('claude'), false);
   assert.equal(dbApi.getMission(missionId)?.interrupted_reason, 'crash');
+});
+
+test('three unknown-model failures leave another agent on the same custom backend available', async () => {
+  const backend = 'local-models';
+  const missing = 'missing-local-model';
+  const valid = 'available-local-model';
+  const removeProfile = registerFileProfile('breaker-test', {
+    id: backend, label: 'Local models', dialect: 'claude', custom: true,
+    defaultModel: valid, models: [missing, valid].map((slug) => ({ slug, label: slug })),
+  });
+  for (const [name, model] of [['bad-model-agent', missing], ['good-model-agent', valid]] as const) {
+    upsertAgent({
+      name, system_prompt: 'Test agent.',
+      config: { backend, model, cwd: tmpdir(), skills: [], mcp_servers: [], memory_scope: 'NONE' },
+    });
+  }
+  const stop = watchMissionComplete();
+  const failures: { missionId: string; taskId: string }[] = [];
+  try {
+    // The local Anthropic endpoint returns HTTP 400 for the misspelled model.
+    // The CLI reports both frames before exiting the turn.
+    for (let i = 0; i < 3; i++) {
+      const taskId = randomUUID();
+      dbApi.createTask(taskId, 'Test a model on the shared backend', 'bad-model-agent', { type: 'chore' });
+      const missionId = await spawnAgent('bad-model-agent', `TASK_ID: ${taskId}`, {
+        channel: 'dispatcher', meta: { task_id: taskId },
+      });
+      dbApi.assignTaskMission(taskId, missionId);
+      failures.push({ missionId, taskId });
+      const text = `API Error: 400 Invalid model name passed in model=${missing}`;
+      emit(children.at(-1)!,
+        {
+          ...AUTH_ASSISTANT, error: 'unknown', api_error_status: 400,
+          message: { ...AUTH_ASSISTANT.message, content: [{ type: 'text', text }] },
+        },
+        { ...AUTH_RESULT, api_error_status: 400, result: text },
+      );
+      await until(() => dbApi.getMission(missionId)?.status !== 'running', 'refused task finalised');
+    }
+
+    assert.equal(isBackendCoolingDown(backend), false, 'a typo must not sideline the shared backend');
+    assert.equal(breakerFailures(backend), 0);
+    for (const { missionId, taskId } of failures) {
+      assert.equal(dbApi.getMission(missionId)?.interrupted_reason, 'request_refused');
+      const task = dbApi.getTask(taskId);
+      assert.equal(task?.status, 'BLOCKED');
+      assert.match(task?.blocked_reason ?? '', /Invalid model name/);
+    }
+
+    const healthy = await spawnAgent('good-model-agent', 'Answer with one word');
+    const child = children.at(-1)!;
+    emit(child, {
+      ...AUTH_RESULT, is_error: false, terminal_reason: 'completed', result: 'Ready',
+      usage: { ...ZERO_USAGE, input_tokens: 10, output_tokens: 1 },
+    });
+    await until(() => dbApi.listEventsTail(healthy, 10).some((event) => event.type === 'result'), 'healthy result');
+    assert.equal(child.killed, false);
+    child.kill();
+    await tick();
+  } finally {
+    stop();
+    clearBackendCooldown(backend);
+    resetBreakers();
+    removeProfile();
+  }
+});
+
+test('a model-specific 404 is a request refusal even when the CLI exits without a result', async () => {
+  reset();
+  const stop = watchMissionComplete();
+  try {
+    const { missionId, taskId, child } = await spawnTaskMission();
+    emit(child, {
+      ...AUTH_ASSISTANT, error: 'model_not_found', api_error_status: 404,
+      message: { ...AUTH_ASSISTANT.message, content: [{ type: 'text', text: 'There is an issue with the selected model' }] },
+    });
+    child.emit('exit', 0, null);
+    await until(() => dbApi.getMission(missionId)?.status !== 'running', 'refused task finalised');
+    assert.equal(breakerFailures('claude'), 0);
+    const task = dbApi.getTask(taskId);
+    assert.equal(task?.status, 'BLOCKED');
+    assert.equal(task?.interrupted_reason, 'request_refused');
+    assert.match(task?.blocked_reason ?? '', /issue with the selected model/);
+  } finally {
+    stop();
+  }
+});
+
+test('a slow request refusal does not lift a cooldown recorded by another mission', async () => {
+  reset();
+  const stop = watchMissionComplete();
+  try {
+    const { missionId, taskId, child } = await spawnTaskMission();
+    dbApi.setBackendCooldown('claude', Date.now() + 60_000, 'circuit breaker', false, 'unavailable');
+    emit(child, {
+      ...AUTH_RESULT, api_error_status: 413, duration_ms: 10_000, result: 'Request body is too large',
+    });
+    await until(() => dbApi.getMission(missionId)?.status !== 'running', 'refused task finalised');
+    assert.equal(isBackendCoolingDown('claude'), true);
+    const task = dbApi.getTask(taskId);
+    assert.equal(task?.status, 'BLOCKED');
+    assert.equal(task?.interrupted_reason, 'request_refused');
+    assert.match(task?.blocked_reason ?? '', /Request body is too large/);
+  } finally {
+    stop();
+    reset();
+  }
 });
 
 test('the reaper of a really idle mission stays a kill', async () => {

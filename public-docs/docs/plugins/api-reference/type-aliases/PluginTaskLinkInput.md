@@ -5,6 +5,9 @@
 
 > **PluginTaskLinkInput** = `object`
 
+`provider` is a lowercase slug, `ref` the ticket's id in that system
+ (≤ 256), `url` http(s) only, `label` ≤ 200.
+
 ## Properties
 
 ### label?

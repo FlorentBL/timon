@@ -16,6 +16,7 @@
     "baseUrl": ".",
     "paths": {
       "@timon-ai/sdk": ["../../packages/sdk/src/index.ts"],
+      "express": ["../../orchestrator/node_modules/@types/express/index.d.ts"],
       "react": ["../../app/node_modules/@types/react"],
       "react/jsx-runtime": ["../../app/node_modules/@types/react/jsx-runtime"]
     }

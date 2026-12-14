@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { workspaceNodeId, type Hierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
+import { agentLabel } from '@/lib/agent-label';
 import { compareText } from '@/lib/intl';
 import { cn } from '@/lib/utils';
 import type { PoleRecord } from './agents-client';
@@ -20,7 +21,7 @@ export const ORG_ROOT = '';
 export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, notice, menuOpen, onDrop, onMenu }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  agents: readonly { name: string }[];
+  agents: readonly { name: string; display_name?: string | null }[];
   poles: readonly PoleRecord[];
   hierarchy: Hierarchy;
   main: string | null;
@@ -46,10 +47,12 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, no
     }
     const lonePoles = poles.filter((p) => !hierarchy.leadOfWorkspace.has(p.slug));
     const poleName = new Map(poles.map((p) => [workspaceNodeId(p.slug), p.name]));
+    const shown = new Map(agents.map((a) => [a.name, agentLabel(a)]));
     const leadLabel = (id: string) => {
       const slug = hierarchy.workspaceOfLead.get(id);
       const pole = slug ? poles.find((p) => p.slug === slug) : null;
-      return pole ? `${id} · ${pole.name}` : id;
+      const name = shown.get(id) ?? id;
+      return pole ? `${name} · ${pole.name}` : name;
     };
     const build = (id: string, seen: Set<string>): Row => {
       seen.add(id);

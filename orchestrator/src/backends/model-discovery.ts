@@ -94,6 +94,11 @@ export function discoveryError(profileId: string): string | null {
  * novelties in alphabetical order — otherwise the list would reorder itself on each
  * refresh according to the API's mood.
  */
+/** A reported window is kept only as a positive integer: a gauge must never show an invented figure. */
+function validWindow(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
 function merge(profile: BackendProfile, found: DiscoveredModel[]): CatalogModel[] {
   const upstream = new Map(found.map((m) => [m.slug, m]));
   // The profile's own levels win, as every other Timon metadata does; the agent's
@@ -101,8 +106,14 @@ function merge(profile: BackendProfile, found: DiscoveredModel[]): CatalogModel[
   const known = profile.models
     .filter((m) => upstream.has(m.slug))
     .map((m) => {
-      const levels = upstream.get(m.slug)?.supportedReasoningLevels;
-      return levels && !m.supportedReasoningLevels ? { ...m, supportedReasoningLevels: levels } : m;
+      const reported = upstream.get(m.slug);
+      const levels = reported?.supportedReasoningLevels;
+      const window = validWindow(reported?.contextWindow);
+      return {
+        ...m,
+        ...(levels && !m.supportedReasoningLevels ? { supportedReasoningLevels: levels } : {}),
+        ...(window && !m.contextWindow ? { contextWindow: window } : {}),
+      };
     });
   const knownSlugs = new Set(known.map((m) => m.slug));
   const fresh = found
@@ -112,6 +123,7 @@ function merge(profile: BackendProfile, found: DiscoveredModel[]): CatalogModel[
       slug: m.slug,
       label: m.slug,
       ...(m.supportedReasoningLevels ? { supportedReasoningLevels: m.supportedReasoningLevels } : {}),
+      ...(validWindow(m.contextWindow) ? { contextWindow: m.contextWindow } : {}),
     }));
   return [...known, ...fresh];
 }

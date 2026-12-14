@@ -246,12 +246,13 @@ export function hydrateCustomRoles(
 export function resolveRole(key: string | null | undefined): RoleVisual | null {
   if (!key) return null;
   const lc = key.toLowerCase();
-  const canonical = ALIAS[lc];
+  const custom = customCache.get(lc);
+  const canonical = ALIAS[lc] ?? (lc === 'researcher' && !custom ? 'research' : undefined);
   if (canonical) {
     const v = BUILTIN[canonical];
     return { key: canonical, label: v.label, color: v.color, icon: v.icon, iconSvg: BUILTIN_SVG[canonical] };
   }
-  return customCache.get(lc) ?? null;
+  return custom ?? null;
 }
 
 /**
@@ -267,7 +268,9 @@ export function resolveRole(key: string | null | undefined): RoleVisual | null {
  * (`agent-role-backfill.ts`); the name is now only a label.
  */
 export function agentRoleKey(role: string | null | undefined): string | null {
-  return role && resolveRole(role) ? role : null;
+  if (!role) return null;
+  const visual = resolveRole(role);
+  return visual ? (visual.key === 'research' ? visual.key : role) : null;
 }
 
 /** Inner SVG of the role icon for a role id / task type / suffix, or ''. */

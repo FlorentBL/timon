@@ -33,7 +33,7 @@ import { isSecretRef } from './credentials.js';
 import { localEnvReason, packEnvReason, type EnvOrigin } from './local-env.js';
 import { getDialect, registerFileProfile } from './registry.js';
 import type { BackendProfile } from './types.js';
-import type { LocalBackendFile as ContractLocalBackendFile } from '../plugins/contract/local-backends.js';
+import type { LocalBackendFile as ContractLocalBackendFile } from '../plugins/sdk-contract/local-backends.js';
 import type { Assert, Equals } from '../type-equality.js';
 
 /** Doubles as the file stem, hence as a path segment: nothing but this shape
@@ -175,7 +175,7 @@ export const localBackendSchema = backendSchema('user-file');
 const packBackendSchema = backendSchema('pack');
 
 export type LocalBackendFile = z.infer<typeof localBackendSchema>;
-// The SDK publishes this type spelled out (`plugins/contract/local-backends.ts`, TODO #512).
+// The SDK publishes this type spelled out (`packages/sdk/src/contract/local-backends.ts`, TODO #512).
 type _LocalBackendFileMatchesContract = Assert<Equals<LocalBackendFile, ContractLocalBackendFile>>;
 
 export type LocalBackend = {

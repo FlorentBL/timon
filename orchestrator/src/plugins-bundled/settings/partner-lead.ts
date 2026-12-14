@@ -1,21 +1,24 @@
 /**
- * The agency offer: an `agency` account may ask, with a box it ticks itself,
- * to receive Timon's partner offer by email. That is personal data under a
- * consent of its own, separate from usage statistics: it is sent even when
- * analytics is off, and only when the box was ticked.
+ * The partner program: an `agency` account may apply, with a form it fills in
+ * and a box it ticks itself, to Timon's partner program. That is personal data
+ * (the agency, a contact person, a country, an optional phone and message)
+ * under a consent of its own, separate from usage statistics: it is sent even
+ * when analytics is off, and only when the box was ticked.
  *
  * The daemon alone talks to the site, on the frozen contract
  * `POST|DELETE https://timon-ai.com/api/partners/leads`:
  *
- *   - POST `{ email, usageKind: 'agency', locale, appVersion, consentVersion }`
- *     → 201 `{ withdrawToken }`. A new POST invalidates the previous token: the
+ *   - POST `{ email, usageKind: 'agency', locale, appVersion, consentVersion,
+ *     agencyName, firstName, lastName, country, phone?, message? }` → 201
+ *     `{ withdrawToken }`. The site's schema is strict: a field it does not
+ *     know is a 400, so these names never change on one side alone. A new POST invalidates the previous token: the
  *     latest one received always replaces the one kept here;
  *   - DELETE `{ withdrawToken }` → 204; 404 (unknown token) means there is
  *     nothing left to withdraw, which is what was asked;
  *   - 429 (rate limit) and any network failure or 5xx: tried again later, on a
  *     growing delay and at the next start, never in a tight loop;
- *   - 400 (validation) and 413 (body over 2 KB): never retried, the account
- *     sees a readable error and may try again with another address.
+ *   - 400 (validation) and 413 (body too large): never retried, the account
+ *     sees a readable error and may apply again.
  *
  * Where it goes: the production site, from any daemon, packaged or run from
  * source. It is an explicit consent, not analytics: whoever ticked the box
@@ -25,9 +28,10 @@
  * stand-in, the request waits.
  *
  * What is kept, per account, in `partner-leads.json` (secrets zone, `0600`):
- * the address while the request waits or is active, its state, and the
- * withdrawal token. Neither the address nor the token is ever logged, put in an
- * error message, or handed to analytics.
+ * the address while the request waits or is active, the rest of the
+ * application only while it waits to be sent, its state, and the withdrawal
+ * token. None of it is ever logged, put in an error message, or handed to
+ * analytics.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -38,8 +42,8 @@ import { PARTNER_LEADS_FILE } from '../../paths.js';
 
 export const PARTNER_LEADS_PATH = '/api/partners/leads';
 export const PARTNER_LEADS_URL = `https://${BRAND.domain}${PARTNER_LEADS_PATH}`;
-/** Version of the consent sentence the person ticked; the site files it with the lead. */
-export const CONSENT_VERSION = '2026-11-15';
+/** Version of the privacy policy the person agreed to; the site files it with the lead. */
+export const CONSENT_VERSION = '2026-12-01';
 /** Loopback stand-in for the site, honoured outside a released packaged build only. */
 export const PARTNERS_SERVER_ENV = 'TIMON_PARTNERS_SERVER';
 
@@ -56,6 +60,37 @@ export const LEAD_ERRORS = [
 ] as const;
 export type LeadError = (typeof LEAD_ERRORS)[number];
 
+/** One line of text: no line break, no other control character. */
+const SINGLE_LINE = /^[^\p{Cc}]*$/u;
+const PHONE = /^[0-9 +().-]*$/;
+
+/**
+ * The application form, as the site validates it: the same bounds on both
+ * sides, checked after a trim, so what the daemon accepts the site accepts
+ * too. A 400 from the site is never retried, so a field it would refuse must
+ * be refused here first. Optional fields left empty are omitted: the site
+ * refuses `null`, and a blank string is not an answer.
+ */
+export const AgencyApplication = z.object({
+  agencyName: z.string().trim().min(1).max(120).regex(SINGLE_LINE),
+  firstName: z.string().trim().min(1).max(80),
+  lastName: z.string().trim().min(1).max(80),
+  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/),
+  phone: z.string().trim().max(32).regex(PHONE).optional().transform((value) => value || undefined),
+  message: z.string().trim().max(2000).optional().transform((value) => value || undefined),
+});
+export type AgencyApplication = z.infer<typeof AgencyApplication>;
+
+/** What is stored while a request waits: already validated, so read back as is. */
+const StoredApplication = z.object({
+  agencyName: z.string().max(120),
+  firstName: z.string().max(80),
+  lastName: z.string().max(80),
+  country: z.string().length(2),
+  phone: z.string().max(32).optional(),
+  message: z.string().max(2000).optional(),
+});
+
 const Entry = z.object({
   state: z.enum(LEAD_STATES),
   email: z.string().max(254),
@@ -66,6 +101,8 @@ const Entry = z.object({
   attempts: z.number().int().min(0),
   nextAttemptAt: z.number(),
   error: z.enum(LEAD_ERRORS).optional(),
+  /** The application while it waits to be sent; dropped once the site took or refused it. */
+  application: StoredApplication.optional(),
 });
 type Entry = z.infer<typeof Entry>;
 
@@ -150,6 +187,18 @@ function retryAfterOf(res: Response): number | undefined {
   return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
 }
 
+/** The fields in the contract's order, the empty optional ones left out. */
+function compactApplication(application: AgencyApplication): z.infer<typeof StoredApplication> {
+  return {
+    agencyName: application.agencyName,
+    firstName: application.firstName,
+    lastName: application.lastName,
+    country: application.country,
+    ...(application.phone ? { phone: application.phone } : {}),
+    ...(application.message ? { message: application.message } : {}),
+  };
+}
+
 export class PartnerLeads {
   private readonly file: string;
   private readonly destination: () => string | null;
@@ -186,7 +235,7 @@ export class PartnerLeads {
    * Records the request and tries it at once. Waits on the network for at most
    * the request timeout; a failure that may pass leaves it `pending`.
    */
-  subscribe(userId: string, email: string, locale: string): Promise<LeadView> {
+  subscribe(userId: string, email: string, locale: string, application: AgencyApplication): Promise<LeadView> {
     return this.serial(async () => {
       const file = this.read();
       const before = file.leads[userId];
@@ -199,6 +248,7 @@ export class PartnerLeads {
         ...(before?.withdrawToken ? { withdrawToken: before.withdrawToken } : {}),
         attempts: 0,
         nextAttemptAt: this.now(),
+        application: compactApplication(application),
       };
       this.write(file);
       await this.sendLead(userId);
@@ -223,6 +273,7 @@ export class PartnerLeads {
       }
       file.leads[userId] = { ...entry, state: 'withdrawing', attempts: 0, nextAttemptAt: this.now() };
       delete file.leads[userId]!.error;
+      delete file.leads[userId]!.application;
       this.write(file);
       await this.sendWithdrawal(userId);
       return this.view(userId);
@@ -263,6 +314,14 @@ export class PartnerLeads {
   private async sendLead(userId: string): Promise<void> {
     const entry = this.read().leads[userId];
     if (!entry || entry.state !== 'pending') return;
+    // A request recorded by an earlier version carries no application: the site
+    // would refuse it, so it is set aside and the person applies again.
+    if (!entry.application) {
+      this.update(userId, (current) => (current.state === 'pending' && current.requestedAt === entry.requestedAt
+        ? this.failed(current, { ok: false, error: 'refused', retry: false })
+        : current));
+      return;
+    }
     const version = this.appVersion();
     const outcome = await this.request('POST', {
       email: entry.email,
@@ -270,6 +329,7 @@ export class PartnerLeads {
       locale: entry.locale,
       appVersion: SEMVER.test(version) ? version : '0.0.0',
       consentVersion: CONSENT_VERSION,
+      ...entry.application,
     });
     this.update(userId, (current) => {
       // Withdrawn or replaced while the request was in flight: that later choice wins.
@@ -310,7 +370,10 @@ export class PartnerLeads {
     if (entry.error !== outcome.error) {
       this.log(`[partners] agency offer request not delivered (${outcome.error})${outcome.retry ? '; will retry later' : ''}`);
     }
-    if (!outcome.retry) return { ...entry, state: 'rejected', error: outcome.error, nextAttemptAt: 0 };
+    if (!outcome.retry) {
+      const { application: _dropped, ...rest } = entry;
+      return { ...rest, state: 'rejected', error: outcome.error, nextAttemptAt: 0 };
+    }
     const attempts = entry.attempts + 1;
     const backoff = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(entry.attempts, 16));
     const delay = Math.min(RETRY_MAX_MS, Math.max(backoff, outcome.retryAfterMs ?? 0));

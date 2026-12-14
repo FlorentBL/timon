@@ -94,3 +94,44 @@ test('an offline host, or one never announced, says to open Timon on it', async 
     assert.match(doc.querySelector('[data-computer-target-offline]')!.textContent ?? '', /has not announced itself/);
   });
 });
+
+const down = async () => ({ reachable: false, platform: '', available: false, checks: { desktop: 'missing' as const }, needsRestart: false });
+const up = async () => ({ reachable: true, platform: 'darwin', available: true, checks: { desktop: 'ok' as const }, needsRestart: false });
+
+test('no desktop on this machine: the notice names it and suggests the sharing computer in one click', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseTarget, load } = await mount('', hosts());
+    const picked: string[] = [];
+    await React.act(async () => { root.render(React.createElement(ComputerUseTarget, { machine: '', onChange: (next: string) => picked.push(next), load, loadSetup: down, loadThisMachine: async () => 'vps-1' })); });
+    await React.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const notice = doc.querySelector('[data-computer-target-noscreen]')!;
+    assert.match(notice.textContent ?? '', /This machine \(vps-1\) has no Timon screen/);
+    assert.match(notice.textContent ?? '', /turn on sharing with vps-1/);
+    const button = doc.querySelector('[data-computer-target-suggest]') as HTMLButtonElement;
+    assert.match(button.textContent ?? '', /Control Mac/);
+    await React.act(async () => { button.click(); });
+    assert.deepEqual(picked, ['d1']);
+  });
+});
+
+test('no desktop and nobody shares: the notice, without a suggestion', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseTarget, load } = await mount('', []);
+    await React.act(async () => { root.render(React.createElement(ComputerUseTarget, { machine: '', onChange: () => {}, load, loadSetup: down, loadThisMachine: async () => 'vps-1' })); });
+    await React.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    assert.ok(doc.querySelector('[data-computer-target-noscreen]'));
+    assert.ok(!doc.querySelector('[data-computer-target-suggest]'));
+  });
+});
+
+test('a desktop on this machine, or another target: no notice', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseTarget, load } = await mount('', hosts());
+    await React.act(async () => { root.render(React.createElement(ComputerUseTarget, { machine: '', onChange: () => {}, load, loadSetup: up, loadThisMachine: async () => 'mac' })); });
+    await React.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    assert.ok(!doc.querySelector('[data-computer-target-noscreen]'));
+    await React.act(async () => { root.render(React.createElement(ComputerUseTarget, { machine: 'd1', onChange: () => {}, load, loadSetup: down, loadThisMachine: async () => 'vps-1' })); });
+    await React.act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    assert.ok(!doc.querySelector('[data-computer-target-noscreen]'));
+  });
+});

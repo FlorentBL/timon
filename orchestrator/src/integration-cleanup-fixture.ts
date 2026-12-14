@@ -61,7 +61,7 @@ let counter = 0;
  * to the bare remote, one DONE code task merged into it from its worktree, a
  * sequential pilot's worktree detached on it, and its pull request open.
  */
-export async function prJob(opts: { local?: boolean } = {}): Promise<Job> {
+export async function prJob(opts: { local?: boolean; legacyPilotPath?: boolean } = {}): Promise<Job> {
   // The job is built an hour before it lands, as it is for real: git dates a
   // branch from its reflog, which takes the committer's date.
   const before = process.env.GIT_COMMITTER_DATE;
@@ -74,7 +74,7 @@ export async function prJob(opts: { local?: boolean } = {}): Promise<Job> {
   }
 }
 
-async function buildJob(opts: { local?: boolean }): Promise<Job> {
+async function buildJob(opts: { local?: boolean; legacyPilotPath?: boolean }): Promise<Job> {
   counter += 1;
   const remote = join(root, `remote-${counter}.git`);
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
@@ -116,7 +116,8 @@ async function buildJob(opts: { local?: boolean }): Promise<Job> {
   db.prepare(`UPDATE tasks SET status = 'DONE', merged_commit_sha = ?, updated_at = ? WHERE id = ?`).run(taskTip, LONG_AGO, id);
 
   // The pilot's own commit, from its detached worktree, moved by reference.
-  const pilot = join(pilots, series);
+  const slot = join(pilots, series);
+  const pilot = opts.legacyPilotPath ? slot : join(slot, 'checkout');
   git(repo, 'worktree', 'add', '-q', '--detach', '--', pilot, `refs/heads/${branch}`);
   commit(pilot, `p-${counter}.txt`, 'feat(p): pilot work');
   git(pilot, 'push', '-q', '.', `HEAD:refs/heads/${branch}`);
@@ -189,8 +190,8 @@ export function deps(job: Job, over: Partial<CleanupDeps> = {}): CleanupDeps {
 export const remoteHas = (job: Job, branch: string): boolean =>
   execFileSync('git', ['ls-remote', '--heads', job.remote, `refs/heads/${branch}`], { encoding: 'utf8' }).trim() !== '';
 
-export async function landedJob(): Promise<{ job: Job; row: IntegrationRow }> {
-  const job = await prJob();
+export async function landedJob(opts?: Parameters<typeof prJob>[0]): Promise<{ job: Job; row: IntegrationRow }> {
+  const job = await prJob(opts);
   mergeOnForge(job);
   const row = land(job);
   dbApi.finishMission(job.series, 'completed', 0);

@@ -179,7 +179,7 @@ test('the slot is declared at boot, and an empty slot still paints the product b
 test('the settings module registers the product browser as the fallback, and the forms ask through the host', () => {
   const source = readFileSync(resolve(process.cwd(), 'src', 'plugins-client', 'settings.tsx'), 'utf8');
   assert.match(source, /ctx\.register\(\{ slot: DIRECTORY_PICKER_SLOT, fallback: true \}, ProductDirectoryBrowser\)/);
-  for (const form of ['src/components/settings/settings-row.tsx', 'src/components/project-edit-dialog.tsx', 'src/components/agent-editor/agent-editor.tsx']) {
+  for (const form of ['src/components/settings/settings-row.tsx', 'src/components/project-panel/project-tab.tsx', 'src/components/agent-editor/agent-editor.tsx']) {
     assert.match(readFileSync(resolve(process.cwd(), form), 'utf8'), /useDirectoryPicker\(\)/, `${form} asks for a folder through the host`);
   }
 });

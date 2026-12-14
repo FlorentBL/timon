@@ -59,6 +59,7 @@ test('wrong types and values are named, not guessed', () => {
   assert.match(problemsOf({ permissionModel: 'yolo' }), /permissionModel/);
   assert.match(problemsOf({ rateLimitReporting: 'sometimes' }), /rateLimitReporting/);
   assert.match(problemsOf({ spans: 'yes' }), /`spans` is declared but is not a function/);
+  assert.match(problemsOf({ answerHostRequest: 'yes' }), /`answerHostRequest` is declared but is not a function/);
   assert.match(problemsOf({ thinkingControls: ['levels', 'telepathy'] }), /thinkingControls/);
   assert.match(problemsOf({ maxPromptBytes: -4 }), /maxPromptBytes/);
   assert.match(problemsOf({ defaultCmd: '' }), /defaultCmd/);

@@ -184,7 +184,7 @@
     },
     "search": {
       "placeholder": "에이전트 검색…",
-      "label": "이름, 프로젝트, 폴, 팀으로 에이전트 검색",
+      "label": "이름, 프로젝트, 워크스페이스, 팀으로 에이전트 검색",
       "clear": "검색 지우기",
       "ratio": "{count}/{total}",
       "count": "일치하는 에이전트 {count}개",
@@ -255,11 +255,13 @@
       "exhausted": "계정 크레딧 소진",
       "backend_unavailable": "백엔드 사용 불가",
       "overloaded": "모델 과부하",
+      "request_refused": "공급자가 요청 거부",
       "permission_denied": "권한 거부됨",
       "killed": "프로세스 강제 종료됨",
       "stopped": "직접 중지함",
       "timeout": "턴이 너무 오래 응답 없음",
       "turn_budget": "턴 예산 도달",
+      "tool_loop": "같은 도구 호출 반복",
       "crash": "예기치 않은 중지",
       "unknown": "원인 불명"
     },

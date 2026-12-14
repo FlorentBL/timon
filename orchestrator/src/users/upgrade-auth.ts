@@ -8,6 +8,7 @@
 import type { IncomingMessage } from 'node:http';
 import { dbApi } from '../db.js';
 import { freeAccountAllowed } from './free-access.js';
+import { emailCodePending } from './email-code-gate.js';
 import type { RequestAuth } from './identity.js';
 import { hashSessionToken, readCookie, SESSION_COOKIE } from './session.js';
 import { isDeviceToken, lookupDevice } from './devices.js';
@@ -43,7 +44,8 @@ export function isSameOriginUpgrade(req: IncomingMessage): boolean {
 /**
  * Identity of a WebSocket upgrade, which never went through the Express auth
  * middleware. A paired device's Bearer or the session cookie, with the checks
- * the middleware applies to each (TLS for a device, live row, Free-tier).
+ * the middleware applies to each (TLS for a device, live row, Free-tier,
+ * an address still waiting for its code).
  */
 export function upgradeAuth(req: IncomingMessage): RequestAuth | undefined {
   const bearer = /^Bearer\s+(\S+)/i.exec(req.headers.authorization ?? '')?.[1];
@@ -51,7 +53,7 @@ export function upgradeAuth(req: IncomingMessage): RequestAuth | undefined {
     if (!deviceTransportAllowed(req)) return undefined;
     const found = lookupDevice(bearer);
     if (found.kind === 'dead') auditDeadDeviceUse(req, found.device);
-    if (found.kind !== 'live' || !freeAccountAllowed(found.user.id)) return undefined;
+    if (found.kind !== 'live' || !freeAccountAllowed(found.user.id) || emailCodePending(found.user.id)) return undefined;
     // Same trace as the middleware: a shell opened by a device that comes back
     // after a long silence, or from a new address, is worth an audit row.
     noteDeviceUse(req, found.device);
@@ -61,7 +63,7 @@ export function upgradeAuth(req: IncomingMessage): RequestAuth | undefined {
   if (!raw) return undefined;
   const live = dbApi.getLiveSession(hashSessionToken(raw));
   if (!live) return undefined;
-  if (!freeAccountAllowed(live.user.id)) return undefined;
+  if (!freeAccountAllowed(live.user.id) || emailCodePending(live.user.id)) return undefined;
   dbApi.touchSession(live.session.token_hash);
   return { kind: 'session', user: live.user, isSuperadmin: live.user.is_superadmin };
 }

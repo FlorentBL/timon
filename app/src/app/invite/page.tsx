@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/api-error';
 import { resolveInviteEndpoints, type InviteEndpoints } from '@/lib/invite-endpoints';
+import { VerifyEmailStep } from '@/components/auth/verify-email-step';
 
 function InviteShell({ children }: { children: React.ReactNode }) {
   return (
@@ -46,6 +47,7 @@ function InviteForm() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [codeFor, setCodeFor] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [endpoints, setEndpoints] = useState<InviteEndpoints | null>(null);
 
@@ -92,8 +94,11 @@ function InviteForm() {
       // A session is set without a reload: a previous account's threads
       // must not be painted to this one (docs/CHAT-MISSION-CACHE.md).
       forgetAllChatMissions();
-      await fetchMe();
-      setSignedIn(true);
+      const me = await fetchMe();
+      // Like the first account at setup, the address is proved by its mailed
+      // code before the app opens: the daemon answers nothing else until then.
+      if (me.user && me.emailCodeRequired) setCodeFor(me.user.email);
+      else setSignedIn(true);
     } catch (error) {
       setMessage((error as Error).message);
     } finally {
@@ -112,6 +117,8 @@ function InviteForm() {
       </InviteShell>
     );
   }
+
+  if (codeFor) return <VerifyEmailStep email={codeFor} autoSend />;
 
   if (signedIn) {
     return (

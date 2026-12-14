@@ -98,6 +98,7 @@ function installServer(server: FakeServer): () => void {
       if (server.gate) await server.gate;
       return new Response(body, { status: 200 });
     }
+    if (url.startsWith('/api/ui/projects')) return new Response(JSON.stringify({ projects: [] }), { status: 200 });
     server.teamReads += 1;
     return new Response(JSON.stringify({ teams: server.teams }), { status: 200 });
   }) as typeof fetch;
@@ -215,6 +216,47 @@ test('a refresh asked during a read is not lost in it', async () => {
     } finally {
       await React.act(async () => { root.unmount(); });
       restore();
+    }
+  });
+});
+
+test('project agents are listed, with the projects that name their groups', async () => {
+  await withDom(async (_dom, React) => {
+    const { createRoot } = await import('react-dom/client');
+    const { useBots } = await import('./use-bots');
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/ui/agents')) {
+        return new Response(JSON.stringify({ agents: [
+          { name: 'nova', main: true },
+          { name: 'shop.coder', project: 'shop' },
+          { name: '_main.perso' },
+          { name: 'tmp-1', ephemeral: true, project: 'shop' },
+        ] }), { status: 200 });
+      }
+      if (url.startsWith('/api/ui/projects')) {
+        return new Response(JSON.stringify({ projects: [{ slug: 'shop', name: 'Shop', color: '#3366ff', icon: null }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ teams: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    let seen: { bots: string[]; projects: string[] } = { bots: [], projects: [] };
+    function Probe(): null {
+      const data = useBots();
+      seen = { bots: data.bots.map((bot) => bot.name), projects: data.projects.map((project) => project.slug) };
+      return null;
+    }
+    const host = document.getElementById('root');
+    assert.ok(host);
+    const root = createRoot(host);
+    try {
+      await React.act(async () => { root.render(React.createElement(Probe)); });
+      assert.deepEqual(seen.bots, ['nova', 'shop.coder'], 'hubs and ephemeral agents stay out');
+      assert.deepEqual(seen.projects, ['shop']);
+    } finally {
+      await React.act(async () => { root.unmount(); });
+      globalThis.fetch = savedFetch;
     }
   });
 });

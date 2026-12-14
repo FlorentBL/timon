@@ -115,6 +115,35 @@ async function call(method, path, body) {
   return httpCaller(ORCH, headers)(method, path, body);
 }
 
+/**
+ * Tools whose call shows a card in the chat: `CARD_TOOLS` of
+ * `orchestrator/src/chat-post.ts`, kept equal by `chat-post.test.ts`. Each
+ * gets the `message` field below, added once to its schema, and its value
+ * rides on the tool's POST: the daemon posts it as a normal chat message
+ * right above the card, only when the card really opens.
+ */
+const CARD_TOOLS = new Set([
+  'terminal_propose', 'ui_render', 'secret_request', 'computer_use_propose',
+  'widgets_propose', 'islands_propose', 'nav_propose', 'ui_navigate',
+  'workflow_propose', 'trigger_create',
+]);
+
+const CARD_MESSAGE_PROPERTY = {
+  type: 'string',
+  maxLength: 20000,
+  description:
+    'Optional, and where your explanation goes. A normal message (markdown: lists, tables) posted in the chat right '
+    + 'ABOVE the card, before the user decides: why you ask, what it changes, what to check. Text you write in your '
+    + 'turn right before this call may never reach the user, and text written after it arrives after their click. '
+    + 'Max 20000 characters.',
+};
+
+/** The call of a card tool, its `message` added to the body of its POST. */
+function withCardMessage(call, message) {
+  return (method, path, body) => call(method, path,
+    method === 'POST' && body && typeof body === 'object' && !Array.isArray(body) ? { ...body, message } : body);
+}
+
 /** `kanban_list` bounds: short rows, or whole tasks with `full`. */
 const KANBAN_LIST_DEFAULT = 100;
 const KANBAN_LIST_MAX = 500;
@@ -125,7 +154,7 @@ const TOOLS = [
   {
     name: 'agent_list',
     title: 'List agents',
-    description: 'Lists agents in this Timon instance with their exact names, reporting lines, profile picture (`icon_url`, null when none) and mascot look (`look`, null when none). Call before contacting an agent; use the returned name verbatim, never guess a short name or prefix.',
+    description: 'Lists agents in this Timon instance with their exact names, the name people read on screen (`display_name`, null when the agent only has its identifier), reporting lines, profile picture (`icon_url`, null when none) and mascot look (`look`, null when none). Call before contacting an agent; address it by `name`, verbatim, never by `display_name` and never by a guessed short name or prefix.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -177,6 +206,13 @@ const TOOLS = [
             'Override the LLM model for this task (e.g. "opus", "gpt-5.6-sol"). ' +
             'Leave unset → the project role decides. Must match backend_override. ' +
             'Use for one-off deviations.',
+        },
+        reasoning_effort: {
+          type: 'string',
+          description:
+            'Reasoning effort for THIS task (e.g. "low", "medium", "high"; the levels depend on the model, see backends_list). ' +
+            'Lets one agent run one task on Sonnet/high and another on Opus/medium. Leave unset → the agent config decides. ' +
+            'It is stored as is and applied when the task runs.',
         },
         extra_skills: {
           type: 'array', items: { type: 'string' },
@@ -425,7 +461,8 @@ const TOOLS = [
       'full with `kanban_get`. By default: the tasks of your own project, unfinished ones ' +
       'first, then the most recently closed, at most 100. Returns the array of rows; when ' +
       'more tasks match than the limit, returns `{ truncated: true, shown, total, hint, items }` ' +
-      'instead: narrow with `status` or `project`, or raise `limit`.',
+      'instead: narrow with `status` or `project`, or raise `limit`. A ready PENDING task the ' +
+      'dispatcher holds (machine load, mission or parallel cap, disk) carries `dispatch_wait` (code, reason, since).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -894,7 +931,8 @@ const TOOLS = [
           description:
             'schedule: {cron, tz?}. webhook: {auth: "github"|"gitlab"|"standard"|"generic", ' +
             'rate_limit?, coalesce?: {key, quiet_ms, max_ms?}}. event: {event: "mission_complete"|' +
-            '"task_done"|"task_blocked"|"agent_message"|"notification"|"todo_done"|"todo_resolved", rate_limit?, coalesce?}.',
+            '"task_done"|"task_blocked"|"agent_message"|"notification"|"todo_done"|"todo_resolved", rate_limit?, coalesce?}. ' +
+            'For a plugin business event, set event to "<plugin-id>:<name>@<version>".',
         },
         filter: {
           type: 'object',
@@ -927,7 +965,7 @@ const TOOLS = [
   {
     name: 'trigger_list',
     title: 'List triggers',
-    description: 'Lists your native triggers (never their secrets), optionally by source.',
+    description: 'Lists your triggers (never their secrets), optionally by source. Plugin events appear as <plugin-id>:<name>@<version> in config.event.',
     inputSchema: {
       type: 'object',
       properties: { source: { type: 'string', enum: ['schedule', 'webhook', 'event'] } },
@@ -937,7 +975,8 @@ const TOOLS = [
     name: 'trigger_test',
     title: 'Test a trigger',
     description:
-      'Tests a trigger with a payload you provide. DRY RUN by default: shows whether the ' +
+      'Tests a trigger with a payload you provide. For a plugin event (<plugin-id>:<name>@<version>), ' +
+      'pass the event payload directly. DRY RUN by default: shows whether the ' +
       'filter matches and what each action would create, without doing it. ' +
       '`execute: true` really runs the actions (journaled as a test).',
     inputSchema: {
@@ -1259,7 +1298,7 @@ const TOOLS = [
         icon: { type: 'string', description: 'An emoji or short text (32 characters at most), or a picture already uploaded to Timon (`/api/uploads/projects/…`). A web address is refused.' },
         kind: { type: 'string' },
         status: { type: 'string' },
-        workspace: { type: 'string', description: 'Workspace (pole) the project belongs to, e.g. "Design Studio". Must exist unless create_workspace is true.' },
+        workspace: { type: 'string', description: 'Workspace the project belongs to, e.g. "Design Studio". Must exist unless create_workspace is true.' },
         speech: { type: 'string', description: 'Short pitch of the project, shown on its card.' },
         create_workspace: { type: 'boolean', description: 'Create `workspace` when it does not exist yet. Default false: an unknown name is refused.' },
         with_orchestrator: { type: 'boolean', description: 'Also create the project\'s orchestrator (`<slug>.main`, role orchestrator, your backend) unless one exists; the project\'s agents then report to it. Needs `cwd`. Returned as `orchestrator` (null when it could not be created).' },
@@ -1284,9 +1323,10 @@ const TOOLS = [
         name: { type: 'string', description: 'Display name.' },
         color: { type: 'string' },
         icon: { type: 'string', description: 'An emoji or short text (32 characters at most), or a picture already uploaded to Timon (`/api/uploads/projects/…`). A web address is refused.' },
-        workspace: { type: 'string', description: 'Workspace (pole) to move the project to; empty string removes it.' },
+        workspace: { type: 'string', description: 'Workspace to move the project to; empty string removes it.' },
         cwd: { type: 'string', description: 'Absolute existing path. Only accepted while the project has no cwd yet.' },
         speech: { type: 'string', description: 'Short pitch of the project, shown on its card.' },
+        status: { type: 'string', enum: ['active', 'archived'], description: 'Set `archived` to archive the project (its card is badged and hidden by default on the Projects screen), `active` to bring it back. Any other value is refused.' },
         create_workspace: { type: 'boolean', description: 'Create `workspace` when it does not exist yet. Default false.' },
       },
       required: ['slug'],
@@ -1307,7 +1347,7 @@ const TOOLS = [
     name: 'workspace_list',
     title: 'List workspaces',
     description:
-      'Lists the workspaces (poles) of this Timon instance with their lead agent and the projects ' +
+      'Lists the workspaces of this Timon instance with their lead agent and the projects ' +
       'they hold — `GET /api/workspaces`. Call it before project_create / project_update to pick ' +
       'an existing workspace instead of guessing its name.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -1323,7 +1363,11 @@ const TOOLS = [
       'credential itself and returns { status, body, host }. The value never ' +
       'enters your environment, your command lines or this response. ' +
       'Only hosts declared on the identity can be reached, and redirects are ' +
-      'not followed. Every call is journalled.',
+      'not followed. Every call is journalled. To upload a blog cover, pass ' +
+      '`multipart: { fields: { coverImageAlt: "Alt text" }, files: { file: "/absolute/cover.webp" } }` ' +
+      'or `body: { imageBase64: { "$file_base64": "/absolute/cover.webp" }, coverImageAlt: "Alt text" }`. ' +
+      'The daemon reads files in your working directory, extra folders or mission TMPDIR. ' +
+      'File uploads are limited to 10 MiB total and return an empty response body.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1332,7 +1376,29 @@ const TOOLS = [
         path: { type: 'string', description: 'Absolute path on the target host, starting with /. Not a full URL.' },
         host: { type: 'string', description: 'Host to call, when the identity allows several. Defaults to the first allowed.' },
         headers: { type: 'object', description: 'Extra request headers. The injected credential header cannot be overridden.' },
-        body: { description: 'Request body. An object is sent as JSON.' },
+        body: { description: 'Request body. Objects are sent as JSON. Replace a JSON value with { "$file_base64": "/absolute/path" } to send the bytes encoded as base64.' },
+        multipart: {
+          type: 'object',
+          description: 'Multipart body, exclusive with body. Leave the Content-Type header to Timon.',
+          properties: {
+            fields: { type: 'object', additionalProperties: { type: 'string' }, description: 'Text fields keyed by part name.' },
+            files: {
+              type: 'object',
+              description: 'File parts keyed by part name. Give a local absolute path or { path, contentType }.',
+              additionalProperties: {
+                anyOf: [
+                  { type: 'string' },
+                  {
+                    type: 'object', additionalProperties: false, required: ['path', 'contentType'],
+                    properties: { path: { type: 'string' }, contentType: { type: 'string' } },
+                  },
+                ],
+              },
+            },
+          },
+          required: ['files'],
+          additionalProperties: false,
+        },
       },
       required: ['identity', 'path'],
     },
@@ -1422,6 +1488,10 @@ const DEPRECATED_TOOL_ALIASES = {
 const EXTRA_MODULES = [agentTools, missionTools, kanbanTools, projectTools, systemTools, widgetTools, computerUseTools, islandTools, navigateTools, onboardingTools, setupTools, uiDocumentTools, chromeTools];
 const EXTRA_HANDLERS = Object.assign({}, ...EXTRA_MODULES.map((m) => m.handlers));
 for (const m of EXTRA_MODULES) TOOLS.push(...m.tools);
+for (const tool of TOOLS) {
+  if (!CARD_TOOLS.has(tool.name)) continue;
+  tool.inputSchema = { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, message: CARD_MESSAGE_PROPERTY } };
+}
 
 /** Columns of a `kanban_list` row: enough to pick a task, never its long texts. */
 const KANBAN_LIST_COLUMNS = [
@@ -1447,6 +1517,11 @@ function kanbanListRow(task) {
       ? `${task.blocked_reason.slice(0, 200).trimEnd()}…`
       : task.blocked_reason;
   }
+  // A ready task the dispatcher holds (machine load, a cap, the disk) says
+  // why, or a held queue reads as a stalled one.
+  if (task.status === 'PENDING' && task.dispatch_wait) {
+    row.dispatch_wait = { code: task.dispatch_wait.code, reason: task.dispatch_wait.reason, since: task.dispatch_wait.since };
+  }
   return row;
 }
 
@@ -1467,8 +1542,9 @@ function stdioContext() {
 }
 
 async function runTool(rawName, args, ctx) {
-  const { call, env } = ctx;
   const name = DEPRECATED_TOOL_ALIASES[rawName] ?? rawName;
+  const { env } = ctx;
+  const call = CARD_TOOLS.has(name) && args?.message !== undefined ? withCardMessage(ctx.call, args.message) : ctx.call;
   if (name !== rawName) {
     process.stderr.write(`[timon-mcp] ${rawName} is deprecated, use ${name}\n`);
   }
@@ -1485,6 +1561,7 @@ async function runTool(rawName, args, ctx) {
       if (args.type !== undefined) body.type = args.type;
       if (args.backend_override !== undefined) body.backend_override = args.backend_override;
       if (args.model_override !== undefined) body.model_override = args.model_override;
+      if (args.reasoning_effort !== undefined) body.reasoning_effort = args.reasoning_effort;
       if (args.fallback_backend_override !== undefined) body.fallback_backend_override = args.fallback_backend_override;
       if (args.fallback_model_override !== undefined) body.fallback_model_override = args.fallback_model_override;
       if (args.permission_mode_override !== undefined) body.permission_mode_override = args.permission_mode_override;
@@ -1660,7 +1737,7 @@ async function runTool(rawName, args, ctx) {
     }
     case 'agent_list': {
       const r = await call('GET', '/api/agents');
-      return { agents: r.agents.map(({ name, role, reports_to, orchestrator, icon_url, look }) => ({ name, role, reports_to, orchestrator, icon_url: icon_url ?? null, look: look ?? null })) };
+      return { agents: r.agents.map(({ name, display_name, role, reports_to, orchestrator, icon_url, look }) => ({ name, display_name: display_name ?? null, role, reports_to, orchestrator, icon_url: icon_url ?? null, look: look ?? null })) };
     }
     case 'agent_set_avatar': {
       const given = [args.file, args.data_url, args.clear === true ? true : undefined].filter((v) => v !== undefined);
@@ -1813,7 +1890,7 @@ async function runTool(rawName, args, ctx) {
       // The daemon resolves WHO is asking from the mission row, not from what
       // we send here: identity and grant are not ours to claim.
       const body = { identity: args.identity, path: args.path };
-      for (const key of ['method', 'host', 'headers', 'body']) {
+      for (const key of ['method', 'host', 'headers', 'body', 'multipart']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       return await call('POST', '/api/secrets/broker/http', body);
@@ -1854,8 +1931,12 @@ async function runTool(rawName, args, ctx) {
       return { mission_id: r.mission_id };
     }
     case 'agent_create': {
-      const config = agentTools.pickAgentConfig(args);
+      // The full upsert stores the level unchecked: it goes through the config PATCH, which checks it against the model.
+      const { reasoningEffort, ...config } = agentTools.pickAgentConfig(args);
       const r = await call('POST', '/api/agents', { name: args.name, system_prompt: args.system_prompt, config });
+      if (reasoningEffort !== undefined) {
+        await call('PATCH', `/api/agents/${encodeURIComponent(args.name)}/config`, { reasoningEffort });
+      }
       return { name: r?.agent?.name ?? args.name, created: true };
     }
     case 'project_create': {
@@ -1871,8 +1952,11 @@ async function runTool(rawName, args, ctx) {
       return r.warnings?.length ? { ...out, warnings: r.warnings } : out;
     }
     case 'project_update': {
+      if (args.status !== undefined && args.status !== 'active' && args.status !== 'archived') {
+        throw new Error(`status must be "active" or "archived" (got ${JSON.stringify(args.status)})`);
+      }
       const body = { workspace_policy: args.create_workspace === true ? 'create' : 'existing' };
-      for (const key of ['name', 'color', 'icon', 'workspace', 'cwd', 'speech']) {
+      for (const key of ['name', 'color', 'icon', 'workspace', 'cwd', 'speech', 'status']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       const r = await call('PUT', `/api/projects/${encodeURIComponent(args.slug)}/meta`, body);
@@ -1937,4 +2021,4 @@ function readHostAvatar(ctx, file) {
   return readAvatarFile(file);
 }
 
-export { TOOLS, httpCaller, runTool, stdioContext, TextResult };
+export { CARD_TOOLS, TOOLS, httpCaller, runTool, stdioContext, TextResult };

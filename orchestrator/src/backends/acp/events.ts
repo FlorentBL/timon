@@ -228,6 +228,15 @@ export class AcpEventMapper {
     }
   }
 
+  /**
+   * What the turn already announced of the call `id` (`tool_call` and its updates): an agent may ask permission
+   * for it naming nothing but its id (Mistral Vibe does), and the card must still say which tool and with what.
+   */
+  knownCall(id: string | null): { title: string | null; kind: string | null; rawInput: unknown } | null {
+    const t = id ? this.tools.get(id) : undefined;
+    return t ? { title: t.title, kind: t.kind, rawInput: t.rawInput } : null;
+  }
+
   /** End of turn: flushes what is buffered and emits the ONE `result`. A second
    *  call for the same turn returns `[]`. */
   finishTurn(outcome: AcpTurnOutcome = {}): NormalizedEvent[] {
@@ -464,6 +473,9 @@ export class AcpEventMapper {
         ...(this.lastText ? { result: this.lastText } : {}),
         ...(stop ? { stop_reason: stop } : {}),
         total_cost_usd: cost,
+        // Per turn, unlike the Claude CLI's per-process count: the mission's
+        // running sum adds it whole (`mission-cost.ts`).
+        cost_scope: 'turn',
         ...(u ? {
           usage: {
             input_tokens: u.inputTokens,

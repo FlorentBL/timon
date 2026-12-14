@@ -1,5 +1,6 @@
 'use client';
 
+import { useAgentLabels } from '@/lib/agent-label';
 import { Shuffle } from 'lucide-react';
 import { t as i18n } from '@/lib/i18n';
 import { runByTitle, type TaskRunBy } from '@/lib/task-runner';
@@ -8,7 +9,8 @@ import { runByTitle, type TaskRunBy } from '@/lib/task-runner';
  *  (TIM-0109, #1109): the card already shows the agent that runs it, the chip
  *  recalls the one the task was given to; the reason stays in the tooltip. */
 export function TaskRunnerBadge({ named, runBy }: { named: string; runBy: TaskRunBy }) {
-  const title = runByTitle(named, runBy);
+  const labelOf = useAgentLabels();
+  const title = runByTitle(labelOf(named), { ...runBy, agent: labelOf(runBy.agent) });
   return (
     <span
       title={title}
@@ -18,7 +20,7 @@ export function TaskRunnerBadge({ named, runBy }: { named: string; runBy: TaskRu
       className="inline-flex max-w-[180px] items-center gap-1 text-[11px] text-muted-foreground"
     >
       <Shuffle className="size-3 flex-none" aria-hidden />
-      <span className="truncate">{i18n('kanbanPage.runBy.assigned', { named })}</span>
+      <span className="truncate">{i18n('kanbanPage.runBy.assigned', { named: labelOf(named) })}</span>
     </span>
   );
 }

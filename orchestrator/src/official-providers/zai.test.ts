@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProviderContext, defineConformanceTests, dialectConformance } from '../../../packages/sdk/src/testing/index.js';
+import { createProviderContext, defineConformanceTests, dialectConformance } from '../../../packages/provider-testing/src/index.js';
 import { createClaudeProvider } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
@@ -54,6 +54,10 @@ test('Z.ai is never an automatic fallback: a quota running dry elsewhere does no
   assert.equal(profile.fallbackRank, undefined);
 });
 
+test('Z.ai offers no Auto: Claude Code\'s judge needs a Claude model', () => {
+  assert.deepEqual(profile.supportedPermissionModes, ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
+});
+
 test('Z.ai offers the GLM models of the Coding Plan, GLM-5.4 first, each with its tier', () => {
   assert.equal(profile.defaultModel, 'glm-5.4');
   assert.deepEqual(profile.models.map((m) => [m.slug, m.tier]), [['glm-5.4', 'flagship'], ['glm-5.3', 'mid'], ['glm-5.3-flash', 'small']]);
@@ -92,4 +96,17 @@ test('#1104: Z.ai\'s claude CLI keeps its config in the profile\'s own folder, t
   assert.equal(second.env?.CLAUDE_CONFIG_DIR, folder, 'a new mission must find the sessions of the previous one');
   assert.ok(!folder.includes(join('', '.claude')), `${folder} is the user's Claude folder`);
   assert.equal(first.env?.CLAUDE_CODE_OAUTH_TOKEN, undefined, 'the user\'s Claude sign-in never rides along to Z.ai');
+});
+
+test('Z.ai follows the claude dialect: the product\'s deny list in every guarded mode, none in bypass', async () => {
+  const denyOf = async (permission_mode: string): Promise<string[] | undefined> => {
+    const spec = await dialect.buildSpawn({
+      agentName: 'zai.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null,
+      missionId: `mission-zai-deny-${permission_mode}`, cfg: { cwd: scratch.path, permission_mode, mcp_servers: [], model: 'glm-5.4' },
+    } as never, { id: 'zai', cmd: 'claude', env } as never);
+    const at = spec.args.indexOf('--settings');
+    return at < 0 ? undefined : (JSON.parse(spec.args[at + 1]!) as { permissions?: { deny?: string[] } }).permissions?.deny;
+  };
+  for (const mode of ['plan', 'default', 'acceptEdits']) assert.ok((await denyOf(mode))?.includes('Bash(timon service *)'), mode);
+  assert.equal(await denyOf('bypassPermissions'), undefined);
 });

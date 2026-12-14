@@ -11,6 +11,8 @@
 
 > **configured**: `boolean`
 
+A value is stored.
+
 ***
 
 ### createdAt
@@ -23,6 +25,8 @@
 
 > **grants**: `string`[]
 
+`global`, `project:<slug>` or `agent:<name>`. Empty = the daemon alone.
+
 ***
 
 ### id
@@ -34,6 +38,8 @@
 ### mine
 
 > **mine**: `boolean`
+
+This plugin deposited it.
 
 ***
 

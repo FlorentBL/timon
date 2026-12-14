@@ -354,3 +354,20 @@ test('with_orchestrator seeds the project\'s orchestrator once, and only on requ
 
   assert.equal((await call('POST', '/api/projects', { bearer: adminToken, body: { slug: 'p-bad', with_orchestrator: 'yes' } })).status, 400);
 });
+
+test('an empty colour puts the project back on the colour drawn from its name; an absent one keeps it', async () => {
+  const { autoColorFor } = await import('../../projects.js');
+  assert.equal((await call('PUT', '/api/projects/p-canon/meta', { body: { color: '' } })).status, 401, 'anonymous is refused');
+  const set = await call('PUT', '/api/projects/p-canon/meta', { bearer: adminToken, body: { name: 'Canon', color: '#abcdef' } });
+  assert.equal(set.status, 200, JSON.stringify(set.json));
+  assert.equal(dbApi.getProjectRow('p-canon')?.color, '#abcdef');
+
+  const other = await call('PUT', '/api/projects/p-canon/meta', { bearer: adminToken, body: { speech: 'kept' } });
+  assert.equal(other.status, 200);
+  assert.equal(dbApi.getProjectRow('p-canon')?.color, '#abcdef', 'a save without the colour leaves it alone');
+
+  const auto = await call('PUT', '/api/projects/p-canon/meta', { bearer: adminToken, body: { color: '' } });
+  assert.equal(auto.status, 200, JSON.stringify(auto.json));
+  assert.equal(dbApi.getProjectRow('p-canon')?.color, autoColorFor('Canon'));
+  assert.equal((auto.json.meta as { color?: string }).color, autoColorFor('Canon'), 'the answer carries the colour stored');
+});

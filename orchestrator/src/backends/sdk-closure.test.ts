@@ -1,13 +1,16 @@
 /**
- * The published half of the SDK (`@timon-ai/sdk/provider`, `/testing`) re-exports
- * modules that live in the daemon's tree. That is only safe while every module it
+ * The provider conformance bench (`@timon-ai/provider-testing`, AGPL) runs the
+ * daemon's provider runtime outside the daemon: it imports modules that live in
+ * the daemon's tree and ships them. That is only safe while every module it
  * reaches is a LEAF: no database, no host adapter, no settings, no license. One
  * stray import (a helper that reads `paths.ts`, a type taken from `agent.ts`)
- * would drag the daemon into a third-party plugin — executing `paths.ts` at load
- * time, or shipping `license/` in the package — and nothing would say so.
+ * would drag the daemon into a provider author's tests — executing `paths.ts` at
+ * load time, or shipping `license/` in the package — and nothing would say so.
  *
- * So the closure of both entry points is pinned by name. Adding a module to it is
- * a decision: read it, then add it here.
+ * So the closure of the bench is pinned by name. Adding a module to it is a
+ * decision: read it, then add it here. The bench reads the provider contract's
+ * types and constants from the SDK (`packages/sdk/src/provider/`, MIT), which
+ * reaches nothing outside the SDK (the last test).
  */
 
 import { test } from 'node:test';
@@ -17,14 +20,14 @@ import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
-const ENTRIES = ['packages/sdk/src/provider.ts', 'packages/sdk/src/testing.ts'];
+const ENTRIES = ['packages/provider-testing/src/index.ts'];
 
 /** Every module the two entry points reach, with who pulled it in. */
-function closure(): { files: Map<string, string | null>; bare: Map<string, string>; unresolved: string[] } {
+function closure(entries = ENTRIES): { files: Map<string, string | null>; bare: Map<string, string>; unresolved: string[] } {
   const files = new Map<string, string | null>();
   const bare = new Map<string, string>();
   const unresolved: string[] = [];
-  const queue = ENTRIES.map((entry) => resolve(REPO, entry));
+  const queue = entries.map((entry) => resolve(REPO, entry));
   for (const entry of queue) files.set(entry, null);
   while (queue.length) {
     const file = queue.shift()!;
@@ -44,24 +47,26 @@ function closure(): { files: Map<string, string | null>; bare: Map<string, strin
 
 const rel = (p: string): string => relative(REPO, p).split('\\').join('/');
 
-/** What the published SDK may be made of. */
+/** The SDK's provider contract: MIT, reaching nothing outside the SDK (last test). */
+const SDK_PROVIDER = 'packages/sdk/src/provider/';
+
+/** What the published bench may be made of, besides the SDK's provider contract. */
 const ALLOWED = new Set([
   'packages/sdk/src/provider.ts',
-  'packages/sdk/src/testing.ts',
   'packages/sdk/src/dictation.ts',
-  'packages/sdk/src/product-credential-dirs.ts',
-  'packages/sdk/src/testing/bind.ts',
-  'packages/sdk/src/testing/context.ts',
-  'packages/sdk/src/testing/dictation.ts',
-  'packages/sdk/src/testing/fake-cli.ts',
-  'packages/sdk/src/testing/hostile.ts',
-  'packages/sdk/src/testing/index.ts',
-  'packages/sdk/src/testing/acp-checks.ts',
-  'packages/sdk/src/testing/line-checks.ts',
-  'packages/sdk/src/testing/remote-checks.ts',
-  'packages/sdk/src/testing/runtime.ts',
-  'packages/sdk/src/testing/transcript.ts',
-  'packages/sdk/src/testing/types.ts',
+  'packages/provider-testing/src/product-credential-dirs.ts',
+  'packages/provider-testing/src/bind.ts',
+  'packages/provider-testing/src/context.ts',
+  'packages/provider-testing/src/dictation.ts',
+  'packages/provider-testing/src/fake-cli.ts',
+  'packages/provider-testing/src/hostile.ts',
+  'packages/provider-testing/src/index.ts',
+  'packages/provider-testing/src/acp-checks.ts',
+  'packages/provider-testing/src/line-checks.ts',
+  'packages/provider-testing/src/remote-checks.ts',
+  'packages/provider-testing/src/runtime.ts',
+  'packages/provider-testing/src/transcript.ts',
+  'packages/provider-testing/src/types.ts',
   'orchestrator/src/ask-mcp.ts',
   'orchestrator/src/rate-limit.ts',
   'orchestrator/src/secrets/redact.ts',
@@ -105,7 +110,6 @@ const ALLOWED = new Set([
   'orchestrator/src/backends/oauth-store.ts',
   'orchestrator/src/backends/permission-models.ts',
   'orchestrator/src/backends/provider-agent-config.ts',
-  'orchestrator/src/backends/provider-plugin-context.ts',
   'orchestrator/src/backends/provider-declarations.ts',
   'orchestrator/src/backends/provider-runtime.ts',
   'orchestrator/src/backends/provider-services.ts',
@@ -118,21 +122,29 @@ const ALLOWED = new Set([
   'orchestrator/src/backends/usage-error.ts',
 ]);
 
-test('the SDK entry points reach only the allowed leaf modules', () => {
+test('the provider bench reaches only the allowed leaf modules', () => {
   const { files, unresolved } = closure();
   assert.deepEqual(unresolved, [], 'imports that resolve to no file');
   const reached = [...files.keys()].map(rel).sort();
-  const stray = reached.filter((f) => !ALLOWED.has(f));
+  const stray = reached.filter((f) => !ALLOWED.has(f) && !f.startsWith(SDK_PROVIDER));
   assert.deepEqual(
     stray.map((f) => `${f} (pulled in by ${rel(files.get(resolve(REPO, f)) ?? '?')})`), [],
-    'a module joined the published SDK. If that is intended, it must be a leaf (no database, host, settings or license): add it to ALLOWED once checked.',
+    'a module joined the published bench. If that is intended, it must be a leaf (no database, host, settings or license): add it to ALLOWED once checked.',
   );
   const missing = [...ALLOWED].filter((f) => !reached.includes(f));
-  assert.deepEqual(missing, [], 'allowed modules the SDK no longer reaches: remove them from ALLOWED so the list stays the truth');
+  assert.deepEqual(missing, [], 'allowed modules the bench no longer reaches: remove them from ALLOWED so the list stays the truth');
 });
 
-test('the only packages the SDK imports are node: builtins', () => {
+test('the only packages the bench imports are node: builtins', () => {
   const { bare } = closure();
   const outside = [...bare].filter(([specifier]) => !specifier.startsWith('node:'));
   assert.deepEqual(outside.map(([s, from]) => `${s} (from ${rel(from)})`), []);
+});
+
+test('the SDK provider entry reaches nothing outside the SDK', () => {
+  const { files, bare, unresolved } = closure(['packages/sdk/src/provider.ts']);
+  assert.deepEqual(unresolved, []);
+  const outside = [...files.keys()].map(rel).filter((f) => f !== 'packages/sdk/src/provider.ts' && !f.startsWith(SDK_PROVIDER));
+  assert.deepEqual(outside, [], '@timon-ai/sdk/provider is MIT: it carries its own copy of the provider contract, nothing of the daemon');
+  assert.deepEqual([...bare.keys()].filter((s) => !s.startsWith('node:')), []);
 });

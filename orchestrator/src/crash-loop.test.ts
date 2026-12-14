@@ -31,6 +31,7 @@ const { createDaemonAuthMiddleware } = await import('./plugins-bundled/http/auth
 const { registerRoutes: kanban } = await import('./plugins-bundled/kanban/routes.js');
 const { watchMissionComplete, lastMissionError } = await import('./dispatcher.js');
 const { REQUEUE_BACKOFF_BASE_MS } = await import('./interruption.js');
+const { daemonMessage } = await import('./daemon-message.js');
 
 const OPERATOR = 'crash-loop-operator-token';
 for (const [name, config] of Object.entries({
@@ -282,4 +283,28 @@ test('a refusal naming no path, inside the fence, is the last error with the fen
     'the backend stopped on "Error: Operation not permitted (os error 1)" without naming a path; '
       + 'the mission fence (the macOS sandbox (Seatbelt)) may have refused it, see Settings › System › Security.',
   );
+});
+
+test('a round of a chain held on the review cap stays out of the queue until its root is lifted', async () => {
+  const rootId = newTask();
+  dbApi.updateTaskStatus(rootId, 'BLOCKED', {
+    blockedReason: 'Verification loop: cap of 3 iterations reached',
+    blockedReasonCode: daemonMessage('verification_cap_reached', { max: 3, reviewId: 'r', feedback: 'none' }),
+  });
+  const lastRound = randomUUID();
+  dbApi.createTask(lastRound, 'last code round', 'worker', { type: 'code', ownerUserId: owner.id });
+  dbApi.setTaskVerificationMeta(lastRound, 3, rootId);
+  dbApi.updateTaskStatus(lastRound, 'DONE', { doneComment: 'rework done' });
+
+  for (const bearer of [PILOT, OPERATOR]) {
+    const refused = await put(lastRound, { status: 'PENDING' }, bearer);
+    assert.equal(refused.status, 409);
+    assert.equal(((await refused.json()) as { code: string }).code, 'verification_cap_held');
+    assert.equal(dbApi.getTask(lastRound)?.status, 'DONE');
+  }
+
+  // A person lifts the cap on the root; the round may then go back in the queue.
+  dbApi.updateTaskStatus(rootId, 'DONE', { doneComment: 'lifted' });
+  assert.equal((await put(lastRound, { status: 'PENDING' }, PILOT)).status, 200);
+  assert.equal(dbApi.getTask(lastRound)?.status, 'PENDING');
 });

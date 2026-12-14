@@ -52,7 +52,7 @@
  *                      must already exist on the host; its workspace must be
  *                      an existing one (or explicitly created).
  *   - project_update : edits a project's metadata — `PUT /api/projects/:slug/meta`.
- *   - workspace_list : lists the workspaces (poles) — `GET /api/workspaces`.
+ *   - workspace_list : lists the workspaces — `GET /api/workspaces`.
  *   - docs_search / docs_read : the Timon user documentation of the INSTALLED
  *                      version, read locally (bin/docs-local.mjs) — no daemon
  *                      call, no network.
@@ -69,6 +69,11 @@
  */
 import readline from 'node:readline';
 import { TOOLS, runTool, stdioContext, TextResult } from './timon-mcp-catalog.mjs';
+import { compactRequested, compactTools, TIMON_COMPACT, TOOL_HELP, toolHelp } from './mcp-compact.mjs';
+
+// A CLI with a small budget of tool schemas gets every tool in short (`mcp-compact.mjs`), plus `tool_help`.
+const COMPACT = compactRequested();
+const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT), TOOL_HELP] : TOOLS;
 
 const rl = readline.createInterface({ input: process.stdin });
 
@@ -95,14 +100,14 @@ rl.on('line', async (line) => {
   if (msg.method === 'notifications/initialized') return;
 
   if (msg.method === 'tools/list') {
-    return send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+    return send({ jsonrpc: '2.0', id, result: { tools: LISTED } });
   }
 
   if (msg.method === 'tools/call') {
     const name = msg.params?.name;
     const args = msg.params?.arguments || {};
     try {
-      const result = await runTool(name, args, stdioContext());
+      const result = COMPACT && name === TOOL_HELP.name ? toolHelp(TOOLS, args.name) : await runTool(name, args, stdioContext());
       return send({
         jsonrpc: '2.0', id,
         result: { content: [{ type: 'text', text: result instanceof TextResult ? result.text : JSON.stringify(result) }] },

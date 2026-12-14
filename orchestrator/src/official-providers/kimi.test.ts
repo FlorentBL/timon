@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProviderContext, defineConformanceTests, dialectConformance } from '../../../packages/sdk/src/testing/index.js';
+import { createProviderContext, defineConformanceTests, dialectConformance } from '../../../packages/provider-testing/src/index.js';
 import { createClaudeProvider } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
@@ -30,6 +30,11 @@ test('Kimi preserves its profile id, fallback rank, key reference and credential
   assert.deepEqual(profile.env.ANTHROPIC_AUTH_TOKEN, { secret: 'KIMI_API_KEY' });
 });
 
+test('Kimi offers no Auto: Claude Code\'s judge needs a Claude model', () => {
+  const profile = ctx.registered.productProfiles.find((p) => p.id === 'kimi')!;
+  assert.deepEqual(profile.supportedPermissionModes, ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
+});
+
 /** A launch of `profile` the way the daemon asks for one, in `mission`. */
 const spawnOf = (profile: { id: string; cmd: string; env: Record<string, string> }, mission: string, resumeSession: string | null = null) => dialect.buildSpawn({
   agentName: 'kimi.contract', systemPrompt: 'contract', message: 'ping', resumeSession, missionId: mission,
@@ -53,4 +58,17 @@ test('#1104: a user\'s file on the claude dialect gets a folder of its own, even
   const folder = ctx.provider.scratch.profile({ id: 'user-claude', cmd: 'claude', env: {} }).path;
   assert.equal(spec.env?.CLAUDE_CONFIG_DIR, folder);
   assert.notEqual(folder, ctx.provider.scratch.profile({ id: 'kimi', cmd: 'claude', env }).path, 'two profiles share one folder');
+});
+
+test('Kimi follows the claude dialect: the product\'s deny list in every guarded mode, none in bypass', async () => {
+  const denyOf = async (permission_mode: string): Promise<string[] | undefined> => {
+    const spec = await dialect.buildSpawn({
+      agentName: 'kimi.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null,
+      missionId: `mission-kimi-deny-${permission_mode}`, cfg: { cwd: scratch.path, permission_mode, mcp_servers: [] },
+    } as never, { id: 'kimi', cmd: 'claude', env } as never);
+    const at = spec.args.indexOf('--settings');
+    return at < 0 ? undefined : (JSON.parse(spec.args[at + 1]!) as { permissions?: { deny?: string[] } }).permissions?.deny;
+  };
+  for (const mode of ['plan', 'default', 'acceptEdits']) assert.ok((await denyOf(mode))?.includes('Bash(timon service *)'), mode);
+  assert.equal(await denyOf('bypassPermissions'), undefined);
 });

@@ -176,6 +176,11 @@ read for `dictation.engine` only, and throws without `dictation:engine`.
 part's slug, which the manifest must declare (`timon.mascot`); the
 component is not painted there and may be left out.
 
+In `agents.view`, `key` is the view's key, the one its address carries
+(`/agents?view=<key>`: lowercase letters, digits, `.`, `_`, `:`, `-`),
+and `view` (API 23) is how the page's view selector lists it; an older
+host ignores `view` and mounts the component all the same.
+
 In `nav.item`, `key` is the entry's route (`'/growth'`: lowercase, from
 `/`). It is what the person's menu refers to: with it, the entry moves,
 hides, and goes to the bottom of the menu like the product's, and comes
@@ -211,6 +216,10 @@ own content inert meanwhile: paint a plain link, nothing more.
 ###### slot
 
 `string`
+
+###### view?
+
+[`AgentsViewOptions`](AgentsViewOptions.md)
 
 ###### widget?
 

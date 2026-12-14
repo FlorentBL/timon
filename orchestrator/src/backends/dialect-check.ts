@@ -23,7 +23,7 @@ const THINKING_CONTROLS = ['levels', 'budget', 'toggle'] as const;
 
 const OPTIONAL_FUNCTIONS = [
   'accountUsage', 'discoverModels', 'permissionsByAgent', 'spans', 'enrichEvent', 'dispose', 'setModel',
-  'isSessionNotFoundError', 'openSession',
+  'answerHostRequest', 'isSessionNotFoundError', 'openSession',
 ] as const;
 
 type Loose = Record<string, unknown>;

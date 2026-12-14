@@ -30,10 +30,10 @@
  *    `searchDirs`. No `updateCheck`: `agy` updates itself. `credentialDirs` is `agy`'s own folder,
  *    not the whole `.gemini`: `~/.gemini/antigravity-acp` holds the sign-in of the ACP registry's
  *    Antigravity agent, and masking it from that backend's missions would sign it out. The sign-in
- *    itself lives in the system keychain, except on Linux, where the `agy` Timon starts keeps it in
- *    that folder (`antigravityKeychainEnv` in `agents.js`: the mission fence refuses the keychain's bus).
+ *    itself lives in the system keychain, or in that folder when the keychain could not be reached
+ *    (`antigravityKeychainEnv` in `agents.js`: a fence that refuses Unix sockets keeps the Linux
+ *    keychain's bus out of a mission's reach).
  */
-import { antigravitySignInCommand } from './agents.js';
 import { manifestBackend } from './manifest.js';
 
 /** @type {import('@timon-ai/sdk/provider').BackendProfile} */
@@ -89,8 +89,9 @@ export const HERMES_PROFILE = {
   envFrom: { HERMES_HOME: 'HERMES_HOME' },
   subscription: {
     note: 'Calls go through the account Hermes itself is signed in to '
-      + '(`hermes setup` on the host, or `hermes portal` for Nous). Hermes asks Timon before '
-      + 'it uses a tool: the request appears as an Allow / Deny card.',
+      + '(`hermes setup` on the host, or `hermes portal` for Nous). The agent\'s permission mode '
+      + 'picks Hermes\' edit mode: Bypass shows no card, Auto and Accept edits show none for what stays '
+      + 'in the project. A card appears only for a write elsewhere, or under a stricter mode.',
   },
   // No model is named: the list depends on the account (83 entries on the
   // tested install) and comes from the agent (`Dialect.discoverModels`). An
@@ -102,7 +103,7 @@ export const HERMES_PROFILE = {
 /** @type {import('@timon-ai/sdk/provider').BackendProfile} */
 export const ANTIGRAVITY_PROFILE = {
   // Google Antigravity CLI (`agy acp`) over the Agent Client Protocol. It holds
-  // its own sign-in (`agy acp --login`, kept in the system keychain, or in its own folder on Linux); Timon
+  // its own sign-in (made by running `agy` once, kept in the system keychain or in its own folder); Timon
   // stores none, and passes none of its variables: `envFrom` is empty on
   // purpose, the ones that would move it to per-token billing are emptied by
   // the agent's row (`agents.js`).
@@ -123,11 +124,10 @@ export const ANTIGRAVITY_PROFILE = {
   // off from its provider page; the overlay's choice wins (`activeProfiles`).
   subscription: {
     note: 'Calls go through the personal Google account `agy` is signed in to '
-      + `(\`${antigravitySignInCommand(process.platform)}\` on the host; Free, Google AI Pro or Ultra plan). `
-      + 'Antigravity asks Timon before an edit, a command or an MCP tool: the '
-      + 'request appears as an Allow / Deny card. Its own permission rules '
-      + 'decide what it never asks about, and Timon\'s permission mode does not '
-      + 'switch its modes.',
+      + '(run `agy` once on the host and sign in; Free, Google AI Pro or Ultra plan). '
+      + 'The agent\'s permission mode picks the `agy` mode: Bypass shows no card, Auto and Accept edits '
+      + 'show none for what stays in the project. A card appears only for a write elsewhere, or under a '
+      + 'stricter mode.',
   },
   // No model is named: the list depends on the plan (six on the tested
   // account, Gemini, Claude and GPT-OSS) and comes from the agent

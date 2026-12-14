@@ -141,12 +141,14 @@ The user chooses the engine. **Automatic**, the default, uses Timon's own engine
 
 ## Test it
 
-The test kit `@timon-ai/sdk/testing` runs your engine without a microphone, a network or Timon:
+The conformance bench `@timon-ai/provider-testing` runs your engine without a microphone, a network or Timon. Add it to your development dependencies only (`npm install --save-dev @timon-ai/provider-testing`): it is under AGPL-3.0 with the plugin exception and never ships with your plugin ([Licences](overview.md#licences)).
+
+For example:
 
 ```js
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { defineConformanceTests, dictationEngineChecks, readWavPcm } from '@timon-ai/sdk/testing'
+import { defineConformanceTests, dictationEngineChecks, readWavPcm } from '@timon-ai/provider-testing'
 
 defineConformanceTests(test, dictationEngineChecks(createEngine(fakeModel), {
   speech: readWavPcm(await readFile('test/hello-fr.wav')),
@@ -156,7 +158,7 @@ defineConformanceTests(test, dictationEngineChecks(createEngine(fakeModel), {
 }))
 ```
 
-`dictationEngineChecks` checks the engine's shape (and, given your `package.json`, that its `id` is one of your manifest's engines), `availability()`, exactly one `stopped` at the end, `cancel()` and the abort signal, a second dictation, and that silence gives no text. `runDictation`, `silencePcm`, `speechLikePcm`, `fakeUtterance`, `chunkPcm`, `readWavPcm` (mono 16 kHz WAV, 16-bit PCM or float32; anything else is refused rather than guessed) and `createFakeDictationEngine` are there for your own tests. The kit downloads nothing: fake your model or service so that `availability()` answers `ready`.
+`dictationEngineChecks` checks the engine's shape (and, given your `package.json`, that its `id` is one of your manifest's engines), `availability()`, exactly one `stopped` at the end, `cancel()` and the abort signal, a second dictation, and that silence gives no text. `runDictation`, `silencePcm`, `speechLikePcm`, `fakeUtterance`, `chunkPcm`, `readWavPcm` (mono 16 kHz WAV, 16-bit PCM or float32; anything else is refused rather than guessed) and `createFakeDictationEngine` are there for your own tests. The bench downloads nothing: fake your model or service so that `availability()` answers `ready`.
 
 ## Ship speech models {#ship-speech-models}
 

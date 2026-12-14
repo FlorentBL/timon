@@ -41,6 +41,18 @@ type Receipt = {
   name: string; partial: string; bytes: number; sha256: string;
 };
 
+/** fsync that names the file when it fails: the bare errno does not say which one. */
+function withPath(err: unknown, path: string): Error {
+  const out = new Error(`${(err as Error).message} (${path})`, { cause: err });
+  (out as NodeJS.ErrnoException).code = (err as NodeJS.ErrnoException).code;
+  return out;
+}
+
+function fsyncFile(fd: number, path: string): void {
+  try { fsyncSync(fd); }
+  catch (err) { throw withPath(err, path); }
+}
+
 function exists(path: string): boolean {
   return !!lstatSync(path, { throwIfNoEntry: false });
 }
@@ -72,7 +84,7 @@ function archiveDigest(path: string, bytes: number, flush = false): string {
       hash.update(buffer.subarray(0, count));
       offset += count;
     }
-    if (flush) fsyncSync(fd);
+    if (flush) fsyncFile(fd, path);
     const after = lstatSync(path, { bigint: true });
     if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size
         || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs || after.nlink !== 1n) {
@@ -88,7 +100,7 @@ function syncDir(dir: string): void {
   // Windows' Node filesystem API cannot fsync directories. Files are flushed on all platforms.
   if (process.platform === 'win32') return;
   const fd = openSync(dir, 'r');
-  try { fsyncSync(fd); } finally { closeSync(fd); }
+  try { fsyncFile(fd, dir); } finally { closeSync(fd); }
 }
 
 function readReceipt(dir: string, instance: string): Receipt | undefined {
@@ -119,7 +131,8 @@ function readReceipt(dir: string, instance: string): Receipt | undefined {
 function writeReceipt(dir: string, receipt: Receipt): void {
   const tmp = join(dir, `${RECEIPT}.${randomUUID()}.tmp`);
   try {
-    writeFileSync(tmp, `${JSON.stringify(receipt)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+    try { writeFileSync(tmp, `${JSON.stringify(receipt)}\n`, { mode: 0o600, flag: 'wx', flush: true }); }
+    catch (err) { throw withPath(err, tmp); }
     renameSync(tmp, join(dir, RECEIPT));
     syncDir(dir);
   } finally {

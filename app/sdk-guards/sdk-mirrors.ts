@@ -25,7 +25,7 @@ import type { IslandParams } from '../src/lib/island-tree';
 import type { PluginEventKind } from '../src/lib/plugin-host/event-kinds';
 import type { clientContext } from '../src/lib/plugin-host/loader';
 import type {
-  IslandContentOptions, IslandParamSpec, SlotChildren, SlotKind, WidgetOptions,
+  AgentsViewOptions, IslandContentOptions, IslandParamSpec, SlotChildren, SlotKind, WidgetOptions,
 } from '../src/lib/plugin-host/slots';
 import type { AccountUsage, UsageEntry, UsageWindow } from '../src/lib/plugin-host/usage-types';
 import type { NoticeAction, NoticeIcon, NoticeInput, NoticeTone } from '../src/lib/notices';
@@ -38,12 +38,14 @@ type Accepts<B, A> = [A] extends [B] ? true : false;
 /**
  * Members the product reads from its own registrations only, never promised
  * to a third party: `formerIds` is honoured for an `@timon/` plugin alone,
- * `tabIcon` is a React component (the SDK has no React), `order` ranks the
- * product's nav entries, `page` shapes the product's own views in the island
- * workspace, `dispose` belongs to the loader that unloads.
+ * `tabIcon` is a React component (the SDK has no React), as is the `Icon` of a
+ * view of the Agents page, `order` ranks the product's nav entries, `page`
+ * shapes the product's own views in the island workspace, `dispose` belongs
+ * to the loader that unloads.
  */
 type HostOnlyWidgetKeys = 'formerIds' | 'bareIslandOn';
 type HostOnlyIslandKeys = 'tabIcon' | 'bare';
+type HostOnlyAgentsViewKeys = 'Icon';
 type HostOnlyRegisterKeys = 'order' | 'page';
 type LoaderOnlyContextKeys = 'dispose';
 
@@ -51,6 +53,8 @@ type LoaderOnlyContextKeys = 'dispose';
 // longer host-only: drop it from the list above.
 type _HostOnlyWidgetKeysExist = Assert<Equals<Extract<keyof WidgetOptions, HostOnlyWidgetKeys>, HostOnlyWidgetKeys>>;
 type _HostOnlyIslandKeysExist = Assert<Equals<Extract<keyof IslandContentOptions, HostOnlyIslandKeys>, HostOnlyIslandKeys>>;
+type _HostOnlyAgentsViewKeysExist = Assert<Equals<Extract<keyof AgentsViewOptions, HostOnlyAgentsViewKeys>, HostOnlyAgentsViewKeys>>;
+type _HostOnlyAgentsViewKeysUnpublished = Assert<Equals<Extract<keyof Sdk.AgentsViewOptions, HostOnlyAgentsViewKeys>, never>>;
 type _HostOnlyWidgetKeysUnpublished = Assert<Equals<Extract<keyof Sdk.WidgetOptions, HostOnlyWidgetKeys>, never>>;
 type _HostOnlyIslandKeysUnpublished = Assert<Equals<Extract<keyof Sdk.IslandContentOptions, HostOnlyIslandKeys>, never>>;
 
@@ -61,6 +65,7 @@ type _IslandParams = Assert<Equals<IslandParams, Sdk.IslandParams>>;
 type _IslandParamSpec = Assert<Equals<IslandParamSpec, Sdk.IslandParamSpec>>;
 type _WidgetOptions = Assert<Equals<Omit<WidgetOptions, HostOnlyWidgetKeys>, Sdk.WidgetOptions>>;
 type _IslandContentOptions = Assert<Equals<Omit<IslandContentOptions, HostOnlyIslandKeys>, Sdk.IslandContentOptions>>;
+type _AgentsViewOptions = Assert<Equals<Omit<AgentsViewOptions, HostOnlyAgentsViewKeys>, Sdk.AgentsViewOptions>>;
 
 // Dictation (`dictation/contract.ts`).
 type _DictationLanguages = Assert<Equals<Dictation.DictationLanguages, Sdk.DictationLanguages>>;
@@ -111,11 +116,12 @@ type _ContextUsageKeys = Assert<Equals<keyof AppContext['usage'], keyof SdkConte
 type _ContextNoticesKeys = Assert<Equals<keyof AppContext['notices'], keyof SdkContext['notices']>>;
 type _ContextSatisfiesSdk = Assert<Accepts<Omit<SdkContext, 'slots'>, Omit<AppContext, 'slots'>>>;
 type _RegisterOptions = Assert<Equals<
-  Omit<AppRegisterOptions, HostOnlyRegisterKeys | 'widget' | 'island'>,
-  Omit<SdkRegisterOptions, 'widget' | 'island'>
+  Omit<AppRegisterOptions, HostOnlyRegisterKeys | 'widget' | 'island' | 'view'>,
+  Omit<SdkRegisterOptions, 'widget' | 'island' | 'view'>
 >>;
 type _RegisterWidget = Assert<Equals<AppRegisterOptions['widget'], WidgetOptions | undefined>>;
 type _RegisterIsland = Assert<Equals<AppRegisterOptions['island'], IslandContentOptions | undefined>>;
+type _RegisterView = Assert<Equals<AppRegisterOptions['view'], AgentsViewOptions | undefined>>;
 type _RegisterAcceptsSdkOptions = Assert<Accepts<AppRegisterOptions, SdkRegisterOptions>>;
 
 // The backend catalogue the app reads from the daemon (`backends.ts`,

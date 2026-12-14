@@ -9,7 +9,7 @@ import '../../tests/helpers/paid-license.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +19,8 @@ import type { RequestAuth } from '../users/identity.js';
 
 const { dbApi } = await import('../db.js');
 const { agentDir } = await import('../paths.js');
-const { createRun } = await import('./engine.js');
+const { cancelRun, createRun, reconcile } = await import('./engine.js');
+const { getHost } = await import('../host/index.js');
 const { describeWorkflowError } = await import('./schema.js');
 const { proposeWorkflow } = await import('./proposals.js');
 const { assertScriptNodesAllowed, changedScriptNodes, pinWorkflowScripts, scriptNodeDenied } = await import('./nodes/script.js');
@@ -71,6 +72,76 @@ async function settle(runId: string) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+async function waitForMarker(path: string) {
+  const deadline = performance.now() + 5_000;
+  while (!existsSync(path)) {
+    assert.ok(performance.now() < deadline, 'child did not start');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+function blockingScript(name: string) {
+  const started = join(markers, `${name}-started`);
+  const released = join(markers, `${name}-release`);
+  const program = [
+    "const fs = require('node:fs');",
+    `fs.appendFileSync(${JSON.stringify(started)}, 'spawn\\n');`,
+    `const t = setInterval(() => { if (!fs.existsSync(${JSON.stringify(released)})) return;`,
+    "clearInterval(t); console.log(JSON.stringify({ value: 'ready' })); }, 10);",
+  ].join(' ');
+  const node = { id: 'job', type: 'script', config: { bin: process.execPath, args: ['-e', program], retries: 1, timeoutMs: 8_000 } };
+  const def = definition([node]);
+  const workflow = seed(scripter.id, def, def);
+  return { workflow, started, release: () => writeFileSync(released, '') };
+}
+
+test('reconciliation leaves a live native script on its original attempt', async () => {
+  const script = blockingScript('reconcile-running');
+  const run = createRun(script.workflow, { trigger: { kind: 'manual' } });
+  try {
+    await waitForMarker(script.started);
+    // Start the sweep while the process is blocked. On the old engine this
+    // synchronously fails attempt one and claims a second process.
+    const sweep = reconcile();
+    try {
+      const rows = dbApi.listWorkflowRunNodes(run.id).filter((row) => row.node_id === 'job');
+      assert.deepEqual(rows.map(({ attempt, status }) => [attempt, status]), [[1, 'running']]);
+    } finally {
+      script.release();
+      await sweep;
+    }
+    const done = await settle(run.id);
+    assert.equal(done.run.status, 'completed');
+    assert.equal(done.node.attempt, 1);
+    assert.deepEqual(JSON.parse(done.node.output!), { value: 'ready' });
+    assert.equal(readFileSync(script.started, 'utf8'), 'spawn\n');
+  } finally {
+    script.release();
+  }
+});
+
+test('a native script that exits after cancellation cannot write a result', async (t) => {
+  const def = definition([scriptNode('job', join(markers, 'cancel-running'))]);
+  const owner = seed(scripter.id, def, def);
+  let markStarted!: () => void;
+  let finishProcess!: (result: { code: number; stdout: string; stderr: string }) => void;
+  const started = new Promise<void>((resolve) => { markStarted = resolve; });
+  const finished = new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => { finishProcess = resolve; });
+  t.mock.method(getHost(), 'execAsync', () => { markStarted(); return finished; });
+  const run = createRun(owner, { trigger: { kind: 'manual' } });
+  try {
+    await started;
+    assert.equal(cancelRun(run.id), true);
+  } finally {
+    finishProcess({ code: 0, stdout: '{"value":"late"}', stderr: '' });
+    await finished;
+  }
+  const done = await settle(run.id);
+  assert.equal(done.run.status, 'cancelled');
+  assert.equal(done.node.status, 'cancelled');
+  assert.equal(done.node.output, null);
+});
 
 const missionOf = (user: typeof plain) => { const id = randomUUID(); dbApi.createMission(id, PILOT, 'script node witness', undefined, user.id); return id; };
 const adminMission = missionOf(admin);

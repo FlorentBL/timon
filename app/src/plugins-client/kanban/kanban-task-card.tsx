@@ -1,6 +1,6 @@
 'use client';
 
-import { Clock, GitMerge, Network, Paperclip, ShieldAlert, Square, SquareArrowOutUpRight } from 'lucide-react';
+import { Clock, GitMerge, Hourglass, Network, Paperclip, ShieldAlert, Square, SquareArrowOutUpRight } from 'lucide-react';
 import { BoardCard } from '@/components/board-card';
 import { ChatLink } from '@/components/chat/chat-link';
 import { RoleBadge } from '@/components/role-badge';
@@ -11,6 +11,7 @@ import { chatHref } from '@/lib/chat-island-params';
 import { t as i18n } from '@/lib/i18n';
 import { INTERRUPTION_LABEL_KEYS } from '@/lib/interruption-labels';
 import {
+  dispatchWaitLine,
   formatRunningFor,
   formatScheduled,
   parseDeps,
@@ -24,6 +25,7 @@ import { canMarkMerged } from '@/lib/mark-merged';
 import { effectiveProgress } from '@/lib/project-todo-tags';
 import { hasSeriesGraph } from '@/lib/series-graph';
 import { taskRunAgent } from '@/lib/task-runner';
+import { useAgentLabels } from '@/lib/agent-label';
 import { cn } from '@/lib/utils';
 import type { CatalogTarget } from '@/components/model-picker';
 import { MetaBadge, ProgressBadge, UrgencyBadge } from './project-todo-tag-chips';
@@ -79,6 +81,7 @@ export function KanbanTaskCard({
   onDragStart: () => void;
   onDragEnd: () => void;
 }) {
+  const labelOf = useAgentLabels();
   const running = t.status === 'IN_PROGRESS';
   const deps = parseDeps(t.deps);
   const waits = waitingOnCount(deps, byId);
@@ -93,11 +96,13 @@ export function KanbanTaskCard({
   ].filter(Boolean).join(' · ');
   const scheduled = t.scheduled_at ? formatScheduled(t.scheduled_at) : null;
   // The mission is reached from its button; a click anywhere else opens the task.
-  const showsMission = !!t.mission_id && (running || t.status === 'DONE');
+  const showsMission = !!t.mission_id && (running || t.status === 'DONE' || t.status === 'BLOCKED');
 
   // The daemon's summary says what the mission waits on and for how long; the
   // agent state alone only knows that it waits.
   const waiting = running && t.pending_permission ? pendingPermissionLine(t.pending_permission, now) : null;
+  // A ready task the machine holds says so: a held queue is not a stalled one.
+  const held = t.status === 'PENDING' && t.dispatch_wait ? dispatchWaitLine(t.dispatch_wait, now) : null;
 
   const identity = (
     <>
@@ -111,7 +116,7 @@ export function KanbanTaskCard({
         <AgentAvatar identity={agent} />
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px] font-semibold">{taskRunAgent(t)}</span>
+        <span className="truncate text-[13px] font-semibold">{labelOf(taskRunAgent(t))}</span>
         {subtitle && <span className="truncate text-[12px] tabular-nums text-muted-foreground">{subtitle}</span>}
       </span>
       <TaskParamsBadge task={t} onSaved={onSaved} target={modelTarget} />
@@ -138,8 +143,21 @@ export function KanbanTaskCard({
   );
 
   const validation = running && needsAction && !waiting;
-  const context = (waiting || validation || t.interrupted_reason || t.blocked_reason) ? (
+  const context = (waiting || held || validation || t.interrupted_reason || t.blocked_reason) ? (
     <>
+      {held && (
+        <div
+          data-dispatch-wait={t.dispatch_wait?.code}
+          title={held.title}
+          className="flex min-w-0 items-start gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+        >
+          <Hourglass className="mt-px size-3.5 flex-none" aria-hidden />
+          <span className="min-w-0 tabular-nums">
+            <span className="font-medium text-foreground">{held.label}</span>
+            <span className="whitespace-nowrap"> · {held.since}</span>
+          </span>
+        </div>
+      )}
       {waiting && (
         <div
           data-pending-permission={t.pending_permission?.tool_name}

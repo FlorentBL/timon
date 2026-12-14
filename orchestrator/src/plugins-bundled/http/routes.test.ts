@@ -190,3 +190,78 @@ test('/api/doctor: the paths searched are for the operator, never for a member',
     setConfig(saved);
   }
 });
+
+test('/api/health/resources lists only the backend cooldowns still ahead (#283)', async () => {
+  const { dbApi } = await import('../../db.js');
+  dbApi.setBackendCooldown('cooldown-test-live', Date.now() + 3_600_000, 'five_hour', true, 'rate_limit');
+  dbApi.setBackendCooldown('cooldown-test-past', Date.now() - 1_000, null, false, 'exhausted');
+  const app = express();
+  registerRoutes(app as never);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const addr = server.address();
+  if (addr === null || typeof addr === 'string') throw new Error('no address');
+  try {
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/health/resources`);
+    const body = await res.json() as { backendCooldowns: Array<{ backend: string; kind: string; window: string | null; until: number; exact: boolean }> };
+    const live = body.backendCooldowns.find((c) => c.backend === 'cooldown-test-live');
+    assert.ok(live);
+    assert.equal(live.kind, 'rate_limit');
+    assert.equal(live.window, 'five_hour');
+    assert.equal(live.exact, true);
+    assert.ok(live.until > Date.now());
+    assert.equal(body.backendCooldowns.some((c) => c.backend === 'cooldown-test-past'), false);
+  } finally {
+    server.close();
+    dbApi.clearBackendCooldown('cooldown-test-live');
+    dbApi.clearBackendCooldown('cooldown-test-past');
+  }
+});
+
+test('/api/health/resources hides the cooldown of an account the caller is not granted (#283)', async () => {
+  await import('../../../tests/helpers/paid-license.js');
+  const { dbApi } = await import('../../db.js');
+  const { createTestAccount } = await import('../../../tests/helpers/accounts.js');
+  const { createBackendAccount, grantBackendAccount } = await import('../../backends/accounts.js');
+  const { accountInstanceId } = await import('../../backends/instance-id.js');
+  const ada = createTestAccount(dbApi, { email: 'ada-cd@example.test', name: 'Ada', passwordHash: 'x', isSuperadmin: false });
+  const bob = createTestAccount(dbApi, { email: 'bob-cd@example.test', name: 'Bob', passwordHash: 'x', isSuperadmin: false });
+  const granted = createBackendAccount({ backend: 'claude', name: 'cd-granted', ownerUserId: bob.id });
+  grantBackendAccount(granted.id, ada.id, bob.id);
+  const hidden = createBackendAccount({ backend: 'claude', name: 'cd-hidden', ownerUserId: bob.id });
+  const grantedInstance = accountInstanceId('claude', granted.id);
+  const hiddenInstance = accountInstanceId('claude', hidden.id);
+  const until = Date.now() + 3_600_000;
+  for (const name of ['cooldown-test-plain', grantedInstance, hiddenInstance]) {
+    dbApi.setBackendCooldown(name, until, 'five_hour', true, 'rate_limit');
+  }
+  const express2 = express();
+  express2.use((req, _res, next) => {
+    const as = req.header('x-test-as');
+    req.auth = as === 'ada'
+      ? { kind: 'session', user: ada, isSuperadmin: false } as never
+      : { kind: 'daemon-token', user: null, isSuperadmin: true } as never;
+    next();
+  });
+  registerRoutes(express2 as never);
+  const server = express2.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const addr = server.address();
+  if (addr === null || typeof addr === 'string') throw new Error('no address');
+  const names = async (as: string) => {
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/health/resources`, { headers: { 'x-test-as': as } });
+    const body = await res.json() as { backendCooldowns: Array<{ backend: string }> };
+    return body.backendCooldowns.map((c) => c.backend);
+  };
+  try {
+    const member = await names('ada');
+    assert.ok(member.includes('cooldown-test-plain'));
+    assert.ok(member.includes(grantedInstance));
+    assert.equal(member.includes(hiddenInstance), false);
+    const operator = await names('operator');
+    for (const n of ['cooldown-test-plain', grantedInstance, hiddenInstance]) assert.ok(operator.includes(n), n);
+  } finally {
+    server.close();
+    for (const name of ['cooldown-test-plain', grantedInstance, hiddenInstance]) dbApi.clearBackendCooldown(name);
+  }
+});

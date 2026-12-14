@@ -1,5 +1,6 @@
 'use client';
 
+import { useAgentLabels } from '@/lib/agent-label';
 import { Suspense, useDeferredValue, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -108,6 +109,7 @@ function PageChat({ params }: { params: URLSearchParams }) {
  * The screen is what a tester reports; it has to carry the cause (TIM-0079).
  */
 function MissingMainAgentReason({ onDesignated }: { onDesignated: () => void }) {
+  const labelOf = useAgentLabels();
   const [reason, setReason] = useState<MissingMainAgent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -137,7 +139,7 @@ function MissingMainAgentReason({ onDesignated }: { onDesignated: () => void }) 
           {reason.candidates.map((name) => (
             <li key={name}>
               <button type="button" className="underline" disabled={busy} onClick={() => void designate(name)}>
-                {t('chatEntry.makeMain', { name })}
+                {t('chatEntry.makeMain', { name: labelOf(name) })}
               </button>
             </li>
           ))}

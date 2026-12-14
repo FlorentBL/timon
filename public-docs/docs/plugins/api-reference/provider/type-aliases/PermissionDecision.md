@@ -16,3 +16,5 @@
 ### scope?
 
 > `readonly` `optional` **scope?**: [`ApprovalScope`](ApprovalScope.md)
+
+Only with `allow`, and only one the request listed in `scopes`.

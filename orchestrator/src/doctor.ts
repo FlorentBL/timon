@@ -29,6 +29,7 @@ import {
 } from './host/machine.js';
 import { getHost } from './host/index.js';
 import { hasSystemd } from './host/systemd.js';
+import { ghVersionWarning } from './host/gh.js';
 import { windowsServiceFiles } from './host/service-install.js';
 import { resolveIsolation } from './host/isolation.js';
 import { fenceLaunchDecision, type FenceStatus } from './host/fence.js';
@@ -55,8 +56,8 @@ import { builtInBrowserLatest } from './built-in-browser.js';
 import { legacyBrowserNotes } from './legacy-browser-cleanup.js';
 export { refreshBuiltInBrowser } from './built-in-browser.js';
 import { formatBuiltInBrowser } from './host/built-in-browser-status.js';
-import type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/contract/system.js';
-export type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/contract/system.js';
+import type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/sdk-contract/system.js';
+export type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/sdk-contract/system.js';
 
 /**
  * Binaries TIMON invokes. `required` = the orchestrator can't do anything
@@ -264,6 +265,13 @@ export function diagnose(options: { refreshBrowser?: boolean } = {}): DoctorRepo
   })) {
     const report = binaries.find((b) => b.name === nodeless.name);
     if (report) report.warning = nodelessBackendText(nodeless);
+  }
+  const gh = binaries.find((b) => b.name === 'gh' && b.ok);
+  if (gh?.path) {
+    // A gh too old for a field the daemon asks used to fail every pull request read in silence (GH #171).
+    const version = getHost().exec(gh.path, ['--version'], { timeout: 5_000 });
+    const warning = version.code === 0 ? ghVersionWarning(version.stdout) : null;
+    if (warning) gh.warning = warning;
   }
 
   const systemd = systemdPresent();

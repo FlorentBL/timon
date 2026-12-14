@@ -13,7 +13,7 @@ import { messageArguments } from './i18n-core';
 import type { SettingsCategoryId } from './settings-layout';
 import { settingsPath } from './settings-path';
 
-/** Mirror of `ApiErrorBody` (orchestrator/src/plugins/contract/api-error.ts): the two packages share no code. */
+/** Mirror of `ApiErrorBody` (packages/sdk/src/contract/api-error.ts): the two packages share no code. */
 export interface ParsedApiError {
   /** The daemon's English message, `''` when the body has none. */
   message: string;

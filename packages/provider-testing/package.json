@@ -1,0 +1,52 @@
+{
+  "name": "@timon-ai/provider-testing",
+  "version": "0.31.0",
+  "license": "AGPL-3.0-only",
+  "description": "Conformance bench for Timon provider and dictation plugins: a test-only dependency, never shipped with a plugin",
+  "keywords": [
+    "timon",
+    "timon-plugin",
+    "provider",
+    "conformance",
+    "testing",
+    "ai-agents"
+  ],
+  "homepage": "https://docs.timon-ai.com/plugins/testing",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ai-timon/timon.git",
+    "directory": "packages/provider-testing"
+  },
+  "bugs": {
+    "url": "https://github.com/ai-timon/timon/issues"
+  },
+  "type": "module",
+  "types": "./dist/packages/provider-testing/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/packages/provider-testing/src/index.d.ts",
+      "default": "./dist/packages/provider-testing/src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@types/node": ">=20"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "typecheck": "node ../../orchestrator/node_modules/typescript/bin/tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "verify-consumer": "node scripts/verify-consumer.mjs"
+  }
+}

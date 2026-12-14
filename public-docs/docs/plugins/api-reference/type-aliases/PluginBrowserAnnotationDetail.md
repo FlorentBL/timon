@@ -5,6 +5,8 @@
 
 > **PluginBrowserAnnotationDetail** = `object`
 
+The comment is the user's; `page` and `source` were read from a web page and are untrusted.
+
 ## Properties
 
 ### annotation

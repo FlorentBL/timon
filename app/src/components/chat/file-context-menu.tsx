@@ -6,6 +6,7 @@ import { ChevronRight } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { DESTRUCTIVE_MENU_ITEM } from '@/components/ui/dropdown-menu';
+import { MENU_DIMMED } from '@/lib/menu-colours';
 import { NativeViewCover } from '@/lib/native-view-cover';
 
 /** One icon-only button of a row of choices (`FileMenuItem.actions`). */
@@ -34,7 +35,7 @@ export type FileMenuItem = {
 };
 
 const ITEM =
-  'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] outline-none transition-colors hover:bg-muted focus-visible:bg-muted';
+  'group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] outline-none transition-colors hover:bg-muted focus-visible:bg-muted';
 /** A button of a row of choices: no colour of its own, so its picto follows the row's text. */
 const ACTION =
   'grid size-6 shrink-0 place-items-center rounded-md outline-none transition-colors hover:bg-muted focus-visible:bg-muted';
@@ -149,7 +150,7 @@ export function FileContextMenu({
           {it.icon}
           {it.label}
           {it.detail && <span className="ml-auto min-w-0 truncate pl-3 text-[11px] text-muted-foreground">{it.detail}</span>}
-          {it.submenu && <ChevronRight className="ml-auto size-3.5 text-muted-foreground" aria-hidden />}
+          {it.submenu && <ChevronRight className={cn('ml-auto size-3.5', MENU_DIMMED)} aria-hidden />}
         </button>
       ))}
     </div>,

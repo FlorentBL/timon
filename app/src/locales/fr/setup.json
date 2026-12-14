@@ -162,7 +162,7 @@
     "invalid_name": "Ce nom ne contient aucune lettre ni chiffre utilisable. Essayez-en un autre.",
     "name_taken": "Un agent porte déjà ce nom. Choisissez-en un autre.",
     "invalid_avatar": "Cette image n'a pas été enregistrée par Timon. Renvoyez-la.",
-    "workspace_unavailable": "Impossible d'ouvrir l'espace de travail. Vérifiez le dossier choisi dans la configuration, puis réessayez.",
+    "workspace_unavailable": "Impossible d'ouvrir le workspace. Vérifiez le dossier choisi dans la configuration, puis réessayez.",
     "rename_failed": "L'agent n'a pas pu être renommé. Réessayez dans un instant.",
     "main_agent_unavailable": "Aucun agent principal n'a été trouvé sur cette installation. Continuez — vous pourrez en créer un plus tard."
   },

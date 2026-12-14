@@ -44,7 +44,7 @@
  */
 import { reconcileOrphanedTasks, auditMergedTasksWithoutSha } from './dispatcher.js';
 import { reconcileLandedIntegrations, reconcileUnchainedTasks } from './task-chain.js';
-import { reconcileStaleWorktrees } from './worktree-gc.js';
+import { createWorktreeGcRunner } from './worktree-gc.js';
 
 /**
  * When a rule runs.
@@ -117,7 +117,7 @@ const RULES: ReconcileRule[] = [
     // left by a stop mid-flight. Never touches an unintegrated branch,
     // so the rule is safe to replay.
     cadence: 'both',
-    run: reconcileStaleWorktrees,
+    run: createWorktreeGcRunner(),
   },
   {
     name: 'merge-without-sha',

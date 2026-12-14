@@ -4,7 +4,7 @@
     "skipLibCheck": true, "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
     "paths": {
       "@timon-ai/sdk": ["../../packages/sdk/src/index.ts"],
-      "@timon-ai/sdk/testing": ["../../packages/sdk/src/testing.ts"]
+      "@timon-ai/provider-testing": ["../../packages/provider-testing/src/index.ts"]
     },
     "types": ["node"],
     "typeRoots": ["../../orchestrator/node_modules/@types"]

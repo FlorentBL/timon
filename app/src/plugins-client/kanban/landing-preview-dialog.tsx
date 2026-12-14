@@ -219,6 +219,9 @@ export function JobChecksIsland({ landing }: { landing: Landing }): ReactElement
     <section data-job-checks="" aria-label={t('landings.checksIsland.title')} className={cn(ISLAND, 'flex flex-col gap-2 px-3 py-2.5')}>
       <h3 className="text-[11.5px] font-medium text-muted-foreground">{t('landings.checksIsland.title')}</h3>
       {landing.checks === null && <p className="text-xs text-muted-foreground">{t('landings.checksIsland.none')}</p>}
+      {landing.checks?.unreadable?.includes('statusCheckRollup') && (
+        <p data-checks-unreadable="" className="text-xs text-muted-foreground">{t('landings.checks.unreadable')}</p>
+      )}
       <dl className="flex flex-col gap-2">
         {items.map((check) => {
           const href = safeHref(check.url);

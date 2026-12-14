@@ -115,6 +115,7 @@ test('review, merge and doc inherit the owner of a code task with no mission nor
   assert.ok(merge, 'merge created');
   assert.equal(merge.owner_user_id, ADA);
 
+  ranMission(merge.id);
   dbApi.updateTaskStatus(merge.id, 'DONE', { doneComment: `merged ${'a'.repeat(40)}` });
   await maybeCreateDocTask(dbApi.getTask(merge.id)!);
   const doc = child(merge.id, 'doc');
@@ -170,6 +171,7 @@ test("the owner closes the follow-up task; another user still cannot see it", as
   assert.equal(dbApi.getTask(merge.id, viewer(BOB)), undefined);
   assert.ok(dbApi.getTask(merge.id, viewer(ADA)));
 
+  ranMission(merge.id);
   dbApi.updateTaskStatus(merge.id, 'DONE', { doneComment: `merged ${'b'.repeat(40)}` });
   await maybeCreateDocTask(dbApi.getTask(merge.id)!);
   const doc = child(merge.id, 'doc')!;
@@ -229,3 +231,10 @@ test('closing a full code task with a sha outside its base is refused, and its r
   await runVerificationChain(dbApi.getTask(code.id)!);
   assert.ok(child(code.id, 'review'), 'review chained as usual');
 });
+
+/** Only a task that ran a mission is documented (#319). */
+function ranMission(taskId: string): void {
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'ran.agent', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(taskId, missionId);
+}

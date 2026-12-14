@@ -9,8 +9,10 @@ import { cn } from '@/lib/utils';
 import { accentVars } from '@/lib/accent-color';
 import { STATE_VISUALS, type ActiveState } from '@/lib/agent-state';
 import { chatSenderName } from '@/lib/main-agent';
+import { agentLabel } from '@/lib/agent-display-name-rule';
 import { LiveAgentMascot } from '@/components/mascot/live-agent-mascot';
 import { defaultLookFor, normalizeAgentLook, type AgentLook } from '@/components/mascot/agent-look';
+import { sharedGet } from '@/lib/shared-read';
 
 /**
  * Visual identity of an agent, shared outside the chat.
@@ -23,6 +25,8 @@ import { defaultLookFor, normalizeAgentLook, type AgentLook } from '@/components
 
 export type AgentIdentitySource = {
   name: string;
+  /** The name people read (`config.display_name`); absent or null: the identifier is shown. */
+  display_name?: string | null;
   role?: string | null;
   project?: string | null;
   emoji?: string | null;
@@ -40,7 +44,10 @@ export type AgentIdentitySource = {
 };
 
 export type AgentIdentity = {
+  /** The identifier: what a link, a message or a mascot is keyed by. */
   name: string;
+  /** What a person reads: the display name, else the identifier. */
+  label: string;
   /** Accent colour: agent config, else project colour, else hashed palette. */
   accent: string;
   iconUrl: string | null;
@@ -97,13 +104,16 @@ export function agentIdentity(
   const accent = agent.color || projectColor || paletteFor(agent.name);
   const look = lookOfAgent(agent);
   const emoji = agent.emoji?.trim() || null;
-  const base = { name: agent.name, accent, roleKey: agentRoleKey(agent.role), known: true, ...(look ? { lookBase: defaultLookFor(agent.role ?? '') } : {}) };
+  // The letter is the first of the name people read; the colour stays hashed
+  // on the identifier, so naming an agent does not repaint it.
+  const label = agentLabel(agent);
+  const base = { name: agent.name, label, accent, roleKey: agentRoleKey(agent.role), known: true, ...(look ? { lookBase: defaultLookFor(agent.role ?? '') } : {}) };
   const mode = avatarModeOf(agent.avatar);
-  if (mode === 'mascot' && look) return { ...base, iconUrl: null, fallback: emoji || glyphOf(agent.name), look };
+  if (mode === 'mascot' && look) return { ...base, iconUrl: null, fallback: emoji || glyphOf(label), look };
   if (mode === 'emoji' && emoji) return { ...base, iconUrl: null, fallback: emoji, look: null };
-  if (mode === 'image' && isHttpUrl(agent.icon_url)) return { ...base, iconUrl: agent.icon_url, fallback: emoji || glyphOf(agent.name), look: null };
+  if (mode === 'image' && isHttpUrl(agent.icon_url)) return { ...base, iconUrl: agent.icon_url, fallback: emoji || glyphOf(label), look: null };
   const iconUrl = isHttpUrl(agent.icon_url) ? agent.icon_url : (isHttpUrl(projectIcon) ? projectIcon : null);
-  const fallback = (projectIcon && !isHttpUrl(projectIcon) ? projectIcon : null) || agent.emoji || glyphOf(agent.name);
+  const fallback = (projectIcon && !isHttpUrl(projectIcon) ? projectIcon : null) || agent.emoji || glyphOf(label);
   return { ...base, iconUrl, fallback, look };
 }
 
@@ -157,6 +167,7 @@ export function AgentHead({ identity, px, glyphClassName, glyphStyle, live = tru
 export function pseudoIdentity(name: string): AgentIdentity {
   return {
     name,
+    label: name,
     accent: paletteFor(name),
     iconUrl: null,
     fallback: glyphOf(name),
@@ -179,7 +190,7 @@ export function useAgentIdentities(opts: { daemonAsMain?: boolean } = {}): {
 
   useEffect(() => {
     let off = false;
-    fetch('/api/ui/agents', { cache: 'no-store' })
+    sharedGet('/api/ui/agents')
       .then((r) => (r.ok ? r.json() : { agents: [] }))
       .then((j: { agents?: AgentIdentitySource[] }) => {
         if (!off) setAgents(j.agents ?? []);

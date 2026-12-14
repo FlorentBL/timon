@@ -75,6 +75,8 @@
     "setup_team_unavailable": "Die Teameinrichtung ist in dieser Installation nicht verfügbar.",
     "setup_team_preset_locked": "Die Teamerstellung hat bereits begonnen. Setze das gewählte Team fort.",
     "setup_team_instance_not_empty": "Timon enthält bereits eigene Agenten oder Arbeit. Wähle Bei null anfangen, um alles zu behalten, wie es ist, und die Einrichtung abzuschließen.",
-    "setup_team_failed": "Dein Team konnte nicht vollständig erstellt werden. Versuche es erneut, um dort weiterzumachen, wo es stehen blieb."
+    "setup_team_failed": "Dein Team konnte nicht vollständig erstellt werden. Versuche es erneut, um dort weiterzumachen, wo es stehen blieb.",
+    "agent_display_name_refused": "{reason, select, control {Ein Name muss in eine Zeile passen und darf keine Steuerzeichen enthalten.} bidi {Ein Name darf keine Zeichen enthalten, die die Textrichtung ändern.} invisible {Ein Name braucht mindestens ein sichtbares Zeichen.} too_long {Dieser Name ist zu lang: höchstens 64 Zeichen.} other {Dieser Name kann nicht verwendet werden.}}",
+    "workspace_refused": "Die Änderung am Arbeitsbereich wurde abgelehnt: {detail}"
   }
 }

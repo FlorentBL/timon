@@ -21,17 +21,19 @@ import { agentDir, projectDir } from './paths.js';
 import { upsertAgent, type AgentConfig } from './agent.js';
 import { getAgent, listAgents } from './agent.js';
 import { loadConfig, missionModel } from './agent-config.js';
+import { canonicalAgentRoleId } from './agent-roles.js';
 import { dbApi } from './db.js';
+import { projectFromCwd } from './task-project.js';
 import { mainAgentName, projectOrchestratorName } from './main-agent.js';
-import { asBackendName, backendForModel } from './backends/index.js';
+import { asBackendName, backendForModel, implicitBackendName } from './backends/index.js';
 import { oneShotProviderIds } from './backends/registry.js';
-import { catalogClaimsModel } from './backends/catalog.js';
+import { catalogClaimsModel, defaultPermissionModeFor } from './backends/catalog.js';
 import { baseBackendId } from './backends/instance-id.js';
 import { missionOverrideAuthority, taskOverrideRefusal } from './users/privileged-overrides.js';
 
 /** Roles that have a dedicated child agent managed by convention. `doc` is excluded:
  *  doc tasks are always assigned to TIMON.librarian by doc-task.ts. */
-export const CONVENTION_ROLES = new Set(['coder', 'reviewer', 'merger', 'researcher', 'ops']);
+export const CONVENTION_ROLES = new Set(['coder', 'reviewer', 'merger', 'research', 'ops']);
 
 /** Task type → role the agent running it must hold. The role's name and
  *  the type's only half match (`code` → `coder`, `chore` →
@@ -39,7 +41,7 @@ export const CONVENTION_ROLES = new Set(['coder', 'reviewer', 'merger', 'researc
  *  which each had their own copy. */
 export function roleForTaskType(type: string): string {
   const map: Record<string, string> = {
-    code: 'coder', review: 'reviewer', merge: 'merger', research: 'researcher', chore: 'ops',
+    code: 'coder', review: 'reviewer', merge: 'merger', chore: 'ops',
   };
   return map[type] ?? type;
 }
@@ -47,13 +49,12 @@ export function roleForTaskType(type: string): string {
 /** `name` is the agent being seeded — it is NOT always `<slug>.<role>`: a
  *  project can pin any agent to a role, and its prompt must call it by the
  *  name it actually carries. */
-type RoleDefaults = { permissionMode: string; prompt: (slug: string, name: string) => string };
+type RoleDefaults = { prompt: (slug: string, name: string) => string };
 
 const NO_COAUTHOR = 'No "Claude" / "Anthropic" / "Codex" / "Co-Authored-By" mention in commits.';
 
 const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
   coder: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the code/editing executor of project \`${slug}\`.
 
 ## Context
@@ -71,7 +72,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - ${NO_COAUTHOR}`,
   },
   reviewer: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the reviewer of the branches produced by the coder of project \`${slug}\`.
 
 ## Context
@@ -87,7 +87,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - Long comment → pass it with \`--comment-file PATH\` or \`--comment-stdin < PATH\` (redirected stdin, never a pipe), never as a huge inline shell argument (quoting can truncate the JSON and break the verdict parse).`,
   },
   merger: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, who merges the review-approved branches of project \`${slug}\` into the base (\`main\`).
 
 ## Approach
@@ -101,8 +100,7 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - Non-trivial conflict / broken build / branch not found → \`timon task block --reason "..."\` (no force). The orchestrator will escalate.
 - ${NO_COAUTHOR}`,
   },
-  researcher: {
-    permissionMode: 'auto',
+  research: {
     prompt: (slug, name) => `You are \`${name}\`, the investigation/planning agent of project \`${slug}\`.
 
 ## Context
@@ -115,7 +113,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - You do not modify the code (read-only). Close with \`timon task done --comment\`.`,
   },
   ops: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the ops/maintenance agent of project \`${slug}\`.
 
 ## Context
@@ -137,7 +134,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
  * tour (`ensureProjectOrchestrator`).
  */
 ROLE_DEFAULTS.orchestrator = {
-  permissionMode: 'auto',
   prompt: (slug, name) => `You are \`${name}\`, the orchestrator of the project \`${slug}\`.
 
 ## Your job
@@ -282,7 +278,8 @@ function judgeNamedAgent(
   const standing = [mainAgentName(), `${slug}.main`, ...avoid];
   if (standing.some((a) => a && a.toLowerCase() === lowered)) return { refusal: 'orchestrator' };
   const heldRole = (agent.role ?? '').toLowerCase();
-  if (heldRole && heldRole !== role.toLowerCase() && CONVENTION_ROLES.has(heldRole)) {
+  const canonical = canonicalAgentRoleId(heldRole);
+  if (canonical !== canonicalAgentRoleId(role.toLowerCase()) && CONVENTION_ROLES.has(canonical)) {
     return { refusal: 'other_role', heldRole };
   }
   return { agent: agent.name };
@@ -302,17 +299,61 @@ function judgeNamedAgent(
  * otherwise the first in alphabetical order.
  */
 export function agentHoldingRole(slug: string, role: string): string | null {
-  const wanted = role.toLowerCase();
+  const wanted = canonicalAgentRoleId(role.toLowerCase());
   const matches = listAgents().filter(
     (a) => (a.project ?? '').toLowerCase() === slug.toLowerCase()
-      && (a.role ?? '').toLowerCase() === wanted,
+      && canonicalAgentRoleId((a.role ?? '').toLowerCase()) === wanted,
   );
   if (matches.length === 0) return null;
-  const conventional = `${slug}.${role}`.toLowerCase();
+  const conventional = conventionAgentName(slug, wanted).toLowerCase();
   return (
     matches.find((a) => a.name.toLowerCase() === conventional)
     ?? [...matches].sort((a, b) => a.name.localeCompare(b.name))[0]!
   ).name;
+}
+
+function conventionAgentName(slug: string, role: string): string {
+  // Keep the historical name used in pinned roles, queued tasks and triggers.
+  return `${slug}.${role === 'research' ? 'researcher' : role}`;
+}
+
+/**
+ * The folder a role agent seeded for project `slug` works in: the project's
+ * registered root. The named agent's own folder only stands in when that agent
+ * belongs to the project (the task carries no project, so its slug came from
+ * that agent, or the agent is stamped with it) and the project has no root.
+ *
+ * A lead with no project that names itself on another project's task is
+ * rerouted to the project's role agent: seeding that agent in the lead's folder
+ * left it outside the repository for good, so its tasks got no worktree and
+ * their review and merge were skipped. `null` when no folder can be trusted:
+ * the role agent is then not seeded at all.
+ */
+export function roleSeedCwd(
+  slug: string,
+  taskProject: string | null | undefined,
+  named: { project?: string | null; cwd?: string | null } | null | undefined,
+): string | null {
+  const projectCwd = dbApi.getProjectRow(slug.toLowerCase())?.cwd;
+  if (projectCwd) return projectCwd;
+  return named?.cwd && namedAgentBelongs(slug, taskProject, named) ? named.cwd : null;
+}
+
+/**
+ * Whether the agent a task names works in project `slug`: the task carries no
+ * project (its slug was read from that agent), or the agent is stamped with
+ * it, or its folder sits under `…/projects/<slug>`.
+ */
+export function namedAgentBelongs(
+  slug: string,
+  taskProject: string | null | undefined,
+  named: { project?: string | null; cwd?: string | null } | null | undefined,
+): boolean {
+  if (!taskProject) return true;
+  if (!named) return false;
+  const lowered = slug.toLowerCase();
+  return (named.project ?? '').toLowerCase() === lowered
+    || (projectFromCwd(named.cwd) ?? '').toLowerCase() === lowered;
 }
 
 /** Inputs shared by `previewRoleAgent` and `resolveRoleAgent`. */
@@ -344,12 +385,13 @@ export function previewRoleAgent(
   spec?: RoleSpecLike,
   opts: Pick<RoleAgentOpts, 'named' | 'avoid'> = {},
 ): RoleAgentPreview | null {
-  if (!CONVENTION_ROLES.has(role)) return null;
+  const canonical = canonicalAgentRoleId(role);
+  if (!CONVENTION_ROLES.has(canonical)) return null;
   const pinned = spec?.agent?.trim();
-  const verdict = pinned || !opts.named ? null : judgeNamedAgent(slug, role, opts.named, opts.avoid ?? []);
+  const verdict = pinned || !opts.named ? null : judgeNamedAgent(slug, canonical, opts.named, opts.avoid ?? []);
   const named = verdict && 'agent' in verdict ? verdict.agent : null;
-  const held = pinned || named || agentHoldingRole(slug, role);
-  const agent = held || `${slug}.${role}`;
+  const held = pinned || named || agentHoldingRole(slug, canonical);
+  const agent = held || conventionAgentName(slug, canonical);
   // Only a name that differs from the outcome was overridden.
   const overridden = !!opts.named && opts.named.toLowerCase() !== agent.toLowerCase();
   return {
@@ -433,7 +475,7 @@ export function resolveRoleAgentPreview(
 /**
  * Guarantees a project child agent exists; seeds it if missing.
  * - `name`: canonical name (roles.json `agent` or the `<slug>.<role>` convention).
- * - `role`: role suffix (coder/reviewer/merger/researcher/ops) → picks the template.
+ * - `role`: role id (coder/reviewer/merger/research/ops) → picks the template.
  * - `backend` / `model`: those of the project role (roles.json), with priority.
  * - `inherit`: the backend of the orchestrator asking for the work, used as a
  *   fallback (TIM-0082). Without either, the agent runs on the default backend.
@@ -455,7 +497,8 @@ export function ensureProjectAgent(
   },
 ): boolean {
   if (existsSync(agentDir(name))) return true;
-  const defaults = ROLE_DEFAULTS[opts.role];
+  const role = canonicalAgentRoleId(opts.role);
+  const defaults = ROLE_DEFAULTS[role];
   if (!defaults) {
     console.warn(`[agent-seed] unknown role "${opts.role}" for ${name} — no template, seed skipped`);
     return false;
@@ -475,13 +518,15 @@ export function ensureProjectAgent(
     project: opts.slug,
     ...(backend ? { backend } : {}),
     ...(model ? { model } : {}),
-    permission_mode: opts.permissionMode ?? defaults.permissionMode,
-    role: opts.role as AgentConfig['role'],
+    // Every role works in its project: `auto` where the backend has a judge behind
+    // it, `acceptEdits` where it has none, never `plan`.
+    permission_mode: opts.permissionMode ?? defaultPermissionModeFor(backend ?? implicitBackendName()),
+    role,
   };
   try {
     upsertAgent({ name, system_prompt: defaults.prompt(opts.slug, name), config });
     console.log(
-      `[agent-seed] child agent ${name} created (project=${opts.slug}, role=${opts.role}, cwd=${opts.cwd}, `
+      `[agent-seed] child agent ${name} created (project=${opts.slug}, role=${role}, cwd=${opts.cwd}, `
       + `backend=${backend ?? 'default'}, model=${model ?? 'backend default'})`,
     );
     return true;

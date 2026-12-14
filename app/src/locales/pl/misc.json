@@ -184,7 +184,7 @@
     },
     "search": {
       "placeholder": "Szukaj agentów…",
-      "label": "Szukaj agentów po nazwie, projekcie, biegunie lub zespole",
+      "label": "Szukaj agentów po nazwie, projekcie, obszarze roboczym lub zespole",
       "clear": "Wyczyść wyszukiwanie",
       "ratio": "{count}/{total}",
       "count": "Pasujący agenci: {count}",
@@ -255,11 +255,13 @@
       "exhausted": "konto bez kredytów",
       "backend_unavailable": "backend niedostępny",
       "overloaded": "model przeciążony",
+      "request_refused": "żądanie odrzucone przez dostawcę",
       "permission_denied": "odmowa uprawnienia",
       "killed": "proces zabity",
       "stopped": "zatrzymana ręcznie",
       "timeout": "tura zbyt długo milczała",
       "turn_budget": "osiągnięto budżet tur",
+      "tool_loop": "powtarzane to samo wywołanie narzędzia",
       "crash": "nieoczekiwane zatrzymanie",
       "unknown": "nieznana przyczyna"
     },

@@ -3,11 +3,143 @@ title: Agents
 sidebar_position: 2
 ---
 
+## The views of the Agents page
+
+**Agents** is one page with several views of the same agents. The selector at the top of the page, in the middle, lists them, each with its picto and its name; select one to switch. It stays in the same place in every view, on a computer and on a phone.
+
+| View | What it shows |
+|---|---|
+| **Canvas** | The map of your workspaces, projects and agents. The page opens on it. |
+| **Projects** | One card per project, with its agents, grouped in one section per workspace (see [Projects](projects.md)). |
+
+The address follows the view (`/agents?view=projects`), so a view can be bookmarked, opened in a new tab or reached with the browser's back button. The top bar, the side menu and the two widget columns of the page stay in place whatever the view.
+
+**Projects** no longer has its own entry in the side menu: open **Agents** and select **Projects**. The former address `/projects` still works and opens that view.
+
+An account whose role may see the former **Projects** page but not the **Agents** page still has a **Projects** entry in the side menu: it opens the **Agents** page on the **Projects** view alone, without the canvas or the **+** menu.
+
+What you had arranged on the former **Projects** page follows you once: if you had not placed the cards of the **Agents** page yet, it takes the cards of **Projects** the first time you open it, and the arrangements you had saved under a name on **Projects** join those of the **Agents** page in the appearance menu (one with the same name already there is kept instead).
+
+The **Projects** view can be switched off on its own in **Plugins**; a plugin can add a view of its own to the selector (see [Slots](../plugins/slots.md#special-surfaces)).
+
+A notice card at the bottom left stacks above the canvas's arrangement buttons.
+
+### On a phone
+
+On a narrow screen (under 768 px), the page keeps its controls in one bar at the bottom of the screen, within reach of your thumb:
+
+- on the left, the options button. Tap it to open one menu: **Help** first; then, on the **Canvas**, the arrangements (**Free constellation**, **Circle**, **Line**, **Org chart**, the one on screen checked; **Free constellation** goes back to the reporting graph) and the canvas controls described in [Choose a workspace](#choose-a-workspace);
+- in the middle, on the **Canvas**, the workspace in force, with its colour, its name shortened to the room left. Tap it, or swipe up from it, to open the wheel of cards in a drawer from the bottom of the screen: it works as on a computer, and choosing a card filters the canvas and closes the drawer. Swipe the drawer up, or tap its handle, to open it over the whole page: it then shows one workspace card at a time, its neighbours turned back on each side; swipe sideways to go from one to the next, and use a card's arrow, its **⋯** menu or the last card to open, manage or create a workspace. Under its name and counts, a card lists the workspace's projects, the most recently active first with when each was last active (those never active come last, by name); the list scrolls when it is long, and selecting a project opens its panel. Swipe down to come back one step; tap outside the drawer, select its close button or press **Escape** (one step at a time) to close it without choosing;
+- on the right, **+**, the page's actions menu, with the magnifier floating just above it: it opens [Find an agent](#find-an-agent) in a drawer across the screen.
+
+On a phone the canvas draws smaller nodes and keeps its branches as long as on a computer, so the names of neighbouring agents stay apart and a long name is shortened to the room it has. The graph is then wider than the screen: drag to move around it. **Show all workspaces** keeps a zoom where the names stay readable, centred on the main agent, rather than shrinking everything to fit.
+
+## Page actions
+
+Select **+** at the bottom right or right-click the background of any Agents view to open the same menu. Use **Shift+F10** or the **Menu** key to open it with the keyboard, the arrow keys to move between actions, and **Escape** to close it. Nodes keep their own actions, and text fields keep the browser's editing menu.
+
+From this menu you can create a task, an agent, a project or a workspace, open the organization chart, or go to the main agent's chat. Installed plugins can add actions such as importing or exporting agents. On a phone, the menu also opens the searchable agent list.
+
+## Find an agent
+
+Select the magnifier above **+** (on a phone, floating above the bottom bar's **+**), or press **/**, **F3**, **Ctrl+F** or **Ctrl+K** (**Cmd+F**, **Cmd+K** on a Mac) on the canvas, and type part of an agent's name, its identifier, its project or its workspace; accents and capitals do not count. The field sits at the bottom of the search and the list rises above it, following each key: the best match sits right above the field, the up arrow moves to the next one. Each row shows the agent's avatar, its name, its identifier when it differs, its project and workspace, and whether it is at work or resting. Use the arrow keys and **Enter**, or select a row: the canvas centres on the agent, rings it for a moment and opens its card. If a folded node hides the agent, it unfolds; the workspace you chose stays chosen. From the **Projects** view, the magnifier still finds an agent and the canvas opens on it; the keys there search the projects instead (see [Search, sort, layout and indications](projects.md#search-sort-layout-and-indications)). **Escape** closes the search.
+
+## Page help
+
+Select **?**, above the magnifier over **+** (on a phone, **Help** in the menu of the bottom bar's options button), for a short reminder of how the page works: a sketch of a workspace with its projects, their agents and a free agent, and one line each on workspaces, lead agents, project orchestrators, free agents and the main orchestrator. On the **Canvas** it also recalls the gestures: dragging an agent onto another node, right-clicking a node, the background or a workspace, and choosing a workspace from the cards at the bottom (turning them or clicking one) or folding them with their arrow. Press **Escape** or click outside to close it. Installed plugins can add their own lines.
+
+## Browse workspaces
+
+The **Projects** view shows one section per workspace (see [Projects grouped by workspace](projects.md#projects-grouped-by-workspace)).
+
+If you can manage projects, use **Create workspace** in the page's **+** menu to add one. The **…** menu of a section's header lets you edit the workspace (its name, colour and lead) or delete it after confirmation. Deleting a workspace keeps its projects and agents available: its projects move to **To sort**.
+
+## An agent's right-click menu
+
+Right-click an agent on the **Canvas**, on a **Projects** card or on a chat card's avatar.
+
+- **Rename…** opens a small dialog with the agent's name selected. Type the name you want to read, in any text (capitals, spaces, punctuation, emoji), and select **Confirm** or press Enter. Escape cancels. You need permission to manage agents. The dialog changes the name shown, never the [identifier](#agent-names), which it writes under the field; an empty name gives the agent its identifier back.
+- **Export** downloads a ZIP of that agent when the Agent import plugin is active and your account can read the agent. You can [import the archive into another Timon](import-agents.md).
+- **Show in TIMs** opens the [TIMs view](bots.md) with the agent selected, whether it belongs to a project or not.
+
+## The canvas
+
+The **Canvas** view draws the reporting graph: the main agent in the centre, each workspace and project lead around it, and a line from every agent to the one it reports to. A working agent has a status ring, and the main agent has a larger, accented avatar. When two agents exchange a message, or while one works on a mission or a task another agent delegated to it, a thin glint slides along the branches from the sender to the receiver, through the agents in between: two glints for a message, one every few seconds for a delegation. The stretch it has travelled lights faintly behind it, then fades, and a thin ring opens once around the receiver when the last glint arrives. Two agents no branch joins get a gentle arc between them, drawn only while the glint passes. A folded node stands in for the agents it hides, and its ring opens when both agents are hidden behind it. The glint keeps its size and its pace on screen whatever the zoom, so a longer way takes longer. If your system asks for reduced motion, nothing moves: the branches between the two agents light faintly for a moment instead.
+
+An agent without a project that reports to someone in a workspace belongs to that workspace: it stays bright when you focus the workspace.
+
+The node menu lets you fold a group or reset a pinned position.
+
+### Choose a workspace
+
+A wheel of cards sits at the bottom of the canvas, in the middle, fanned like a hand of cards. The canvas fades out behind it, a little above the cards and down to the foot of the page, so an agent that drifts there neither shows through the cards nor can be selected between them. The canvas also fades out in each corner of the page, behind the buttons that stand there; an agent under a corner can still be clicked wherever no button covers it. Each card is a workspace: its colour, its name, its number of projects and agents, and the lead agents of its projects, one per project, the most recently active project first (**All workspaces** starts with the main agent; a workspace whose projects have no lead shows a few of its agents). **All workspaces** shows everything, and **No workspace** appears when a project or an agent belongs to none.
+
+The card in the middle is the workspace in force: the canvas frames it, and the other workspaces stay as visible and as clickable as before. To choose another:
+
+- turn the wheel with the mouse wheel or the trackpad, drag the cards, or swipe them on a touch screen. The wheel glides to a stop on a card and never ends: after the last card comes the first;
+- select a card to bring it to the middle;
+- with the keyboard, move to the wheel with **Tab**, then use the **Left** and **Right** arrows; **Home** returns to the first card.
+
+If you can manage projects, the pencil at the bottom right of a card, beside its counters, opens the workspace (name, colour, lead, deletion after confirmation), and the **+** card creates a workspace.
+
+The round arrow above the wheel, in the accent colour, lowers the cards until only their tops show at the bottom of the canvas, like tabs, with the workspace in force in the middle; select the arrow again to raise them; the canvas fades out behind the tops only. Lowered, the cards still turn and can still be selected; raise them to reach a card's pencil. On a touch screen, swipe down on the wheel to lower it and up to raise it; a sideways swipe turns it as before. Timon remembers whether the wheel is lowered in this browser. On a phone the wheel opens in a drawer instead (see [On a phone](#on-a-phone)). On a narrow page the wheel moves above the arrangement buttons. If your system asks for reduced motion, the wheel moves card by card, without gliding.
+
+Three buttons at the top right of the canvas (on a phone, entries of the bottom bar's options menu) move the camera and the folds without changing the workspace in force: **Fold every project's sub-agents** (a folding list) folds every agent that has sub-agents, or **Unfold** (a branching list) opens them all once they are all folded; **Show all workspaces** (an empty frame) fits every workspace on screen; **Recentre on the current workspace** (a frame around a point) frames the workspace in force again, and is unavailable while **All workspaces** is chosen. Rest the pointer on a button to read its name.
+
+Timon remembers the workspace you chose in this browser. The address names the workspace in force (`/agents?view=canvas&workspace=…`) and follows the wheel, so a link to it opens the canvas on that workspace.
+
+A plugin can replace the wheel with a selector of its own (see [Slots](../plugins/slots.md#special-surfaces)).
+
+### Arrange the canvas
+
+Buttons at the bottom left of the canvas (on a phone, entries of the bottom bar's options menu) lay the workspaces out another way. Each workspace keeps its own agents around it, as on the reporting graph:
+
+- **Free constellation** is the reporting graph itself, where the agents move freely. It is the canvas you start on, and the way back from any other arrangement.
+- **Circle** sets the workspaces on a ring, in the order of the wheel's cards, the first one at the top. The main agent stands in the middle with the agents that belong to no workspace; if the main agent belongs to a workspace, it stays with it and the agents without a workspace take the last place on the ring. The ring, a halo of fine, sharp threads of light in the theme's colour that moves slowly (still when your system asks for less motion), is drawn under the agents, and each one keeps its spot on it. You can still drag an agent or a whole workspace, to drop it on another node (an agent on a project, a project on a workspace) or just to move it about: when you let go, it glides back to its spot. When you unfold agents and the room runs out, the ring grows and the view follows.
+- **Line** sets the workspaces side by side on one line, from left to right in the order of the wheel's cards. The main agent comes first when it belongs to no workspace; the agents without a workspace come last otherwise.
+- **Org chart** sets the agents from top to bottom, one level per rank: whoever reports to nobody on the first level, each agent one level below the one it reports to, the workspaces side by side in the order of the wheel's cards. Its lines are drawn at right angles, like a company's chart: down from under the manager's name, across on one bar shared by all its reports, down onto each report; a report right under its manager gets a single vertical line. The turns are slightly rounded, and a stretch several reports share is drawn once, at the same weight as the branches; it takes their workspace's colour when they share one, a neutral colour otherwise, and stays visible while one of them is in focus. Reports you drag beside, above or into one column keep this rule: the lines that leave their manager the same way share their common stretch, drawn once. It adds no link: a workspace that reports to nobody is not drawn under the main agent.
+
+The button of the arrangement on screen is highlighted. Select **Free constellation**, or the highlighted button again, to go back to the reporting graph. Timon remembers the arrangement in this browser for your account and the active machine. The wheel, the workspace you focus, folding, the agent card and drag and drop work the same in every arrangement (on the **Circle**, a node you let go returns to its spot), and the canvas fits the view again when you change arrangement. A node you move in an arrangement stays where you put it until you change arrangement; it does not move the positions you set on the reporting graph.
+
+### An agent's card
+
+Rest the pointer on an agent to open its card, at the top right of the agent; near an edge of the window or a widget rail it opens on the left or below instead, and it never covers the agent. It follows the agent when you zoom or move the canvas. The card shows the agent's face with its status ring, its name and identifier, its project and workspace, what it is doing (**Idle**, or **Working on** and the mission), its role, backend and model.
+
+- **Model**: choose another model for the agent on the spot. If the agent is working, Timon asks first, because the change stops its current run; it carries on with the new model at its next turn.
+- **Open chat** and **Full settings** (the agent editor) are the two buttons at the bottom of the card.
+
+Move the pointer onto the card to use it: it stays open while the pointer travels from the agent to the card, however slowly, and closes shortly after the pointer has left both, or with Escape. From the keyboard, Tab to an agent and press Tab again to move into its card. On a touch screen, tap an agent to open its card; slide a finger from it to drag it.
+
+### Workspace colours
+
+The links between the agents of a workspace take its colour, made lighter on the dark theme and deeper on the light theme so they stay readable. A link that crosses from one workspace to another, or from outside into a workspace (the main agent to a workspace's lead, for example), is drawn in a neutral grey. Links between agents that belong to no workspace keep the theme's accent.
+
+Right-click a workspace to open its menu. A workspace led by an agent has no node of its own: right-click that agent and choose **Workspace *name***.
+
+- **Change colour** and **Rename** change the workspace itself, for everyone. You need permission to manage projects.
+- **Show only this workspace** chooses it and frames the canvas on it; the others stay visible. **Show all workspaces** chooses all of them again.
+
+A workspace with no agent is drawn as a small greyed globe that turns slowly, instead of a disc. You can still drop a project's lead on it. If your system asks for reduced motion, the globe stays still.
+
+Installed plugins may supply other styles for the canvas. When one does, a **Canvas style** menu appears beside the arrangement buttons at the bottom left (on a phone, beside the canvas controls at the top right) to switch between the reporting graph and the styles the plugins bring. Timon remembers the choice in this browser for your account and the active machine. If the chosen style is no longer available, the canvas goes back to the reporting graph.
+
+### Attach an agent by drag and drop
+
+1. Drag an agent toward its new place. When the pointer comes close to an agent or a workspace that can take it, a glowing round ring pulses around that target. Only one target lights up at a time, and only one that accepts the move. If your system asks for reduced motion, the ring stays still. At the same time, a soft glow in the colour of the workspace the agent would land in fades in around that workspace's central bubble (the agent that leads it, or its own node when nobody does); it fades out when you leave the target, release or cancel. It shows only during a drag, in every arrangement where you can drag an agent.
+2. Release on the lit target. Timon asks you to confirm the change in a sentence:
+   - on an agent: "*Agent* now reports to *manager*?";
+   - with a project's lead, on another workspace: "Move *project* to another workspace: *from* → *to*?".
+3. Choose **Confirm** to apply the change. The confirmation message offers **Undo**. Choose **Cancel**, or release away from any target, and the agent glides back to its place.
+
+A project's lead carries its whole project: drop it on a workspace to move the project, not on another project. On a touch screen, slide a finger from an agent to drag it: it grows and trembles (the phone vibrates if it can) and the canvas stays still. Press and hold an agent without moving, then let go, to open its menu instead. A finger that starts on the background pans the canvas, and two fingers zoom it, even if one of them started on an agent.
+
+Dragging a group (an agent with its sub-agents, or a workspace) pushes the groups it runs into out of its way, and they push the next ones in turn. When you release a top-level group in the open, it stays where you put it and the groups it pushed keep their new places, a group you had placed by hand included. Anything else you release goes back under its manager, and the pushed groups return to their places.
+
 ## Create a worker
 
-Open **Agents**, choose the create-agent action and set:
+Open **Agents**, select **+**, choose **New agent** and set:
 
-- A unique name and a focused system prompt describing the work.
+- A name, in any text, and a focused system prompt describing the work. The [identifier](#agent-names) is taken from the name (`Ada Lovelace` gives `Ada-Lovelace`, then `Ada-Lovelace-2` if it is taken); select **Change** beside **Technical identifier** to type another one.
 - An existing absolute working directory on the daemon's machine.
 - A project, if this agent belongs to one.
 - A backend and model from the available catalogue.
@@ -32,8 +164,8 @@ Open an agent's editor by selecting its avatar or name in the chat, or from the 
 | Tab | What you set |
 |---|---|
 | **Avatar** | The face the agent shows everywhere: an emoji, an image, or its mascot (see [Change an agent's avatar](#change-an-agents-avatar)). |
-| **Identity** | Name, colour, role, and the agent's identity docs. |
-| **Orchestration** | Which agents it may hand work to. |
+| **Identity** | Name, technical identifier, colour, role, and the agent's identity docs. |
+| **Orchestration** | Who it reports to, and which agents it may hand work to. Changes to that list are written by **Save**, with the rest of the form. |
 | **LLM** | Backend and model, in the [model picker](missions.md#choosing-a-model), and **Thinking level**. |
 | **Workspace** | Working folder, «Project tasks» and «Global context». |
 | **Permissions** | Permission mode, allowed and denied tools, and the tools you always allowed from a permission card. |
@@ -85,9 +217,11 @@ From a terminal, `timon agent doc list|get|put|rm <agent> [<file>]` does the sam
 
 The agent's role is picked in the same tab. There is no separate Role tab.
 
+For `timon agent update`, each daemon request and any read from piped stdin have a 60-second limit. Set a different limit with `--timeout SECONDS`. Close stdin in scripts that only change settings, or pass `--prompt-file` when replacing the prompt from a file. If the daemon times out while saving, check the agent's settings before retrying. The change may already be saved.
+
 ### Thinking level
 
-The **LLM** tab has a **Thinking level** slider over the levels the chosen model supports; the choice is saved with the agent. A higher level makes the model think longer before it answers: slower, and it uses more of your subscription. The same slider sits next to the model name in the chat bar, for an agent pinned to a full model version such as `claude-opus-5-5`. A model with no levels shows no slider. With opencode the levels come from opencode itself, model by model, so the slider appears for the models that have some and the chosen level is applied when the mission starts. With Codex the models and their levels follow your Codex account, read from the cache the Codex CLI keeps (`~/.codex/models_cache.json`): the models your account offers, newest first, with its recommended model as the default, and none it has retired (a model you added by hand stays). That cache is refreshed when you run `codex` yourself, and without it Timon offers its built-in list. A model of a provider you added shows the control that fits it: a level slider, **low / medium / high** budget steps for a model set by a token budget, or **off / on** for a model with a thinking switch (see [Add a provider](./add-a-provider.md#thinking-setting-of-each-model)).
+The **LLM** tab has a **Thinking level** slider over the levels the chosen model supports; the choice is saved with the agent. A higher level makes the model think longer before it answers: slower, and it uses more of your subscription. The same slider sits next to the model name in the chat bar, for an agent pinned to a full model version such as `claude-opus-5-5`. A model with no levels shows no slider. With opencode the levels come from opencode itself, model by model, so the slider appears for the models that have some and the chosen level is applied when the mission starts. With Codex the models and their levels follow your Codex account, read from the cache the Codex CLI keeps (`~/.codex/models_cache.json`): the models your account offers, newest first, with its recommended model as the default, and none it has retired (a model you added by hand stays). Timon asks the Codex CLI for its list on its own (`codex debug models`, about every 30 minutes while the catalogue is in use), which also refreshes that cache, so a new model appears without you running `codex` yourself. Signed in with an API key, the list is the one bundled with your Codex CLI. If the CLI cannot answer, Timon keeps the last list it had, and its built-in list when it never had one. A model of a provider you added shows the control that fits it: a level slider, **low / medium / high** budget steps for a model set by a token budget, or **off / on** for a model with a thinking switch (see [Add a provider](./add-a-provider.md#thinking-setting-of-each-model)).
 
 ### Extra folders
 
@@ -97,13 +231,17 @@ Only a person changes these folders, or a mission whose account holds the **agen
 
 ### Agent names
 
-An agent's name is also the name of its folder, so it follows what every system accepts as a folder name. It can use the letters and digits of any language (Chinese, Japanese, Arabic, Hebrew, Cyrillic, accented letters…), plus `.`, `_` and `-`. It starts with a letter, a digit or `_`, does not end with `.`, and holds no space and no emoji (an agent has its own emoji field). It is limited to 80 bytes: 80 Latin letters, about 40 Cyrillic letters or 26 Chinese characters.
+An agent has two names: its **name** is the free text Timon shows everywhere, and its **identifier** is the name of its folder, which commands, messages between agents, tasks and triggers use. The name holds up to 64 characters on one line, with capitals, spaces, punctuation and emoji, and two agents may share one; an agent you never named shows its identifier. In a search, either one finds the agent.
 
-Names Windows reserves for its devices (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an extension such as `nul.txt`) are refused on every system, so an agent can move from one machine to another. Two names that differ only by case (`Foo` and `foo`), or by the way an accent is encoded, are the same agent: creating the second one, or renaming another agent to it, is refused. At first run, the name you type for your main agent is turned into one that follows these rules: spaces and other characters become `-`, and letters of any language are kept.
+The identifier is a folder name, so it follows what every system accepts as one. It can use the letters and digits of any language (Chinese, Japanese, Arabic, Hebrew, Cyrillic, accented letters…), plus `.`, `_` and `-`. It starts with a letter, a digit or `_`, does not end with `.`, and holds no space and no emoji (an agent has its own emoji field). It is limited to 80 bytes: 80 Latin letters, about 40 Cyrillic letters or 26 Chinese characters.
+
+Names Windows reserves for its devices (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an extension such as `nul.txt`) are refused on every system, so an agent can move from one machine to another. Two identifiers that differ only by case (`Foo` and `foo`), or by the way an accent is encoded, are the same agent: creating the second one, or renaming another agent to it, is refused. At first run, the name you type for your main agent is turned into an identifier that follows these rules: spaces and other characters become `-`, and letters of any language are kept.
 
 ### Rename an agent
 
-Change the name in the **Identity** tab, or run `timon agent rename <old> <new>` (an agent uses the `agent_rename` tool). The agent keeps its folder, identity docs and memory, and its missions, tasks, routines, triggers, messages, secrets, browser profiles, project roles, reporting lines, workflows, pipelines, chat cards and multichat templates follow the new name. A trigger filter that names the agent exactly is updated, including **contains** or a plain regex such as `^name$` that spells the whole name; any other pattern or substring is left as is, and you are told which triggers to check: on screen and in `triggers_to_check` for the triggers you can see, and through a notification to each trigger's owner. The rename is refused while one of its missions is running, and when another agent already has the new name.
+To change the name shown, use **Rename…** in the agent's menu or the **Name** field of the **Identity** tab, or run `timon agent update <identifier> --display-name "Ada Lovelace"` (an agent uses `agent_update` with `display_name`; an empty text clears it). Nothing else moves.
+
+To change the identifier, select **Change** beside **Technical identifier** in the **Identity** tab, or run `timon agent rename <old> <new>` (an agent uses the `agent_rename` tool). The agent keeps its folder, identity docs and memory, and its missions, tasks, routines, triggers, messages, secrets, browser profiles, project roles, reporting lines, workflows, pipelines, chat cards and multichat templates follow the new name. A trigger filter that names the agent exactly is updated, including **contains** or a plain regex such as `^name$` that spells the whole name; any other pattern or substring is left as is, and you are told which triggers to check: on screen and in `triggers_to_check` for the triggers you can see, and through a notification to each trigger's owner. The rename is refused while one of its missions is running, and when another agent already has the new name.
 
 ### Delete an agent
 
@@ -117,7 +255,7 @@ Right-click an agent's avatar in a chat card, or its node in the Agents graph, a
 
 To bring one agent, a few or all of them from one Timon to another, export them on the first machine and import the archive on the second. To bring agents from Grok Bot or Hermes, and for everything the import preview lets you choose, see [Import agents](import-agents.md). To share agents with other people, as a plugin they install, export them as a [team pack](import-agents.md#export-agents-as-a-team-pack).
 
-- **From the app**: on the **Agents** page, **Export** opens the list of the agents your account can read. Pick some, or **All agents**, then **Export**: a `.zip` lands in your downloads. On the other Timon, **Import agents** on the same page, choose **Timon agent archive (.zip)**, check the preview, then import.
+- **From the app**, right-click an agent and select **Export** to download its ZIP. To export several agents, choose **Export** in the **+** menu of the **Agents** page and pick the agents or **All agents**. On the other Timon, open **Import agents**, choose **Timon agent archive (.zip)** and check the preview before importing.
 - **From a terminal**:
 
 ```bash
@@ -142,13 +280,15 @@ Imported agents are named `timon.<name>`, or `import.<name>` when agents that th
 
 ## Agents graph
 
-**Agents** shows your organisation as a graph: poles (workspaces) group projects, each project's orchestrator sits at the top of its agents, and every link is a reporting line. The Company chart shows the same lines.
+**Agents** shows your organisation as a graph: workspaces group projects, each project's orchestrator sits at the top of its agents, and every link is a reporting line. The Company chart shows the same lines.
 
-- **Poles.** Choose **+ New pole** to create one (name, colour, optional lead agent). A pole can exist before any project joins it. Two poles cannot share a name, and a name that only differs in case, accents or punctuation from another pole's name or identifier is refused: projects are filed under their pole's name, so such a pole would take the other one's projects.
-- **Unfold and fold.** At first only the orchestrators show. Select the **+N** badge on an agent to show its sub-agents, and select it again to fold them. A folded agent lights up while one of the agents it hides is working. The graph remembers your choice.
-- **Reorganise.** Drop an agent onto another to make it report to it, or drop a project's lead onto a pole to move the whole project. Every move can be undone from its confirmation. The **Organization** panel lists the same hierarchy as a tree you can reorganise by drag and drop.
+- **Workspaces.** Choose **Create workspace** in the action menu to create one (name, colour, optional lead agent). A workspace can exist before any project joins it. Two workspaces cannot share a name, and a name that only differs in case, accents or punctuation from another workspace's name or identifier is refused: projects are filed under their workspace's name, so such a workspace would take the other one's projects.
+- **Unfold and fold.** At first only the orchestrators show. Select the **+N** badge on an agent to show its sub-agents, and select it again to fold them. The fold button at the top right of the canvas folds or unfolds every project at once. A folded agent lights up while one of the agents it hides is working. The graph remembers your choice.
+- **Reorganise.** Drop an agent onto another to make it report to it, or drop a project's lead onto a workspace to move the whole project. The canvas asks you to confirm each move first (see [Attach an agent by drag and drop](#attach-an-agent-by-drag-and-drop)), and every move can be undone from its confirmation. The **Organization** panel lists the same hierarchy as a tree you can reorganise by drag and drop; a drop there applies at once.
 - **Arrange.** Dragging an agent carries its sub-agents with it. A group you drag by its top agent stays where you drop it, even after a reload; right-click it and choose **Reset position** to put it back.
-- **Node menu.** Right-click a node to open its chat, configure it, duplicate it, change who it reports to, move its project to another pole, edit the pole or delete the agent.
+- **Keyboard.** Press Tab to reach a node, Enter to open its chat, and Shift+F10 or the menu key to open its menu. Its card opens after a moment: Tab moves into it, Escape closes it.
+- **Node menu.** Right-click a node to open its chat, configure it, duplicate it, change who it reports to, move its project to another workspace, edit the workspace or delete the agent.
+- **Reporting line in the editor.** The **Orchestration** tab of the agent editor opens on **Reports to**: the agent it reports to, or **Default:** followed by where it hangs without one (its project's lead, its workspace, or the top of the chart). **Change** picks another agent or **Back to the default line**. When the agent reports to an agent outside its project, the tab warns that it shows in that agent's group instead of its project's. Moving an agent to another project, or making it an orchestrator, drops a reporting line that points outside its new project, whether you do it from the canvas, the editor, the CLI or an agent's tools.
 
 ## See what an agent is given at start
 
@@ -161,6 +301,8 @@ An agent that drifts is often following an instruction you forgot it had. Add th
 5. the memory: the global digest, the curated rules that apply to the project, the role and the agent, then the recent pitfalls.
 
 The stable text comes first and what is recalled for each mission comes last, so a memory that differs from one mission to the next never breaks the identical start of the prompt.
+
+Codex has no separate system prompt: all of this travels in the first message of the conversation. A follow-up message in the same mission carries only the lines that changed since (a newly recalled memory rule, a new permission mode), and the whole set again when most of it changed or after Codex compacted the conversation.
 
 The project's `AGENTS.md` and `CLAUDE.md`, when they exist in the working folder, are listed last, unnumbered, and marked **may be read by the CLI**. Timon does not inject them: whether the backend reads them, and where they land in the prompt, is up to that CLI and differs from one backend to the next. They are candidates, not part of the order above, and are read-only here. Files a CLI reads elsewhere (your home folder, parent folders, imports) are not listed.
 
@@ -261,6 +403,8 @@ Every agent also gets Timon's own tools without any setup — the Kanban, missio
 
 Permission behaviour depends on the backend's capabilities. Some support interactive tool approval; others receive a sandbox policy fixed when the mission starts. Read the editor's explanation for the selected backend instead of assuming every model can show the same permission dialog.
 
+**Auto** hands each action to the AI CLI's own judge: a classifier or a reviewing model allows what is safe and asks you only when in doubt. The agent editor, the onboarding sheet, a task's permission and a role's default permission offer only the modes the selected backend can run, so **Auto** appears only for a backend whose CLI has such a judge. A new agent starts in **Auto** there, and in **Accept edits** elsewhere: it edits the files of its project without asking, and the rest follows the CLI's own limits. An agent, a task or a role saved in **Auto** on a backend without a judge shows, and runs in, **Accept edits**, and the editor says why.
+
 A permission card names the tool the agent asks to use in your language: Timon's own tools and other MCP tools by their server and action (**Timon · Kanban Add**), with its identifier below, as allow rules and logs name it. When the call says what it does, the card adds it: the agent's own description of a shell command, otherwise a short sentence such as **Writes stats.py**. The call's full input follows.
 
 ### A command that runs a project file
@@ -271,23 +415,24 @@ A file outside the mission's folder, a link that leads out of it, or a path only
 
 If the file changes between the moment the card shows it and your **Allow**, the command does not run: the card says so and the agent is asked to request again, with a new card showing the current content. A file the command names but that is not there counts too: if it appears before your click, the command does not run, since you never saw what it holds. The same goes for an npm script missing from `package.json`.
 
-**Allow for this session** and **Always allow** remember the command together with the state of each file it runs: its full fingerprint, or the fact that it was not there. The remembered approval answers in your place only while every one of these files is exactly as the card showed it. If one changed, appeared or disappeared, the card comes back with the current content, and your new click updates what is remembered. An approval remembered before Timon recorded these states does not cover a command that runs a project file: the card shows once more, and your click records the new form. A file the card cannot vouch for (outside the folder, unresolved, too large, behind more than four chained npm scripts or make targets) offers no remembered answer, and neither does a command whose files Timon could not read at all.
+**Allow for this session** and **Always allow** remember the command, not the content of its files: once remembered, `npm test` stays allowed when you edit a test or a script it runs. Each new card still shows the current content, and an **Allow** given to a file that changed after the card showed it is still refused.
 
 ### Allow for this session, always allow
 
-On a Claude Code mission, a permission card offers two wider answers next to **Allow**:
+On a Claude Code mission, and on the shell commands and file edits of Antigravity and the other agents Timon drives over ACP, a permission card offers two wider answers next to **Allow**:
 
-- **Allow for this session** — the same request is allowed without a card until the mission ends. A mission that stops and is reopened later asks again.
-- **Always allow** — the same request is allowed without a card in every mission of this agent that you run.
+- **Allow for this session** — requests it covers are allowed without a card until the mission ends. A mission that stops and is reopened later asks again.
+- **Always allow** — requests it covers are allowed without a card in every mission of this agent that you run.
 
-"The same request" means the same tool reaching the same thing:
+What an approval covers:
 
-- a shell command: the exact same command — approving `npm test` does not approve `npm test && rm -rf build`;
-- `Edit`, `Write`, `Read`: the same file — approving an edit of `src/app.ts` does not approve an edit of `~/.bashrc`;
+- a shell command: its program and subcommand, as Claude Code's own `Bash(npm test:*)` rules do. Approving `npm test -- a.ts` approves `npm test -- b.ts`, `git push origin main` approves `git push`, `docker compose up` approves `docker compose`, `python x.py` approves `python`. A line of several commands (`&&`, `;`, `|`) is allowed only when each of them is: approving `npm test` does not approve `npm test && rm -rf build`. A command that runs whatever follows it (`bash -c`, `sudo`, `xargs`, `env`…), a command substitution, a leading variable (`NODE_OPTIONS=… npm test`) or a redirection into a file is never widened: the exact command line is remembered;
+- `Edit`, `Write`, `NotebookEdit`, or an agent's edit: any file in the folder of the mission's project, with any of these tools. A file outside the project is remembered alone. `Read` is remembered apart: allowing writes does not allow reads, nor the reverse;
+- an MCP tool: the tool, whatever its arguments;
 - `WebFetch`: the same domain — approving `docs.example.com` does not approve another site;
-- an MCP tool or any other tool: the exact same call, with the same arguments.
+- any other tool: the exact same call, with the same arguments.
 
-Hover the button to see what it covers. When Timon cannot tell which file, address or command a request reaches, the card offers **Allow** alone.
+The **Always allow** button shows what it covers (`npm test …`); hover it to read it in full. When Timon cannot tell which file, address or command a request reaches, the card offers **Allow** alone. Approvals you gave before this rule keep covering the exact request they were given for.
 
 An approval belongs to you and to that agent: it does not open the agent's missions run by another user, nor another agent's missions. A tool in the agent's **Denied tools** is never allowed this way, and what Claude Code refuses on its own still never reaches a card. Only the owner of the mission can give a wider answer, from their browser; an agent cannot give one to itself.
 
@@ -297,9 +442,40 @@ The **Permissions** tab of the agent lists your always-allowed tools and command
 
 An agent's **allowed tools** (`timon agent update <name> --allowed-tools …`) run without a card. A bare tool name covers every use of it: `Bash` pre-allows every shell command, `Read` every file read. A pattern narrows it: `Bash(git:*)` covers the commands that start with `git`, `Bash(npm test)` that exact command.
 
-In **auto** mode, Claude Code ignores a rule that pre-allows every shell command (`Bash`, `Bash(*)`, `PowerShell`) and lets its classifier judge each command instead. A command the classifier cannot judge then waits for an approval, and an unattended mission is denied once the card's delay runs out. To keep such a rule, run the agent in **acceptEdits**, and its project role too if that role sets a mode: a Kanban task runs in its role's mode, not in the agent's. Narrow patterns such as `Bash(git:*)` keep working in auto mode. An agent that sets no permission mode starts in the default mode of Claude Code's own settings (`permissions.defaultMode` in its `settings.json`): where that is auto, the same rule is ignored, so give such an agent an explicit mode. A Kanban task can also run on another agent than the one it names (a role pinned to an agent, or a task the agent created for itself goes to the project's agent for that role): it then has that agent's allowed tools, not the named one's. Timon warns you when you save such an agent, on the **Permissions** tab of the agent editor (and in the answer of `timon agent create|update`), and once per agent in the notifications when one of its missions starts in auto mode or when its task runs on an agent without the rule.
+Claude Code, Copilot and Pi receive these rules in their own CLI. Antigravity and Hermes never see them: Timon applies the allowed and denied tools to each command and MCP tool they ask about, with the same patterns (`Bash(...)`, `PowerShell(...)`, `mcp__<server>__<tool>`, `mcp__<server>__*`). An allowed one skips the card in every mode but **Plan**; a denied one is refused before any card, in every mode, **Bypass** included, as Claude Code does ([examples](./antigravity.md)).
 
-Codex has no permission cards: its rights are fixed by its sandbox when the mission starts. Agents that remember approvals themselves, such as Hermes, keep doing so on their side.
+In **auto** mode, a Claude Code mission edits the files of its project folder, its memory folder and its extra folders with write access without asking its classifier. Claude Code ignores a rule that pre-allows every shell command (`Bash`, `Bash(*)`, `PowerShell`) and lets its classifier judge each command instead. A command the classifier finds doubtful then goes to Timon, which never approves it on its own: it waits for your approval on a card, and an unattended mission is refused it. In every mode but **Bypass**, Claude Code refuses the few commands forbidden on every backend (`sudo`, restarting the Timon service…). Bypass blocks no command: whoever picks it takes the risk. To keep such a rule, run the agent in **acceptEdits**, and its project role too if that role sets a mode: a Kanban task runs in its role's mode, not in the agent's. Narrow patterns such as `Bash(git:*)` keep working in auto mode. An agent that sets no permission mode starts in the default mode of Claude Code's own settings (`permissions.defaultMode` in its `settings.json`): where that is auto, the same rule is ignored, so give such an agent an explicit mode. A Kanban task can also run on another agent than the one it names (a role pinned to an agent, or a task the agent created for itself goes to the project's agent for that role): it then has that agent's allowed tools, not the named one's. Timon warns you when you save such an agent, on the **Permissions** tab of the agent editor (and in the answer of `timon agent create|update`), and once per agent in the notifications when one of its missions starts in auto mode or when its task runs on an agent without the rule.
+
+Agents that remember approvals themselves, such as Hermes, keep doing so on their side.
+
+### Auto mode needs the CLI's own judge
+
+**Auto** hands each action to a judge built into the agent's CLI (a classifier, or a model that reviews the action), which lets the safe ones through and only sends up the doubtful ones. Timon offers it only on providers whose CLI has such a judge. Elsewhere, an agent set to **auto**, by you or before the provider stopped offering it, runs in **acceptEdits** and shows that mode: it still edits its project without asking, and is never sent to read-only for it. Agents Timon creates on such a provider (project agents seeded for a Kanban role, the first main agent) start in **acceptEdits**. The agent keeps **auto** in its settings, so it gets it back as soon as it moves to a provider that offers it.
+
+Auto is offered on Claude Code (with a Claude model), Codex and Ollama Cloud (Codex's Auto-review, [below](#codex-auto-review), only where missions are not fenced), GitHub Copilot (assisted approval) and Qwen Code. It is not offered on Grok, Antigravity, Hermes, opencode or Pi, nor on Kimi and GLM (Z.ai): they run Claude Code on models that are not Claude's, and Claude Code's Auto needs a Claude model. An agent with no permission mode set, on a provider that lists its modes, runs as if it were set to **auto**: in Auto where the provider offers it, in **acceptEdits** elsewhere, never in read-only.
+
+Agents installed from the ACP catalogue follow the same rules. Mistral Vibe and Devin have their permission modes mapped to modes of their own; Auto is offered only for Mistral Vibe. Any other catalogue agent is held in the mode where it asks before acting (`ask` or `default`), whatever its permission mode: every edit and command then comes to Timon, which settles it by the agent's permission mode (Bypass allows it without a card, Read-only refuses edits). A catalogue agent with no such mode keeps its own, and its provider shows the **Unverified** badge.
+
+### Permission modes on Codex, GitHub Copilot and Grok
+
+These CLIs ask nothing during a turn, so they never show a permission card: the mode fixes their rights when the mission starts.
+
+| Mode | Codex | GitHub Copilot | Grok |
+|---|---|---|---|
+| `plan` | Reads only. | Reads files and uses the Timon tools. | Reads only. |
+| `auto` | Works freely in the project: writes it, runs any command, commits, uses the network. What would go beyond it goes to Codex's own reviewer, which allows it or refuses it ([below](#codex-auto-review)). Not offered where missions are fenced (Linux with Landlock, macOS): there an agent set to `auto` runs in `acceptEdits`. | Copilot's assisted approval: the project and a list of commands without a review, anything else judged by Copilot's safety review ([GitHub Copilot](github-copilot.md#auto-mode-and-assisted-approval)). | Not offered: an agent set to `auto` runs in `acceptEdits`. |
+| `default`, `acceptEdits` | Works freely in the project, like `auto`; anything beyond it is refused, with no reviewer. | Writes the project, runs a fixed list of commands ([GitHub Copilot](github-copilot.md#what-agents-can-do)). | Works freely in the project: writes it and runs any command. |
+| `bypassPermissions` | No limit from the CLI. | No limit from the CLI. | No limit from the CLI. |
+
+In every mode but `bypassPermissions`, a few commands stay forbidden (`sudo`, restarting the Timon service…); Copilot and Grok block none in Bypass. [Mission isolation](mission-isolation.md) keeps writes inside the project wherever it applies (Linux with Landlock, macOS). Where missions are not fenced (Windows, or isolation turned **Off**), the CLI's own options are the only limit: Codex keeps its own sandbox to the project (on Windows that sandbox refuses `git commit` outside `bypassPermissions`), Copilot its path check and, in `auto`, its safety review, but Grok in `default` or `acceptEdits` writes wherever your account can, with only the forbidden commands refused. On such a computer, keep Grok agents you do not trust in `plan`.
+
+Grok has no judge Timon can use, so **Auto** is not offered for it, and a Grok agent set to Auto runs in **Accept edits**. Grok's own **Auto-review** mode is not usable in a mission: it is switched off unless you enable it in Grok's settings, it makes each reviewed action wait several seconds, and when it wants to ask you about an action, it stops the whole turn instead of refusing that one action.
+
+#### Codex Auto-review
+
+In `auto`, a Codex mission uses Codex's own automatic reviewer (Auto-review). When the agent needs to go beyond its project, for example to write a file elsewhere or push to a repository outside it, a reviewer model reads the request and the conversation, then allows it or refuses it. It allows what the task asked for and refuses what is risky, such as sending a file that holds secrets to a website. A refused command does not run: the agent receives the reason and carries on with the rest of its task, and the chat shows the command as declined. What stays in the project is never reviewed, nor are the calls to Timon's tools. Each reviewed action takes a few more seconds (2 to 5 in our measurements).
+
+The reviewer only steps in where Codex's own sandbox runs, that is where missions are not fenced (Windows, or isolation turned **Off**). Where [mission isolation](mission-isolation.md) applies (Linux with Landlock, macOS), Codex runs without its sandbox inside the fence: the fence keeps writes in the project, and nothing would ever reach the reviewer. So there Timon does not offer **Auto** for Codex: an agent set to Auto, or with no mode, runs in **Accept edits**, and its editor says why. Its setting is kept: turn isolation **Off** and the agent runs in Auto again. With Ollama Cloud, which runs through the Codex CLI, the reviewer runs on the mission's own Ollama model; when it cannot give a clear answer, the action is refused, never allowed.
 
 ### Agents read this documentation
 
@@ -338,7 +514,7 @@ The narrowest attachment decides, from widest to narrowest: every agent, project
 
 In the agent editor's **Skills** tab, **Inherited** lists skills received from every agent, the project or the role. Click a skill to open **Who receives this skill** on its Timon copy. From the editor popup, opening it closes the editor, with a warning if you have unsaved changes. **Exclude for this agent** saves an agent-only exclusion immediately, preserving the other fields you are editing and refreshing the prompt estimate. Save a new agent before excluding a skill for it. To restore an excluded skill, open it from the Skills page and remove its agent exclusion.
 
-Attachment edits and exclusions are saved immediately and apply at the **next launch** of the affected agents; they do not change instructions already sent to a running turn. Changes to the editor's checked skills and Catalogue / Import choices still require **Save**. An agent-only attachment change can interrupt that agent's running process so that its next turn starts with the new instructions. Changes for every agent, a project or a role let running processes finish.
+Attachment edits and exclusions are saved immediately and apply at the **next launch** of the affected agents; they do not change instructions already sent to a running turn. Changes to the editor's checked skills and Catalogue / Import choices still require **Save**. An agent-only attachment change can interrupt that agent's running process so that its next turn starts with the new instructions. Changes for every agent, a project or a role let running processes finish. When an agent changes its own skills or settings (`skill_attach`, `skill_detach`, `agent_update`), the conversation that made the change is not interrupted: it gets the answer, finishes its turn, and runs with the change from its next turn; the agent's other running conversations restart as above.
 
 Every change needs the `agents:manage` permission, and attaching to every agent, a project or a role needs `agents:privileged-config` as well; the controls your account cannot use are disabled, with the missing permission named. Agent-only changes need permission to manage the target agent. A refused change shows the reason and leaves the skill in place; an agent can only change the skills of an agent it orchestrates.
 

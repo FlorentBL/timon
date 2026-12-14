@@ -136,8 +136,10 @@
       "removeApp": "Retirer {app}",
       "modeFor": "Mode de {app}",
       "modeForeground": "premier plan",
+      "modeVirtual": "pointeur libre",
       "modeBackground": "arrière-plan",
       "request": "{agent} sur {machine} demande à contrôler {apps}",
+      "requestAllApps": "toutes les applications (sauf celles qu'il exclut de son côté)",
       "requestNoApp": "cet ordinateur",
       "requestHint": "Autoriser l'ajoute à la liste ci-dessous, avec ces applications et ces modes. Vous pourrez le modifier ou le retirer plus tard.",
       "requestBadge": "Demande de computer-use",
@@ -146,7 +148,12 @@
       "allowed": "{agent} est autorisé.",
       "refused": "{agent} a été refusé.",
       "saveFailed": "Impossible d'enregistrer les réglages de partage.",
-      "answerFailed": "Impossible d'appliquer votre réponse : la demande a peut-être expiré."
+      "answerFailed": "Impossible d'appliquer votre réponse : la demande a peut-être expiré.",
+      "allApps": "Toutes les applications pour {agent}",
+      "allAppsLabel": "Toutes les applications",
+      "allAppsWarning": "Cet agent peut piloter toutes les applications de cet ordinateur sauf celles exclues ; les applications listées ci-dessous ne fixent que leur propre mode. À n'activer que pour un agent de confiance.",
+      "excludedCount": "{count, plural, =0 {Aucune application exclue} one {# application exclue} other {# applications exclues}}",
+      "excludedEdit": "Modifier les exclusions"
     }
   }
 }

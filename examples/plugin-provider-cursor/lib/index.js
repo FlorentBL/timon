@@ -6,7 +6,7 @@
  * daemon environment in its process, and its program starts only once the superadmin has authorized the path the
  * daemon resolved for `cursor-agent` (or its alias `agent`).
  */
-import { CURSOR } from './cursor.js'
+import { CURSOR, CURSOR_SUPPORTED_MODES } from './cursor.js'
 
 export const name = 'provider-cursor'
 
@@ -29,7 +29,8 @@ export async function apply(ctx) {
   // The daemon launches, and the operator authorized, the first name: the one that resolved.
   const names = [program, ...CURSOR.binary.names.filter((name) => name !== program)]
   // Refused here, naming the program, until the operator authorizes it: nothing below runs without that.
-  ctx.provider.registerProvider(ctx.provider.runtime.acp.defineProvider(ctx.provider, { ...CURSOR, binary: { ...CURSOR.binary, names } }))
+  const definition = ctx.provider.runtime.acp.defineProvider(ctx.provider, { ...CURSOR, binary: { ...CURSOR.binary, names } })
+  ctx.provider.registerProvider({ ...definition, permission: { ...definition.permission, supportedModes: [...CURSOR_SUPPORTED_MODES] } })
 
   // The profile on that provider: what the agent editor and the LLM selector list. Models come from Cursor itself
   // (`modelProbe`), so none is written here. No `fallbackRank`: a provider of unknown calibre is never chosen automatically.

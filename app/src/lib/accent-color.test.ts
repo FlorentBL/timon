@@ -66,3 +66,10 @@ test('vars carry the tinted background and border both themes need', () => {
   assert.equal(vars['--accent-soft'], '#2b2b2b24');
   assert.match(String(vars['--accent-border-dark']), /^#[0-9a-f]{6}66$/);
 });
+
+test('a theme token gets its tint as an alpha, so an initial stays readable on it', () => {
+  const vars = accentVars('hsl(var(--agenda-3))') as Record<string, string>;
+  assert.equal(vars['--accent'], 'hsl(var(--agenda-3))');
+  assert.equal(vars['--accent-soft'], 'hsl(var(--agenda-3) / 0.14)');
+  assert.equal(vars['--accent-border-dark'], 'hsl(var(--agenda-3) / 0.40)');
+});

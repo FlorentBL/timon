@@ -78,7 +78,7 @@ export function ErrorToAgentDialog({ report, onClose }: { report: ErrorReport | 
               ? (
                 <label className="flex items-center gap-2">
                   <span>{t('errorToAgent.agent')}</span>
-                  <select value={agent} onChange={(e) => setAgent(e.target.value)} className="rounded-md bg-muted/60 px-2 py-1 text-[13px]">
+                  <select value={agent} onChange={(e) => setAgent(e.target.value)} className="rounded-md bg-muted/60 px-2 py-1 text-[13px] [@media_(pointer:coarse)]:text-[16px]">
                     {agents.map((name) => <option key={name} value={name}>{name}</option>)}
                   </select>
                 </label>

@@ -4,3 +4,5 @@
 # Type Alias: PluginQuestionActor
 
 > **PluginQuestionActor** = `Readonly`\<\{ `id`: `string` \| `null`; `kind`: `string`; \}\>
+
+Who: `agent` (name), `user` (account id when known), `plugin` (plugin id), `system`, `unknown`.

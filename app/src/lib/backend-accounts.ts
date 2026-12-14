@@ -20,6 +20,8 @@ export type BackendAccount = {
   ownerUserId: string | null;
   mine: boolean;
   state: AccountState;
+  /** When a cooling-down account reopens (epoch ms), present only while it is sidelined. */
+  cooldownUntil?: number;
   /** Signed in through Timon. */
   connected: boolean;
   /** Who it is signed in as: present for its owner and the superadmin. */

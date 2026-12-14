@@ -232,6 +232,7 @@ test('the checks of an open pull request are read at most once a minute', async 
   assert.deepEqual(first.integration.checks?.labels, [{ name: 'accepted', color: '0e8a16' }]);
   assert.deepEqual(first.integration.checks?.closing_issues, [{ repo: 'acme/app', number: 212, url: 'https://github.com/acme/app/issues/212' }]);
   assert.equal(first.integration.checks?.unresolved_threads, 3);
+  assert.deepEqual(first.integration.checks?.unreadable, []);
   assert.equal(calls.checks, 1);
   assert.equal(calls.threads, 1);
 
@@ -242,13 +243,18 @@ test('the checks of an open pull request are read at most once a minute', async 
   assert.equal(calls.checks, 1);
 
   now += 2;
-  checksAnswer = { ok: true, view: { ...(checksAnswer as { ok: true; view: never }).view, mergeable: 'conflicting', checks: [] } };
+  // Checks the account cannot read are kept apart from a pull request without checks.
+  checksAnswer = {
+    ok: true,
+    view: { ...(checksAnswer as { ok: true; view: never }).view, mergeable: 'conflicting', checks: [], unreadable: ['statusCheckRollup'] },
+  };
   // The threads failing leaves the checks readable, the count unknown.
   threadsAnswer = { ok: false, code: 'gh_failed', reason: 'HTTP 502' };
   const again = await refreshIntegrationChecks(dbApi.getIntegrationById(f.id)!, deps());
   assert.ok(again.ok);
   assert.equal(calls.checks, 2);
   assert.equal(again.integration.checks?.unresolved_threads, null);
+  assert.deepEqual(again.integration.checks?.unreadable, ['statusCheckRollup']);
   assert.equal(again.integration.conflict, true);
   assert.equal(again.integration.checks_running, false);
   // The poller alone concludes: the state did not move.
@@ -323,6 +329,7 @@ test('a stored copy read before the merge state and threads existed still reads'
   assert.deepEqual(view.checks?.labels, []);
   assert.deepEqual(view.checks?.closing_issues, []);
   assert.equal(view.checks?.unresolved_threads, null);
+  assert.deepEqual(view.checks?.unreadable, []);
 });
 
 test('the view of a row carries no stored checks it cannot read', () => {

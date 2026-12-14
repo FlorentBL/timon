@@ -17,9 +17,9 @@
  * The only imports are type-only, from a contract leaf that imports nothing:
  * they leave no runtime edge for a cycle.
  */
-import type { MissionTitleSource as ContractMissionTitleSource } from './plugins/contract/missions.js';
+import type { MissionTitleSource as ContractMissionTitleSource } from './plugins/sdk-contract/missions.js';
 import type { Assert, Equals } from './type-equality.js';
-export type { MissionTitleOrigin } from './plugins/contract/missions.js';
+export type { MissionTitleOrigin } from './plugins/sdk-contract/missions.js';
 
 export const MISSION_TITLE_SOURCES = ['manual', 'preset', 'native', 'generated'] as const;
 export type MissionTitleSource = (typeof MISSION_TITLE_SOURCES)[number];

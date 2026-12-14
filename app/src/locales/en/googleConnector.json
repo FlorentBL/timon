@@ -1,0 +1,130 @@
+{
+  "googleConnector": {
+    "name": "Google",
+    "title": "Google for agents",
+    "rowTitle": "Gmail, Calendar and Drive",
+    "breadcrumb": "Location",
+    "breadcrumbRoot": "Connectors",
+    "levelFor": "Access to {service}",
+    "service": {
+      "gmail": "Gmail",
+      "calendar": "Calendar",
+      "drive": "Drive"
+    },
+    "level": {
+      "none": "Off",
+      "read": "Read",
+      "draft": "Draft",
+      "organize": "Organize",
+      "edit": "Edit"
+    },
+    "levelHint": {
+      "gmail": {
+        "none": "No access",
+        "read": "Search and read mail",
+        "draft": "Also write drafts",
+        "organize": "Also label, archive and trash"
+      },
+      "calendar": {
+        "none": "No access",
+        "read": "Read events and free time",
+        "draft": "Also create and change events"
+      },
+      "drive": {
+        "none": "No access",
+        "read": "Search and read files",
+        "draft": "Also create files and change them"
+      }
+    },
+    "status": {
+      "misconfigured": "Google client misconfigured",
+      "vaultOff": "Needs the secrets vault",
+      "reconnect": "{count, plural, one {# account to reconnect} other {# accounts to reconnect}}",
+      "none": "No account connected",
+      "accounts": "{count, plural, one {# account connected} other {# accounts connected}}",
+      "testing": "Google asks to reconnect every 7 days while Timon's access is in review"
+    },
+    "section": {
+      "accounts": "Accounts",
+      "access": "Access",
+      "agents": "Agents",
+      "plugins": "Plugins",
+      "account": "Account"
+    },
+    "account": {
+      "connected": "Connected",
+      "partial": "Connected, with less access than asked",
+      "noService": "No service",
+      "gone": "This account is not connected anymore."
+    },
+    "reconnect": {
+      "invalid_grant": "Reconnect required: Google ended the access",
+      "no_refresh_token": "Reconnect required: Google gave no lasting access",
+      "unauthorized": "Reconnect required: Google refused the access",
+      "client_changed": "Reconnect required: connected from another Timon build",
+      "generic": "Reconnect required"
+    },
+    "state": {
+      "off": "Off",
+      "notGranted": "Not granted by Google",
+      "partial": "{level} only, {asked} was not granted"
+    },
+    "agents": {
+      "none": "No agent",
+      "unavailable": "Not granted by Google",
+      "title": "Agents with {service} of {email}",
+      "noAgent": "No agent to give it to yet."
+    },
+    "plugins": {
+      "none": "No plugin has access",
+      "withdrawTitle": "Withdraw {email} from {plugin}?"
+    },
+    "disconnect": {
+      "row": "Disconnect this account",
+      "status": "Revokes Timon's access at Google",
+      "title": "Disconnect {email}?",
+      "detail": "Google revokes Timon's access. Agents lose Gmail, Calendar and Drive at once, and what they read from this account is erased from Timon. Memory written from it before cannot be traced."
+    },
+    "connect": {
+      "first": "Connect a Google account",
+      "another": "Connect another account",
+      "services": "Gmail, Calendar and Drive for your agents",
+      "misconfigured": "Check {setting}: it does not hold a valid Google client",
+      "vaultOff": "Turn the secrets vault on first",
+      "remote": "Google comes back to 127.0.0.1: finish on the computer that runs Timon."
+    },
+    "consent": {
+      "title": "{plugin} asks for a Google account",
+      "waiting": "Waiting for your answer",
+      "request": "Request",
+      "plugin": "Plugin",
+      "account": "Account",
+      "anyAccount": "The account you choose at Google",
+      "gone": "This request has expired or was already answered.",
+      "back": "Back to the accounts",
+      "crumb": "Plugin request"
+    },
+    "action": {
+      "connect": "Connect",
+      "reconnect": "Reconnect",
+      "disconnect": "Disconnect",
+      "choose": "Choose",
+      "withdraw": "Withdraw",
+      "authorize": "Authorize",
+      "decline": "Decline"
+    },
+    "toast": {
+      "connected": "Google account connected",
+      "consentFailed": "Google did not connect: {error}",
+      "consentOpened": "Finish at Google, in the window that opened",
+      "levelsSaved": "Access updated",
+      "disconnected": "{email} disconnected",
+      "revocationPending": "{email} disconnected. Google could not be reached: Timon will revoke the access again.",
+      "agentsSaved": "Agents with {service} updated",
+      "agentsFailed": "Some agents were not updated: {error}",
+      "withdrawn": "{plugin} no longer has {email}",
+      "declined": "Request of {plugin} declined",
+      "granted": "{plugin} now has access"
+    }
+  }
+}

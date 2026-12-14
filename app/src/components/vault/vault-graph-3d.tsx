@@ -507,7 +507,7 @@ export default function VaultGraph3D({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') onCloseSearch?.(); }}
             placeholder={t('vault.filter')}
-            className="min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60"
+            className="min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 [@media_(pointer:coarse)]:text-[16px]"
           />
           <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground/70">
             {matches ? `${matches.size}/${data.nodes.length}` : data.nodes.length}

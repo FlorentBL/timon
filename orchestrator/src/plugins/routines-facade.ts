@@ -33,8 +33,8 @@ import {
 import { emitAutomationEvent } from './automation-events.js';
 import { assertSpawnApproved, PluginPolicyError } from './policy.js';
 
-import type { PluginRoutine, PluginRoutineInput, PluginRoutinePatch } from './contract/automation.js';
-export type { PluginRoutine, PluginRoutineInput, PluginRoutinePatch } from './contract/automation.js';
+import type { PluginRoutine, PluginRoutineInput, PluginRoutinePatch } from './sdk-contract/automation.js';
+export type { PluginRoutine, PluginRoutineInput, PluginRoutinePatch } from './sdk-contract/automation.js';
 
 export type ScopedRoutines = {
   list(): PluginRoutine[];

@@ -7,13 +7,15 @@ sidebar_position: 2
 Timon ships a skill named `create-timon-plugin`. Type `/create-timon-plugin` followed by what you want (for example `/create-timon-plugin a card that shows the weather in Lyon`) in any chat, or attach the skill to an agent from the Skills page. The agent follows the steps of this page and the guides it links, asks you before installing, and checks with `timon plugin list` that the plugin is active. Everything it does is what this page describes by hand.
 :::
 
-Use the supplied `examples/plugin-widget` as your first plugin. It has no host half, no requested permissions and no build step: the browser entry is already JavaScript.
+Use [`examples/plugin-widget`](https://github.com/ai-timon/timon/tree/main/examples/plugin-widget), from the public repository, as your first plugin. It has no host half, no requested permissions and no build step: the browser entry is already JavaScript.
 
 ## Prepare
 
 Copy that directory to your own plugin directory. Read `package.json` and `lib/client.js`. Change the npm package name to your own scope, set a unique valid manifest ID and update its label and description. Preserve the ESM package type and the `./client` export.
 
 The client imports React from the platform and returns the disposer from `ctx.slots.register`. Keep React external if you later add a bundler.
+
+The example lists `@timon-ai/sdk` in its development dependencies. Run `npm install` in your copy if you want your editor to show the types of `ctx`; the plugin runs without it, because Timon supplies everything at run time. The SDK is on npm, under the MIT licence ([Get the SDK](overview.md#get-the-sdk-and-the-examples)).
 
 ## Install and inspect
 

@@ -15,7 +15,7 @@ import { throttleIp } from '../users/throttle-http.js';
 import { apiError } from '../api-error.js';
 
 import { PLUGIN_PUBLIC_PATH_RE } from './manifest.js';
-import type { PluginPublicPathDecl } from './contract/manifest.js';
+import type { PluginPublicPathDecl } from './sdk-contract/manifest.js';
 
 /** Most anonymous paths a plugin may open. */
 export const PUBLIC_PATHS_MAX = 10;

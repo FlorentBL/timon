@@ -15,14 +15,13 @@
  * (`BackendLaunchContext.kind === 'probe'`).
  */
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve, toNamespacedPath } from 'node:path';
 import { protectedHomeDirProblem } from './credential-home-dirs.js';
 import { isDirectoryLink, linkDirectory, removeDirectoryLink } from '../host/directory-link.js';
-import { ensurePrivateDir } from '../host/private-dir.js';
 import { TIMON_HOME } from '../paths.js';
-import { PROVIDER_PROFILES } from '../host/isolation.js';
+import { PROVIDER_PROFILES, providerSharedCacheDir } from '../host/isolation.js';
 import { holdsSealReference, type LaunchSeal } from './launch-seal.js';
 import { forgetProviderMediaRoots } from './provider-media.js';
 import { createScratchDir, type ProviderScratchDir } from './scratch-dir.js';
@@ -71,13 +70,13 @@ function adoptLegacyMissionDir(pluginId: string, missionId: string): void {
  * that every mission would otherwise keep its own copy of. Codex, given one home per mission, pulls
  * its remote plugin catalog (~65 MB) and the curated plugins (~30 MB) into each: some 95 MB a
  * mission, kept for the whole session retention, against ~5 MB of conversation. They point to one
- * folder per plugin under `providerCacheDir()` instead. Sharing it is safe: Codex writes these files
+ * folder per plugin under `providerSharedCacheDir()` instead. Sharing it is safe: Codex writes these files
  * to a temporary name and renames it over the old one, keys its catalog by account, and installs a
  * plugin in a private staging folder before moving it into place.
  */
 const SHARED_CACHE_DIRS: Readonly<Record<string, readonly string[]>> = { 'provider-codex': ['cache', 'plugins/cache'] };
 
-/** Where the caches the missions of a plugin share live: outside `provider-runs/`, which the purge reads as mission folders. */
+/** The provider cache tree, outside `provider-runs/`, which the purge reads as mission folders. */
 export function providerCacheDir(): string {
   return join(TIMON_HOME, 'provider-cache');
 }
@@ -96,20 +95,27 @@ function inMission(missionDir: string, relativeDir: string): string {
 }
 
 /**
- * Points the cache folders of a mission to the plugin's shared ones. A folder already there (a
- * mission begun before this existed, or an earlier turn's link) is left alone; the cache trim
- * takes a real one away once the mission is over. Best effort: a link that cannot be made leaves
- * the CLI its own folder, as before.
+ * Points a mission's cache slots to the shared downloads. Real folders from
+ * older launches are kept until the cache trim. Links to the former shared
+ * location are replaced on resume because that location is outside the fence.
  */
 function shareMissionCaches(pluginId: string, missionDir: string): void {
   for (const dir of sharedCacheDirs(pluginId)) {
     const at = inMission(missionDir, dir);
     try {
-      const shared = ensurePrivateDir(join(providerCacheDir(), pluginId, dir.split('/').join('-')));
-      // A link left dangling (the shared folder was deleted by hand, the home moved) is made again.
-      if (isDirectoryLink(at) && !existsSync(at)) removeDirectoryLink(at);
-      if (existsSync(at) || isDirectoryLink(at)) continue;
-      mkdirSync(dirname(at), { recursive: true, mode: 0o700 });
+      const name = dir.replaceAll('/', '-');
+      const shared = join(providerSharedCacheDir(TIMON_HOME, pluginId), name);
+      mkdirSync(shared, { recursive: true, mode: 0o700 });
+      const parent = dirname(at);
+      if (parent !== missionDir && isDirectoryLink(parent)) continue;
+      if (isDirectoryLink(at)) {
+        const legacy = join(providerCacheDir(), pluginId, name);
+        const target = resolve(parent, readlinkSync(at));
+        if (relative(toNamespacedPath(legacy), toNamespacedPath(target)) !== '' && existsSync(at)) continue;
+        removeDirectoryLink(at);
+      }
+      if (existsSync(at)) continue;
+      mkdirSync(parent, { recursive: true, mode: 0o700 });
       linkDirectory(shared, at);
     } catch (error) {
       console.warn(`[provider-scratch] could not share ${at}, the mission keeps its own: ${(error as Error).message}`);

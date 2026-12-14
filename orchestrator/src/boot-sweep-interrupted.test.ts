@@ -17,7 +17,7 @@ import type { Request, Response } from 'express';
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 
 const { sweepZombieMissions, forgetRunningMissionsForTest } = await import('./agent.js');
-const { dbApi } = await import('./db.js');
+const { dbApi, db } = await import('./db.js');
 const { bus } = await import('./bus.js');
 const { sseHandler } = await import('./sse.js');
 
@@ -110,4 +110,16 @@ test('a mission the boot reattached is neither failed nor noted', () => {
   assert.ok(!swept.includes(kept));
   assert.equal(dbApi.getMission(kept)!.status, 'running');
   assert.equal(interruptions(kept).length, 0);
+});
+
+test('a mission started by this process is never swept (#300)', () => {
+  forgetRunningMissionsForTest();
+  const bootedAt = Date.now();
+  const old = mission([['user', { text: 'go' }]]);
+  db.prepare('UPDATE missions SET started_at = ? WHERE id = ?').run(bootedAt - 1000, old);
+  const fresh = mission([['user', { text: 'go' }]]);
+  const swept = sweepZombieMissions(new Set(), bootedAt);
+  assert.ok(swept.includes(old), 'a row from before the boot is still a zombie');
+  assert.ok(!swept.includes(fresh), 'started after boot');
+  assert.equal(dbApi.getMission(fresh)!.status, 'running');
 });

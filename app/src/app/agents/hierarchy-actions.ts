@@ -25,6 +25,11 @@ export function setReportsTo(agent: string, manager: string | null): Promise<str
   return send(`/api/ui/agents/${encodeURIComponent(agent)}/config`, 'PATCH', { reports_to: manager });
 }
 
+/** Puts an agent in a project, or takes it out of any with null. */
+export function setAgentProject(agent: string, project: string | null): Promise<string | null> {
+  return send(`/api/ui/agents/${encodeURIComponent(agent)}/config`, 'PATCH', { project });
+}
+
 /** Puts a project in a pole (by the pole's name, the tag projects carry), or
  *  takes it out of any pole with null. */
 export function setProjectPole(project: string, poleName: string | null): Promise<string | null> {
@@ -46,7 +51,17 @@ export function deletePole(slug: string): Promise<string | null> {
 }
 
 /** What a move changes, read before it runs, so it can be put back. */
-export type MoveSnapshot = { reportsTo: string | null; projectPole: string | null };
+export type MoveSnapshot = { reportsTo: string | null; projectPole: string | null; project: string | null };
+
+/**
+ * A move is two calls; when the second fails, the first is put back, so the
+ * failed move leaves nothing half done. The error shown stays the one that
+ * stopped the move, with the failed rollback appended when it fails too.
+ */
+async function rolledBack(error: string, restore: () => Promise<string | null>): Promise<string> {
+  const back = await restore();
+  return back ? `${error} (${back})` : error;
+}
 
 export async function applyPlan(
   plan: DropPlan,
@@ -61,12 +76,28 @@ export async function applyPlan(
     if (error) return { error };
     if (plan.clearReportsTo) {
       const cleared = await setReportsTo(plan.agent, null);
-      if (cleared) return { error: cleared };
+      if (cleared) return { error: await rolledBack(cleared, () => setProjectPole(plan.project, before.projectPole)) };
     }
     return {
       error: null,
       undo: async () => {
         const back = await setProjectPole(plan.project, before.projectPole);
+        if (back || !plan.clearReportsTo) return back;
+        return setReportsTo(plan.agent, before.reportsTo);
+      },
+    };
+  }
+  if (plan.kind === 'joinProject') {
+    const error = await setAgentProject(plan.agent, plan.project);
+    if (error) return { error };
+    if (plan.clearReportsTo) {
+      const cleared = await setReportsTo(plan.agent, null);
+      if (cleared) return { error: await rolledBack(cleared, () => setAgentProject(plan.agent, before.project)) };
+    }
+    return {
+      error: null,
+      undo: async () => {
+        const back = await setAgentProject(plan.agent, before.project);
         if (back || !plan.clearReportsTo) return back;
         return setReportsTo(plan.agent, before.reportsTo);
       },

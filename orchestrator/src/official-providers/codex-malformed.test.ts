@@ -8,7 +8,7 @@ const TMP_HOME = mkdtempSync(join(tmpdir(), 'timon-codex-malformed-'));
 process.env.TIMON_HOME = TMP_HOME;
 process.on('exit', () => rmSync(TMP_HOME, { recursive: true, force: true }));
 
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 const plugin = await import('../../official-providers/provider-codex/lib/index.js') as { apply(ctx: unknown): void };
 const ctx = kit.createProviderContext();
 plugin.apply(ctx);

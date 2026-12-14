@@ -125,7 +125,7 @@ test('a Codex mission points its download caches to one folder every mission sha
   const { existsSync, lstatSync, realpathSync } = await import('node:fs');
   const { relative } = await import('node:path');
   const scratch = openMissionScratch({ pluginId: 'provider-codex', missionId: 'share-a', seal, credentialDirs: [] });
-  const shared = { cache: join(providerCacheDir(), 'provider-codex', 'cache'), plugins: join(providerCacheDir(), 'provider-codex', 'plugins-cache') };
+  const shared = { cache: join(providerCacheDir(), '.shared', 'provider-codex', 'cache'), plugins: join(providerCacheDir(), '.shared', 'provider-codex', 'plugins-cache') };
   assert.ok(relative(providerRunsDir(), providerCacheDir()).startsWith('..'), 'the purge never reads the shared folder as a mission');
   for (const [name, target] of [['cache', shared.cache], [join('plugins', 'cache'), shared.plugins]] as const) {
     const at = join(scratch.path, name);
@@ -156,18 +156,45 @@ test('a link left dangling is made again: the CLI never writes into a link to no
   const { providerCacheDir } = await import('./provider-scratch.js');
   const { existsSync, rmSync } = await import('node:fs');
   const scratch = openMissionScratch({ pluginId: 'provider-codex', missionId: 'share-dangling', seal, credentialDirs: [] });
-  rmSync(join(providerCacheDir(), 'provider-codex', 'cache'), { recursive: true, force: true });
+  rmSync(join(providerCacheDir(), '.shared', 'provider-codex', 'cache'), { recursive: true, force: true });
   assert.equal(existsSync(join(scratch.path, 'cache')), false);
   openMissionScratch({ pluginId: 'provider-codex', missionId: 'share-dangling', seal, credentialDirs: [] });
   assert.equal(existsSync(join(scratch.path, 'cache')), true);
+});
+
+test('a resumed Codex mission replaces its legacy cache links and keeps its conversation', async () => {
+  const { missionScratchPath, providerCacheDir } = await import('./provider-scratch.js');
+  const { linkDirectory } = await import('../host/directory-link.js');
+  const { readFileSync, realpathSync } = await import('node:fs');
+  const pluginId = 'provider-codex';
+  const missionId = 'share-legacy-layout';
+  const mission = missionScratchPath(pluginId, missionId);
+  const legacy = join(providerCacheDir(), pluginId);
+  const downloads = join(providerCacheDir(), '.shared', pluginId);
+  mkdirSync(join(mission, 'plugins'), { recursive: true });
+  writeFileSync(join(mission, 'state_5.sqlite'), 'conversation');
+  const slots = [['cache', 'cache'], [join('plugins', 'cache'), 'plugins-cache']] as const;
+  for (const [slot, name] of slots) {
+    const target = join(legacy, name);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'catalog.json'), 'old download');
+    linkDirectory(target, join(mission, slot));
+  }
+
+  openMissionScratch({ pluginId, missionId, seal, credentialDirs: [] });
+  for (const [slot, name] of slots) {
+    assert.equal(realpathSync(join(mission, slot)), realpathSync(join(downloads, name)));
+    assert.equal(readFileSync(join(legacy, name, 'catalog.json'), 'utf8'), 'old download');
+  }
+  assert.equal(readFileSync(join(mission, 'state_5.sqlite'), 'utf8'), 'conversation');
 });
 
 test('removing a mission folder in any way removes its links, never the shared caches they point to', async () => {
   const { disposeProviderScratch, parkProviderScratch, purgeProviderScratch, missionScratchPath, providerCacheDir } = await import('./provider-scratch.js');
   const { existsSync, lstatSync, readFileSync } = await import('node:fs');
   const sentinels = [
-    join(providerCacheDir(), 'provider-codex', 'cache', 'remote_plugin_catalog', 'sentinel.json'),
-    join(providerCacheDir(), 'provider-codex', 'plugins-cache', 'openai-curated-remote', 'sentinel.json'),
+    join(providerCacheDir(), '.shared', 'provider-codex', 'cache', 'remote_plugin_catalog', 'sentinel.json'),
+    join(providerCacheDir(), '.shared', 'provider-codex', 'plugins-cache', 'openai-curated-remote', 'sentinel.json'),
   ];
   const open = (missionId: string): string => {
     const scratch = openMissionScratch({ pluginId: 'provider-codex', missionId, seal, credentialDirs: [] });
@@ -213,7 +240,7 @@ test('removing a mission folder in any way removes its links, never the shared c
   const legacy = join(TIMON, 'codex-runs', 'rm-legacy');
   mkdirSync(join(legacy, 'sessions'), { recursive: true });
   const { linkDirectory } = await import('../host/directory-link.js');
-  linkDirectory(join(providerCacheDir(), 'provider-codex', 'cache'), join(legacy, 'cache'));
+  linkDirectory(join(providerCacheDir(), '.shared', 'provider-codex', 'cache'), join(legacy, 'cache'));
   disposeProviderScratch('rm-legacy');
   assert.equal(existsSync(legacy), false);
   intact('dispose of a legacy folder');
@@ -251,7 +278,7 @@ test('a finished mission loses its downloadable caches at once, never its conver
   const otherPlugin = mission(missionScratchPath('acme', 'trim-ended'));
   // A mission already on the shared caches: its link stays, the shared folder is not counted.
   const linked = openMissionScratch({ pluginId: 'provider-codex', missionId: 'trim-linked', seal, credentialDirs: [] }).path;
-  const sharedSentinel = join(providerCacheDir(), 'provider-codex', 'cache', 'sentinel.json');
+  const sharedSentinel = join(providerCacheDir(), '.shared', 'provider-codex', 'cache', 'sentinel.json');
   writeFileSync(sharedSentinel, 'x'.repeat(10_000));
 
   const lives: Record<string, { live: boolean; endedAt: number | null }> = {

@@ -38,7 +38,7 @@ async function withDom<T>(run: (dom: Dom, react: typeof import('react')) => Prom
   }
 }
 
-const FACE: AgentIdentity = { name: 'timon.main', accent: '#22c55e', iconUrl: '/api/uploads/main.png', fallback: 't', roleKey: null, known: true };
+const FACE: AgentIdentity = { name: 'timon.main', label: 'timon.main', accent: '#22c55e', iconUrl: '/api/uploads/main.png', fallback: 't', roleKey: null, known: true };
 
 // One clock for the fixture and the render: a slow run must not move the timer.
 const NOW = Date.now();

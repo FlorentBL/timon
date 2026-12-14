@@ -1,13 +1,16 @@
 import type { Request, Response } from 'express';
 import { bus, busEventListenerCount, type BusEvent } from './bus.js';
 import { trackDeviceConnection } from './users/device-connections.js';
-import { dbApi } from './db.js';
+import { dbApi, type MissionRow } from './db.js';
 import { viewerFromRequest } from './users/identity.js';
 import { viewerSeesAll } from './users/owned.js';
 import { scopedDb } from './users/scoped-db.js';
 import { filterGallery, viewerAllows } from './users/surfaces.js';
 import { apiError } from './api-error.js';
 import { integrationVisibleTo } from './integration-visibility.js';
+import { loadConfig } from './agent-config.js';
+import { projectFromRegisteredCwd } from './task-project.js';
+import { invalidateGitReads } from './git-read-cache.js';
 
 // Defence in depth: if for some unforeseen reason `seen` grew
 // beyond the replay window, it is purged rather than left to leak.
@@ -75,6 +78,35 @@ const namedStreams = new Map<string, () => void>();
 // the first client serves all the others: 177 streams used to mean 177
 // `JSON.stringify` of the same event on the thread that also serves the API.
 const sharedJson = new WeakMap<object, string>();
+type Completion = Extract<BusEvent, { kind: 'turn_complete' | 'mission_complete' }>;
+type CompletionFrame = { body: Completion & { git: { agent: string; project: string | null } }; hasTask: boolean };
+const completionFrames = new WeakMap<Completion, CompletionFrame>();
+
+function completionFrame(ev: Completion, loadMission: () => MissionRow | undefined): CompletionFrame | undefined {
+  const cached = completionFrames.get(ev);
+  if (cached) return cached;
+  const mission = loadMission();
+  if (!mission) return undefined;
+  // The next UI read must see commands the agent ran outside the daemon.
+  invalidateGitReads();
+  const agent = mission.agent_name;
+  // The frame is shared by every stream and only reaches viewers who passed the
+  // mission gate, so the mission's own task is read without a viewer filter:
+  // binding it to whichever stream computed the frame first would hand the
+  // other streams a project that depends on that viewer.
+  let project = mission.task_id ? scopedDb(null).getTask(mission.task_id)?.project ?? null : null;
+  try {
+    const cfg = loadConfig(agent);
+    const projects = () => dbApi.listProjectRows();
+    project ??= (mission.cwd_override ? projectFromRegisteredCwd(mission.cwd_override, projects()) : null)
+      ?? cfg.project
+      ?? (cfg.cwd ? projectFromRegisteredCwd(cfg.cwd, projects()) : null);
+  } catch { /* an agent may have been deleted before its mission ended */ }
+  const frame = { body: { ...ev, git: { agent, project } }, hasTask: Boolean(mission.task_id) };
+  completionFrames.set(ev, frame);
+  return frame;
+}
+
 function jsonOf(body: object, shared: boolean): string {
   if (!shared) return JSON.stringify(body);
   let json = sharedJson.get(body);
@@ -109,6 +141,8 @@ export function turnDoneStamp(ev: object): number {
  */
 const PERMISSION_STATE_TYPES: ReadonlySet<string> = new Set([
   'permission_request', 'permission_resolved', 'permission_expired', 'permission_timeout_adapted',
+  // An MCP elicitation stops a mission on a person like a card does.
+  'elicitation_request', 'elicitation_resolved',
 ]);
 const permissionAliases = new WeakMap<object, object>();
 function permissionAlias(ev: { type: string; missionId: string }): object {
@@ -138,11 +172,12 @@ export function sseHandler(req: Request, res: Response): void {
   const filter = typeof missionId === 'string' && missionId.length > 0 ? missionId : null;
   const viewer = viewerFromRequest(req);
   const scope = scopedDb(viewer);
+  const seesAllMissions = !viewer || viewerSeesAll(viewer, 'missions');
 
   // Per-mission stream: a signed-in non-owner must not learn that the
   // mission exists (404, not 403). Superadmin / :all / anonymous loopback
   // keep the historical open stream — same rule as the other read routes.
-  if (filter && viewer && !viewerSeesAll(viewer, 'missions')) {
+  if (filter && !seesAllMissions) {
     if (!scope.getMission(filter)) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -277,7 +312,7 @@ export function sseHandler(req: Request, res: Response): void {
   // so a row created after we first saw the id is re-checked.
   const owned = new Map<string, boolean>();
   const missionVisible = (id: string, invalidate = false): boolean => {
-    if (!viewer || viewerSeesAll(viewer, 'missions')) return true;
+    if (seesAllMissions) return true;
     if (invalidate) owned.delete(id);
     const cached = owned.get(id);
     if (cached !== undefined) return cached;
@@ -324,6 +359,14 @@ export function sseHandler(req: Request, res: Response): void {
     if (ev.kind === 'plugins_changed') {
       if (filter) return;
       writeEvent('plugins_changed', { ...ev, plugins: filterGallery(ev.plugins, viewer) });
+      return;
+    }
+    // A standalone app moved: global stream only, to its owner alone (the
+    // apps of an account are its launchers). Ids and the change, never the
+    // logo: the screens read the list again behind `GET /api/standalone-apps`.
+    if (ev.kind === 'standalone_app') {
+      if (filter || !viewer || viewer.id !== ev.ownerUserId) return;
+      writeEvent('standalone_apps_changed', { kind: 'standalone_apps_changed', event: ev.event, appId: ev.appId, pluginId: ev.pluginId, changed: ev.changed });
       return;
     }
     // backends_changed: global stream only, like plugins_changed. The
@@ -414,19 +457,21 @@ export function sseHandler(req: Request, res: Response): void {
         dedupActive = false;
       }
     }
+    if (!filter && (ev.kind === 'turn_complete' || ev.kind === 'mission_complete')) {
+      // The ownership gate above also covers the Git refresh hint.
+      const ownMission = seesAllMissions ? undefined : scope.getMission(ev.missionId);
+      const frame = seesAllMissions || ownMission
+        ? completionFrame(ev, () => ownMission ?? scope.getMission(ev.missionId))
+        : undefined;
+      writeEvent(ev.kind, frame?.body ?? ev, true);
+      if (ev.kind === 'turn_complete' && ev.outcome !== 'failed' && ev.outcome !== 'cancelled' && frame && !frame.hasTask) {
+        writeEvent('mission_turn_done', { kind: 'mission_turn_done', missionId: ev.missionId, at: turnDoneStamp(ev) });
+      }
+      return;
+    }
     writeEvent(ev.kind, ev, true);
     if (!filter && ev.kind === 'event' && PERMISSION_STATE_TYPES.has(ev.type)) {
       writeEvent(ev.type, permissionAlias(ev), true);
-    }
-    // "The agent finished its turn", for the sound of the same name: only a
-    // conversation someone started — a Kanban task's mission already has its
-    // own done/blocked sound — and only a turn that did not fail. A name of its
-    // own, since `turn_complete` carries no task and its body is shared.
-    if (!filter && ev.kind === 'turn_complete' && ev.outcome !== 'failed' && ev.outcome !== 'cancelled') {
-      const mission = scope.getMission(ev.missionId);
-      if (mission && !mission.task_id) {
-        writeEvent('mission_turn_done', { kind: 'mission_turn_done', missionId: ev.missionId, at: turnDoneStamp(ev) });
-      }
     }
   };
   bus.on('event', send);

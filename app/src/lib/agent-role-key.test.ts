@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentRoleKey, resolveRole } from './roles';
+import { agentRoleKey, hydrateCustomRoles, resolveRole } from './roles';
 
 test('the role field decides, whatever the agent is called', () => {
   assert.equal(agentRoleKey('reviewer'), 'reviewer');
@@ -20,4 +20,13 @@ test('a name that spells a role no longer grants it', () => {
   assert.equal(agentRoleKey(null), null, 'globex.reviewer with no role field stays roleless');
   assert.equal(agentRoleKey(''), null);
   assert.equal(agentRoleKey('not-a-role'), null, 'an unknown key resolves to nothing');
+});
+
+test('legacy researchers display as Research unless a custom role uses that ID', () => {
+  assert.equal(agentRoleKey('researcher'), 'research');
+  assert.deepEqual(resolveRole('researcher'), resolveRole('research'));
+
+  hydrateCustomRoles([{ id: 'researcher', label: 'Archivist', color: '#334455' }]);
+  assert.equal(agentRoleKey('researcher'), 'researcher');
+  assert.equal(resolveRole('researcher')?.label, 'Archivist');
 });

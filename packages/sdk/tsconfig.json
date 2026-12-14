@@ -5,7 +5,18 @@
     "moduleResolution": "NodeNext",
     "strict": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // The contract names Express's `Router` (`ctx.router()`). The package declares
+    // `@types/express`, which a consumer installs; in this repository the types come
+    // from the daemon's own `node_modules`: nothing is installed for the SDK.
+    "paths": {
+      "express": ["../../orchestrator/node_modules/@types/express/index.d.ts"]
+    },
+    // The sources reference `node` (`/// <reference types="node" />`, kept for npm
+    // consumers). Here it resolves from the daemon's `@types`: a clean checkout has
+    // no other, and TypeDoc (public-docs) reads this file, not tsconfig.build.json.
+    "types": ["node"],
+    "typeRoots": ["../../orchestrator/node_modules/@types"]
   },
   "include": ["src/**/*.ts"]
 }

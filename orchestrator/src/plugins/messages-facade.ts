@@ -40,11 +40,11 @@ import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
 import { agentDir } from '../paths.js';
 import { PluginAgentError, resolveOwnAgent } from './agents-facade.js';
 
-import type { PluginMessage, PluginMessageErrorCode, ScopedMessages } from './contract/messages.js';
-export type { ScopedMessages } from './contract/messages.js';
+import type { PluginMessage, PluginMessageErrorCode, ScopedMessages } from './sdk-contract/messages.js';
+export type { ScopedMessages } from './sdk-contract/messages.js';
 export type {
   PluginMessage, PluginMessageInput, PluginMessageRecvOptions, PluginMessageErrorCode,
-} from './contract/messages.js';
+} from './sdk-contract/messages.js';
 
 export class PluginMessageError extends Error {
   constructor(readonly code: PluginMessageErrorCode, message: string) {

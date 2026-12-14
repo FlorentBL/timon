@@ -29,13 +29,15 @@ import { bus } from './bus.js';
 import { dbApi } from './db.js';
 import { existsSync } from 'node:fs';
 import {
-  loadConfig, patchAgentConfig, projectFromCwd, spawnAgent, upsertAgent,
+  listAgents, loadConfig, patchAgentConfig, projectFromCwd, spawnAgent, upsertAgent,
 } from './agent.js';
 import { oneShotTarget } from './backends/index.js';
 import { agentDir } from './paths.js';
 import { ownAgentSkills } from './skill-attachments.js';
 import { apiBaseUrl } from './api-url.js';
 
+/** The name the product seeds its librarian under. Only a default: the user
+ *  may rename it, and the role is what identifies it from then on. */
 const LIBRARIAN_NAME = 'TIMON.librarian';
 const MIN_TURNS_FOR_CHAT = 5;
 // Code/merge tasks are now documented through a Kanban `doc` task
@@ -43,6 +45,34 @@ const MIN_TURNS_FOR_CHAT = 5;
 // the chat missions (without an associated Kanban task, >= 5 user turns).
 const DOCUMENTED_TYPES = new Set<string>([]);
 const VAULT_CWD = configuredVaultRoot();
+
+/**
+ * The cross-project librarian, whatever its name: the seeded folder when it is
+ * still there, else the agent holding the `librarian` role with no project
+ * (the same reading as `doc-task.ts#librarianFor`). Null when nobody holds it.
+ *
+ * Looking only for the seeded name made a renamed librarian invisible: the
+ * next boot seeded a second one, and the renamed agent lost the post-mission
+ * spawns and the config resync.
+ */
+export function librarianAgentName(): string | null {
+  if (existsSync(agentDir(LIBRARIAN_NAME))) return LIBRARIAN_NAME;
+  const holders = listAgents()
+    .filter((a) => (a.role ?? '').toLowerCase() === 'librarian' && !a.project)
+    .map((a) => a.name)
+    .sort();
+  return holders[0] ?? null;
+}
+
+/** Whether `agentName` is a librarian, by name for installs older than roles. */
+export function isLibrarianAgent(agentName: string): boolean {
+  if (agentName === LIBRARIAN_NAME) return true;
+  try {
+    return (loadConfig(agentName).role ?? '').toLowerCase() === 'librarian';
+  } catch {
+    return false;
+  }
+}
 
 function resolveProjectSlug(agentName: string, taskProject: string | null): string | null {
   if (taskProject) return taskProject;
@@ -58,7 +88,7 @@ function shouldDocument(missionId: string): { ok: boolean; reason?: string; proj
   const m = dbApi.getMission(missionId);
   if (!m) return { ok: false, reason: 'mission not found', projectSlug: null };
   if (m.status !== 'completed') return { ok: false, reason: `status=${m.status}`, projectSlug: null };
-  if (m.agent_name === LIBRARIAN_NAME) {
+  if (isLibrarianAgent(m.agent_name)) {
     return { ok: false, reason: 'librarian self-spawn guard', projectSlug: null };
   }
   if (m.documented_at) return { ok: false, reason: 'already documented', projectSlug: null };
@@ -128,14 +158,15 @@ async function handleMissionComplete(missionId: string): Promise<void> {
   // to double-spawning on a mission_complete retry.
   dbApi.setMissionDocumentedAt(missionId, Date.now());
 
-  if (!existsSync(agentDir(LIBRARIAN_NAME))) {
-    console.warn(`[librarian] agent "${LIBRARIAN_NAME}" not found — skip (missing seed?)`);
+  const librarian = librarianAgentName();
+  if (!librarian) {
+    console.warn('[librarian] no agent holds the librarian role — skip');
     return;
   }
 
   const input = buildLibrarianInput(missionId, decision.projectSlug);
   try {
-    const subMissionId = await spawnAgent(LIBRARIAN_NAME, input, {
+    const subMissionId = await spawnAgent(librarian, input, {
       channel: 'librarian',
       meta: { parent_mission_id: missionId, project_slug: decision.projectSlug },
     }, {
@@ -247,11 +278,12 @@ const LIBRARIAN_OWNED_CONFIG = {
 export function reconcileLibrarianConfig(): void {
   // No seeded librarian (vault missing): nothing to reconcile. Silent exit —
   // the rule runs every 2 min, a warn here would be permanent noise.
-  if (!existsSync(agentDir(LIBRARIAN_NAME))) return;
+  const librarian = librarianAgentName();
+  if (!librarian) return;
 
   let current;
   try {
-    current = loadConfig(LIBRARIAN_NAME);
+    current = loadConfig(librarian);
   } catch (err) {
     console.warn(`[librarian] unreadable config, reconciliation skipped: ${(err as Error).message}`);
     return;
@@ -259,7 +291,7 @@ export function reconcileLibrarianConfig(): void {
 
   // Checked skills are attachments now: config.json no longer holds the field,
   // so reading it there would see a drift on every pass.
-  const checkedSkills = ownAgentSkills(LIBRARIAN_NAME);
+  const checkedSkills = ownAgentSkills(librarian);
   const drifted = Object.entries(LIBRARIAN_OWNED_CONFIG).filter(([key, expected]) => {
     const actual = key === 'skills' ? checkedSkills : current[key as keyof typeof current];
     return JSON.stringify(actual) !== JSON.stringify(expected);
@@ -267,9 +299,9 @@ export function reconcileLibrarianConfig(): void {
   if (drifted.length === 0) return;
 
   try {
-    patchAgentConfig(LIBRARIAN_NAME, { ...LIBRARIAN_OWNED_CONFIG, skills: [], disallowed_tools: ['Bash'] });
+    patchAgentConfig(librarian, { ...LIBRARIAN_OWNED_CONFIG, skills: [], disallowed_tools: ['Bash'] });
     const summary = drifted.map(([key]) => key).join(', ');
-    console.log(`[librarian] config resynchronised with the code (fields fixed: ${summary})`);
+    console.log(`[librarian] config of "${librarian}" resynchronised with the code (fields fixed: ${summary})`);
   } catch (err) {
     console.warn(`[librarian] resynchronisation impossible: ${(err as Error).message}`);
   }
@@ -277,12 +309,14 @@ export function reconcileLibrarianConfig(): void {
 
 export function seedLibrarianAgent(): void {
   initializeTeamOnboarding();
-  // New installs choose their agents explicitly during onboarding.
-  if (readTeamState() && !existsSync(agentDir(LIBRARIAN_NAME))) return;
-  if (existsSync(agentDir(LIBRARIAN_NAME))) {
+  // An agent already holds the role, under the seeded name or another one:
+  // seeding by name here gave a renamed librarian a twin at every boot.
+  if (librarianAgentName()) {
     reconcileLibrarianConfig();
     return;
   }
+  // New installs choose their agents explicitly during onboarding.
+  if (readTeamState()) return;
   if (!VAULT_CWD || !existsSync(VAULT_CWD)) {
     console.warn(`[librarian] vault not found at ${VAULT_CWD} — agent not created`);
     return;

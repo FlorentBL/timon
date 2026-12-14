@@ -6,16 +6,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const kit = await import('../../../packages/sdk/src/provider.js') as Record<string, unknown>;
-const testing = await import('../../../packages/sdk/src/testing.js') as Record<string, unknown>;
+const testing = await import('../../../packages/provider-testing/src/index.js') as Record<string, unknown>;
 const { providerRuntime } = await import('./provider-runtime.js');
 const { dialectProblems } = await import('./dialect-check.js');
 
-/** The only functions the package may export: they decide nothing a fix could change. */
-const GUARDS = ['isRemoteDialect', 'probeLaunchContext', 'isRemoteDefinition', 'isLineSessionDriver'];
-
-test('the package exports constants and guards, never behaviour', () => {
+test('the package exports constants, never behaviour', () => {
   const functions = Object.entries(kit).filter(([, value]) => typeof value === 'function').map(([name]) => name).sort();
-  assert.deepEqual(functions, [...GUARDS].sort(),
+  assert.deepEqual(functions, [],
     'a function joined `@timon-ai/sdk/provider`: behaviour belongs in `provider-runtime.ts`, so that a fix reaches every plugin');
 });
 
@@ -26,7 +23,7 @@ test('every namespace of the runtime is frozen and holds only functions, classes
   }
 });
 
-test('the stand-in ctx of the testing kit carries the same runtime', () => {
+test('the stand-in ctx of the provider bench carries the same runtime', () => {
   const ctx = (testing.createProviderContext as () => { provider: { runtime: unknown } })();
   assert.equal(ctx.provider.runtime, providerRuntime);
   assert.equal(testing.providerRuntime, providerRuntime);

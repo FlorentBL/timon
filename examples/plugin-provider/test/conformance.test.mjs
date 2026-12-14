@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The conformance bench of `@timon-ai/sdk/testing` on this dialect: the checks
+ * The conformance bench of `@timon-ai/provider-testing` on this dialect: the checks
  * Timon itself applies to its own providers. No CLI, no account, no network —
  * `test/fixtures/turn.jsonl` is a recorded turn (record yours from the real CLI,
  * do not write it from the documentation).
@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createProviderContext, defineConformanceTests, dialectConformance, loadTranscript } from '@timon-ai/sdk/testing'
+import { createProviderContext, defineConformanceTests, dialectConformance, loadTranscript } from '@timon-ai/provider-testing'
 import { apply } from '../lib/index.js'
 
 // Run the plugin's own `apply` against the stand-in `ctx`, and test what it registered.

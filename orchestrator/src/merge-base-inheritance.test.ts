@@ -112,6 +112,7 @@ test('review of a code task inherits its base; the merge then inherits the root 
 test('the doc task keeps the base of the task it documents', async () => {
   mkAgent('basey.librarian', tmpdir(), 'librarian');
   const id = mkTask('chore', 'basey.coder', [], 'main');
+  ranMission(id);
   dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'done' });
   await maybeCreateDocTask(dbApi.getTask(id)!);
   assert.equal(child('doc', id)?.base_branch, 'main');
@@ -197,3 +198,10 @@ test('brief: a detached or unreadable HEAD moves the base by reference, never ff
     assert.match(brief, /detached HEAD/, `active=${active}`);
   }
 });
+
+/** Only a task that ran a mission is documented (#319). */
+function ranMission(taskId: string): void {
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'ran.agent', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(taskId, missionId);
+}

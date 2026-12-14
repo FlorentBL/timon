@@ -22,8 +22,8 @@ import {
   isSecretPlaceholder, RECORDING_STEP_TYPES, RECORDING_STOP_REASONS, sanitizeRecording,
   type RecordedStep,
 } from './browser-recording-rules.js';
-import type { BrowserRecordingMetadata } from './plugins/contract/browser-recordings.js';
-export type { BrowserRecordingExternalRef, BrowserRecordingMetadata, BrowserRecordingStatus } from './plugins/contract/browser-recordings.js';
+import type { BrowserRecordingMetadata } from './plugins/sdk-contract/browser-recordings.js';
+export type { BrowserRecordingExternalRef, BrowserRecordingMetadata, BrowserRecordingStatus } from './plugins/sdk-contract/browser-recordings.js';
 
 // The store of the browser module, not of `@timon/browser-recording`: a `@settings/` row of any
 // other plugin is opened by the redaction pass and its whole value would become a redaction term.

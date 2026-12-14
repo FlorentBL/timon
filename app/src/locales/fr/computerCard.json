@@ -1,0 +1,21 @@
+{
+  "computerCard": {
+    "clicks": "{count, plural, one {# clic} other {# clics}}",
+    "typings": "{count, plural, one {# saisie} other {# saisies}}",
+    "keys": "{count, plural, one {# appui de touche} other {# appuis de touche}}",
+    "looking": "regarde l'écran",
+    "computer": "Ordinateur",
+    "characters": "{count, plural, one {# caractère} other {# caractères}}",
+    "mark": "élément {n}",
+    "state": {
+      "running": "En cours",
+      "done": "Terminé",
+      "refused": "Refusé",
+      "refusedWith": "Refusé ({code})"
+    },
+    "enlarge": "Agrandir ce que voit l'agent",
+    "thumbAlt": "La fenêtre sur laquelle l'agent travaille",
+    "details": "{count, plural, one {# action} other {# actions}}",
+    "ok": "ok"
+  }
+}

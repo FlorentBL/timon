@@ -7,18 +7,28 @@
  *    (onto its grouping node, or onto the agent leading it), and a manager
  *    set by hand is dropped so the project hangs from its new pole;
  *  - any other agent onto a pole → refused: a pole groups projects, and only
- *    the project's lead carries the project with it.
+ *    the project's lead carries the project with it;
+ *  - an agent onto a project (a project card with no lead to take the drop)
+ *    → the agent joins that project, its hand-set manager dropped when it
+ *    sits outside that project (`dropsReportsTo`), so it hangs under the
+ *    project; a project's lead is refused, it carries its
+ *    own project, and so is the main agent, which belongs to none.
  */
-import { workspaceNodeId, type Hierarchy, type HierarchyAgent } from './hierarchy';
+import { dropsReportsTo, workspaceNodeId, type Hierarchy, type HierarchyAgent } from './hierarchy';
 
 export type DropPole = { slug: string; name: string };
 
 export type DropPlan =
   | { kind: 'reportsTo'; agent: string; manager: string }
   | { kind: 'moveProject'; agent: string; project: string; pole: DropPole; clearReportsTo: boolean }
-  | { kind: 'none'; reason: 'same' | 'unchanged' | 'pole-source' | 'not-a-project' | 'not-the-lead' | 'unknown' };
+  | { kind: 'joinProject'; agent: string; project: string; clearReportsTo: boolean }
+  | { kind: 'none'; reason: 'same' | 'unchanged' | 'pole-source' | 'not-a-project' | 'not-the-lead' | 'leads-project' | 'main' | 'unknown' };
 
 const POLE_PREFIX = workspaceNodeId('');
+const PROJECT_PREFIX = 'project:';
+
+/** Drop target standing for a project itself rather than for one of its agents. */
+export const projectDropId = (project: string) => `${PROJECT_PREFIX}${project}`;
 
 export function planDrop(
   source: string,
@@ -32,11 +42,22 @@ export function planDrop(
   const agent = agents.find((a) => a.name === source);
   if (!agent) return { kind: 'none', reason: 'unknown' };
 
+  const project = agent.project?.toLowerCase() ?? null;
+  const leadsProject = !!project && hierarchy.leadOfProject.get(project) === agent.name;
+
+  if (target.startsWith(PROJECT_PREFIX)) {
+    const joined = target.slice(PROJECT_PREFIX.length);
+    if (!joined) return { kind: 'none', reason: 'unknown' };
+    if (project === joined.toLowerCase()) return { kind: 'none', reason: 'unchanged' };
+    if (leadsProject) return { kind: 'none', reason: 'leads-project' };
+    // The daemon would accept it: only the confirmation stood in the way.
+    if (agent.name === hierarchy.main) return { kind: 'none', reason: 'main' };
+    return { kind: 'joinProject', agent: agent.name, project: joined, clearReportsTo: dropsReportsTo(agent, { ...agent, project: joined }, agents) };
+  }
+
   const targetPole = target.startsWith(POLE_PREFIX)
     ? target.slice(POLE_PREFIX.length)
     : hierarchy.workspaceOfLead.get(target) ?? null;
-  const project = agent.project?.toLowerCase() ?? null;
-  const leadsProject = !!project && hierarchy.leadOfProject.get(project) === agent.name;
 
   if (targetPole && (leadsProject || target.startsWith(POLE_PREFIX))) {
     const pole = poles.find((p) => p.slug === targetPole);

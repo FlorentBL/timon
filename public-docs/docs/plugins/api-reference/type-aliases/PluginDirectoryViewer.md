@@ -5,6 +5,8 @@
 
 > **PluginDirectoryViewer** = `object`
 
+Who reads the directory: the account behind the request, `null` when the request carries none.
+
 ## Properties
 
 ### userId

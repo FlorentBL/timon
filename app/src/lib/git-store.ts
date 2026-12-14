@@ -25,7 +25,7 @@
  * project: their id is `gitRepoId(slug, repo)`, the bare slug for the root.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { onAccountChange } from './account-change';
 import { sseOn } from './sse-stream';
 import { apiErrorMessage } from '@/lib/api-error';
@@ -76,6 +76,9 @@ export type GitRemote = {
   slug: string;
   state: GitRemoteState;
   cwd: string | null;
+  cwd_path?: string | null;
+  cwd_error?: 'missing' | 'denied' | 'not-a-directory' | null;
+  cwd_code?: string | null;
   branch: string | null;
   remote_name: string | null;
   remote_count: number;
@@ -232,11 +235,11 @@ const EMPTY: GitSnapshot<never> = Object.freeze({ data: null, error: null, loadi
 /**
  * Burst guard for the GLOBAL stream: every mission of the machine ends turns
  * on it, and a night of parallel tasks would otherwise chain `git` reads
- * back to back — the dashboard read walks every branch, and the repo of this
- * very product carries one per task. A gesture of the user, or the end of the
- * shown chat's own turn, goes through `invalidateGit` and is never delayed.
+ * back to back. Explicit Git actions use `invalidateGit` and are never delayed.
  */
 const AMBIENT_MIN_MS = 10_000;
+const FOCUS_MIN_MS = 5_000;
+const REMOTE_READ_LIMIT = 3;
 
 type Outcome = { data?: unknown; error?: string | null; gone?: boolean };
 
@@ -250,6 +253,7 @@ type Entry = {
   /** Invalidated while a read was in flight: that answer may predate the
    *  change (a checkout), so it is dropped and the read runs again. */
   dirty: boolean;
+  force: boolean;
   /** The agent no longer exists (404): events stop asking for it. */
   gone: boolean;
 };
@@ -260,7 +264,11 @@ let generation = 0;
 let subscriberCount = 0;
 let detachTriggers: (() => void) | null = null;
 let ambientTimer: ReturnType<typeof setTimeout> | null = null;
-let lastAmbient = 0;
+let lastAmbient = -Infinity;
+const ambientEntries = new Set<Entry>();
+let lastFocus = -Infinity;
+let activeRemoteReads = 0;
+const waitingRemoteReads: (() => void)[] = [];
 
 const keyOf = (resource: GitResource, id: string) => `${resource}:${id}`;
 
@@ -282,9 +290,12 @@ function urlOf(resource: GitResource, id: string): string {
   return `/api/ui/agents/${name}/git?slug=${encodeURIComponent(id.slice(cut + 1))}`;
 }
 
-async function read(resource: GitResource, id: string): Promise<Outcome> {
+async function read(resource: GitResource, id: string, fresh: boolean): Promise<Outcome> {
   try {
-    const r = await fetch(urlOf(resource, id), { cache: 'no-store' });
+    const r = await fetch(urlOf(resource, id), {
+      cache: 'no-store',
+      ...(fresh ? { headers: { 'x-timon-git-refresh': '1' } } : {}),
+    });
     if (resource === 'agent' && r.status === 404) return { data: null, gone: true };
     const body = (await r.json().catch(() => null)) as Record<string, unknown> | null;
     if (resource === 'dashboard' || resource === 'log') {
@@ -312,6 +323,21 @@ function publish(e: Entry, next: GitSnapshot<unknown>): void {
   for (const fn of e.listeners) fn();
 }
 
+/** The Agents grid can mount all the publication cards at once. */
+async function readEntry(e: Entry, fresh: boolean, gen: number): Promise<Outcome> {
+  if (e.resource !== 'remote') return read(e.resource, e.id, fresh);
+  if (activeRemoteReads < REMOTE_READ_LIMIT) activeRemoteReads++;
+  else await new Promise<void>((ready) => waitingRemoteReads.push(ready));
+  try {
+    if (gen !== generation || e.listeners.size === 0) return {};
+    return await read(e.resource, e.id, fresh);
+  } finally {
+    const next = waitingRemoteReads.shift();
+    if (next) next();
+    else activeRemoteReads--;
+  }
+}
+
 function apply(e: Entry, out: Outcome): void {
   if (out.gone) e.gone = true;
   let data = 'data' in out ? out.data ?? null : e.snap.data;
@@ -326,16 +352,17 @@ function apply(e: Entry, out: Outcome): void {
   });
 }
 
-function run(e: Entry): void {
-  if (e.inFlight) { e.dirty = true; return; }
+function run(e: Entry, fresh = false): void {
+  if (e.inFlight) { e.dirty = true; e.force ||= fresh; return; }
   e.inFlight = true;
   e.dirty = false;
+  e.force = false;
   const gen = generation;
   publish(e, { ...e.snap, loading: true });
-  void read(e.resource, e.id).then((out) => {
+  void readEntry(e, fresh, gen).then((out) => {
     if (gen !== generation || entries.get(keyOf(e.resource, e.id)) !== e) return;
     e.inFlight = false;
-    if (e.dirty) { run(e); return; }
+    if (e.dirty) { run(e, e.force); return; }
     apply(e, out);
   });
 }
@@ -346,7 +373,7 @@ function entryFor(resource: GitResource, id: string): Entry {
   if (!e) {
     e = {
       resource, id, snap: EMPTY, serialized: JSON.stringify(EMPTY),
-      listeners: new Set(), inFlight: false, dirty: false, gone: false,
+      listeners: new Set(), inFlight: false, dirty: false, force: false, gone: false,
     };
     entries.set(key, e);
   }
@@ -354,11 +381,18 @@ function entryFor(resource: GitResource, id: string): Entry {
 }
 
 /** Refetches every Git read currently on screen. Call it after any action
- *  that moves the repository: checkout, push, fetch, end of a turn. A read
+ *  that moves the repository: checkout, push or fetch. A read
  *  already in flight may predate the change, so it is replaced. */
 export function invalidateGit(): void {
   for (const e of entries.values()) {
     if (e.listeners.size > 0 && !e.gone) run(e);
+  }
+}
+
+/** A user can ask Git to read changes made outside Timon immediately. */
+export function refreshGit(): void {
+  for (const e of entries.values()) {
+    if (e.listeners.size > 0 && !e.gone) run(e, true);
   }
 }
 
@@ -386,16 +420,32 @@ export function setGitRemote(id: string, git: GitRemote): void {
   publish(e, { data: git, error: e.snap.error, loading: e.snap.loading });
 }
 
-function ambient(): void {
+function inScope(e: Entry, scope: { agent?: string | null; project?: string | null }): boolean {
+  if (e.resource !== 'agent') return Boolean(scope.project && splitRepoId(e.id).slug === scope.project);
+  const [agent, project] = e.id.split('?');
+  return Boolean((scope.agent && agent === scope.agent) || (scope.project && project === scope.project));
+}
+
+function ambient(event: MessageEvent): void {
   // A tab left open in the background reads nothing: coming back to it
   // (`visibilitychange`) catches up in one go.
-  if (ambientTimer || hidden()) return;
+  if (hidden()) return;
+  let scope: { agent?: string | null; project?: string | null } | undefined;
+  try { scope = JSON.parse(event.data)?.git; } catch { return; }
+  for (const e of entries.values()) {
+    if (e.listeners.size > 0 && !e.gone && (!scope || inScope(e, scope))) ambientEntries.add(e);
+  }
+  if (ambientTimer || ambientEntries.size === 0) return;
   const wait = Math.max(0, lastAmbient + AMBIENT_MIN_MS - Date.now());
   ambientTimer = setTimeout(() => {
     ambientTimer = null;
+    const pending = [...ambientEntries];
+    ambientEntries.clear();
     if (hidden()) return;
     lastAmbient = Date.now();
-    revalidateGit();
+    for (const e of pending) {
+      if (e.listeners.size > 0 && !e.gone) run(e);
+    }
   }, wait);
 }
 
@@ -404,17 +454,25 @@ function attachTriggers(): () => void {
   // A checkout typed in a terminal reaches no stream: coming back to the tab
   // is the moment the user looks again, so that is when the state is reread.
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    const onVisible = () => { if (!hidden()) revalidateGit(); };
-    window.addEventListener('focus', revalidateGit);
+    const onVisible = () => {
+      const now = Date.now();
+      if (hidden() || now - lastFocus < FOCUS_MIN_MS) return;
+      lastFocus = now;
+      revalidateGit();
+    };
+    window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     unsubs.push(() => {
-      window.removeEventListener('focus', revalidateGit);
+      window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     });
   }
   return () => {
     for (const u of unsubs) u();
     if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; }
+    ambientEntries.clear();
+    lastAmbient = -Infinity;
+    lastFocus = -Infinity;
   };
 }
 
@@ -444,9 +502,14 @@ export function getGitSnapshot<R extends GitResource>(resource: R, id: string): 
 // The Git state of one account is not the next one's: their projects differ.
 onAccountChange(() => {
   generation += 1;
+  if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; }
+  ambientEntries.clear();
+  lastAmbient = -Infinity;
+  lastFocus = -Infinity;
   for (const [key, e] of entries) {
     e.inFlight = false;
     e.dirty = false;
+    e.force = false;
     e.gone = false;
     if (e.listeners.size === 0) { entries.delete(key); continue; }
     publish(e, EMPTY);
@@ -465,4 +528,28 @@ export function useGit<R extends GitResource>(resource: R, id: string | null): G
     [resource, id],
   );
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY as GitSnapshot<DataOf[R]>);
+}
+
+/**
+ * The publication state of several projects at once: the To do band counts
+ * the branches to push of every project, including the ones whose card is
+ * folded away. Same entries as `useGit('remote', slug)`, so a card and the
+ * band share one read; the answer changes only when a project's data does,
+ * never on the loading flag alone.
+ */
+export function useGitRemotes(slugs: readonly string[]): ReadonlyMap<string, GitRemote | null> {
+  const key = slugs.join('\n');
+  const [remotes, setRemotes] = useState<ReadonlyMap<string, GitRemote | null>>(() => new Map());
+  useEffect(() => {
+    const ids = key ? key.split('\n') : [];
+    const read = () => setRemotes((prev) => {
+      const next = new Map(ids.map((id) => [id, getGitSnapshot('remote', id).data] as const));
+      const same = prev.size === next.size && [...next].every(([id, data]) => prev.get(id) === data);
+      return same ? prev : next;
+    });
+    const unsubs = ids.map((id) => subscribeGit('remote', id, read));
+    read();
+    return () => { for (const u of unsubs) u(); };
+  }, [key]);
+  return remotes;
 }

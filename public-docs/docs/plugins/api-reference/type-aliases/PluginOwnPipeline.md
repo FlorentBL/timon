@@ -5,6 +5,8 @@
 
 > **PluginOwnPipeline** = `Omit`\<[`PluginPipeline`](PluginPipeline.md), `"mine"`\> & `object`
 
+A pipeline this plugin created: its steps too.
+
 ## Type Declaration
 
 ### mine

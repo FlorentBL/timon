@@ -34,6 +34,12 @@
       "otherControl": "Un autre appareil contrôle ce navigateur. Cliquez sur la page pour reprendre la main.",
       "missionProfile": "Profil affecté à cette mission",
       "frozenProfile": "Cette mission conserve son profil. Modifiez l’agent pour les prochaines missions.",
+      "profileOwner": "{profile} · propriétaire : {owner}",
+      "ownerYou": "vous",
+      "ownerPlugin": "plugin {name}",
+      "ownerSystem": "système",
+      "ownerAccount": "un autre compte",
+      "foreignMission": "Cette conversation a été lancée par un autre propriétaire. Son profil de navigateur reste le sien : vous voyez votre propre profil pour cet agent.",
       "editAgent": "Modifier l’agent",
       "unavailable": "Le navigateur natif est indisponible. Démarrez l’application Timon et réessayez.",
       "normal": "Vue normale",
@@ -98,7 +104,19 @@
       "chromeSigninKept": "Vous pouvez recommencer à tout moment : Chrome garde sa propre connexion.",
       "chromeSigninRejected": "Google refuse de vous connecter depuis ce navigateur. Connectez-vous plutôt avec Chrome : à la fin, Timon recopie la connexion ici et vous ramène sur la page.",
       "chromeSigninRejectedSite": "Google refuse de vous connecter à ce site depuis ce navigateur. Ouvrez Chrome : le site s’y ouvre. Connectez-vous-y comme d’habitude, puis revenez ici et appuyez sur Terminé.",
-      "googleSigninBanner": "Google refuse de vous connecter depuis ce navigateur."
+      "googleSigninBanner": "Google refuse de vous connecter depuis ce navigateur.",
+      "lanes": {
+        "choose": "Onglets à afficher",
+        "title": "Onglets de ce profil",
+        "yours": "Vos onglets",
+        "agent": "Un agent",
+        "tabCount": "{count, plural, one {# onglet} other {# onglets}}",
+        "watching": "Onglets de {agent}",
+        "sharedSite": "{site} est ouvert dans deux groupes d'onglets",
+        "sharedSiteHint": "Deux groupes d'onglets sur un même site partagent ses connexions et ses données, et peuvent défaire le travail l'un de l'autre.",
+        "sharedSiteNow": "Un autre groupe d'onglets est sur ce site : ils partagent ses connexions et ses données.",
+        "ended": "Les onglets de l'agent se sont fermés : retour aux vôtres."
+      }
     },
     "windowTitle": "Navigateur — {agent}",
     "recording": {

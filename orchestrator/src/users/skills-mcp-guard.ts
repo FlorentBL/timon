@@ -368,6 +368,8 @@ export async function mcpDeclarationRefusal(
     ownsExisting: (existing: McpServer) => boolean;
     /** May a `http` server name this host or a link-local address? Default: `relaxed`. */
     allowLocalHttp?: boolean;
+    /** The caller is a plugin declaring a route of its own (`McpPluginConfig`): only its facade sets it. */
+    pluginRoutes?: boolean;
     who?: string;
     owner?: string;
     need?: string;
@@ -390,7 +392,10 @@ export async function mcpDeclarationRefusal(
   if (target.transport !== undefined) {
     const transport = target.transport as { type?: unknown; url?: unknown } | null;
     if (!transport || typeof transport !== 'object') return 'transport must be an object';
-    if (transport.type !== 'http') {
+    if (transport.type === 'plugin') {
+      // A route of a plugin's own runs no command and reaches no address: only that plugin declares it.
+      if (!caller.pluginRoutes) return `a plugin MCP server is declared by its plugin only: ${who} cannot ${verb} one`;
+    } else if (transport.type !== 'http') {
       if (!relaxed) {
         return `a ${String(transport.type)} MCP server runs a command on the host, outside the permission classifier: ${need}. `
           + `An http server (a url) is accepted from ${who}`;
@@ -401,7 +406,7 @@ export async function mcpDeclarationRefusal(
     }
   }
   if (existing && !relaxed) {
-    if (existing.transport.type !== 'http') {
+    if (existing.transport.type !== 'http' && existing.transport.type !== 'plugin') {
       return `${id} runs a command on the host: ${who} cannot ${verb} it; ${need}`;
     }
     if (!caller.ownsExisting(existing)) {

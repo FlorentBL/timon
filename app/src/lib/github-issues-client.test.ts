@@ -245,7 +245,7 @@ test('"+" reads a typed number first, refuses another repository, and imports fr
     await m.until(() => !!q('[data-issue-body]'), 'the issue text');
     assert.equal(q('[data-issue-body]')?.textContent, body, 'the body as text, exactly');
     assert.equal(document.querySelectorAll('[data-issue-dialog] script').length, 0);
-    assert.match(q('[data-issue-dialog]')?.textContent ?? '', /Cut at 4,000 characters/);
+    assert.match(q('[data-issue-dialog]')?.textContent ?? '', /Cut at 65,536 characters/);
     assert.match(q('[data-issue-dialog]')?.textContent ?? '', /github · acme\/app#12/);
     assert.deepEqual(writes(m.calls), [], 'reading writes nothing');
 
@@ -514,6 +514,51 @@ test('a hidden Issues tab reads its list again once it has aged, without being b
   }
 });
 
+for (const [code, status] of [['not_configured', 409], ['unavailable', 502]] as const) {
+  test(`a hidden Issues tab refused (${code}) does not ask again at every check`, async (t) => {
+    const m = await mount(({ url }) => (url === `${BASE}candidates?project=acme` ? Response.json({ error: code }, { status }) : undefined));
+    const client = await loadClient();
+    const { clientContext } = await import('@/lib/plugin-host/loader');
+    const { pickStackProject } = await import('@/plugins-client/kanban/git-stack-project');
+    const { WidgetSelfProvider } = await import('@/components/widget-host/widget-self');
+    const dispose = client.apply(clientContext(manifest.timon.id, manifest.timon.client.slots));
+    const realNow = Date.now;
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    try {
+      pickStackProject('acme');
+      const entry = m.slots.slotEntries('cockpit.widget').find((e) => e.pluginId === PLUGIN && e.key === 'issues');
+      const Widget = entry!.Component as ComponentType<{ handle?: unknown }>;
+      const stacked = (selected: boolean) => m.React.createElement(WidgetSelfProvider, { value: {
+        id: 'plugin:github-issues:issues', tabbed: true, selected,
+        publishCount: () => {}, publishMenu: () => {}, publishAttention: () => {},
+      } }, m.React.createElement(Widget, { handle: null }));
+      const reads = () => m.calls.filter((c) => c.url === `${BASE}candidates?project=acme`).length;
+      const check = async () => { await m.React.act(async () => { t.mock.timers.tick(15_000); }); await m.until(() => true, 'a check'); };
+
+      await m.render(stacked(false));
+      await m.until(() => reads() === 1, 'read once, for the count');
+      for (let i = 0; i < 4; i += 1) await check();
+      assert.equal(reads(), 1, 'the refusal is not asked again every 15 seconds');
+
+      // A minute later: a project with no forge stays quiet, a passing failure is retried.
+      Date.now = () => realNow() + 61_000;
+      await check();
+      assert.equal(reads(), code === 'not_configured' ? 1 : 2);
+
+      // Brought forward, it reads again whatever the refusal.
+      const before = reads();
+      await m.render(stacked(true));
+      await m.until(() => reads() === before + 1, 'read when its tab comes forward');
+    } finally {
+      Date.now = realNow;
+      await m.React.act(async () => { dispose(); });
+      pickStackProject(null);
+      client.cleanup();
+      await m.unmount();
+    }
+  });
+}
+
 test('the project settings row shows the label and what is left, and changes the label in a dialog', async () => {
   const m = await mount(({ method, url }) => (method === 'PUT' && url === `${BASE}project` ? Response.json({ project: 'acme', label: 'triage' }) : undefined));
   const client = await loadClient();
@@ -606,4 +651,8 @@ test('a hidden tab reads its list only when none was read, or one over a minute 
   assert.equal(shouldRead(false, null, 1_000), true, 'nothing read yet');
   assert.equal(shouldRead(false, 1_000, 60_999), false);
   assert.equal(shouldRead(false, 1_000, 61_000), true);
+  assert.equal(shouldRead(false, 1_000, 61_000, 'not_configured'), false, 'a project without a forge is not asked behind a tab');
+  assert.equal(shouldRead(false, 1_000, 61_000, 'disabled'), false);
+  assert.equal(shouldRead(false, 1_000, 61_000, 'unavailable'), true, 'a passing failure is retried after a minute');
+  assert.equal(shouldRead(true, 1_000, 1_000, 'not_configured'), true, 'in front, always');
 });

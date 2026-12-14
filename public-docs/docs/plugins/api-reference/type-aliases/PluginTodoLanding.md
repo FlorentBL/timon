@@ -5,6 +5,9 @@
 
 > **PluginTodoLanding** = [`PluginTodoLandingJob`](PluginTodoLandingJob.md) & `object`
 
+An idea's landing: its job furthest from landing on top (`closed`, then
+ `pending`, `branch`, `open`, `merged`), every job in `jobs`, oldest first.
+
 ## Type Declaration
 
 ### jobs

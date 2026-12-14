@@ -271,7 +271,7 @@ export default function MainAgentSetupPage() {
             <span className="text-sm font-medium">{t('mainAgentSetup.name')}</span>
             <input
               id="main-agent-name"
-              className="w-full rounded-md border bg-background p-2.5 text-sm"
+              className="w-full rounded-md border bg-background p-2.5 text-sm [@media_(pointer:coarse)]:text-[16px]"
               value={name}
               maxLength={48}
               required

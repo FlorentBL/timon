@@ -8,7 +8,7 @@
  * The daemon admits a superadmin SESSION and nothing else — the daemon token
  * never travels here, and would be refused if it did.
  */
-import { proxyJson, relay, sessionProxyHeaders } from '@/lib/ui/proxy';
+import { proxyJson, relay, sessionProxyHeaders, withUpstreamCookies } from '@/lib/ui/proxy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,7 +47,10 @@ export async function DELETE(_request: Request, props: Params): Promise<Response
     cache: 'no-store',
   });
   // 204 carries no body: `proxyJson` would hand `Response` an empty string.
-  return upstream.status === 204
-    ? new Response(null, { status: 204 })
-    : new Response(await upstream.text(), { status: upstream.status, headers: { 'content-type': 'application/json' } });
+  return withUpstreamCookies(
+    upstream.status === 204
+      ? new Response(null, { status: 204 })
+      : new Response(await upstream.text(), { status: upstream.status, headers: { 'content-type': 'application/json' } }),
+    upstream,
+  );
 }

@@ -2,8 +2,8 @@
 
 /**
  * The account's own page: name, picture, login email, password, and the
- * licence key of the instance (`LicenseSection`), and the agency offer
- * (`AgencyOfferRow`) for an account that uses Timon for an agency.
+ * licence key of the instance (`LicenseSection`), and the partner program
+ * application (`AgencyOfferRow`) for an account that uses Timon for an agency.
  *
  * Reachable by EVERY signed-in account (see `SELF_SERVICE_PAGES`), for the
  * same reason password rotation is: an identity one has to ask a superadmin to
@@ -341,7 +341,7 @@ export function ProfileClient(): ReactElement {
         <EmailSection user={user} unverified={me?.emailUnverified === true} />
         <PasswordSection />
         <LicenseSection canEdit={user.is_superadmin} />
-        <AgencyOfferRow accountEmail={user.email} />
+        <AgencyOfferRow />
       </div>
     </div>
   );

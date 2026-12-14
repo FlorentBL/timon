@@ -5,6 +5,8 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
 
 import { t } from '@/lib/i18n';
+import { MENU_FOLLOWS } from '@/lib/menu-colours';
+import { cn } from '@/lib/utils';
 import { resolveRole } from '@/lib/roles';
 import { AgentAvatar, type AgentIdentity } from '@/components/agent-avatar';
 import type { NewMissionChoice } from '@/lib/new-mission-agents';
@@ -17,7 +19,7 @@ export type NewMissionOptions = {
   onPick: (agent: string) => void;
 };
 
-const ITEM = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none focus:bg-muted data-[state=checked]:bg-primary/[0.08]';
+const ITEM = 'group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none focus:bg-muted data-[state=checked]:bg-primary/[0.08]';
 
 /**
  * A New button that asks which agent of the project starts the mission
@@ -78,11 +80,11 @@ export function NewMissionMenu({
                 >
                   <AgentAvatar identity={identityOf(c.name)} size="sm" live={false} />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-medium" title={c.name}>{c.name}</span>
+                    <span className="truncate font-medium" title={c.name}>{identityOf(c.name).label}</span>
                     {role && <span className="truncate text-[10.5px] text-muted-foreground">{role.label}</span>}
                   </span>
                   <Dropdown.ItemIndicator>
-                    <Check className="size-3.5 text-primary" />
+                    <Check className={cn('size-3.5 text-primary', MENU_FOLLOWS)} />
                   </Dropdown.ItemIndicator>
                 </Dropdown.RadioItem>
               );

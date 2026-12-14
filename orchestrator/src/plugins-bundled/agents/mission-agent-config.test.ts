@@ -303,3 +303,20 @@ test('an agent that declares no backend is not refused for the default backend e
     body: { name: 'plain.agent', system_prompt: 'new', config: { backend: current.backend, permission_mode: 'default' } },
   }));
 });
+
+test('a move that drops the reporting line obeys the reparenting guard of a mission token', async () => {
+  await seedAgent('line.boss', { role: 'orchestrator', project: 'other' });
+  await seedAgent('line.self', { role: 'coder', project: 'lab', reports_to: 'line.boss' });
+  const self = missionToken('line.self', adminId);
+  // Moving itself to another project would drop its own reporting line.
+  const refused = await call('PATCH', '/api/agents/line.self/config', { bearer: self, body: { project: 'known' } });
+  assertDenied(refused, /cannot change its own reporting line/);
+  const kept = (await call('GET', '/api/agents/line.self', { bearer: TOKEN })).json;
+  assert.equal(kept.project, 'lab');
+  assert.equal(kept.reports_to, 'line.boss');
+  // The CLI and the app (daemon token) move it, and the line goes with the move.
+  assertOk(await call('PATCH', '/api/agents/line.self/config', { bearer: TOKEN, body: { project: 'known' } }));
+  const moved = (await call('GET', '/api/agents/line.self', { bearer: TOKEN })).json;
+  assert.equal(moved.project, 'known');
+  assert.equal(moved.reports_to ?? null, null);
+});

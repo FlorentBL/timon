@@ -5,6 +5,8 @@
 
 > **RunNativeCompactOpts** = `object`
 
+Input to `Backend.runNativeCompact` (orchestrator-bound programmatic compaction).
+
 ## Properties
 
 ### agentName

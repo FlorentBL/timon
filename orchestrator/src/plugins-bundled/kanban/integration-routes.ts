@@ -30,11 +30,12 @@
  * or land through pull requests, for any signed-in caller, like the project
  * list. The widgets of the Git stack read it to say "this project merges
  * locally" to whoever sees the project, `projects:manage` or not. It answers
- * the mode and nothing else: never the account, the folder or the remote.
+ * the mode and whether the forge is ready, without the account, folder or remote.
  */
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
+import { projectRepository } from '../../external-pr-review.js';
 import { ghLogin, type GhLoginOutcome } from '../../host/gh.js';
 import { checkPlanBranch, landingSetting, MAX_PLAN_BRANCH_CHARS } from '../../plan-landing.js';
 import { announceProjectUpdated } from '../../project-service.js';
@@ -144,7 +145,10 @@ export function registerIntegrationRoutes(app: Router, deps: IntegrationRouteDep
     if (!slug) return;
     try {
       const read = readProjectIntegration(slug);
-      res.json({ mode: read.integration.mode, configured: read.configured, valid: !read.invalid });
+      res.json({
+        mode: read.integration.mode, configured: read.configured, valid: !read.invalid,
+        forgeReady: read.integration.mode === 'pr' && projectRepository(slug).ok,
+      });
     } catch (err) { answerError(res, err); }
   });
 

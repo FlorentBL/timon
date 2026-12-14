@@ -5,6 +5,8 @@
 
 > **NativeCompactResult** = `object`
 
+Optional metadata returned by a provider's programmatic native compaction hook.
+
 ## Properties
 
 ### metadata?

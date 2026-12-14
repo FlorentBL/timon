@@ -31,6 +31,7 @@ import { whiteLabelAllowed } from '../license/capabilities.js';
 import { licenseState } from '../license/runtime.js';
 import { isFirstRun } from '../setup.js';
 import { timonVersion } from '../data-version.js';
+import { remoteMcpEnabled } from '../remote-mcp/switch.js';
 
 let live: { decisions: EntryDecision[]; capabilities: string[]; edition: 'lite' | 'expert' } | null = null;
 
@@ -86,6 +87,9 @@ export type CapabilitiesPayload = CapabilitiesReport & {
    *  licence detail the browser gets for it: neither the plan nor the signed
    *  features, just the answer its second barrier needs. */
   whitelabel: boolean;
+  /** The MCP access for outside AI apps is switched on (`remote-mcp/switch.ts`):
+   *  the MCP page shows its address only then. */
+  remoteMcp: boolean;
 };
 
 /**
@@ -175,5 +179,6 @@ export function capabilitiesPayload(): CapabilitiesPayload {
     beta: setupPolicy() === 'beta',
     // The state the plugin loader reads, so the two barriers never disagree.
     whitelabel: whiteLabelAllowed(licenseState()),
+    remoteMcp: remoteMcpEnabled(),
   };
 }

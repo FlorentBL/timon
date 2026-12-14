@@ -216,6 +216,33 @@ export type IslandContentOptions = {
 };
 
 /**
+ * What a view of the Agents page (`agents.view`) says about itself to the
+ * page's view selector (client API 23). Everything is optional: a view that
+ * declares none of it is listed under its registration key, with a neutral
+ * picto, after the views that give a rank.
+ *
+ * Copy of the SDK's `AgentsViewOptions`, held to it by
+ * `app/sdk-guards/sdk-mirrors.ts`.
+ */
+export type AgentsViewOptions = {
+  /**
+   * Name shown beside the picto, 40 characters at most. A plugin passes its
+   * own translated text; a key of the app's locale files is translated when
+   * the selector paints it.
+   */
+  label?: string;
+  /** Picto of the view, same rules as `WidgetOptions.icon`: SVG markup or the URL of an SVG, painted as a mask. */
+  icon?: string;
+  /** Place in the selector, lower first. The product's views take 10, 20, 30… */
+  order?: number;
+  /**
+   * Product-internal, not part of the SDK: the view's picto as a component
+   * of the app's icon set (the SDK has no React). Wins over `icon`.
+   */
+  Icon?: ComponentType<{ className?: string }>;
+};
+
+/**
  * What a page (`page` slot) asks of the island workspace that paints it.
  * Host-only: the product's own views read as native pages; nothing here is
  * promised to a third party yet.
@@ -241,6 +268,8 @@ export type SlotEntry = {
   key?: string;
   widget?: WidgetOptions;
   island?: IslandContentOptions;
+  /** See `RegisterOptions.view`. */
+  view?: AgentsViewOptions;
   /** See `RegisterOptions.page`. */
   page?: PageOptions;
   /** The engine of a `dictation.engine` entry; see `RegisterOptions.dictation`. */
@@ -298,6 +327,12 @@ export type RegisterOptions = {
   widget?: WidgetOptions;
   /** Read by the island workspace when the slot is `island.content`. */
   island?: IslandContentOptions;
+  /**
+   * Read in `agents.view` and `agents.canvas.style`: how the occupant
+   * selector lists the entry. There, `fallback` marks the view the page opens
+   * on when the address names none.
+   */
+  view?: AgentsViewOptions;
   /** Read by the island workspace for the `page` entry of the route on screen. */
   page?: PageOptions;
   /**
@@ -430,7 +465,7 @@ export function register(options: RegisterOptions, Component: ComponentType = NO
 
   slot.entries.set(entryKey, {
     id, pluginId: options.pluginId, key: options.key, Component,
-    widget: options.widget, island: options.island, page: options.page, dictation: options.dictation, mascotPart: options.mascotPart, fallback: options.fallback,
+    widget: options.widget, island: options.island, view: options.view, page: options.page, dictation: options.dictation, mascotPart: options.mascotPart, fallback: options.fallback,
     order: options.order ?? Number.POSITIVE_INFINITY, seq: sequence,
   });
   registrations.set(id, { id, slot: options.slot, childSlots, disposed: false });
@@ -599,6 +634,16 @@ export const CHAT_SECRET_REQUEST_SLOT = 'chat.secret';
 export const CHAT_FENCE_GRANT_SLOT = 'chat.fence';
 
 /**
+ * Slot of an MCP elicitation of a conversation: a server the agent calls asks
+ * the person to confirm an action or fill in a few fields, and the turn waits.
+ * A boot slot like `chat.secret`: a replacement registers when the plugins
+ * load, before any request is in a thread. The occupant reads
+ * `useElicitation()` and answers through it; the host posts the answer from
+ * the person's session, and the daemon checks the values against the form.
+ */
+export const CHAT_ELICITATION_SLOT = 'chat.elicitation';
+
+/**
  * Slot of a Kanban item's tile (TODO #837): one TO DO idea or one task, in a
  * board column (`card`) or a TO DO widget's list (`row`). One slot for both
  * natures — the occupant reads `useKanbanCard()`, a union on `kind`. A boot
@@ -682,6 +727,17 @@ export const PULL_REQUEST_DIALOG_SLOT = 'kanban.pull.dialog';
  * row, and nothing is painted while none does.
  */
 export const PROJECT_SETTINGS_SLOT = 'project.settings';
+
+/**
+ * Slot of the state lines of a project (client API 24): git, the containers,
+ * a code index, a plugin's CI, one line each on the project's card and in
+ * its panel. The occupant reads the project and where it is painted from
+ * `useProjectSignal()`, paints one `ProjectSignalLine` or nothing, and
+ * reports its problems, which make the project's health, main action and the
+ * Projects view's "To do" band (`components/project-signal/`). A list, a boot
+ * slot like `project.settings`: a line registers when the plugins load.
+ */
+export const PROJECT_SIGNAL_SLOT = 'project.signal';
 
 /**
  * Reserved name of the slot of a project's window (create, edit, delete),
@@ -802,6 +858,59 @@ export const AGENT_LOOK_STYLER_SLOT = 'agent.lookstyler';
 export const AGENT_FOLDERS_SLOT = 'agent.folders';
 
 /**
+ * Slot of the views of the Agents page (`/agents?view=<key>`), keyed by the
+ * view's key: the canvas, the Projects view, and any view a plugin registers. The page paints the one its address names and lists them all in
+ * its view selector, from what each says about itself (`RegisterOptions.view`).
+ * A layout slot, declared with the chrome (`UI_LAYOUT_CHILD_SLOTS`); exact
+ * admission, a widget cannot land here.
+ */
+export const AGENTS_VIEW_SLOT = 'agents.view';
+
+/** Keyed styles selected inside the Agents canvas, using the same selector metadata. */
+export const AGENTS_CANVAS_STYLE_SLOT = 'agents.canvas.style';
+
+/**
+ * Slot of the Agents page action menu: what the page offers to create or open
+ * (a task, an agent, a project, a workspace, the Organization tree). Painted
+ * by `AgentsActionMenuHost`;
+ * the occupant reads `useAgentsActionMenu()` and only paints, the product's
+ * menu being the fallback. A layout slot, declared with the chrome
+ * (`UI_LAYOUT_CHILD_SLOTS`), like `agents.view`.
+ */
+export const AGENTS_ACTION_MENU_SLOT = 'agents.action.menu';
+
+/**
+ * Slot of the card a node of the Agents canvas shows when the pointer rests
+ * on it, when it is tapped, or from the keyboard: the agent's face, names,
+ * project, state and model, and its quick settings. Painted by
+ * `NodeCardHost`, which keeps the placement beside the node, the open and
+ * close delays, the focus and Escape; the occupant reads `useAgentNodeCard()`
+ * and only paints, the product's card being the fallback. A layout slot,
+ * declared with the chrome (`UI_LAYOUT_CHILD_SLOTS`), like `agents.view`.
+ */
+export const AGENTS_NODE_CARD_SLOT = 'agents.node.card';
+
+/**
+ * Slot of the workspace selector of the Agents canvas: the wheel of cards at
+ * the bottom of the canvas. The canvas keeps the filter and places the
+ * selector between the page's bars; the occupant reads
+ * `useAgentsWorkspaceSelector()` and only paints, the product's wheel being
+ * the fallback. A layout slot, declared with the chrome
+ * (`UI_LAYOUT_CHILD_SLOTS`), like `agents.action.menu`.
+ */
+export const AGENTS_WORKSPACE_SELECTOR_SLOT = 'agents.workspace.selector';
+
+/**
+ * Slot of the entries a plugin adds to a workspace's own menu on the Agents
+ * canvas: the right click on the workspace's grouping node, or the step its
+ * lead's menu offers. A list slot, painted after the product's entries; each
+ * occupant reads the workspace from `useAgentsWorkspaceMenu()` and paints a
+ * `MenuActionItem`, which joins the menu's keyboard navigation. Declared with
+ * the chrome (`UI_LAYOUT_CHILD_SLOTS`), like `agents.action`.
+ */
+export const AGENTS_WORKSPACE_MENU_SLOT = 'agents.workspace.menu';
+
+/**
  * Slot of the parts mascot packs add (docs/AGENT-MASCOT.md, "Mascot packs"):
  * skulls, furs, eyes and accessories, as data, keyed `<pluginId>:<slug>`. Not
  * painted: the mascot and its configurator read it. A boot slot: a pack
@@ -833,8 +942,10 @@ function declareBootSlots(): void {
   declareSlot(PULL_REQUEST_DIALOG_SLOT, 'single');
   declareSlot(PAGE_TOC_SLOT, 'single');
   declareSlot(PROJECT_SETTINGS_SLOT, 'list');
+  declareSlot(PROJECT_SIGNAL_SLOT, 'list');
   declareSlot(CHAT_SECRET_REQUEST_SLOT, 'single');
   declareSlot(CHAT_FENCE_GRANT_SLOT, 'single');
+  declareSlot(CHAT_ELICITATION_SLOT, 'single');
   // Deprecated, never painted: declared so that its former occupants still load.
   declareSlot(UPDATES_BANNER_SLOT, 'single');
   declareSlot(NOTICES_SLOT, 'list');

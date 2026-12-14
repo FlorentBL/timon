@@ -9,24 +9,23 @@
  *
  * Under it, an optional second question, who the person uses Timon for
  * (`UsageKindChoice`), written on click as well. "Continue" opens the agent
- * step once a profile is chosen; when the agency offer's box is ticked, it
- * first asks the daemon to send the request. A request the site cannot take
- * yet (offline) still lets the person go on: the daemon sends it later.
+ * step once a profile is chosen. An agency applies to the partner program
+ * from the panel its card opens (`AgencyApplicationSheet`), on its own: an
+ * application the site cannot take yet (offline) waits in the daemon.
  */
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useMe } from '@/hooks/use-me';
-import { getLocale, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import {
-  AgencyOfferRequestError, loadUsageKind, looksLikeEmail, saveUsageKind, subscribeAgencyOffer, type UsageKind,
-} from '@/lib/agency-offer';
+import { loadAgencyOffer, loadUsageKind, saveUsageKind, type AgencyOfferView, type UsageKind } from '@/lib/agency-offer';
+import { AgencyApplicationSheet } from '@/components/agency-application/agency-application-sheet';
 import type { AgentLook } from '@/components/mascot/agent-look';
 import { AgentMascotHost } from '@/components/mascot/agent-mascot';
 import { useOnboarding } from '../onboarding-context';
 import { useOnboardingProfile, type OnboardingProfile } from '../onboarding-profile';
-import { UsageKindChoice, type AgencyOfferDraft } from '../usage-kind-choice';
+import { UsageKindChoice } from '../usage-kind-choice';
 
 type Row = { profile: OnboardingProfile; look: Partial<AgentLook> };
 
@@ -36,7 +35,7 @@ const ROWS: readonly Row[] = [
   { profile: 'beginner', look: { shape: 'tri', color: '#ff5fbf', eyes: 'big' } },
 ];
 
-type Problem = null | 'profile' | 'usage' | 'email' | 'offer' | 'offerRefused';
+type Problem = null | 'profile' | 'usage';
 
 export function ProfileStep(): ReactElement {
   const { next } = useOnboarding();
@@ -45,23 +44,17 @@ export function ProfileStep(): ReactElement {
   const [picked, setPicked] = useState<OnboardingProfile | null>(null);
   const [saving, setSaving] = useState(false);
   const [usage, setUsage] = useState<UsageKind | null>(null);
-  const [offer, setOffer] = useState<AgencyOfferDraft>({ wanted: false, email: '' });
-  const [leaving, setLeaving] = useState(false);
+  const [offer, setOffer] = useState<AgencyOfferView | null>(null);
+  const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState<Problem>(null);
-  const emailTouched = useRef(false);
 
-  // An answer given earlier (Back, a reload) shows as it stands.
+  // An answer given earlier (Back, a reload) shows as it stands, and so does an application.
   useEffect(() => {
     let live = true;
     loadUsageKind().then((kind) => { if (live && kind) setUsage((current) => current ?? kind); }).catch(() => undefined);
+    loadAgencyOffer().then((view) => { if (live) setOffer((current) => current ?? view); }).catch(() => undefined);
     return () => { live = false; };
   }, []);
-
-  // The account's address, until the person types their own.
-  const accountEmail = me?.user?.email ?? '';
-  useEffect(() => {
-    if (!emailTouched.current && accountEmail) setOffer((current) => ({ ...current, email: accountEmail }));
-  }, [accountEmail]);
 
   const chosen = picked ?? recorded;
 
@@ -92,30 +85,11 @@ export function ProfileStep(): ReactElement {
     }
   };
 
-  const changeOffer = (draft: AgencyOfferDraft): void => {
-    if (draft.email !== offer.email) emailTouched.current = true;
-    setOffer(draft);
-    if (problem === 'email' || problem === 'offer' || problem === 'offerRefused') setProblem(null);
+  const proceed = (): void => {
+    if (chosen) next();
   };
 
-  const proceed = async (): Promise<void> => {
-    if (!chosen || leaving) return;
-    if (usage === 'agency' && offer.wanted) {
-      if (!looksLikeEmail(offer.email)) { setProblem('email'); return; }
-      setLeaving(true);
-      try {
-        const view = await subscribeAgencyOffer(offer.email, getLocale());
-        if (view.state === 'rejected') { setProblem('offerRefused'); setLeaving(false); return; }
-      } catch (error) {
-        setProblem(error instanceof AgencyOfferRequestError && error.status === 400 ? 'email' : 'offer');
-        setLeaving(false);
-        return;
-      }
-    }
-    next();
-  };
-
-  const busy = saving || leaving;
+  const busy = saving;
 
   return (
     <section data-onboarding-step="profile" className="flex w-full max-w-[560px] flex-col items-center text-center">
@@ -161,10 +135,15 @@ export function ProfileStep(): ReactElement {
       <div className="mt-9 w-full">
         <UsageKindChoice
           value={usage}
-          disabled={leaving}
           onChoose={(kind) => { void chooseUsage(kind); }}
           offer={offer}
-          onOffer={changeOffer}
+          onApply={() => setApplying(true)}
+        />
+        <AgencyApplicationSheet
+          open={applying}
+          onOpenChange={setApplying}
+          accountEmail={me?.user?.email ?? ''}
+          onSent={(view) => { setOffer(view); setApplying(false); }}
         />
       </div>
 
@@ -176,9 +155,9 @@ export function ProfileStep(): ReactElement {
         data-profile-continue
         className="mt-6 min-w-[180px]"
         disabled={!chosen || busy}
-        onClick={() => { void proceed(); }}
+        onClick={proceed}
       >
-        {leaving ? t('onboarding.usage.sending') : t('onboarding.usage.continue')}
+        {t('onboarding.usage.continue')}
       </Button>
       {!chosen && <p className="mt-2 text-[12px] text-muted-foreground">{t('onboarding.usage.pickProfile')}</p>}
     </section>
@@ -188,7 +167,4 @@ export function ProfileStep(): ReactElement {
 const PROBLEM_KEYS: Record<Exclude<Problem, null>, string> = {
   profile: 'onboarding.profile.failed',
   usage: 'onboarding.usage.failed',
-  email: 'onboarding.usage.offer.invalidEmail',
-  offer: 'onboarding.usage.offer.failed',
-  offerRefused: 'onboarding.usage.offer.refused',
 };

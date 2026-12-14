@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { dbApi } from '../db.js';
 import { executeHostCommand } from './computer-host.js';
-import { CONSENT_REFUSED_MS, listConsentRequests, recordConsentRequest, resetConsentForTests, resolveConsentRequest } from './computer-consent.js';
+import { CONSENT_REFUSED_MS, listConsentRequests, pendingConsentAgents, recordConsentRequest, resetConsentForTests, resolveConsentRequest } from './computer-consent.js';
 import { registerMachineRoutes } from './http.js';
 import { getMachineById, machineComputerPolicy, savePairedMachine, setMachineComputerPolicy } from './store.js';
 
@@ -106,4 +106,42 @@ test('the request routes are for people only', async () => {
     s.closeAllConnections();
     s.close();
   }
+});
+
+const clickAll = (agent: string) => ({ id: 'x', agent, command: 'click', args: { x: 1, y: 2 }, allowedApps: [], allApps: true as const, excludedApps: ['Mail'] });
+
+test('an agent in "All applications" leaves a request that says so; allowing it lets the agent drive everything but the exclusions', async () => {
+  resetConsentForTests();
+  setMachineComputerPolicy(alice.id, row.id, { share: true, agents: [] });
+  const calls: { opts: unknown }[] = [];
+  const spy = async (_c: string, _a: unknown, _who: unknown, opts?: unknown) => { calls.push({ opts }); return {}; };
+  assert.equal((await executeHostCommand(fresh(), clickAll('bot'), spy)).ok, false);
+  const [request] = listConsentRequests(alice.id, row.id);
+  assert.equal(request!.allApps, true);
+  assert.deepEqual(request!.apps, []);
+  assert.deepEqual(pendingConsentAgents(row.id), ['bot']);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(resolveConsentRequest(alice.id, row.id, request!.id, 'allow')?.policy.agents, [{ agent: 'bot', apps: [], allApps: true }]);
+  assert.deepEqual(pendingConsentAgents(row.id), []);
+  const outcome = await executeHostCommand(fresh(), clickAll('bot'), spy);
+  assert.equal(outcome.ok, true);
+  assert.deepEqual((calls[0]!.opts as { allApps?: boolean; excludedApps?: string[] }).allApps, true);
+  // The agent's own exclusion plus this computer's defaults (an entry without its own list).
+  const excluded = (calls[0]!.opts as { excludedApps?: string[] }).excludedApps ?? [];
+  assert.equal(excluded[0], 'Mail');
+  assert.ok(excluded.includes('KeePassXC'));
+});
+
+test('a listed agent without the all-applications confirmation never gets it, and asks again; refusing drops the request', async () => {
+  resetConsentForTests();
+  setMachineComputerPolicy(alice.id, row.id, { share: true, agents: [{ agent: 'bot', apps: [{ app: 'Notes', mode: 'foreground' }] }] });
+  const calls: { opts: unknown }[] = [];
+  const spy = async (_c: string, _a: unknown, _who: unknown, opts?: unknown) => { calls.push({ opts }); return {}; };
+  assert.equal((await executeHostCommand(fresh(), { ...clickAll('bot'), allowedApps: [{ app: 'Notes', mode: 'foreground' }] }, spy)).ok, true);
+  assert.equal((calls[0]!.opts as { allApps?: boolean }).allApps, undefined, 'the list only');
+  const [request] = listConsentRequests(alice.id, row.id);
+  assert.equal(request!.allApps, true);
+  assert.equal(resolveConsentRequest(alice.id, row.id, request!.id, 'refuse') !== null, true);
+  assert.deepEqual(machineComputerPolicy(fresh()).agents, [{ agent: 'bot', apps: [{ app: 'Notes', mode: 'foreground' }] }]);
+  assert.deepEqual(listConsentRequests(alice.id, row.id), []);
 });

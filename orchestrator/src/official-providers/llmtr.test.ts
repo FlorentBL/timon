@@ -6,7 +6,7 @@
 import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createProviderContext } from '../../../packages/sdk/src/testing/index.js';
+import { createProviderContext } from '../../../packages/provider-testing/src/index.js';
 import { apply } from '../../official-providers/provider-llmtr/lib/index.js';
 import { createLlmtrDialect } from '../../official-providers/provider-llmtr/lib/dialect.js';
 import {

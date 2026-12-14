@@ -128,6 +128,7 @@ test('review, merge, iteration and doc tasks created by the chain carry the grou
 
   // terminal task → doc with the group.
   const chore = task('chore', { seriesId, planGroup: 'hard' });
+  ranMission(chore.id);
   dbApi.updateTaskStatus(chore.id, 'DONE', { doneComment: 'done' });
   await maybeCreateDocTask(dbApi.getTask(chore.id)!);
   const doc = dbApi.listTasks().find((t) => t.type === 'doc' && t.deps.includes(chore.id));
@@ -157,3 +158,10 @@ test('group choices never touch roles.json, and clearing one restores the series
   assert.deepEqual(resolveTaskLlm(task('code', { seriesId, planGroup: 'hard' })), { backend: 'claude', model: 'opus' });
   assert.equal(JSON.stringify(readRoles(PROJECT)), rolesBefore);
 });
+
+/** Only a task that ran a mission is documented (#319). */
+function ranMission(taskId: string): void {
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'ran.agent', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(taskId, missionId);
+}

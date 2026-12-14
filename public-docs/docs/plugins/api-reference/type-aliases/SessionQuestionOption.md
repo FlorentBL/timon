@@ -5,6 +5,8 @@
 
 > **SessionQuestionOption** = `object`
 
+An agent's own blocking question, as a card (`SessionHost.ask`), API 14.
+
 ## Properties
 
 ### description?

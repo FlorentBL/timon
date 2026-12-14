@@ -28,6 +28,12 @@ export type ProviderMcpOptions = {
    * what a sandboxed or protocol-driven CLI needs.
    */
   readonly permissionPrompt?: boolean;
+  /**
+   * The CLI declares only a byte budget of MCP tool schemas to its model and leaves the rest unreachable: Timon's
+   * own servers (`timon`, forms, browser, Chrome) then list every tool under its name with a short
+   * description and a pared-down schema. What the tools do does not change. Default: the full catalogue.
+   */
+  readonly compactCatalog?: boolean;
 };
 
 /**
@@ -53,6 +59,12 @@ export type ProviderMcpPlan = {
   readonly preApprovedTools: readonly string[];
   /** Names of account-hosted connectors this agent excluded, without credentials. */
   readonly excludedServers?: readonly string[];
+  /**
+   * True when every claude.ai account connector Timon knows (and at least one) is excluded, so a CLI
+   * that can switch such connectors off as a whole may do so: its tool rules do not stop it from
+   * sending their server instructions in every request.
+   */
+  readonly allAccountConnectorsExcluded?: boolean;
   /** What no agent may run, and the Timon CLI commands a mission needs: decisions of the product. */
   readonly commandPolicy: typeof COMMAND_POLICY;
 };

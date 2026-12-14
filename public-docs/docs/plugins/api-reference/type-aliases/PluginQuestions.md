@@ -5,6 +5,8 @@
 
 > **PluginQuestions** = `object`
 
+`ctx.questions` (see `PluginContext`).
+
 ## Methods
 
 ### get()
@@ -42,6 +44,8 @@
 ### resolve()
 
 > **resolve**(`id`, `answer`): `Promise`\<`Readonly`\<\{ `id`: `string`; `status`: `"answered"` \| `"cancelled"`; \}\>\>
+
+Answers (or cancels) a question as the caller; throws `not_found` once it is answered or expired.
 
 #### Parameters
 

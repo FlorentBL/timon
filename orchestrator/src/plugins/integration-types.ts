@@ -2,7 +2,7 @@ export type {
   PluginJsonValue, PluginJsonObject, PluginIntegrationSchema, PluginIntegrationDefinition,
   PluginIntegrationDisposer, PluginIntegrationIdentity, PluginConnection, PluginConnectionInput,
   PluginMessagingConnection, PluginConnectionPatch, PluginBusinessEventDefinition,
-  PluginBusinessEventInput, PluginBusinessEvent, PluginIntegrationCallContext,
+  PluginBusinessEventInput, PluginBusinessEvent, PluginReceivedBusinessEvent, PluginBusinessEventHandler, PluginIntegrationCallContext,
   PluginWorkflowTriggerContext, PluginWorkflowTriggerDefinition, PluginWorkflowExecutorContext,
   PluginWorkflowExecutorResult, PluginWorkflowExecutorDefinition, PluginTransportContext,
   PluginTransportRequest, PluginInboundMessage, PluginTransportReply, PluginTransportDelivery,
@@ -11,4 +11,4 @@ export type {
   PluginConnectionTestContext, PluginConnectionTestResult, PluginConnectionTypeDefinition,
   PluginIntegrationReceiptStatus, PluginConnectionReceiptsOptions, PluginIntegrationReceiptCounts,
   PluginIntegrationReceipt, PluginConnectionReceipts,
-} from './contract/integration.js';
+} from './sdk-contract/integration.js';

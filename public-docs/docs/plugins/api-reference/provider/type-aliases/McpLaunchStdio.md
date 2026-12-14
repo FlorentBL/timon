@@ -29,6 +29,8 @@
 
 > `readonly` **name**: `string`
 
+The key the CLI knows the server by (`mcp__<key>__<tool>`).
+
 ***
 
 ### type

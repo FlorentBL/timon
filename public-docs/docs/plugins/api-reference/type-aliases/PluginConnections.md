@@ -5,6 +5,8 @@
 
 > **PluginConnections** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Methods
 
 ### create()
@@ -26,6 +28,9 @@
 ### forUser()
 
 > **forUser**(`ownerUserId`): `Promise`\<[`PluginUserConnection`](PluginUserConnection.md)[]\>
+
+The connections of this plugin's types that one account registered.
+`connections:users:read`; inside a request, only the caller's own.
 
 #### Parameters
 
@@ -59,6 +64,8 @@
 
 > **inboundPath**(`id`): `Promise`\<`string`\>
 
+Relative daemon path; the transport authenticates requests to this endpoint.
+
 #### Parameters
 
 ##### id
@@ -85,6 +92,11 @@
 
 > **receipts**(`connectionId`, `options?`): `Promise`\<[`PluginConnectionReceipts`](PluginConnectionReceipts.md)\>
 
+Read-only follow-up of one of this plugin's messaging connections: queue
+counts and the receipts in trouble. `connections:read`, apiVersion 14. Only
+the current owner's connection (the plugin's own in a job); another one
+reads as "not found". Replaying stays in Timon's settings.
+
 #### Parameters
 
 ##### connectionId
@@ -104,6 +116,9 @@
 ### registerType()
 
 > **registerType**(`definition`): () => `void`
+
+Declare a connection type users fill in themselves (URL + config + vault
+secrets), with no messaging transport. `connections:register`, apiVersion 7.
 
 #### Parameters
 
@@ -140,6 +155,8 @@
 ### userSecret()
 
 > **userSecret**(`ownerUserId`, `connectionId`, `name`): `Promise`\<`string` \| `undefined`\>
+
+A secret of an approved, enabled connection of that account, or `undefined`.
 
 #### Parameters
 

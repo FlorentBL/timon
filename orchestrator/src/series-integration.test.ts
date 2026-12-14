@@ -75,7 +75,7 @@ test('the branch is cut from the remote target, recorded for the series, and the
   assert.equal(row?.mode, 'pr');
   assert.equal(row?.state, 'branch');
 
-  assert.equal(out.worktree, join(SERIES_WORKTREES_ROOT, 'seq-1'));
+  assert.equal(out.worktree, join(SERIES_WORKTREES_ROOT, 'seq-1', 'checkout'));
   assert.equal(git(out.worktree, 'rev-parse', 'HEAD'), remoteMain);
   assert.equal(git(out.worktree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', 'detached: the branch stays checked out nowhere');
 
@@ -118,6 +118,21 @@ test('a name another job holds is refused, never renumbered behind the plan', as
     const refused = await prepareSeriesBranch('seq-2', bad);
     assert.equal(!refused.ok && refused.code, 'series_branch_refused', bad);
   }
+});
+
+test('an existing pilot checkout at its pre-upgrade path retains uncommitted work', async () => {
+  const series = 'seq-legacy';
+  const branch = 'feat/legacy-job';
+  const path = join(SERIES_WORKTREES_ROOT, series);
+  dbApi.createMission(series, 'seq-pr.main', 'job');
+  git(repo, 'branch', branch, 'origin/main');
+  git(repo, 'worktree', 'add', '--detach', '--', path, branch);
+  writeFileSync(join(path, 'uncommitted.txt'), 'pilot work\n');
+  const out = await prepareSeriesBranch(series, branch);
+  assert.ok(out.ok, JSON.stringify(out));
+  assert.equal(out.worktree, path);
+  assert.equal(git(path, 'status', '--porcelain'), '?? uncommitted.txt');
+  assert.ok(!existsSync(join(path, 'checkout')));
 });
 
 test('a remote that cannot be reached refuses; nothing is cut from the local base', async () => {
@@ -294,7 +309,7 @@ test('sequential-new-mission: the pilot runs `timon pr branch`, its series resol
     assert.equal(first.status, 200);
     const out = (await first.json()) as { branch: string; worktree: string };
     assert.equal(out.branch, 'feat/handover-job');
-    assert.equal(out.worktree, join(SERIES_WORKTREES_ROOT, 'handover-pilot'));
+    assert.equal(out.worktree, join(SERIES_WORKTREES_ROOT, 'handover-pilot', 'checkout'));
     assert.equal(dbApi.getIntegration(repo, 'feat/handover-job')?.series_id, 'handover-pilot');
 
     // A pilot that took the series over: seriesIdForMission gives the series,
@@ -307,7 +322,7 @@ test('sequential-new-mission: the pilot runs `timon pr branch`, its series resol
     const taken = await branchFor('handover-next', 'handover-next-job');
     assert.equal(taken.status, 200);
     const next = (await taken.json()) as { branch: string; worktree: string };
-    assert.equal(next.worktree, join(SERIES_WORKTREES_ROOT, 'handover-series'));
+    assert.equal(next.worktree, join(SERIES_WORKTREES_ROOT, 'handover-series', 'checkout'));
     const row = dbApi.getIntegration(repo, 'feat/handover-next-job');
     assert.equal(row?.series_id, 'handover-series');
     assert.equal(dbApi.listIntegrationsBySeries('handover-next').length, 0, 'nothing recorded under the caller');

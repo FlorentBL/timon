@@ -59,6 +59,10 @@ function task(type: TaskType, on: On, opts: {
     baseBranch: on?.branch ?? null, integrationMode: on?.mode ?? null, baseRef: on ? 'origin/main' : null,
   });
   if (opts.todoId) dbApi.setTaskTodoId(id, opts.todoId);
+  // Only a task that ran a mission is documented (#319).
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'acme.coder', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(id, missionId);
   if (opts.root) dbApi.setTaskVerificationMeta(id, 1, opts.root);
   if (opts.sha) dbApi.setTaskMergedSha(id, SHA);
   if (opts.done !== false) dbApi.updateTaskStatus(id, 'DONE', { doneComment: opts.done ?? 'done\nportability: n/a' });

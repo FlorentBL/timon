@@ -4,7 +4,7 @@
  * the daemon token. The size bound is checked here first, so a file the
  * daemon would refuse is not shipped across.
  */
-import { proxyJson, relay, sessionProxyHeaders } from '@/lib/ui/proxy';
+import { proxyJson, relay, sessionProxyHeaders, withUpstreamCookies } from '@/lib/ui/proxy';
 import { htmlFailureAsJson } from '@/lib/ui/proxy-errors';
 
 export const runtime = 'nodejs';
@@ -25,14 +25,14 @@ export async function GET(_req: Request, props: Ctx): Promise<Response> {
     cache: 'no-store',
   });
   if (!upstream.ok) return bad(upstream.status, 'not_found');
-  return new Response(await upstream.arrayBuffer(), {
+  return withUpstreamCookies(new Response(await upstream.arrayBuffer(), {
     status: 200,
     headers: {
       'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream',
       'x-content-type-options': 'nosniff',
       'cache-control': 'private, no-store',
     },
-  });
+  }), upstream);
 }
 
 export async function PUT(request: Request, props: Ctx): Promise<Response> {
@@ -55,13 +55,13 @@ export async function PUT(request: Request, props: Ctx): Promise<Response> {
   });
   const text = await upstream.text();
   const failure = htmlFailureAsJson(upstream.status, upstream.headers.get('content-type'), upstream.ok);
-  return new Response(failure ? failure.body : text, {
+  return withUpstreamCookies(new Response(failure ? failure.body : text, {
     status: upstream.status,
     headers: {
       'content-type': failure ? 'application/json' : upstream.headers.get('content-type') ?? 'application/json',
       'cache-control': 'no-store',
     },
-  });
+  }), upstream);
 }
 
 export async function DELETE(_req: Request, props: Ctx): Promise<Response> {

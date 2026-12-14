@@ -18,7 +18,7 @@ import { serviceOptsFromEnvironment } from './host/service-environment.js';
 import { unitPath, type ServiceOpts } from './host/service-install.js';
 import { callNativeBrowser, readNativeProviderAsync } from './native-browser-provider.js';
 import { TIMON_HOME } from './paths.js';
-import type { BuiltInBrowserReport } from './plugins/contract/system.js';
+import type { BuiltInBrowserReport } from './plugins/sdk-contract/system.js';
 
 /** One `systemctl` question; a report must not wait on a systemd that does not answer. */
 const EXEC_TIMEOUT_MS = 5_000;

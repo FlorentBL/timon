@@ -5,17 +5,23 @@
 
 > **PluginUserConnection** = `object`
 
+A per-user connection (apiVersion 7). Holds secret NAMES, never their values.
+
 ## Properties
 
 ### allowPrivateNetwork
 
 > `readonly` **allowPrivateNetwork**: `boolean`
 
+Loopback, LAN and Tailscale addresses are refused unless this is true.
+
 ***
 
 ### approval
 
 > `readonly` **approval**: [`PluginConnectionApproval`](PluginConnectionApproval.md)
+
+Only an approved connection opens its origin to `ctx.fetch`.
 
 ***
 
@@ -65,11 +71,15 @@
 
 > `readonly` **secrets**: readonly `string`[]
 
+Names of the secrets deposited for this connection.
+
 ***
 
 ### type
 
 > `readonly` **type**: `string`
+
+Qualified type id: `<plugin>:<name>@<version>`.
 
 ***
 

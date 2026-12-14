@@ -10,13 +10,65 @@ import assert from 'node:assert/strict';
 
 const { dbApi } = await import('./db.js');
 const { bus } = await import('./bus.js');
-const { createNotification, registerPushSink, resolveAnchor, resolveAnchorPrefix, resolveGoneAnchor } = await import('./notifications.js');
+const { createNotification, registerPushSink, resolveAnchor, resolveAnchorPrefix, resolveGoneAnchor, startNotificationResolver } = await import('./notifications.js');
 const { dismissOrphanedPermissionNotifications } = await import('./permissions.js');
 const { TimonConfigSchema } = await import('./config/schema.js');
 const { setConfig, resetConfig } = await import('./config/load.js');
 const { assertSpawnAllowed, resetPluginPolicyState, PluginPolicyError, spawnCardsSettled } = await import('./plugins/policy.js');
 
 const active = (id: string) => dbApi.getNotification(id)?.dismissed_at == null;
+
+test('deleting a verification chain dismisses its alerts and leaves other cards active', () => {
+  const stop = startNotificationResolver();
+  try {
+    const root = randomUUID();
+    const review = randomUUID();
+    const unrelated = randomUUID();
+    dbApi.createTask(root, 'Root', 'timon.coder', { type: 'code' });
+    dbApi.createTask(review, 'Review', 'timon.reviewer', { type: 'review', deps: [root] });
+    dbApi.setTaskVerificationMeta(review, 1, root);
+    dbApi.createTask(unrelated, 'Other task', 'timon.coder');
+    for (const id of [root, review, unrelated]) {
+      dbApi.updateTaskStatus(id, 'BLOCKED', { blockedReason: 'Test blockage' });
+    }
+
+    const alerts = dbApi.listActiveNotifications('alert');
+    const rootAlert = alerts.find((n) => n.task_id === root);
+    const reviewAlert = alerts.find((n) => n.task_id === review);
+    const otherAlert = alerts.find((n) => n.task_id === unrelated);
+    assert.ok(rootAlert?.urgent && reviewAlert?.urgent && otherAlert?.urgent);
+    const report = createNotification({ type: 'report', title: 'Review history', taskId: review })!;
+
+    assert.equal(dbApi.deleteTask(root).result, 'chain');
+    assert.ok(active(rootAlert.id) && active(reviewAlert.id));
+    assert.equal(dbApi.deleteTask(root, { chain: true }).result, 'deleted');
+    assert.equal(active(rootAlert.id), false);
+    assert.equal(active(reviewAlert.id), false);
+    assert.equal(active(otherAlert.id), true);
+    assert.equal(active(report.id), true);
+
+    dbApi.updateTaskStatus(unrelated, 'PENDING');
+    assert.equal(active(otherAlert.id), false);
+  } finally {
+    stop();
+  }
+});
+
+test('starting the resolver archives alerts left behind by a deleted task', () => {
+  const taskId = randomUUID();
+  dbApi.createTask(taskId, 'Deleted task', 'timon.coder');
+  const orphan = createNotification({ type: 'alert', title: 'Task blocked', urgent: true, taskId })!;
+  const unlinked = createNotification({ type: 'alert', title: 'Daemon alert', urgent: true })!;
+  assert.equal(dbApi.deleteTask(taskId).result, 'deleted');
+
+  const stop = startNotificationResolver();
+  try {
+    assert.equal(active(orphan.id), false);
+    assert.equal(active(unlinked.id), true);
+  } finally {
+    stop();
+  }
+});
 
 test('resolveAnchor closes the cards of that anchor and no other', () => {
   const dreams = createNotification({ type: 'action_required', title: 'Dreaming: 3 tracks', anchor: '/dreams' })!;

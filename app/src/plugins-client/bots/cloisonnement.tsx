@@ -10,6 +10,7 @@
  * rather than a padlock icon nobody can interpret.
  */
 import { Users } from 'lucide-react';
+import { agentLabel } from '@/lib/agent-label';
 import { t } from '@/lib/i18n';
 import type { Bot, Team } from './types';
 
@@ -30,7 +31,7 @@ export function CloisonnementStrip({ bot, team }: {
     <div className="flex items-center gap-2 bg-muted/20 px-4 py-1.5 text-[10px] text-muted-foreground">
       <Users className="size-3 shrink-0" style={{ color: team?.color || undefined }} />
       <span className="truncate">
-        {team ? t('bots.talksWithTeam', { bot: bot.name, team: team.name }) : t('bots.talksWithAll', { bot: bot.name })}
+        {team ? t('bots.talksWithTeam', { bot: agentLabel(bot), team: team.name }) : t('bots.talksWithAll', { bot: agentLabel(bot) })}
       </span>
     </div>
   );

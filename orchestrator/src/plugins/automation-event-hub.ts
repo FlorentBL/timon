@@ -26,13 +26,13 @@ import { workflowRunView } from './workflows-facade.js';
 
 import type {
   PluginAutomationEventKind, PluginAutomationEvent, PluginAutomationEventHandler,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginAutomationEventKind, PluginRoutineEvent, PluginTriggerEvent, PluginPipelineEvent,
   PluginPipelineRunStartedEvent, PluginWorkflowRunEvent, PluginAutomationEvent,
   PluginAutomationEventMap, PluginAutomationEventHandler,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 
 export const PLUGIN_AUTOMATION_EVENT_KINDS = Object.freeze([
   'routine_created', 'routine_updated', 'routine_deleted',

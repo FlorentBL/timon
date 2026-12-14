@@ -57,6 +57,7 @@ function assertWitnessesIntact(repo: string): void {
 const removals: Array<[string, (info: WorktreeInfo) => Promise<void>]> = [
   ['disposeWorktree', (info) => disposeWorktree(info)],
   ['releaseWorktreeFolder', (info) => releaseWorktreeFolder(info.path)],
+  ['releaseWorktreeFolder with discard', (info) => releaseWorktreeFolder(info.path, { discard: true })],
 ];
 
 for (const [name, remove] of removals) {

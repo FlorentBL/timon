@@ -7,7 +7,11 @@
 #   release.yml  purpose `release`: the final version main carries, channel
 #                stable, no expiry, the daemon signed with the Ed25519 release
 #                pair of the `release-build` environment, which the caller
-#                passes through `secrets:` and the environment resolves.
+#                passes through `secrets:` and the environment resolves. The
+#                same environment holds Timon's Google "agents" OAuth client
+#                (id and secret), which the package ships and the repository
+#                never holds; without it the build goes on and the Google
+#                connector of the package says it is not available.
 #   nightly.yml  purpose `nightly`: x.y.z-nightly.YYYYMMDD, channel beta, a
 #                short expiry, signed with a pair made on the runner
 #                (scripts/release/throwaway-keys.mjs), in the `nightly-build`
@@ -67,6 +71,10 @@ on:
       TIMON_RELEASE_PRIVATE_KEY:
         required: false
       TIMON_RELEASE_PUBLIC_KEY:
+        required: false
+      TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID:
+        required: false
+      TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET:
         required: false
 
 permissions:
@@ -209,7 +217,9 @@ jobs:
         run: rm -rf "release-output/$VERSION/$OS" "release-output/$VERSION/.work-$OS"
 
       # A release passes the release pair as PEM text; a nightly passes no
-      # secret, its key files come from the throwaway step.
+      # secret, its key files come from the throwaway step. The Google client
+      # pair goes to a git-ignored file of the checkout, which the daemon
+      # release signs; a nightly gets an empty string, which means none.
       - name: Build the package
         working-directory: src
         env:
@@ -218,6 +228,8 @@ jobs:
           EXPIRES: ${{ inputs.expires }}
           TIMON_RELEASE_PRIVATE_KEY: ${{ secrets.TIMON_RELEASE_PRIVATE_KEY }}
           TIMON_RELEASE_PUBLIC_KEY: ${{ secrets.TIMON_RELEASE_PUBLIC_KEY }}
+          TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID }}
+          TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET }}
         run: |
           if [ "$PURPOSE" = release ]; then
             node scripts/release/build-package.mjs --version "$VERSION" --channel stable --no-expiry --output ../release-output

@@ -135,3 +135,13 @@ test('a query nothing matches says so, and Enter adds nothing', async () => {
     await p.unmount();
   }
 });
+
+test('the picker lists and finds an agent by the name people read, and still by its identifier', () => {
+  const agents = [
+    { name: 'zed', display_name: 'Ada Lovelace 🚀' },
+    { name: 'bob' },
+  ];
+  assert.deepEqual(filterAgents(agents, [], '').map((a) => a.name), ['zed', 'bob']);
+  assert.deepEqual(filterAgents(agents, [], 'lovelace').map((a) => a.name), ['zed']);
+  assert.deepEqual(filterAgents(agents, [], 'zed').map((a) => a.name), ['zed']);
+});

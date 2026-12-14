@@ -1,11 +1,14 @@
-import { integrationRegistries, grantIntegrationPermissions, integrationRequestIdentity } from './integration-host.js';
+import { integrationRegistries, grantIntegrationPermissions, integrationRequestIdentity, assertIntegrationPermission } from './integration-host.js';
+import { callIntegration, PluginIntegrationError } from './integration-primitives.js';
+import { runPluginRequest, type PluginRequestIdentity } from './als.js';
+import { publishPluginBusinessEvent } from './business-events.js';
 import { integrationService } from './integration-runtime.js';
 import { PluginIntegrationScope } from './integration-registry.js';
 import { viewerAllows } from '../users/surfaces.js';
 import { userConnectionService } from './user-connections.js';
 import type { PluginPermission } from './manifest.js';
 import type {
-  PluginBusinessEventDefinition, PluginBusinessEventInput, PluginConnectionInput, PluginConnectionPatch, PluginConnectionTypeDefinition, PluginUserConnection,
+  PluginBusinessEvent, PluginBusinessEventHandler, PluginJsonValue, PluginReceivedBusinessEvent, PluginBusinessEventDefinition, PluginBusinessEventInput, PluginConnectionInput, PluginConnectionPatch, PluginConnectionTypeDefinition, PluginUserConnection,
   PluginConnectionReceipts, PluginMessagingConnection, PluginTransportDefinition, PluginWorkflowExecutorDefinition, PluginWorkflowTriggerDefinition,
 } from './integration-types.js';
 
@@ -13,7 +16,8 @@ import type {
 export type PluginIntegrationSession = {
   dispose(): void;
   registerEvent(definition: PluginBusinessEventDefinition): () => void;
-  publishEvent(owner: string, type: string, input: PluginBusinessEventInput, connectionId?: string): Promise<string[]>;
+  publishEvent(owner: string, type: string, input: PluginBusinessEventInput, connectionId?: string, namedOwner?: true): Promise<string[]>;
+  listenEvent(type: string, handler: PluginBusinessEventHandler): () => void;
   registerTrigger(definition: PluginWorkflowTriggerDefinition): () => void;
   registerExecutor(definition: PluginWorkflowExecutorDefinition): () => void;
   registerTransport(definition: PluginTransportDefinition): () => void;
@@ -27,28 +31,113 @@ export type PluginIntegrationSession = {
   userConnectionSecret(owner: string, id: string, name: string): string | undefined;
 };
 
-export function openIntegrationSession(pluginId: string, permissions: readonly PluginPermission[]): PluginIntegrationSession {
+function deepFreeze(value: PluginJsonValue): PluginJsonValue {
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) deepFreeze(item);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
+ * The identity a listener's handler runs in, or `undefined` when the event must
+ * not reach it. The account comes from the published event, which the host
+ * stamped, never from its payload. It must still be an active account allowed
+ * to use the publisher AND the listener: a plugin's own job identity is no
+ * account, and an administrator gets no other account's events either, since
+ * the identity is the event's account and never the one holding the listener.
+ */
+function listenerIdentity(listenerId: string, publisherId: string, event: PluginBusinessEvent): PluginRequestIdentity | undefined {
+  const owner = event.identity.ownerUserId;
+  if (typeof owner !== 'string' || owner.startsWith('plugin:')) return undefined;
+  try {
+    integrationRequestIdentity(publisherId, owner);
+    return integrationRequestIdentity(listenerId, owner);
+  } catch { return undefined; }
+}
+
+function eventOwnerIdentity(pluginId: string, owner: string, namedOwner?: true): PluginRequestIdentity {
+  if (!namedOwner) return integrationRequestIdentity(pluginId, owner);
+  try {
+    const identity = integrationRequestIdentity(pluginId, owner);
+    if (identity.user) return identity;
+  } catch {
+    // Refuse unknown, disabled and inaccessible accounts with the same message.
+  }
+  throw new Error('Business event owner is unavailable');
+}
+
+export type PluginIntegrationSessionOptions = {
+  /** Full event names the manifest lists in `listens`. */
+  listens?: readonly string[];
+};
+
+export function openIntegrationSession(
+  pluginId: string, permissions: readonly PluginPermission[], options: PluginIntegrationSessionOptions = {},
+): PluginIntegrationSession {
   const revoke = grantIntegrationPermissions(pluginId, permissions);
   const scope = new PluginIntegrationScope(pluginId);
   const grants = new Set(permissions);
+  const listens = new Set(options.listens ?? []);
+  const subscriptions = new Set<() => void>();
+  const unloaded = new AbortController();
   let disposed = false;
   const assert = (permission: PluginPermission) => {
     if (disposed) throw new Error('Plugin integration session was unloaded');
     if (!grants.has(permission)) throw new Error(`Plugin ${pluginId} lacks ${permission}`);
   };
   return {
-    dispose() { if (disposed) return; disposed = true; revoke(); scope.dispose(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const stop of [...subscriptions]) stop();
+      unloaded.abort(new PluginIntegrationError('unloaded', `Plugin ${pluginId} was unloaded`));
+      revoke(); scope.dispose();
+    },
     registerEvent(definition) { assert('events:register'); return scope.register(integrationRegistries.events, definition).dispose; },
-    async publishEvent(owner, type, input, connectionId) {
-      assert('events:publish'); integrationRequestIdentity(pluginId, owner);
-      const connection = connectionId === undefined ? undefined : integrationService().get(pluginId, owner, connectionId);
-      if (connectionId !== undefined && !connection?.enabled) throw new Error('Connection unavailable for this owner');
-      const { publishPluginBusinessEvent } = await import('../workflows/plugin-triggers.js');
+    listenEvent(type, handler) {
+      assert('events:listen');
+      // The same refusal whether or not the publisher is installed: it says nothing about it.
+      if (typeof type !== 'string' || !listens.has(type)) throw new Error(`Plugin ${pluginId} does not list this event in \`listens\``);
+      if (typeof handler !== 'function') throw new PluginIntegrationError('invalid', 'handler must be a function');
+      const remove = integrationRegistries.listeners.subscribe({
+        pluginId, type,
+        async deliver(event, publisherId, publisherSignal) {
+          if (disposed) return;
+          assertIntegrationPermission(pluginId, 'events:listen');
+          const identity = listenerIdentity(pluginId, publisherId, event);
+          if (!identity) return;
+          const received: PluginReceivedBusinessEvent = Object.freeze({
+            id: event.id, type: event.type, occurredAt: event.occurredAt,
+            // A copy per listener: one listener cannot change what the next one reads.
+            payload: deepFreeze(structuredClone(event.payload)),
+            identity: Object.freeze({ ownerUserId: identity.ownerUserId! }),
+          });
+          if (publisherSignal.aborted) return;
+          // Bounded: a handler that never settles must not hold this plugin's queue forever.
+          // A running handler finishes even if the publisher unloads; this plugin's unload cuts it.
+          try { await callIntegration(() => runPluginRequest(identity, () => handler(received)), { signals: [unloaded.signal] }); }
+          catch (error) { if (!unloaded.signal.aborted) throw error; }
+        },
+      });
+      let active = true;
+      const stop = () => {
+        if (!active) return;
+        active = false;
+        subscriptions.delete(stop);
+        remove();
+      };
+      subscriptions.add(stop);
+      return stop;
+    },
+    async publishEvent(owner, type, input, connectionId, namedOwner) {
       const authorize = () => {
         assert('events:publish');
-        const identity = integrationRequestIdentity(pluginId, owner);
+        if (namedOwner) assert('events:publish:users');
+        const identity = eventOwnerIdentity(pluginId, owner, namedOwner);
         if (owner !== `plugin:${pluginId}` && !viewerAllows(identity.viewer, 'events:publish')) throw new Error('Owner lacks events:publish');
         if (connectionId !== undefined && !integrationService().get(pluginId, owner, connectionId)?.enabled) throw new Error('Connection unavailable for this owner');
+        return identity;
       };
       return publishPluginBusinessEvent(pluginId, type, owner, input, connectionId, authorize);
     },

@@ -22,7 +22,8 @@ export const tools = [
     description:
       'Assigns the agent (and optionally backend, model, permission mode) that runs a role on a project ' +
       '(CLI `timon project set-role`). An empty `agent` clears the role. Run it BEFORE dispatching tasks of that type: ' +
-      'a project with no role holder makes every dispatch fail.',
+      'a project with no role holder makes every dispatch fail. An agent whose cwd differs from the project\'s is refused ' +
+      'unless `force: true`, for an agent meant to serve several projects. Needs projects:manage.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -32,6 +33,10 @@ export const tools = [
         backend: { type: 'string', description: 'See backends_list.' },
         model: { type: 'string' },
         permission_mode: { type: 'string', description: 'default, acceptEdits or bypassPermissions.' },
+        force: {
+          type: 'boolean',
+          description: 'Pin an agent whose cwd differs from the project\'s (a shared agent, e.g. a researcher serving every project).',
+        },
       },
       required: ['slug', 'role', 'agent'],
     },
@@ -163,6 +168,8 @@ export const handlers = {
   async project_set_role(args, { call }) {
     const body = args.agent === '' ? {} : { agent: args.agent };
     for (const key of ['backend', 'model', 'permission_mode']) if (args[key] !== undefined) body[key] = args[key];
+    // The route only honours a literal `true`; anything else stays off the body.
+    if (args.force === true) body.force = true;
     return (await call('PATCH', `/api/projects/${enc(args.slug)}/roles/${enc(args.role)}`, body)).roles;
   },
   async project_integration_get(args, { call }) {

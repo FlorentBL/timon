@@ -17,9 +17,9 @@ process.on('exit', () => rmSync(TMP_HOME, { recursive: true, force: true }));
 const { AcpSessionDriver } = await import('./driver.js');
 const { defineProvider } = await import('./provider.js');
 const { acpExtensionCards, acpExtensionMethodProblem, PLAN_APPROVE_LABEL, PLAN_REJECT_LABEL } = await import('./extensions.js');
-const { createAcpReplayPeer } = await import('../../../../packages/sdk/src/testing/acp-checks.js');
+const { createAcpReplayPeer } = await import('../../../../packages/provider-testing/src/acp-checks.js');
 type Handler = import('./extensions.js').AcpExtensionHandler;
-type Step = import('../../../../packages/sdk/src/testing/acp-checks.js').AcpScriptStep;
+type Step = import('../../../../packages/provider-testing/src/acp-checks.js').AcpScriptStep;
 
 const INIT: Step = { on: 'initialize', reply: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } };
 const NEW: Step = { on: 'session/new', reply: { sessionId: 's-1' } };

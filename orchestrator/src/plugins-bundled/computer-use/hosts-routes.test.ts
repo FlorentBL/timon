@@ -19,7 +19,7 @@ import { issuePairingCode, redeemPairingCode } from '../../users/devices.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { registerComputerRoutes } from './routes.js';
-import { resetHostsForTests, setHostTimingForTests } from './hosts.js';
+import { getHost, resetHostsForTests, setHostTimingForTests } from './hosts.js';
 
 const alice = createTestAccount(dbApi, { email: 'hosts-alice@example.test', name: 'Alice', passwordHash: 'unused' });
 const bob = createTestAccount(dbApi, { email: 'hosts-bob@example.test', name: 'Bob', passwordHash: 'unused' });
@@ -100,6 +100,7 @@ test('hello validates its body and registers the host; the list is for people an
   const list = await call('GET', '/hosts', 'user');
   assert.equal(list.status, 200);
   assert.deepEqual(list.json.hosts.map((h: any) => [h.id, h.name, h.platform, h.online]), [[mac.id, 'Alice Mac', 'darwin', true]]);
+  assert.equal(list.json.thisMachine, (await import('node:os')).hostname());
   assert.equal((await call('GET', '/hosts', 'anonymous')).status, 401);
   assert.equal((await call('GET', '/hosts', 'remote')).status, 403);
   assert.equal((await call('GET', '/hosts', 'daemon')).status, 403);
@@ -128,7 +129,7 @@ test('an agent aimed at a host sends its command through the host\'s queue and g
   assert.ok(commandId);
   assert.deepEqual(rest, {
     agent: 'remote-agent', missionId: next.json.missionId, command: 'click', args: { x: 3, y: 4 },
-    allowedApps: [{ app: 'Notes', mode: 'background' }, { app: 'Discord', mode: 'foreground' }],
+    allowedApps: [{ app: 'Notes', mode: 'background' }, { app: 'Discord', mode: 'foreground' }], mode: 'background',
   });
   assert.deepEqual((await call('POST', '/hosts/result', 'mac', { id: next.json.id, ok: true, result: { clicked: true } })).json, { ok: true });
   const done = await sent;
@@ -225,7 +226,13 @@ test('a local agent whose desktop is absent is told where it runs and how to aim
     const json = await res.json() as { code: string; error: string };
     assert.equal(res.status, 503);
     assert.equal(json.code, 'computer_unavailable');
-    assert.match(json.error, /This agent runs on .+; to control another computer, set its target machine\./);
+    assert.match(json.error, /This agent runs on .+, which has no Timon screen\./);
+    // The one host known to this person is named, with the two settings and the way to ask the user.
+    assert.match(json.error, /Computers that already share with this machine: Alice Mac \((online|offline)\)\./);
+    assert.match(json.error, /turn on sharing with .+ in the Machines settings/);
+    assert.match(json.error, /target machine in the agent's settings/);
+    assert.match(json.error, /computer_use_propose/);
+    assert.match(json.error, /Do not try to install a daemon on another computer\./);
   } finally { realServer.close(); }
 });
 
@@ -238,4 +245,13 @@ test('the agent-side journal names the target machine and never the typed text',
   assert.ok(entry);
   assert.deepEqual(entry.args, { length: 14, machine: 'Alice Mac' });
   assert.doesNotMatch(JSON.stringify(entry), /journal-secret/);
+});
+
+test('a host announces the agents whose request waits for its person; a malformed list is refused', async () => {
+  resetHostsForTests();
+  assert.equal((await call('POST', '/hosts/hello', 'mac', { name: 'Alice Mac', platform: 'darwin', status: {}, pending: ['bot'] })).status, 200);
+  assert.deepEqual(getHost(mac.id)?.pendingAgents, ['bot']);
+  assert.equal((await call('POST', '/hosts/hello', 'mac', { name: 'Alice Mac', platform: 'darwin', status: {}, pending: [1] })).status, 400);
+  await hello();
+  assert.deepEqual(getHost(mac.id)?.pendingAgents, []);
 });

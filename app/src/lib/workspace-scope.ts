@@ -25,6 +25,17 @@ export async function sharedPresetsScope(owner: string, view: string): Promise<s
   return `${await workspaceScope(owner, view, null)}.${SHARED_PRESETS_SUFFIX}`;
 }
 
+/**
+ * Views that took over a former page, by pathname: the page's own rows, kept
+ * under its pathname, hand their arrangement over to the view's once.
+ *
+ * The project grid was `/projects`; it is now the Projects view of `/agents`,
+ * which reads the rows of `/agents` (the view is a query, not a pathname).
+ */
+export const FORMER_VIEWS: Readonly<Record<string, string>> = {
+  '/agents': '/projects',
+};
+
 /** The keys of one workspace: its own, and those its rows had before. */
 export type WorkspaceKeys = {
   key: string;
@@ -32,6 +43,9 @@ export type WorkspaceKeys = {
   /** `key` and `sharedKey` hashed with `previousOwner`, `null` without one. */
   previousKey: string | null;
   previousSharedKey: string | null;
+  /** `key` and `sharedKey` of the page this view took over (`FORMER_VIEWS`), `null` for any other view. */
+  formerKey: string | null;
+  formerSharedKey: string | null;
 };
 
 /**
@@ -42,13 +56,16 @@ export type WorkspaceKeys = {
  * (`lib/layout-handover.ts`), and the presets list the menu folds in.
  */
 export async function workspaceKeys(owner: string, previousOwner: string | null, view: string, project: string | null): Promise<WorkspaceKeys> {
-  const [key, sharedKey, previousKey, previousSharedKey] = await Promise.all([
+  const former = FORMER_VIEWS[view] ?? null;
+  const [key, sharedKey, previousKey, previousSharedKey, formerKey, formerSharedKey] = await Promise.all([
     workspaceScope(owner, view, project),
     sharedPresetsScope(owner, view),
     previousOwner ? workspaceScope(previousOwner, view, project) : null,
     previousOwner ? sharedPresetsScope(previousOwner, view) : null,
+    former ? workspaceScope(owner, former, project) : null,
+    former ? sharedPresetsScope(owner, former) : null,
   ]);
-  return { key, sharedKey, previousKey, previousSharedKey };
+  return { key, sharedKey, previousKey, previousSharedKey, formerKey, formerSharedKey };
 }
 
 /** Suffix the rail already wrote under each view key. Reused so leftovers stay readable. */

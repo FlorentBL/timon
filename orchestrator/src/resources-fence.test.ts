@@ -8,7 +8,7 @@ import './test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,13 +21,13 @@ import { createSeatbeltFence } from './host/darwin.js';
 import { SANDBOX_EXEC } from './host/seatbelt.js';
 import { createLinuxHost } from './host/linux.js';
 import { hasSystemd } from './host/systemd.js';
-import { systemWritableFolders, type FencePolicy } from './host/isolation.js';
+import { resolveFence, systemWritableFolders, type FencePolicy } from './host/isolation.js';
 import { TIMON_HOME, WORKSPACE_DIR, agentDir } from './paths.js';
 import { configuredAgentCwd } from './agent-config.js';
 import type { HostFence, HostFenceProbe, HostFenceWitness } from './host/types.js';
 import {
   fenceLaunchFailure, launchErrorStatus, missionLaunchErrorBody, fenceMissionCommand, fencePolicyFile, fenceWitnessFailure, hostFenceStatus, MissionFenceRefusedError, noteFenceLaunchFailure,
-  missionFenceExpected, resetFenceLaunchFailureForTest, watchFencedLaunch, wrapMissionLaunch, type MissionFenceOutcome,
+  missionFenceExpected, missionUnixSocketsDenied, resetFenceLaunchFailureForTest, watchFencedLaunch, wrapMissionLaunch, type MissionFenceOutcome,
 } from './resources.js';
 
 // The fence checks every grant on the path it resolves to: the tree exists,
@@ -106,6 +106,20 @@ test('a fence that answers wraps the CLI, with the policy under the folder no mi
   assert.equal(fence.policies[0]?.enabled, true);
   assert.ok(fence.policies[0]?.rw.includes(TARGET.cwd), 'the policy is the daemon\'s own projection of the target');
   assert.deepEqual(warnings, []);
+});
+
+test('an unguarded launch hands the launcher the fence that keeps only Timon\'s own files', () => {
+  const fence = fakeFence({ available: true, abi: 6 });
+  const launch = fenceMissionCommand('/usr/bin/claude', ['-p'], 'unit-u1', { ...TARGET, unguarded: true }, { mode: 'auto', fence, warn: () => {} });
+  const policy = fence.policies[0];
+  assert.equal(policy?.unguarded, true);
+  assert.equal(policy?.unixSockets, 'allow');
+  assert.ok(policy?.deny.includes(TH), 'the Timon home stays refused');
+  assert.equal(launch.fence?.state === 'fenced' && launch.fence.policy, policy, 'a refusal is checked against that very policy');
+  const guarded = fakeFence({ available: true, abi: 6 });
+  fenceMissionCommand('/usr/bin/claude', ['-p'], 'unit-u2', TARGET, { mode: 'auto', fence: guarded, warn: () => {} });
+  assert.equal(guarded.policies[0]?.unguarded, undefined);
+  assert.equal(guarded.policies[0]?.unixSockets, 'deny');
 });
 
 /* ── A CLI's own sandbox under the fence (`PermissionStrategy.nestedSandbox`) ── */
@@ -338,14 +352,17 @@ test('through every exec-ing layer and a stand-in launcher, the pid spawned is t
 test('the mission\'s own folders are made before the policy, so the fence grants them', () => {
   const fence = fakeFence({ available: true });
   const warnings: string[] = [];
-  const launch = fenceMissionCommand('/usr/bin/claude', [], 'unit-4', { ...TARGET, agent: 'coder' }, {
+  const launch = fenceMissionCommand('/usr/bin/opencode', [], 'unit-4', { ...TARGET, agent: 'coder', providerPlugin: 'provider-acp' }, {
     mode: 'auto', fence, warn: (l) => warnings.push(l),
   });
   const tmpDir = join(TH, 'tmp', 'missions', MISSION);
+  const cache = join(TH, 'provider-cache', '.shared', 'provider-acp');
   assert.ok(launch.fence?.state === 'fenced' && launch.fence.tmpDir === tmpDir);
   assert.ok(existsSync(tmpDir) && existsSync(join(TH, 'agents', 'coder', 'memory')));
   assert.ok(fence.policies[0]?.rw.includes(tmpDir));
   assert.ok(fence.policies[0]?.rw.includes(join(TH, 'agents', 'coder', 'memory')));
+  assert.ok(existsSync(cache) && fence.policies[0]?.rw.includes(cache), 'a cache nobody used yet is made and granted');
+  assert.equal(existsSync(join(TH, 'provider-cache', 'provider-acp', 'profiles')), false);
   // Scratch folders this provider never made are not worth a line at every turn.
   assert.deepEqual(warnings, []);
 });
@@ -786,6 +803,69 @@ process.stderr.write('timon-fence: cannot apply the Landlock ruleset: Operation 
 process.exit(71);
 `;
 
+test('a running Landlock pilot can commit in and remove its new checkout, while sibling series stay closed', { skip: realSkip }, async () => {
+  const { root, fence } = realFenceRoot('fence-series-');
+  const home = join(root, 'home');
+  const th = join(home, '.timon');
+  const repo = join(home, 'repo');
+  const seriesRoot = join(th, 'series-worktrees');
+  const other = join(seriesRoot, 'other-pilot');
+  const checkout = join(seriesRoot, MISSION, 'checkout');
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  try {
+    mkdirSync(repo, { recursive: true });
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'note'), 'other pilot\n');
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'init');
+    git('branch', 'pilot');
+
+    const script = String.raw`
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const { join } = require('node:path');
+      const { execFileSync } = require('node:child_process');
+      const [repo, seriesRoot, other, checkout] = process.argv.slice(1);
+      const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' });
+      process.stdin.once('data', () => {
+        assert.throws(() => fs.readdirSync(seriesRoot), { code: 'EACCES' });
+        assert.throws(() => fs.readFileSync(join(other, 'note')), { code: 'EACCES' });
+        fs.writeFileSync(join(checkout, 'work.txt'), 'pilot work\n');
+        git(checkout, 'add', 'work.txt');
+        git(checkout, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'pilot work');
+        git(checkout, 'push', '-q', '.', 'HEAD:refs/heads/pilot');
+        git(repo, 'worktree', 'remove', checkout);
+      });
+      process.stdout.write('ready\n');
+    `;
+    const launch = fenceMissionCommand(process.execPath, ['-e', script, repo, seriesRoot, other, checkout], 'unit-series', {
+      timonHome: th, home, cwd: repo, missionId: MISSION, pilotSeriesId: MISSION,
+    }, { mode: 'enforce', fence });
+    assert.ok(launch.fence?.state === 'fenced');
+    const child = spawn(launch.cmd, launch.args, { cwd: repo, env: { ...process.env, HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+    const closed = once(child, 'close');
+    try {
+      const ready = await Promise.race([once(child.stdout, 'data'), closed.then(() => [])]);
+      assert.equal(String(ready[0]), 'ready\n', stderr);
+      git('worktree', 'add', '-q', '--detach', '--', checkout, 'pilot');
+      child.stdin.end('checkout ready');
+      const [code] = await closed;
+      assert.equal(code, 0, stderr);
+      assert.equal(git('show', 'pilot:work.txt'), 'pilot work');
+      assert.ok(!existsSync(checkout));
+      assert.ok(existsSync(join(seriesRoot, MISSION)), 'the same grant still covers another checkout');
+    } finally {
+      child.stdin.end();
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await closed;
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the real launcher: a fenced CLI that imitates its failure does not turn the fence off', { skip: realSkip }, async () => {
   const { root, fence } = realFenceRoot('fence-forge-');
   try {
@@ -961,6 +1041,43 @@ test('a launch is expected fenced against the keychain only with a ready fence a
   assert.equal(missionFenceExpected({ agent: 'coder' }, on(isolation('auto', { writable: ['~/'] }))), false, 'the whole home, globally');
   assert.equal(missionFenceExpected({ agent: 'coder' }, on(isolation('auto', { writable: ['~/Library/Caches'] }))), true, 'a sibling folder');
   assert.equal(missionFenceExpected({ agent: 'coder' }, { ...on(byAgent), platform: 'linux' }), true, 'no such store off macOS');
+  // An unguarded mission's fence writes the whole home: the CLI renews its entry in place.
+  assert.equal(missionFenceExpected({ agent: 'other', unguarded: true }, on(isolation('auto'))), false, 'an unguarded mission');
+  assert.equal(missionFenceExpected({ agent: 'other', unguarded: false }, on(isolation('auto'))), true);
+});
+
+test('a launch is told its fence refuses Unix sockets only when a ready fence refuses them to that mission', () => {
+  const isolation = (filesystem: 'auto' | 'off', extra: Record<string, unknown> = {}) =>
+    TimonConfigSchema.parse({ host: { isolation: { filesystem, ...extra } } });
+  const ready = fakeFence({ available: true, abi: 6 });
+  const on = (cfg: ReturnType<typeof isolation>, fence: HostFence | undefined = ready) => ({ cfg, fence });
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, on(isolation('auto'))), true, 'the default refuses them');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, on(isolation('off'))), false, 'isolation off');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, on(isolation('auto'), fakeFence({ available: false, reason: 'no Landlock' }))), false,
+    'a machine without the mechanism launches unfenced in `auto`');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder' }, { ...on(isolation('auto')), fence: undefined }), false, 'no fence on this OS');
+  assert.equal(missionUnixSocketsDenied({ agent: 'coder', unguarded: true }, on(isolation('auto'))), false, 'an unguarded mission');
+
+  const cases: Array<[ReturnType<typeof isolation>, { agent: string; project?: string; unguarded?: boolean; providerUnixSockets?: boolean }, boolean]> = [
+    [isolation('auto'), { agent: 'coder' }, true],
+    [isolation('auto', { unixSockets: 'allow' }), { agent: 'coder' }, false],
+    [isolation('auto', { exceptions: { agents: { coder: { unixSockets: 'allow' } } } }), { agent: 'coder' }, false],
+    [isolation('auto', { exceptions: { agents: { coder: { unixSockets: 'allow' } } } }), { agent: 'other' }, true],
+    [isolation('auto', { exceptions: { projects: { site: { unixSockets: 'allow' } } } }), { agent: 'coder', project: 'site' }, false],
+    // The agent's exception wins over its project's.
+    [isolation('auto', { exceptions: { projects: { site: { unixSockets: 'allow' } }, agents: { coder: { unixSockets: 'deny' } } } }), { agent: 'coder', project: 'site' }, true],
+    [isolation('auto', { unixSockets: 'deny' }), { agent: 'coder', unguarded: true }, false],
+    // The provider asked for them on this launch (`PermissionStrategy.fenceUnixSockets`), over any exception.
+    [isolation('auto'), { agent: 'coder', providerUnixSockets: true }, false],
+    [isolation('auto', { exceptions: { agents: { coder: { unixSockets: 'deny' } } } }), { agent: 'coder', providerUnixSockets: true }, false],
+    [isolation('auto'), { agent: 'coder', providerUnixSockets: false }, true],
+  ];
+  for (const [cfg, target, denied] of cases) {
+    const said = JSON.stringify(target);
+    assert.equal(missionUnixSocketsDenied(target, on(cfg)), denied, said);
+    // What the provider is told is what the launch then resolves.
+    assert.equal(resolveFence(cfg, { ...TARGET, ...target }).unixSockets === 'deny', denied, `policy, ${said}`);
+  }
 });
 
 test('an exception on a folder that does not exist is said once, naming the setting', async () => {

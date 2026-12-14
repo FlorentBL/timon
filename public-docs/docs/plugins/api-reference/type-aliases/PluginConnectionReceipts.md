@@ -5,6 +5,8 @@
 
 > **PluginConnectionReceipts** = `object`
 
+Read-only follow-up of a messaging connection's receipts (`ctx.connections.receipts`), available from apiVersion 14.
+
 ## Properties
 
 ### counts
@@ -16,3 +18,5 @@
 ### receipts
 
 > `readonly` **receipts**: [`PluginIntegrationReceipt`](PluginIntegrationReceipt.md)[]
+
+Newest first, failed ones before retrying ones.

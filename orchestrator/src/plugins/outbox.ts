@@ -31,10 +31,10 @@ import { signStandard } from '../triggers/signature.js';
 
 import type {
   PluginOutboxTarget, PluginOutboxOptions, PluginOutboxEntry, PluginOutboxErrorCode,
-} from './contract/outbox.js';
+} from './sdk-contract/outbox.js';
 export type {
   PluginOutboxMethod, PluginOutboxTarget, PluginOutboxOptions, PluginOutboxEntry, PluginOutboxErrorCode,
-} from './contract/outbox.js';
+} from './sdk-contract/outbox.js';
 
 export const PLUGIN_OUTBOX_MAX_ATTEMPTS = 10;
 /** A body bigger than this is refused at post: the receiver is not a file store. */

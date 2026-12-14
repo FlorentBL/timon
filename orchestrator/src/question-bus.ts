@@ -1,7 +1,8 @@
 /**
  * Lifecycle of the questions an agent asks the human (`question`, `kanban_plan`
- * — the `ask_user` cards of `permissions.ts`), for the readers that are not the
- * conversation: the plugin events `question_pending` / `question_resolved`.
+ * — the `ask_user` cards of `permissions.ts` — and the MCP elicitations of
+ * `elicitations.ts`), for the readers that are not the conversation: the plugin
+ * events `question_pending` / `question_resolved` (forms only).
  *
  * The mission transcript carries `permission_*` events whose payloads are not
  * enough to rebuild a card once it is gone (the resolved one has no questions),
@@ -12,20 +13,30 @@
  */
 import { EventEmitter } from 'node:events';
 import type { DecisionOrigin } from './permissions.js';
+import type { ElicitationView } from './elicitations.js';
 
-export type QuestionKind = 'question' | 'series_plan';
+/** A form the agent opened itself (`ask_user`). */
+export type FormQuestionKind = 'question' | 'series_plan';
+/** `elicitation`: an MCP server asks the user to confirm or fill in (`elicitations.ts`). */
+export type QuestionKind = FormQuestionKind | 'elicitation';
 
-/** The card as it was when the event happened. `input` is the `ask_user` payload. */
-export type QuestionSnapshot = Readonly<{
+type SnapshotBase = {
   id: string;
   missionId: string;
   agent: string;
-  kind: QuestionKind;
-  input: unknown;
   createdAt: number;
-  /** When an unattended mission will refuse it by itself; `null` = never. */
+  /** When it will be closed for nobody answered; `null` = never. */
   expiresAt: number | null;
-}>;
+};
+
+/** The card as it was when the event happened. `input` is the `ask_user` payload. */
+export type FormQuestionSnapshot = Readonly<SnapshotBase & { kind: FormQuestionKind; input: unknown }>;
+
+/** An elicitation as the user sees it: `input` is its `ElicitationView`. Never a
+ *  plugin's to answer — a confirmation the MCP server asked of the person. */
+export type ElicitationSnapshot = Readonly<SnapshotBase & { kind: 'elicitation'; input: ElicitationView }>;
+
+export type QuestionSnapshot = FormQuestionSnapshot | ElicitationSnapshot;
 
 /** Who closed the card: `user` (account id when known), `plugin` (plugin id), `system`. */
 export type QuestionActor = Readonly<{ kind: 'user' | 'plugin' | 'system' | 'unknown'; id: string | null }>;

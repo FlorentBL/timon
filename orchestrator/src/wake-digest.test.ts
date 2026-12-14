@@ -71,6 +71,15 @@ test('the review verdict survives the truncation of the comment', () => {
   assert.ok(out.length < 5_000, 'a 50 kB report must not drown the digest');
 });
 
+test('a review that stops its chain on the cap tells the pilot not to requeue it', () => {
+  const capped = { ...REVIEW_RETURN, done_comment: 'verdict: changes_requested', review_cap_reached: 3 };
+  const out = formatInboxDigest([msg(capped)]);
+  assert.match(out, /Verdict: changes_requested/);
+  assert.match(out, /Review cap reached: this chain ran its 3 review rounds/);
+  assert.match(out, /do not requeue any task of the chain/);
+  assert.doesNotMatch(formatInboxDigest([msg({ ...capped, review_cap_reached: undefined })]), /Review cap reached/);
+});
+
 test('truncateComment keeps the 1st line whole, even longer than the cap', () => {
   const oneLine = 'verdict: pass — ' + 'y'.repeat(2_000);
   const out = truncateComment(oneLine + '\nsuite\n' + 'z'.repeat(2_000));

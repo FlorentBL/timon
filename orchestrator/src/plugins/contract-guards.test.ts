@@ -1,5 +1,5 @@
 /**
- * The plugin contract (`plugins/contract/`) is written by hand, so the daemon can
+ * The plugin contract (`packages/sdk/src/contract/`) is written by hand, so the daemon can
  * change without it: a field added to a schema, a value to a constant list. Where
  * a contract type has a twin in the implementation, a guard proves both are the
  * same type, `Assert<Equals<…>>` (`type-equality.ts`): identity, so a change on
@@ -19,7 +19,9 @@
  *
  * Reading is syntactic: a guard names the contract type through an import of the
  * leaf that declares it, and its twin through its own declaration or an import
- * of the module that declares it.
+ * of the module that declares it. The daemon reads the leaves through their
+ * declarations (`plugins/sdk-contract/*.d.ts`, generated from the SDK by
+ * `packages/sdk/scripts/gen-daemon-contract.mjs`): those are the leaves here.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +30,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
 const SRC = resolve(import.meta.dirname, '..');
-const CONTRACT = join(import.meta.dirname, 'contract');
+const CONTRACT = join(import.meta.dirname, 'sdk-contract');
 const rel = (p: string): string => relative(SRC, p).split('\\').join('/');
 
 /**
@@ -44,10 +46,13 @@ const DERIVED_TWINS: Record<string, string> = {
   PluginBrowserAnnotationDetail: 'browser-annotations.ts',
   PluginBrowserAnnotationEventKind: 'plugins/browser-annotation-events.ts',
   PluginBrowserRecordingEventKind: 'plugins/browser-recording-events.ts',
+  PluginGoogleEventKind: 'plugins/google-facade.ts',
+  PluginGoogleScope: 'plugins/manifest-contract-guards.ts',
   PluginMemoryEventKind: 'memory-rule-events.ts',
   PluginMissionEventKind: 'plugins/mission-events.ts',
   PluginProjectEventKind: 'plugins/project-events.ts',
   PluginQuestionEventKind: 'plugins/question-events.ts',
+  PluginStandalonePermission: 'plugins/manifest-contract-guards.ts',
   PluginTaskEventKind: 'plugins/task-events.ts',
   PluginTodoEventKind: 'plugins/todo-events.ts',
   PluginUiDocumentEventKind: 'plugins/ui-document-events.ts',
@@ -95,7 +100,8 @@ function scope(file: string, source: ts.SourceFile): Map<string, Ref> {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const specifier = statement.moduleSpecifier.text;
     if (!specifier.startsWith('.')) continue;
-    const target = resolve(dirname(file), specifier).replace(/\.js$/, '.ts');
+    const base = resolve(dirname(file), specifier).replace(/\.js$/, '');
+    const target = existsSync(`${base}.ts`) ? `${base}.ts` : `${base}.d.ts`;
     const bindings = statement.importClause?.namedBindings;
     if (!bindings || !ts.isNamedImports(bindings) || !existsSync(target)) continue;
     for (const element of bindings.elements) {
@@ -141,7 +147,7 @@ function guards(files: readonly string[]): Guard[] {
 
 const contractDir = rel(CONTRACT) + '/';
 const allSources = sources(SRC);
-const leaves = allSources.filter((f) => dirname(f) === CONTRACT);
+const leaves = readdirSync(CONTRACT).filter((f) => f.endsWith('.d.ts')).map((f) => join(CONTRACT, f));
 const implementation = allSources.filter((f) => dirname(f) !== CONTRACT && !f.endsWith('type-equality.ts'));
 
 /** What the leaves export of their own, as `leaf:name`. */
@@ -150,7 +156,7 @@ for (const leaf of leaves) {
   for (const [name, isExported] of ownDeclarations(parse(leaf))) if (isExported) contractExports.set(name, `${rel(leaf)}:${name}`);
 }
 
-/** Twins by name: a module outside `contract/` declaring its own type or constant of a contract name. */
+/** Twins by name: a module outside `sdk-contract/` declaring its own type or constant of a contract name. */
 function namedTwins(): Array<{ contract: Ref; twin: Ref }> {
   const twins: Array<{ contract: Ref; twin: Ref }> = [];
   for (const file of implementation) {

@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { apiErrorMessageOrNull } from '@/lib/api-error';
 import { t } from '@/lib/i18n';
 import { isZoneVisible, useCapabilities } from '@/lib/capabilities';
-import { gitRepoId, invalidateGit, useGit, type GitRemote, type GitRepo } from '@/lib/git-store';
+import { gitRepoId, refreshGit, useGit, type GitRemote, type GitRepo } from '@/lib/git-store';
 import { WIDGET_SELECT, WidgetButton } from '@/components/widget-toolbar';
 import { GitBranches } from './git-branches';
 import { GitGraphView } from './git-graph-view';
@@ -171,7 +171,7 @@ function HeadLine({ repoId, remote, publishOn }: { repoId: string | null; remote
         </span>
       )}
       <WidgetButton
-        onClick={invalidateGit}
+        onClick={refreshGit}
         disabled={loading}
         className={showRemote ? undefined : 'ml-auto'}
         title={t('chatPage.refresh')}

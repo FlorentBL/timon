@@ -16,7 +16,7 @@ User guide: `public-docs/docs/usage/import-agents.md`.
 ## The assistant
 
 Source → preview → result, in the plugin's settings category and in a dialog
-opened from `agents.toolbar` (Agents and Bots pages) and `onboarding.agent`.
+opened from `agents.action` (Agents page menu), `bots.rail.action` (Bots) and `onboarding.agent`.
 The preview lets the user rename each agent, pick its role (`research` by
 default), project and working folder, and leave out its identity, memory,
 skills, MCP servers, routines or team. Choices travel as `options` with

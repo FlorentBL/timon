@@ -104,6 +104,7 @@ test('project_update PUTs the meta of the slug, every key relayed', async () => 
     const keys = await schemaKeys(base, 'project_update');
     const args = Object.fromEntries(keys.map((k) => [k, k]));
     args.slug = 'my/proj';
+    args.status = 'archived';
     args.create_workspace = false;
     const reply = await rpc(base, { method: 'tools/call', params: { name: 'project_update', arguments: args } });
     assert.notEqual(reply.result?.isError, true);
@@ -120,6 +121,20 @@ test('project_update leaves unset fields out of the body', async () => {
   await withDaemon(async (base, seen) => {
     await rpc(base, { method: 'tools/call', params: { name: 'project_update', arguments: { slug: 'p', speech: '' } } });
     assert.deepEqual(seen[0]!.body, { workspace_policy: 'existing', speech: '' });
+  });
+});
+
+test('project_update relays status archived|active and refuses any other value', async () => {
+  await withDaemon(async (base, seen) => {
+    for (const status of ['archived', 'active']) {
+      const reply = await rpc(base, { method: 'tools/call', params: { name: 'project_update', arguments: { slug: 'p', status } } });
+      assert.notEqual(reply.result?.isError, true);
+    }
+    assert.deepEqual(seen.map((s) => s.body.status), ['archived', 'active']);
+    const bad = await rpc(base, { method: 'tools/call', params: { name: 'project_update', arguments: { slug: 'p', status: 'frozen' } } });
+    assert.equal(bad.result?.isError, true);
+    assert.match(bad.result!.content![0]!.text, /archived/);
+    assert.equal(seen.length, 2, 'a refused status never reaches the daemon');
   });
 });
 

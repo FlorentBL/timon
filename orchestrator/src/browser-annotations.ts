@@ -27,9 +27,9 @@ import {
 import type {
   BrowserAnnotationMetadata, BrowserAnnotationStatus, BrowserAnnotationDelivery, BrowserAnnotationOrigin,
   BrowserAnnotationSourceView, PluginBrowserAnnotationDetail,
-} from './plugins/contract/browser-annotations.js';
+} from './plugins/sdk-contract/browser-annotations.js';
 import type { Assert, Equals } from './type-equality.js';
-export type { BrowserAnnotationExternalRef, BrowserAnnotationMetadata, BrowserAnnotationStatus, BrowserAnnotationDelivery, BrowserAnnotationOrigin, BrowserAnnotationSourceView } from './plugins/contract/browser-annotations.js';
+export type { BrowserAnnotationExternalRef, BrowserAnnotationMetadata, BrowserAnnotationStatus, BrowserAnnotationDelivery, BrowserAnnotationOrigin, BrowserAnnotationSourceView } from './plugins/sdk-contract/browser-annotations.js';
 
 // The store of the browser module, not of `@timon/browser-annotations`: a `@settings/` row of any
 // other plugin is opened by the redaction pass and its whole value would become a redaction term.

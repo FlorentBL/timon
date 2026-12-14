@@ -33,14 +33,20 @@ import { expiryNotices, useLicense, type ExpiryNotice } from '@/lib/license';
 import { formatDate } from '@/lib/intl';
 import { t } from '@/lib/i18n';
 import type { UpdateStatusValue } from './update-status-context';
-import { useUpdateFlow, type UpdateFlowView } from './update-flow';
+import { useRemoteUpdate, type RemoteUpdateControl } from '@/lib/update-remote';
+import { remoteOf, useUpdateFlow, type UpdateFlowView } from './update-flow';
 import { UpdateDialogHost, updateDialogValue } from './update-dialog';
 
 export const UPDATE_NOTICE_PREFIX = 'update-';
 export const BUILD_END_NOTICE_PREFIX = 'build-ends-';
 
 /** What the flow is run for, or `null` when there is nothing to offer (no offer, a source build). */
-export function updateValue(status: UpdateStatus | null, offer: UpdateOffer | null, download: UpdateDownloadControl | null): UpdateStatusValue | null {
+export function updateValue(
+  status: UpdateStatus | null,
+  offer: UpdateOffer | null,
+  download: UpdateDownloadControl | null,
+  remote: RemoteUpdateControl | null = null,
+): UpdateStatusValue | null {
   if (!offer || !status || status.channel === 'dev') return null;
   const os = typeof navigator === 'undefined' ? null : clientOs(navigator.userAgent);
   return {
@@ -51,6 +57,7 @@ export function updateValue(status: UpdateStatus | null, offer: UpdateOffer | nu
     buildExpiresAt: status.buildExpiresAt,
     later: () => { remindLater(offer.version); },
     download,
+    remote,
   };
 }
 
@@ -96,7 +103,9 @@ export function UpdateNotice(): ReactElement {
   const store = useUpdateStore();
   const offer = visibleOffer(store);
   const download = useUpdateDownload(offer?.version ?? null);
-  const value = useMemo(() => updateValue(store.status, offer, download), [download, offer, store.status]);
+  // Without the shell's download here, the daemon updates its own machine.
+  const remote = useRemoteUpdate(offer?.version ?? null, download === null);
+  const value = useMemo(() => updateValue(store.status, offer, download, remote), [download, offer, remote, store.status]);
   const license = useLicense();
   const ending = useMemo(() => expiryNotices(license, Date.now()).find((item) => item.kind === 'build') ?? null, [license]);
 
@@ -114,10 +123,18 @@ export function UpdateNotice(): ReactElement {
   const startedRef = useRef(false);
   useEffect(() => {
     if (!windowOpen) { startedRef.current = false; return; }
-    if (startedRef.current || !download) return;
+    if (startedRef.current) return;
+    if (download) {
+      startedRef.current = true;
+      if (download.state.phase === 'idle') download.start();
+      return;
+    }
+    // On the server, through the flow: a refusal (missions, rights) is shown in the window.
+    const server = remoteOf(value);
+    if (!server) return;
     startedRef.current = true;
-    if (download.state.phase === 'idle') download.start();
-  }, [download, windowOpen]);
+    if (server.state.phase === 'idle') begin();
+  }, [begin, download, value, windowOpen]);
   const dialog = useMemo(
     () => (value && view ? updateDialogValue(value, view, () => { setWindowOpen(false); }) : null),
     [value, view],

@@ -77,7 +77,10 @@ async function call(method: string, who: Fake | null, body?: unknown): Promise<{
   return { status: res.status, text, json: text ? JSON.parse(text) as Record<string, unknown> : {} };
 }
 
-const OFFER = { email: 'Boss@Agency.example', locale: 'fr-FR' };
+const OFFER = {
+  email: 'Boss@Agency.example', locale: 'fr-FR', consent: true,
+  agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR', message: 'Hello',
+};
 
 test('an anonymous caller is refused on every route', async () => {
   assert.equal((await call('GET', null)).status, 401);
@@ -101,9 +104,17 @@ test('a mission, an API token and the CLI token never subscribe anyone', async (
 
 test('only an agency account may ask; a bad address is refused without being echoed', async () => {
   assert.equal((await call('POST', asSolo, OFFER)).status, 409);
-  const bad = await call('POST', asAgency, { email: 'not-an-address-zz9', locale: 'fr' });
+  const bad = await call('POST', asAgency, { ...OFFER, email: 'not-an-address-zz9', lastName: 'Secret-qq7\nname', phone: 'call-me-xx3' });
   assert.equal(bad.status, 400);
-  assert.doesNotMatch(bad.text, /zz9/);
+  assert.doesNotMatch(bad.text, /zz9|qq7|xx3/, 'no value typed in the form comes back');
+  assert.deepEqual([...(bad.json.fields as string[])].sort(), ['email', 'phone']);
+  assert.equal((await call('POST', asAgency, { ...OFFER, consent: false })).status, 400, 'the box not ticked: nothing goes');
+  const { consent: _consent, ...unticked } = OFFER;
+  assert.equal((await call('POST', asAgency, unticked)).status, 400);
+  const { country: _country, ...noCountry } = OFFER;
+  assert.equal((await call('POST', asAgency, noCountry)).status, 400);
+  assert.equal((await call('POST', asAgency, { ...OFFER, message: 'x'.repeat(2001) })).status, 400);
+  assert.equal((await call('POST', asAgency, { ...OFFER, message: '\u00e9'.repeat(9000) })).status, 413);
   assert.equal((await call('POST', asAgency, { ...OFFER, locale: 'klingon-xx' })).status, 400);
   assert.equal((await call('POST', asAgency, { ...OFFER, extra: 1 })).status, 400);
   assert.equal(posted.length, 0);
@@ -114,6 +125,10 @@ test('the person subscribes, reads their own state, and withdraws; another accou
   assert.equal(subscribed.status, 200);
   assert.equal(subscribed.json.state, 'subscribed');
   assert.equal(subscribed.json.email, 'boss@agency.example');
+  assert.deepEqual((posted[0] as { body: Record<string, unknown> }).body, {
+    email: 'boss@agency.example', usageKind: 'agency', locale: 'fr-FR', appVersion: (posted[0] as { body: { appVersion: string } }).body.appVersion,
+    consentVersion: '2026-12-01', agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR', message: 'Hello',
+  }, 'the site gets the application, never the consent flag');
   assert.equal((await call('GET', asSolo)).json.state, 'none');
   assert.equal((await call('GET', asAgency)).json.state, 'subscribed');
   assert.equal(JSON.stringify((await call('GET', asAgency)).json).includes('tok'), false, 'the withdrawal token never leaves the daemon');
