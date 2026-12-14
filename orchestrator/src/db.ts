@@ -145,6 +145,84 @@ function taskProjectSql(alias = ''): string {
   return `timon_task_project(${alias}project, ${alias}agent_name)`;
 }
 
+/**
+ * A mission's project: its task's own `project`, else the registered project
+ * holding its working directory, else its agent's. Installed with the task
+ * resolver (`project-fence.ts`); until then only the task's column counts.
+ */
+type MissionProjectResolver = (taskProject: string | null, cwdOverride: string | null, agentName: string) => string | null;
+const taskColumnOnly: MissionProjectResolver = (taskProject) => taskProject?.trim() || null;
+let missionProjectResolver: MissionProjectResolver = taskColumnOnly;
+
+export function setMissionProjectResolver(fn: MissionProjectResolver | null): void {
+  missionProjectResolver = fn ?? taskColumnOnly;
+}
+
+db.function('timon_mission_project', { deterministic: false }, (taskProject: unknown, cwd: unknown, agent: unknown) =>
+  missionProjectResolver(
+    typeof taskProject === 'string' ? taskProject : null,
+    typeof cwd === 'string' ? cwd : null,
+    typeof agent === 'string' ? agent : '',
+  ));
+
+function missionProjectSql(alias = ''): string {
+  return `timon_mission_project((SELECT mpt.project FROM tasks mpt WHERE mpt.id = ${alias}task_id), ${alias}cwd_override, ${alias}agent_name)`;
+}
+
+/**
+ * The scoped-read rule of a mission, in SQL: the owner rule (own rows, or
+ * `missions:read:all`), then project sharing on top. A conversation stays
+ * private to its owner even in a shared project; what sharing adds is a bound:
+ * once the install is members-only, neither ownership nor `:read:all` reaches
+ * a mission of a registered project the viewer may not see (an account removed
+ * from X loses X's conversations, its own included, which stay in X's history).
+ * `owner` says whether the owner column is constrained (an index hint needs it).
+ */
+export function missionScopeSql(
+  viewer: DbViewer | null | undefined,
+  alias = '',
+): { sql: string; params: unknown[]; owner: boolean } {
+  const owner = ownerSql(viewer, 'missions', `${alias}owner_user_id`);
+  const ownerScoped = owner.sql !== '1=1';
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return { ...owner, owner: ownerScoped };
+  const project = missionProjectSql(alias);
+  const bound = `(CASE WHEN ${project} IN (SELECT value FROM json_each(?)) THEN ${project} IN (SELECT value FROM json_each(?)) ELSE 1 END)`;
+  const params = [JSON.stringify([...scope.registered]), JSON.stringify([...scope.visible])];
+  return ownerScoped
+    ? { sql: `${owner.sql} AND ${bound}`, params: [...owner.params, ...params], owner: true }
+    : { sql: bound, params, owner: false };
+}
+
+/** Whether `viewer` reads every mission: no filter at all (the operator, a superadmin, an unbounded `:read:all`). */
+export function missionsUnbounded(viewer: DbViewer | null | undefined): boolean {
+  return missionScopeSql(viewer).sql === '1=1';
+}
+
+type MissionPlaceRow = { owner_user_id: string | null; task_id?: string | null; cwd_override?: string | null; agent_name: string };
+
+/** The JS twin of `missionScopeSql`, for a row already read. */
+export function missionRowVisible<T extends MissionPlaceRow>(row: T | undefined, viewer: DbViewer | null | undefined): T | undefined {
+  const own = rowVisible(row, viewer, 'missions');
+  if (!own) return undefined;
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return own;
+  const project = missionProjectOfRow(own);
+  if (!project || !scope.registered.has(project)) return own;
+  return scope.visible.has(project) ? own : undefined;
+}
+
+/** The project of a mission row (`missionProjectSql`), read in JS. */
+let taskProjectColumnStmt: Database.Statement | null = null;
+export function missionProjectOfRow(row: Pick<MissionPlaceRow, 'task_id' | 'cwd_override' | 'agent_name'>): string | null {
+  // Prepared on first use: the tasks table is created further down this module.
+  taskProjectColumnStmt ??= db.prepare('SELECT project FROM tasks WHERE id = ?');
+  const taskProject = row.task_id
+    ? (taskProjectColumnStmt.get(row.task_id) as { project: string | null } | undefined)?.project ?? null
+    : null;
+  return missionProjectResolver(taskProject, row.cwd_override ?? null, row.agent_name);
+}
+
 /** The scoped-read rule of a task (owner, `:read:all`, then project sharing). */
 export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'project' | 'agent_name'>>(
   row: T | undefined,
@@ -4090,7 +4168,7 @@ const markZombieFailedStmt = db.prepare(
 );
 const getMissionStmt = db.prepare(`SELECT * FROM missions WHERE id = ?`);
 const missionOwnersStmt = db.prepare(
-  `SELECT id, owner_user_id FROM missions WHERE id IN (SELECT value FROM json_each(?))`,
+  `SELECT id, owner_user_id, task_id, cwd_override, agent_name FROM missions WHERE id IN (SELECT value FROM json_each(?))`,
 );
 // Two columns, not `SELECT *`: the board reads it for every listed task, and a
 // mission row carries its whole prompt.
@@ -4320,7 +4398,7 @@ export function missionListQuery(
   origin: MissionOriginFilter | undefined,
   page: MissionListPage,
 ): { sql: string; params: unknown[] } | 'all' | 'none' {
-  const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+  const owner = missionScopeSql(viewer, 'm.');
   const scoped = owner.sql !== '1=1';
   const { taskId, before, wroteInto, archivedFor, pinnedOnly } = page;
   const archived = page.archived ?? 'hide';
@@ -4384,7 +4462,7 @@ export function missionListQuery(
   // prefer `idx_missions_task`, which visits the task's missions of every
   // account before the owner filter drops them; the scan time would then tell
   // a restricted reader whether another account's task exists (TIM-0161).
-  const hint = scoped && taskId !== undefined ? 'INDEXED BY idx_missions_owner_task' : '';
+  const hint = owner.owner && taskId !== undefined ? 'INDEXED BY idx_missions_owner_task' : '';
   return { sql: missionListSql(whereSql, hint), params };
 }
 const missionOriginStmt = db.prepare(
@@ -7429,7 +7507,11 @@ export const dbApi = {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
   },
   getMission(id: string, viewer?: DbViewer | null): MissionRow | undefined {
-    return rowVisible(getMissionStmt.get(id) as MissionRow | undefined, viewer, 'missions');
+    return missionRowVisible(getMissionStmt.get(id) as MissionRow | undefined, viewer);
+  },
+  /** The project a mission works for, the one its scoped reads are bounded by (`missionScopeSql`). */
+  missionProjectOf(mission: Pick<MissionPlaceRow, 'task_id' | 'cwd_override' | 'agent_name'>): string | null {
+    return missionProjectOfRow(mission);
   },
   /**
    * Which of these missions the viewer may read, by the rule of `getMission`,
@@ -7438,8 +7520,8 @@ export const dbApi = {
    */
   readableMissionIds(ids: readonly string[], viewer?: DbViewer | null): Set<string> {
     if (ids.length === 0) return new Set();
-    const rows = missionOwnersStmt.all(JSON.stringify([...new Set(ids)])) as Array<{ id: string; owner_user_id: string | null }>;
-    return new Set(rows.filter((row) => rowVisible(row, viewer, 'missions')).map((row) => row.id));
+    const rows = missionOwnersStmt.all(JSON.stringify([...new Set(ids)])) as Array<MissionPlaceRow & { id: string }>;
+    return new Set(rows.filter((row) => missionRowVisible(row, viewer)).map((row) => row.id));
   },
   /** Agent, `source_meta` and LLM pair of a mission, for the board (TIM-0109, #1109). The
    *  caller has already checked the task the mission runs. */
@@ -7671,7 +7753,7 @@ export const dbApi = {
     if (typeof opts.since === 'number') { where.push('s.ts >= ?'); params.push(opts.since); }
     if (typeof opts.until === 'number') { where.push('s.ts <= ?'); params.push(opts.until); }
     {
-      const owner = ownerSql(opts.viewer, 'missions', 'm.owner_user_id');
+      const owner = missionScopeSql(opts.viewer, 'm.');
       if (owner.sql !== '1=1') {
         where.push(owner.sql);
         params.push(...owner.params);
@@ -7719,7 +7801,7 @@ export const dbApi = {
       where.push(`m.agent_name IN (${opts.agents.map(() => '?').join(', ')})`);
       params.push(...opts.agents);
     }
-    const owner = ownerSql(opts.viewer, 'missions', 'm.owner_user_id');
+    const owner = missionScopeSql(opts.viewer, 'm.');
     if (owner.sql !== '1=1') {
       where.push(owner.sql);
       params.push(...owner.params);
@@ -7756,7 +7838,7 @@ export const dbApi = {
   listMissionRowsByIds(ids: readonly string[], viewer?: DbViewer | null): MissionListRow[] {
     const wanted = [...new Set(ids)].slice(0, 500);
     if (!wanted.length) return [];
-    const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+    const owner = missionScopeSql(viewer, 'm.');
     const where = `WHERE m.id IN (${wanted.map(() => '?').join(', ')})${owner.sql === '1=1' ? '' : ` AND ${owner.sql}`}`;
     return db.prepare(missionListSql(where)).all(...wanted, ...owner.params, wanted.length) as MissionListRow[];
   },
@@ -7768,7 +7850,7 @@ export const dbApi = {
    * full list, minus the 300 briefs and per-row aggregates.
    */
   listLatestMissionCandidates(agent: string, viewer?: DbViewer | null, window = 300, archivedFor?: string): LatestMissionCandidate[] {
-    const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+    const owner = missionScopeSql(viewer, 'm.');
     // The person's archived missions are out of their list, so out of this pick too (TODO #1228).
     const archive = archivedFor
       ? `AND NOT EXISTS (SELECT 1 FROM mission_user_state us
@@ -7800,10 +7882,11 @@ export const dbApi = {
    * install, and /api/agents/active runs this every few seconds per window.
    */
   listActiveMissions(endedSince: number, viewer?: DbViewer | null): ActiveMissionRow[] {
-    const owner = ownerSql(viewer, 'missions', 'owner_user_id');
-    return (owner.sql === '1=1'
-      ? listActiveMissionsStmt.all(endedSince)
-      : listActiveMissionsOwnedStmt.all(endedSince, ...owner.params)) as ActiveMissionRow[];
+    const owner = missionScopeSql(viewer);
+    if (owner.sql === '1=1') return listActiveMissionsStmt.all(endedSince) as ActiveMissionRow[];
+    // The owner alone: the prepared statement; a project bound on top: built here.
+    if (owner.owner && owner.params.length === 1) return listActiveMissionsOwnedStmt.all(endedSince, ...owner.params) as ActiveMissionRow[];
+    return db.prepare(`${ACTIVE_MISSIONS_SQL} AND ${owner.sql}`).all(endedSince, ...owner.params) as ActiveMissionRow[];
   },
   /**
    * Missions started per agent and per day, for the seven days whose local
@@ -7812,11 +7895,12 @@ export const dbApi = {
    */
   missionStartsByDay(dayStarts: readonly number[], viewer?: DbViewer | null): Array<{ agent_name: string; day: number; n: number }> {
     if (dayStarts.length !== 7) throw new Error('missionStartsByDay expects seven day starts');
-    const owner = ownerSql(viewer, 'missions', 'owner_user_id');
+    const owner = missionScopeSql(viewer);
     const days = Object.fromEntries(dayStarts.map((start, i) => [`d${i}`, start]));
-    return (owner.sql === '1=1'
-      ? missionStartsByDayStmt.all(days)
-      : missionStartsByDayOwnedStmt.all({ ...days, owner: owner.params[0] })) as Array<{ agent_name: string; day: number; n: number }>;
+    type Row = { agent_name: string; day: number; n: number };
+    if (owner.sql === '1=1') return missionStartsByDayStmt.all(days) as Row[];
+    if (owner.owner && owner.params.length === 1) return missionStartsByDayOwnedStmt.all({ ...days, owner: owner.params[0] }) as Row[];
+    return db.prepare(`${MISSION_STARTS_BY_DAY_SQL} AND ${owner.sql} GROUP BY agent_name, day`).all(...owner.params, days) as Row[];
   },
   /** Last known activity of each agent (epoch ms), missions combined.
    *  Used for the "project I am working on" sort of the agents grid: the
@@ -8412,7 +8496,7 @@ export const dbApi = {
   },
   listMissionsByTrace(traceId: string, viewer?: DbViewer | null): MissionRow[] {
     return (listMissionsByTraceStmt.all(traceId) as MissionRow[])
-      .filter((row) => rowVisible(row, viewer, 'missions'));
+      .filter((row) => missionRowVisible(row, viewer));
   },
   listTasksByTrace(traceId: string, viewer?: DbViewer | null): TaskRow[] {
     return (listTasksByTraceStmt.all(traceId) as TaskRow[])
@@ -8430,11 +8514,11 @@ export const dbApi = {
   },
   listChildMissions(parentId: string, viewer?: DbViewer | null): MissionRow[] {
     return (listChildMissionsStmt.all(parentId) as MissionRow[])
-      .filter((row) => rowVisible(row, viewer, 'missions'));
+      .filter((row) => missionRowVisible(row, viewer));
   },
   listMissionsByTask(taskId: string, viewer?: DbViewer | null): MissionRow[] {
     return (listMissionsByTaskStmt.all(taskId) as MissionRow[])
-      .filter((row) => rowVisible(row, viewer, 'missions'));
+      .filter((row) => missionRowVisible(row, viewer));
   },
   setMissionDocumentedAt(id: string, ts: number | null): void {
     setMissionDocumentedAtStmt.run(ts, id);
@@ -9377,7 +9461,7 @@ export const dbApi = {
     const now = Date.now();
     const todayMs = new Date().setHours(0, 0, 0, 0);
     const h24Ago = now - 86400_000;
-    const missionOwner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+    const missionOwner = missionScopeSql(viewer, 'm.');
     const taskOwner = taskScopeSql(viewer);
     const scopedMissions = missionOwner.sql !== '1=1';
     const scopedTasks = taskOwner.sql !== '1=1';

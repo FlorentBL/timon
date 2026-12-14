@@ -18,7 +18,7 @@ import { readAgentDisplayName } from '../../agent-display-name.js';
 import { messageDateTime } from '../../message-dates.js';
 import { asBackendName, defaultBackendName } from '../../backends/index.js';
 import { config } from '../../config/load.js';
-import { db, dbApi, MISSION_ARCHIVED_FILTERS, SPAN_CURSOR_PATTERN, viewerSeesAll, type EventRow, type MissionRow } from '../../db.js';
+import { db, dbApi, MISSION_ARCHIVED_FILTERS, missionsUnbounded, SPAN_CURSOR_PATTERN, type EventRow, type MissionRow } from '../../db.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { createDelegationHandler } from '../../mission-delegation.js';
@@ -934,7 +934,7 @@ export function registerRoutes(
     // A reader confined to its own missions gets no timing: the `db` phase of
     // a `?task_id=` page, even an empty one, would measure work done on rows
     // it cannot see (TIM-0161). One who sees every mission learns nothing new.
-    if (!viewer || viewerSeesAll(viewer, 'missions')) sendTimedJson(res, timing, body);
+    if (missionsUnbounded(viewer)) sendTimedJson(res, timing, body);
     else res.json(body);
   });
 
