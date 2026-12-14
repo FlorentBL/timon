@@ -30,6 +30,8 @@ const { registerRoutes: registerKanbanRoutes } = await import('../kanban/routes.
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 const { sseHandler } = await import('../../sse.js');
 const { bus } = await import('../../bus.js');
+const { hashSessionToken, SESSION_COOKIE } = await import('../../users/session.js');
+const { sweepLiveConnections } = await import('../../users/live-connections.js');
 const { requestPermission, resolvePermission, listPending } = await import('../../permissions.js');
 const { upsertAgent, resolveSpawnResume } = await import('../../agent.js');
 const { registerDialect, registerProfile } = await import('../../backends/registry.js');
@@ -274,7 +276,7 @@ test('the continue-session route never continues Alice\'s open mission for Bob',
 });
 
 /** A per-mission event stream, on the real handler. */
-function openStream(missionId: string, auth: RequestAuth) {
+function openStream(missionId: string, auth: RequestAuth, headers: Record<string, string> = {}) {
   const state = { chunks: [] as string[], status: 200, destroyed: false };
   const res = new EventEmitter() as unknown as Response & EventEmitter;
   Object.assign(res, {
@@ -286,7 +288,7 @@ function openStream(missionId: string, auth: RequestAuth) {
     destroy() { state.destroyed = true; (res as unknown as EventEmitter).emit('close'); },
   });
   const req = new EventEmitter() as unknown as Request & EventEmitter;
-  Object.assign(req, { params: { id: missionId }, query: {}, auth });
+  Object.assign(req, { params: { id: missionId }, query: {}, headers, auth });
   sseHandler(req, res);
   return { state, close: () => (req as unknown as EventEmitter).emit('close') };
 }
@@ -312,6 +314,31 @@ test('Bob\'s live stream of the shared conversation ends the moment Alice withdr
   assert.equal(openStream(aliceMission, auths.bob!()).state.status, 404, 'a reconnection is refused');
   assert.deepEqual((await call('GET', '/api/missions/shared', 'bob')).json.missions, []);
   assert.equal((await call('DELETE', `${M}/shares/${bob.id}`, 'alice')).status, 404, 'nothing left to withdraw');
+});
+
+// The periodic re-check of open streams (`users/live-connections.ts`) reads
+// the mission through the owner's gate for an owner's stream: a reader's
+// stream must be re-checked through the share instead, or every sweep would
+// cut a share that still holds.
+test('the sweep of open streams keeps Bob\'s shared reading while the share holds, and ends it after', async () => {
+  const raw = `cookie-${randomUUID()}`;
+  dbApi.createSession({ tokenHash: hashSessionToken(raw), userId: bob.id, expiresAt: Date.now() + 3_600_000 });
+  const headers = { cookie: `${SESSION_COOKIE}=${raw}` };
+  assert.equal((await call('PUT', `${M}/shares/${bob.id}`, 'alice')).status, 201);
+  const stream = openStream(aliceMission, auths.bob!(), headers);
+  assert.equal(stream.state.status, 200);
+
+  sweepLiveConnections();
+  assert.equal(stream.state.destroyed, false, 'a share that holds survives the sweep');
+  publish('after-sweep');
+  assert.match(stream.state.chunks.join(''), /after-sweep/);
+
+  // Removed underneath, with no withdrawal signal: the sweep alone ends it.
+  assert.equal(dbApi.removeMissionShare(aliceMission, bob.id), true);
+  sweepLiveConnections();
+  assert.equal(stream.state.destroyed, true, 'a share that no longer holds is cut by the sweep');
+  publish('after-removal');
+  assert.doesNotMatch(stream.state.chunks.join(''), /after-removal/);
 });
 
 test('Bob may leave a conversation shared with him; Chloe may not touch his share', async () => {
