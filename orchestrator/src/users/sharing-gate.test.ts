@@ -43,6 +43,9 @@ const folder = (name: string) => realpathSync.native(mkdtempSync(join(tmpdir(), 
 createProject('x', { name: 'X', cwd: folder('x') });
 createProject('y', { name: 'Y', cwd: folder('y') });
 dbApi.setProjectOwner('y', bob.id);
+// A project named like a fixed route of `/api/projects`: Bob's alone too.
+createProject('demo', { name: 'Demo', cwd: folder('demo') });
+dbApi.setProjectOwner('demo', bob.id);
 
 function seedAgent(name: string, config: Record<string, unknown>): void {
   mkdirSync(join(AGENTS_DIR, name), { recursive: true });
@@ -51,6 +54,9 @@ function seedAgent(name: string, config: Record<string, unknown>): void {
 seedAgent('x.coder', { project: 'x' });
 seedAgent('y.coder', { project: 'y' });
 seedAgent('hub', {});
+// Agents named like fixed routes of `/api/agents`, attached to Y.
+seedAgent('main', { project: 'y' });
+seedAgent('active', { project: 'y' });
 
 const auths: Record<string, () => RequestAuth> = {
   root: () => ({ kind: 'session', user: root, isSuperadmin: true }),
@@ -98,22 +104,51 @@ const READS = [
 ];
 
 test('the gate knows which paths name a project or an agent', () => {
-  assert.deepEqual(sharingTargetOf('/api/projects/y/memory/notes.md'), { kind: 'project', key: 'y', rest: ['memory', 'notes.md'] });
-  assert.deepEqual(sharingTargetOf('/api/memory/projects/y/proposals/3'), { kind: 'project', key: 'y', rest: ['proposals', '3'] });
-  assert.equal(sharingTargetOf('/api/git-remote/y/push')?.key, 'y');
-  assert.equal(sharingTargetOf('/api/grepai/y')?.key, 'y');
-  assert.equal(sharingTargetOf('/api/docker/y/rebuild')?.key, 'y');
-  assert.deepEqual(sharingTargetOf('/api/agents/y.coder/files'), { kind: 'agent', key: 'y.coder', rest: ['files'] });
-  assert.equal(sharingTargetOf('/api/agents/Caf%C3%A9')?.key, 'Café', 'a percent-encoded non-ASCII name is decoded'); // french-ok: a non-ASCII agent name under test
-  assert.equal(sharingTargetOf('/api/workflows/import/agent/y.coder')?.read, true);
-  for (const path of ['/api/projects', '/api/projects/activity', '/api/projects/scores', '/api/projects/demo', '/api/agents',
-    '/api/agents/active', '/api/agents/spawn', '/api/agents/main', '/api/agents/ephemeral', '/api/grepai', '/api/tasks', '/api/agents/%E0%A4%A']) {
-    assert.equal(sharingTargetOf(path), null, path);
+  const get = (path: string) => sharingTargetOf('GET', path);
+  assert.deepEqual(get('/api/projects/y/memory/notes.md'), { kind: 'project', key: 'y', rest: ['memory', 'notes.md'] });
+  assert.deepEqual(get('/api/memory/projects/y/proposals/3'), { kind: 'project', key: 'y', rest: ['proposals', '3'] });
+  assert.equal(get('/api/git-remote/y/push')?.key, 'y');
+  assert.equal(get('/api/grepai/y')?.key, 'y');
+  assert.equal(get('/api/docker/y/rebuild')?.key, 'y');
+  assert.deepEqual(get('/api/agents/y.coder/files'), { kind: 'agent', key: 'y.coder', rest: ['files'] });
+  assert.equal(get('/api/agents/Caf%C3%A9')?.key, 'Café', 'a percent-encoded non-ASCII name is decoded'); // french-ok: a non-ASCII agent name under test
+  assert.equal(get('/api/workflows/import/agent/y.coder')?.read, true);
+  // Express routes ignore case: so does the gate, the name keeps its own.
+  assert.deepEqual(get('/API/Agents/y.coder'), { kind: 'agent', key: 'y.coder', rest: [] });
+  assert.equal(get('/Api/Projects/Y/meta')?.key, 'Y');
+  for (const path of ['/api/projects', '/api/agents', '/api/grepai', '/api/tasks', '/api/agents/%E0%A4%A']) {
+    assert.equal(get(path), null, path);
+  }
+});
+
+test('only the exact fixed routes are left alone, never a name that looks like one', () => {
+  for (const [method, path] of [
+    ['POST', '/api/agents/spawn'], ['GET', '/api/agents/active'], ['HEAD', '/api/agents/active'],
+    ['POST', '/api/agents/ephemeral'], ['PUT', '/api/agents/main'], ['PUT', '/API/Agents/Main/'],
+    ['GET', '/api/projects/activity'], ['GET', '/api/projects/scores'], ['POST', '/api/projects/score'],
+    ['POST', '/api/projects/demo'],
+  ] as const) {
+    assert.equal(sharingTargetOf(method, path), null, `${method} ${path}`);
+  }
+  for (const [method, path, key] of [
+    // Another method on the same path is the agent or the project route.
+    ['GET', '/api/agents/main', 'main'], ['DELETE', '/api/agents/main', 'main'], ['PATCH', '/api/agents/active', 'active'],
+    ['GET', '/api/agents/spawn', 'spawn'], ['GET', '/api/projects/demo', 'demo'], ['DELETE', '/api/projects/activity', 'activity'],
+    // A longer path is a sub-route of the agent or the project.
+    ['GET', '/api/agents/main/config', 'main'], ['PUT', '/api/agents/main/config', 'main'], ['GET', '/api/agents/active/docs', 'active'],
+    ['GET', '/api/projects/demo/meta', 'demo'], ['POST', '/api/projects/demo/memory/a.md', 'demo'],
+    // Other prefixes have no collection: the segment is a project there.
+    ['GET', '/api/grepai/demo', 'demo'], ['POST', '/api/docker/scores/rebuild', 'scores'], ['GET', '/api/git-remote/activity', 'activity'],
+    ['GET', '/api/memory/projects/demo', 'demo'],
+    // Express matches the raw path: an escaped `main` is not the fixed route.
+    ['PUT', '/api/agents/%6Dain', 'main'],
+  ] as const) {
+    assert.equal(sharingTargetOf(method, path)?.key, key, `${method} ${path}`);
   }
 });
 
 test('a read needs view, a write edit, deleting or renaming an agent administer', () => {
-  const agent = (path: string) => sharingTargetOf(path)!;
+  const agent = (path: string) => sharingTargetOf('GET', path)!;
   assert.equal(sharingActionOf('GET', agent('/api/agents/a')), 'view');
   assert.equal(sharingActionOf('PATCH', agent('/api/agents/a/config')), 'edit');
   assert.equal(sharingActionOf('PUT', agent('/api/agents/a/memory/x.md')), 'edit');
@@ -174,6 +209,59 @@ test('outside a project, its agents and its routes answer like missing ones, wha
     // The agent still exists for whoever may see it.
     assert.equal((await call('GET', '/api/agents/y.coder', 'bob')).status, 200);
   });
+});
+
+test('an agent or a project named like a fixed route stays out of reach', async () => {
+  await withServer(async (call) => {
+    for (const who of ['alice', 'chloe']) {
+      for (const [method, path] of [
+        ['GET', '/api/agents/main'], ['GET', '/api/agents/main/config'], ['DELETE', '/api/agents/main'],
+        ['GET', '/api/agents/active/docs'], ['PATCH', '/api/agents/active/config'],
+        // Any case reaches the agent route: it does not slip past the gate.
+        ['GET', '/API/Agents/y.coder'],
+      ] as const) {
+        const r = await call(method, path, who, method === 'PATCH' ? '{}' : undefined);
+        assert.equal(r.status, 404, `${who} ${method} ${path}`);
+        assert.equal(r.json.code, 'agent_not_found', `${who} ${method} ${path}`);
+      }
+      // The projects route and a prefix no module of this server serves: the gate answers alone.
+      for (const path of ['/api/projects/demo/meta', '/api/grepai/demo', '/api/memory/projects/demo']) {
+        const r = await call('GET', path, who);
+        assert.equal(r.status, 404, `${who} ${path}`);
+        assert.equal(r.json.code, 'project_not_found', `${who} ${path}`);
+      }
+    }
+    // Bob sees Y and Demo: the same routes answer him.
+    for (const path of ['/api/agents/main', '/api/agents/active', '/api/projects/demo/meta']) {
+      assert.equal((await call('GET', path, 'bob')).status, 200, path);
+    }
+  });
+});
+
+test('the fixed routes themselves are not stopped by a same-named agent or project', async () => {
+  const app = express();
+  app.use((req, _res, next) => { req.auth = auths[req.header('x-test-who') ?? '']?.(); next(); });
+  app.use(createProjectSharingGate());
+  // Stands for the real handlers, which keep their own checks: only the gate is under test.
+  app.use((_req, res) => { res.json({ reached: true }); });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    for (const [method, path] of [
+      ['POST', '/api/agents/spawn'], ['GET', '/api/agents/active'], ['POST', '/api/agents/ephemeral'],
+      ['PUT', '/api/agents/main'], ['GET', '/api/projects/activity'], ['GET', '/api/projects/scores'],
+      ['POST', '/api/projects/score'], ['POST', '/api/projects/demo'],
+    ] as const) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'x-test-who': 'alice' } });
+      assert.equal(res.status, 200, `${method} ${path}`);
+      assert.deepEqual(await res.json(), { reached: true }, `${method} ${path}`);
+    }
+    // The control: the same server stops the agent route.
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/agents/main`, { headers: { 'x-test-who': 'alice' } })).status, 404);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('members reach their project\'s agents with the actions their role gives', async () => {

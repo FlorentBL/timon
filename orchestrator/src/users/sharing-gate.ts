@@ -37,17 +37,40 @@ const PROJECT_PREFIXES: readonly (readonly string[])[] = [
   ['api', 'git-remote'],
 ];
 
-/** Fixed segments of those prefixes that name a collection, not a project. */
-const PROJECT_COLLECTION_SEGMENTS = new Set(['activity', 'scores', 'score', 'demo']);
-
 /** Path prefixes whose next segment is an agent name. */
 const AGENT_PREFIX = ['api', 'agents'] as const;
 
 /** Reads an agent into a workflow of the caller's own: a read of the agent. */
 const AGENT_IMPORT_PREFIX = ['api', 'workflows', 'import', 'agent'] as const;
 
-/** Fixed segments of `/api/agents/…` that name a collection or a verb, not an agent. */
-const AGENT_COLLECTION_SEGMENTS = new Set(['spawn', 'active', 'main', 'ephemeral']);
+/**
+ * The fixed routes those prefixes serve: a collection or a verb, never a
+ * project or an agent. Only the exact method and path are left alone; an agent
+ * named `main` or a project named `demo` is still a target everywhere else
+ * (`GET /api/agents/main`, `/api/projects/demo/meta`, `/api/grepai/demo`), or
+ * its name alone would open it to a member of another project.
+ */
+const FIXED_ROUTES: ReadonlySet<string> = new Set([
+  'POST /api/agents/spawn',
+  'GET /api/agents/active',
+  'POST /api/agents/ephemeral',
+  'PUT /api/agents/main',
+  'GET /api/projects/activity',
+  'GET /api/projects/scores',
+  'POST /api/projects/score',
+  'POST /api/projects/demo',
+]);
+
+/**
+ * Whether Express would serve the request with one of the fixed routes: it
+ * matches the raw path (an escaped `%6Dain` is not `main`), in any case, with
+ * one trailing slash, and serves a HEAD with the GET route.
+ */
+function isFixedRoute(method: string, rawPath: string): boolean {
+  const verb = method.toUpperCase();
+  const path = rawPath.toLowerCase().replace(/(.)\/$/, '$1');
+  return FIXED_ROUTES.has(`${verb} ${path}`) || (verb === 'HEAD' && FIXED_ROUTES.has(`GET ${path}`));
+}
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -61,22 +84,23 @@ function segmentsOf(path: string): string[] | null {
   }
 }
 
+/** Express routes ignore case: `/API/Agents/y.coder` reaches the agent route too. */
 function startsWith(segments: readonly string[], prefix: readonly string[]): boolean {
-  return prefix.every((part, i) => segments[i] === part);
+  return prefix.every((part, i) => segments[i]?.toLowerCase() === part);
 }
 
-/** The project or the agent a path is about, or null for any other path. */
-export function sharingTargetOf(path: string): Target | null {
+/** The project or the agent `method` on a path is about, or null for any other request. */
+export function sharingTargetOf(method: string, path: string): Target | null {
   const segments = segmentsOf(path);
-  if (!segments) return null;
+  if (!segments || isFixedRoute(method, path)) return null;
   for (const prefix of PROJECT_PREFIXES) {
     const key = segments[prefix.length];
-    if (startsWith(segments, prefix) && key && !PROJECT_COLLECTION_SEGMENTS.has(key)) {
+    if (startsWith(segments, prefix) && key) {
       return { kind: 'project', key, rest: segments.slice(prefix.length + 1) };
     }
   }
   const key = segments[AGENT_PREFIX.length];
-  if (startsWith(segments, AGENT_PREFIX) && key && !AGENT_COLLECTION_SEGMENTS.has(key)) {
+  if (startsWith(segments, AGENT_PREFIX) && key) {
     return { kind: 'agent', key, rest: segments.slice(AGENT_PREFIX.length + 1) };
   }
   const imported = segments[AGENT_IMPORT_PREFIX.length];
@@ -184,7 +208,7 @@ export function createProjectSharingGate() {
   return function projectSharingGate(req: Request, res: Response, next: NextFunction): void {
     // Cheap exits first: this runs on every request.
     if (!req.auth || !projectSharingEnforced()) { next(); return; }
-    const target = sharingTargetOf(req.path);
+    const target = sharingTargetOf(req.method, req.path);
     if (!target) { next(); return; }
     const viewer = viewerFromRequest(req);
     const action = sharingActionOf(req.method, target);
