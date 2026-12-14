@@ -32,6 +32,7 @@ import { listProjects } from '../../projects.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { isPersonAuth, rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny, requestHasPermission } from '../../users/identity.js';
 import { PRIVILEGED_CONFIG_PERMISSION, rejectOverride } from '../../users/privileged-overrides.js';
+import { rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
 
 const putSchema = z.object({ extra_dirs: extraDirsSchema }).strict();
 const postSchema = extraDirSchema.strict();
@@ -114,6 +115,9 @@ export function registerProjectExtraDirsRoutes(app: express.IRouter): void {
       }
       throw err;
     }
+    // Project sharing: a folder added here must not open another project's files.
+    const kept = new Set(before.map((d) => resolve(d.path)));
+    if (rejectIfFolderOutOfReach(req, res, dirs.filter((d) => !kept.has(resolve(d.path))).map((d) => d.path))) return;
     ensureProjectRow(project);
     const stored = setProjectExtraDirs(project, dirs);
     if (JSON.stringify(before) !== JSON.stringify(stored)) {

@@ -4,7 +4,8 @@ import '../../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -17,12 +18,15 @@ import { registerBrowserRecordingRoutes } from './routes.js';
 import { getBrowserRecording } from '../../browser-recordings.js';
 import { agentDir } from '../../paths.js';
 import { resolveMasterKey } from '../../secrets/key.js';
+import { createProject } from '../../projects.js';
+import { registerProjectMembershipSource } from '../../users/project-access.js';
 
 resolveMasterKey({ keyring: null });
 mkdirSync(agentDir('rec-learner'), { recursive: true });
 // An agent whose backend keeps its shell (TODO #469): Learn never starts a conversion on it.
 mkdirSync(agentDir('rec-shell'), { recursive: true });
 const UNSAFE = 'this backend cannot run a recording conversion safely: test';
+const learnable = ['rec-shell', 'rec-learner', 'rec-gone'];
 
 const alice = createTestAccount(dbApi, { email: 'rr-alice@example.test', name: 'Alice', passwordHash: 'unused' });
 const bob = createTestAccount(dbApi, { email: 'rr-bob@example.test', name: 'Bob', passwordHash: 'unused' });
@@ -64,7 +68,7 @@ registerBrowserRecordingRoutes(app, {
   },
   learnSkillId: 'learn-browser-recording-test',
   conversionRefusal: (agent) => (agent === 'rec-shell' ? UNSAFE : null),
-  agentNames: () => ['rec-shell', 'rec-learner', 'rec-gone'],
+  agentNames: () => [...learnable],
 });
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -192,4 +196,28 @@ test('Learn offers only the agents whose backend runs without a shell, and only 
   assert.deepEqual(offered.json.agents, [{ name: 'rec-learner', main: false }], 'neither the unsafe agent nor one without a folder');
   assert.equal((await http('GET', `recordings/${draft}/learn-agents`, 'bob')).status, 404);
   await http('DELETE', `recordings/${draft}`, 'alice');
+});
+
+test('under project sharing, Learn neither offers nor starts an agent of a project the owner may not launch in', async () => {
+  createProject('rec-secret-project', { name: 'Secret' });
+  dbApi.setProjectOwner('rec-secret-project', bob.id);
+  mkdirSync(agentDir('rec-secret'), { recursive: true });
+  writeFileSync(join(agentDir('rec-secret'), 'config.json'), JSON.stringify({ project: 'rec-secret-project' }));
+  learnable.push('rec-secret');
+  registerProjectMembershipSource('rec-team', () => []);
+  try {
+    await http('POST', `${profile.id}/recording/start`, 'alice', {});
+    const draft = (await http('POST', `${profile.id}/recording/stop`, 'alice', {})).json.recording.id as string;
+    const offered = await http('GET', `recordings/${draft}/learn-agents`, 'alice');
+    assert.deepEqual(offered.json.agents, [{ name: 'rec-learner', main: false }], 'Bob\'s project agent is not offered');
+    assert.equal((await http('PATCH', `recordings/${draft}`, 'alice', { ops: [{ op: 'mask', step: 3 }] })).status, 200);
+    const spawns = spawned.length;
+    const refused = await http('POST', `recordings/${draft}/learn`, 'alice', { agent: 'rec-secret' });
+    assert.equal(refused.status, 404);
+    assert.equal(refused.json.code, 'browser_conversion_no_agent');
+    assert.equal(spawned.length, spawns, 'nothing spawned');
+    await http('DELETE', `recordings/${draft}`, 'alice');
+  } finally {
+    learnable.pop();
+  }
 });

@@ -4990,6 +4990,12 @@ export type MemoryRuleRow = {
   support: number;
 };
 
+/** A memory search hit; `project` and `agent` say what it is about, for project sharing. */
+export type MemorySearchRow = {
+  scope: string; id: string; file: string; kind: string; text: string;
+  project: string | null; agent: string | null;
+};
+
 export type MemoryAuditRow = {
   id: number;
   ts: number;
@@ -9654,8 +9660,8 @@ export const dbApi = {
   },
   /** Cross-cutting DB search (FTS5 rules + learnings LIKE), deduplicated.
    *  Replaces the file scan of /api/memory/search. */
-  searchMemory(query: string, limit = 40, onlySource?: string): { scope: string; id: string; file: string; kind: string; text: string }[] {
-    const out: { scope: string; id: string; file: string; kind: string; text: string }[] = [];
+  searchMemory(query: string, limit = 40, onlySource?: string): MemorySearchRow[] {
+    const out: MemorySearchRow[] = [];
     const fts = toFtsQuery(query);
     if (fts) {
       try {
@@ -9666,15 +9672,15 @@ export const dbApi = {
             WHERE f.text MATCH ? AND (r.agent IS NULL OR r.agent NOT LIKE 'trash:%')${onlySource === undefined ? '' : ' AND r.source = ?'} ORDER BY f.rank LIMIT ?`,
         ).all(...(onlySource === undefined ? [fts, limit] : [fts, onlySource, limit])) as MemoryRuleRow[];
         for (const r of rules) {
-          out.push({ scope: r.scope, id: r.project ?? r.agent ?? '(global)', file: 'rules', kind: r.kind, text: r.text });
+          out.push({ scope: r.scope, id: r.project ?? r.agent ?? '(global)', file: 'rules', kind: r.kind, text: r.text, project: r.project, agent: r.agent });
         }
       } catch { /* invalid FTS → keep just the learnings */ }
     }
     if (onlySource !== undefined) return out.slice(0, limit); // learnings belong to no plugin
     const like = `%${query.replace(/[%_\\]/g, '')}%`;
-    const learns = db.prepare(`SELECT agent, kind, text FROM learnings WHERE text LIKE ? AND (agent IS NULL OR agent NOT LIKE 'trash:%') ORDER BY ts DESC LIMIT ?`)
-      .all(like, limit) as { agent: string | null; kind: string; text: string }[];
-    for (const l of learns) out.push({ scope: 'agent', id: l.agent ?? '?', file: 'learnings', kind: l.kind, text: l.text });
+    const learns = db.prepare(`SELECT agent, project, kind, text FROM learnings WHERE text LIKE ? AND (agent IS NULL OR agent NOT LIKE 'trash:%') ORDER BY ts DESC LIMIT ?`)
+      .all(like, limit) as { agent: string | null; project: string | null; kind: string; text: string }[];
+    for (const l of learns) out.push({ scope: 'agent', id: l.agent ?? '?', file: 'learnings', kind: l.kind, text: l.text, project: l.project, agent: l.agent });
     const seen = new Set<string>();
     const dedup: typeof out = [];
     for (const h of out) {
