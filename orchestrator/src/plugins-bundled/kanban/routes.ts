@@ -54,8 +54,8 @@ import { isClosingOnly, parseTaskUpdateBody } from './task-update-body.js';
 import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody, parseTaskRetryBody } from './task-write-bodies.js';
 import { parsePipelineCreateBody, parsePipelineRunBody, parsePipelineUpdateBody } from './pipeline-body.js';
 import { isOwnMissionTask, ownMissionTaskId } from './own-task.js';
-import { agentProject, crossProjectRefusal, installTaskProjectResolver, rejectCrossProject } from './project-fence.js';
-import { projectRoleRefusal, rejectProjectRole, rejectTaskProjectRole } from './project-role.js';
+import { crossProjectRefusal, installTaskProjectResolver, rejectCrossProject } from './project-fence.js';
+import { projectRoleRefusal, rejectProjectRole, rejectTaskLaunch, rejectTaskProjectRole, taskLaunchRefusal } from './project-role.js';
 import { parseTaskCreateBody, type TaskCreateBody } from './task-create-body.js';
 import { countTaskAttachments, publicTaskAttachment, taskAttachmentsWithInherited } from '../../attachments.js';
 import { apiError, type ApiErrorBody } from '../../api-error.js';
@@ -813,9 +813,9 @@ export function createTaskFromBody(
   const fieldRefusal = pipelineRefusal(body.pipeline) ?? backendRefusal(body) ?? projectRefusal(body.project, viewerFromRequest(req))
     ?? planGroupRefusal(body.plan_group);
   if (fieldRefusal) return { status: 400, json: { ...apiError('task_field_invalid', fieldRefusal, { detail: fieldRefusal }) } };
-  // A card is work the dispatcher starts on its project: `launch` there, the
-  // project being the one named, else its agent's.
-  const roleRefusal = projectRoleRefusal(req, body.project || agentProject(body.agent_name), 'launch');
+  // A card is work the dispatcher starts: `launch` on the project it names AND
+  // on its agent's, where the work runs.
+  const roleRefusal = taskLaunchRefusal(req, body.project, body.agent_name);
   if (roleRefusal) return { status: roleRefusal.status, json: { ...roleRefusal.json } };
   const planGroup = parsePlanGroup(body.plan_group);
   // Same discipline: a `scheduled_at` as an ISO string was stored as is,
@@ -1712,9 +1712,10 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       }
     }
     const agent = body.agent_name ?? task.agent_name;
-    // A retry starts the card again, on its project and, reassigned, on its new agent's.
+    // A retry starts the card again: on its project, and on the project of the
+    // agent that will run it (its new one when reassigned).
     if (rejectTaskProjectRole(req, res, task, 'launch')) return;
-    if (reassigned && rejectTaskProjectRole(req, res, { project: task.project, agent_name: agent }, 'launch')) return;
+    if (rejectTaskLaunch(req, res, task.project, agent)) return;
     const overrideRefusal = taskOverrideDenied(req, body, agent, reassigned ? task : null, task);
     if (overrideRefusal) {
       forbidden(req, res, { kind: 'override', reason: overrideRefusal });
@@ -1807,13 +1808,14 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       return;
     }
     // The role on the card's project: an edit, a start when it goes back to the
-    // queue or to another agent (whose project must allow it too), an approval
-    // when it records a merge. The mission closing its own card is spared.
+    // queue or to another agent (the project of the agent that will run it must
+    // allow it too), an approval when it records a merge. The mission closing
+    // its own card is spared.
     if (!ownClose) {
       const restarts = reassigned || (normalizeTaskStatusInput(body.status) === 'PENDING' && task.status !== 'PENDING');
       const action = typeof body.merged_commit_sha === 'string' ? 'approve' : restarts ? 'launch' : 'edit';
       if (rejectTaskProjectRole(req, res, task, action)) return;
-      if (reassigned && rejectTaskProjectRole(req, res, { project: task.project, agent_name: body.agent_name as string }, 'launch')) return;
+      if (action === 'launch' && rejectTaskLaunch(req, res, task.project, reassigned ? body.agent_name as string : task.agent_name)) return;
     }
     // A task that keeps dying must not be replayed by its pilot forever
     // (TIM-0065, crash-loop.ts). `null` = a human or an operator.

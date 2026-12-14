@@ -48,7 +48,7 @@ import {
   type TaskType,
 } from '../db.js';
 import type { ProjectAction } from '../users/project-access.js';
-import { projectRoleDenial } from '../plugins-bundled/kanban/project-role.js';
+import { projectRoleDenial, taskLaunchSlugs } from '../plugins-bundled/kanban/project-role.js';
 import { validateScheduledAt } from '../task-guards.js';
 import { gitTaskRefusal } from '../task-git.js';
 import { taskWorkspaceRefusal } from '../task-workspace.js';
@@ -201,6 +201,11 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     if (denial) throw new PluginTaskError('forbidden', 'the user\'s role on this project does not allow this action');
   };
 
+  /** Starting a card: `launch` on the project it names and on its agent's, where it runs. */
+  const mustLaunch = (project: string | null, agentName: string): void => {
+    for (const slug of taskLaunchSlugs(project, agentName)) mustAct(slug, 'launch');
+  };
+
   /** Writes that only an account can answer for are refused to an anonymous request. */
   const requireOwner = (what: string): void => {
     if (scope.job || scope.ownerUserId) return;
@@ -314,7 +319,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
   const insert = (input: PluginTaskInput, via: string): string => {
     const f = checked(input);
     // A card is work started on its project (`launch`), as on `POST /api/tasks`.
-    if (input.mirror !== true) mustAct(taskProjectOf({ project: input.project || null, agent_name: f.agent }), 'launch');
+    if (input.mirror !== true) mustLaunch(input.project || null, f.agent);
     if (input.todoId !== undefined) {
       // Same rule as a trigger's task after its idea: one account only, so a
       // task cannot close someone else's notebook entry.
@@ -506,9 +511,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
         if (detail) throw new PluginTaskError('invalid', detail);
       }
       const requeue = status === 'PENDING' && task.status !== 'PENDING' && task.status !== 'IN_PROGRESS' && !mirror;
-      // Back in the queue or to another agent: a start, on the card's project and on the new agent's.
-      if (requeue || (agent !== undefined && agent !== task.agent_name)) mustAct(taskProjectOf(task), 'launch');
-      if (agent !== undefined && agent !== task.agent_name) mustAct(taskProjectOf({ project: task.project, agent_name: agent }), 'launch');
+      // Back in the queue or to another agent: a start, on the card's project
+      // and on the project of the agent that will run it.
+      if (requeue || (agent !== undefined && agent !== task.agent_name)) {
+        mustAct(taskProjectOf(task), 'launch');
+        mustLaunch(task.project, agent ?? task.agent_name);
+      }
       if (requeue) {
         // A plugin is no human: the rule that stops an agent from replaying a
         // task that keeps dying binds it too.

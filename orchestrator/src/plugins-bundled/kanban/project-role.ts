@@ -24,6 +24,7 @@ import { dbApi, taskProjectOf, type DbViewer, type TaskRow } from '../../db.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { forbiddenBody, viewerFromRequest, type ForbiddenBody } from '../../users/identity.js';
 import { projectAccess, type ProjectAction } from '../../users/project-access.js';
+import { agentProject } from './project-fence.js';
 
 export type ProjectRoleRefusal = { status: 403 | 404; json: ApiErrorBody | ForbiddenBody };
 
@@ -65,4 +66,42 @@ export function rejectTaskProjectRole(
   req: Request, res: Response, task: Pick<TaskRow, 'project' | 'agent_name'>, action: ProjectAction,
 ): boolean {
   return rejectProjectRole(req, res, taskProjectOf(task), action);
+}
+
+/**
+ * The projects a card puts to work when it starts: the one it names AND its
+ * agent's. `taskProjectOf` stops at the card's own project, which is right for
+ * reading it, but a card of X handed to an agent of Y runs in Y (its cwd, its
+ * code): starting it must be allowed in both, or X's members would drive Y
+ * through X. The card's project comes first, so its refusal wins.
+ */
+export function taskLaunchSlugs(project: string | null | undefined, agentName: string | null | undefined): string[] {
+  const slugs: string[] = [];
+  if (project) slugs.push(project);
+  // Read fresh, not through the cached resolver of the board reads: a write
+  // must see an agent moved a second ago.
+  const agentSlug = agentName ? agentProject(agentName) : null;
+  if (agentSlug && !slugs.includes(agentSlug)) slugs.push(agentSlug);
+  return slugs;
+}
+
+/** Why the caller may not start a card of `project` on `agentName`, or null when it may. */
+export function taskLaunchRefusal(
+  req: Request, project: string | null | undefined, agentName: string | null | undefined,
+): ProjectRoleRefusal | null {
+  for (const slug of taskLaunchSlugs(project, agentName)) {
+    const refusal = projectRoleRefusal(req, slug, 'launch');
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
+/** Sends the refusal of `taskLaunchRefusal`; true when the request stops there. */
+export function rejectTaskLaunch(
+  req: Request, res: Response, project: string | null | undefined, agentName: string | null | undefined,
+): boolean {
+  const refusal = taskLaunchRefusal(req, project, agentName);
+  if (!refusal) return false;
+  res.status(refusal.status).json(refusal.json);
+  return true;
 }

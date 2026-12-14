@@ -126,6 +126,22 @@ test('Alice may not reach Y through the façade: not found, never forbidden', ()
   assert.equal(dbApi.getProjectTodo(I.aliceX)?.project, 'x');
 });
 
+test('a card of X may not put an agent of Y to work for Alice, at creation or by reassignment; Bob may', () => {
+  assert.throws(() => tasks(alice).create({ title: 'drives y', agent: 'y-helper', project: 'x', type: 'research' }), taskErr('not_found'));
+  const mine = tasks(alice).create({ title: 'to hand over', agent: 'x-helper', project: 'x', type: 'research' });
+  assert.throws(() => tasks(alice).update(mine.id, { agent: 'y-helper' }), taskErr('not_found'));
+  assert.equal(dbApi.getTask(mine.id)?.agent_name, 'x-helper');
+  // A card of X already on Y's agent: Alice may not send it back to the queue.
+  const onY = randomUUID();
+  dbApi.createTask(onY, 'x on y', 'y-helper', { ownerUserId: bob.id, project: 'x', type: 'research' });
+  dbApi.updateTaskStatus(onY, 'BLOCKED', { blockedReason: 'waiting' });
+  assert.throws(() => tasks(alice).update(onY, { status: 'PENDING' }), taskErr('not_found'));
+  assert.equal(dbApi.getTask(onY)?.status, 'BLOCKED');
+  assert.ok(tasks(bob).create({ title: 'drives y', agent: 'y-helper', project: 'x', type: 'research' }).id);
+  tasks(bob).update(mine.id, { agent: 'y-helper' });
+  assert.equal(dbApi.getTask(mine.id)?.agent_name, 'y-helper');
+});
+
 test('recording a merge is an approval: Alice, a contributor, is refused', () => {
   assert.throws(() => tasks(alice).done(C.bobX, { comment: 'merged', mergedSha: 'a'.repeat(40) }), taskErr('forbidden'));
   assert.equal(dbApi.getTask(C.bobX)?.status, 'PENDING');

@@ -10,6 +10,8 @@
 import '../../test-home.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -19,6 +21,7 @@ await import('../../../tests/helpers/paid-license.js');
 await import('../../../tests/helpers/claude-provider.js');
 const { createTestAccount, grantTestPermissions } = await import('../../../tests/helpers/accounts.js');
 const { dbApi } = await import('../../db.js');
+const { agentDir } = await import('../../paths.js');
 const { createProject } = await import('../../projects.js');
 const { registerRoutes } = await import('./routes.js');
 const { registerRoutes: registerTodoRoutes } = await import('./project-todo-routes.js');
@@ -38,6 +41,9 @@ createProject('y', { name: 'Y' });
 createProject('z', { name: 'Z' });
 dbApi.setProjectOwner('y', bob.id);
 dbApi.setProjectOwner('z', bob.id);
+// An agent of Y: a card of X handed to it runs in Y.
+mkdirSync(agentDir('y.coder'), { recursive: true });
+writeFileSync(join(agentDir('y.coder'), 'config.json'), JSON.stringify({ cwd: process.env.TIMON_HOME, project: 'y' }));
 
 const auths: Record<string, () => RequestAuth> = {
   alice: () => ({ kind: 'session', user: alice, isSuperadmin: false }),
@@ -184,6 +190,58 @@ test('Alice starts work on X but not on Y, whose name the refusal does not give'
     const typo = await call('POST', '/api/tasks', 'alice', { title: 't', agent_name: 'helper', project: 'nope', type: 'research' });
     assert.equal(typo.status, 400);
     assert.match(String(typo.json.message ?? typo.json.error), /known: x \| z\)/);
+  });
+});
+
+test('a card of X may not put an agent of Y to work for Alice; Bob, who also holds Y, may', async () => {
+  await withServer(async (call) => {
+    const viaX = await call('POST', '/api/tasks', 'alice', { title: 'drives y', agent_name: 'y.coder', project: 'x', type: 'research' });
+    assert.equal(viaX.status, 404, JSON.stringify(viaX.json));
+    assert.equal(viaX.json.code, 'project_not_found');
+    assert.doesNotMatch(JSON.stringify(viaX.json), /"y"|\by\.coder\b/);
+    const byBob = await call('POST', '/api/tasks', 'bob', { title: 'drives y', agent_name: 'y.coder', project: 'x', type: 'research' });
+    assert.equal(byBob.status, 201, JSON.stringify(byBob.json));
+    // Without a project of its own, the card is the agent's: refused the same way.
+    const bare = await call('POST', '/api/tasks', 'alice', { title: 'bare', agent_name: 'y.coder', type: 'research' });
+    assert.equal(bare.status, 404);
+    // Promoting an idea of X makes the same card.
+    const promoted = await call('POST', `/api/project-todo/${I.aliceX}/promote`, 'alice', { agent_name: 'y.coder' });
+    assert.equal(promoted.status, 404, JSON.stringify(promoted.json));
+    assert.equal(dbApi.getProjectTodo(I.aliceX)?.promoted_task_id ?? null, null);
+  });
+});
+
+test('Alice may not hand a card of X to an agent of Y, by an edit or a retry; Bob may', async () => {
+  await withServer(async (call) => {
+    const open = card(alice.id, 'x', 'to hand over');
+    const put = await call('PUT', `/api/tasks/${open}`, 'alice', { agent_name: 'y.coder' });
+    assert.equal(put.status, 404, JSON.stringify(put.json));
+    assert.equal(put.json.code, 'project_not_found');
+    assert.equal(dbApi.getTask(open)?.agent_name, 'helper');
+
+    const blocked = card(alice.id, 'x', 'blocked to hand over');
+    dbApi.updateTaskStatus(blocked, 'BLOCKED', { blockedReason: 'waiting' });
+    const retry = await call('POST', `/api/tasks/${blocked}/retry`, 'alice', { agent_name: 'y.coder' });
+    assert.equal(retry.status, 404, JSON.stringify(retry.json));
+    assert.equal(retry.json.code, 'project_not_found');
+    assert.equal(dbApi.getTask(blocked)?.status, 'BLOCKED');
+    assert.equal(dbApi.getTask(blocked)?.agent_name, 'helper');
+
+    const byBob = await call('PUT', `/api/tasks/${open}`, 'bob', { agent_name: 'y.coder' });
+    assert.equal(byBob.status, 200, JSON.stringify(byBob.json));
+    assert.equal(dbApi.getTask(open)?.agent_name, 'y.coder');
+  });
+});
+
+test('a card of X already on an agent of Y: Alice may edit its title, not start it again', async () => {
+  await withServer(async (call) => {
+    const id = randomUUID();
+    dbApi.createTask(id, 'x on y', 'y.coder', { ownerUserId: bob.id, project: 'x', type: 'research' });
+    dbApi.updateTaskStatus(id, 'BLOCKED', { blockedReason: 'waiting' });
+    assert.equal((await call('PUT', `/api/tasks/${id}`, 'alice', { title: 'renamed' })).status, 200);
+    assert.equal((await call('POST', `/api/tasks/${id}/retry`, 'alice', {})).status, 404);
+    assert.equal((await call('PUT', `/api/tasks/${id}`, 'alice', { status: 'PENDING' })).status, 404);
+    assert.equal(dbApi.getTask(id)?.status, 'BLOCKED');
   });
 });
 
