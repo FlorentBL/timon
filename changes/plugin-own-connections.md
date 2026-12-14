@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-Signed plugins can now finish pairing in a superadmin’s browser session by creating an approved connection of their own type, without sending the user to Settings.
+Plugins can finish pairing in a superadmin’s browser session without sending the user to Settings. Developers can also test pairing with unsigned plugins in developer mode.

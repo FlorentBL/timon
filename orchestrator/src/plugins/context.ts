@@ -701,6 +701,8 @@ export type PluginSpec = {
   builtin?: boolean;
   /** The package loaded under this id (`webhookPublisherOf`); its webhook secrets are bound to it. */
   publisher?: PluginWebhookPublisher;
+  /** Local admission of unsigned host code. Its publisher stays unsigned for webhook secrets and spawn approval. */
+  developer?: boolean;
   /** The plugin's own database, opened and migrated by the loader before `apply` (API 15). */
   sqlDb?: PluginSqlDatabase;
 };
@@ -1161,7 +1163,7 @@ export function createPluginContext(
   };
   const ownConnections = () => {
     const session = userConnections('connections:users:write');
-    if (!spec.builtin && spec.publisher?.trust !== 'signed' && spec.publisher?.trust !== 'builtin') {
+    if (!spec.builtin && !spec.developer && spec.publisher?.trust !== 'signed' && spec.publisher?.trust !== 'builtin') {
       throw new PluginCallerError(id, 'connections:users:write');
     }
     return session;

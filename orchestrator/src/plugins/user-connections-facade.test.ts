@@ -4,8 +4,11 @@ import '../../tests/helpers/paid-license.js';
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import express, { type Request } from 'express';
@@ -16,6 +19,7 @@ import { createHttpPlugin } from '../kernel/http-service.js';
 import { createDaemonAuthMiddleware } from '../plugins-bundled/http/auth.js';
 import { hashSessionToken, issueSessionToken, SESSION_COOKIE } from '../users/session.js';
 import { readManifest, type PluginPermission } from './manifest.js';
+import { PluginLoader } from './loader.js';
 import { integrationRegistries, integrationRequestIdentity } from './integration-host.js';
 import { identityFromRequest, runPluginRequest } from './als.js';
 import { PluginPolicyError } from './policy.js';
@@ -80,7 +84,7 @@ function request<T>(auth: RequestAuth | undefined, fn: () => Promise<T>): Promis
   return runPluginRequest(identityFromRequest({ auth } as Request), fn);
 }
 
-test('only API 32 signed plugins with the dedicated write permission can save a pairing', async () => {
+test('pairing requires API 32, the dedicated permission and explicit admission for an unsigned plugin', async () => {
   const old = readManifest({ timon: { id: pluginId, apiVersion: 31, permissions: writePermissions } });
   assert.ok(!old.ok);
   assert.match(old.message, /connections:users:write.*apiVersion: 32/);
@@ -94,6 +98,58 @@ test('only API 32 signed plugins with the dedicated write permission can save a 
   unsigned.plugin.connections.registerType(gateway);
   await assert.rejects(request(session, () => unsigned.plugin.connections.createOwn(type, pairing)), PluginCallerError);
   assert.deepEqual(service.listAll(), []);
+});
+
+test('developer admission lets an unsigned plugin manage its own connections in a superadmin browser session', async () => {
+  const service = runtime();
+  const dir = mkdtempSync(join(tmpdir(), 'timon-dev-pairing-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const pkg = join(dir, 'node_modules', pluginId);
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { [pluginId]: 'file:fixture' } }));
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({
+    name: pluginId, version: '1.0.0', type: 'module', main: 'index.js',
+    timon: { id: pluginId, apiVersion: 32, permissions: writePermissions },
+  }));
+  writeFileSync(join(pkg, 'index.js'), `
+    export function apply(ctx) {
+      ctx.connections.registerType({ name: 'gateway', version: 1, label: 'Gateway', configSchema: { parse: () => ({}) } });
+      ctx.router().post('/pair', async (_req, res) => {
+        const saved = await ctx.connections.createOwn('${type}', { label: 'Peer', url: 'https://peer.example' });
+        const updated = await ctx.connections.updateOwn(saved.id, { label: 'Updated' });
+        await ctx.connections.removeOwn(saved.id);
+        res.json({ owner: saved.identity.ownerUserId, label: updated.label });
+      });
+    }
+  `);
+  const app = express();
+  app.use(createDaemonAuthMiddleware({ token: 'test-daemon', required: true }));
+  const root = new Context();
+  await root.plugin(createHttpPlugin(app));
+  cleanup.push(() => root.fiber.dispose());
+  let developer = false;
+  const loader = new PluginLoader(root, { dir, host: daemonHost(root), allowUnsigned: () => developer });
+  cleanup.push(() => loader.dispose());
+  assert.equal((await loader.update())[0]?.reason, 'skipped:unsigned');
+  developer = true;
+  const [record] = await loader.update();
+  assert.equal(record?.state, 'active', record?.error ?? '');
+  assert.equal(record?.signed, false);
+  const server = app.listen(0, '127.0.0.1');
+  cleanup.push(() => { server.close(); server.closeAllConnections(); });
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${PLUGIN_ROUTE_PREFIX}/${pluginId}/pair`;
+  assert.equal((await fetch(url, { method: 'POST' })).status, 401);
+  const owner = adminSession().user!.id;
+  const token = issueSessionToken();
+  dbApi.createSession({ tokenHash: hashSessionToken(token), userId: owner, expiresAt: Date.now() + 600_000 });
+  const response = await fetch(url, { method: 'POST', headers: { cookie: `${SESSION_COOKIE}=${token}` } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { owner, label: 'Updated' });
+  assert.deepEqual(service.listAll(), []);
+  developer = false;
+  assert.equal((await loader.update())[0]?.reason, 'skipped:unsigned');
+  assert.equal(integrationRegistries.connectionTypes.get(type), undefined);
 });
 
 test('a peer callback cannot approve a connection. Only the inviting admin can finish on refresh', async () => {
@@ -125,7 +181,7 @@ test('a peer callback cannot approve a connection. Only the inviting admin can f
   assert.equal(service.store.get(saved.id)?.revision, 1);
 });
 
-test('a browser can pair through a plugin route but a callback after its response cannot reuse the session', async () => {
+test('a browser can pair through a signed plugin route but a callback after its response cannot reuse the session', async () => {
   const service = runtime();
   const session = adminSession();
   const token = issueSessionToken();

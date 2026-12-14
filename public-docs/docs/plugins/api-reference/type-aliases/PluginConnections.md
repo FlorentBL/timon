@@ -30,8 +30,9 @@ Integration contracts and facades, available from apiVersion 3.
 > **createOwn**(`type`, `input`): `Promise`\<[`PluginUserConnection`](PluginUserConnection.md)\>
 
 Create an approved, enabled connection of a type this plugin registered.
-API 32, sensitive `connections:users:write`, signed plugins only. All three
-writes require a superadmin's browser session and affect only that account.
+API 32, sensitive `connections:users:write`. Built-in and signed plugins
+can use all three writes, as can unsigned plugins loaded in developer mode.
+Each write requires a superadmin's browser session and affects only that account.
 The returned connection lists secret names only.
 
 #### Parameters
