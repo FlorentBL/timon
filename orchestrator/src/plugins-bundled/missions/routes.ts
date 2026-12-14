@@ -64,6 +64,7 @@ import { recordRequestDelivery } from '../../agent-request-replies.js';
 import { stopScope, StopBodySchema, UnknownScopeError } from '../../scope-stop.js';
 import { buildTraceView } from '../../trace-view.js';
 import { forbidden, rejectIfDenied, rejectUnlessAny, requireAuth } from '../../users/identity.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { RESTRICTED, canonicalPermissionMode, isKnownPermissionMode, overrideAuthority, permissionModeRefusal, rejectOverride } from '../../users/privileged-overrides.js';
 import { missionPermissionState, missionPermissionSwitchable } from '../../mission-permission-mode.js';
 import { resolvedPermissionModeFor } from '../../backends/catalog.js';
@@ -1688,10 +1689,14 @@ export function registerRoutes(
       return;
     }
     const body = parsed.data;
+    const targetAgent = body.agent ?? source.agent_name;
+    // The fork starts work on the target agent: that needs `launch` on its
+    // project, like a spawn, or a reader would run X's agents through a fork.
+    if (rejectIfAgentDenied(req, res, targetAgent, 'launch')) return;
     try {
       const out = await runFork({
         sourceMissionId: source.id,
-        targetAgent: body.agent ?? source.agent_name,
+        targetAgent,
         continuation: body.message,
         backendOverride: body.backend ?? null,
         modelOverride: body.model ?? null,

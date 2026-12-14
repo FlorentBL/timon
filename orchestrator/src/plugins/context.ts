@@ -153,7 +153,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertMayLaunchOn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -1520,6 +1520,7 @@ export function createPluginContext(
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
         await assertReadOnlySpawn(input.agent, input);
+        assertMayLaunchOn(input.agent, currentPluginViewer(id));
         assertSpawnOverrides(input.agent, input, currentPluginViewer(id));
         assertSpawnAllowed(id);
         // `channel` is ENFORCED and never taken from the caller: this makes a
