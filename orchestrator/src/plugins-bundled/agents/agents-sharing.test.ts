@@ -200,3 +200,35 @@ test('a folder overlapping a project out of reach is refused to an agent, its ma
     assert.equal((await call('PATCH', '/api/agents/x.coder/config', 'alice', { reports_to: 'hub' })).status, 200);
   });
 });
+
+test('skill attachments of a project out of reach are neither listed nor written', async () => {
+  const { upsertSkill } = await import('../../skills.js');
+  const { putSkillAttachment } = await import('../../skill-attachments.js');
+  upsertSkill('share-notes', '---\nname: share-notes\ndescription: notes\n---\nTake notes.\n');
+  const onY = putSkillAttachment({ skill: 'share-notes', scope: 'project', target: 'y', mode: 'include', exclude: false });
+  putSkillAttachment({ skill: 'share-notes', scope: 'agent', target: 'y.coder', mode: 'include', exclude: false });
+  const onX = putSkillAttachment({ skill: 'share-notes', scope: 'project', target: 'x', mode: 'include', exclude: false });
+  await withServer(async (call) => {
+    const targets = async (who: string) => {
+      const res = await call('GET', '/api/skill-attachments', who);
+      assert.equal(res.status, 200, who);
+      return (res.json.attachments as { scope: string; target: string }[]).map((a) => `${a.scope}:${a.target}`).sort();
+    };
+    assert.deepEqual(await targets('alice'), ['project:x']);
+    assert.deepEqual(await targets('chloe'), []);
+    assert.deepEqual(await targets('root'), ['agent:y.coder', 'project:x', 'project:y']);
+    const onProject = await call('POST', '/api/skill-attachments', 'alice', { skill: 'share-notes', scope: 'project', target: 'y', mode: 'import' });
+    assert.equal(onProject.status, 404);
+    assert.equal(onProject.json.code, 'project_not_found');
+    const onAgent = await call('POST', '/api/skill-attachments', 'alice', { skill: 'share-notes', scope: 'agent', target: 'y.coder', mode: 'import' });
+    assert.equal(onAgent.status, 404);
+    assert.equal(onAgent.json.code, 'agent_not_found');
+    const removed = await call('DELETE', `/api/skill-attachments/${onY.id}`, 'alice');
+    assert.equal(removed.status, 404);
+    assert.equal(removed.json.code, 'skill_attachment_not_found');
+    // Bob reads X: he sees its attachment, he does not change it.
+    const reader = await call('DELETE', `/api/skill-attachments/${onX.id}`, 'bob');
+    assert.equal(reader.status, 403);
+    assert.equal(reader.json.code, 'project_role_denied');
+  });
+});
