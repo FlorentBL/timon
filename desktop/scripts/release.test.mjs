@@ -12,7 +12,7 @@ import { createBuildInfo, writeBuildInfo } from './build-info.mjs';
 import { RELEASE_MANIFEST_VERSION, verifyRelease } from './release-integrity.mjs';
 import { STAGED_TREES, THIRD_PARTY_NOTICES, assertPackagedFence, assertPackagedJobRun, assertPackagedStagedTrees, assertPackagedPublicKey, assertPackagedReleaseCheck, assertPackagedSpeechEngine, assertPackagedThirdPartyNotices, beforePack, missingFromCopy, runtimeFuses } from './release-hooks.mjs';
 import { sherpaPackageName } from '../src/speech-paths.ts';
-import { checkMacSignature, describeSignature, parseSignatureDetails } from './mac-signature.mjs';
+import { checkMacArch, checkMacNotarized, checkMacPkg, checkMacSignature, describeSignature, parseAssessmentSource, parsePkgSignature, parseSignatureDetails } from './mac-signature.mjs';
 import { FuseV1Options } from '@electron/fuses';
 import { Arch } from 'builder-util';
 const pair = generateKeyPairSync('ed25519');
@@ -114,6 +114,55 @@ test('codesign details name the kind of macOS signature', () => {
   assert.equal(parseSignatureDetails('Authority=Apple Development: someone (XYZ)\n').kind, 'other');
   assert.equal(parseSignatureDetails('code object is not signed at all\n').kind, 'unsigned');
   assert.match(describeSignature({ kind: 'adhoc', authority: null }), /Gatekeeper/);
+});
+
+/** A tool runner that answers from a table, by the command line it is given. */
+const tools = (answers) => (command, args) => {
+  const line = [command, ...args].join(' ');
+  const hit = Object.entries(answers).find(([prefix]) => line.startsWith(prefix));
+  if (!hit) throw new Error(`unexpected tool call: ${line}`);
+  return hit[1];
+};
+const ok = (output = '') => ({ status: 0, output });
+const APP = join(tmpdir(), 'Timon.app');
+const NOTARIZED = 'Timon.app: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: Acme (ABCDE12345)';
+
+test('the architecture of the app and of its Node is read with lipo, and a wrong one stops the build', () => {
+  const list = () => ['Timon'];
+  const exe = join(APP, 'Contents', 'MacOS', 'Timon');
+  const node = join(APP, 'Contents', 'Resources', 'node', 'node');
+  checkMacArch(APP, 'x64', { list, run: tools({ [`lipo -archs ${exe}`]: ok('x86_64\n'), [`lipo -archs ${node}`]: ok('x86_64') }) });
+  checkMacArch(APP, 'arm64', { list, run: tools({ 'lipo -archs': ok('arm64') }) });
+  // The Node of another CPU inside the right app: the daemon would never start.
+  assert.throws(() => checkMacArch(APP, 'x64', { list, run: tools({ [`lipo -archs ${exe}`]: ok('x86_64'), [`lipo -archs ${node}`]: ok('arm64') }) }), /node is built for "arm64", this package is for x86_64/);
+  // A universal binary is not what a per-architecture package ships.
+  assert.throws(() => checkMacArch(APP, 'arm64', { list, run: tools({ 'lipo -archs': ok('x86_64 arm64') }) }), /built for "x86_64 arm64"/);
+  assert.throws(() => checkMacArch(APP, 'arm64', { list, run: tools({ 'lipo -archs': { status: 1, output: 'not a Mach-O' } }) }), /lipo could not read/);
+  assert.throws(() => checkMacArch(APP, 'ia32', { list, run: tools({}) }), /no macOS build for the CPU architecture ia32/);
+  assert.throws(() => checkMacArch(APP, 'x64', { list: () => [], run: tools({}) }), /no executable/);
+});
+
+test('a notarized app has a stapled ticket and a Gatekeeper verdict of "Notarized Developer ID"', () => {
+  assert.equal(parseAssessmentSource(NOTARIZED), 'Notarized Developer ID');
+  assert.equal(parseAssessmentSource('Timon.app: rejected\nsource=Unnotarized Developer ID'), 'Unnotarized Developer ID');
+  assert.equal(parseAssessmentSource('Timon.app: a sealed resource is missing or invalid'), null);
+  checkMacNotarized(APP, { run: tools({ 'xcrun stapler validate': ok('The validate action worked!'), 'spctl --assess --type execute': ok(NOTARIZED) }) });
+  assert.throws(() => checkMacNotarized(APP, { run: tools({ 'xcrun stapler validate': { status: 65, output: 'Timon.app does not have a ticket stapled to it.' } }) }), /no notarization ticket/);
+  // Signed with Developer ID but never notarized: the first launch would warn.
+  assert.throws(() => checkMacNotarized(APP, { run: tools({ 'xcrun stapler validate': ok(), 'spctl --assess': { status: 3, output: 'Timon.app: rejected\nsource=Unnotarized Developer ID' } }) }), /spctl: Unnotarized Developer ID/);
+  // An accepted verdict from another source (a locally trusted ad-hoc app) is not enough either.
+  assert.throws(() => checkMacNotarized(APP, { run: tools({ 'xcrun stapler validate': ok(), 'spctl --assess': ok('Timon.app: accepted\nsource=Developer ID') }) }), /spctl: Developer ID/);
+});
+
+test('a pkg must carry a Developer ID Installer signature and a notarization ticket', () => {
+  const signed = 'Package "Timon.pkg":\n   Status: signed by a developer certificate issued by Apple for distribution\n   Notarization: trusted by the Apple notary service\n   Certificate Chain:\n    1. Developer ID Installer: Acme (ABCDE12345)\n       Expires: 2031-01-01\n    2. Developer ID Certification Authority\n';
+  assert.deepEqual(parsePkgSignature(signed), { trusted: true, installer: 'Developer ID Installer: Acme (ABCDE12345)' });
+  assert.deepEqual(parsePkgSignature('Package "Timon.pkg":\n   Status: no signature\n'), { trusted: false, installer: null });
+  const run = tools({ 'pkgutil --check-signature': ok(signed), 'xcrun stapler validate': ok(), 'spctl --assess --type install': ok(NOTARIZED) });
+  assert.equal(checkMacPkg('Timon.pkg', { run }), 'Developer ID Installer: Acme (ABCDE12345)');
+  // electron-builder builds the pkg unsigned when the Installer certificate is not in the imported file.
+  assert.throws(() => checkMacPkg('Timon.pkg', { run: tools({ 'pkgutil --check-signature': { status: 1, output: 'Package "Timon.pkg":\n   Status: no signature' } }) }), /not signed with a Developer ID Installer certificate/);
+  assert.throws(() => checkMacPkg('Timon.pkg', { run: tools({ 'pkgutil --check-signature': ok(signed.replace('Developer ID Installer', 'Apple Development')), }) }), /not signed with a Developer ID Installer certificate/);
 });
 
 test('a bundle whose code changed after signing is refused', { skip: process.platform !== 'darwin' && 'codesign is macOS-only' }, (t) => {
