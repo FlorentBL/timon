@@ -185,6 +185,24 @@ the choice is remembered in your browser.
 Each waiting task names the agent that will run it and the model it will run
 on; clicking it opens that agent's chat, where its mission will appear.
 
+## Share a project's board
+
+With several accounts, each person sees their own cards and ideas. When the
+plugin that serves your team shares projects
+([Several accounts](multi-user.md#shared-projects)), a project's cards, ideas
+and pipelines belong to the project instead: every member of the project sees
+them, whoever created them, and what they may do depends on their role there.
+
+| Role | On the project's cards, ideas and pipelines |
+| --- | --- |
+| Reader | Sees them; changes nothing |
+| Contributor | Also creates, edits, closes and deletes them, starts and retries cards, promotes ideas, runs pipelines |
+| Manager | Also records a merge or a review verdict |
+
+A card or an idea keeps its author. One with no project stays private to its
+author. Projects you are not a member of stay out of sight: their cards, ideas
+and pipelines are not listed, and a refused action never names them.
+
 ## Keep ideas in TO DO
 
 The TO DO column is an idea notebook: adding an idea does not schedule work.
