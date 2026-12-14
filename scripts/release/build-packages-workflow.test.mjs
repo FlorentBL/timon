@@ -83,6 +83,27 @@ test('the Linux build tools are checked before the build, in one line', () => {
   assert.ok(at('Check the Linux build tools') < at('Build the package'));
 });
 
+test('the arm64 Linux leg has its own toolchain steps, and the x64 ones never run on it', () => {
+  const install = wf.stepNamed('build', 'Install a static C library for the fence launcher (arm64)');
+  assert.match(install, /if: matrix\.os == 'linux' && matrix\.arch == 'arm64'/);
+  assert.match(install, /apt-get install -y -qq musl-tools linux-libc-dev/);
+  // The headers live under the runner's own architecture name, never x86_64.
+  assert.doesNotMatch(install, /x86_64/);
+  assert.match(install, /\$\{machine\}-linux-musl/);
+  const check = wf.stepNamed('build', 'Check the Linux build tools (arm64)');
+  assert.match(check, /if: matrix\.os == 'linux' && matrix\.arch == 'arm64'/);
+  assert.match(check, /run: for tool in gcc musl-gcc docker; do command -v "\$tool" >\/dev\/null \|\| \{ echo "::error::\$tool is missing on this runner"; exit 1; \}; done$/m);
+  // x86-64 tooling (baseline C library, objdump, the x86_64 musl alias) is gated on x64.
+  for (const name of ['Install a baseline C library', 'Check the Linux build tools']) {
+    const step = wf.steps('build').map((s) => s.join('\n')).find((s) => s.includes(`name: ${name}`) && !s.includes('(arm64)'));
+    assert.match(step, /if: matrix\.os == 'linux' && matrix\.arch == 'x64'/, name);
+  }
+  const order = wf.steps('build').map((s) => s.join('\n'));
+  const at = (name) => order.findIndex((s) => s.includes(`name: ${name}`));
+  assert.ok(at('Install a static C library for the fence launcher (arm64)') < at('Check the Linux build tools (arm64)'));
+  assert.ok(at('Check the Linux build tools (arm64)') < at('Build the package'));
+});
+
 test('a self-hosted runner starts from a clean output', () => {
   const step = wf.stepNamed('build', 'Clear what an earlier run left');
   assert.match(step, /if: runner\.environment == 'self-hosted'/);
