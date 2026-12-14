@@ -273,7 +273,7 @@ test('the holder writes and reads the audit log in its own name, bounded', () =>
   const lines = provider.auditLog(10).filter((a) => a.actor === 'plugin:auditing-plugin');
   // Both lines share a millisecond: the log's order between them is not the point.
   assert.deepEqual(lines.map((a) => [a.action, a.target]).sort(), [['group.delete', null], ['role.create', 'role:abc']]);
-  assert.deepEqual(Object.keys(lines[0]!).sort(), ['action', 'actor', 'at', 'id', 'target', 'userId'], 'no IP address leaves the core');
+  assert.deepEqual(Object.keys(lines[0]!).sort(), ['action', 'actor', 'at', 'id', 'operationId', 'target', 'userId'], 'no IP address leaves the core');
   for (const bad of ['', '  ', 'x'.repeat(201), 42 as never]) {
     assert.throws(() => provider.audit(bad), (err: unknown) => err instanceof AccountProviderError && err.code === 'invalid');
   }

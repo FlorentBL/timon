@@ -1754,6 +1754,13 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
 {
   const cols = (db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('actor')) db.exec(`ALTER TABLE audit_log ADD COLUMN actor TEXT`);
+  // One administrative gesture writes several lines, in the core and in the
+  // account provider's own database: the id they share tells which belong
+  // together and whether an interrupted one finished. `detail` keeps what
+  // changed (`{ before, after }`, JSON, never a secret: `users/audit-detail.ts`).
+  if (!cols.includes('operation_id')) db.exec(`ALTER TABLE audit_log ADD COLUMN operation_id TEXT`);
+  if (!cols.includes('detail')) db.exec(`ALTER TABLE audit_log ADD COLUMN detail TEXT`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_audit_log_operation ON audit_log(operation_id) WHERE operation_id IS NOT NULL`);
 }
 
 // Plugin API 10 — the origin of a secret a plugin created (`plugin:<id>`), so a
@@ -5560,6 +5567,10 @@ export type AuditLogRow = {
   target: string | null;
   at: number;
   ip: string | null;
+  /** The gesture the line belongs to, shared by its other lines. NULL on older rows. */
+  operation_id: string | null;
+  /** `{ before?, after? }` as JSON, never a secret (`users/audit-detail.ts`). NULL when nothing is recorded. */
+  detail: string | null;
 };
 
 type UserDbRow = Omit<UserRow, 'is_superadmin' | 'status'> & {
@@ -11573,12 +11584,16 @@ export const dbApi = {
     target?: string | null;
     ip?: string | null;
     at?: number;
+    /** Validated by the caller (`AuditOperationId`). */
+    operationId?: string | null;
+    /** Already encoded and checked by `encodeAuditDetail`. */
+    detail?: string | null;
   }): AuditLogRow {
     if (!input.action.trim()) throw new Error('action is required');
     const id = randomUUID();
     const at = input.at ?? Date.now();
     db.prepare(
-      `INSERT INTO audit_log (id, user_id, actor, action, target, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_log (id, user_id, actor, action, target, at, ip, operation_id, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.userId ?? null,
@@ -11587,6 +11602,8 @@ export const dbApi = {
       input.target ?? null,
       at,
       input.ip ?? null,
+      input.operationId ?? null,
+      input.detail ?? null,
     );
     return this.getAuditLogById(id)!;
   },
@@ -11595,10 +11612,15 @@ export const dbApi = {
     return db.prepare(`SELECT * FROM audit_log WHERE id = ?`).get(id) as AuditLogRow | undefined;
   },
 
-  listAuditLog(limit = 200): AuditLogRow[] {
+  /** Newest first; `operationId` / `target` narrow the lines before the limit applies. */
+  listAuditLog(limit = 200, filter: { operationId?: string; target?: string } = {}): AuditLogRow[] {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (filter.operationId !== undefined) { where.push('operation_id = ?'); args.push(filter.operationId); }
+    if (filter.target !== undefined) { where.push('target = ?'); args.push(filter.target); }
     return db.prepare(
-      `SELECT * FROM audit_log ORDER BY at DESC, id DESC LIMIT ?`,
-    ).all(Math.max(1, Math.min(limit, 1000))) as AuditLogRow[];
+      `SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT ?`,
+    ).all(...args, Math.max(1, Math.min(limit, 1000))) as AuditLogRow[];
   },
 };
 
