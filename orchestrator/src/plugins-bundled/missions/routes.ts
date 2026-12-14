@@ -155,13 +155,13 @@ function extractFromMission(
  * underlying call so "someone else's" and "absent" are the same answer.
  * `:read:all` and superadmin pass, exactly as for `GET /api/missions/:id`.
  */
-function ownedMissionOr404(req: Request, res: Response): { id: string } | null {
+function ownedMissionOr404(req: Request, res: Response): { id: string; agentName: string } | null {
   const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id as string);
   if (!m) {
     res.status(404).json(apiError('mission_not_found', 'mission not found'));
     return null;
   }
-  return { id: m.id };
+  return { id: m.id, agentName: m.agent_name };
 }
 
 /** One line of a mission brief, for a card. Collapses whitespace so a
@@ -1937,7 +1937,7 @@ export function registerRoutes(
     }
     const owned = ownedMissionOr404(req, res);
     if (!owned) return;
-    const agent = dbApi.getMission(owned.id)?.agent_name;
+    const agent = owned.agentName;
     if (!agent) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -1982,7 +1982,7 @@ export function registerRoutes(
       res.status(400).json(apiError('invalid_toolset', `names: up to ${MAX_TOOLSET_NAMES} tool names`));
       return;
     }
-    const agent = dbApi.getMission(owned.id)?.agent_name;
+    const agent = owned.agentName;
     if (!agent) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
