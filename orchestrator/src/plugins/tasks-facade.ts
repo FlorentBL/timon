@@ -320,6 +320,8 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       // task cannot close someone else's notebook entry.
       const idea = Number.isSafeInteger(input.todoId) && input.todoId > 0 ? dbApi.getProjectTodo(input.todoId, scope.viewer) : undefined;
       if (!idea || idea.owner_user_id !== (scope.viewer?.id ?? null)) throw new PluginTaskError('not_found', 'idea not found');
+      // The card closes the idea when it lands: an edit of it, as on `POST /api/tasks`.
+      mustAct(idea.project, 'edit');
     }
     if (input.mirror !== true) spawnGate(via);
     const id = randomUUID();
@@ -588,7 +590,8 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       writable(id);
       const outcome = asPlugin(() => dbApi.deleteTask(String(id), {
         chain: opts.chain === true,
-        canDelete: (t) => scoped.getTask(t.id) !== undefined,
+        // A chain reaching a card the user only reads stops there, as on the route.
+        canDelete: (t) => scoped.getTask(t.id) !== undefined && projectRoleDenial(scope.viewer, taskProjectOf(t), 'edit') === null,
       }));
       if (outcome.result === 'deleted') return { deleted: outcome.chain };
       if (outcome.result === 'not_found') throw new PluginTaskError('not_found', `task \`${String(id)}\` not found`);
