@@ -203,6 +203,11 @@ A card or an idea keeps its author. One with no project stays private to its
 author. Projects you are not a member of stay out of sight: their cards, ideas
 and pipelines are not listed, and a refused action never names them.
 
+A card runs where its agent works. Starting a card on an agent of another
+project (creating it, retrying it, sending it back to the queue or handing it
+to that agent) therefore needs the Contributor role on both projects: the
+card's and the agent's.
+
 ## Keep ideas in TO DO
 
 The TO DO column is an idea notebook: adding an idea does not schedule work.
