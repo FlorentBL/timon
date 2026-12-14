@@ -25,12 +25,21 @@
 # The purpose also decides the Apple Silicon runner. A release builds it on the
 # project's own Mac (org runner group `release-mac`, which must list this
 # file: a job defined in a reusable workflow is matched by the file that
-# defines it, not by its caller). A nightly never does: it builds on a macOS
-# runner hosted by GitHub, a fresh machine every run. The Mac keeps its user
-# account and its disk between runs, so the dependencies a nightly installs
-# from an unreleased main must never run where the release key is used. A
-# nightly never waits for, nor evicts, a release either: only a release leg
-# holds the Mac's concurrency group.
+# defines it, not by its caller) until the repository variable
+# TIMON_MAC_HOSTED_SIGNING is `true`: then both macOS legs of a release (arm64
+# and the Intel one) build on a runner hosted by GitHub, and sign with
+# Developer ID and notarize there, with the TIMON_MAC_* secrets of the
+# `release-build` environment (docs/RELEASE-MAC-SIGNING.md). The variable is the
+# switch because a job's `runs-on` cannot read a secret: it is set once those
+# secrets exist, and build-package.mjs `--require-mac-signature` then refuses
+# an unsigned or un-notarized Mac package before npm ci, so flipping it
+# without them fails in a minute instead of shipping an ad-hoc build. The Mac
+# never receives the Apple secrets. A nightly never builds on the Mac: it
+# builds on a macOS runner hosted by GitHub, a fresh machine every run, signed
+# ad hoc. The Mac keeps its user account and its disk between runs, so the
+# dependencies a nightly installs from an unreleased main must never run where
+# the release key is used. A nightly never waits for, nor evicts, a release
+# either: only a release leg on the Mac holds its concurrency group.
 #
 # Every value reaches a script through an environment variable, never pasted
 # into it: `${{ }}` inside `run:` would turn a value into shell code.
@@ -77,6 +86,16 @@ on:
         required: false
       TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET:
         required: false
+      TIMON_MAC_CSC_LINK:
+        required: false
+      TIMON_MAC_CSC_KEY_PASSWORD:
+        required: false
+      TIMON_MAC_NOTARY_API_KEY:
+        required: false
+      TIMON_MAC_NOTARY_API_KEY_ID:
+        required: false
+      TIMON_MAC_NOTARY_API_ISSUER:
+        required: false
 
 permissions:
   contents: read
@@ -89,32 +108,39 @@ jobs:
   build:
     name: build · ${{ matrix.os }}-${{ matrix.arch }}
     # Only the Apple Silicon leg of a release leaves the matrix runner for the
-    # project's Mac (an Intel Mac build always runs on a hosted runner).
-    runs-on: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}
+    # project's Mac, and only while TIMON_MAC_HOSTED_SIGNING is not `true` (an
+    # Intel Mac build always runs on a hosted runner).
+    runs-on: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && vars.TIMON_MAC_HOSTED_SIGNING != 'true' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}
     environment: ${{ inputs.purpose == 'release' && 'release-build' || 'nightly-build' }}
     timeout-minutes: 150
     permissions:
       contents: read
     concurrency:
       # A group with one pending place: a nightly in it could evict a waiting
-      # release. Every other leg gets a group of its own run.
-      group: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && 'timon-mac-runner' || format('build-packages-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.os, matrix.arch) }}
+      # release. Every other leg gets a group of its own run, a hosted release
+      # Mac leg included.
+      group: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && vars.TIMON_MAC_HOSTED_SIGNING != 'true' && 'timon-mac-runner' || format('build-packages-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.os, matrix.arch) }}
       cancel-in-progress: false
     strategy:
       fail-fast: ${{ inputs.fail-fast }}
       matrix:
         # One leg per system and architecture. Every runner is hosted by
-        # GitHub, except the Apple Silicon leg of a release (runs-on above).
+        # GitHub, except the Apple Silicon leg of a release while the project's
+        # Mac builds it (runs-on above).
         include:
           # Pinned: Ubuntu 26.04 builds its musl for x86-64-v3, and the fence
           # launcher must run on a baseline x86-64 CPU (24.04 musl is baseline).
           - { os: linux, arch: x64, runner: ubuntu-24.04 }
           # Native arm64 runner: no emulation.
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          # The hosted macOS arm64 runner of a nightly; a release replaces it
-          # with the project's Mac (runs-on above).
+          # The hosted macOS arm64 runner of a nightly and of a release that
+          # signs on hosted runners; otherwise a release replaces it with the
+          # project's Mac (runs-on above).
           - { os: mac, arch: arm64, runner: macos-15 }
-          # Intel Mac, native, on a hosted runner for a nightly and a release.
+          # Intel Mac, native (the native modules and the Node of the package are
+          # built on the CPU they run on: beforePack refuses anything else), on
+          # a hosted runner for a nightly and a release. A release signs and
+          # notarizes it there when the Apple secrets exist.
           - { os: mac, arch: x64, runner: macos-15-intel }
           - { os: windows, arch: x64, runner: windows-latest }
     steps:
@@ -228,6 +254,13 @@ jobs:
       # secret, its key files come from the throwaway step. The Google client
       # pair goes to a git-ignored file of the checkout, which the daemon
       # release signs; a nightly gets an empty string, which means none.
+      # The Apple secrets go to a macOS leg of a release that runs on a hosted
+      # runner, never to the project's Mac nor to another system: build-package
+      # hands them to the signing step only. REQUIRE_MAC_SIGNATURE is set once
+      # the project signs on hosted runners (TIMON_MAC_HOSTED_SIGNING): a macOS
+      # package that is not Developer ID signed and notarized then fails the
+      # build. Without it, an Intel build with no secret is ad hoc, as the
+      # project's Mac builds are today.
       - name: Build the package
         working-directory: src
         env:
@@ -238,9 +271,17 @@ jobs:
           TIMON_RELEASE_PUBLIC_KEY: ${{ secrets.TIMON_RELEASE_PUBLIC_KEY }}
           TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID }}
           TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET }}
+          TIMON_MAC_CSC_LINK: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && runner.environment == 'github-hosted' && secrets.TIMON_MAC_CSC_LINK || '' }}
+          TIMON_MAC_CSC_KEY_PASSWORD: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && runner.environment == 'github-hosted' && secrets.TIMON_MAC_CSC_KEY_PASSWORD || '' }}
+          TIMON_MAC_NOTARY_API_KEY: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && runner.environment == 'github-hosted' && secrets.TIMON_MAC_NOTARY_API_KEY || '' }}
+          TIMON_MAC_NOTARY_API_KEY_ID: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && runner.environment == 'github-hosted' && secrets.TIMON_MAC_NOTARY_API_KEY_ID || '' }}
+          TIMON_MAC_NOTARY_API_ISSUER: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && runner.environment == 'github-hosted' && secrets.TIMON_MAC_NOTARY_API_ISSUER || '' }}
+          REQUIRE_MAC_SIGNATURE: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && vars.TIMON_MAC_HOSTED_SIGNING == 'true' && 'yes' || '' }}
         run: |
           if [ "$PURPOSE" = release ]; then
-            node scripts/release/build-package.mjs --version "$VERSION" --channel stable --no-expiry --output ../release-output
+            args=(--version "$VERSION" --channel stable --no-expiry --output ../release-output)
+            if [ "$REQUIRE_MAC_SIGNATURE" = yes ]; then args+=(--require-mac-signature); fi
+            node scripts/release/build-package.mjs "${args[@]}"
           else
             node scripts/release/build-package.mjs --version "$VERSION" --channel beta --expires "$EXPIRES" --output ../release-output
           fi

@@ -22,9 +22,14 @@ const code = lines.map(uncomment).join('\n');
 const packages = readWorkflow('build-packages.yml');
 
 const JOBS = ['check', 'build', 'smoke', 'attest', 'draft', 'publish', 'site', 'npm-pack', 'npm'];
+/** The Apple secrets a macOS leg on a hosted runner signs and notarizes with (docs/RELEASE-MAC-SIGNING.md). */
+const MAC_SECRETS = ['TIMON_MAC_CSC_LINK', 'TIMON_MAC_CSC_KEY_PASSWORD', 'TIMON_MAC_NOTARY_API_KEY', 'TIMON_MAC_NOTARY_API_KEY_ID', 'TIMON_MAC_NOTARY_API_ISSUER'];
 /** The secrets each job may name, and nothing else anywhere (the build passes them to build-packages.yml). */
 const SECRETS = {
-  build: ['TIMON_RELEASE_PRIVATE_KEY', 'TIMON_RELEASE_PUBLIC_KEY', 'TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID', 'TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET'],
+  build: [
+    'TIMON_RELEASE_PRIVATE_KEY', 'TIMON_RELEASE_PUBLIC_KEY', 'TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID', 'TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET',
+    ...MAC_SECRETS,
+  ],
   publish: ['TIMON_RELEASE_ED25519_KEY', 'TIMON_RELEASE_P256_KEY'],
 };
 /** The write permissions each job may hold. */
@@ -167,12 +172,16 @@ test('each secret is named in its own job only, on the step that uses it', () =>
   }
   // In build-packages.yml: declared, optional (the nightly passes none), and
   // read on the two steps that use them only, as step variables.
-  assert.match(packages.text, /^ {4}secrets:\n {6}TIMON_RELEASE_PRIVATE_KEY:\n {8}required: false\n {6}TIMON_RELEASE_PUBLIC_KEY:\n {8}required: false\n {6}TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID:\n {8}required: false\n {6}TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET:\n {8}required: false\n/m);
+  assert.match(packages.text, /^ {4}secrets:\n {6}TIMON_RELEASE_PRIVATE_KEY:\n {8}required: false\n {6}TIMON_RELEASE_PUBLIC_KEY:\n {8}required: false\n {6}TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID:\n {8}required: false\n {6}TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET:\n {8}required: false\n {6}TIMON_MAC_CSC_LINK:\n {8}required: false\n {6}TIMON_MAC_CSC_KEY_PASSWORD:\n {8}required: false\n {6}TIMON_MAC_NOTARY_API_KEY:\n {8}required: false\n {6}TIMON_MAC_NOTARY_API_KEY_ID:\n {8}required: false\n {6}TIMON_MAC_NOTARY_API_ISSUER:\n {8}required: false\n/m);
   assert.doesNotMatch(packages.code, /secrets: inherit|GITHUB_TOKEN|github\.token/);
   const readers = packages.steps('build').filter((step) => step.some((line) => /secrets\./.test(line)));
   assert.deepEqual(readers.map((step) => /name: (.+)$/m.exec(step.join('\n'))?.[1].trim()), ['Check the signing key is the one the clients pin', 'Build the package']);
   for (const step of readers) {
-    for (const line of step.filter((l) => /secrets\./.test(l))) assert.match(line, /^ {10}(TIMON_RELEASE_PRIVATE_KEY|TIMON_RELEASE_PUBLIC_KEY|TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID|TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET): \$\{\{ secrets\.\1 \}\}\s*$/, `not a step variable: ${line.trim()}`);
+    for (const line of step.filter((l) => /secrets\./.test(l) && !/^ {10}TIMON_MAC_/.test(l))) assert.match(line, /^ {10}(TIMON_RELEASE_PRIVATE_KEY|TIMON_RELEASE_PUBLIC_KEY|TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID|TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET): \$\{\{ secrets\.\1 \}\}\s*$/, `not a step variable: ${line.trim()}`);
+    // The Apple secrets reach a hosted macOS leg of a release, and no other: the guard is in the expression itself.
+    for (const line of step.filter((l) => /^ {10}TIMON_MAC_[A-Z_]+: .*secrets\./.test(l))) {
+      assert.match(line, /^ {10}(TIMON_MAC_[A-Z_]+): \$\{\{ matrix\.os == 'mac' && inputs\.purpose == 'release' && runner\.environment == 'github-hosted' && secrets\.\1 \|\| '' \}\}$/, `an unguarded Apple secret: ${line.trim()}`);
+    }
   }
   assert.doesNotMatch(packages.stepNamed('build', 'Check the signing key'), /PRIVATE|GOOGLE/);
   // The Google client reaches the package build only.
@@ -274,11 +283,11 @@ test('the build: five legs, stable without expiry, stopped as a whole when one f
   // for a nightly; the Intel Mac leg stays on its hosted runner.
   assert.equal(
     packages.keyOf('build', 'runs-on'),
-    `\${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}`,
+    `\${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && vars.TIMON_MAC_HOSTED_SIGNING != 'true' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}`,
   );
-  assert.match(packages.blockOf('build', 'concurrency').join('\n'), /matrix\.arch == 'arm64' && inputs\.purpose == 'release' && 'timon-mac-runner'/);
+  assert.match(packages.blockOf('build', 'concurrency').join('\n'), /matrix\.arch == 'arm64' && inputs\.purpose == 'release' && vars\.TIMON_MAC_HOSTED_SIGNING != 'true' && 'timon-mac-runner'/);
   const step = packages.stepNamed('build', 'Build the package');
-  assert.match(step, /if \[ "\$PURPOSE" = release \]; then\n {12}node scripts\/release\/build-package\.mjs --version "\$VERSION" --channel stable --no-expiry --output \.\.\/release-output\n/);
+  assert.match(step, /if \[ "\$PURPOSE" = release \]; then\n {12}args=\(--version "\$VERSION" --channel stable --no-expiry --output \.\.\/release-output\)\n {12}if \[ "\$REQUIRE_MAC_SIGNATURE" = yes \]; then args\+=\(--require-mac-signature\); fi\n {12}node scripts\/release\/build-package\.mjs "\$\{args\[@\]\}"\n/);
   assert.match(build, /actions\/upload-artifact@/);
   assert.match(build, /name: timon-\$\{\{ inputs\.version \}\}-\$\{\{ matrix\.os \}\}-\$\{\{ matrix\.arch \}\}/, 'the artifact name the attestation and the draft download');
   assert.match(build, /ref: \$\{\{ inputs\.sha \}\}/);
