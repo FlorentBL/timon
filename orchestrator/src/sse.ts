@@ -369,6 +369,13 @@ export function sseHandler(req: Request, res: Response): void {
       writeEvent('standalone_apps_changed', { kind: 'standalone_apps_changed', event: ev.event, appId: ev.appId, pluginId: ev.pluginId, changed: ev.changed });
       return;
     }
+    // Both the owner's list and the admin approval queue may be open.
+    // The browser only needs an invalidation, even for an admin.
+    if (ev.kind === 'plugin_connection') {
+      if (filter || !viewer || (!viewer.isSuperadmin && viewer.id !== ev.ownerUserId)) return;
+      writeEvent('plugin_connections_changed', { kind: 'plugin_connections_changed' });
+      return;
+    }
     // backends_changed: global stream only, like plugins_changed. The
     // catalogue itself stays behind its endpoint — the event only says
     // "read it again", it carries no provider data.

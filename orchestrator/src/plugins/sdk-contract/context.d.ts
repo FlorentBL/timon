@@ -2,6 +2,7 @@
 /**
  * The `PluginContext` type — everything a plugin can do through the daemon.
  */
+import type { PluginAccountLinks } from './account-links.js';
 import type { PluginAccountUser, PluginBackendAccount } from './accounts.js';
 import type { PluginAgentDoc, PluginAgentEventKind, PluginAgentEventMap, PluginAgent, PluginAgentAvatar, PluginAgentDeleteOptions, PluginAgentExport, PluginTeam, PluginTeamInput, PluginAgentInput, PluginAgentPatch } from './agents.js';
 import type { PluginAutomationEventKind, PluginAutomationEventMap, PluginOwnPipeline, PluginPipeline, PluginPipelineInput, PluginPipelineRun, PluginPipelineRunStatus, PluginRoutine, PluginRoutineInput, PluginRoutinePatch, PluginOwnTrigger, PluginTriggerCreated, PluginTriggerInfo, PluginTriggerInput, PluginTriggerTestOptions, PluginTriggerTestResult, PluginWorkflow, PluginWorkflowDetail, PluginWorkflowRun, PluginWorkflowRunStatus } from './automation.js';
@@ -115,6 +116,27 @@ export type PluginContext = {
     accountProvider: PluginAccountProvider;
     /** API 15 — answers which rights an account holds. Requires the sensitive `accounts:permissions-source`; signed plugins only. */
     permissionSource: PluginPermissionSource;
+    /**
+     * API 31 — act for ONE local account a superadmin of this machine confirmed,
+     * without that person being signed in: `accounts:act-for` (sensitive),
+     * signed plugins only. Errors of the link carry a `code`
+     * (`PluginAccountLinkErrorCode`).
+     *
+     * `confirm` only in a request a signed-in superadmin made from a browser
+     * session of this machine: never a paired device, a mission's token, the
+     * daemon token, an anonymous caller or a job (`forbidden`). The account must
+     * be active and allowed to use this plugin. A link lasts 1 to 90 days and
+     * names the actions it allows (`PluginAccountLinkAction`); `revoke` ends it
+     * from anywhere.
+     *
+     * `actFor(linkId)` returns those actions. The caller lends them nothing: a
+     * public route, a job or an event handler acts with the account's rights and
+     * on the account's own rows, never more. A request made by another person, a
+     * mission's token or the daemon token is `forbidden`. It is no session: the
+     * plugin's own code still sees its usual `user()` and `caller()`, and every
+     * write carries `origin: { kind: 'plugin', id }` and is audited.
+     */
+    accountLinks: PluginAccountLinks;
     /**
      * The plugin's own SQLite database (API 15). Requires `storage:sql`. Named
      * `sql`, never `db`: no member of the surface may read as the daemon's database.

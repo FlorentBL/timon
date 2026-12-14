@@ -389,6 +389,18 @@ export type {
   PluginSessionResponse,
 } from './contract/accounts.js';
 export type { PluginAdminErrorCode } from './contract/admin.js';
+
+/**
+ * Acting for a confirmed local account, API 31 — `ctx.accountLinks`
+ * (`accounts:act-for`, sensitive, signed plugins only): a superadmin confirms a
+ * link to one account; the plugin then answers, stops, talks to and starts
+ * work for that account only, with its rights and on its own rows.
+ */
+export type {
+  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkErrorCode,
+  PluginAccountLinkInput, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
+  PluginLinkedTaskInput,
+} from './contract/account-links.js';
 export type {
   PluginBackupArchive, PluginBackupStatus,
 } from './contract/backup.js';
@@ -443,7 +455,7 @@ export type {
 export type {
   PluginConnectionApproval, PluginConnectionField, PluginConnectionSecretField,
   PluginConnectionTestContext, PluginConnectionTestResult, PluginConnectionTypeDefinition,
-  PluginUserConnection,
+  PluginUserConnection, PluginUserConnectionInput, PluginUserConnectionPatch,
 } from './contract/integration.js';
 
 /** Read-only follow-up of a messaging connection's receipts (`ctx.connections.receipts`), available from apiVersion 14. */

@@ -33,6 +33,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `storage` | Plugin-scoped key/value storage and data directory |
 | `accounts:provision` | **Sensitive.** Add accounts to the install and open their browser sessions (`ctx.accountProvider`), for a plugin that manages a team's accounts. Signed plugins only, one plugin at a time ([Administration](administration.md#adding-accounts)). Requires `apiVersion: 15` |
 | `accounts:permissions-source` | **Sensitive.** Answer which rights each account holds (`ctx.permissionSource`), from the plugin's own directory. Signed plugins only, one plugin at a time ([Administration](administration.md#providing-the-accounts-rights)). Requires `apiVersion: 15` |
+| `accounts:act-for` | **Sensitive.** Act for one local account a superadmin of the machine linked to your plugin (`ctx.accountLinks`): answer its questions, talk to or stop its missions, start a mission or open a task it owns, with its rights and nothing more, while nobody is signed in. Signed plugins only ([Administration](administration.md#acting-for-a-linked-account)). Requires `apiVersion: 31` |
 | `http:public` | **Sensitive.** Open the paths declared in the manifest's `routes.publicPaths` to callers without a session, under the plugin's own prefix ([Manifest](manifest.md#routes-reachable-without-a-session)). Requires `apiVersion: 15` |
 | `storage:sql` | The plugin's own SQLite database (`ctx.sql`), created and migrated by Timon from the manifest's `migrations` folder ([Database](manifest.md#database-and-migrations)). Requires `apiVersion: 15` |
 | `settings` | Declared plugin settings |
@@ -50,6 +51,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `transports:register` | **Sensitive.** Messaging transport registration |
 | `connections:read`, `connections:write` | Integration connections |
 | `connections:register`, `connections:users:read` | `connections:users:read` is **sensitive**. Declare a per-user connection type; read one account's connections and keys ([Per-user connections](connections.md)) |
+| `connections:users:write` | **Sensitive.** Signed plugins can create approved connections, edit and remove them for the current superadmin in a browser session. Only the plugin's own registered types are eligible ([Per-user connections](connections.md)). Requires `apiVersion: 32` |
 | `webhooks:receive` | Receive signed calls from services outside Timon ([Receiving webhooks](webhooks.md)) |
 | `mcp:issue` | **Sensitive.** Issue restricted tokens that give an agent on another machine Timon's tools for one running mission ([Timon tools for a remote agent](remote-mcp.md)) |
 | `realtime:publish` | Signal your browser half that data changed, to its owner account only ([Live updates](realtime.md)) |
@@ -87,6 +89,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | --- | --- |
 | `accounts:provision` | Adds accounts to the install and opens their sessions: the plugin that holds it decides who gets in. |
 | `accounts:permissions-source` | Answers which rights every account holds. |
+| `accounts:act-for` | Answers, stops, talks to and starts work for an account a superadmin linked, with nobody signed in. |
 | `http:public` | Opens routes to anyone, without a session. |
 | `missions:control` | Kills, forks and sends into running missions. |
 | `missions:transcript` | Reads what the agents said: prompts, summaries, message bodies, spans. |
@@ -120,6 +123,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | `secrets:broker` | Calls an API or fetches a git credential under a brokered identity. |
 | `mcp:issue` | Issues bearer tokens for the remote MCP. |
 | `connections:users:read` | Other accounts' connections and their secrets. |
+| `connections:users:write` | Opens an approved network destination for the plugin during a superadmin's browser request. |
 | `events:listen` | Receives the business events another plugin publishes, with their payload: reading that plugin's data. |
 | `events:publish:users` | Publishes business events under another account's identity, so that account's workflows, triggers and listeners receive them. |
 | `accounts:read` | Lists accounts. |

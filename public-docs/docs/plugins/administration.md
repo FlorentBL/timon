@@ -13,6 +13,7 @@ All calls run with the rights of the account that makes the request, never more.
 | `secrets:manage` | `ctx.secrets.set / grant / revoke` |
 | `secrets:broker` + `http:outbound` | `ctx.secrets.httpCall()` — an HTTP call under a brokered identity |
 | `accounts:read`, `accounts:manage` | `ctx.users`, `ctx.backendAccounts` |
+| `accounts:act-for` | `ctx.accountLinks` — act for one account a superadmin linked ([below](#acting-for-a-linked-account)) |
 | `plugins:read`, `plugins:manage` | `ctx.plugins.list / setEnabled`, `ctx.modules.list` |
 | `system:read`, `system:logs` | `ctx.system.health / doctor`, `ctx.system.logs` |
 | `backup:read`, `backup:manage` | `ctx.backup.status / enable` |
@@ -109,6 +110,35 @@ rights.invalidate(userId);   // after a change of role or group; without an id, 
 - Only a signed plugin gets it, one at a time; it is released when the plugin is unloaded. Without a source, an account that is not a superadmin holds no right at all: Timon keeps no roles or groups of its own.
 - `ctx.permissionSource.catalog()` lists the rights a role can grant on this install: the checks Timon runs, then the pages, widgets and plugins that are active. Build a role editor on it rather than on a list of your own.
 - Since `apiVersion: 16`, the catalogue also has `choices`: actions that are levels of one thing, to offer as one pick rather than a checkbox each. The first is `providers` (the Providers screen): options `full` (grants `providers:manage`), `accounts` (`providers:accounts`) and `none` (no grant). Options go from the widest to the narrowest; the role's current option is the first whose `grants` it holds, the last otherwise; picking one removes the grants of the others and adds its own. The actions stay in `actions` too, so an editor that ignores `choices` still offers them.
+
+## Acting for a linked account
+
+A plugin that serves other machines (a fleet, a federation) sometimes has to act on this machine for one of its accounts while that person is not signed in here: answer a question their agent asks, stop or talk to one of their missions, start one, open a task. It declares the sensitive permission `accounts:act-for` (`apiVersion: 31`, signed plugins only), and a superadmin of this machine links the account first:
+
+```js
+// In a route a superadmin calls from their browser, on your plugin's page:
+const link = await ctx.accountLinks.confirm({
+  userId,                                   // the local account
+  subject: `peer:${peerKey} remote:${remoteId}`,   // what the link stands for in your plugin
+  actions: ['questions.resolve', 'missions.kill', 'kanban.add'],
+  days: 30,                                 // 1 to 90
+});
+
+// Later, from your public route, a job or an event handler:
+const acts = ctx.accountLinks.actFor(link.id);
+await acts.questions.resolve(questionId, { answers: { 'Ship it?': 'Yes' } });
+await acts.missions.kill(missionId);
+await acts.kanban.add({ title: 'Fix the login page', agent: 'webapp.coder', project: 'webapp' });
+```
+
+- **Who confirms.** `confirm` works only in a request a superadmin made from a browser session of this machine. A paired device, a mission's token, the daemon token, an anonymous caller and a job are refused with `forbidden`. The account must be active and allowed to use your plugin.
+- **What a link carries.** One account, one `subject` of yours (printable, one line, never a secret), a closed list of actions and a lifetime. Confirming the same account and subject again replaces the link with a new id: the previous one answers `link_revoked`. `revoke(linkId)` ends a link from anywhere. `list()` and `get(linkId)` read your links back with their `status`: `active`, `expired`, `revoked`, or `suspended` while the account cannot act here (disabled, deleted, or no longer allowed to use your plugin).
+- **The actions.** `questions.resolve`, `missions.send`, `missions.kill`, `missions.spawn`, `kanban.add`. Each also needs the manifest permission its own facade needs (`questions:answer`, `missions:control`, `missions:spawn`, `kanban:write`), and `missions.spawn` and `kanban.add` need the account's own `missions:spawn` and `kanban:write` rights.
+- **Only the account's own rows.** A mission, question or task of another account answers `not_found`, like one that does not exist, even when the linked account is a superadmin.
+- **Nothing chosen by the caller.** A mission or a task opened through a link runs with its agent's own configuration. An extra field (`model`, `backend`, `permissionMode`, `allow`, `extraMcp`, `extraSkills`, `pipeline`, `mirror`…) is refused with `invalid`. A task still goes through the project's review chain. Missions and tasks that run take your plugin's spawn approval and quota, as a job's do.
+- **The caller lends nothing.** `actFor` acts with the account's rights whoever calls: your public route (where you authenticated your peer yourself), a job, an event handler. A request carried by a mission's token or by the daemon token, or one made by another person, is refused with `forbidden`. It is no session: `ctx.user()` and `ctx.caller()` keep answering for the real caller.
+- **Traces.** Every confirmation, revocation and action lands in the audit log under the account, with `plugin:<id>` as actor; writes carry `origin: { kind: 'plugin', id }` on their events.
+- **Errors.** A refusal of the link throws an error named `PluginAccountLinkError` with a `code`: `invalid`, `forbidden`, `link_not_found`, `link_expired`, `link_revoked`, `account_inactive`, `action_not_granted`, `account_right_missing`. A refusal of the action itself is the matching facade's (`PluginQuestionError`, `PluginMissionError`, `PluginTaskError`).
 
 ## Plugins and modules
 

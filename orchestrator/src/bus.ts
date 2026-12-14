@@ -302,6 +302,8 @@ export type BusEvent =
    */
   | { kind: 'standalone_app'; event: 'installed' | 'updated' | 'uninstalled'; appId: string; pluginId: string;
       ownerUserId: string; changed: readonly ('name' | 'logo')[]; origin: ProjectEventOrigin }
+  | { kind: 'plugin_connection'; event: 'created' | 'updated' | 'removed' | 'approved' | 'rejected';
+      connectionId: string; pluginId: string; ownerUserId: string; origin: ProjectEventOrigin }
   | { kind: 'backends_changed' }
   /**
    * An actor actually moved to its fallback backend (`backend-fallback.ts`): a

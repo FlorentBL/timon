@@ -1,19 +1,22 @@
 import { integrationRegistries, grantIntegrationPermissions, integrationRequestIdentity, assertIntegrationPermission } from './integration-host.js';
-import { callIntegration, PluginIntegrationError } from './integration-primitives.js';
-import { runPluginRequest, type PluginRequestIdentity } from './als.js';
+import { callIntegration, integrationJson, PluginIntegrationError } from './integration-primitives.js';
+import { currentPluginOwnerUserId, currentPluginViewer, pluginCallBySession, runPluginRequest, type PluginRequestIdentity } from './als.js';
 import { publishPluginBusinessEvent } from './business-events.js';
 import { integrationService } from './integration-runtime.js';
 import { PluginIntegrationScope } from './integration-registry.js';
 import { viewerAllows } from '../users/surfaces.js';
-import { userConnectionService } from './user-connections.js';
+import { publicUserConnection, UserConnectionError, userConnectionService, type ConnectionActor } from './user-connections.js';
+import { ownCreateSchema, ownIdSchema, ownUpdateSchema } from './user-connection-schemas.js';
+import { dbApi } from '../db.js';
+import { freeAccountAllowed } from '../users/free-access.js';
 import type { PluginPermission } from './manifest.js';
 import type {
   PluginBusinessEvent, PluginBusinessEventHandler, PluginJsonValue, PluginReceivedBusinessEvent, PluginBusinessEventDefinition, PluginBusinessEventInput, PluginConnectionInput, PluginConnectionPatch, PluginConnectionTypeDefinition, PluginUserConnection,
-  PluginConnectionReceipts, PluginMessagingConnection, PluginTransportDefinition, PluginWorkflowExecutorDefinition, PluginWorkflowTriggerDefinition,
+  PluginConnectionReceipts, PluginConnections, PluginMessagingConnection, PluginTransportDefinition, PluginWorkflowExecutorDefinition, PluginWorkflowTriggerDefinition,
 } from './integration-types.js';
 
 /** Internal binding owned by one plugin load; never returned to the plugin. */
-export type PluginIntegrationSession = {
+export type PluginIntegrationSession = Pick<PluginConnections, 'createOwn' | 'updateOwn' | 'removeOwn'> & {
   dispose(): void;
   registerEvent(definition: PluginBusinessEventDefinition): () => void;
   publishEvent(owner: string, type: string, input: PluginBusinessEventInput, connectionId?: string, namedOwner?: true): Promise<string[]>;
@@ -86,6 +89,16 @@ export function openIntegrationSession(
     if (disposed) throw new Error('Plugin integration session was unloaded');
     if (!grants.has(permission)) throw new Error(`Plugin ${pluginId} lacks ${permission}`);
   };
+  const writeActor = (): ConnectionActor => {
+    assert('connections:users:write');
+    const owner = currentPluginOwnerUserId(pluginId);
+    const viewer = currentPluginViewer(pluginId);
+    const user = pluginCallBySession() && owner ? dbApi.getUserById(owner) : undefined;
+    if (!user?.is_superadmin || user.status !== 'active' || !viewer?.isSuperadmin || viewer.id !== user.id || !freeAccountAllowed(user.id)) {
+      throw new UserConnectionError(403, 'A superadmin browser session is required');
+    }
+    return { userId: user.id, isAdmin: true, pluginId };
+  };
   return {
     dispose() {
       if (disposed) return;
@@ -150,6 +163,26 @@ export function openIntegrationSession(
     connectionReceipts(owner, id, options) { assert('connections:read'); return integrationService().receipts(pluginId, owner, id, options); },
     async updateConnection(owner, id, patch) { assert('connections:write'); return integrationService().update(pluginId, owner, id, patch); },
     registerConnectionType(definition) { assert('connections:register'); return scope.register(integrationRegistries.connectionTypes, definition).dispose; },
+    async createOwn(type, input) {
+      const actor = writeActor();
+      const result = ownCreateSchema.safeParse(integrationJson([type, input]));
+      if (!result.success) throw new UserConnectionError(400, 'Invalid connection payload');
+      const [qualified, { ownerUserId, ...body }] = result.data;
+      if (ownerUserId !== undefined && ownerUserId !== actor.userId) throw new UserConnectionError(403, 'Connection owner mismatch');
+      return publicUserConnection(await userConnectionService().create(actor, { ...body, type: qualified }));
+    },
+    async updateOwn(id, patch) {
+      const actor = writeActor();
+      const result = ownUpdateSchema.safeParse(integrationJson([id, patch]));
+      if (!result.success) throw new UserConnectionError(400, 'Invalid connection payload');
+      return publicUserConnection(await userConnectionService().update(actor, ...result.data));
+    },
+    async removeOwn(id) {
+      const actor = writeActor();
+      const result = ownIdSchema.safeParse(id);
+      if (!result.success) throw new UserConnectionError(400, 'Invalid connection id');
+      userConnectionService().remove(actor, result.data);
+    },
     listUserConnections(owner) { assert('connections:users:read'); return userConnectionService().forUser(pluginId, owner); },
     userConnectionSecret(owner, id, name) { assert('connections:users:read'); return userConnectionService().secret(pluginId, owner, id, name); },
   };
