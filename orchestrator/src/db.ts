@@ -1577,6 +1577,21 @@ CREATE TABLE IF NOT EXISTS mission_user_state (
 const missionUserStateCols = (db.prepare(`PRAGMA table_info(mission_user_state)`).all() as { name: string }[]).map((c) => c.name);
 if (!missionUserStateCols.includes('pinned_at')) db.exec(`ALTER TABLE mission_user_state ADD COLUMN pinned_at INTEGER`);
 
+// A conversation its owner opened to another account, read-only
+// (`users/mission-shares.ts`). The row is the share; removing it is the
+// withdrawal. It gives the reading of that mission alone: never its control
+// (send, steer, approve), its children, its task or another mission of its trace.
+db.exec(`
+CREATE TABLE IF NOT EXISTS mission_shares (
+  mission_id TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  granted_by TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  PRIMARY KEY (mission_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mission_shares_user ON mission_shares(user_id, granted_at);
+`);
+
 // The seven account tables (roles, groups, memberships, invitations) and
 // `users.role_id` leave the core's schema: the plugin that serves the accounts
 // keeps them (TODO #906). Their rows go to an owner-only file of the home
@@ -1793,6 +1808,13 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
 {
   const cols = (db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('actor')) db.exec(`ALTER TABLE audit_log ADD COLUMN actor TEXT`);
+  // One administrative gesture writes several lines, in the core and in the
+  // account provider's own database: the id they share tells which belong
+  // together and whether an interrupted one finished. `detail` keeps what
+  // changed (`{ before, after }`, JSON, never a secret: `users/audit-detail.ts`).
+  if (!cols.includes('operation_id')) db.exec(`ALTER TABLE audit_log ADD COLUMN operation_id TEXT`);
+  if (!cols.includes('detail')) db.exec(`ALTER TABLE audit_log ADD COLUMN detail TEXT`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_audit_log_operation ON audit_log(operation_id) WHERE operation_id IS NOT NULL`);
 }
 
 // Plugin API 10 — the origin of a secret a plugin created (`plugin:<id>`), so a
@@ -2972,6 +2994,15 @@ export type MissionRow = {
   closure_ignored: number;
   /** Retention in days that deleted the history; NULL while nothing was deleted (see the column). */
   history_purged_days: number | null;
+};
+
+/** One account a conversation was opened to, read-only (`mission_shares`). */
+export type MissionShareRow = {
+  mission_id: string;
+  user_id: string;
+  /** The owner who shared it. */
+  granted_by: string;
+  granted_at: number;
 };
 
 /** MissionRow + joins for UI listings: title/type of the Kanban task that spawned
@@ -5590,6 +5621,10 @@ export type AuditLogRow = {
   target: string | null;
   at: number;
   ip: string | null;
+  /** The gesture the line belongs to, shared by its other lines. NULL on older rows. */
+  operation_id: string | null;
+  /** `{ before?, after? }` as JSON, never a secret (`users/audit-detail.ts`). NULL when nothing is recorded. */
+  detail: string | null;
 };
 
 type UserDbRow = Omit<UserRow, 'is_superadmin' | 'status'> & {
@@ -10565,6 +10600,40 @@ export const dbApi = {
     ).run(userId, missionId, at);
     return at;
   },
+  /**
+   * Opens a conversation to one account, read-only (`users/mission-shares.ts`
+   * decides who may). Sharing again keeps the first grant. Returns whether a
+   * row was added.
+   */
+  addMissionShare(missionId: string, userId: string, grantedBy: string, at: number = Date.now()): boolean {
+    if (!missionId || !userId || !grantedBy) throw new Error('mission_shares needs a mission, an account and a grantor');
+    return db.prepare(
+      `INSERT INTO mission_shares (mission_id, user_id, granted_by, granted_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(mission_id, user_id) DO NOTHING`,
+    ).run(missionId, userId, grantedBy, at).changes > 0;
+  },
+  /** Withdraws a share. Returns whether one existed. */
+  removeMissionShare(missionId: string, userId: string): boolean {
+    return db.prepare(`DELETE FROM mission_shares WHERE mission_id = ? AND user_id = ?`).run(missionId, userId).changes > 0;
+  },
+  /** The accounts a mission is shared with, oldest grant first. */
+  listMissionShares(missionId: string): MissionShareRow[] {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE mission_id = ? ORDER BY granted_at, user_id`,
+    ).all(missionId) as MissionShareRow[];
+  },
+  /** The share of one mission with one account, if any. */
+  getMissionShare(missionId: string, userId: string): MissionShareRow | undefined {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE mission_id = ? AND user_id = ?`,
+    ).get(missionId, userId) as MissionShareRow | undefined;
+  },
+  /** The shares an account received, newest first. */
+  listMissionSharesForUser(userId: string, limit = 200): MissionShareRow[] {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE user_id = ? ORDER BY granted_at DESC LIMIT ?`,
+    ).all(userId, limit) as MissionShareRow[];
+  },
   /** Both per-account stamps of a mission (`null` each when unset, or without an account). */
   missionUserState(userId: string | null | undefined, missionId: string): { archived_at: number | null; pinned_at: number | null } {
     if (!userId) return { archived_at: null, pinned_at: null };
@@ -11568,12 +11637,16 @@ export const dbApi = {
     target?: string | null;
     ip?: string | null;
     at?: number;
+    /** Validated by the caller (`AuditOperationId`). */
+    operationId?: string | null;
+    /** Already encoded and checked by `encodeAuditDetail`. */
+    detail?: string | null;
   }): AuditLogRow {
     if (!input.action.trim()) throw new Error('action is required');
     const id = randomUUID();
     const at = input.at ?? Date.now();
     db.prepare(
-      `INSERT INTO audit_log (id, user_id, actor, action, target, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_log (id, user_id, actor, action, target, at, ip, operation_id, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.userId ?? null,
@@ -11582,6 +11655,8 @@ export const dbApi = {
       input.target ?? null,
       at,
       input.ip ?? null,
+      input.operationId ?? null,
+      input.detail ?? null,
     );
     return this.getAuditLogById(id)!;
   },
@@ -11590,10 +11665,15 @@ export const dbApi = {
     return db.prepare(`SELECT * FROM audit_log WHERE id = ?`).get(id) as AuditLogRow | undefined;
   },
 
-  listAuditLog(limit = 200): AuditLogRow[] {
+  /** Newest first; `operationId` / `target` narrow the lines before the limit applies. */
+  listAuditLog(limit = 200, filter: { operationId?: string; target?: string } = {}): AuditLogRow[] {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (filter.operationId !== undefined) { where.push('operation_id = ?'); args.push(filter.operationId); }
+    if (filter.target !== undefined) { where.push('target = ?'); args.push(filter.target); }
     return db.prepare(
-      `SELECT * FROM audit_log ORDER BY at DESC, id DESC LIMIT ?`,
-    ).all(Math.max(1, Math.min(limit, 1000))) as AuditLogRow[];
+      `SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT ?`,
+    ).all(...args, Math.max(1, Math.min(limit, 1000))) as AuditLogRow[];
   },
 };
 

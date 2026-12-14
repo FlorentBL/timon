@@ -12,9 +12,13 @@ Each person keeps their own missions, projects and settings; what they may see b
 
 ### Shared projects
 
-When Multi-user shares a project with some accounts, as readers, contributors or managers, the project is theirs together: its Kanban cards, its TO DO ideas and its pipelines are visible to every member, whoever created them, and each member acts on them as their role allows (see [Share a project's board](kanban.md#share-a-projects-board)). The other accounts do not see the project at all. A conversation stays its owner's, even in a shared project. Plugin authors: [Project sharing](../plugins/project-sharing.md).
+When Multi-user shares a project with some accounts, as readers, contributors or managers, the project is theirs together: its Kanban cards, its TO DO ideas and its pipelines are visible to every member, whoever created them, and each member acts on them as their role allows (see [Share a project's board](kanban.md#share-a-projects-board)). The other accounts do not see the project at all. Plugin authors: [Project sharing](../plugins/project-sharing.md).
+
+Conversations stay private even inside a shared project: a teammate who reads a Kanban card does not read the conversation of the mission behind it. Its owner can [share one conversation read-only](missions.md#sharing-a-conversation) with a teammate, and withdraw it.
 
 Accepting an invitation asks for a code, as the first account's setup does: once the invited person has chosen their password, Timon mails a code to the invited address, and the app opens only after they type it (it needs an internet connection). Until then, reloading the page or signing in again brings them back to the code; **Sign out** leaves it.
+
+An invitation link works as a password until it is used: send it to that person only. As soon as the invitation page opens, Timon takes the invitation out of the address bar, so it does not stay in the browser's history or in an address copied from the page.
 
 The address of an account created from the Team page is not confirmed either: nobody proved they read it. Its owner confirms it from **Profile**, under **Sign-in email**, with **Confirm your address** › **Send the code** (it needs an internet connection; a card at the bottom left of the app reminds them); until then, **Forgot password** cannot send them a code, and an administrator resets their password from the Team page. The same applies after anyone changes their sign-in email.
 
