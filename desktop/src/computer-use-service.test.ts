@@ -115,6 +115,23 @@ test('a person\'s stop takes effect during a slow command and refuses the agent 
   assert.equal(calls.length, before, 'the queued click never reached the system');
 });
 
+test('a person\'s resume waiting behind a slow command does not undo a stop sent after it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let started!: () => void;
+  const capturing = new Promise<void>((resolve) => { started = resolve; });
+  const { run, service } = setup({ capture: async () => { started(); await gate; return Buffer.from([0xff, 0xd8, 0xff]); } });
+  const slow = run('screenshot', { maxWidth: 720 });
+  await capturing;
+  await run('stop', undefined, 'human');
+  const resume = run('resume', undefined, 'human');
+  await run('stop', undefined, 'human');
+  release();
+  await slow;
+  await resume;
+  assert.equal(service.isStopped, true, 'the last gesture was a stop');
+});
+
 test('indicator goes off after the idle delay', async () => {
   const { run, states } = setup();
   await run('move', { x: 1, y: 1 });
