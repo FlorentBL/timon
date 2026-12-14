@@ -16,7 +16,7 @@
  */
 import type { IRouter, Request, Response } from 'express';
 import { z } from 'zod';
-import { apiError } from '../../api-error.js';
+import { apiError, type ApiErrorBody } from '../../api-error.js';
 import { dbApi, type MissionRow } from '../../db.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { resolveDirectory } from '../../users/directory.js';
@@ -27,13 +27,25 @@ import {
 
 const UserIdParam = z.string().min(1).max(200);
 
-const REFUSAL_TEXT: Readonly<Record<ShareRefusal, string>> = {
-  share_self: 'the owner already reads this mission',
-  share_account_unknown: 'no such account',
-  share_account_inactive: 'this account is not active',
-  share_reader_sees_all: 'this account already reads every mission',
-  share_outside_project: "this account does not see the mission's project",
-};
+/**
+ * The reply to a refused share. Each code is written out so the webview's
+ * check of route error codes (`api-error-codes.test.ts`) sees it. An unknown
+ * account and one outside the project answer alike: sharing must not tell
+ * the owner who exists beyond the projects they see.
+ */
+function refusalReply(refusal: ShareRefusal): { status: number; body: ApiErrorBody } {
+  switch (refusal) {
+    case 'share_self':
+      return { status: 409, body: apiError('mission_share_self', 'the owner already reads this mission') };
+    case 'share_account_inactive':
+      return { status: 409, body: apiError('mission_share_account_inactive', 'this account is not active') };
+    case 'share_reader_sees_all':
+      return { status: 409, body: apiError('mission_share_reader_sees_all', 'this account already reads every mission') };
+    case 'share_account_unknown':
+    case 'share_outside_project':
+      return { status: 404, body: apiError('mission_share_account_unknown', 'no such account') };
+  }
+}
 
 function notFound(res: Response): void {
   res.status(404).json(apiError('mission_not_found', 'mission not found'));
@@ -137,10 +149,8 @@ export function registerMissionShareRoutes(app: IRouter): void {
     }
     const refusal = shareRefusal(found.mission, target.data);
     if (refusal) {
-      // An unknown account and one outside the project answer alike: sharing
-      // must not tell the owner who exists beyond the projects they see.
-      const code = refusal === 'share_outside_project' || refusal === 'share_account_unknown' ? 'share_account_unknown' : refusal;
-      res.status(code === 'share_account_unknown' ? 404 : 409).json(apiError(code, REFUSAL_TEXT[code]));
+      const reply = refusalReply(refusal);
+      res.status(reply.status).json(reply.body);
       return;
     }
     const added = dbApi.addMissionShare(found.mission.id, target.data, owner);

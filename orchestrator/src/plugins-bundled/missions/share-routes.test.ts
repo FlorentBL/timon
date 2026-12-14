@@ -214,9 +214,11 @@ test('only Alice, at her screen, shares her conversation', async () => {
   assert.equal((await call('PUT', `${M}/shares/${chloe.id}`, 'chloe')).status, 404);
   assert.deepEqual(dbApi.listMissionShares(aliceMission), []);
   // Refusals of the target, by name.
-  assert.equal((await call('PUT', `${M}/shares/${alice.id}`, 'alice')).json.code, 'share_self');
-  assert.equal((await call('PUT', `${M}/shares/${root.id}`, 'alice')).json.code, 'share_reader_sees_all');
-  assert.equal((await call('PUT', `${M}/shares/nobody`, 'alice')).status, 404);
+  assert.equal((await call('PUT', `${M}/shares/${alice.id}`, 'alice')).json.code, 'mission_share_self');
+  assert.equal((await call('PUT', `${M}/shares/${root.id}`, 'alice')).json.code, 'mission_share_reader_sees_all');
+  const unknown = await call('PUT', `${M}/shares/nobody`, 'alice');
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.json.code, 'mission_share_account_unknown');
 });
 
 test('Alice sees whom she may share with: never herself, the superadmin or the auditor', async () => {
