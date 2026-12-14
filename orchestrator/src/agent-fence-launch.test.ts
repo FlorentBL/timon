@@ -511,6 +511,7 @@ test('the fence opens a series worktree of the mission\'s project repository, ne
 
 test('an employee\'s mission on the host\'s own sign-in is refused before any process starts', async () => {
   const { dbApi } = await import('./db.js');
+  const { setSetting } = await import('./settings.js');
   const { createTestAccount } = await import('../tests/helpers/accounts.js');
   const bob = createTestAccount(dbApi, { email: 'bob.confined@example.com', name: 'Bob', passwordHash: 'x' });
   const host = getHost();
@@ -518,6 +519,11 @@ test('an employee\'s mission on the host\'s own sign-in is refused before any pr
   let spawned = false;
   host.fence = { mechanism: 'landlock', probe: () => ({ available: true, abi: 6 }), wrap: () => { throw new Error('never'); }, witness: async () => ({ ran: true, status: 0, stderr: '' }) };
   host.spawn = (() => { spawned = true; throw new Error('never'); }) as typeof host.spawn;
+  // Members let onto the computer's sign-in: the billing check passes, and
+  // confinement must still refuse, a confined mission never reaching the
+  // sign-in's files (`backends/host-sign-in-sharing.ts` refuses it first
+  // otherwise, with its own error).
+  assert.deepEqual(setSetting('TIMON_MEMBERS_USE_HOST_SIGNIN', 'true'), { ok: true });
   try {
     await assert.rejects(
       spawnAgent('fence.witness', 'ping', undefined, { ownerUserId: bob.id }),
@@ -526,6 +532,7 @@ test('an employee\'s mission on the host\'s own sign-in is refused before any pr
   } finally {
     host.spawn = original.spawn;
     host.fence = original.fence;
+    setSetting('TIMON_MEMBERS_USE_HOST_SIGNIN', null);
   }
   assert.equal(spawned, false);
 });

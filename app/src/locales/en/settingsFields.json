@@ -285,7 +285,7 @@
     },
     "TIMON_MEMBERS_USE_HOST_SIGNIN": {
       "label": "Members can use this computer's AI sign-in",
-      "description": "For providers that take subscription accounts (Claude, Codex). Off: a mission of anyone but the administrator runs on a subscription account of its owner's own or assigned to them, and is refused otherwise; it never runs on the provider sign-in of the computer that runs Timon, billed to whoever signed it in. On: a member with no account runs on that sign-in. The administrator, and the routines and system jobs nobody owns, keep the computer's sign-in either way. Takes effect at the next turn of every mission."
+      "description": "For providers that take subscription accounts (Claude, Codex). Off: a mission of anyone but the administrator runs on a subscription account of its owner's own or assigned to them, and is refused otherwise; it never runs on the provider sign-in of the computer that runs Timon, billed to whoever signed it in. On: a member with no account runs on that sign-in, where members' missions are trusted (host.isolation.accounts); a confined mission never uses it. The administrator, and the routines and system jobs nobody owns, keep the computer's sign-in either way. Takes effect at the next turn of every mission."
     },
     "TIMON_PERMISSION_DETACH_GRACE_MS": {
       "label": "Grace before retiring an abandoned card",

@@ -183,7 +183,7 @@ Subscription accounts live in the **Connection** section of each provider's page
 - A row shows the address the account is signed in as and its state: **Signed in**, **Not signed in**, **Sign in again** or **Out of quota**. Its button signs it in when it needs it; signing in again, **Rename**, **Assign** and **Delete** are in its **…** menu.
 - You sign in your own accounts. An administrator sees and signs in everyone's.
 - A mission never moves to another subscription on its own.
-- A member with no account of their own or assigned to them is refused rather than billed to the computer's sign-in, unless an administrator turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**).
+- A member with no account of their own or assigned to them is refused rather than billed to the computer's sign-in, unless an administrator turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**). It only applies to members whose missions are trusted: a confined mission never uses the computer's sign-in ([Several accounts](multi-user.md#who-pays-for-a-members-missions)).
 
 How sign-in works, who may use which account, instance accounts, assigning an account to a user, and how it interacts with quotas and Auto switch are in [Subscription accounts](subscription-accounts.md).
 

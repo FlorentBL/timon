@@ -624,7 +624,7 @@ done
   },
   {
     id: 'create-timon-plugin',
-    version: 9,
+    version: 10,
     content: `---
 name: create-timon-plugin
 description: Create, install and check a Timon plugin (widget, page, theme, behaviour…) in the right order, shippable to anyone from the first line (self-contained, English, neutral defaults, no author data), pointing at the public plugin docs instead of repeating them. Also use it to audit, package or upgrade an existing plugin without losing user data.
@@ -653,7 +653,8 @@ Pages, by use: \`overview\`, \`quickstart\` (first plugin, start here),
 \`ui-documents\`, \`questions-notifications\`, \`memory\`, \`projects-series-worktrees\`,
 \`forge\` (a project's GitHub repository), \`agents\` (shipping skills), \`missions-control\`, \`screen-and-chat\`,
 \`browser\`, \`events\`, \`kanban-sync\`, \`webhooks\`, \`integrations\`,
-\`connections\`, \`automations\`, \`administration\`, \`ui-kit\` (translations),
+\`connections\`, \`automations\`, \`administration\`, \`project-sharing\` (who may
+see and act on a project), \`ui-kit\` (translations),
 \`testing\`, \`distribution\` (ship to someone else: the rules and the pre-ship
 check below), \`publishing\`, and \`examples\` (the cookbook).
 
