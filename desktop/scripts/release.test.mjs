@@ -270,12 +270,15 @@ test('the package carries the dictation engine of its own OS only, unpacked, and
     return resources;
   };
 
-  for (const [name, files] of [['sherpa-onnx-linux-x64', linux], ['sherpa-onnx-win-x64', windows], ['sherpa-onnx-darwin-arm64', mac]]) {
+  // linux-arm64 has the same file list as linux-x64 (checked on the 1.12.37 tarball: every library needs glibc 2.17 at most).
+  for (const [name, files] of [['sherpa-onnx-linux-x64', linux], ['sherpa-onnx-linux-arm64', linux], ['sherpa-onnx-win-x64', windows], ['sherpa-onnx-darwin-arm64', mac]]) {
     const resources = await pack({ [name]: files });
     assert.doesNotThrow(() => assertPackagedSpeechEngine(resources, name), name);
   }
   const twoEngines = await pack({ 'sherpa-onnx-linux-x64': linux, 'sherpa-onnx-win-x64': windows });
   assert.throws(() => assertPackagedSpeechEngine(twoEngines, 'sherpa-onnx-linux-x64'), /and only it; found sherpa-onnx-linux-x64, sherpa-onnx-win-x64/);
+  const otherCpu = await pack({ 'sherpa-onnx-linux-x64': linux });
+  assert.throws(() => assertPackagedSpeechEngine(otherCpu, 'sherpa-onnx-linux-arm64'), /found sherpa-onnx-linux-x64/);
   const otherOs = await pack({ 'sherpa-onnx-darwin-x64': mac });
   assert.throws(() => assertPackagedSpeechEngine(otherOs, 'sherpa-onnx-darwin-arm64'), /found sherpa-onnx-darwin-x64/);
   const none = await pack({});
