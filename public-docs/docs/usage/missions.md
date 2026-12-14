@@ -483,6 +483,8 @@ A model or account that is no longer offered stays shown, ticked and greyed, ins
 
 ## Changing the model of a conversation
 
+If your local model has little room for conversation, [load Timon tools on demand](agent-tools.md#using-timon-tools-with-a-small-context-window).
+
 Click the model pill under the message box to move a conversation to another backend or model and keep talking. If the whole conversation fits, the new model receives all of it. If it is too long, the model you are leaving summarises it first. If that model cannot do it (out of quota, signed out), the new model writes the summary instead. If neither can, only the end of the conversation is carried over, and the chat says why the summary failed.
 
 A backend or account that is out of quota is refused at once, with the time it reopens, and the conversation does not move. An account that is out of quota does not hold a conversation back: moving it to another account or to the machine's own sign-in takes effect. If the new model cannot start its first turn, the conversation says why and stays on the model it was using: send a message there or try again.
