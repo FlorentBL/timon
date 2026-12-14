@@ -104,7 +104,7 @@ test('the gate knows which paths name a project or an agent', () => {
   assert.equal(sharingTargetOf('/api/grepai/y')?.key, 'y');
   assert.equal(sharingTargetOf('/api/docker/y/rebuild')?.key, 'y');
   assert.deepEqual(sharingTargetOf('/api/agents/y.coder/files'), { kind: 'agent', key: 'y.coder', rest: ['files'] });
-  assert.equal(sharingTargetOf('/api/agents/Caf%C3%A9')?.key, 'Café');
+  assert.equal(sharingTargetOf('/api/agents/Caf%C3%A9')?.key, 'Café', 'a percent-encoded non-ASCII name is decoded'); // french-ok: a non-ASCII agent name under test
   assert.equal(sharingTargetOf('/api/workflows/import/agent/y.coder')?.read, true);
   for (const path of ['/api/projects', '/api/projects/activity', '/api/projects/scores', '/api/projects/demo', '/api/agents',
     '/api/agents/active', '/api/agents/spawn', '/api/agents/main', '/api/agents/ephemeral', '/api/grepai', '/api/tasks', '/api/agents/%E0%A4%A']) {
