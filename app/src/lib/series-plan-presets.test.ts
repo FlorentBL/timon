@@ -118,8 +118,10 @@ async function mount(form: SeriesPlanFormPayload, initial: StoredPreset[] = []) 
   /** Unfolds the first bloc's models, where its presets live: the bar reads
    *  them when it first shows. */
   const unfold = async () => {
-    const line = card().querySelector<HTMLButtonElement>('[data-testid="bloc-models"]')!;
-    if (line.getAttribute('aria-expanded') !== 'true') await click(line);
+    const button = card().querySelector<HTMLButtonElement>('[data-testid="bloc-customise"]')!;
+    if (button.getAttribute('aria-expanded') !== 'true') await click(button);
+    const models = card().querySelector<HTMLButtonElement>('[role="tab"][data-tab="models"]');
+    if (models && models.getAttribute('aria-selected') !== 'true') await click(models);
     await until(() => store.planPresetsStore.snapshot().ready, 'the presets to be read');
     await until(() => true, 'the presets to reach the form');
   };

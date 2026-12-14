@@ -113,9 +113,26 @@
         "applies": "Applies to every bloc of this pipeline in this series.",
         "shared": "Shared with the bloc “{bloc}”: same pipeline, same branch."
       },
+      "customise": {
+        "open": "Customise",
+        "changed": "Customised",
+        "close": "Close",
+        "named": "{action}: {bloc}",
+        "tabsOf": "Customise {bloc}",
+        "tabChanged": "changed",
+        "title": {
+          "both": "Models and integration of this bloc",
+          "models": "Models of this bloc",
+          "integration": "Integration of this bloc",
+          "mission": "The model of this bloc's mission"
+        },
+        "changedTitle": "Changed for this series: {what}",
+        "changedModels": "{count, plural, one {# model} other {# models}}",
+        "changedIntegration": "the integration ({integration})",
+        "both": "{first} and {second}"
+      },
       "integration": {
         "label": "Integration",
-        "of": "Integration of {bloc}",
         "choiceLabel": "How the work of {bloc} reaches the project",
         "choice": {
           "target": "Directly in {target}",
@@ -162,10 +179,6 @@
         },
         "models": {
           "title": "Models",
-          "of": "Models of {bloc}",
-          "restPipeline": "The pipeline's",
-          "restMission": "The usual one",
-          "changed": "{count, plural, one {# changed for this bloc} other {# changed for this bloc}}",
           "changedNotice": "Changed for this bloc only.",
           "reset": "Reset",
           "person": "run by a person",
