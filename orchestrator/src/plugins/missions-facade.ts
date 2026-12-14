@@ -25,6 +25,8 @@ import {
   PRIVILEGED_CONFIG_PERMISSION, RESTRICTED, spawnOverrideRefusal, type OverrideAuthority,
 } from '../users/privileged-overrides.js';
 import { scopedDb } from '../users/scoped-db.js';
+import { agentProjectAccess } from '../users/agent-access.js';
+import { projectAllows } from '../users/project-access.js';
 import { buildTraceView } from '../trace-view.js';
 import { parseTimeBound } from '../mission-search.js';
 import { pluginCallerAllows } from './als.js';
@@ -131,6 +133,22 @@ export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOv
   try { resolved = backend ?? defaultBackendName(); } catch { throw new PluginMissionError('override_denied', 'no backend is available to run a read-only mission'); }
   const refusal = readOnlyBackendRefusal(resolved);
   if (refusal) throw new PluginMissionError('override_denied', refusal);
+}
+
+/**
+ * Project sharing on a plugin's spawn or fork, like the HTTP spawn: starting
+ * work on `agent` needs `launch` on its project, and one of a project the
+ * caller may not see answers like an unknown agent. A job acts as the plugin
+ * (`plugin:<id>`), which no membership names: the spawn policy bounds it.
+ */
+export function assertMayLaunchOn(agent: string, viewer: DbViewer | null): void {
+  if (!viewer || viewer.id.startsWith(PLUGIN_OWNER_PREFIX)) return;
+  const reach = agentProjectAccess(viewer, agent);
+  if (!reach) return;
+  if (reach.access.role === null) throw new PluginMissionError('not_found', 'agent not found');
+  if (!projectAllows(viewer, reach.project, 'launch')) {
+    throw new PluginMissionError('forbidden', 'the caller may not launch work on the agent\'s project');
+  }
 }
 
 function asPositiveLimit(raw: number | undefined, fallback: number, max: number): number {
@@ -241,6 +259,7 @@ export function missionControlFor(scope: MissionControlCallerScope): ScopedMissi
       const mission = visible(missionId);
       if (typeof input?.to !== 'string' || !input.to.trim()) throw new PluginMissionError('invalid', '`to` (target agent) is required');
       if (input.message !== undefined && typeof input.message !== 'string') throw new PluginMissionError('invalid', '`message` must be a string');
+      assertMayLaunchOn(input.to, viewer);
       assertSpawnAllowed(pluginId);
       const { forkMission } = await import('../summary.js');
       try {

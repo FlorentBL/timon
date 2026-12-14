@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { agentConfig } from '../paths.js';
 import { canonicalAgentName, loadConfig } from '../agent-config.js';
-import { dbApi, type DbViewer } from '../db.js';
+import { dbApi, setMissionProjectResolver, type DbViewer } from '../db.js';
 import { projectFromCwd, projectFromRegisteredCwd, type RegisteredProject } from '../task-project.js';
 import { projectAccess, projectSharingEnforced, visibleProjectSlugs, type ProjectAccess, type ProjectAction } from './project-access.js';
 
@@ -146,6 +146,47 @@ export function placeVisibility(viewer: DbViewer | null | undefined): ((place: S
     return ok;
   };
 }
+
+/**
+ * How long the mission scope keeps an agent's place: the scoped mission reads
+ * ask it for every row of a list, one config read per agent and per list is
+ * enough. A moved agent is seen after this delay at most.
+ */
+const MISSION_PLACE_TTL_MS = 2_000;
+
+/**
+ * The project of a mission for `db.ts` (`missionScopeSql`): its task's own
+ * `project`, else the registered project its working directory lies in, else
+ * its agent's. Same order as `missionProjectOf` and the completion frame. It
+ * runs inside a query: the registry is handed in, the database is not read.
+ */
+export function installMissionProjectResolver(): void {
+  const places = new Map<string, { at: number; place: AgentPlace | null }>();
+  setMissionProjectResolver((taskProject, cwdOverride, agentName, registered) => {
+    const own = taskProject?.trim();
+    if (own) return own;
+    const now = Date.now();
+    if (cwdOverride) {
+      const slug = agentRegisteredProject({ cwd: cwdOverride }, registered);
+      if (slug) return slug;
+    }
+    if (!agentName) return null;
+    let hit = places.get(agentName);
+    if (!hit || now - hit.at >= MISSION_PLACE_TTL_MS) {
+      let place: AgentPlace | null = null;
+      try {
+        if (existsSync(agentConfig(canonicalAgentName(agentName)))) place = loadConfig(canonicalAgentName(agentName));
+      } catch {
+        place = null; // an agent deleted or renamed since: no project left to bound it with
+      }
+      hit = { at: now, place };
+      places.set(agentName, hit);
+    }
+    return hit.place ? agentRegisteredProject(hit.place, registered) : null;
+  });
+}
+
+installMissionProjectResolver();
 
 /** Whether `viewer` may see agent `name` (an unknown or unattached agent: yes). */
 export function agentVisibleTo(viewer: DbViewer | null | undefined, name: string): boolean {

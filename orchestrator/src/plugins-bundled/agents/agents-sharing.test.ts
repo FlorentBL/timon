@@ -232,3 +232,26 @@ test('skill attachments of a project out of reach are neither listed nor written
     assert.equal(reader.json.code, 'project_role_denied');
   });
 });
+
+test('a team takes in or lets go only the agents its writer may edit', async () => {
+  await withServer(async (call) => {
+    const team = await call('POST', '/api/teams', 'alice', { name: 'night crew' });
+    assert.equal(team.status, 201);
+    const id = team.json.id as string;
+    const joined = await call('POST', `/api/teams/${id}/members`, 'alice', { agent: 'x.coder' });
+    assert.equal(joined.status, 200, 'a contributor of X puts X\'s agent in her team');
+    const outside = await call('POST', `/api/teams/${id}/members`, 'alice', { agent: 'y.coder' });
+    assert.equal(outside.status, 404, 'Y\'s agent answers like an unknown one');
+    assert.equal(outside.json.code, 'agent_not_found');
+    const released = await call('DELETE', `/api/teams/${id}/members/y.coder`, 'alice');
+    assert.equal(released.status, 404);
+    assert.equal(released.json.code, 'agent_not_found');
+
+    const bobTeam = await call('POST', '/api/teams', 'bob', { name: 'readers' });
+    const reader = await call('POST', `/api/teams/${bobTeam.json.id as string}/members`, 'bob', { agent: 'x.coder' });
+    assert.equal(reader.status, 403, 'a reader of X does not rewrite its agent');
+    assert.equal(reader.json.code, 'project_role_denied');
+    const rootTeam = await call('POST', '/api/teams', 'root', { name: 'ops' });
+    assert.equal((await call('POST', `/api/teams/${rootTeam.json.id as string}/members`, 'root', { agent: 'y.coder' })).status, 200);
+  });
+});

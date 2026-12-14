@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { bus, busEventListenerCount, type BusEvent } from './bus.js';
 import { trackDeviceConnection } from './users/device-connections.js';
-import { dbApi, type MissionRow } from './db.js';
+import { dbApi, missionsUnbounded, type MissionRow } from './db.js';
 import { viewerFromRequest } from './users/identity.js';
 import { viewerSeesAll } from './users/owned.js';
 import { scopedDb } from './users/scoped-db.js';
@@ -13,6 +13,7 @@ import { projectFromRegisteredCwd } from './task-project.js';
 import { invalidateGitReads } from './git-read-cache.js';
 import { missionAccess, onMissionShareWithdrawn, readMission } from './users/mission-shares.js';
 import { trackLiveConnection } from './users/live-connections.js';
+import { projectAllows } from './users/project-access.js';
 import { reauthenticate, viewerAccessKey } from './plugins-bundled/http/auth.js';
 
 // Defence in depth: if for some unforeseen reason `seen` grew
@@ -180,7 +181,7 @@ export function sseHandler(req: Request, res: Response): void {
   const filter = typeof missionId === 'string' && missionId.length > 0 ? missionId : null;
   const viewer = viewerFromRequest(req);
   const scope = scopedDb(viewer);
-  const seesAllMissions = !viewer || viewerSeesAll(viewer, 'missions');
+  const seesAllMissions = missionsUnbounded(viewer);
 
   // Per-mission stream: a signed-in non-owner must not learn that the
   // mission exists (404, not 403). Superadmin / :all / anonymous loopback
@@ -365,14 +366,18 @@ export function sseHandler(req: Request, res: Response): void {
   // (`/api/stream`) sees every bus event; a getMission per push would
   // hammer sqlite from every open tab. `mission_start` drops the entry
   // so a row created after we first saw the id is re-checked.
-  const owned = new Map<string, boolean>();
+  // An answer is kept `SHARE_RECHECK_MS` at most: a viewer removed from a
+  // project stops receiving its missions' events within that delay, the open
+  // stream itself staying up for the rest.
+  const owned = new Map<string, { ok: boolean; at: number }>();
   const missionVisible = (id: string, invalidate = false): boolean => {
     if (seesAllMissions) return true;
     if (invalidate) owned.delete(id);
+    const now = Date.now();
     const cached = owned.get(id);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && now - cached.at < SHARE_RECHECK_MS) return cached.ok;
     const ok = Boolean(scope.getMission(id));
-    owned.set(id, ok);
+    owned.set(id, { ok, at: now });
     return ok;
   };
 
@@ -398,6 +403,8 @@ export function sseHandler(req: Request, res: Response): void {
       if (viewer && !viewerSeesAll(viewer, 'notifications')) {
         if (ev.ownerUserId !== viewer.id) return;
       }
+      // A new notification about a project out of the viewer's reach is no news to it.
+      if (viewer && ev.notificationId && !scope.getNotification(ev.notificationId)) return;
       writeEvent('notifications_changed', ev, true);
       return;
     }
@@ -406,6 +413,8 @@ export function sseHandler(req: Request, res: Response): void {
     if (ev.kind === 'forge_proposals_changed') {
       if (filter) return;
       if (!viewer || !viewerAllows(viewer, 'projects:manage')) return;
+      // The slug itself names the project: only for a viewer who sees it.
+      if (!projectAllows(viewer, ev.project, 'view')) return;
       writeEvent('forge_proposals_changed', { kind: ev.kind, project: ev.project, proposalId: ev.proposalId });
       return;
     }

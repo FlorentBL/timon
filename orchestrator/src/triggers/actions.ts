@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { listAgents } from '../agent.js';
 import { explainRefusal, mayDelegate } from '../agent-orchestration.js';
-import { dbApi } from '../db.js';
+import { dbApi, taskProjectOf } from '../db.js';
 import { mainAgentName } from '../main-agent.js';
 import { createNotification } from '../notifications.js';
 import { assertFetchAllowed, assertSpawnAllowed } from '../plugins/policy.js';
@@ -34,6 +34,7 @@ import { ACTION_PERMISSION, isBusinessEventName, type TriggerAction } from './sc
 import { setTaskTrigger, type Trigger } from './store.js';
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
 import { accountBlock, accountHolds } from '../users/account-access.js';
+import { projectWorkRefusal } from '../users/project-work.js';
 import type { ActionOutcome } from '../plugins/sdk-contract/automation.js';
 export type { ActionOutcome } from '../plugins/sdk-contract/automation.js';
 
@@ -291,6 +292,10 @@ export function runActions(trigger: Trigger, input: TriggerInput, opts: { dryRun
     // The grants were the owner's at the save: a right withdrawn since stops the action too.
     if (!accountHolds(trigger.ownerUserId, ACTION_PERMISSION[action.type])) {
       return { type: action.type, ok: false, error: `not permitted: the trigger's account no longer holds ${ACTION_PERMISSION[action.type]}` };
+    }
+    // A task lands on a project: its account must still launch work there.
+    if (action.type === 'task' && projectWorkRefusal(trigger.ownerUserId, taskProjectOf({ project: action.project ?? null, agent_name: action.agent }))) {
+      return { type: action.type, ok: false, error: 'not permitted: the trigger\'s account may no longer launch work on the task\'s project' };
     }
     const denied = action.type === 'task' ? delegationDenied(trigger, action.agent)
       : action.type === 'workflow' ? workflowDenied(trigger, action)

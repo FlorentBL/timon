@@ -791,6 +791,9 @@ export function registerRoutes(app: express.IRouter): void {
       res.status(404).json(apiError('team_not_found', 'team not found'));
       return;
     }
+    // Joining a team writes the agent's config: an agent of a project out of
+    // reach answers like an unknown one, a reader may not move it.
+    if (rejectIfAgentDenied(req, res, parsed.data.agent, 'edit')) return;
     try {
       res.json(patchAgentConfig(parsed.data.agent, { team: req.params.id }));
     } catch (err) {
@@ -804,6 +807,7 @@ export function registerRoutes(app: express.IRouter): void {
       res.status(404).json(apiError('team_not_found', 'team not found'));
       return;
     }
+    if (rejectIfAgentDenied(req, res, req.params.name, 'edit')) return;
     try {
       res.json(patchAgentConfig(req.params.name, { team: null }));
     } catch (err) {
