@@ -234,7 +234,7 @@ jobs:
   # Apart from the build: the OIDC token that signs the attestation never
   # shares a job with npm or the built code.
   attest:
-    name: attest · ${{ matrix.os }}
+    name: attest · ${{ matrix.leg }}
     needs: [check, build]
     if: needs.check.outputs.release == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -246,11 +246,12 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [linux, mac, windows]
+        # <os>-<arch>, the suffix of the artifact name build-packages.yml gives.
+        leg: [linux-x64, linux-arm64, mac-arm64, mac-x64, windows-x64]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: timon-${{ needs.check.outputs.version }}-${{ matrix.os }}
+          name: timon-${{ needs.check.outputs.version }}-${{ matrix.leg }}
           path: installers
 
       # Attests only what the build listed and hashed.
@@ -302,12 +303,17 @@ jobs:
           path: downloads
 
       # publish.mjs reads <input>/<version>/<os>/, the layout of the builds.
-      - name: Lay out the three builds
+      # The three legs it has always read keep their folder (linux, mac,
+      # windows); the other architectures sit beside them as <os>-<arch>.
+      - name: Lay out the builds
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir -p "input/$VERSION"
-          for os in linux mac windows; do mv "downloads/timon-$VERSION-$os" "input/$VERSION/$os"; done
+          for leg in linux-x64 linux-arm64 mac-arm64 mac-x64 windows-x64; do
+            case "$leg" in linux-x64|mac-arm64|windows-x64) dir="${leg%-*}" ;; *) dir="$leg" ;; esac
+            mv "downloads/timon-$VERSION-$leg" "input/$VERSION/$dir"
+          done
 
       - name: Create or complete the draft release
         env:
@@ -342,12 +348,16 @@ jobs:
           pattern: timon-${{ needs.check.outputs.version }}-*
           path: downloads
 
-      - name: Lay out the three builds
+      # Same layout as the draft job.
+      - name: Lay out the builds
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir -p "input/$VERSION"
-          for os in linux mac windows; do mv "downloads/timon-$VERSION-$os" "input/$VERSION/$os"; done
+          for leg in linux-x64 linux-arm64 mac-arm64 mac-x64 windows-x64; do
+            case "$leg" in linux-x64|mac-arm64|windows-x64) dir="${leg%-*}" ;; *) dir="$leg" ;; esac
+            mv "downloads/timon-$VERSION-$leg" "input/$VERSION/$dir"
+          done
 
       # Reads the lists in force from the latest published release, after the
       # approval, and checks them with the current key; signs the next ones in

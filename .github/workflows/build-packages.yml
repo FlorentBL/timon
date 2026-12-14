@@ -1,5 +1,6 @@
-# Builds the desktop packages of one commit on Linux, macOS and Windows, for
-# the workflow that calls it. Two callers, one set of build steps, so the
+# Builds the desktop packages of one commit on Linux (x64, arm64), macOS (arm64,
+# x64) and Windows (x64), for the workflow that calls it. A package artifact is
+# named timon-<version>-<os>-<arch>. Two callers, one set of build steps, so the
 # nightly build exercises what a release runs (runners, toolchain, workspace
 # clean-up, package build) and a break shows up the night it lands, not on the
 # day of a release:
@@ -21,7 +22,7 @@
 # signing: a caller cannot ask for a stable build signed with a throwaway pair,
 # nor a nightly in the release environment.
 #
-# The purpose also decides the macOS runner. A release builds on the
+# The purpose also decides the Apple Silicon runner. A release builds it on the
 # project's own Mac (org runner group `release-mac`, which must list this
 # file: a job defined in a reusable workflow is matched by the file that
 # defines it, not by its caller). A nightly never does: it builds on a macOS
@@ -86,9 +87,10 @@ defaults:
 
 jobs:
   build:
-    name: build · ${{ matrix.os }}
-    # Only a release leaves the matrix runner for the project's Mac.
-    runs-on: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}
+    name: build · ${{ matrix.os }}-${{ matrix.arch }}
+    # Only the Apple Silicon leg of a release leaves the matrix runner for the
+    # project's Mac (an Intel Mac build always runs on a hosted runner).
+    runs-on: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && fromJSON('["self-hosted", "macOS", "ARM64", "timon-release"]') || matrix.runner }}
     environment: ${{ inputs.purpose == 'release' && 'release-build' || 'nightly-build' }}
     timeout-minutes: 150
     permissions:
@@ -96,20 +98,25 @@ jobs:
     concurrency:
       # A group with one pending place: a nightly in it could evict a waiting
       # release. Every other leg gets a group of its own run.
-      group: ${{ matrix.os == 'mac' && inputs.purpose == 'release' && 'timon-mac-runner' || format('build-packages-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.os) }}
+      group: ${{ matrix.os == 'mac' && matrix.arch == 'arm64' && inputs.purpose == 'release' && 'timon-mac-runner' || format('build-packages-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.os, matrix.arch) }}
       cancel-in-progress: false
     strategy:
       fail-fast: ${{ inputs.fail-fast }}
       matrix:
-        # macOS: Apple Silicon only, as the release candidates.
+        # One leg per system and architecture. Every runner is hosted by
+        # GitHub, except the Apple Silicon leg of a release (runs-on above).
         include:
           # Pinned: Ubuntu 26.04 builds its musl for x86-64-v3, and the fence
           # launcher must run on a baseline x86-64 CPU (24.04 musl is baseline).
-          - { os: linux, runner: ubuntu-24.04 }
+          - { os: linux, arch: x64, runner: ubuntu-24.04 }
+          # Native arm64 runner: no emulation.
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
           # The hosted macOS arm64 runner of a nightly; a release replaces it
           # with the project's Mac (runs-on above).
-          - { os: mac, runner: macos-15 }
-          - { os: windows, runner: windows-latest }
+          - { os: mac, arch: arm64, runner: macos-15 }
+          # Intel Mac, native, on a hosted runner for a nightly and a release.
+          - { os: mac, arch: x64, runner: macos-15-intel }
+          - { os: windows, arch: x64, runner: windows-latest }
     steps:
       # Refused here rather than an hour later: an unknown purpose, a version
       # of the wrong form for it, an expiry the purpose forbids.
@@ -155,7 +162,7 @@ jobs:
       # installed Timon accepts: stop before an hour of build. Once is enough,
       # the pair is the same everywhere, and fail-fast stops the other systems.
       - name: Check the signing key is the one the clients pin
-        if: matrix.os == 'linux' && inputs.purpose == 'release'
+        if: matrix.os == 'linux' && matrix.arch == 'x64' && inputs.purpose == 'release'
         working-directory: src
         env:
           TIMON_RELEASE_PUBLIC_KEY: ${{ secrets.TIMON_RELEASE_PUBLIC_KEY }}
@@ -185,9 +192,10 @@ jobs:
       # The fence launcher is a static binary: built against the runner's glibc it
       # carries that libc's AVX code paths and dies with SIGILL on CPUs without
       # AVX2. musl targets the x86-64 baseline; its compiler only needs the
-      # kernel's headers (Landlock, seccomp) made visible.
+      # kernel's headers (Landlock, seccomp) made visible. x86-64 only: the
+      # arm64 leg has its own toolchain, set up by the step that builds it.
       - name: Install a baseline C library for the fence launcher
-        if: matrix.os == 'linux'
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq musl-tools linux-libc-dev binutils
@@ -202,7 +210,7 @@ jobs:
       # docker for the native modules rebuilt in the manylinux image. A runner
       # image that drops one fails here, in a second.
       - name: Check the Linux build tools
-        if: matrix.os == 'linux'
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: for tool in objdump gcc x86_64-linux-musl-gcc docker; do command -v "$tool" >/dev/null || { echo "::error::$tool is missing on this runner"; exit 1; }; done
 
       # A self-hosted runner (the Mac, a release only) keeps its workspace
@@ -246,7 +254,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: timon-${{ inputs.version }}-${{ matrix.os }}
+          name: timon-${{ inputs.version }}-${{ matrix.os }}-${{ matrix.arch }}
           path: release-output/${{ inputs.version }}/${{ matrix.os }}/
           if-no-files-found: error
           # A release: an approval waits 30 days at most. A nightly: 3 days.

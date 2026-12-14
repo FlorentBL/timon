@@ -29,8 +29,8 @@ test('no secret, no token, no environment, read-only', () => {
 test('hosted runners only, one per system, every system to the end', () => {
   const smoke = wf.job('smoke').join('\n');
   assert.equal(wf.keyOf('smoke', 'runs-on'), '${{ matrix.runner }}');
-  for (const [os, runner] of [['linux', 'ubuntu-24\\.04'], ['mac', 'macos-15'], ['windows', 'windows-latest']]) {
-    assert.match(smoke, new RegExp(`\\{ os: ${os}, runner: ${runner} \\}`));
+  for (const [os, arch, runner] of [['linux', 'x64', 'ubuntu-24\\.04'], ['mac', 'arm64', 'macos-15'], ['windows', 'x64', 'windows-latest']]) {
+    assert.match(smoke, new RegExp(`\\{ os: ${os}, arch: ${arch}, runner: ${runner} \\}`));
   }
   assert.doesNotMatch(smoke, /self-hosted|timon-release/);
   assert.match(smoke, /fail-fast: false/);
@@ -43,8 +43,8 @@ test('hosted runners only, one per system, every system to the end', () => {
 
 test('it checks the artifact the build uploaded, with the script of the built commit', () => {
   const smoke = wf.job('smoke').join('\n');
-  assert.match(smoke, /name: timon-\$\{\{ inputs\.version \}\}-\$\{\{ matrix\.os \}\}/);
-  assert.match(readWorkflow('build-packages.yml').job('build').join('\n'), /name: timon-\$\{\{ inputs\.version \}\}-\$\{\{ matrix\.os \}\}/);
+  assert.match(smoke, /name: timon-\$\{\{ inputs\.version \}\}-\$\{\{ matrix\.os \}\}-\$\{\{ matrix\.arch \}\}/);
+  assert.match(readWorkflow('build-packages.yml').job('build').join('\n'), /name: timon-\$\{\{ inputs\.version \}\}-\$\{\{ matrix\.os \}\}-\$\{\{ matrix\.arch \}\}/);
   assert.match(smoke, /ref: \$\{\{ inputs\.sha \}\}/);
   const run = wf.stepNamed('smoke', 'Install and start the packages');
   assert.match(run, /xvfb-run -a -s '-screen 0 1920x1080x24' node src\/scripts\/release\/smoke-package\.mjs --os "\$OS" --installers installers --logs smoke-logs/);
