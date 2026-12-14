@@ -43,11 +43,33 @@ Even confined, a mission writes the projects it works on: what it leaves there r
 
 The Claude or Codex sign-in of the computer that runs Timon is the subscription of whoever signed it in. A member's mission never runs on it by default: it runs on a [subscription account](subscription-accounts.md) of their own or one an administrator assigned to them, and is refused otherwise, with a message saying what to do. This holds for their conversations, their Kanban tasks (checked when the task starts, not when it was planned), their routines and the jobs of a plugin they allowed to start missions. To let members use the computer's sign-in, an administrator turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**, `TIMON_MEMBERS_USE_HOST_SIGNIN`); turning it off again stops their conversations on that sign-in at their next turn. Providers that take no subscription account (an API key, a local model) are not concerned: whoever may use the provider runs on how the administrator set it up.
 
-When you update an installation where members already ran missions on the computer's sign-in, the setting is turned on once, so nobody is cut off; turn it off whenever you are ready.
+This setting only matters where members' missions are trusted (`host.isolation.accounts` set to `trusted` in `timon.config.json`). A [confined](#what-permissions-do-not-cover) mission never runs on the computer's sign-in, whatever the setting says: with the default configuration, each member needs a subscription account of their own or one assigned to them.
+
+When you update an installation where members already ran missions on the computer's sign-in, the setting is turned on once; turn it off whenever you are ready. Unless members are trusted, they still need their own subscription accounts, as above.
 
 ### Sharing one browser
 
 Several people can sign in in turn on the same browser. **Sign out** forgets what Timon kept for you in that browser: composer drafts, the prompts the arrow key recalls, attachments waiting to be sent, queued messages, answers being typed in a form, and the model or subscription account picked for an agent. When someone signs in where another person left without signing out (their session expired, for example), the same things are forgotten before the app opens. The browser's preferences (theme, language, dictation, layout) are kept. Timon cannot clear what the browser itself keeps, such as its history, saved passwords and downloads: on a shared computer, give each person their own profile of the operating system or of the browser.
+
+## What Multi-user guarantees, and what it does not
+
+Take Alice and Bob, who work together on project X, Bob, who also runs project Y alone, and Chloe, who holds the same permissions but belongs to no project. Once Multi-user shares X with Alice and Bob:
+
+- Bob sees the Kanban cards and TO DO ideas of X, Alice's included, and edits them as his role allows. The conversation of the mission working on Alice's card stays hers.
+- Alice does not learn that Y exists: not in the project list, the agents, the board, the notebook, the memory, the activity or the live updates. A page of Y answers her as if the project did not exist. Her agents read no further than she does: the Timon tools they call answer with her access.
+- Chloe sees and receives nothing of X, although her permissions are the same: permissions say what someone may do, a project's members say where.
+- Once Bob leaves X, what he had open or queued there ends (see [When an access is removed](#when-an-access-is-removed)), his work on Y goes on, and X keeps what he did.
+- If the licence ends or Multi-user stops, only the administrator keeps working, and every access comes back unchanged with them.
+
+An automated test plays this scenario on every change to Timon. These guarantees hold inside Timon; they do not make a shared computer safe for people who must not trust each other:
+
+- The administrator, and whoever operates the computer that runs Timon, can see everything.
+- Every mission runs under the same operating-system account. What keeps a member's mission out of your files is its confinement, and that depends on the system ([What permissions do not cover](#what-permissions-do-not-cover)). A confined mission still reaches the network, and what it writes in a project runs later with the rights of whoever runs it.
+- A plugin that runs inside Timon has Timon's access: its signature says who published it, not what it does. Install only plugins you trust.
+- The browser keeps what Timon cannot clear ([Sharing one browser](#sharing-one-browser)).
+- A conversation can be [shared read-only](missions.md#sharing-a-conversation) through the API only for now: the app has no button for it yet.
+
+For clients or contractors who must not know about each other, give each group its own Timon, under its own operating-system account or on its own machine.
 
 ## When an access is removed
 
