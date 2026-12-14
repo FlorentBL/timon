@@ -19,7 +19,7 @@ const { createTestAccount } = await import('../../tests/helpers/accounts.js');
 const { dbApi } = await import('../db.js');
 const { AGENTS_DIR } = await import('../paths.js');
 const { registerProjectMembershipSource } = await import('./project-access.js');
-const { agentProjectAccess, agentRegisteredProject, agentVisibility, agentVisibleTo, filterVisibleAgents } = await import('./agent-access.js');
+const { agentProjectAccess, agentRegisteredProject, agentVisibility, agentVisibleTo, filterVisibleAgents, foldersOutOfReach, placeVisibility } = await import('./agent-access.js');
 
 const root = createTestAccount(dbApi, { email: 'agents-root@test.local', name: 'Root', passwordHash: 'unused', isSuperadmin: true });
 const alice = createTestAccount(dbApi, { email: 'agents-alice@test.local', name: 'Alice', passwordHash: 'unused' });
@@ -105,4 +105,36 @@ test('one agent by name: hidden outside its project, its role read from the proj
   assert.deepEqual(agentProjectAccess(session(bob), 'y.coder')?.access.via, 'owner');
   assert.equal(agentProjectAccess(session(alice), 'y.coder')?.access.role, null);
   assert.equal(agentProjectAccess(session(alice), 'hub'), null);
+});
+
+test('a folder overlapping a project the account may not edit is out of its reach', () => {
+  // Inside Y, around Y, or Y itself: Alice would reach Y's files.
+  for (const path of [yRoot, join(yRoot, 'src'), join(yRoot, '..')]) {
+    assert.ok(foldersOutOfReach(session(alice), path, 'edit').includes('y'), path);
+  }
+  assert.deepEqual(foldersOutOfReach(session(alice), join(xRoot, 'app'), 'edit'), [], 'her own project');
+  assert.deepEqual(foldersOutOfReach(session(alice), folder('free'), 'edit'), [], 'a folder of no project');
+  // Bob reads X: he may not write in it; he owns Y.
+  assert.deepEqual(foldersOutOfReach(session(bob), join(xRoot, 'app'), 'edit'), ['x']);
+  assert.deepEqual(foldersOutOfReach(session(bob), join(xRoot, 'app'), 'view'), []);
+  assert.deepEqual(foldersOutOfReach(session(bob), yRoot, 'edit'), []);
+  assert.deepEqual(foldersOutOfReach(session(alice), 'relative/y', 'edit'), [], 'a relative path is the route\'s to refuse');
+  for (const viewer of [operator, session(root), null]) assert.deepEqual(foldersOutOfReach(viewer, yRoot, 'edit'), []);
+});
+
+test('a row about a project or an agent is seen only with that project', () => {
+  const alicesView = placeVisibility(session(alice))!;
+  assert.ok(alicesView, 'members-only: a test, not null');
+  assert.equal(alicesView({ project: 'x' }), true);
+  assert.equal(alicesView({ project: 'X' }), true, 'a slug in another case');
+  assert.equal(alicesView({ project: 'y' }), false);
+  assert.equal(alicesView({ project: 'gone' }), false, 'a slug no longer registered may be one she never reached');
+  assert.equal(alicesView({ agent: 'y.coder' }), false);
+  assert.equal(alicesView({ agent: 'y.helper' }), false, 'Y by its folder');
+  assert.equal(alicesView({ agent: 'x.coder' }), true);
+  assert.equal(alicesView({ agent: 'hub' }), true);
+  assert.equal(alicesView({}), true, 'a global row');
+  assert.equal(alicesView({ project: null, agent: null }), true);
+  assert.equal(placeVisibility(session(bob))!({ agent: 'y.coder' }), true);
+  for (const viewer of [operator, session(root), null]) assert.equal(placeVisibility(viewer), null);
 });

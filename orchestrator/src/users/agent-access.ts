@@ -16,11 +16,12 @@
  * every project make the agent unattached.
  */
 import { existsSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { agentConfig } from '../paths.js';
 import { canonicalAgentName, loadConfig } from '../agent-config.js';
 import { dbApi, type DbViewer } from '../db.js';
 import { projectFromCwd, projectFromRegisteredCwd, type RegisteredProject } from '../task-project.js';
-import { projectAccess, projectSharingEnforced, visibleProjectSlugs, type ProjectAccess } from './project-access.js';
+import { projectAccess, projectSharingEnforced, visibleProjectSlugs, type ProjectAccess, type ProjectAction } from './project-access.js';
 
 /** What locates an agent: its config's `project` and its working directory. */
 export type AgentPlace = { project?: string | null; cwd?: string | null };
@@ -89,6 +90,61 @@ export function agentProjectAccess(viewer: DbViewer | null | undefined, name: st
   }
   const project = agentRegisteredProject(place);
   return project === null ? null : { project, access: projectAccess(viewer, project) };
+}
+
+function within(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/**
+ * The registered projects whose folder overlaps `folder` (holds it, or lies
+ * inside it) and on which `viewer` may not do `action`. A folder given to an
+ * agent or a project opens the files of every project it overlaps: a member
+ * of X must not reach Y's code by pointing a folder at it. Empty when nothing
+ * is in the way (an open install, the operator, a folder of no project).
+ */
+export function foldersOutOfReach(viewer: DbViewer | null | undefined, folder: string, action: ProjectAction): string[] {
+  if (!projectSharingEnforced() || !isAbsolute(folder)) return [];
+  // Case differences matter on neither Windows nor the default macOS volume.
+  const fold = (path: string) => (process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path);
+  const target = fold(resolve(folder));
+  return registry().flatMap((project) => {
+    if (!project.cwd) return [];
+    const root = fold(resolve(project.cwd));
+    if (!within(root, target) && !within(target, root)) return [];
+    return projectAccess(viewer, project.slug).actions.includes(action) ? [] : [project.slug];
+  });
+}
+
+/**
+ * What a row that names a project or an agent is about: a memory rule, a
+ * proposal, an audit line, a learning, a skill attachment, a routine.
+ */
+export type SharedPlace = { project?: string | null; agent?: string | null };
+
+/**
+ * The test a read applies to each such row for `viewer`, or null when nothing
+ * is hidden. A row about a project the viewer may not see (a slug no longer
+ * registered included: it may name a project the viewer never reached), or
+ * about an agent of one, is left out; a global row stays.
+ */
+export function placeVisibility(viewer: DbViewer | null | undefined): ((place: SharedPlace) => boolean) | null {
+  if (!projectSharingEnforced()) return null;
+  const visible = visibleProjectSlugs(viewer);
+  if (visible === null) return null;
+  const seen = new Set([...visible].map((slug) => slug.toLowerCase()));
+  const agents = new Map<string, boolean>();
+  return (place) => {
+    if (place.project && !seen.has(place.project.toLowerCase())) return false;
+    if (!place.agent) return true;
+    let ok = agents.get(place.agent);
+    if (ok === undefined) {
+      ok = agentVisibleTo(viewer, place.agent);
+      agents.set(place.agent, ok);
+    }
+    return ok;
+  };
 }
 
 /** Whether `viewer` may see agent `name` (an unknown or unattached agent: yes). */

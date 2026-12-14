@@ -23,7 +23,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import { apiError } from '../api-error.js';
-import { agentProjectAccess, agentRegisteredProject, type AgentPlace } from './agent-access.js';
+import { agentProjectAccess, agentRegisteredProject, foldersOutOfReach, type AgentPlace } from './agent-access.js';
 import { auditRequest } from './audit-actor.js';
 import { forbidden, viewerFromRequest } from './identity.js';
 import { projectAccess, projectSharingEnforced, type ProjectAccess, type ProjectAction } from './project-access.js';
@@ -162,6 +162,22 @@ export function rejectIfAgentPlacementDenied(
   if (project === null) return false;
   const target: Target = { kind: 'project', key: project, rest: [] };
   return refuse(req, res, target, projectAccess(viewerFromRequest(req), project), 'edit');
+}
+
+/**
+ * A folder a write gives an agent or a project (its working directory, an
+ * extra folder) must not overlap a project the caller may not edit: the 403
+ * `project_role_denied` names no project, the caller typed the path and learns
+ * only that it is not theirs to use. True when the answer is sent.
+ */
+export function rejectIfFolderOutOfReach(req: Request, res: Response, folders: readonly unknown[]): boolean {
+  if (!req.auth || !projectSharingEnforced()) return false;
+  const viewer = viewerFromRequest(req);
+  for (const folder of folders) {
+    if (typeof folder !== 'string' || !folder) continue;
+    if (foldersOutOfReach(viewer, folder, 'edit').length) return forbidden(req, res, { kind: 'project_role' });
+  }
+  return false;
 }
 
 export function createProjectSharingGate() {
