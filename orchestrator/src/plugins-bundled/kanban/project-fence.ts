@@ -29,7 +29,7 @@ import { registeredProjects } from '../../browser-project.js';
 import { dbApi, setTaskProjectResolver, type TaskRow } from '../../db.js';
 import { delegatingAgent, UNKNOWN_CALLER } from '../../delegation-guard.js';
 import { mainAgentName } from '../../main-agent.js';
-import { projectFromRegisteredCwd, taskProjectSlug } from '../../task-project.js';
+import { projectFromRegisteredCwd, taskProjectSlug, type RegisteredProject } from '../../task-project.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { ownMissionTaskId } from './own-task.js';
 
@@ -39,12 +39,12 @@ import { ownMissionTaskId } from './own-task.js';
  * that cwd (a folder outside the marker layout, macOS `~/Documents/<name>`).
  * Null for an unknown agent and for one attached to nothing.
  */
-export function agentProject(agent: string): string | null {
+export function agentProject(agent: string, registry?: readonly RegisteredProject[]): string | null {
   let cfg: ReturnType<typeof loadConfig>;
   try { cfg = loadConfig(agent); } catch { return null; }
   const slug = taskProjectSlug({}, cfg);
   if (slug) return slug;
-  return cfg.cwd ? projectFromRegisteredCwd(cfg.cwd, registeredProjects()) : null;
+  return cfg.cwd ? projectFromRegisteredCwd(cfg.cwd, [...(registry ?? registeredProjects())]) : null;
 }
 
 /** A task's project: its own `project`, else its agent's (same resolver as the caller's). */
@@ -62,13 +62,14 @@ const AGENT_PROJECT_TTL_MS = 2_000;
 /** Gives `db.ts` the agent's project of a task, so project sharing covers tasks with no `project` of their own. */
 export function installTaskProjectResolver(): void {
   const cache = new Map<string, { slug: string | null; at: number }>();
-  setTaskProjectResolver((project, agentName) => {
+  // `registry` is handed in: this runs inside a query, which may not read the database.
+  setTaskProjectResolver((project, agentName, registry) => {
     if (project) return project;
     if (!agentName) return null;
     const now = Date.now();
     const hit = cache.get(agentName);
     if (hit && now - hit.at < AGENT_PROJECT_TTL_MS) return hit.slug;
-    const slug = agentProject(agentName);
+    const slug = agentProject(agentName, registry);
     cache.set(agentName, { slug, at: now });
     return slug;
   });

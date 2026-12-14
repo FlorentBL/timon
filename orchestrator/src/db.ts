@@ -126,7 +126,7 @@ db.pragma('foreign_keys = ON');
  * Kanban installs the resolver (`project-fence.ts`). Until then a task without
  * a `project` has none, and keeps the owner rule (`users/owned.ts`).
  */
-type TaskProjectResolver = (project: string | null, agentName: string) => string | null;
+type TaskProjectResolver = (project: string | null, agentName: string, registry: readonly MissionRegistryRow[]) => string | null;
 let taskProjectResolver: TaskProjectResolver = (project) => project || null;
 
 export function setTaskProjectResolver(fn: TaskProjectResolver | null): void {
@@ -134,23 +134,41 @@ export function setTaskProjectResolver(fn: TaskProjectResolver | null): void {
 }
 
 export function taskProjectOf(task: Pick<TaskRow, 'project' | 'agent_name'>): string | null {
-  return taskProjectResolver(task.project ?? null, task.agent_name);
+  return taskProjectResolver(task.project ?? null, task.agent_name, missionRegistry());
 }
+
+/**
+ * The registry the SQL function below resolves agents against, read by
+ * `taskScopeSql` just before its query: inside the query the connection is
+ * busy and may not be read (an agent placed by its folder alone used to fail
+ * every scoped board read).
+ */
+let taskQueryRegistry: readonly MissionRegistryRow[] = [];
 
 // The scoped task reads filter on it in SQL (`projectRowSql`).
 db.function('timon_task_project', { deterministic: false }, (project: unknown, agent: unknown) =>
-  taskProjectResolver(typeof project === 'string' ? project : null, typeof agent === 'string' ? agent : ''));
+  taskProjectResolver(typeof project === 'string' ? project : null, typeof agent === 'string' ? agent : '', taskQueryRegistry));
 
 function taskProjectSql(alias = ''): string {
   return `timon_task_project(${alias}project, ${alias}agent_name)`;
 }
 
+/** A registered project, as a mission's project is resolved against: its slug and its folder. */
+export type MissionRegistryRow = { slug: string; cwd: string | null };
+
 /**
  * A mission's project: its task's own `project`, else the registered project
- * holding its working directory, else its agent's. Installed with the task
- * resolver (`project-fence.ts`); until then only the task's column counts.
+ * holding its working directory, else its agent's. Installed by
+ * `users/agent-access.ts`; until then only the task's column counts. The
+ * registry is handed in: the resolver runs inside an SQL function, where the
+ * connection is busy and may not be queried.
  */
-type MissionProjectResolver = (taskProject: string | null, cwdOverride: string | null, agentName: string) => string | null;
+type MissionProjectResolver = (
+  taskProject: string | null,
+  cwdOverride: string | null,
+  agentName: string,
+  registry: readonly MissionRegistryRow[],
+) => string | null;
 const taskColumnOnly: MissionProjectResolver = (taskProject) => taskProject?.trim() || null;
 let missionProjectResolver: MissionProjectResolver = taskColumnOnly;
 
@@ -158,15 +176,36 @@ export function setMissionProjectResolver(fn: MissionProjectResolver | null): vo
   missionProjectResolver = fn ?? taskColumnOnly;
 }
 
-db.function('timon_mission_project', { deterministic: false }, (taskProject: unknown, cwd: unknown, agent: unknown) =>
-  missionProjectResolver(
+type MissionBound = { registry: MissionRegistryRow[]; registered: Set<string>; visible: Set<string> };
+let lastBound: { json: string; bound: MissionBound } | null = null;
+
+function parseBound(json: string): MissionBound {
+  if (lastBound?.json === json) return lastBound.bound;
+  const raw = JSON.parse(json) as { registry: MissionRegistryRow[]; visible: string[] };
+  const bound = { registry: raw.registry, registered: new Set(raw.registry.map((row) => row.slug)), visible: new Set(raw.visible) };
+  lastBound = { json, bound };
+  return bound;
+}
+
+// 1 when the mission is inside the bound (no project, an unregistered one, or
+// a visible one), 0 otherwise. The bound comes as one JSON parameter.
+db.function('timon_mission_in_bound', { deterministic: false }, (taskProject: unknown, cwd: unknown, agent: unknown, json: unknown) => {
+  if (typeof json !== 'string') return 1;
+  const bound = parseBound(json);
+  const project = missionProjectResolver(
     typeof taskProject === 'string' ? taskProject : null,
     typeof cwd === 'string' ? cwd : null,
     typeof agent === 'string' ? agent : '',
-  ));
+    bound.registry,
+  );
+  return !project || !bound.registered.has(project) || bound.visible.has(project) ? 1 : 0;
+});
 
-function missionProjectSql(alias = ''): string {
-  return `timon_mission_project((SELECT mpt.project FROM tasks mpt WHERE mpt.id = ${alias}task_id), ${alias}cwd_override, ${alias}agent_name)`;
+let missionRegistryStmt: Database.Statement | null = null;
+function missionRegistry(): MissionRegistryRow[] {
+  // Prepared on first use: the projects table is created further down this module.
+  missionRegistryStmt ??= db.prepare('SELECT slug, cwd FROM projects');
+  return missionRegistryStmt.all() as MissionRegistryRow[];
 }
 
 /**
@@ -186,9 +225,8 @@ export function missionScopeSql(
   const ownerScoped = owner.sql !== '1=1';
   const scope = projectRowScopeOf(viewer);
   if (!scope || scope.visible === 'every') return { ...owner, owner: ownerScoped };
-  const project = missionProjectSql(alias);
-  const bound = `(CASE WHEN ${project} IN (SELECT value FROM json_each(?)) THEN ${project} IN (SELECT value FROM json_each(?)) ELSE 1 END)`;
-  const params = [JSON.stringify([...scope.registered]), JSON.stringify([...scope.visible])];
+  const bound = `timon_mission_in_bound((SELECT mpt.project FROM tasks mpt WHERE mpt.id = ${alias}task_id), ${alias}cwd_override, ${alias}agent_name, ?) = 1`;
+  const params = [JSON.stringify({ registry: missionRegistry(), visible: [...scope.visible] })];
   return ownerScoped
     ? { sql: `${owner.sql} AND ${bound}`, params: [...owner.params, ...params], owner: true }
     : { sql: bound, params, owner: false };
@@ -212,15 +250,15 @@ export function missionRowVisible<T extends MissionPlaceRow>(row: T | undefined,
   return scope.visible.has(project) ? own : undefined;
 }
 
-/** The project of a mission row (`missionProjectSql`), read in JS. */
 let taskProjectColumnStmt: Database.Statement | null = null;
+/** The project of a mission row, read in JS (never inside a query). */
 export function missionProjectOfRow(row: Pick<MissionPlaceRow, 'task_id' | 'cwd_override' | 'agent_name'>): string | null {
   // Prepared on first use: the tasks table is created further down this module.
   taskProjectColumnStmt ??= db.prepare('SELECT project FROM tasks WHERE id = ?');
   const taskProject = row.task_id
     ? (taskProjectColumnStmt.get(row.task_id) as { project: string | null } | undefined)?.project ?? null
     : null;
-  return missionProjectResolver(taskProject, row.cwd_override ?? null, row.agent_name);
+  return missionProjectResolver(taskProject, row.cwd_override ?? null, row.agent_name, missionRegistry());
 }
 
 /** The scoped-read rule of a task (owner, `:read:all`, then project sharing). */
@@ -233,6 +271,7 @@ export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'projec
 }
 
 function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+  if (projectRowScopeOf(viewer)) taskQueryRegistry = missionRegistry();
   return projectRowSql(viewer, 'tasks', taskProjectSql(alias), `${alias}owner_user_id`);
 }
 

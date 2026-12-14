@@ -148,27 +148,26 @@ export function placeVisibility(viewer: DbViewer | null | undefined): ((place: S
 }
 
 /**
- * How long the mission scope keeps an agent's place and the registry: the
- * scoped mission reads ask them for every row of a list, one config read per
- * agent and per list is enough. A moved agent is seen after this delay at most.
+ * How long the mission scope keeps an agent's place: the scoped mission reads
+ * ask it for every row of a list, one config read per agent and per list is
+ * enough. A moved agent is seen after this delay at most.
  */
 const MISSION_PLACE_TTL_MS = 2_000;
 
 /**
  * The project of a mission for `db.ts` (`missionScopeSql`): its task's own
  * `project`, else the registered project its working directory lies in, else
- * its agent's. Same order as `missionProjectOf` and the completion frame.
+ * its agent's. Same order as `missionProjectOf` and the completion frame. It
+ * runs inside a query: the registry is handed in, the database is not read.
  */
 export function installMissionProjectResolver(): void {
-  let projects: { at: number; rows: RegisteredProject[] } | null = null;
   const places = new Map<string, { at: number; place: AgentPlace | null }>();
-  setMissionProjectResolver((taskProject, cwdOverride, agentName) => {
+  setMissionProjectResolver((taskProject, cwdOverride, agentName, registered) => {
     const own = taskProject?.trim();
     if (own) return own;
     const now = Date.now();
-    if (!projects || now - projects.at >= MISSION_PLACE_TTL_MS) projects = { at: now, rows: registry() };
     if (cwdOverride) {
-      const slug = agentRegisteredProject({ cwd: cwdOverride }, projects.rows);
+      const slug = agentRegisteredProject({ cwd: cwdOverride }, registered);
       if (slug) return slug;
     }
     if (!agentName) return null;
@@ -183,7 +182,7 @@ export function installMissionProjectResolver(): void {
       hit = { at: now, place };
       places.set(agentName, hit);
     }
-    return hit.place ? agentRegisteredProject(hit.place, projects.rows) : null;
+    return hit.place ? agentRegisteredProject(hit.place, registered) : null;
   });
 }
 
