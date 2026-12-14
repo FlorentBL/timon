@@ -65,7 +65,8 @@
   },
   "permissionRefusal": {
     "accountLacks": "Votre compte n’a pas le droit {permission}. Demandez à un administrateur de l’ajouter à votre rôle.",
-    "generic": "Votre compte n’a pas le droit de faire cela."
+    "generic": "Votre compte n’a pas le droit de faire cela.",
+    "projectRole": "Votre rôle sur ce projet ne le permet pas. Demandez à un responsable du projet."
   },
   "videoFactoryPanel": {
     "remaining": "reste ~{duration}",
