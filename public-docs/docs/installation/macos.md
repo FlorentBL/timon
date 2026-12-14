@@ -3,7 +3,7 @@ title: macOS
 sidebar_position: 4
 ---
 
-Timon needs macOS 13.5 Ventura or later, on Apple silicon. The installer refuses macOS 13.4 or older: update macOS first.
+Timon needs macOS 13.5 Ventura or later, on Apple silicon or on Intel. The installer refuses macOS 13.4 or older: update macOS first.
 
 ## One command
 
@@ -11,11 +11,11 @@ Timon needs macOS 13.5 Ventura or later, on Apple silicon. The installer refuses
 curl -fsSL https://timon-ai.com/install.sh | sh
 ```
 
-It downloads the pkg installer, checks it, installs it (macOS asks for your administrator password once) and opens Timon. Options and checks: [Install with one command](overview.md#install-with-one-command).
+It downloads the pkg installer for your Mac's processor (Apple silicon or Intel), checks it, installs it (macOS asks for your administrator password once) and opens Timon. Options and checks: [Install with one command](overview.md#install-with-one-command).
 
 ## Desktop package
 
-Use the supplied pkg installer to install Timon in `/Applications` and make the `timon` terminal command available without Node.js. The DMG also remains available; see [CLI setup](../usage/cli.md) to add its terminal command manually. Open Timon and follow [First run](first-run.md). The setup flow checks tools and installs a launchd agent so that agent work can continue after the window closes.
+Use the supplied pkg installer to install Timon in `/Applications` and make the `timon` terminal command available without Node.js. There is one pkg for Apple silicon and one for Intel Macs: **Apple menu › About This Mac** shows which chip you have (Apple M-series, or Intel). The DMG also remains available; see [CLI setup](../usage/cli.md) to add its terminal command manually. Open Timon and follow [First run](first-run.md). The setup flow checks tools and installs a launchd agent so that agent work can continue after the window closes.
 
 The daemon writes its log to `~/.timon/tmp/daemon-<date>.log`, one file per day; what launchd captures before the daemon starts goes to `daemon.log` in the same folder. See [Where Timon keeps its files](configuration.md#where-timon-keeps-its-files) and [Troubleshooting](troubleshooting.md#diagnostic-report-and-logs).
 

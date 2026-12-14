@@ -5,19 +5,19 @@ sidebar_position: 3
 
 ## One command
 
-:::info x86-64 only
-Timon runs on Linux on x86-64 processors only. Linux on ARM (aarch64, arm64), such as a Raspberry Pi or an ARM cloud server, is not supported: no package is published for it. `uname -m` prints `x86_64` on a supported machine.
+:::info x86-64 and 64-bit ARM
+Timon runs on Linux on x86-64 processors and on 64-bit ARM processors (aarch64, arm64), such as an ARM cloud server (Ampere, AWS Graviton) or an ARM computer running a 64-bit system. Each has its own package. 32-bit systems are not supported. `uname -m` prints `x86_64` or `aarch64`.
 :::
 
 ```bash
 curl -fsSL https://timon-ai.com/install.sh | sh
 ```
 
-It installs the deb package on Debian and Ubuntu (it asks for your password once, for `apt`) and the AppImage in `~/Applications` elsewhere. On a machine without a display, it also installs the background service, with a second one that runs the built-in browser, adds fonts if the server has none, and ends on `timon init`; see [Run Timon on a headless server](headless-server.md). On an ARM machine it stops before installing anything, with `no Timon package for linux-arm64`. Options and checks: [Install with one command](overview.md#install-with-one-command).
+It installs the deb package on Debian and Ubuntu (it asks for your password once, for `apt`) and the AppImage in `~/Applications` elsewhere, the package of your processor. On a machine without a display, it also installs the background service, with a second one that runs the built-in browser, adds fonts if the server has none, and ends on `timon init`; see [Run Timon on a headless server](headless-server.md). Options and checks: [Install with one command](overview.md#install-with-one-command).
 
 ## Desktop package
 
-Use the supplied deb package, recommended during beta: it also installs the `timon` terminal command without requiring Node.js. AppImage remains portable and does not install a global CLI. Open Timon and follow [First run](first-run.md). The setup flow checks tools and installs a systemd user service so that agent work can continue after the window closes.
+Use the supplied deb package, recommended during beta: it also installs the `timon` terminal command without requiring Node.js. The deb is `timon-desktop_<version>_amd64.deb` on x86-64 and `timon-desktop_<version>_arm64.deb` on 64-bit ARM. AppImage remains portable and does not install a global CLI. Open Timon and follow [First run](first-run.md). The setup flow checks tools and installs a systemd user service so that agent work can continue after the window closes.
 
 On Ubuntu 23.10 and later (24.04 included), the deb package also installs an AppArmor profile, `/etc/apparmor.d/timon-desktop`. These releases only let programs with a profile create the sandbox Chromium isolates pages in; the profile grants that single right to `/opt/Timon/timon-desktop`, and removing the package removes it. If Timon still refuses to open with a sandbox message, see [Linux: no usable sandbox](troubleshooting.md#linux-no-usable-sandbox).
 
