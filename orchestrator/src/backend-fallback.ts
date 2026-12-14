@@ -557,8 +557,10 @@ export function fallbackFor(
   return null;
 }
 
-/** Last alert raised per dry backend, keyed to the end of its exclusion: one
- *  alert per outage, however many wakes, chats and tasks ask in between. */
+/** Last alert raised per dry backend and recipient, keyed to the end of its
+ *  exclusion: one alert per outage and per owner, however many wakes, chats and
+ *  tasks ask in between. Per owner because one account can be assigned to
+ *  several users, each with a pilot of their own stranded on it. */
 const strandedAlerts = new Map<string, number>();
 
 /**
@@ -572,8 +574,9 @@ function alertPilotStranded(from: string | null | undefined, seriesId: string | 
   const name = asBackendName(from) ?? from;
   if (!name || !isBackendCoolingDown(name)) return;
   const until = dbApi.getBackendCooldown(name)?.until ?? 0;
-  if (strandedAlerts.get(name) === until) return;
-  strandedAlerts.set(name, until);
+  const key = `${name}\u0000${ownerUserId ?? ''}`;
+  if (strandedAlerts.get(key) === until) return;
+  strandedAlerts.set(key, until);
   const { backend } = splitBackendInstance(name);
   const series = seriesId ? ` --series ${seriesId}` : '';
   console.warn(`[fallback] pilot on ${name} stranded: no usable fallback, owner alerted`);
