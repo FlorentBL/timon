@@ -23,3 +23,11 @@ const patchSchema = z.object({
 }).strict();
 
 export { ID, createSchema, patchSchema };
+
+// Keep the type argument separate so a payload can never override it.
+export const ownCreateSchema = z.tuple([
+  createSchema.shape.type,
+  createSchema.omit({ type: true }).extend({ ownerUserId: z.string().min(1).max(200).optional() }),
+]);
+export const ownIdSchema = z.string().regex(ID);
+export const ownUpdateSchema = z.tuple([ownIdSchema, patchSchema]);

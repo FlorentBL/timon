@@ -1159,6 +1159,13 @@ export function createPluginContext(
     if (!host.integrations) throw new Error('Integration host unavailable');
     return integrationSession ??= host.integrations.open(id, [...granted], { listens: spec.manifest.listens ?? [] });
   };
+  const ownConnections = () => {
+    const session = userConnections('connections:users:write');
+    if (!spec.builtin && spec.publisher?.trust !== 'signed' && spec.publisher?.trust !== 'builtin') {
+      throw new PluginCallerError(id, 'connections:users:write');
+    }
+    return session;
+  };
   const integrationOwner = (): string => {
     const owner = currentPluginOwnerUserId(id);
     if (!owner) throw new Error('Integration requires an authenticated owner');
@@ -1281,6 +1288,9 @@ export function createPluginContext(
       },
       // A type is a declaration, not data: no caller grant, like a transport.
       registerType(definition) { return userConnections('connections:register').registerConnectionType(definition); },
+      async createOwn(type, input) { return ownConnections().createOwn(type, input); },
+      async updateOwn(connectionId, patch) { return ownConnections().updateOwn(connectionId, patch); },
+      async removeOwn(connectionId) { return ownConnections().removeOwn(connectionId); },
       async forUser(ownerUserId) { return userConnections('connections:users:read').listUserConnections(scopedIntegrationOwner(ownerUserId, 'connections:users:read')); },
       async userSecret(ownerUserId, connectionId, name) {
         return userConnections('connections:users:read').userConnectionSecret(scopedIntegrationOwner(ownerUserId, 'connections:users:read'), connectionId, name);
@@ -1309,6 +1319,12 @@ export function createPluginContext(
         try { composition(); }
         catch { res.status(403).json({ error: 'plugin_composition_fixed' }); return; }
         const identity = identityFromRequest(req);
+        // A timer scheduled by the handler inherits ALS even after the response.
+        if (identity.session) {
+          const endSession = () => { delete identity.session; };
+          res.once('finish', endSession);
+          res.once('close', endSession);
+        }
         runPluginRequest(identity, () => {
           // Same curtain as gallery / client.js (M.4): a hidden plugin
           // does not confirm its API exists. 404, not 403.

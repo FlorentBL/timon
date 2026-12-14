@@ -455,7 +455,7 @@ export type {
 export type {
   PluginConnectionApproval, PluginConnectionField, PluginConnectionSecretField,
   PluginConnectionTestContext, PluginConnectionTestResult, PluginConnectionTypeDefinition,
-  PluginUserConnection,
+  PluginUserConnection, PluginUserConnectionInput, PluginUserConnectionPatch,
 } from './contract/integration.js';
 
 /** Read-only follow-up of a messaging connection's receipts (`ctx.connections.receipts`), available from apiVersion 14. */

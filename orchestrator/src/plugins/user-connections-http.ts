@@ -19,7 +19,6 @@ import { auditRequest } from '../users/audit-actor.js';
 import { forbidden, isPersonAuth } from '../users/identity.js';
 import { UserConnectionError, publicUserConnection, type ConnectionActor, type StoredUserConnection, type UserConnectionService } from './user-connections.js';
 import { apiError } from '../api-error.js';
-
 import { ID, createSchema, patchSchema } from './user-connection-schemas.js';
 
 /** An account, or a 401/403 already sent. */
