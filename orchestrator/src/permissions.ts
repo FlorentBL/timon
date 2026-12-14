@@ -32,6 +32,7 @@ import { bus, type BusEvent } from './bus.js';
 import { dbApi } from './db.js';
 import { getKanbanPipelineForAccount, listKanbanPipelinesForAccount } from './kanban-pipelines.js';
 import { describePipelineUnavailable, pipelineProjectFor, pipelineUnavailable, type PipelineUnavailable } from './pipeline-step-runner.js';
+import { pipelineCrew } from './pipeline-crew.js';
 import { combineGithubSteps, freezeSteps, githubPolicyText, parseFrozenSteps, type JobGithubSteps } from './job-landing-policy.js';
 import type { PipelineDefinition } from './pipeline-definition.js';
 import { missionOverrideAuthority, pipelineLlmRefusal } from './users/privileged-overrides.js';
@@ -778,7 +779,7 @@ function withSeriesPlanDefaults(input: RequestInput): unknown {
       ...(input.input as Record<string, unknown>),
       form: {
         ...formWithUsablePipelines(input.mission_id, form), defaults, ...formLanding(input, form), ...formPipelineAvailability(input),
-        ...formBlocs(input.mission_id, form), ...formRound(input.mission_id),
+        ...formCrew(input), ...formBlocs(input.mission_id, form), ...formRound(input.mission_id),
       },
     };
   } catch (err) {
@@ -893,6 +894,39 @@ function formPipelineAvailability(input: RequestInput): { pipeline_availability?
     return Object.keys(out).length ? { pipeline_availability: out } : {};
   } catch (err) {
     console.error(`[permissions] series plan pipeline availability unavailable: ${(err as Error).message}`);
+    return {};
+  }
+}
+
+/** A person a step waits for, as the card draws them: never their email. */
+type CrewPerson = { name: string | null; avatar_url: string | null; you: boolean };
+
+/**
+ * Who would run each step of each pipeline of the account the card is for,
+ * in the job's project (`pipeline-crew.ts`), and the pilot a bloc sent to a
+ * new mission runs as. The card shows it beside each bloc's pipeline; read
+ * from the same pipelines and project as `pipeline_availability`, so the card
+ * only learns the agents of the project its own job is for.
+ */
+function formCrew(input: RequestInput): { crew?: Record<string, unknown> } {
+  try {
+    const project = planProject(input.agent, input.mission_id)?.slug ?? null;
+    const owner = dbApi.getMission(input.mission_id)?.owner_user_id ?? null;
+    const person = (assignee: 'owner' | { user: string }): CrewPerson => {
+      const id = assignee === 'owner' ? owner : assignee.user;
+      const user = id ? dbApi.getUserById(id) : undefined;
+      const you = assignee === 'owner' || id === owner;
+      if (!user || user.status === 'disabled') return { name: null, avatar_url: null, you };
+      return { name: user.name, avatar_url: user.avatar_url, you };
+    };
+    const pipelines: Record<string, unknown[]> = {};
+    for (const pipeline of listKanbanPipelinesForAccount(owner)) {
+      const crew = pipelineCrew(pipeline.definition, pipelineProjectFor(pipeline.definition, project));
+      pipelines[pipeline.definition.id] = crew.map(({ person: p, ...step }) => (p ? { ...step, person: person(p) } : step));
+    }
+    return { crew: { pilot: input.agent, pipelines } };
+  } catch (err) {
+    console.error(`[permissions] series plan crew unavailable: ${(err as Error).message}`);
     return {};
   }
 }

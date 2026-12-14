@@ -52,6 +52,10 @@ import {
   answerLandings, branchChanged, defaultOverride, landsByPr, overrideBranch, overrideChanged, pipelineBranchPlans,
   type LandingOverride, type LandingPipeline, type PipelineBranchPlan,
 } from '@/lib/series-plan-landings';
+import { blocCrew, memberRoles, type CrewMember, type CrewStepRef, type SeriesPlanCrew } from '@/lib/series-plan-crew';
+import { AgentAvatar, useAgentIdentities, type AgentIdentity } from '@/components/agent-avatar';
+import { UserAvatar } from '@/components/user-avatar';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { INSPECTOR_FIELD } from '@/plugins-client/kanban/inspector-select';
 import { listKanbanPipelines } from '@/plugins-client/kanban/pipeline-api';
 import type { KanbanPipelineView, PipelineUnavailable } from '@/plugins-client/kanban/pipeline-types';
@@ -152,6 +156,9 @@ export type SeriesPlanFormPayload = {
   /** Set by the daemon: the account's pipelines that cannot run in the job's
    *  project, each with why. Offered disabled; an answer naming one is refused. */
   pipeline_availability?: PipelineAvailability;
+  /** Set by the daemon: who runs each step of each pipeline in the job's
+   *  project, and the pilot of a new mission. Shown beside each bloc's menu. */
+  crew?: SeriesPlanCrew;
   /** Per bloc, what the pilot proposed (set by the daemon on every card since
    *  slice 12). */
   blocs?: Record<string, SeriesPlanBlocProposal>;
@@ -426,6 +433,18 @@ function inheritOf(
   if (step) return { ...stepInherit(catalog, step), pair: inheritedPair(step, resolved) };
   if (resolved) return { label: t('taskForm.seriesPlan.current', { value: resolved }), pair: parsePair(resolved) };
   return { label: t(column === 'main' ? 'taskForm.seriesPlan.inheritRole' : 'taskForm.seriesPlan.noFallback') };
+}
+
+/** What a cell of `role` inherits in a bloc on `pipeline`: shared by the
+ *  Models tab and the crew's tooltips, so both name the same model. */
+function cellInherit(
+  catalog: BackendCatalog, pipeline: PlanPipelineOption | null, defaults: SeriesPlanDefaults | undefined,
+  role: SeriesPlanRole, column: PresetColumn,
+): { label: string; pair?: Pair } {
+  /** The backend a step model without one rides on: the role's own today. */
+  const roleBackend = parsePair(defaults?.[role]?.model)?.backend;
+  const step = pipeline ? stepDefault(pipeline, role, column, roleBackend) : undefined;
+  return inheritOf(catalog, step, column === 'main' ? defaults?.[role]?.model : defaults?.[role]?.fallback, column);
 }
 
 /** What each cell SHOWS: the pick, else the pair it inherits. A preset saves
@@ -992,12 +1011,7 @@ function BlocModels({
   const mission = choice === BLOC_NEW_MISSION;
   // A new mission takes a model only: its fallback is the series pilot's.
   const columns: Record<PresetColumn, readonly SeriesPlanRole[]> = { main: rows, fallback: mission ? [] : rows };
-  /** The backend a step model without one rides on: the role's own today. */
-  const roleBackend = (role: SeriesPlanRole) => parsePair(defaults?.[role]?.model)?.backend;
-  const cell = (role: SeriesPlanRole, column: PresetColumn) => {
-    const step = pipeline ? stepDefault(pipeline, role, column, roleBackend(role)) : undefined;
-    return inheritOf(catalog, step, column === 'main' ? defaults?.[role]?.model : defaults?.[role]?.fallback, column);
-  };
+  const cell = (role: SeriesPlanRole, column: PresetColumn) => cellInherit(catalog, pipeline, defaults, role, column);
   // A person's step has no model: its column says so.
   const people = (pipeline?.steps ?? []).filter((s) => s.kind === 'human');
   const shownColumns: PresetColumn[] = mission ? ['main'] : ['main', 'fallback'];
@@ -1232,7 +1246,8 @@ function CustomiseButton({
       title={title}
       onClick={onToggle}
       className={cn(
-        'flex h-8 flex-none items-center gap-1.5 rounded-md px-3 text-[12.5px] font-semibold transition-colors',
+        // At the far right of the row: the crew sits between it and the menu.
+        'ml-auto flex h-8 flex-none items-center gap-1.5 rounded-md px-3 text-[12.5px] font-semibold transition-colors',
         FOCUS_RING,
         open ? 'bg-primary/10 text-primary dark:bg-primary/20' : cn(INSET, 'hover:bg-background/70 dark:hover:bg-foreground/[0.14]'),
       )}
@@ -1351,13 +1366,125 @@ function sequenceHint(choice: BlocChoice): string | null {
   return null;
 }
 
+/** One face of a bloc's crew, as the card draws it: its tooltip lines name
+ *  the step(s) it runs and the model each runs with. */
+export type CrewFace = { key: string; name: string; lines: string[]; changed: boolean; face: ReactNode };
+
+/** Past this many faces, the last ones fold into a `+N`: a narrow card keeps
+ *  the Customise button on the row. */
+const CREW_SHOWN = 4;
+
+/** The tooltip of a face: the name, then one line per step. */
+const CREW_TIP = 'max-w-72 rounded-md bg-popover px-2.5 py-1.5 text-[11.5px] leading-snug text-popover-foreground shadow-elev-2';
+
+function CrewTip({ label, name, lines, children }: { label: string; name: string; lines: readonly string[]; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span role="img" tabIndex={0} aria-label={label} className={cn('block rounded-full', FOCUS_RING)}>{children}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6} className={CREW_TIP}>
+        <span className="block font-semibold">{name}</span>
+        {lines.map((line) => <span key={line} className="block text-muted-foreground">{line}</span>)}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The agents (and people) who will run a bloc's pipeline, as overlapping
+ * faces between the Pipeline menu and the Customise button. Read-only; each
+ * face is reachable by keyboard and named for a screen reader with what its
+ * tooltip says. A face whose model a change for this series touches wears the
+ * accent ring, the signal of the Customised dot.
+ */
+function CrewStack({ bloc, faces }: { bloc: string; faces: readonly CrewFace[] }) {
+  if (faces.length === 0) return null;
+  const folds = faces.length > CREW_SHOWN;
+  const shown = folds ? faces.slice(0, CREW_SHOWN - 1) : faces;
+  const hidden = folds ? faces.slice(CREW_SHOWN - 1) : [];
+  const ring = (changed: boolean) => cn('rounded-full ring-2', changed ? 'ring-primary' : 'ring-transparent');
+  const more = t('taskForm.seriesPlan.crew.more', { count: hidden.length });
+  const moreLabel = t('taskForm.seriesPlan.crew.moreLabel', { count: hidden.length, names: hidden.map((f) => f.name).join(', ') });
+  return (
+    <TooltipProvider delayDuration={200} skipDelayDuration={200}>
+      <ul
+        aria-label={t('taskForm.seriesPlan.crew.label', { bloc })}
+        className="m-0 flex h-8 flex-none list-none items-center p-0 pl-0.5"
+        data-testid="bloc-crew"
+      >
+        {shown.map((f) => (
+          <li key={f.key} className="-ml-2 first:ml-0 hover:z-10 focus-within:z-10 max-[520px]:-ml-3 max-[520px]:first:ml-0" data-crew-member={f.key} data-changed={f.changed ? 'true' : undefined}>
+            <CrewTip label={[f.name, ...f.lines].join('. ')} name={f.name} lines={f.lines}>
+              <span className={cn('block', ring(f.changed))}>{f.face}</span>
+            </CrewTip>
+          </li>
+        ))}
+        {hidden.length > 0 && (
+          <li className="-ml-2 max-[520px]:-ml-3" data-crew-more={hidden.length} data-changed={hidden.some((f) => f.changed) ? 'true' : undefined}>
+            <CrewTip label={moreLabel} name={more} lines={hidden.map((f) => f.name)}>
+              <span className={cn('grid size-6 place-items-center bg-muted text-[10px] font-semibold text-muted-foreground', ring(hidden.some((f) => f.changed)))}>
+                {more}
+              </span>
+            </CrewTip>
+          </li>
+        )}
+      </ul>
+    </TooltipProvider>
+  );
+}
+
+/** A step's name in a tooltip: its kind for the built-in kinds, else its id
+ *  (a step made from a template has the generic kind of its task). */
+function crewStepLabel(ref: CrewStepRef): string {
+  if (ref.kind === 'mission') return t('taskForm.seriesPlan.crew.pilot');
+  const key = `kanbanPipelines.kind.${ref.kind}`;
+  return ['code', 'review', 'merge', 'doc', 'human'].includes(ref.kind) && hasKey(key) ? t(key) : ref.step;
+}
+
+/**
+ * The faces of a bloc's crew: each member's name, a line per step with the
+ * model it runs with (the bloc's pick, else what the Models tab inherits),
+ * and whether a change for this series touches it.
+ */
+function crewFaces(
+  members: readonly CrewMember[],
+  identityOf: (name: string) => AgentIdentity,
+  model: (role: SeriesPlanRole) => string,
+  changedRole: (role: SeriesPlanRole) => boolean,
+): CrewFace[] {
+  return members.map((m) => {
+    const changed = memberRoles(m).some(changedRole);
+    const lines = m.steps.map((s) => {
+      if (m.type === 'person') return t('taskForm.seriesPlan.crew.personStep', { step: crewStepLabel(s) });
+      const line = s.role ? t('taskForm.seriesPlan.crew.step', { step: crewStepLabel(s), model: model(s.role) }) : crewStepLabel(s);
+      return s.shared > 1 ? t('taskForm.seriesPlan.crew.shared', { line, count: s.shared }) : line;
+    });
+    if (changed) lines.push(t('taskForm.seriesPlan.crew.changed'));
+    if (m.type === 'person') {
+      const name = m.person.you ? t('taskForm.seriesPlan.crew.you') : m.person.name ?? t('taskForm.seriesPlan.crew.someone');
+      return {
+        key: m.key, name, lines, changed,
+        face: <UserAvatar user={{ name, email: '', avatar_url: m.person.avatar_url }} className="size-6" />,
+      };
+    }
+    const identity = identityOf(m.name);
+    return {
+      key: `agent:${m.name}`, name: identity.label, lines, changed,
+      face: <AgentAvatar identity={identity} size="sm" roleBadge={false} live={false} />,
+    };
+  });
+}
+
 /** One bloc, stacked: its name, why and parts on top; below, on the other
  *  surface, its Pipeline menu with the Customise button beside it, and the
  *  Customise panel (tabs Models and Integration) open under that row. */
 function BlocCard({
-  bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onOpen, note, onNote, models, integration, disabled,
+  bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onOpen, note, onNote, models, integration, crew, disabled,
 }: {
   bloc: PlanBloc;
+  /** Who will run the bloc: none for a bloc done here or held back. */
+  crew: readonly CrewFace[];
   choice: BlocChoice;
   /** The pipeline the pilot proposed that was not found, and the name of what
    *  the bloc follows instead; null once the person picked something else. */
@@ -1447,6 +1574,7 @@ function BlocCard({
             onChange={onChoice}
             disabled={disabled}
           />
+          <CrewStack bloc={bloc.name} faces={crew} />
           {tabs.length > 0 && (
             <CustomiseButton
               bloc={bloc.name}
@@ -1689,6 +1817,7 @@ export function SeriesPlanForm({
   const menuPipelines = useMemo(() => groupPipelineChoices(options), [options]);
   const fullOption = options.find((o) => o.id === DEFAULT_PLAN_PIPELINE)!;
   const disabled = !pending || busy;
+  const { identityOf } = useAgentIdentities();
 
   /** The pipeline a bloc's choice names, resolved against the list: one gone
    *  or unavailable falls back to `full`, said in the bloc. */
@@ -1913,6 +2042,19 @@ export function SeriesPlanForm({
           const sharedWith = pipelineId ? kanbanBlocs.find((b) => pipelineOf(b.name).option?.id === pipelineId)?.name ?? null : null;
           const own = picks[bloc.name] ?? {};
           const changed = changedCount(own, rows, sentChoice(bloc.name));
+          // The model each step runs with: the bloc's pick, else what its Models tab inherits.
+          const modelOf = (role: SeriesPlanRole) => {
+            const pick = own[`${role}:main`];
+            if (pick) return pairText(catalog, pick);
+            const inherit = cellInherit(catalog, resolved.option, form.defaults, role, 'main');
+            return inherit.pair ? pairText(catalog, inherit.pair) : inherit.label;
+          };
+          const crew = crewFaces(
+            blocCrew(sentChoice(bloc.name), resolved.option, form.crew),
+            identityOf,
+            modelOf,
+            (role) => !!own[`${role}:main`] || !!own[`${role}:fallback`],
+          );
           return (
             <BlocCard
               key={bloc.name}
@@ -1929,6 +2071,7 @@ export function SeriesPlanForm({
               note={notes[bloc.name] ?? ''}
               onNote={(value) => setNotes((prev) => ({ ...prev, [bloc.name]: value }))}
               disabled={disabled}
+              crew={crew}
               integration={landing && pipelineId && plans.has(pipelineId)
                 ? integrationOf(landing, bloc.name, pipelineId, sharedWith && sharedWith !== bloc.name ? sharedWith : null)
                 : null}
