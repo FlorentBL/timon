@@ -403,6 +403,8 @@ export function sseHandler(req: Request, res: Response): void {
       if (viewer && !viewerSeesAll(viewer, 'notifications')) {
         if (ev.ownerUserId !== viewer.id) return;
       }
+      // A new notification about a project out of the viewer's reach is no news to it.
+      if (viewer && ev.notificationId && !scope.getNotification(ev.notificationId)) return;
       writeEvent('notifications_changed', ev, true);
       return;
     }

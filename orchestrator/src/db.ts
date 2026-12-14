@@ -201,6 +201,13 @@ db.function('timon_mission_in_bound', { deterministic: false }, (taskProject: un
   return !project || !bound.registered.has(project) || bound.visible.has(project) ? 1 : 0;
 });
 
+// The same bound for a slug already resolved (a task's, through `timon_task_project`).
+db.function('timon_slug_in_bound', { deterministic: false }, (slug: unknown, json: unknown) => {
+  if (typeof json !== 'string' || typeof slug !== 'string' || !slug) return 1;
+  const bound = parseBound(json);
+  return !bound.registered.has(slug) || bound.visible.has(slug) ? 1 : 0;
+});
+
 let missionRegistryStmt: Database.Statement | null = null;
 function missionRegistry(): MissionRegistryRow[] {
   // Prepared on first use: the projects table is created further down this module.
@@ -273,6 +280,43 @@ export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'projec
 function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
   if (projectRowScopeOf(viewer)) taskQueryRegistry = missionRegistry();
   return projectRowSql(viewer, 'tasks', taskProjectSql(alias), `${alias}owner_user_id`);
+}
+
+/**
+ * The scoped-read rule of a notification: the owner rule, then the bound of
+ * project sharing on the task or the mission it is about. A notification is
+ * an event delivered to its owner: once the install is members-only, it stops
+ * reaching anyone (its own owner after a removal, a `:read:all` reader) who
+ * may not see the project of its task or mission, like the row itself.
+ */
+function notificationScopeSql(viewer: DbViewer | null | undefined): { sql: string; params: unknown[] } {
+  const owner = ownerSql(viewer, 'notifications', 'notifications.owner_user_id');
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return owner;
+  const registry = missionRegistry();
+  taskQueryRegistry = registry;
+  const json = JSON.stringify({ registry, visible: [...scope.visible] });
+  const bound = `(notifications.task_id IS NULL
+      OR timon_slug_in_bound((SELECT timon_task_project(nt.project, nt.agent_name) FROM tasks nt WHERE nt.id = notifications.task_id), ?) = 1)
+    AND (notifications.mission_id IS NULL
+      OR COALESCE((SELECT timon_mission_in_bound((SELECT mpt.project FROM tasks mpt WHERE mpt.id = nm.task_id), nm.cwd_override, nm.agent_name, ?)
+                     FROM missions nm WHERE nm.id = notifications.mission_id), 1) = 1)`;
+  return { sql: `${owner.sql} AND ${bound}`, params: [...owner.params, json, json] };
+}
+
+/** The JS twin of `notificationScopeSql`, for a row already read. */
+function notificationRowVisible(row: NotificationRow | undefined, viewer: DbViewer | null | undefined): NotificationRow | undefined {
+  const own = rowVisible(row, viewer, 'notifications');
+  if (!own) return undefined;
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return own;
+  const visible = scope.visible;
+  const outOfBound = (project: string | null) => project !== null && scope.registered.has(project) && !visible.has(project);
+  const task = own.task_id ? dbApi.getTask(own.task_id) : undefined;
+  if (task && outOfBound(taskProjectOf(task))) return undefined;
+  const mission = own.mission_id ? dbApi.getMission(own.mission_id) : undefined;
+  if (mission && outOfBound(missionProjectOfRow(mission))) return undefined;
+  return own;
 }
 
 /** The scoped-read rule of a TO DO idea: its `project` column decides the sharing. */
@@ -8718,7 +8762,7 @@ export const dbApi = {
   },
   listNotifications(opts: { archived?: boolean; limit?: number; viewer?: DbViewer | null } = {}): NotificationRow[] {
     const limit = Math.max(1, Math.min(200, opts.limit ?? 50));
-    const owner = ownerSql(opts.viewer, 'notifications');
+    const owner = notificationScopeSql(opts.viewer);
     if (owner.sql === '1=1') {
       if (opts.archived) return listAllNotificationsStmt.all(limit) as NotificationRow[];
       return listActiveNotificationsStmt.all(limit) as NotificationRow[];
@@ -8760,7 +8804,7 @@ export const dbApi = {
     return out;
   },
   getNotification(id: string, viewer?: DbViewer | null): NotificationRow | undefined {
-    return rowVisible(getNotificationStmt.get(id) as NotificationRow | undefined, viewer, 'notifications');
+    return notificationRowVisible(getNotificationStmt.get(id) as NotificationRow | undefined, viewer);
   },
   dismissNotification(id: string): boolean {
     const result = dismissNotificationStmt.run(Date.now(), id);
@@ -8804,7 +8848,7 @@ export const dbApi = {
     return listExpiredNotificationsStmt.all(now) as NotificationRow[];
   },
   listActiveNotifications(type?: NotificationType, viewer?: DbViewer | null): NotificationRow[] {
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     if (owner.sql === '1=1') {
       return (type ? listActiveByTypeStmt.all(type) : listActiveAllStmt.all()) as NotificationRow[];
     }
@@ -8819,7 +8863,7 @@ export const dbApi = {
   },
   dismissAllNotifications(type?: NotificationType, viewer?: DbViewer | null): number {
     const now = Date.now();
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     if (owner.sql === '1=1') {
       return (type ? dismissAllByTypeStmt.run(now, type) : dismissAllStmt.run(now)).changes;
     }
@@ -9039,14 +9083,14 @@ export const dbApi = {
     return listActiveByMissionTypeStmt.all(missionId, type) as NotificationRow[];
   },
   countActiveNotifications(viewer?: DbViewer | null): number {
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     if (owner.sql === '1=1') return (countActiveNotificationsStmt.get() as { n: number }).n;
     return (db.prepare(
       `SELECT COUNT(*) as n FROM notifications WHERE dismissed_at IS NULL AND ${owner.sql}`,
     ).get(...owner.params) as { n: number }).n;
   },
   countActiveByType(viewer?: DbViewer | null): Record<NotificationType, number> {
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     const rows = (owner.sql === '1=1'
       ? countActiveByTypeStmt.all()
       : db.prepare(
