@@ -41,6 +41,7 @@ import {
 } from '../project-service.js';
 import { listProjects, projectIcon, readRoles, type RoleSpec } from '../projects.js';
 import { agentConfigRefusal, RESTRICTED } from '../users/privileged-overrides.js';
+import { agentVisibleTo, foldersOutOfReach } from '../users/agent-access.js';
 import { projectAllows, visibleProjectSlugs } from '../users/project-access.js';
 import { listWorkspaceRecords } from '../workspaces.js';
 
@@ -174,6 +175,14 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
     }
   };
 
+  /** A folder must not take in the files of a project the caller may not edit. */
+  const folderRefusal = (fields: Record<string, unknown>): void => {
+    if (scope.job || typeof fields.cwd !== 'string' || !fields.cwd) return;
+    if (foldersOutOfReach(viewer, fields.cwd, 'edit').length) {
+      throw new PluginProjectError('forbidden', "the caller's role does not allow this folder");
+    }
+  };
+
   return {
     list() {
       return dbApi.listProjectRows().filter((row) => sees(row.slug)).map(view);
@@ -187,6 +196,7 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
     create(input) {
       const fields = known(input, [...KEY_OF_PATCH, 'slug', 'createWorkspace'], 'project');
       jobCwdRefusal(fields);
+      folderRefusal(fields);
       const { project, warnings } = guard(() => createProjectFromBody(
         { ...bodyOf(fields, fields.createWorkspace as boolean | undefined), slug: fields.slug },
         { privileged: scope.superadmin, origin: eventOrigin, createdBy: origin, ownerUserId: scope.job ? null : scope.ownerUserId ?? null },
@@ -198,6 +208,7 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
       const row = editable(slug);
       const fields = known(patch, [...KEY_OF_PATCH, 'createWorkspace'], 'patch');
       jobCwdRefusal(fields);
+      if (fields.cwd !== row.cwd) folderRefusal(fields);
       const { warnings } = guard(() => updateProjectFromBody(
         row.slug,
         bodyOf(fields, fields.createWorkspace as boolean | undefined),
@@ -208,7 +219,9 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
 
     workspaces() {
       return listWorkspaceRecords().map((w) => ({
-        slug: w.slug, name: w.name, color: w.color, leadAgent: w.lead_agent, projects: w.projects.filter(sees),
+        slug: w.slug, name: w.name, color: w.color, projects: w.projects.filter(sees),
+        // A lead of a project the caller may not see is not named.
+        leadAgent: w.lead_agent && (visible === null || agentVisibleTo(viewer, w.lead_agent)) ? w.lead_agent : null,
       }));
     },
 
@@ -226,6 +239,10 @@ export function projectsFor(scope: ProjectCallerScope): ScopedProjects {
         const fields = known(spec, ['agent', 'backend', 'model', 'permissionMode'], 'role');
         if (typeof fields.agent !== 'string' || !fields.agent.trim()) throw new PluginProjectError('invalid', 'role: agent is required');
         rawSpec = { agent: fields.agent.trim() };
+        // A pinned agent runs the project's tasks: one the caller may not see answers like a missing one.
+        if (visible !== null && !agentVisibleTo(viewer, fields.agent.trim())) {
+          throw new PluginProjectError('not_found', `agent not found: ${fields.agent.trim()}`);
+        }
         for (const key of ['backend', 'model'] as const) {
           if (fields[key] !== undefined) {
             if (typeof fields[key] !== 'string' || !fields[key]) throw new PluginProjectError('invalid', `role: ${key} must be a non-empty string`);
