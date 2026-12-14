@@ -1,14 +1,14 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Plug, Waypoints } from 'lucide-react';
+import { AlignHorizontalDistributeCenter, ChartNetwork, CircleDotDashed, Network, Plug, Waypoints } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { AGENTS_LEFT_ZONE, AGENTS_RIGHT_ZONE } from '@/app/agents/agents-widget-rails';
 import { registerWidget } from './widget';
 import { SKILL_ISLAND_KEY, parseSkillIslandParams } from '@/lib/skill-island-content';
 import type { IslandParams, TabId } from '@/lib/island-tree';
 import { ISLAND_ICON_SKILL } from '@/lib/island-tab-icons';
-import { isNavSurfaceAllowed } from '@/lib/capabilities';
+import { isNavSurfaceAllowed, isPageSurfaceAllowed } from '@/lib/capabilities';
 import { CAPABILITY_ROUTES, CapabilitiesPage, type CapabilityTabId } from './capabilities/capabilities-page';
 import { registerNavItem } from './nav';
 import { registerPage } from './page';
@@ -16,7 +16,12 @@ import type { BundledClientPlugin } from './types';
 import { widgetPicto } from './widget-pictos';
 import { TOPBAR_CENTER_ZONE } from '@/components/widget-host/widget-catalog';
 import { WorkingAgentsWidget } from './working-agents/working-agents-widget';
-import { AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, PROJECT_SETTINGS_SLOT } from '@/lib/plugin-host/slots';
+import { AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT, PROJECT_SETTINGS_SLOT } from '@/lib/plugin-host/slots';
+import { AGENTS_ACTION_MENU_SLOT } from '@/lib/agents-actions';
+import { ProductAgentsActionMenu } from './agents-action-menu';
+import { AGENTS_NODE_CARD_SLOT } from '@/lib/agents-node-card';
+import { ProductWorkspaceWheel } from './agents-workspace-wheel';
+import { AGENTS_WORKSPACE_SELECTOR_SLOT } from '@/lib/agents-workspace-selector';
 import { ProductAgentMascot } from '@/components/mascot/agent-mascot';
 import { ProductLookStyler } from '@/components/mascot/look-styler/look-styler';
 
@@ -30,6 +35,14 @@ const confirmDocumentClose = (params: IslandParams, tabId: TabId) =>
 const forgetDocumentDraft = (params: IslandParams, tabId: TabId) => {
   void import('@/components/chat/file-island').then((m) => m.forgetDocumentDraft(params, tabId));
 };
+// The canvas (d3, the node menus, the agent editor) is the heaviest view of the app: `/agents` only.
+const AgentsClient = dynamic(() => import('@/app/agents/agents-client').then((m) => m.AgentsClient), { ssr: false });
+
+const ProductAgentNodeCard = dynamic(() => import('./agents-node-card').then((m) => m.ProductAgentNodeCard), { ssr: false });
+const ConstellationCanvasStyle = dynamic(() => import('@/app/agents/canvas-constellation-style').then((m) => m.ConstellationCanvasStyle), { ssr: false });
+const CircleCanvasStyle = dynamic(() => import('@/app/agents/canvas-arrangement-styles').then((m) => m.CircleCanvasStyle), { ssr: false });
+const LineCanvasStyle = dynamic(() => import('@/app/agents/canvas-arrangement-styles').then((m) => m.LineCanvasStyle), { ssr: false });
+const OrgChartCanvasStyle = dynamic(() => import('@/app/agents/canvas-arrangement-styles').then((m) => m.OrgChartCanvasStyle), { ssr: false });
 const QueueRail = dynamic(() => import('@/app/agents/queue-rail').then((m) => m.QueueRail), { ssr: false });
 const NotificationRail = dynamic(() => import('@/app/agents/notification-rail').then((m) => m.NotificationRail), { ssr: false });
 const AgentInjectionsCard = dynamic(() => import('./agent-injections/agent-injections-card').then((m) => m.AgentInjectionsCard), { ssr: false });
@@ -75,6 +88,25 @@ export const coreAgentsClient: BundledClientPlugin = {
     registerWidget(ctx, { key: 'tasks', widget: { title: t('widgetCatalog.taskQueue.title'), icon: widgetPicto('taskQueue'), description: t('widgetCatalog.taskQueue.description'), zone: AGENTS_RIGHT_ZONE, height: 400, minHeight: 180, frame: 'none' }, Component: QueueRail });
     registerWidget(ctx, { key: 'injections', widget: { title: t('widgetCatalog.injections.title'), icon: widgetPicto('injections'), description: t('widgetCatalog.injections.description'), zone: 'droite', height: 420, minHeight: 200, frame: 'none' }, Component: AgentInjectionsCard });
     registerNavItem(ctx, { href: '/agents', labelKey: 'nav.agents', icon: Waypoints, order: 30, activeRoutes: ['/chat'] });
+    // The views of `/agents` this module brings (`agents.view`, keyed; the
+    // selector at the bottom left of the page lists the slot). The canvas is
+    // the one the page opens on: `fallback` says so, `/agents` is its address.
+    if (isPageSurfaceAllowed(ctx.caps, '/agents')) {
+      ctx.register({ slot: AGENTS_ACTION_MENU_SLOT, fallback: true }, ProductAgentsActionMenu);
+      // The card of a canvas node (`agents.node.card`): loaded with the canvas, on demand.
+      ctx.register({ slot: AGENTS_NODE_CARD_SLOT, fallback: true }, ProductAgentNodeCard);
+      // The canvas's workspace selector (`agents.workspace.selector`, single): the wheel of cards, which a plugin replaces.
+      ctx.register({ slot: AGENTS_WORKSPACE_SELECTOR_SLOT, fallback: true }, ProductWorkspaceWheel);
+      ctx.register({ slot: AGENTS_VIEW_SLOT, fallback: true, key: 'canvas', view: { label: 'agentsViews.canvas', Icon: Waypoints, order: 10 } }, AgentsClient);
+      // The canvas's styles (`agents.canvas.style`, keyed). The reporting graph is the fallback, so a plugin's
+      // style is listed beside it and a remembered choice that no longer exists lands on it.
+      ctx.register({ slot: AGENTS_CANVAS_STYLE_SLOT, fallback: true, key: 'constellation', view: { label: 'agentsPage.graph.constellation', Icon: ChartNetwork, order: 10 } }, ConstellationCanvasStyle);
+      // The three arrangements: styles like any other, offered as buttons beside the workspace wheel rather than in
+      // the style menu (their keys are `ARRANGEMENTS`). Selecting the pressed one again goes back to the fallback.
+      ctx.register({ slot: AGENTS_CANVAS_STYLE_SLOT, key: 'circle', view: { label: 'agentsArrangement.circle', Icon: CircleDotDashed, order: 20 } }, CircleCanvasStyle);
+      ctx.register({ slot: AGENTS_CANVAS_STYLE_SLOT, key: 'line', view: { label: 'agentsArrangement.line', Icon: AlignHorizontalDistributeCenter, order: 21 } }, LineCanvasStyle);
+      ctx.register({ slot: AGENTS_CANVAS_STYLE_SLOT, key: 'orgchart', view: { label: 'agentsArrangement.orgChart', Icon: Network, order: 22 } }, OrgChartCanvasStyle);
+    }
     // Deleted agents, under the trash settings (TODO #476). Same curtain as the
     // Agents page: a viewer who may not open it has no trash to see either.
     if (isNavSurfaceAllowed(ctx.caps, '/agents')) ctx.register({ slot: 'settings.agenttrash' }, AgentTrashPanel);

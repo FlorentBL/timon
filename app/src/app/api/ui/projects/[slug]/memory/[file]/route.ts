@@ -1,4 +1,4 @@
-import { proxyJson, relay, sessionProxyHeaders } from '@/lib/ui/proxy';
+import { proxyJson, relay, sessionProxyHeaders, withUpstreamCookies } from '@/lib/ui/proxy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,13 +10,13 @@ export async function GET(_req: Request, props: { params: Promise<{ slug: string
     { cache: 'no-store', headers: await sessionProxyHeaders() },
   );
   const text = await upstream.text();
-  return new Response(text, {
+  return withUpstreamCookies(new Response(text, {
     status: upstream.status,
     headers: {
       'content-type': upstream.headers.get('content-type') ?? 'text/plain; charset=utf-8',
       'cache-control': 'no-store',
     },
-  });
+  }), upstream);
 }
 
 export async function PUT(req: Request, props: { params: Promise<{ slug: string; file: string }> }): Promise<Response> {
@@ -27,10 +27,10 @@ export async function PUT(req: Request, props: { params: Promise<{ slug: string;
     { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8', ...(await sessionProxyHeaders()) }, body, cache: 'no-store' },
   );
   const text = await upstream.text();
-  return new Response(text, {
+  return withUpstreamCookies(new Response(text, {
     status: upstream.status,
     headers: { 'content-type': upstream.headers.get('content-type') ?? 'application/json' },
-  });
+  }), upstream);
 }
 
 export async function DELETE(_req: Request, props: { params: Promise<{ slug: string; file: string }> }): Promise<Response> {

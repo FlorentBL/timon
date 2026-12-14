@@ -5,6 +5,8 @@
 
 > **ReasoningControl** = \{ `type`: `"levels"`; `values`: `string`[]; \} \| \{ `max?`: `number`; `min?`: `number`; `type`: `"budget"`; \} \| \{ `type`: `"toggle"`; \}
 
+One way of setting a model's thinking.
+
 ## Union Members
 
 ### Type Literal

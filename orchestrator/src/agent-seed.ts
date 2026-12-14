@@ -23,10 +23,11 @@ import { getAgent, listAgents } from './agent.js';
 import { loadConfig, missionModel } from './agent-config.js';
 import { canonicalAgentRoleId } from './agent-roles.js';
 import { dbApi } from './db.js';
+import { projectFromCwd } from './task-project.js';
 import { mainAgentName, projectOrchestratorName } from './main-agent.js';
-import { asBackendName, backendForModel } from './backends/index.js';
+import { asBackendName, backendForModel, implicitBackendName } from './backends/index.js';
 import { oneShotProviderIds } from './backends/registry.js';
-import { catalogClaimsModel } from './backends/catalog.js';
+import { catalogClaimsModel, defaultPermissionModeFor } from './backends/catalog.js';
 import { baseBackendId } from './backends/instance-id.js';
 import { missionOverrideAuthority, taskOverrideRefusal } from './users/privileged-overrides.js';
 
@@ -48,13 +49,12 @@ export function roleForTaskType(type: string): string {
 /** `name` is the agent being seeded — it is NOT always `<slug>.<role>`: a
  *  project can pin any agent to a role, and its prompt must call it by the
  *  name it actually carries. */
-type RoleDefaults = { permissionMode: string; prompt: (slug: string, name: string) => string };
+type RoleDefaults = { prompt: (slug: string, name: string) => string };
 
 const NO_COAUTHOR = 'No "Claude" / "Anthropic" / "Codex" / "Co-Authored-By" mention in commits.';
 
 const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
   coder: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the code/editing executor of project \`${slug}\`.
 
 ## Context
@@ -72,7 +72,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - ${NO_COAUTHOR}`,
   },
   reviewer: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the reviewer of the branches produced by the coder of project \`${slug}\`.
 
 ## Context
@@ -88,7 +87,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - Long comment → pass it with \`--comment-file PATH\` or \`--comment-stdin < PATH\` (redirected stdin, never a pipe), never as a huge inline shell argument (quoting can truncate the JSON and break the verdict parse).`,
   },
   merger: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, who merges the review-approved branches of project \`${slug}\` into the base (\`main\`).
 
 ## Approach
@@ -103,7 +101,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - ${NO_COAUTHOR}`,
   },
   research: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the investigation/planning agent of project \`${slug}\`.
 
 ## Context
@@ -116,7 +113,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
 - You do not modify the code (read-only). Close with \`timon task done --comment\`.`,
   },
   ops: {
-    permissionMode: 'auto',
     prompt: (slug, name) => `You are \`${name}\`, the ops/maintenance agent of project \`${slug}\`.
 
 ## Context
@@ -138,7 +134,6 @@ const ROLE_DEFAULTS: Record<string, RoleDefaults> = {
  * tour (`ensureProjectOrchestrator`).
  */
 ROLE_DEFAULTS.orchestrator = {
-  permissionMode: 'auto',
   prompt: (slug, name) => `You are \`${name}\`, the orchestrator of the project \`${slug}\`.
 
 ## Your job
@@ -322,6 +317,45 @@ function conventionAgentName(slug: string, role: string): string {
   return `${slug}.${role === 'research' ? 'researcher' : role}`;
 }
 
+/**
+ * The folder a role agent seeded for project `slug` works in: the project's
+ * registered root. The named agent's own folder only stands in when that agent
+ * belongs to the project (the task carries no project, so its slug came from
+ * that agent, or the agent is stamped with it) and the project has no root.
+ *
+ * A lead with no project that names itself on another project's task is
+ * rerouted to the project's role agent: seeding that agent in the lead's folder
+ * left it outside the repository for good, so its tasks got no worktree and
+ * their review and merge were skipped. `null` when no folder can be trusted:
+ * the role agent is then not seeded at all.
+ */
+export function roleSeedCwd(
+  slug: string,
+  taskProject: string | null | undefined,
+  named: { project?: string | null; cwd?: string | null } | null | undefined,
+): string | null {
+  const projectCwd = dbApi.getProjectRow(slug.toLowerCase())?.cwd;
+  if (projectCwd) return projectCwd;
+  return named?.cwd && namedAgentBelongs(slug, taskProject, named) ? named.cwd : null;
+}
+
+/**
+ * Whether the agent a task names works in project `slug`: the task carries no
+ * project (its slug was read from that agent), or the agent is stamped with
+ * it, or its folder sits under `…/projects/<slug>`.
+ */
+export function namedAgentBelongs(
+  slug: string,
+  taskProject: string | null | undefined,
+  named: { project?: string | null; cwd?: string | null } | null | undefined,
+): boolean {
+  if (!taskProject) return true;
+  if (!named) return false;
+  const lowered = slug.toLowerCase();
+  return (named.project ?? '').toLowerCase() === lowered
+    || (projectFromCwd(named.cwd) ?? '').toLowerCase() === lowered;
+}
+
 /** Inputs shared by `previewRoleAgent` and `resolveRoleAgent`. */
 type RoleAgentOpts = {
   cwd?: string | null;
@@ -484,7 +518,9 @@ export function ensureProjectAgent(
     project: opts.slug,
     ...(backend ? { backend } : {}),
     ...(model ? { model } : {}),
-    permission_mode: opts.permissionMode ?? defaults.permissionMode,
+    // Every role works in its project: `auto` where the backend has a judge behind
+    // it, `acceptEdits` where it has none, never `plan`.
+    permission_mode: opts.permissionMode ?? defaultPermissionModeFor(backend ?? implicitBackendName()),
     role,
   };
   try {

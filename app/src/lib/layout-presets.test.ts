@@ -230,3 +230,19 @@ test('nothing to fold on this computer, before the list is read, twice, or on th
   assert.equal(previousPresetsSource('v2.now.shared-presets', 'v2.before.shared-presets', true, new Set(['v2.before.shared-presets'])), null);
   assert.equal(previousPresetsSource('v2.same.shared-presets', 'v2.same.shared-presets', true, new Set()), null);
 });
+
+// TODO #1118: the arrangements saved on `/projects` join the list of `/agents`,
+// whose Projects view the grid is now. Same fold as a remote's list: once,
+// a preset of the same id or name already listed wins.
+test('the former /projects list is folded into /agents once, without duplicating a name', () => {
+  assert.equal(previousPresetsSource('v2.agents.shared-presets', 'v2.projects.shared-presets', true, new Set()), 'v2.projects.shared-presets');
+  assert.equal(previousPresetsSource('v2.agents.shared-presets', 'v2.projects.shared-presets', true, new Set(['v2.projects.shared-presets'])), null);
+  const agents: LayoutPreset[] = [{ id: 'a', name: 'Review', createdAt: 1, scopes: {} }];
+  const projects: LayoutPreset[] = [
+    { id: 'p1', name: 'review', createdAt: 2, scopes },
+    { id: 'p2', name: 'Grid wide', createdAt: 3, scopes },
+  ];
+  const once = mergePresets(agents, projects);
+  assert.deepEqual(once.map((p) => p.id), ['a', 'p2']);
+  assert.deepEqual(mergePresets(once, projects), once, 'folding again adds nothing');
+});

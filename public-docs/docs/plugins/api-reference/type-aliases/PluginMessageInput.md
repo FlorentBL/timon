@@ -11,11 +11,15 @@
 
 > `optional` **as?**: `string`
 
+One of the plugin's own agents to write as. Default: `plugin:<id>`.
+
 ***
 
 ### kind?
 
 > `optional` **kind?**: `"msg"` \| `"request"`
+
+`request` expects an answer and needs `as`. Default `msg`.
 
 ***
 
@@ -28,3 +32,5 @@
 ### to
 
 > **to**: `string`
+
+The recipient agent.

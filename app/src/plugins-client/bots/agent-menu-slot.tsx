@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * `agent.menu.item`: entries a plugin adds to the menu of one agent — the
- * "…" of a row of the bots rail, also opened by a right click.
+ * `agent.menu.item`: entries a plugin adds to an agent's menu in the TIMs
+ * rail, the Agents canvas, the Projects grid and chat cards.
  *
  * Same contract as `mission.card.badge`: the entry is registered once and
  * rendered for every agent, so it reads the agent from context, never from

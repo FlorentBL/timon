@@ -1,0 +1,15 @@
+{
+  "triggersPage": {
+    "editor": {
+      "pluginEventSelected": "{plugin} · {event}",
+      "pathHintPlugin": "Chemins pointés dans les données de l'événement : payload.id, payload.items.0.name ; id et event lisent l'enveloppe. « fait partie de » prend des valeurs séparées par des virgules.",
+      "templateHintPlugin": "Insère une valeur de l'événement avec {example} : les valeurs sont sous payload.",
+      "payloadUnlisted": "Ce plugin ne liste pas ses champs : cherche-les sous payload, par exemple {example}."
+    },
+    "disableUnavailable": "Désactiver (actif, mais cet événement de plugin ne peut pas se déclencher pour l’instant)",
+    "test": {
+      "payloadPlugin": "Payload de l’événement (JSON, collé)",
+      "payloadPluginHint": "Ce JSON est le payload de l’événement : {example} dans les actions lit ce champ ici."
+    }
+  }
+}

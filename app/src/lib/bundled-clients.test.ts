@@ -20,6 +20,8 @@ import {
   type Capabilities,
 } from './capabilities';
 import {
+  currentInstances,
+  renameInstanceAgents,
   saveInstance,
   seedForAgent,
   resetInstancesForTests,
@@ -59,7 +61,10 @@ test('the main nav entries come from the modules, ranked, not from a hard list',
   mountLayout();
   mountBundledClients(null);
   const entries = slotEntries('nav.item');
-  assert.ok(entries.length >= 14, `expected every product entry, got ${entries.length}`);
+  assert.ok(entries.length >= 13, `expected every product entry, got ${entries.length}`);
+  // One entry for agents and projects: the grid is a view of `/agents`.
+  assert.ok(entries.some((e) => e.key === '/agents'));
+  assert.ok(!entries.some((e) => e.key === '/projects'));
   assert.deepEqual(
     [...entries].map((e) => e.order),
     [...entries].map((e) => e.order).sort((a, b) => a - b),
@@ -574,6 +579,27 @@ test('renaming a card keeps its placement; removing it takes the card away', asy
 
   await deleteInstance('alice');
   assert.equal(slotEntries('cockpit.widget').some((e) => e.key === 'alice'), false);
+});
+
+test('a renamed agent follows its cards without replacing their placement keys', async () => {
+  resetInstancesForTests();
+  mountLayout();
+  const unmount = mountBundledClients(null);
+  try {
+    await saveInstance(instance({ id: 'lead', agent: 'alice.main' }));
+    await saveInstance(instance({
+      id: 'helper', agent: 'other', subAgents: [{ agent: 'alice.main', label: 'Lead' }],
+    }));
+    renameInstanceAgents({ oldName: 'alice.main', newName: 'atlas.lead' });
+    assert.equal(slotEntries('cockpit.widget').find((e) => e.key === 'lead')?.widget?.title, 'atlas.lead');
+    assert.deepEqual(currentInstances().map(({ id, agent, subAgents }) => ({ id, agent, subAgents })), [
+      { id: 'lead', agent: 'atlas.lead', subAgents: [] },
+      { id: 'helper', agent: 'other', subAgents: [{ agent: 'atlas.lead', label: 'Lead' }] },
+    ]);
+  } finally {
+    unmount();
+    resetInstancesForTests();
+  }
 });
 
 test('unmounting the halves stops the instance store from putting cards back', async () => {

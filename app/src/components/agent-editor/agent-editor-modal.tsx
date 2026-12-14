@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
+import { useAgentLabel } from '@/lib/agent-label';
 import { t } from '@/lib/i18n';
 import type { AgentEditorTab } from './agent-editor';
 
@@ -84,6 +85,9 @@ export function AgentEditorModal() {
     dirty.current = value;
   }, []);
 
+  // The title a screen reader hears names the agent as every screen does.
+  const label = useAgentLabel(req?.agent ?? '');
+
   if (!req) return null;
   return (
     <Dialog
@@ -100,7 +104,7 @@ export function AgentEditorModal() {
         onInteractOutside={(e) => e.preventDefault()}
       >
         <DialogTitle className="sr-only">
-          {req.isNew ? 'New agent' : req.agent || 'Agent'}
+          {req.isNew ? t('editPage.newAgent') : label || t('editPage.tabs.label')}
         </DialogTitle>
         <AgentEditor
           // Remounts on every open: the form must not reopen on the agent

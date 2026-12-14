@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * The actions under a chat bubble: copy, copy as Markdown, reply, read aloud.
+ * The actions under a chat bubble: copy, copy as Markdown, reply, read aloud,
+ * and edit one of the user's own messages.
  *
  * They are the product's occupants of a LIST slot, `chat.message.action`: a
  * plugin adds its own button beside them with `ctx.slots.register`, and reads
@@ -14,8 +15,8 @@
  * without props): what an action needs comes through the two contexts.
  */
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, FileCode2, Reply, Square, Volume2 } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, Copy, FileCode2, Pencil, Reply, Square, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { cn } from '@/lib/utils';
@@ -24,6 +25,7 @@ import { copyToClipboard } from '@/lib/clipboard';
 import { regionalTag } from '@/lib/intl';
 import { Slot } from '@/lib/plugin-host/render';
 import { declareSlot, register, slotKind } from '@/lib/plugin-host/slots';
+import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 /** What an action knows of the bubble it sits under. */
@@ -52,7 +54,42 @@ export type ComposerReplyApi = {
   setReply: (reply: ComposerReply | null) => void;
 };
 
+/**
+ * What the chat lends the Edit action (docs/specs/rewind.md). Editing opens the
+ * message in place; nothing is cut until the new text is sent: the thread is
+ * then rewound to that message and the new text goes out in its stead.
+ */
+export type ChatEditApi = {
+  /** The viewer's own interactive chat: the only one an edit is offered on. */
+  allowed: boolean;
+  /** A turn is running: editing waits for it. */
+  busy: boolean;
+  agentName: string;
+  /** The user message open in its editor, or null. */
+  editingId: number | null;
+  startEdit: (eventId: number) => void;
+  cancelEdit: () => void;
+  /** Rewinds the thread to `eventId` and sends `text` in its place, with the
+   *  message's images. False when the rewind was refused: the editor stays open. */
+  submitEdit: (eventId: number, text: string) => Promise<boolean>;
+  /** The rewind marker that can still be taken back: the thread's last row,
+   *  nothing sent since (an edit whose message did not go out). */
+  undoableId: string | null;
+  /** Takes back the rewinds made since the last message sent. */
+  undo: () => Promise<void>;
+};
+
 const ChatMessageContext = createContext<ChatMessageView | null>(null);
+const ChatEditContext = createContext<ChatEditApi | null>(null);
+
+/** Mounted by the chat around the thread; without it, no Edit button. */
+export const ChatEditProvider = ChatEditContext.Provider;
+
+/** Whether the bubble of `eventId` is open in its editor. */
+export function useEditingMessage(eventId: number | null | undefined): boolean {
+  const api = useContext(ChatEditContext);
+  return eventId != null && api?.editingId === eventId;
+}
 const ComposerReplyContext = createContext<ComposerReplyApi | null>(null);
 
 /** The bubble an occupant of `chat.message.action` is painted under; null elsewhere. */
@@ -109,7 +146,7 @@ export function mountMessageActionSlot(): () => void {
       undo.push(declareSlot(CHAT_MESSAGE_ACTION_SLOT, 'list', 'chat-message'));
     }
     // Low orders: a plugin's button, which says nothing, lands after them.
-    for (const [order, Component] of [[10, CopyAction], [20, CopyMarkdownAction], [30, ReplyAction], [40, ReadAloudAction]] as const) {
+    for (const [order, Component] of [[10, CopyAction], [20, CopyMarkdownAction], [30, ReplyAction], [40, ReadAloudAction], [50, EditAction]] as const) {
       undo.push(register({ slot: CHAT_MESSAGE_ACTION_SLOT, pluginId: '@timon/missions', order }, Component));
     }
   }
@@ -292,5 +329,125 @@ function ReadAloudAction() {
     >
       {speaking ? <Square className="size-3.5 fill-current" /> : <Volume2 className="size-4" />}
     </MessageActionButton>
+  );
+}
+
+/** Opens this message of the user's in its editor. Nothing is cut until the
+ *  new text is sent. A disabled button would swallow the hover its tooltip
+ *  needs: it stays focusable and says why it does nothing. */
+function EditAction() {
+  const message = useChatMessage();
+  const api = useContext(ChatEditContext);
+  if (!message || message.role !== 'user' || message.eventId === null || !api?.allowed) return null;
+  const eventId = message.eventId;
+  const off = api.busy;
+  const label = i18n('chatPage.editMessage');
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={() => { if (!off) api.startEdit(eventId); }}
+          aria-label={label}
+          aria-disabled={off}
+          className={cn(ACTION_BUTTON, off && 'cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted-foreground/70')}
+        >
+          <Pencil className="size-4" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-64">
+        {off ? i18n('chatPage.editBusy', { agent: api.agentName }) : (
+          <>
+            <span className="font-medium">{label}</span>
+            <span className="block opacity-80">{i18n('chatPage.editHint')}</span>
+          </>
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A user message open for editing, drawn in place of its bubble. Enter sends,
+ * Shift+Enter breaks the line, Escape gives up and leaves the thread whole.
+ * Sending is what cuts: the thread goes back to this message and the new text
+ * replaces it.
+ */
+export function MessageEditor({ eventId, initial }: { eventId: number; initial: string }) {
+  const api = useContext(ChatEditContext);
+  const [text, setText] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const area = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  // The box grows with its text, up to a cap where it scrolls.
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+  }, [text]);
+  if (!api) return null;
+  const off = pending || api.busy || !text.trim();
+  const submit = async () => {
+    if (off) return;
+    setPending(true);
+    try { await api.submitEdit(eventId, text.trim()); } finally { setPending(false); }
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') { e.preventDefault(); api.cancelEdit(); return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); }
+  };
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-xl border border-[var(--bubble-user-border)] bg-[var(--bubble-user)] px-3.5 py-3 sm:max-w-[85%]">
+      <textarea
+        ref={area}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={onKeyDown}
+        aria-label={i18n('chatPage.editMessage')}
+        rows={1}
+        className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-foreground outline-none [@media_(pointer:coarse)]:text-[16px]"
+      />
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-[11px] text-muted-foreground">{i18n('chatPage.editNotice')}</span>
+        <Button type="button" variant="ghost" size="sm" onClick={api.cancelEdit} disabled={pending}>
+          {i18n('chatPage.editCancel')}
+        </Button>
+        <Button type="button" size="sm" onClick={() => void submit()} disabled={off}>
+          {i18n('chatPage.editSend')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Where a rewind cut the thread: "Back here", and the way back while nothing
+ *  was sent since. Any other rewind marker, further up, shows nothing. */
+export function RewindMarker({ id }: { id: string }) {
+  const api = useContext(ChatEditContext);
+  const [pending, setPending] = useState(false);
+  if (!api || api.undoableId !== id) return null;
+  const onUndo = async () => {
+    if (pending || api.busy) return;
+    setPending(true);
+    try { await api.undo(); } finally { setPending(false); }
+  };
+  return (
+    <div className="flex items-baseline gap-2 px-1 py-2 text-sm text-muted-foreground">
+      <span>{i18n('chatPage.rewindBack')}</span>
+      <button
+        type="button"
+        onClick={() => void onUndo()}
+        disabled={pending || api.busy}
+        className="underline underline-offset-4 hover:text-foreground disabled:opacity-50"
+      >
+        {i18n('chatPage.rewindUndo')}
+      </button>
+    </div>
   );
 }

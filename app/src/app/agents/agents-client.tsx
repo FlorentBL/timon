@@ -1,39 +1,64 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { openChat } from '@/lib/chat-navigation';
 import { chatHref } from '@/lib/chat-island-params';
-import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
-import { SlotRegion } from '@/lib/plugin-host/render';
-import { TeamPackPicker } from '@/components/team-pack-picker';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
+import {
+  AgentsCanvasStyleContext,
+  type AgentsCanvasLayout,
+  type AgentsCanvasScene,
+  type AgentsCanvasStyle,
+  type CanvasBounds,
+  type CanvasCollisionShape,
+  type CanvasPoint,
+} from '@/lib/agents-canvas-style';
+import { CanvasStyleMenu } from './canvas-style-menu';
+import { CanvasArrangementBar, CanvasArrangementMenuItems, CanvasStyleCorner } from './canvas-arrangement-bar';
+import { useAgentsMobileBar } from './agents-mobile-bar';
+import { useAgentsReveal } from './agents-reveal';
+import { WorkspaceSheetChip } from './workspace-sheet';
+import { MenuActionItem } from '@/components/ui/menu-action-item';
+import { useCan } from '@/hooks/use-me';
+import { useCanvasStyleChoice } from './canvas-style-choice';
+import { emptyWorkspaces, sceneWorkspaceResolver } from './canvas-scene-groups';
+import { circleRingOf, isArrangement, type CircleRing } from './canvas-arrangements';
+import { canvasDensity, captionRoom, DESKTOP_DENSITY, nodeGeometry } from './canvas-density';
+import { drawsElbowLinks, holdsNodesStill } from './canvas-arrangement-styles';
+import { circleRingLayer } from './canvas-circle-ring';
+import { BEAM_CSS, beamLayer, delegationsUnderWay, resolveShownNode, type DelegatedMission } from './canvas-beams';
+import { LINK_TONE_CSS, WORKSPACE_HALO_CSS, workspaceHaloLayer } from './canvas-workspace-halo';
+import { amplifiedWorkspace, linkTone, type HaloLanding } from '@/lib/workspace-halo';
+import { onNodeKey } from './canvas-node-keys';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as d3 from 'd3';
-import { graphNodeFace, type GraphFace } from '@/lib/graph-face';
-import type { AgentLook } from '@/components/mascot/agent-look';
+import { graphNodeFace } from '@/lib/graph-face';
 import { LiveAgentMascot } from '@/components/mascot/live-agent-mascot';
-import { appendRoleSvg, resolveRole, roleIconSvg } from '@/lib/roles';
-import { ListTodo, ListTree, Maximize2, MessageSquare, Plus, UserPlus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Focus, ListCollapse, ListTree, Scan } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { onAgentStateEvent } from '@/lib/active-agents';
-import { TaskFormModal } from '@/components/task-form-modal';
-import { MobileAgentList } from '@/components/mobile-agent-list';
+import { sseOn } from '@/lib/sse-stream';
 import { t as i18n } from '@/lib/i18n';
-import type { ActiveAgent } from '@/lib/agent-state';
+import type { ActiveAgent, ActiveState } from '@/lib/agent-state';
 import { livenessHint } from '@/plugins-client/missions/liveness-badge';
 import { mainAgentOf, mainSeatCandidates } from '@/lib/main-agent';
 import { MainSeatNotice } from './main-seat-notice';
 import { resolveHierarchy, workspaceNodeId } from '@/lib/hierarchy';
-import { planDrop, type DropPlan } from '@/lib/hierarchy-drop';
+import { planDrop, projectDropId, type DropPlan } from '@/lib/hierarchy-drop';
+import { attachRadius, nodeRing, regionRing, resolvePush, type AttachRing, type Offset, type PushBody, type PushShape } from '@/lib/canvas-drag';
 import { applyPlan, setProjectPole, setReportsTo, type MoveSnapshot } from './hierarchy-actions';
+import { dropConfirmText, dropDoneText, dropRefusalText } from './drop-confirm';
+import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 import { DuplicateAgentDialog } from '@/components/duplicate-agent-dialog';
+import { RenameAgentDialog } from '@/components/agent-editor/rename-agent-dialog';
 import { NodeMenu, type MenuTarget } from './node-menu';
 import { ORG_ROOT, OrgTree } from './org-tree';
 import { PoleDialog } from './pole-dialog';
-import { FAN_CLAIM, framesOf, layoutForest, type Frame } from '@/lib/graph-layout';
+import { FAN_CLAIM, type Frame } from '@/lib/graph-layout';
+import { colorFor, constellationLayout, constellationRenderer, EMPTY_SPHERE_CSS, nodeId, type GraphLink, type GraphMascot, type Node, type NodeSelection } from './canvas-constellation';
 import {
   descendantsOf,
   inheritedOffset,
@@ -46,17 +71,35 @@ import {
   serializePins,
   totalOffset,
 } from '@/lib/graph-pins';
-import { leadsItsProject, nodeCaption, nodeInitials } from '@/lib/graph-labels';
-import { FOLD_STORAGE_KEY, foldedStates, foldsHiding, foldView, parseFoldOverrides, toggleFold } from '@/lib/graph-fold';
-import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
+import { FOLD_STORAGE_KEY, foldedStates, foldsHiding, foldView, parseFoldOverrides, pulseRingLit, toggleFold } from '@/lib/graph-fold';
+import { AGENTS_CHANGED_EVENT, rekeyAgent, type AgentRename } from '@/lib/agents-changed';
+import { agentLabel } from '@/lib/agent-label';
+import { missionDisplayTitle, type MissionTitleFields } from '@/lib/mission-title';
+import { NodeCardHost, type NodeCardController, type NodeCardSubject } from './node-card-host';
+import { fixedRateTicks } from './canvas-sim-clock';
+import { nodeName } from '@/lib/graph-labels';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
+import { ALL_WORKSPACES, WORKSPACE_PARAM, isInWorkspace } from './workspace-selection';
+import { workspaceCardOrder, workspaceChoices, type AgentsWorkspaceSelector } from '@/lib/agents-workspace-selector';
+import { WorkspaceDock } from './workspace-dock';
+import { useSelectorMask } from './canvas-selector-mask';
+import { useAgentsTopRightInset } from './agents-widget-rails';
+import { AGENTS_SWITCH_HEIGHT_VAR } from './agents-view-selector';
+import { dragsAtOnce, touchPress, zoomTakes } from './canvas-touch-press';
+
+import { AGENTS_STRUCTURE_CHANGED_EVENT, AgentsOrganizationContext } from '@/lib/agents-actions';
+import { sharedGet } from '@/lib/shared-read';
 
 type LiveAgent = {
   name: string;
+  display_name?: string | null;
   main?: boolean;
   kind?: string;
   role?: string | null;
+  backend?: string | null;
   model?: string;
+  /** The thinking level (`config.reasoningEffort`), kept or dropped when the card changes the model. */
+  reasoning_effort?: string | null;
   project?: string | null;
   reports_to?: string | null;
   emoji?: string | null;
@@ -77,166 +120,57 @@ export type PoleRecord = {
   projects: string[];
 };
 
-type Node = {
-  id: string;
-  kind: string;
-  status: string;
-  lastAction: string;
-  isMain: boolean;
-  spawnedBy: string | null;
-  model: string;
-  tokIn: number;
-  tokOut: number;
-  cost: number;
-  spawnedAt: number;
-  events: number;
-  tools: string[];
-  log: { t: string; type: string; msg: string }[];
-  active: boolean;
-  live?: boolean;
-  project?: string | null;
-  /** Color / glyph / workspace derived from the project meta. Pre-mixed
-   *  here rather than at render time so we can filter by workspace in O(n)
-   *  without touching the project→meta mapping on every tick. */
-  projectColor?: string | null;
-  projectIcon?: string | null;
-  workspace?: string | null;
-  /** Agent visual identity. When set, takes priority over the project
-   *  values (stroke color + center glyph). */
-  agentColor?: string | null;
-  agentEmoji?: string | null;
-  agentIconUrl?: string | null;
-  /** The agent's head, resolved like `AgentAvatar` (picked mode first). Absent on a pole. */
-  face?: GraphFace;
-  x?: number;
-  y?: number;
-  fx?: number | null;
-  fy?: number | null;
-  /** Soft anchor target — where the layoutStar() wants this node.
-   *  The forceX/forceY anchor force pulls each node toward (tx,ty),
-   *  giving a spring-mass feel: drag a node and its neighbours wobble
-   *  via the link force, then everyone settles back. */
-  tx?: number;
-  ty?: number;
-  /** Branch id (= the cluster's lead id, or '_main', or self for an
-   *  orphan). Used by the `branchRepel` force to repel ONLY nodes from
-   *  different branches → clusters repel one another and don't cross,
-   *  without stiffening the inside of a cluster. */
-  branch?: string;
-  /** Link rest length to its parent, from the seed layout. */
-  rest?: number | null;
-  /** Explicit manager (config `reports_to`), null when on the default. */
-  reportsTo?: string | null;
-  /** Slug of the pole this agent leads. */
-  hubOf?: string | null;
-  /** Set on the grouping node of a pole that has no lead agent. */
-  pole?: { slug: string; name: string } | null;
-  /** Agents hidden under this node while it is folded (0 when open). */
-  hiddenBelow?: number;
-  /** Place the layout computed, before any offset the user dragged in. */
-  seedX?: number;
-  seedY?: number;
-};
-
 /** What the node menu needs to offer folding a node. */
 export type FoldInfo = { folded: boolean; hidden: number };
-
-/** Text inside a node: its emoji, or the initials of its caption when it
- *  has no picture — never a word, which overflowed the disc. */
-function centreText(d: Node): string {
-  if (nodeIconUrl(d) || d.face?.look) return '';
-  if (d.pole) return nodeInitials(d);
-  if (d.face) return d.face.glyph || nodeInitials(d);
-  return d.projectIcon || d.agentEmoji || nodeInitials(d);
-}
-
-/** Initials take the agent's or the project's colour; an emoji keeps its own. */
-function centreFill(d: Node): string | null {
-  if (d.face) return d.face.iconUrl || d.face.look || d.face.glyph ? null : d.agentColor || d.projectColor || null;
-  if (nodeIconUrl(d) || d.projectIcon || d.agentEmoji) return null;
-  return d.agentColor || d.projectColor || null;
-}
-
-/** Icon URL to display at the center of a node, if any: the agent's
- *  icon_url takes priority, otherwise the project icon — ONLY if it's an
- *  http(s) URL. Returns null if the icon is text (emoji/initials) or absent,
- *  in which case the node's center renders text. Avoids showing the raw URL. */
-function nodeIconUrl(d: { agentIconUrl?: string | null; projectIcon?: string | null; face?: GraphFace }): string | null {
-  if (d.face) return d.face.iconUrl;
-  const c = d.agentIconUrl || d.projectIcon;
-  // http(s) OR a relative path served by TIMON (uploaded icon `/api/uploads/...`).
-  return c && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('/')) ? c : null;
-}
-
-/** Radius of a node's disc (`circle.node-core`). */
-function nodeRadius(d: { isMain: boolean }): number {
-  return d.isMain ? 30 : 20;
-}
-
-/** A node's mascot, as the D3 join hands it to React. */
-type GraphMascot = { id: string; el: HTMLElement; look: AgentLook; size: number };
-
-function sameMascots(a: readonly GraphMascot[], b: readonly GraphMascot[]): boolean {
-  return a.length === b.length && a.every((m, i) => {
-    const o = b[i]!;
-    return m.id === o.id && m.el === o.el && m.size === o.size && JSON.stringify(m.look) === JSON.stringify(o.look);
-  });
-}
-
-const KIND_HUES: Record<string, string> = {
-  research: '#9ec7ff',
-  coder: '#a8e3a3',
-  browser: '#ffd28b',
-  filesystem: '#c8b8ff',
-  planner: '#ffc18a',
-  memory: '#f0a4d4',
-  web: '#9fe0d4',
-  shell: '#d6d6d6',
-  calendar: '#ffd58a',
-  mail: '#a3d8ff',
-};
-
-/** LEGACY glyph for NON-role kinds (browser/filesystem/web/…) that have
- *  no role equivalent. Real roles (coder/reviewer/…) are now rendered via
- *  the canonical lucide picto from `@/lib/roles` (roleIconSvg) — these role
- *  entries now only serve as a fallback. */
-const KIND_GLYPH: Record<string, string> = {
-  coder: '⚒',
-  code: '⚒',
-  research: '🔎',
-  planner: '🗺',
-  reviewer: '👁',
-  review: '👁',
-  merger: '⛙',
-  merge: '⛙',
-  browser: '🌐',
-  filesystem: '📁',
-  memory: '🧠',
-  web: '🌐',
-  shell: '$',
-  calendar: '📅',
-  mail: '✉',
-  doc: '📖',
-  chore: '🔧',
-};
-
-function colorFor(k: string) {
-  return KIND_HUES[k] || '#cccccc';
-}
 
 function kfmt(n: number) {
   return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
 }
 
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/**
+ * One icon button of the canvas's top-right controls, named by its title.
+ * Unavailable, it stays focusable (aria-disabled rather than disabled) so
+ * its title can still say why.
+ */
+function CanvasControl({ label, disabledReason = null, onClick, children }: {
+  label: string;
+  disabledReason?: string | null;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const off = disabledReason != null;
+  // `aria-disabled`, not `disabled`: a disabled button takes no hover, and its tooltip says why it is off.
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={off ? undefined : onClick}
+          aria-label={label}
+          aria-disabled={off || undefined}
+          className={cn(
+            'flex size-9 items-center justify-center rounded-lg bg-card/90 text-muted-foreground shadow-elev-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            off ? 'cursor-not-allowed opacity-50' : 'hover:bg-card hover:text-foreground',
+          )}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={6}>{disabledReason ?? label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 export function AgentsClient() {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<SVGSVGElement>(null);
-  const tipRef = useRef<HTMLDivElement>(null);
-  const readoutRef = useRef<HTMLDivElement>(null);
+  /** The canvas's unzoomed container, masked under the workspace selector, and the path that takes the pointer there. */
+  const layerRef = useRef<HTMLDivElement>(null);
+  const ringCanvasRef = useRef<HTMLCanvasElement>(null);
+  const shieldRef = useRef<SVGPathElement>(null);
+  /** The card of a node (`agents.node.card`), driven by the D3 node gestures. */
+  const cardRef = useRef<NodeCardController | null>(null);
   /** Bridge between the workspace effect (which reacts to the switch) and
    *  the big D3 effect (which holds render/sim/layoutStar in closure). The
    *  big effect publishes its re-filter function here; the workspace effect
@@ -245,10 +179,15 @@ export function AgentsClient() {
   /** Same idea: the D3 closure publishes its zoom-to-fit function
    *  ("auto-fit") here, called by the floating button and after every
    *  re-layout (workspace switch, load, resize). */
-  const fitRef = useRef<(() => void) | null>(null);
+  /** The canvas's camera and fold controls, published by the D3 closure. */
+  const controlsRef = useRef<{ showAll: () => void; recenter: () => void; foldAll: () => void } | null>(null);
+  /** What the fold-all control does next; null when no project has sub-agents to fold. */
+  const [foldAllAction, setFoldAllAction] = useState<'fold' | 'unfold' | null>(null);
+  /** The D3 closure's reveal of an agent, for the page's search (`useAgentsReveal`). */
+  const revealRef = useRef<((id: string) => void) | null>(null);
   /** Current workspace read by the D3 closure (a ref, not React state, so
    *  it stays accessible from the big effect with `[]` deps). */
-  const workspaceRef = useRef<string>('all');
+  const workspaceRef = useRef(ALL_WORKSPACES);
   /** `?project=` not framed yet ("Show the team" of a team pack): the next
    *  fit frames that project's agents instead, once they are drawn. */
   const projectParam = useSearchParams().get('project');
@@ -259,26 +198,64 @@ export function AgentsClient() {
     focusProjectRef.current?.();
   }, [projectParam]);
 
+  const { styles, selected: selectedStyle, entry: selectedEntry, selectStyle } = useCanvasStyleChoice();
+  const Style = selectedEntry?.Component;
+  const styleRef = useRef<AgentsCanvasStyle | null>(null);
+  /** Key of the style on screen, read by the D3 closure: an arrangement keeps its hand-placed spots to itself. */
+  const styleKeyRef = useRef<string | null>(null);
+  styleKeyRef.current = selectedStyle?.key ?? null;
+  const updateStyleRef = useRef<(() => void) | null>(null);
+  const paintStyleRef = useRef<(() => void) | null>(null);
+  const activateStyle = useCallback((style: AgentsCanvasStyle) => {
+    styleRef.current = style;
+    updateStyleRef.current?.();
+    return () => {
+      if (styleRef.current !== style) return;
+      styleRef.current = null;
+      // A replacement mounts in the same commit. Keep its layout if it arrived.
+      queueMicrotask(() => { if (!styleRef.current) updateStyleRef.current?.(); });
+    };
+  }, []);
+
   // Stats panel removed from the navbar — we keep the computation (feeds
   // other potential derivatives and the missions polling) but the value is
   // no longer read.
   const [, setStats] = useState({ active: 0, events: 0, cost: 0 });
-  const [showNewTask, setShowNewTask] = useState(false);
-  /** Mobile-only: toggle for the Notifications sidebar. */
   const [agentNames, setAgentNames] = useState<string[]>([]);
   // What the hierarchy gestures work on — the same lists the graph was built
   // from, republished by every load().
   const [graphAgents, setGraphAgents] = useState<LiveAgent[]>([]);
+  /** Lower-cased slugs of the daemon's projects, for the counts of the workspace selector. */
+  const [graphProjects, setGraphProjects] = useState<string[]>([]);
+  // When each project was last active, from the projects already loaded: the wheel's faces follow it.
+  const [graphActivity, setGraphActivity] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [mainAgent, setMainAgent] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
-  const [poleDialog, setPoleDialog] = useState<{ pole: PoleRecord | null } | null>(null);
+  const [poleDialog, setPoleDialog] = useState<{ pole: PoleRecord | null; mode?: 'create-workspace' | 'rename-workspace' | 'color-workspace' } | null>(null);
   const [duplicateOf, setDuplicateOf] = useState<string | null>(null);
-  const [orgOpen, setOrgOpen] = useState(false);
+  const [renameOf, setRenameOf] = useState<string | null>(null);
+  const organization = useContext(AgentsOrganizationContext);
+  /** The page's bottom bar on a phone: the workspace chip and the canvas's menu entries go there, and no dock is painted. */
+  const mobileBar = useAgentsMobileBar();
+  const orgOpen = organization?.open ?? false;
   /** Nodes whose head is their mascot, published by every D3 join. */
   const [mascots, setMascots] = useState<GraphMascot[]>([]);
   /** Bridges from the D3 closure (drag end, right click) to React. */
-  const dropRef = useRef<((source: string, target: string) => void) | null>(null);
+  /** What a drop of `source` onto `target` would do, read while dragging to light the attach ring. */
+  const planRef = useRef<((source: string, target: string) => DropPlan) | null>(null);
+  /** Asks to confirm a canvas drop, then applies it; settles once the question is answered. */
+  const confirmDropRef = useRef<((source: string, target: string) => Promise<void>) | null>(null);
+  /** Tells why a drop onto `target` does nothing, when there is something to say. */
+  const refuseDropRef = useRef<((source: string, target: string) => void) | null>(null);
+  /** Project labels by key, published by every load(), for the drop sentences. */
+  const projectLabelsRef = useRef<Map<string, string>>(new Map());
+  /** Project names and colours by key, published by every load(), for a node's card. */
+  const projectMetaRef = useRef<Map<string, { label: string; color: string | null }>>(new Map());
+  /** Mission titles by id, published by the stats poll, for the state line of a node's card. */
+  const missionTitlesRef = useRef<Map<string, string>>(new Map());
   const menuRef = useRef<((target: MenuTarget) => void) | null>(null);
+  // Renaming or recolouring a workspace is the daemon's to accept: the Workspaces view offers it to the same accounts.
+  const canManageWorkspaces = useCan('projects:manage') === true;
   /** The router, for the D3 closure's click: a chat opens without reloading the app. */
   const router = useRouter();
   const routerRef = useRef(router);
@@ -287,46 +264,31 @@ export function AgentsClient() {
   const foldRef = useRef<{ info: (id: string) => FoldInfo | null; toggle: (id: string) => void } | null>(null);
   /** Hand-placed nodes, published by the D3 closure. */
   const pinRef = useRef<{ has: (id: string) => boolean; reset: (id: string) => void } | null>(null);
-  /** Current workspace — filters the graph: on switch we redraw the
-   *  constellation with only the workspace's nodes/links (+ `_main`), and
-   *  the D3 simulation only runs on that subset (a full re-layout, vs. the
-   *  old opacity fade). Persisted in localStorage to keep the selection
-   *  after a reload. */
-  const [workspace, setWorkspaceState] = useState<string>('all');
+  // A card links to a specific filter. The bare canvas keeps the last manually selected filter.
+  const requestedWorkspace = useSearchParams().get(WORKSPACE_PARAM);
+  const [storedWorkspace, setStoredWorkspace] = useState(ALL_WORKSPACES);
   const [poles, setPoles] = useState<PoleRecord[]>([]);
+  const [polesLoaded, setPolesLoaded] = useState(false);
+  const selection = requestedWorkspace ?? storedWorkspace;
   /** The D3 effect publishes its reload here: page actions (new pole, moved
    *  agent) call it once the daemon has accepted the change. */
   const loadRef = useRef<(() => Promise<void>) | null>(null);
   const setWorkspace = useCallback((w: string) => {
-    setWorkspaceState(w);
-    if (typeof window !== 'undefined') {
-      if (w === 'all') machineScopedStorage(window.localStorage).removeItem('timon:workspace');
-      else machineScopedStorage(window.localStorage).setItem('timon:workspace', w);
+    setStoredWorkspace(w);
+    const storage = machineScopedStorage(window.localStorage);
+    if (w === ALL_WORKSPACES) storage.removeItem('timon:workspace');
+    else storage.setItem('timon:workspace', w);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(WORKSPACE_PARAM)) {
+      if (w === ALL_WORKSPACES) url.searchParams.delete(WORKSPACE_PARAM);
+      else url.searchParams.set(WORKSPACE_PARAM, w);
+      window.history.replaceState(null, '', url);
     }
   }, []);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     const stored = machineScopedStorage(window.localStorage).getItem('timon:workspace');
-    if (stored) setWorkspaceState(stored);
+    if (stored) setStoredWorkspace(stored);
   }, []);
-
-  // Workspace switch: we no longer hide out-of-workspace nodes. Leads are
-  // grouped by workspace into contiguous arcs (layoutStar), and the toggle
-  // moves the CAMERA (pan/zoom) to the current workspace's zone while
-  // DIMMING the rest (reduced opacity) — `_main` always stays at full
-  // opacity since it's the shared hub. "all" = global fit, everything at
-  // full opacity. The actual logic (focusWorkspace) lives in the big D3
-  // effect (render/sim closure) and is exposed via redrawRef; here we only
-  // push the current workspace and trigger the focus.
-  useEffect(() => {
-    workspaceRef.current = workspace;
-    redrawRef.current?.();
-  }, [workspace, poles]);
-  // A pole remembered from a previous visit that no longer exists would dim
-  // the whole graph: fall back to everything.
-  useEffect(() => {
-    if (poles.length && workspace !== 'all' && !poles.some((p) => p.slug === workspace)) setWorkspace('all');
-  }, [poles, workspace, setWorkspace]);
 
   const hierarchy = useMemo(
     () => resolveHierarchy(graphAgents, poles, graphAgents.length ? mainAgent : null),
@@ -339,6 +301,34 @@ export function AgentsClient() {
     [graphAgents, mainAgent],
   );
   const reload = useCallback(() => { void loadRef.current?.(); }, []);
+
+  // What the workspace selector offers: every workspace, each one, and what belongs to none.
+  const workspaceChoiceList = useMemo(() => workspaceChoices({
+    agents: graphAgents, workspaces: poles, projects: graphProjects, lastActivity: graphActivity, hierarchy,
+    labels: { all: i18n('agentsWheel.all'), unassigned: i18n('agentsViews.unassigned') },
+  }), [graphAgents, poles, graphProjects, graphActivity, hierarchy]);
+  // A remembered or linked filter that names nothing on offer any more shows everything.
+  const workspace = polesLoaded && !workspaceChoiceList.some((choice) => choice.key === selection) ? ALL_WORKSPACES : selection;
+
+  // The D3 closure reframes the selected zone; the rest of the constellation
+  // stays as it is. Run it again once the workspace nodes have loaded.
+  useEffect(() => {
+    workspaceRef.current = workspace;
+    redrawRef.current?.();
+  }, [workspace, poles]);
+
+  // One filter, whoever asks: the selector at the bottom, a workspace's menu, a card of the Workspaces view.
+  const workspaceSelector = useMemo<AgentsWorkspaceSelector>(() => ({
+    workspaces: workspaceChoiceList,
+    active: workspace,
+    select: (key) => { if (workspaceChoiceList.some((choice) => choice.key === key)) setWorkspace(key); },
+    canManage: canManageWorkspaces,
+    create: () => { if (canManageWorkspaces) setPoleDialog({ pole: null, mode: 'create-workspace' }); },
+    edit: (key) => {
+      const pole = poles.find((candidate) => candidate.slug === key);
+      if (canManageWorkspaces && pole) setPoleDialog({ pole });
+    },
+  }), [workspaceChoiceList, workspace, setWorkspace, canManageWorkspaces, poles]);
 
   /** Runs a move, then offers to undo it from the confirmation toast. */
   const runMove = useCallback(
@@ -369,31 +359,67 @@ export function AgentsClient() {
     const a = graphAgents.find((x) => x.name === agent);
     const project = a?.project?.toLowerCase();
     const slug = project ? hierarchy.workspaceOfProject.get(project) : undefined;
-    return { reportsTo: a?.reports_to ?? null, projectPole: slug ? poles.find((p) => p.slug === slug)?.name ?? null : null };
+    return {
+      reportsTo: a?.reports_to ?? null,
+      projectPole: slug ? poles.find((p) => p.slug === slug)?.name ?? null : null,
+      project: a?.project ?? null,
+    };
   }, [graphAgents, hierarchy, poles]);
+
+  const projectLabel = useCallback((key: string) => projectLabelsRef.current.get(key.toLowerCase()) ?? key, []);
+  /** How a sentence names an agent: the name people read, from the list the graph was built from. */
+  const agentName = useCallback((name: string) => {
+    const a = graphAgents.find((x) => x.name === name);
+    return a ? agentLabel(a) : name;
+  }, [graphAgents]);
+
+  /** What a node's card says about its agent; null for a workspace node, which is not one. */
+  const describeNode = useCallback((id: string): NodeCardSubject | null => {
+    const a = graphAgents.find((x) => x.name === id);
+    const n = stateRef.current.nodes.find((x) => x.id === id);
+    if (!a || !n || n.pole) return null;
+    const state = liveStatesRef.current.get(id) ?? 'idle';
+    const live = liveInfoRef.current.get(id);
+    const key = a.project?.toLowerCase() ?? null;
+    const project = key ? projectMetaRef.current.get(key) : undefined;
+    const pole = n.workspace ? poles.find((p) => p.slug === n.workspace) : undefined;
+    return {
+      agent: {
+        name: a.name,
+        label: agentLabel(a),
+        role: a.role ?? null,
+        backend: a.backend ?? null,
+        model: a.model ?? null,
+        main: a.name === mainAgent,
+        project: a.project && key ? { key, label: project?.label ?? a.project, color: project?.color ?? null } : null,
+        workspace: pole ? { slug: pole.slug, label: pole.name, color: pole.color } : null,
+        state,
+        mission: state !== 'idle' && live ? { id: live.mission_id, title: missionTitlesRef.current.get(live.mission_id) || null } : null,
+        face: { emoji: a.emoji ?? null, color: a.color ?? null, iconUrl: n.face?.iconUrl ?? a.icon_url ?? null, look: a.look, avatar: a.avatar },
+      },
+      reasoningEffort: a.reasoning_effort ?? null,
+    };
+  }, [graphAgents, poles, mainAgent]);
 
   const runPlan = useCallback((plan: DropPlan) => {
     if (plan.kind === 'none') {
-      if (plan.reason === 'not-a-project') toast.info(i18n('agentsPage.dropNotProject'));
-      if (plan.reason === 'not-the-lead') toast.info(i18n('agentsPage.dropNotLead'));
+      const refusal = dropRefusalText(plan);
+      if (refusal) toast.info(refusal);
       return;
     }
     const before = snapshotOf(plan.agent);
-    const message = plan.kind === 'reportsTo'
-      ? i18n('agentsPage.movedReports', { agent: plan.agent, manager: plan.manager })
-      : i18n('agentsPage.movedProject', { project: plan.project, pole: plan.pole.name });
-    void runMove(message, () => applyPlan(plan, before));
-  }, [runMove, snapshotOf]);
+    void runMove(dropDoneText(plan, projectLabel, agentName), () => applyPlan(plan, before));
+  }, [runMove, snapshotOf, projectLabel, agentName]);
 
   /** Hands an agent back to its default manager (no explicit reports_to). */
   const resetManager = useCallback((agent: string) => {
     const before = snapshotOf(agent);
     if (!before.reportsTo) return;
-    void runMove(i18n('agentsPage.movedDefault', { agent }), async () => ({
+    void runMove(i18n('agentsPage.movedDefault', { agent: agentName(agent) }), async () => ({
       error: await setReportsTo(agent, null),
       undo: () => setReportsTo(agent, before.reportsTo),
     }));
-  }, [runMove, snapshotOf]);
+  }, [runMove, snapshotOf, agentName]);
 
   const onDrop = useCallback((source: string, target: string) => {
     if (target === ORG_ROOT) { resetManager(source); return; }
@@ -419,15 +445,36 @@ export function AgentsClient() {
     }));
   }, [graphAgents, runPlan, runMove, snapshotOf]);
 
+  // A drop on the canvas asks first, in the words of the change; the
+  // Organization tree, a precise list, applies at once with its undo toast.
+  const planFor = useCallback(
+    (source: string, target: string) => planDrop(source, target, graphAgents, poles, hierarchy),
+    [graphAgents, poles, hierarchy],
+  );
+  const confirmDrop = useCallback(async (source: string, target: string) => {
+    const plan = planFor(source, target);
+    if (plan.kind === 'none') { runPlan(plan); return; }
+    const yes = await confirmAction({
+      title: dropConfirmText(plan, snapshotOf(plan.agent), projectLabel, agentName),
+      confirmLabel: i18n('agentsPage.confirmApply'),
+    });
+    if (yes) runPlan(plan);
+  }, [planFor, runPlan, snapshotOf, projectLabel, agentName]);
+
   useEffect(() => {
-    dropRef.current = onDrop;
+    planRef.current = planFor;
+    confirmDropRef.current = confirmDrop;
+    refuseDropRef.current = (source, target) => {
+      const plan = planFor(source, target);
+      if (plan.kind === 'none') runPlan(plan);
+    };
     menuRef.current = setMenu;
-  }, [onDrop]);
+  }, [planFor, confirmDrop, runPlan]);
 
   // The D3 simulation lives in a ref so React renders don't recreate it.
   const stateRef = useRef<{
     nodes: Node[];
-    links: { source: any; target: any }[];
+    links: GraphLink[];
     totalEvents: number;
     totalCost: number;
     filter: string;
@@ -448,7 +495,7 @@ export function AgentsClient() {
   // Hidden agent → the folded node that stands for it (cf. applyFilter), so
   // an agent working under a fold still lights the bubble that hides it.
   const hiddenOwnerRef = useRef<Map<string, string>>(new Map());
-  const liveStatesRef = useRef<Map<string, string>>(new Map());
+  const liveStatesRef = useRef<Map<string, ActiveState>>(new Map());
   // Fine state per agent (finished turn / open / cut), for the small dot on a node.
   const liveInfoRef = useRef<Map<string, ActiveAgent>>(new Map());
   // Repaints from the last poll; applyFilter calls it after a fold change
@@ -492,16 +539,13 @@ export function AgentsClient() {
         }
         const ring = g.querySelector('.pulse-ring');
         if (ring) {
-          let on = s === 'thinking' || s === 'needs_action' ? true : s === 'done' ? false : null;
-          // A ring lit only by a hidden agent goes dark once the fold opens
-          // or that agent stops, where an agent's own state leaves it as is.
-          const byFold = on === true && s !== liveStatesRef.current.get(id);
-          if (on === null && g.hasAttribute('data-fold-lit')) on = false;
-          if (byFold) g.setAttribute('data-fold-lit', '');
-          else g.removeAttribute('data-fold-lit');
-          if (on !== null && ring.classList.contains('on') !== on) ring.classList.toggle('on', on);
+          // The poll is the only judge: a turn that ended (`idle`) or a
+          // mission gone from the list puts the ring out, not only `done`.
+          const on = pulseRingLit(s);
+          if (ring.classList.contains('on') !== on) ring.classList.toggle('on', on);
         }
       });
+      paintStyleRef.current?.();
     }
     paintStatesRef.current = paint;
 
@@ -529,8 +573,14 @@ export function AgentsClient() {
 
   useEffect(() => {
     const svgEl = stageRef.current;
-    if (!svgEl) return;
+    const ringCanvas = ringCanvasRef.current;
+    if (!svgEl || !ringCanvas) return;
     const state = stateRef.current;
+    let disposed = false;
+    let activeStyle = styleRef.current;
+    let sceneLayout: AgentsCanvasLayout | null = null;
+    let workspaces: AgentsCanvasScene['workspaces'] = [];
+    let projects: AgentsCanvasScene['projects'] = [];
 
     // `state.nodes` / `state.links` = master (everything that exists, fed
     // by the loader + refreshNodeStats). `viewNodes` / `viewLinks` = the
@@ -539,9 +589,10 @@ export function AgentsClient() {
     // simulation operate on the VIEW; the master remains the global source
     // of truth.
     let viewNodes: Node[] = [];
-    let viewLinks: { source: any; target: any }[] = [];
+    let viewLinks: GraphLink[] = [];
     // Constellation frames of the last layout (cf. layoutStar).
     let frames: Map<string, Frame> | null = null;
+    const layoutKeys = new Map<string, string>();
     // Timer for the deferred auto-fit (cf. applyFilter).
     let fitTimer: number | null = null;
     // The agent the daemon flags as main when the list lands — never the
@@ -555,18 +606,33 @@ export function AgentsClient() {
     let knownAgents: Set<string> | null = null;
 
     const svg = d3.select(svgEl);
+    // The style mounted before this effect ran: its node cursor is set here, later changes in updateStyleRef.
+    svg.classed('nodes-held', holdsNodesStill(activeStyle));
     let labelsOff = false;
     const viewport = svg.select<SVGGElement>('#viewport');
+    const surfaces = viewport.select<SVGGElement>('#surfaces').node();
+    const halos = workspaceHaloLayer(viewport.select<SVGGElement>('#halos'));
+    // Painted under the SVG with the transform the SVG shows (cf. paintZoom), held still while a finger moves the canvas.
+    const circleRing = circleRingLayer(ringCanvas, { view: () => committed, paused: () => svgEl.classList.contains('gesturing') });
+    // The Circle's glide (cf. holdOnSpots), declared before anything lays the graph out.
+    const GLIDE_MS = 480;
+    // After a node carried on the Circle is home: the time its sub-tree gets to catch up on the anchors.
+    const TRAIL_SETTLE_MS = 450;
+    let glide: d3.Timer | null = null;
+    /** Some node is held by the Circle (fx/fy set by holdOnSpots). */
+    let holding = false;
     const gLinks = viewport.select<SVGGElement>('#links');
     const gFlows = viewport.select<SVGGElement>('#flows');
     const gNodes = viewport.select<SVGGElement>('#nodes');
-    let tickLinks = gLinks.selectAll<SVGPathElement, any>('path.link');
-    let tickNodes = gNodes.selectAll<SVGGElement, Node>('g.node');
-    let flowOf = new Map<unknown, SVGPathElement>();
 
     // Pan / pinch-zoom: D3 zoom on the SVG, applied to the viewport group.
     const zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.12, 6])
+      // A lone finger on a node drags the node, never the canvas (cf. zoomTakes).
+      .filter((e: Event) => zoomTakes(e, (target) => target instanceof Element && !!target.closest('g.node')))
+      // A finger's pan or pinch holds the canvas's own animations still (cf. `.gesturing`).
+      .on('start', (e) => { if ((e.sourceEvent as Event | null)?.type.startsWith('touch')) svg.classed('gesturing', true); })
+      .on('end', () => { if (!svgEl.querySelector('g.node.lifted')) svg.classed('gesturing', false); })
       .on('zoom', (e) => {
         target = e.transform;
         // A wheel gesture is scaled by the compositor and the graph redrawn
@@ -596,6 +662,7 @@ export function AgentsClient() {
       stageEl.style.transform = '';
       viewport.attr('transform', target.toString());
       committed = target;
+      circleRing.moved();
       // Zoomed out, the names are unreadable anyway: they only come back
       // on hover (pole names excepted), which declutters the whole graph.
       // Written only when the threshold is crossed: rewriting the class on
@@ -627,11 +694,29 @@ export function AgentsClient() {
     // agents row makes it vary, so a fixed number regularly underestimated
     // the occupied space and let fitNodes() wedge nodes under the header
     // (e.g. a .main agent's avatar clipped at the top of the screen).
-    const topInset = () => chromeVar('--timon-topbar-h', 72) + 16;
-    // On mobile (W < 640) we tighten the constellation: less room, so no
-    // reason to keep the desktop spacing. Linear scale between 0.45 (very
-    // narrow) and 1 (≥ 768 px). Recomputed on resize.
-    const layoutScale = () => Math.max(0.45, Math.min(1, W / 768));
+    // The view selector floats under it, at the top of the canvas: its room is published with it.
+    const topInset = () => chromeVar('--timon-topbar-h', 72) + 16 + chromeVar(AGENTS_SWITCH_HEIGHT_VAR, 0);
+    // How high something painted over the foot of the stage stands above its bottom edge: 0 when it is not painted.
+    const riseOf = (selector: string) => {
+      // The page's own buttons stand beside the canvas, in the page's box: the whole page is looked through.
+      const scope: ParentNode | undefined = rootRef.current?.closest('[data-agents-page]') ?? rootRef.current ?? undefined;
+      const box = scope?.querySelector(selector)?.getBoundingClientRect();
+      if (!box || box.height <= 0) return 0;
+      return Math.max(0, frameEl.getBoundingClientRect().bottom - box.top);
+    };
+    // How high the workspace selector stands above the bottom of the stage: read live, it is lowered and raised, and climbs above the bottom row.
+    const selectorRise = () => riseOf('[data-agents-workspace-dock]');
+    // What stands at the bottom left and the page's buttons, as they stand now: they stack on a narrow page.
+    const bottomRowRise = () => Math.max(
+      riseOf('[data-agents-mobile-bar]'),
+      riseOf('[data-agents-bottom-left]'),
+      riseOf('[data-agents-actions-trigger]'),
+      riseOf('[data-agents-help-trigger]'),
+    );
+    // Sizes for the stage's room: smaller discs on a phone, the desktop's
+    // lengths kept (cf. canvas-density). Read live: a resize can cross the breakpoint.
+    const densityNow = () => canvasDensity(W);
+    const layoutScale = () => densityNow().spread;
 
     // Pole hub: the agent leading a pole, or the grouping node of a pole
     // without one. Heavier anchor and charge.
@@ -644,6 +729,9 @@ export function AgentsClient() {
     let foldOverrides = parseFoldOverrides(machineScopedStorage(window.localStorage).getItem(FOLD_STORAGE_KEY));
     const isFolded = (d: Node) => foldOverrides.get(d.id) ?? foldedByDefault(d);
     let foldParents = new Set<string>();
+    // What "fold every project" acts on: every agent with sub-agents. The main
+    // agent and the workspace hubs stay open, or whole workspaces would vanish.
+    const foldable = () => state.nodes.filter((n) => foldParents.has(n.id) && !n.isMain && !isHub(n));
 
     const anchorX = (d: Node) => d.tx ?? W / 2;
     const anchorY = (d: Node) => d.ty ?? (H - consoleH) / 2 + 16;
@@ -652,24 +740,24 @@ export function AgentsClient() {
       .force(
         'link',
         d3
-          .forceLink<Node, any>(viewLinks)
+          .forceLink<Node, GraphLink>(viewLinks)
           .id((d) => d.id)
           // Rest length = the seed distance (cf. layoutStar), so link and
           // anchor pull toward the SAME target and nothing fights the layout.
-          .distance((l: any) => (l.target as Node).rest ?? 130 * layoutScale())
-          .strength(0.6),
+          .distance((l) => (typeof l.target === 'string' ? null : l.target.rest) ?? 130 * layoutScale())
+          .strength(() => activeStyle?.precise ? 0 : 0.6),
       )
       .force(
         'charge',
         // Weak and short-ranged: the seed already spaces everything, charge
         // only adds a little organic give around it.
-        d3.forceManyBody<Node>().strength((d) => (d.isMain || isHub(d) ? -260 : -120)).distanceMax(260),
+        d3.forceManyBody<Node>().strength((d) => activeStyle?.precise ? 0 : d.isMain || isHub(d) ? -260 : -120).distanceMax(260),
       )
       .force(
         'collide',
         // A sub-agent's radius matches FAN_CLAIM (graph-layout.ts), or the
         // collision would push a fan back out to its old length.
-        d3.forceCollide<Node>().radius((d) => (d.isMain ? 70 : isHub(d) ? 62 : FAN_CLAIM)),
+        d3.forceCollide<Node>().radius((d) => activeStyle?.precise ? 0 : (d.isMain ? 70 : isHub(d) ? 62 : FAN_CLAIM) * layoutScale()),
       )
       // Anchor: each node has a target (tx,ty) set by layoutStar(), which
       // already guarantees the spacing; the spring is firm enough that the
@@ -700,6 +788,7 @@ export function AgentsClient() {
     //    O(n²), ~100 nodes on a busy install.
     let repelNodes: Node[] = [];
     function branchRepel(alpha: number) {
+      if (activeStyle?.precise) return;
       const minSep = 118 * layoutScale(); // min gap between 2 nodes of different branches
       const n = repelNodes.length;
       for (let i = 0; i < n; i++) {
@@ -738,10 +827,10 @@ export function AgentsClient() {
         }
       }
     }
-    (branchRepel as any).initialize = (nodes: Node[]) => {
+    branchRepel.initialize = (nodes: Node[]) => {
       repelNodes = nodes;
     };
-    sim.force('branchRepel', branchRepel as any);
+    sim.force('branchRepel', branchRepel);
 
     function cssEscape(s: string) {
       return typeof CSS !== 'undefined' && CSS.escape
@@ -783,35 +872,6 @@ export function AgentsClient() {
       ids.forEach(paintActive);
     }
 
-    function showTip(e: MouseEvent, d: Node) {
-      const tip = tipRef.current;
-      if (!tip) return;
-      const name = tip.querySelector('.t-name') as HTMLElement | null;
-      const status = tip.querySelector('.t-status') as HTMLElement | null;
-      const last = tip.querySelector('.t-last') as HTMLElement | null;
-      const swatch = tip.querySelector('.swatch') as HTMLElement | null;
-      const dot = tip.querySelector('.status .d') as HTMLElement | null;
-      if (name) name.textContent = d.project && !d.pole ? `${d.id} · ${d.project}` : d.pole?.name ?? d.id;
-      if (status) status.textContent = d.status || 'idle';
-      if (last) last.textContent = d.lastAction || '—';
-      const color = d.isMain ? 'hsl(var(--primary))' : colorFor(d.kind);
-      if (swatch) swatch.style.background = color;
-      if (dot) dot.style.background = d.active ? 'hsl(var(--primary))' : 'hsl(var(--success))';
-      tip.classList.add('on');
-      moveTip(e);
-    }
-    function moveTip(e: MouseEvent) {
-      const tip = tipRef.current;
-      if (!tip) return;
-      // The tooltip is `fixed` in the page's box: the window alone, the
-      // island in the workspace. The pointer is in window coordinates.
-      const origin = rootRef.current?.getBoundingClientRect();
-      tip.style.left = e.clientX - (origin?.left ?? 0) + 'px';
-      tip.style.top = e.clientY - (origin?.top ?? 0) - 18 + 'px';
-    }
-    function hideTip() {
-      tipRef.current?.classList.remove('on');
-    }
 
     // Recomputes the VIEW from the master + current workspace, then
     // re-layouts and re-renders. render()'s data-join removes (exit) the
@@ -822,26 +882,24 @@ export function AgentsClient() {
     // Semantics: `_main` always visible; a node with no workspace is only
     // visible in "all". ALL nodes are NOW always rendered: the workspace
     // toggle no longer hides them (the old `isVisible`), it reframes the
-    // camera on the workspace's zone and dims the rest (cf. focusWorkspace).
-    // A node with no workspace stays visible and is only dimmed when a
-    // named workspace is focused.
+    // camera on the workspace's zone (cf. focusWorkspace). A node with no
+    // workspace stays visible whatever the selection.
     function applyFilter(refit = true) {
       const byId = new Map(state.nodes.map((n) => [n.id, n]));
-      const idOf = (e: any): string => (typeof e === 'object' && e ? e.id : e);
       const fold = foldView(
         state.nodes.map((n) => n.id),
-        state.links.map((l) => ({ source: idOf(l.source), target: idOf(l.target) })),
+        state.links.map((l) => ({ source: nodeId(l.source), target: nodeId(l.target) })),
         (id) => { const n = byId.get(id); return !!n && isFolded(n); },
       );
       foldParents = fold.parents;
       hiddenOwnerRef.current = fold.hiddenOwner;
+      const shown = foldable().filter((n) => !fold.hidden.has(n.id));
+      setFoldAllAction(!shown.length ? null : shown.some((n) => !isFolded(n)) ? 'fold' : 'unfold');
       viewNodes = state.nodes.filter((n) => !fold.hidden.has(n.id));
       viewNodes.forEach((n) => { n.hiddenBelow = fold.hiddenBelow.get(n.id) ?? 0; });
       const visibleIds = new Set(viewNodes.map((n) => n.id));
       viewLinks = state.links.filter((l) => {
-        const s = typeof l.source === 'object' && l.source ? l.source.id : l.source;
-        const t = typeof l.target === 'object' && l.target ? l.target.id : l.target;
-        return visibleIds.has(s) && visibleIds.has(t);
+        return visibleIds.has(nodeId(l.source)) && visibleIds.has(nodeId(l.target));
       });
       layoutStar();
       render();
@@ -849,371 +907,605 @@ export function AgentsClient() {
       paintStatesRef.current();
       // After an edit made on this page the camera stays where the user is,
       // unless a project asked for by the URL is still waiting for its agents.
-      if (!refit && !projectFocusRef.current) return;
+      if (refit) scheduleFit();
+      else if (projectFocusRef.current) window.setTimeout(() => { if (!disposed) focusProject(); }, 750);
+    }
+
+    function scheduleFit(animate = true, delay = 750) {
       // Reframes the view AFTER the forces have settled (otherwise we'd
       // frame the tight seed, then the constellation would spread and
       // overflow). Deferred + deduplicated via fitTimer. In "all" → global
       // fit; otherwise we (re)focus the current workspace's zone.
       if (fitTimer != null) window.clearTimeout(fitTimer);
       fitTimer = window.setTimeout(() => {
-        if (focusProject() || !refit) return;
-        if (workspaceRef.current === 'all') fitToView(true);
-        else focusWorkspace();
-      }, 750);
+        fitTimer = null;
+        if (focusProject()) return;
+        if (workspaceRef.current === ALL_WORKSPACES) fitToView(animate);
+        else focusWorkspace(animate);
+      }, delay);
     }
 
-    // The node a dragged node is released onto: the closest one whose disc it
-    // overlaps (graph coordinates, the space fx/fy live in).
-    function dropTargetAt(dragged: Node, x: number, y: number): Node | null {
-      let best: Node | null = null;
-      let bestD = 34;
-      // Its own sub-tree travels with it: never a target (nor a cycle).
-      const carried = new Set(dragGroup.map((g) => g.n));
+    // ─── drag: push, attach ring, confirmation ───
+    // A drag reads the board as it stood when it began (`base`): targets are
+    // found there, and what it pushes moves from there, so a pushed node
+    // never runs away from the pointer looking for it.
+    type Region = ReturnType<typeof positionedRegions>[number];
+    /** A node target keeps its node: the ring follows it where the forces hold it. */
+    type Candidate = { id: string; ring: AttachRing; node?: Node };
+    type DragSession = {
+      from: CanvasPoint;
+      group: { n: Node; x: number; y: number }[];
+      carried: Set<string>;
+      base: Map<string, CanvasPoint>;
+      regions: readonly Region[];
+      /** Regions the dragged group carries, and everything inside them. */
+      own: readonly CanvasBounds[];
+      mover: PushShape[];
+      bodies: { body: PushBody; nodes: Node[] }[];
+      /** A leaf agent only attaches; a sub-tree, a plate or a zone also pushes. */
+      pushing: boolean;
+      pushes: Map<string, Offset>;
+      candidate: Candidate | null;
+      /** A target under the pointer whose plan is refused, said on release. */
+      refused: string | null;
+      /** Where a drop would put the agent, as the board stood when the drag began. */
+      landing: HaloLanding;
+    };
+    let session: DragSession | null = null;
+    /** How the last press on a node was made: a tap opens its card, a click its chat. */
+    let lastPointer = 'mouse';
+    /** The node's card is held shut while a node is dragged. */
+    let cardHeld = false;
+    const holdCard = () => { if (!cardHeld) { cardHeld = true; cardRef.current?.suspend(); } };
+    let paintFrame = 0;
+    const gRing = viewport.select<SVGGElement>('#attach-ring');
+
+    function styleCollisions(): (node: Node) => CanvasCollisionShape | null {
+      const collision = activeStyle?.collision?.bind(activeStyle);
+      if (!collision) return () => null;
+      const scene = canvasScene();
+      const byId = new Map(scene.nodes.map((node) => [node.id, node]));
+      let failed = false;
+      return (d) => {
+        const node = byId.get(d.id);
+        if (!node || failed) return null;
+        try {
+          return collision(node, scene);
+        } catch (error) {
+          failed = true;
+          console.error('[agents] canvas style collision failed', error);
+          return null;
+        }
+      };
+    }
+    function footprint(d: Node, at: CanvasPoint, collision: CanvasCollisionShape | null): PushShape {
+      if (collision?.kind === 'rect') return { kind: 'rect', x: at.x - collision.width / 2, y: at.y - collision.height / 2, width: collision.width, height: collision.height };
+      // The disc and its caption below.
+      return { kind: 'circle', x: at.x, y: at.y, r: collision?.kind === 'circle' ? collision.r : nodeGeometry(d.isMain, densityNow().node).footprint };
+    }
+    const boxOf = (bounds: CanvasBounds): PushShape => ({ kind: 'rect', ...bounds });
+    const within = (outer: CanvasBounds, inner: CanvasBounds) => inner.x >= outer.x && inner.y >= outer.y
+      && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+    const holds = (b: CanvasBounds, x: number, y: number) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
+
+    function startSession(d: Node, from: CanvasPoint): DragSession {
+      const parentOf = hierarchy();
+      // The visible sub-tree follows through its anchors, not pinned to the
+      // cursor: the springs lag behind and the branches stretch a little,
+      // then catch up.
+      const below = descendantsOf(d.id, parentOf);
+      const group = viewNodes
+        .filter((n) => below.has(n.id) && n.tx != null && n.ty != null)
+        .map((n) => ({ n, x: n.tx!, y: n.ty! }));
+      const carried = new Set([d.id, ...group.map((g) => g.n.id)]);
+      const base = new Map(viewNodes.map((n) => [n.id, { x: n.tx ?? n.x ?? 0, y: n.ty ?? n.y ?? 0 }]));
+      const regions = positionedRegions();
+      const collision = styleCollisions();
+      const shapeOf = (n: Node) => footprint(n, base.get(n.id)!, collision(n));
+      const owners = new Map(regions.map((r) => [r, regionOwner(r)]));
+      const ownRegions = regions.filter((r) => carried.has(owners.get(r) ?? '')).map((r) => r.bounds);
+      const own = regions.map((r) => r.bounds).filter((b) => ownRegions.some((o) => within(o, b)));
+      const rootOf = (id: string) => {
+        const seen = new Set<string>();
+        let cur = id;
+        while (parentOf.has(cur) && !seen.has(cur)) { seen.add(cur); cur = parentOf.get(cur)!; }
+        return cur;
+      };
+      // What gets pushed moves as a whole constellation, the way a pin moves
+      // it: a root and its visible sub-tree, with the regions they anchor.
+      const ownRoot = rootOf(d.id);
+      const byRoot = new Map<string, Node[]>();
       for (const n of viewNodes) {
-        if (n === dragged || carried.has(n) || n.x == null || n.y == null) continue;
-        const dist = Math.hypot(n.x - x, n.y - y);
+        if (carried.has(n.id)) continue;
+        const root = rootOf(n.id);
+        if (root === ownRoot) continue;
+        byRoot.set(root, [...(byRoot.get(root) ?? []), n]);
+      }
+      const bodies = [...byRoot].map(([root, nodes]) => {
+        const ids = new Set(nodes.map((n) => n.id));
+        const shapes = [...nodes.map(shapeOf), ...regions.filter((r) => ids.has(owners.get(r) ?? '')).map((r) => boxOf(r.bounds))];
+        return { body: { id: root, shapes }, nodes };
+      });
+      const mover = [...viewNodes.filter((n) => carried.has(n.id)).map(shapeOf), ...ownRegions.map(boxOf)];
+      const byId = new Map(state.nodes.map((n) => [n.id, n]));
+      const landing: HaloLanding = {
+        workspaceOfProject: (project) => projects.find((p) => p.key === project)?.workspace ?? null,
+        workspaceOf: sceneWorkspaceResolver(canvasScene()),
+        anchored: (agent) => !!byId.get(agent)?.project || !!byId.get(agent)?.hubOf,
+      };
+      return {
+        from, group, carried, base, regions, own, mover, bodies,
+        // On the Circle the others hold their spots on the ring: nothing is pushed aside.
+        pushing: !holding && (group.length > 0 || ownRegions.length > 0 || !!d.pole),
+        pushes: new Map(), candidate: null, refused: null, landing,
+      };
+    }
+
+    const ringOf = (n: Node, at: CanvasPoint) => nodeRing(at, nodeGeometry(n.isMain, densityNow().node).core);
+
+    // The attach target under the pointer: the nearest node within a fixed
+    // distance on screen, else the innermost region that takes a drop.
+    function targetAt(s: DragSession, d: Node, x: number, y: number): Candidate | null {
+      if (d.pole) return null;
+      const reach = attachRadius(d3.zoomTransform(svgEl!).k);
+      let best: Node | null = null;
+      let bestD = reach;
+      for (const n of viewNodes) {
+        if (s.carried.has(n.id)) continue;
+        const at = s.base.get(n.id);
+        if (!at) continue;
+        const dist = Math.hypot(at.x - x, at.y - y);
         if (dist < bestD) { bestD = dist; best = n; }
       }
-      return best;
+      if (best) return { id: best.id, ring: ringOf(best, s.base.get(best.id)!), node: best };
+      for (const region of [...s.regions].reverse()) {
+        const { bounds } = region;
+        if (!holds(bounds, x, y) || s.own.some((o) => within(o, bounds))) continue;
+        const node = region.target ? viewNodes.find((n) => n.id === region.target) : null;
+        // The node a region hands its drops to wears the ring, as when the pointer is on it.
+        if (node && !s.carried.has(node.id)) return { id: node.id, ring: ringOf(node, s.base.get(node.id)!), node };
+        if (!region.target && region.project) return { id: projectDropId(region.project), ring: regionRing(bounds) };
+      }
+      return null;
     }
-    function markDropTarget(target: Node | null) {
-      gNodes.selectAll<SVGGElement, Node>('g.node').classed('drop-target', (n) => n === target);
+
+    let ringKey: string | null = null;
+    // Always a circle: a boxed ring around a round avatar read as a selection frame, not as a target.
+    function showRing(candidate: Candidate | null) {
+      const { node } = candidate ?? {};
+      const ring = node?.x != null && node.y != null ? ringOf(node, { x: node.x, y: node.y }) : candidate?.ring;
+      const key = candidate?.id ?? null;
+      // Same target: the ring moves with it rather than restarting its pulse.
+      if (key !== ringKey) {
+        ringKey = key;
+        gRing.selectAll('*').remove();
+        if (ring) gRing.append('circle').attr('class', 'attach-ring');
+      }
+      if (!ring) return;
+      gRing.select<SVGCircleElement>('.attach-ring').attr('cx', ring.x).attr('cy', ring.y).attr('r', ring.r);
     }
 
-    function render() {
-      const lk = gLinks
-        .selectAll<SVGPathElement, any>('path.link')
-        .data(
-          viewLinks,
-          (d: any) => (d.source.id || d.source) + '→' + (d.target.id || d.target),
-        );
-      lk.enter()
-        .append('path')
-        .attr('class', 'link')
-        .attr('stroke-linecap', 'round')
-        .attr('stroke-linejoin', 'round')
-        .attr('fill', 'none');
-      lk.exit().remove();
-      // Edge color: if both endpoints share the same project and that
-      // project has a color, we tint the edge to visually materialize the
-      // project cluster. Otherwise we remove the attribute so the CSS
-      // `.link` (primary at 40%) takes back over.
-      gLinks
-        .selectAll<SVGPathElement, any>('path.link')
-        .attr('stroke', (d: any) => {
-          const s = (d.source && typeof d.source === 'object' ? d.source : null) as Node | null;
-          const t = (d.target && typeof d.target === 'object' ? d.target : null) as Node | null;
-          if (s && t && s.project && s.project === t.project && s.projectColor) {
-            return s.projectColor;
-          }
-          return null;
-        })
-        .attr('stroke-opacity', (d: any) => {
-          const s = (d.source && typeof d.source === 'object' ? d.source : null) as Node | null;
-          const t = (d.target && typeof d.target === 'object' ? d.target : null) as Node | null;
-          if (s && t && s.project && s.project === t.project && s.projectColor) return 0.7;
-          return null;
-        });
+    // Pushed constellations aim at their base plus their push; a constellation
+    // no longer pushed goes back to its base.
+    function applyPushes(s: DragSession, next: Map<string, Offset>) {
+      let changed = false;
+      for (const { body, nodes } of s.bodies) {
+        const before = s.pushes.get(body.id);
+        const after = next.get(body.id);
+        if (before?.dx === after?.dx && before?.dy === after?.dy) continue;
+        changed = true;
+        for (const n of nodes) {
+          const at = s.base.get(n.id)!;
+          n.tx = at.x + (after?.dx ?? 0);
+          n.ty = at.y + (after?.dy ?? 0);
+          snap(n);
+        }
+      }
+      s.pushes = next;
+      return changed;
+    }
+    function schedulePaint() {
+      if (paintFrame) return;
+      paintFrame = requestAnimationFrame(() => { paintFrame = 0; paintStyle(); });
+    }
+    // Bounded styles paint their regions where the nodes aim: the nodes go
+    // there at once too, or a card would jump while its avatars glide behind.
+    function snap(n: Node) {
+      if (!activeStyle?.precise || n.tx == null || n.ty == null) return;
+      n.x = n.tx;
+      n.y = n.ty;
+    }
+    // Back to where they stood before the drag, pins and all.
+    function restorePushed(s: DragSession) {
+      for (const root of s.pushes.keys()) retarget(root);
+      for (const { body, nodes } of s.bodies) if (s.pushes.has(body.id)) nodes.forEach(snap);
+      s.pushes = new Map();
+      renderer.tick();
+    }
+    // A move that stays keeps what it pushed aside: each pushed constellation
+    // is pinned where it went, a pinned one included (its pin moves).
+    function commitPushes(s: DragSession) {
+      if (!s.pushes.size) return;
+      for (const [root, o] of s.pushes) {
+        const own = pins.get(root) ?? { dx: 0, dy: 0 };
+        pins.set(root, { dx: own.dx + o.dx, dy: own.dy + o.dy });
+      }
+      savePins();
+      for (const root of s.pushes.keys()) retarget(root);
+      for (const { body, nodes } of s.bodies) if (s.pushes.has(body.id)) nodes.forEach(snap);
+      s.pushes = new Map();
+      renderer.tick();
+    }
 
-      const fl = gFlows
-        .selectAll<SVGPathElement, any>('path.link-flow')
-        .data(
-          viewLinks,
-          (d: any) => (d.source.id || d.source) + '→' + (d.target.id || d.target),
-        );
-      fl.enter().append('path').attr('class', 'link-flow').attr('fill', 'none');
-      fl.exit().remove();
+    // A finger on a node (cf. canvas-touch-press.ts): the node lifts once the
+    // finger drifts past the slop, or after a long press, and follows it.
+    // `pressed` is the node under that finger, `pressOffset` the gap between
+    // where the finger landed and the node's centre.
+    let pressed: { d: Node; el: SVGGElement } | null = null;
+    let pressOffset: CanvasPoint = { x: 0, y: 0 };
+    let lastTouch: { clientX: number; clientY: number } | null = null;
+    const press = touchPress((clientX, clientY) => {
+      const p = pressed;
+      if (!p || session) { press.reset(); return; }
+      const [px, py] = d3.pointer({ clientX, clientY }, gNodes.node());
+      const x = p.d.x ?? px;
+      const y = p.d.y ?? py;
+      pressOffset = { x: x - px, y: y - py };
+      beginDrag(p.d, { x, y });
+      lift(p.d);
+    });
+    // The canvas's coordinates of a finger, with the gap the lift kept.
+    const touchAt = (t: { clientX: number; clientY: number }): CanvasPoint => {
+      const [x, y] = d3.pointer(t, gNodes.node());
+      return { x: x + pressOffset.x, y: y + pressOffset.y };
+    };
+    const touchOf = (list: TouchList, id: number | null): Touch | null => {
+      if (id == null) return null;
+      for (let i = 0; i < list.length; i += 1) if (list[i]!.identifier === id) return list[i]!;
+      return null;
+    };
 
-      const nd = gNodes.selectAll<SVGGElement, Node>('g.node').data(viewNodes, (d) => d.id);
-      const ent = nd
-        .enter()
-        .append('g')
-        .attr('class', (d) => 'node ' + (d.isMain ? 'main' : d.pole ? 'sub pole' : 'sub'))
-        .attr('data-id', (d) => d.id)
-        .style('cursor', 'pointer')
+    function lift(d: Node) {
+      holdCard();
+      gNodes.selectAll<SVGGElement, Node>('g.node').classed('lifted', (n) => n === d);
+      svg.classed('gesturing', true);
+      navigator.vibrate?.(12);
+      sim.alphaTarget(0.3).restart();
+    }
+
+    function beginDrag(d: Node, at: CanvasPoint) {
+      d.fx = d.x;
+      d.fy = d.y;
+      session = startSession(d, at);
+    }
+
+    function moveDrag(d: Node, x: number, y: number) {
+      const s = session;
+      if (!s) return;
+      const dx = x - s.from.x;
+      const dy = y - s.from.y;
+      if (Math.hypot(dx, dy) >= PIN_MIN_MOVE) holdCard();
+      d.fx = x;
+      d.fy = y;
+      // The dragged node is held by fx/fy; its target only matters to the
+      // regions it carries, which are painted where it aims.
+      const at = s.own.length || activeStyle?.precise ? s.base.get(d.id) : undefined;
+      if (at) { d.tx = at.x + dx; d.ty = at.y + dy; }
+      // The sub-tree only gets new targets, as on main: its springs pull it
+      // there late, so a quick gesture stretches the branches.
+      for (const g of s.group) {
+        g.n.tx = g.x + dx;
+        g.n.ty = g.y + dy;
+        // On the Circle the sub-tree leaves its spot for the drag: the anchors
+        // pull it after the node, late, as the springs do on the free graph.
+        if (holding) { g.n.fx = null; g.n.fy = null; } else snap(g.n);
+      }
+      const target = targetAt(s, d, x, y);
+      const plan = target ? planRef.current?.(d.id, target.id) : undefined;
+      const valid = target && plan?.kind !== 'none' ? target : null;
+      s.candidate = valid;
+      s.refused = target && !valid ? target.id : null;
+      showRing(valid);
+      // The ring says which node takes the drop, the halo which workspace the agent lands in.
+      halos.amplify(valid && plan ? amplifiedWorkspace(plan, s.landing) : null);
+      // Over a target the push holds off: what is under the pointer stays put.
+      const pushes = s.pushing && !valid
+        ? resolvePush(s.mover.map((shape) => ({ ...shape, x: shape.x + dx, y: shape.y + dy })), s.bodies.map((b) => b.body))
+        : new Map<string, Offset>();
+      const pushed = applyPushes(s, pushes);
+      if (s.group.length || pushed || at) reaimAnchors(sim, anchorX, anchorY);
+      if (activeStyle?.precise) renderer.tick();
+      if (pushed || s.own.length) schedulePaint();
+    }
+
+    /** `cancelled`: the browser took the finger, nothing is kept. */
+    function endDrag(d: Node, x: number, y: number, others: number, cancelled = false) {
+      const s = session;
+      session = null;
+      if (cardHeld) { cardHeld = false; cardRef.current?.resume(); }
+      if (!others) sim.alphaTarget(0);
+      gNodes.selectAll<SVGGElement, Node>('g.node').classed('lifted', false);
+      svg.classed('gesturing', false);
+      showRing(null);
+      halos.amplify(null);
+      if (!s) return;
+      d.fx = null;
+      d.fy = null;
+      // The Circle keeps every node on its ring: a drop on a target asks its
+      // question, then the node glides back (a confirmed move re-lays the ring);
+      // let go anywhere else, it glides back at once. Nothing is pinned.
+      if (holding) {
+        if (s.candidate && !cancelled) {
+          d.fx = d.x = x;
+          d.fy = d.y = y;
+          void (confirmDropRef.current?.(d.id, s.candidate.id) ?? Promise.resolve()).finally(() => {
+            retarget(d.id);
+            backToSpots(d);
+          });
+        } else {
+          if (s.refused && !cancelled) refuseDropRef.current?.(d.id, s.refused);
+          retarget(d.id);
+          backToSpots(d);
+        }
+        return;
+      }
+      const moved = !cancelled && Math.hypot(x - s.from.x, y - s.from.y) >= PIN_MIN_MOVE;
+      if (s.candidate && !cancelled) {
+        // Held where it was dropped until the question is answered,
+        // then back to its place: a confirmed move re-lays it out.
+        restorePushed(s);
+        d.fx = x;
+        d.fy = y;
+        const release = () => {
+          d.fx = null;
+          d.fy = null;
+          retarget(d.id);
+          sim.alpha(0.3).restart();
+        };
+        void (confirmDropRef.current?.(d.id, s.candidate.id) ?? Promise.resolve()).finally(release);
+      // Released in the open: a constellation root stays where it was
+      // put, now and after a reload, its sub-tree with it.
+      } else if (moved && !hierarchy().has(d.id)) {
+        pinNode(d, x, y);
+        commitPushes(s);
+        restFromTargets();
+        sim.force<d3.ForceLink<Node, GraphLink>>('link')!.links(viewLinks);
+      // Anything else springs back under its parent: keeping it would
+      // leave one very long branch.
+      } else {
+        if (s.refused && !cancelled) refuseDropRef.current?.(d.id, s.refused);
+        restorePushed(s);
+        retarget(d.id);
+      }
+      sim.alpha(0.3).restart();
+      paintStyle();
+    }
+
+    function openNodeMenu(d: Node, x: number, y: number) {
+      cardRef.current?.close();
+      menuRef.current?.({ id: d.id, x, y });
+    }
+
+    function onPressStart(this: SVGGElement, e: TouchEvent, d: Node) {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      if (!press.start(t.identifier, t.clientX, t.clientY, e.touches.length)) return;
+      pressed = { d, el: this };
+      pressOffset = { x: 0, y: 0 };
+      lastTouch = { clientX: t.clientX, clientY: t.clientY };
+    }
+
+    function onPressMove(e: TouchEvent) {
+      const t = touchOf(e.changedTouches, press.finger);
+      const p = pressed;
+      if (!t || !p) return;
+      lastTouch = { clientX: t.clientX, clientY: t.clientY };
+      // The node has the finger, waiting or lifted: the canvas holds still under it.
+      e.preventDefault();
+      if (press.move(t.identifier, t.clientX, t.clientY, e.touches.length) !== 'drag') return;
+      e.stopPropagation();
+      const at = touchAt(t);
+      moveDrag(p.d, at.x, at.y);
+    }
+
+    function onPressEnd(e: TouchEvent) {
+      const t = touchOf(e.changedTouches, press.finger);
+      const p = pressed;
+      if (!t || !p) return;
+      const at = touchAt(t);
+      const end = press.end(t.identifier, t.clientX, t.clientY, e.type === 'touchcancel');
+      pressed = null;
+      lastTouch = null;
+      if (end === 'tap' || end === null) return;
+      if (end === 'hold') {
+        // Held and let go where it was: the node's menu, as a right click.
+        endDrag(p.d, at.x, at.y, 0, true);
+        openNodeMenu(p.d, t.clientX, t.clientY);
+        return;
+      }
+      endDrag(p.d, at.x, at.y, 0, end === 'cancel');
+    }
+
+    // A second finger anywhere drops the node's press, waiting or lifted (the
+    // node springs back), and goes on to d3.zoom, which pinches with every
+    // finger on the screen, the node's one included.
+    const onCanvasTouch = (e: TouchEvent) => {
+      if (press.phase == null || e.touches.length < 2) return;
+      const p = pressed;
+      const t = touchOf(e.touches, press.finger);
+      const was = press.extraFinger();
+      pressed = null;
+      lastTouch = null;
+      if (was === 'lifted' && p && t) {
+        const at = touchAt(t);
+        endDrag(p.d, at.x, at.y, 0, true);
+      }
+    };
+    svgEl.addEventListener('touchstart', onCanvasTouch, { capture: true, passive: true });
+    // A double tap on a node is two taps on its card, not a zoom.
+    const zoomOnDoubleTap = svg.on('dblclick.zoom');
+    if (zoomOnDoubleTap) {
+      svg.on('dblclick.zoom', function (this: SVGSVGElement, e: Event, d: unknown) {
+        if (e.type.startsWith('touch') && e.target instanceof Element && e.target.closest('g.node')) return;
+        zoomOnDoubleTap.call(this, e, d);
+      });
+    }
+
+    function bindNodes(ent: NodeSelection) {
+      ent
         .call(
           d3
             .drag<SVGGElement, Node>()
+            // The mouse and the pen drag at once; a finger is the press's, above.
+            .filter((e: Event) => dragsAtOnce(e))
             // Stop zoom from interpreting a node drag as a canvas pan.
             .on('start', (e, d) => {
               e.sourceEvent?.stopPropagation();
+              beginDrag(d, { x: e.x, y: e.y });
               if (!e.active) sim.alphaTarget(0.3).restart();
-              d.fx = d.x;
-              d.fy = d.y;
-              dragFrom = { x: e.x, y: e.y };
-              // The visible sub-tree follows through its anchors, not pinned to
-              // the cursor: the springs lag behind and the branches stretch a
-              // little, then catch up.
-              const below = descendantsOf(d.id, hierarchy());
-              dragGroup = viewNodes
-                .filter((n) => below.has(n.id) && n.tx != null && n.ty != null)
-                .map((n) => ({ n, x: n.tx!, y: n.ty! }));
             })
-            .on('drag', (e, d) => {
-              d.fx = e.x;
-              d.fy = e.y;
-              if (dragFrom) {
-                const dx = e.x - dragFrom.x;
-                const dy = e.y - dragFrom.y;
-                for (const g of dragGroup) { g.n.tx = g.x + dx; g.n.ty = g.y + dy; }
-                if (dragGroup.length) reaimAnchors(sim, anchorX, anchorY);
-              }
-              markDropTarget(d.pole ? null : dropTargetAt(d, e.x, e.y));
-            })
-            .on('end', (e, d) => {
-              if (!e.active) sim.alphaTarget(0);
-              // Releases the node: it rebalances under the forces around its
-              // target, its sub-tree with it.
-              d.fx = null;
-              d.fy = null;
-              // Released onto another node: that is a move in the hierarchy.
-              const target = d.pole ? null : dropTargetAt(d, e.x, e.y);
-              markDropTarget(null);
-              const moved = !!dragFrom && Math.hypot(e.x - dragFrom.x, e.y - dragFrom.y) >= PIN_MIN_MOVE;
-              if (target) dropRef.current?.(d.id, target.id);
-              // Released in the open: a constellation root stays where it was
-              // put, now and after a reload, its sub-tree with it.
-              else if (moved && !hierarchy().has(d.id)) pinNode(d, e.x, e.y);
-              // Anything else springs back under its parent: keeping it would
-              // leave one very long branch.
-              else {
-                retarget(d.id);
-                sim.alpha(0.3).restart();
-              }
-              dragFrom = null;
-              dragGroup = [];
-            }),
+            .on('drag', (e, d) => moveDrag(d, e.x, e.y))
+            .on('end', (e, d) => endDrag(d, e.x, e.y, e.active)),
         )
-        .on('mouseenter', (e, d) => showTip(e as MouseEvent, d))
-        .on('mousemove', (e) => moveTip(e as MouseEvent))
-        .on('mouseleave', hideTip)
+        .on('touchstart.press', onPressStart)
+        .on('touchmove.press', onPressMove, { passive: false })
+        .on('touchend.press touchcancel.press', onPressEnd)
+        // Reachable from the keyboard: Tab to a node, Enter for its chat,
+        // Shift+F10 or the Menu key for its own menu.
+        .attr('tabindex', 0)
+        .attr('role', 'button')
+        .attr('aria-label', (d) => nodeName(d))
+        .on('keydown', function (e, d) {
+          const key = e as KeyboardEvent;
+          // Escape closes the node's card; Tab walks into it when it is open.
+          if (key.key === 'Escape') cardRef.current?.close();
+          if (key.key === 'Tab' && !key.shiftKey && cardRef.current?.enter(d.id)) { key.preventDefault(); return; }
+          onNodeKey(key, this, {
+            menu: (x, y) => { cardRef.current?.close(); menuRef.current?.({ id: d.id, x, y }); },
+            open: () => { if (!d.pole) openChat(chatHref(d.id), routerRef.current); },
+          });
+        })
+        // The card opens for a mouse resting on the node, never for a touch
+        // (a tap opens it, below) nor while a button is held (a pan, a drag).
+        .on('pointerenter', (e, d) => {
+          const p = e as PointerEvent;
+          if (p.pointerType === 'mouse' && p.buttons === 0) cardRef.current?.hover(d.id);
+        })
+        .on('pointerleave', (e, d) => { if ((e as PointerEvent).pointerType === 'mouse') cardRef.current?.leave(d.id); })
+        .on('pointerdown', (e) => { lastPointer = (e as PointerEvent).pointerType; })
+        .on('focus', function (_e, d) { if (this.matches(':focus-visible')) cardRef.current?.focus(d.id); })
+        .on('blur', (e, d) => cardRef.current?.blur(d.id, (e as FocusEvent).relatedTarget))
         .on('contextmenu', (e, d) => {
           (e as MouseEvent).preventDefault();
-          hideTip();
-          menuRef.current?.({ id: d.id, x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY });
+          // Android's own long press: the finger's press decides, a lift or the menu on release.
+          if (press.echoes()) return;
+          openNodeMenu(d, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
         })
         .on('click', (_e, d) => {
           // A pole without a lead is not an agent: nothing to chat with.
           if (d.pole) return;
+          // The click some browsers send after a long press: the press already answered.
+          if (press.echoes()) return;
+          // A tap has no hover to show the card: it opens it, and the card opens the chat.
+          if (lastPointer === 'touch' || lastPointer === 'pen') { cardRef.current?.tap(d.id); return; }
           openChat(chatHref(d.id), routerRef.current);
         });
+    }
 
-      ent.append('circle').attr('class', 'pulse-ring');
-      ent
-        .append('circle')
-        .attr('class', 'halo')
-        .attr('r', (d) => (d.isMain ? 50 : 32))
-        .attr('fill', (d) => (d.isMain ? 'url(#g-halo-salmon)' : 'url(#g-halo)'))
-        .attr('opacity', (d) => (d.isMain ? 0.8 : 0.35));
-      ent
-        .append('circle')
-        .attr('class', 'needs-action-halo')
-        .attr('r', (d) => (d.isMain ? 50 : 32))
-        .attr('fill', 'url(#g-halo-amber)')
-        .attr('opacity', 0);
-      ent
-        .append('circle')
-        .attr('class', 'ring')
-        .attr('r', (d) => (d.isMain ? 34 : 22))
-        .attr('fill', 'none')
-        .attr('stroke', (d) => (d.isMain ? 'hsl(var(--primary) / 0.55)' : 'rgba(255,255,255,.08)'))
-        .attr('stroke-width', (d) => (d.isMain ? 1.2 : 1));
-      ent
-        .filter((d) => d.isMain)
-        .append('circle')
-        .attr('class', 'ring2')
-        .attr('r', 38)
-        .attr('fill', 'none')
-        .attr('stroke', 'hsl(var(--primary) / 0.22)')
-        .attr('stroke-width', 1)
-        .attr('stroke-dasharray', '3 4');
-      ent
-        .append('circle')
-        .attr('class', 'node-core')
-        .attr('r', (d) => (d.isMain ? 30 : 20))
-        .attr('fill', (d) => (d.isMain ? 'url(#g-main)' : 'url(#g-sub)'))
-        // If a project color is set, it takes priority over the default
-        // gray/salmon stroke → this is our main visual signal for "which
-        // project does this node belong to".
-        .attr('stroke', (d) => d.agentColor || d.projectColor || (d.isMain || d.pole ? 'hsl(var(--primary))' : '#2a2a2a'))
-        .attr('stroke-width', (d) => ((d.agentColor || d.projectColor) ? 2 : (d.isMain ? 1.4 : 1)));
-      ent
-        .append('circle')
-        .attr('class', 'liveness-dot')
-        .attr('r', 4.5)
-        .attr('cx', (d) => (d.isMain ? 22 : 15))
-        .attr('cy', (d) => (d.isMain ? -22 : -15))
-        .append('title');
-      ent
-        .append('text')
-        .attr('class', (d) => 'node-label' + (d.isMain ? ' main' : ''))
-        .attr('text-anchor', 'middle')
-        .attr('dy', '0.36em')
-        // Node center = project logo/emoji, else the caption's initials.
-        // A URL icon is drawn by the clipped <image> added right after.
-        .text(centreText)
-        .style('fill', centreFill);
-
-      // Image icon (project logo or agent icon_url when it's a URL):
-      // <image> clipped to a circle, above the node-core, under the badges.
-      // Fixes the display bug where an icon URL was shown as text instead
-      // of the image. preserveAspectRatio "slice" → the image covers the
-      // disc (cropped), pointer-events none so it doesn't interfere with
-      // dragging.
-      ent
-        .filter((d) => !!nodeIconUrl(d))
-        .append('image')
-        .attr('href', (d) => nodeIconUrl(d) as string)
-        .attr('x', (d) => (d.isMain ? -30 : -20))
-        .attr('y', (d) => (d.isMain ? -30 : -20))
-        .attr('width', (d) => (d.isMain ? 60 : 40))
-        .attr('height', (d) => (d.isMain ? 60 : 40))
-        .attr('preserveAspectRatio', 'xMidYMid slice')
-        .attr('clip-path', (d) => (d.isMain ? 'url(#clip-node-main)' : 'url(#clip-node-sub)'))
-        .attr('pointer-events', 'none');
-
-      // Bottom-right role badge: small circle with the business glyph
-      // (coder ⚒, planner 🗺, etc.). Shown for any sub-agent whose kind has
-      // a defined glyph. Badge color = kind color (KIND_HUES) to stay
-      // legible even when the node is colored by the project.
-      ent
-        // Orchestrators go without: every folded node is one, the badge told
-        // nothing apart. Roles keep it next to their full name.
-        .filter((d) => !d.isMain && !leadsItsProject(d) && (!!resolveRole(d.kind) || !!KIND_GLYPH[d.kind]))
-        .append('g')
-        .attr('class', 'role-badge')
-        .attr('transform', 'translate(15, 15)')
-        .call((g) => {
-          g.append('circle')
-            .attr('r', 8)
-            // Canonical role colour (lib/roles) when the kind is a real role;
-            // legacy KIND_HUES for non-role kinds (browser/fs/…).
-            .attr('fill', (d) => resolveRole(d.kind)?.color ?? colorFor(d.kind))
-            .attr('stroke', 'hsl(var(--background))')
-            .attr('stroke-width', 1.5);
-          // Role kinds → the exact lucide picto from the single source of truth.
-          g.filter((d) => !!resolveRole(d.kind))
-            .append('g')
-            .attr('transform', 'translate(-5.5, -5.5) scale(0.46)')
-            .attr('fill', 'none')
-            .attr('stroke', '#fff')
-            .attr('stroke-width', 2.5)
-            .attr('stroke-linecap', 'round')
-            .attr('stroke-linejoin', 'round')
-            .each(function (d) { appendRoleSvg(this, roleIconSvg(d.kind)); });
-          // Non-role kinds → keep the legacy glyph (no lucide equivalent).
-          g.filter((d) => !resolveRole(d.kind))
-            .append('text')
-            .attr('text-anchor', 'middle')
-            .attr('dy', '0.34em')
-            .attr('font-size', 8)
-            .attr('fill', '#111')
-            .text((d) => KIND_GLYPH[d.kind] ?? '');
-        });
-      // ⚠ top-left badge — only visible in needs_action state via CSS.
-      ent
-        .append('text')
-        .attr('class', 'needs-action-badge')
-        .attr('x', (d) => (d.isMain ? -26 : -17))
-        .attr('y', (d) => (d.isMain ? -26 : -17))
-        .attr('text-anchor', 'middle')
-        .attr('font-size', (d) => (d.isMain ? 14 : 11))
-        .text('⚠');
-
-      // One caption per node; the full name and the project are in the tooltip.
-      ent
-        .append('text')
-        .attr('class', (d) => 'node-sub' + (d.isMain ? ' main' : ''))
-        .attr('text-anchor', 'middle')
-        .attr('dy', (d) => (d.isMain ? 52 : 36))
-        .text(nodeCaption);
-
-      nd.exit().remove();
-      // Nodes already on screen follow a reload too (a pole renamed, an
-      // agent that became a pole lead or stopped being one).
-      nd.attr('class', (d) => 'node ' + (d.isMain ? 'main' : d.pole ? 'sub pole' : 'sub'));
-      nd.select<SVGCircleElement>('circle.node-core')
-        .attr('stroke', (d) => d.agentColor || d.projectColor || (d.isMain || d.pole ? 'hsl(var(--primary))' : '#2a2a2a'))
-        .attr('stroke-width', (d) => ((d.agentColor || d.projectColor) ? 2 : (d.isMain ? 1.4 : 1)));
-      nd.select<SVGTextElement>('text.node-sub').text(nodeCaption);
-      nd.select<SVGTextElement>('text.node-label').text(centreText).style('fill', centreFill);
-      // The mascot of a node whose head is one: a box over the disc, under the
-      // badges, that React fills through a portal (the graph is D3, the
-      // mascot is a component, and a plugin may replace it).
-      gNodes
-        .selectAll<SVGGElement, Node>('g.node')
-        .selectAll<SVGForeignObjectElement, Node>('foreignObject.node-mascot')
-        .data((d) => (d.face?.look ? [d] : []), (d) => d.id)
-        .join((enter) => {
-          const fo = enter.insert('foreignObject', 'text.node-label').attr('class', 'node-mascot').attr('pointer-events', 'none');
-          fo.append('xhtml:div').attr('style', 'width:100%;height:100%;display:grid;place-items:center');
-          return fo;
-        })
-        .attr('x', (d) => -nodeRadius(d))
-        .attr('y', (d) => -nodeRadius(d))
-        .attr('width', (d) => nodeRadius(d) * 2)
-        .attr('height', (d) => nodeRadius(d) * 2);
-      // A mascot's node drops its disc, halo and static rings (see the
-      // `data-head` rules below); the core stays, transparent, as the hit area.
-      gNodes.selectAll<SVGGElement, Node>('g.node').attr('data-head', (d) => (d.face?.look ? 'mascot' : null));
-      const mascots: GraphMascot[] = [];
-      gNodes.selectAll<SVGForeignObjectElement, Node>('foreignObject.node-mascot').each(function (d) {
-        const el = this.firstElementChild;
-        if (el instanceof HTMLElement && d.face?.look) mascots.push({ id: d.id, el, look: d.face.look, size: nodeRadius(d) * 2 });
-      });
-      setMascots((prev) => (sameMascots(prev, mascots) ? prev : mascots));
-      // Fold badge on every node with sub-agents: folded it counts the agents
-      // it hides, open it folds them back; a click flips it either way.
-      // It swallows the mousedown so a click on it never starts a drag.
-      const badgeLabel = (d: Node) => (d.hiddenBelow ? '+' + d.hiddenBelow : '−');
-      const badgeWidth = (d: Node) => 12 + 6 * badgeLabel(d).length;
-      const badge = gNodes
-        .selectAll<SVGGElement, Node>('g.node')
-        .selectAll<SVGGElement, Node>('g.fold-badge')
-        .data((d) => (foldParents.has(d.id) ? [d] : []), (d) => d.id)
-        .join((enter) => {
-          const g = enter.append('g').attr('class', 'fold-badge');
-          g.append('title');
-          g.append('rect').attr('rx', 8).attr('height', 16).attr('y', -8);
-          g.append('text').attr('text-anchor', 'middle').attr('dy', '0.35em');
-          g.on('mousedown', (e) => e.stopPropagation())
-            .on('click', (e, d) => {
-              e.stopPropagation();
-              toggleNodeFold(d.id);
-            });
-          return g;
-        });
-      badge.attr('transform', (d) => (d.isMain ? 'translate(30, -30)' : 'translate(20, -20)'));
-      badge.classed('open', (d) => !d.hiddenBelow);
-      badge.select('title').text((d) =>
-        d.hiddenBelow ? i18n('agentsPage.foldBadge', { count: d.hiddenBelow }) : i18n('agentsPage.foldBadgeCollapse'),
+    const renderer = constellationRenderer({ gLinks, gFlows, gNodes, bindNodes, updateMascots: setMascots, toggleNodeFold, density: densityNow });
+    // The nodes on screen by id, from the last render: the beams read their places at every frame.
+    let viewById = new Map<string, Node>();
+    const beams = beamLayer(viewport.select<SVGGElement>('#beams').node()!, {
+      links: () => viewLinks,
+      shownAs: (agent) => resolveShownNode(agent, viewById, hiddenOwnerRef.current, mainName),
+      centre: (id) => {
+        const n = viewById.get(id);
+        return n?.x != null && n.y != null ? [n.x, n.y] : null;
+      },
+      radius: (id) => nodeGeometry(!!viewById.get(id)?.isMain, densityNow().node).ring,
+      zoom: () => committed.k,
+      linkPoints: renderer.linkPoints,
+      linkElement: renderer.linkElement,
+      gesturing: () => svgEl.classList.contains('gesturing'),
+    });
+    // A message between two agents sends its beams at once, rather than at the next poll.
+    const stopMessages = sseOn('agent_message', (e) => {
+      try {
+        const body: unknown = JSON.parse(String(e.data));
+        if (!body || typeof body !== 'object') return;
+        const { fromAgent, toAgent } = body as { fromAgent?: unknown; toAgent?: unknown };
+        if (typeof fromAgent === 'string' && typeof toAgent === 'string') beams.message(fromAgent, toAgent);
+      } catch { /* not ours to read */ }
+    });
+    // Density the nodes were last drawn at: a resize across the breakpoint redraws them.
+    let drawnDensity = densityNow();
+    function render() {
+      const scene = canvasScene();
+      const workspaceOf = sceneWorkspaceResolver(scene);
+      const colorOf = new Map(workspaces.map((workspace) => [workspace.key, workspace.color]));
+      const density = densityNow();
+      drawnDensity = density;
+      const fixedLimit = activeStyle?.precise ? 12 : undefined;
+      // On a phone a caption is cut to the room its neighbours leave, from where the layout puts them.
+      const room = density.fitCaptions
+        ? captionRoom(viewNodes.flatMap((n) => {
+          const x = n.tx ?? n.x;
+          const y = n.ty ?? n.y;
+          return x == null || y == null ? [] : [{ id: n.id, x, y, isMain: n.isMain }];
+        }), density)
+        : null;
+      const captionLimit = room
+        ? (n: Node) => {
+          const fits = room.get(n.id);
+          return fits == null ? fixedLimit : Math.min(fits, fixedLimit ?? fits);
+        }
+        : fixedLimit;
+      renderer.drawGraph(
+        viewNodes, activeStyle?.showLinks === false ? [] : viewLinks, foldParents, captionLimit,
+        emptyWorkspaces(scene, workspaceOf),
+        (link) => linkTone(workspaceOf(nodeId(link.source)), workspaceOf(nodeId(link.target)), (key) => colorOf.get(key) ?? null),
+        drawsElbowLinks(activeStyle),
       );
-      badge.select('text').text(badgeLabel);
-      badge.select('rect')
-        .attr('width', badgeWidth)
-        .attr('x', (d) => -badgeWidth(d) / 2);
-      // The tick reuses these instead of querying the DOM on every frame.
-      tickLinks = gLinks.selectAll<SVGPathElement, any>('path.link');
-      tickNodes = gNodes.selectAll<SVGGElement, Node>('g.node');
-      flowOf = new Map();
-      gFlows.selectAll<SVGPathElement, any>('path.link-flow').each(function (d: any) { flowOf.set(d, this); });
+      haloMembers = new Map();
+      for (const n of viewNodes) {
+        const workspace = workspaceOf(n.id);
+        if (workspace) haloMembers.set(workspace, [...(haloMembers.get(workspace) ?? []), n]);
+      }
+      updateHalos();
       sim.nodes(viewNodes);
-      sim.force<d3.ForceLink<Node, any>>('link')!.links(viewLinks);
+      sim.force<d3.ForceLink<Node, GraphLink>>('link')!.links(viewLinks);
       sim.alpha(0.7).restart();
+      viewById = new Map(viewNodes.map((n) => [n.id, n]));
+      beams.refresh();
+    }
+
+    // The nodes on screen of each workspace, from the last render: a drag's halo reads their places at every tick.
+    let haloMembers = new Map<string, Node[]>();
+    function updateHalos() {
+      halos.update(workspaces.map((workspace) => {
+        const nodes = haloMembers.get(workspace.key) ?? [];
+        return {
+          key: workspace.key,
+          color: workspace.color,
+          hub: nodes.find((n) => n.id === workspace.target) ?? null,
+          nodes,
+        };
+      }));
     }
 
     // Seed targets (tx,ty) from the radial layout (graph-layout.ts): one ring
     // per depth around each constellation's root, constellations packed side
     // by side. The forces only relax around these targets.
-    // Hand-placed nodes (cf. graph-pins.ts), and where the current drag began.
-    let pins = parsePins(machineScopedStorage(window.localStorage).getItem(PINS_STORAGE_KEY));
-    let dragFrom: { x: number; y: number } | null = null;
-    let dragGroup: { n: Node; x: number; y: number }[] = [];
+    // Hand-placed nodes (cf. graph-pins.ts). An arrangement neither reads
+    // nor writes them: a node moved on the ring or the line stays moved
+    // until the arrangement changes, and the constellation's spots are
+    // still there when it comes back.
+    const storedPins = () => (isArrangement(styleKeyRef.current) ? new Map<string, Offset>() : parsePins(machineScopedStorage(window.localStorage).getItem(PINS_STORAGE_KEY)));
+    let pins = storedPins();
     // The whole hierarchy, folded parts included: a hidden node inherits its
     // ancestors' offsets when it comes back.
     function hierarchy() {
-      const idOf = (e: any): string => (typeof e === 'object' && e ? e.id : e);
-      return parentsOf(state.links.map((l) => ({ source: idOf(l.source), target: idOf(l.target) })));
+      return parentsOf(state.links.map((l) => ({ source: nodeId(l.source), target: nodeId(l.target) })));
     }
     // Re-aims a node and its visible sub-tree at seed + composed offsets.
     function retarget(id: string) {
@@ -1226,8 +1518,10 @@ export function AgentsClient() {
         n.ty = n.seedY + o.dy;
       }
       reaimAnchors(sim, anchorX, anchorY);
+      paintStyle();
     }
     function savePins() {
+      if (isArrangement(styleKeyRef.current)) return;
       const raw = serializePins(pins);
       if (raw) machineScopedStorage(window.localStorage).setItem(PINS_STORAGE_KEY, raw);
       else machineScopedStorage(window.localStorage).removeItem(PINS_STORAGE_KEY);
@@ -1236,10 +1530,9 @@ export function AgentsClient() {
     // force would keep pulling it back toward its computed place.
     function restFromTargets() {
       const byId = new Map(viewNodes.map((n) => [n.id, n]));
-      const idOf = (e: any): string => (typeof e === 'object' && e ? e.id : e);
       for (const l of viewLinks) {
-        const a = byId.get(idOf(l.source));
-        const b = byId.get(idOf(l.target));
+        const a = byId.get(nodeId(l.source));
+        const b = byId.get(nodeId(l.target));
         if (a?.tx == null || a.ty == null || b?.tx == null || b.ty == null) continue;
         b.rest = Math.hypot(b.tx - a.tx, b.ty - a.ty);
       }
@@ -1251,7 +1544,7 @@ export function AgentsClient() {
       retarget(d.id);
       restFromTargets();
       // Re-reads the rest lengths just changed.
-      sim.force<d3.ForceLink<Node, any>>('link')!.links(viewLinks);
+      sim.force<d3.ForceLink<Node, GraphLink>>('link')!.links(viewLinks);
       // Settles the group on its new target instead of freezing mid-release.
       sim.alpha(0.3).restart();
     }
@@ -1263,46 +1556,229 @@ export function AgentsClient() {
       // Back under its parent; its sub-tree follows.
       retarget(id);
       restFromTargets();
-      sim.force<d3.ForceLink<Node, any>>('link')!.links(viewLinks);
+      sim.force<d3.ForceLink<Node, GraphLink>>('link')!.links(viewLinks);
       sim.alpha(0.4).restart();
     }
     pinRef.current = { has: (id) => pins.has(id), reset: unpinNode };
 
-    function layoutStar() {
-      const idOf = (e: any) => (typeof e === 'string' ? e : (e as Node).id);
-      const placed = layoutForest(
-        viewNodes.map((n) => n.id),
-        viewLinks.map((l) => ({ source: idOf(l.source), target: idOf(l.target) })),
-        { scale: layoutScale(), cx: W / 2, cy: (H - consoleH) / 2 + 16, preferCenter: mainName, previous: frames },
-      );
-      // Remembered for the next layout: folding, a reload or a move keeps
-      // every constellation where the user last saw it.
-      frames = framesOf(placed);
-      const parentOf = pins.size ? hierarchy() : new Map<string, string>();
-      // Only constellation roots keep a hand-placed spot: drops what an older
-      // build pinned below a parent, and what a re-parenting left behind.
-      let pruned = false;
-      for (const id of [...pins.keys()]) if (parentOf.has(id)) pruned = pins.delete(id) || pruned;
-      if (pruned) savePins();
-      viewNodes.forEach((n) => {
-        const p = placed.get(n.id);
-        if (!p) return;
-        const o = totalOffset(n.id, parentOf, pins);
-        n.seedX = p.x;
-        n.seedY = p.y;
-        n.tx = p.x + o.dx;
-        n.ty = p.y + o.dy;
-        n.branch = p.root;
-        n.rest = p.parentDistance;
-        // Seed x/y from the target the FIRST time only (no fly-in from 0,0).
-        if (n.x == null) n.x = p.x;
-        if (n.y == null) n.y = p.y;
+    function canvasScene(): AgentsCanvasScene {
+      return {
+        nodes: state.nodes.map((node) => ({
+          id: node.id,
+          name: nodeName(node),
+          kind: node.isMain ? 'main' : node.pole ? 'workspace' : 'agent',
+          workspace: node.workspace ?? null,
+          project: node.project?.toLowerCase() ?? null,
+          state: liveStatesRef.current.get(node.id) ?? 'idle',
+          hidden: hiddenOwnerRef.current.has(node.id),
+          folded: foldParents.has(node.id) && isFolded(node),
+          hiddenCount: node.hiddenBelow ?? 0,
+          pinned: pins.has(node.id),
+        })),
+        links: state.links.map((l) => ({ source: nodeId(l.source), target: nodeId(l.target) })),
+        workspaces,
+        projects,
+        workspace: workspaceRef.current === ALL_WORKSPACES ? null : workspaceRef.current,
+      };
+    }
+
+    /**
+     * The node a region moves with: its anchor, else the node it hands drops
+     * to, else the first node laid out inside it. A pin, a drag or a push
+     * moves that node, and the region with it.
+     */
+    function regionOwner(region: NonNullable<AgentsCanvasLayout['regions']>[number]): string | null {
+      if (region.anchor) return region.anchor;
+      if (region.target) return region.target;
+      const { x, y, width, height } = region.bounds;
+      return viewNodes.find((n) => n.seedX != null && n.seedY != null
+        && n.seedX >= x && n.seedX <= x + width && n.seedY >= y && n.seedY <= y + height)?.id ?? null;
+    }
+
+    function positionedRegions() {
+      const regions = sceneLayout?.regions ?? [];
+      const offsets = new Map(viewNodes.map((node) => [
+        node.id, { dx: (node.tx ?? 0) - (node.seedX ?? 0), dy: (node.ty ?? 0) - (node.seedY ?? 0) },
+      ]));
+      return regions.map((region) => {
+        const owner = regionOwner(region);
+        const offset = owner ? offsets.get(owner) : null;
+        if (!offset?.dx && !offset?.dy) return region;
+        const { bounds } = region;
+        return { ...region, bounds: { ...bounds, x: bounds.x + offset.dx, y: bounds.y + offset.dy } };
       });
-      if (pins.size) restFromTargets();
-      // No link re-binding here: the simulation may still hold the previous
-      // nodes, and forceLink throws "node not found" on any id it cannot
-      // resolve. render() binds nodes then links, which also re-reads the
-      // rest lengths set above.
+    }
+
+    /** Span of the nodes' targets on screen, null before the first layout. */
+    function targetSpan(): CanvasBounds | null {
+      const placed = viewNodes.filter((n) => n.tx != null && n.ty != null);
+      if (!placed.length) return null;
+      const xs = placed.map((n) => n.tx!);
+      const ys = placed.map((n) => n.ty!);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+    }
+
+    /** Union of the style's regions, null without any. */
+    function boardBounds(): CanvasBounds | null {
+      const regions = sceneLayout?.regions ?? [];
+      if (!regions.length) return null;
+      const x = Math.min(...regions.map((r) => r.bounds.x));
+      const y = Math.min(...regions.map((r) => r.bounds.y));
+      return {
+        x, y,
+        width: Math.max(...regions.map((r) => r.bounds.x + r.bounds.width)) - x,
+        height: Math.max(...regions.map((r) => r.bounds.y + r.bounds.height)) - y,
+      };
+    }
+
+    function paintStyle() {
+      if (!surfaces || !sceneLayout || !activeStyle?.paint) return;
+      try {
+        activeStyle.paint(surfaces, canvasScene(), { ...sceneLayout, regions: positionedRegions() });
+      } catch (error) {
+        console.error('[agents] canvas style paint failed', error);
+        activeStyle = null;
+        surfaces.replaceChildren();
+        applyFilter(false);
+      }
+    }
+
+    function layoutStar() {
+      const parentOf = pins.size ? hierarchy() : new Map<string, string>();
+      // Roots keep their hand-placed spots. Reparenting releases their pins.
+      let pruned = false;
+      for (const id of pins.keys()) if (parentOf.has(id)) pruned = pins.delete(id) || pruned;
+      if (pruned) savePins();
+
+      sceneLayout = null;
+      if (activeStyle) {
+        try {
+          sceneLayout = activeStyle.layout(canvasScene(), { x: 0, y: 0, width: W, height: H });
+        } catch (error) {
+          console.error('[agents] canvas style layout failed', error);
+          activeStyle = null;
+          surfaces?.replaceChildren();
+        }
+      }
+      const positions = sceneLayout?.positions;
+      const held = holdsNodesStill(activeStyle);
+      // Where the held nodes stand now: a ring that grows takes them along from there.
+      const from = new Map<Node, CanvasPoint>();
+      if (held) for (const n of viewNodes) if (n.x != null && n.y != null) from.set(n, { x: n.x, y: n.y });
+      const radial = viewNodes.every((n) => positions?.has(n.id)) ? null : constellationLayout(
+        viewNodes,
+        viewLinks.map((l) => ({ source: nodeId(l.source), target: nodeId(l.target) })),
+        { scale: layoutScale(), cx: W / 2, cy: (H - consoleH) / 2 + 16, preferCenter: mainName, previous: frames, orderKey: (id) => layoutKeys.get(id) ?? id },
+      );
+      if (radial) frames = radial.frames;
+      viewNodes.forEach((n) => {
+        const radialPoint = radial?.placed.get(n.id);
+        const point = positions?.get(n.id) ?? radialPoint;
+        if (!point) return;
+        const o = totalOffset(n.id, parentOf, pins);
+        n.seedX = point.x;
+        n.seedY = point.y;
+        n.tx = point.x + o.dx;
+        n.ty = point.y + o.dy;
+        n.branch = radialPoint?.root;
+        n.rest = radialPoint?.parentDistance;
+        // Bounded layouts and their surfaces resize together.
+        if (activeStyle?.precise || n.x == null) n.x = n.tx;
+        if (activeStyle?.precise || n.y == null) n.y = n.ty;
+      });
+      if (sceneLayout?.positions.size || pins.size) restFromTargets();
+      if (held) holdOnSpots(from, circleRingOf(sceneLayout));
+      else if (holding) releaseHeld();
+      if (activeStyle?.precise) renderer.tick();
+    }
+
+    // ─── Circle: every node held on its spot, the ring drawn under them ───
+    // Held by fx/fy, so the forces never move them; when the ring grows (an
+    // agent unfolded) the nodes and the ring glide to their new places together.
+    function stopGlide() {
+      glide?.stop();
+      glide = null;
+    }
+    function holdOnSpots(from: ReadonlyMap<Node, CanvasPoint>, ring: CircleRing | null) {
+      stopGlide();
+      holding = true;
+      const moves = viewNodes.flatMap((n) => {
+        if (n.tx == null || n.ty == null) return [];
+        return [{ n, a: from.get(n) ?? { x: n.tx, y: n.ty }, b: { x: n.tx, y: n.ty } }];
+      });
+      const ringFrom = circleRing.shown;
+      const place = (k: number) => {
+        for (const { n, a, b } of moves) {
+          n.fx = n.x = a.x + (b.x - a.x) * k;
+          n.fy = n.y = a.y + (b.y - a.y) * k;
+        }
+        circleRing.draw(ring && ringFrom && k < 1
+          ? { x: ringFrom.x + (ring.x - ringFrom.x) * k, y: ringFrom.y + (ring.y - ringFrom.y) * k, r: ringFrom.r + (ring.r - ringFrom.r) * k }
+          : ring);
+        renderer.tick();
+      };
+      const far = moves.some(({ a, b }) => Math.hypot(b.x - a.x, b.y - a.y) > 0.5)
+        || (!!ring && !!ringFrom && Math.abs(ring.r - ringFrom.r) > 0.5);
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      if (!far || still) { place(1); return; }
+      place(0);
+      const timer = d3.timer((elapsed) => {
+        const t = Math.min(1, elapsed / GLIDE_MS);
+        place(d3.easeCubicInOut(t));
+        if (t === 1) { timer.stop(); if (glide === timer) glide = null; }
+      });
+      glide = timer;
+    }
+    /** The Circle after a drag: every node goes from where it stands back to its spot, the ring unchanged. */
+    function backToSpots(carried?: Node) {
+      if (!holding) return;
+      const holdAll = () => {
+        const from = new Map<Node, CanvasPoint>();
+        for (const n of viewNodes) if (n.x != null && n.y != null) from.set(n, { x: n.x, y: n.y });
+        holdOnSpots(from, circleRing.shown);
+      };
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      if (!carried || still || carried.x == null || carried.y == null || carried.tx == null || carried.ty == null) { holdAll(); return; }
+      // The carried node glides home on its own; its sub-tree, let go, trails
+      // after it on the anchors as during the drag, so the branches bend the
+      // way it goes. Once they have caught up, everything is held again.
+      stopGlide();
+      const below = descendantsOf(carried.id, hierarchy());
+      // Their spots on the ring; on the way home they aim at them offset by
+      // where the node still is, as during the drag, so the node leads and
+      // pulls them rather than racing them home.
+      const trail = viewNodes.flatMap((n) => below.has(n.id) && n.tx != null && n.ty != null ? [{ n, spot: { x: n.tx, y: n.ty } }] : []);
+      for (const { n } of trail) { n.fx = null; n.fy = null; }
+      const a = { x: carried.x, y: carried.y };
+      const b = { x: carried.tx, y: carried.ty };
+      sim.alphaTarget(0.3).restart();
+      const timer = d3.timer((elapsed) => {
+        const k = Math.min(1, elapsed / GLIDE_MS);
+        const e = d3.easeCubicOut(k);
+        carried.fx = carried.x = a.x + (b.x - a.x) * e;
+        carried.fy = carried.y = a.y + (b.y - a.y) * e;
+        for (const { n, spot } of trail) {
+          n.tx = spot.x + (carried.x - b.x);
+          n.ty = spot.y + (carried.y - b.y);
+        }
+        // forceX/forceY read the targets once: re-aim them, as the drag does.
+        if (trail.length) reaimAnchors(sim, anchorX, anchorY);
+        if (elapsed < GLIDE_MS + TRAIL_SETTLE_MS) return;
+        timer.stop();
+        if (glide === timer) glide = null;
+        sim.alphaTarget(0);
+        holdAll();
+      });
+      glide = timer;
+    }
+    /** Lets every node go: no style but the Circle holds one. */
+    function releaseHeld() {
+      stopGlide();
+      holding = false;
+      for (const n of state.nodes) { n.fx = null; n.fy = null; }
+      circleRing.draw(null);
     }
 
     /**
@@ -1312,8 +1788,8 @@ export function AgentsClient() {
      * visible zone (above the console). Called by the floating button and,
      * deferred, after every re-layout (giving the forces time to settle).
      */
-    function fitNodes(nodes: Node[], animate = true, maxScale = 2) {
-      if (!nodes.length) return;
+    function fitNodes(nodes: Node[], regions: readonly CanvasBounds[], animate = true, maxScale = 2) {
+      const density = densityNow();
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -1322,17 +1798,30 @@ export function AgentsClient() {
         const x = n.x ?? n.tx;
         const y = n.y ?? n.ty;
         if (x == null || y == null) return;
-        const r = n.isMain ? 56 : 38; // halo + label margin
+        const r = nodeGeometry(n.isMain, density.node).fit; // halo + label margin
         if (x - r < minX) minX = x - r;
         if (x + r > maxX) maxX = x + r;
         if (y - r < minY) minY = y - r;
         if (y + r > maxY) maxY = y + r;
       });
+      for (const region of regions) {
+        minX = Math.min(minX, region.x);
+        minY = Math.min(minY, region.y);
+        maxX = Math.max(maxX, region.x + region.width);
+        maxY = Math.max(maxY, region.y + region.height);
+      }
       if (!Number.isFinite(minX)) return;
       const bw = Math.max(1, maxX - minX);
       const bh = Math.max(1, maxY - minY);
-      const pad = 72;
-      const inset = topInset();
+      const pad = regions.length ? 24 : density.fitPad;
+      const inset = topInset() + (regions.length ? 50 : 0);
+      // Bounded regions only need to clear what floats at the bottom: the
+      // view selector climbs above the action bar below 2xl, then below lg.
+      // What is painted there is measured; the numbers only stand in before it is.
+      const row = bottomRowRise();
+      const chrome = row > 0 ? row + 12 : !regions.length ? consoleH : W >= 1536 ? 108 : W >= 1024 ? 124 : 160;
+      // The workspace selector stands at the bottom centre: the frame stops above what of it stands, cards lowered or not.
+      const bottom = Math.max(chrome, selectorRise());
       const railBounds = (zone: string) => document.querySelector(`[data-widget-zone="${zone}"]`)?.getBoundingClientRect();
       const leftRail = railBounds('agents.left.widget');
       const rightRail = railBounds('agents.right.widget');
@@ -1340,44 +1829,27 @@ export function AgentsClient() {
       const left = W >= 1024 && leftRail ? nav + leftRail.width + 32 : nav;
       const right = W >= 1024 && rightRail ? rightRail.width + 32 : 0;
       const availW = Math.max(1, W - left - right - pad * 2);
-      const availH = Math.max(1, H - inset - consoleH - pad * 2);
-      const scale = Math.max(0.12, Math.min(maxScale, Math.min(availW / bw, availH / bh)));
-      const bcx = (minX + maxX) / 2;
-      const bcy = (minY + maxY) / 2;
+      const availH = Math.max(1, H - inset - bottom - pad * 2);
+      const fits = Math.min(maxScale, Math.min(availW / bw, availH / bh));
+      const scale = Math.max(density.minFit, fits);
+      // Held above what would fit, the graph overflows: frame the main agent rather than the middle of the whole.
+      const main = scale > fits && density !== DESKTOP_DENSITY ? nodes.find((n) => n.isMain) : undefined;
+      const bcx = main?.x ?? main?.tx ?? (minX + maxX) / 2;
+      const bcy = main?.y ?? main?.ty ?? (minY + maxY) / 2;
       const tx = left + (W - left - right) / 2 - scale * bcx;
-      const ty = inset + (H - inset - consoleH) / 2 - scale * bcy;
+      const ty = inset + (H - inset - bottom) / 2 - scale * bcy;
       const t = d3.zoomIdentity.translate(tx, ty).scale(scale);
+      svg.interrupt();
       if (animate) svg.transition().duration(550).call(zoom.transform, t);
       else svg.call(zoom.transform, t);
     }
 
     // Global fit (the whole constellation) — floating button + after re-layout.
     function fitToView(animate = true) {
-      fitNodes(viewNodes, animate, 2);
-    }
-
-    // Dims nodes/links outside workspace `ws` ('all' = everything at full
-    // opacity). `_main` (the hub, shared by all) always stays at full
-    // opacity.
-    function applyDim(ws: string) {
-      const DIM = 0.1;
-      const op = (vis: boolean) => (ws === 'all' || vis ? 1 : DIM);
-      gNodes
-        .selectAll<SVGGElement, Node>('g.node')
-        .transition()
-        .duration(400)
-        .style('opacity', (d) => op(!!d.isMain || d.workspace === ws));
-      // A link "belongs" to its child's workspace (target = sub-node).
-      // ⚠ We only touch `.link` (the solid stroke). `.link-flow` is a
-      // dashed stroke driven by its own CSS (opacity:0 by default, .on→.85
-      // for the flow animation): forcing an opacity here would make it
-      // permanently visible → fake "dashed links".
-      const linkOp = (d: any) => op((d.target as Node)?.workspace === ws);
-      gLinks
-        .selectAll<SVGPathElement, any>('path.link')
-        .transition()
-        .duration(400)
-        .style('opacity', linkOp);
+      // The Circle's ring is framed whole, its sides included where no node stands.
+      const ring = holding ? circleRingOf(sceneLayout) : null;
+      const ringBounds = ring ? [{ x: ring.x - ring.r, y: ring.y - ring.r, width: 2 * ring.r, height: 2 * ring.r }] : [];
+      fitNodes(viewNodes, [...positionedRegions().map((region) => region.bounds), ...ringBounds], animate);
     }
 
     /** Frames the agents of the project the URL names, once: `false` while none is drawn. */
@@ -1387,89 +1859,34 @@ export function AgentsClient() {
       const zone = viewNodes.filter((n) => n.project?.toLowerCase() === slug);
       if (!zone.length) return false;
       projectFocusRef.current = null;
-      fitNodes(zone, true, 1.1);
+      fitNodes(zone, [], true, 1.1);
       return true;
     }
 
-    // Workspace toggle: reframes the camera on the zone + dims the rest,
-    // WITHOUT re-layouting (positions are stable). 'all' = global fit,
-    // everything at full opacity. A named workspace with no node →
-    // fallback to global fit.
-    function focusWorkspace() {
+    // The workspace switch keeps node positions stable and reframes the
+    // camera. It only moves the camera: every other workspace stays as
+    // visible and as clickable as the selected one (a product decision).
+    // Membership is the styles' own (an agent without a project belongs to
+    // its manager's workspace).
+    function focusWorkspace(animate = true) {
       const ws = workspaceRef.current;
-      applyDim(ws);
-      if (ws === 'all') {
-        fitToView(true);
+      paintStyle();
+      if (ws === ALL_WORKSPACES) {
+        fitToView(animate);
         return;
       }
-      const zone = viewNodes.filter((n) => n.workspace === ws);
-      if (zone.length) fitNodes(zone, true, 1.1);
-      else fitToView(true);
+      const workspaceOf = sceneWorkspaceResolver(canvasScene());
+      const zone = viewNodes.filter((n) => isInWorkspace(workspaceOf(n.id), ws));
+      const regions = positionedRegions().filter((region) => isInWorkspace(region.workspace, ws)).map((region) => region.bounds);
+      if (zone.length || regions.length) fitNodes(zone, regions, animate, 1.1);
+      else fitToView(animate);
     }
 
-    /**
-     * Slightly-bowed ray from source to target — quadratic curve
-     * whose control point is offset perpendicular to the segment by
-     * ~14% of its length. Always bent to the "left" of the
-     * source→target vector so every ray bows in the same rotational
-     * direction around the hub for visual consistency.
-     */
-    function ray(source: Node, target: Node): string {
-      const sx = source.x ?? 0;
-      const sy = source.y ?? 0;
-      const tx = target.x ?? 0;
-      const ty = target.y ?? 0;
-      const dx = tx - sx;
-      const dy = ty - sy;
-      const len = Math.hypot(dx, dy);
-      if (len < 1) return `M ${sx} ${sy} L ${tx} ${ty}`;
-      // ⚠ Layout safeguard: the curvature (excursion ≈ offset/2 at the
-      // midpoint) must stay < layoutStar()'s sector `pad` margin, otherwise
-      // a link can overflow into the neighboring sector and reintroduce
-      // crossings. Do not increase this factor without widening `pad`
-      // accordingly.
-      const offset = len * 0.14;
-      const nx = -dy / len;
-      const ny = dx / len;
-      const cx = (sx + tx) / 2 + nx * offset;
-      const cy = (sy + ty) / 2 + ny * offset;
-      const [ax, ay] = trimmed(source, sx, sy, cx, cy);
-      const [bx, by] = trimmed(target, tx, ty, cx, cy);
-      return `M ${ax} ${ay} Q ${cx} ${cy} ${bx} ${by}`;
-    }
-
-    // A link stops at its node's disc, or past the caption when it arrives
-    // through it: nothing ever runs across a caption, so the text needs no
-    // rim — a rim in the page colour showed on a wallpaper.
-    function trimmed(d: Node, px: number, py: number, cx: number, cy: number): [number, number] {
-      const vx = cx - px;
-      const vy = cy - py;
-      const vl = Math.hypot(vx, vy) || 1;
-      const ux = vx / vl;
-      const uy = vy / vl;
-      const disc = (d.isMain ? 34 : 22) + 3;
-      let t = disc;
-      // Also when zoomed out: the caption comes back on hover.
-      const caption = nodeCaption(d);
-      if (caption && uy > 0) {
-        // Caption box, below the disc (dy 36/52, 10.5/12 px; width estimated per character).
-        const top = d.isMain ? 40 : 26;
-        const bottom = (d.isMain ? 56 : 40) + 3;
-        const half = (caption.length * (d.isMain ? 7.4 : 6.4)) / 2 + 4;
-        if (Math.abs((ux * top) / uy) < half) t = Math.max(t, Math.min(bottom / uy, half / Math.abs(ux || 1e-9)));
-      }
-      t = Math.min(t, vl);
-      return [px + ux * t, py + uy * t];
-    }
-
-    sim.on('tick', () => {
-      // One path per link, shared by the link and its flow overlay.
-      tickLinks.each(function (d: any) {
-        const path = ray(d.source as Node, d.target as Node);
-        this.setAttribute('d', path);
-        flowOf.get(d)?.setAttribute('d', path);
-      });
-      tickNodes.attr('transform', (d) => `translate(${d.x},${d.y})`);
+    fixedRateTicks(sim, () => {
+      renderer.tick();
+      halos.tick();
+      if (session) { if (session.candidate?.node) showRing(session.candidate); }
+      else if (found) showRing(found);
     });
 
     const onResize = () => {
@@ -1482,11 +1899,19 @@ export function AgentsClient() {
       // Recomputes the targets for the new layoutScale, then re-binds the
       // links (same nodes) so their rest lengths follow.
       layoutStar();
+      // Across the phone breakpoint the discs change size: redraw them.
+      if (densityNow() !== drawnDensity) render();
       // Same nodes, so no sim.nodes(): the anchors must be re-aimed by hand.
       reaimAnchors(sim, anchorX, anchorY);
-      (sim.force('link') as d3.ForceLink<Node, any>).links(viewLinks);
+      (sim.force('link') as d3.ForceLink<Node, GraphLink>).links(viewLinks);
       sim.alpha(0.4).restart();
-      fitToView(false);
+      focusWorkspace(false);
+      // The workspace selector takes its new place (beside the bottom row, or
+      // above it) once this resize is painted: if it moved, the frame follows.
+      const rise = selectorRise();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!disposed && Math.abs(selectorRise() - rise) > 1) focusWorkspace(false);
+      }));
     };
     // A gutter of the island workspace resizes the stage without resizing the window.
     const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
@@ -1495,33 +1920,139 @@ export function AgentsClient() {
     svg.attr('viewBox', `0 0 ${W} ${H}`);
 
     // Publishes focus-workspace for the workspace effect (cf. useEffect
-    // above): the toggle pans+dims, without re-layouting the whole
-    // constellation.
-    redrawRef.current = focusWorkspace;
-    fitRef.current = () => fitToView(true);
+    // above): the toggle pans, without re-layouting the whole constellation.
+    redrawRef.current = () => focusWorkspace();
     focusProjectRef.current = focusProject;
+    paintStyleRef.current = paintStyle;
+    updateStyleRef.current = () => {
+      activeStyle = styleRef.current;
+      // Nothing stays held from the Circle; applyFilter then re-binds the nodes
+      // and links (render), which re-reads every force's strength for the new
+      // style, reheats the simulation and hands the halos their new members.
+      releaseHeld();
+      svg.classed('nodes-held', holdsNodesStill(activeStyle));
+      pins = storedPins();
+      surfaces?.replaceChildren();
+      // Start from the new style's places: flying over from the old ones
+      // outlasts the deferred fit, which would frame the old scene.
+      for (const n of state.nodes) { n.x = undefined; n.y = undefined; }
+      applyFilter();
+    };
+    const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    // One stroke over every project, stored like folds made by hand. Folds
+    // when any shown project is open, unfolds everything otherwise: a fold
+    // hidden under a folded parent does not count, it cannot be seen.
+    function foldAllProjects() {
+      const nodes = foldable();
+      if (!nodes.length) return;
+      const hidden = hiddenOwnerRef.current;
+      const fold = nodes.some((n) => !hidden.has(n.id) && !isFolded(n));
+      const next = new Map(foldOverrides);
+      for (const n of nodes) {
+        if (fold === foldedByDefault(n)) next.delete(n.id);
+        else next.set(n.id, fold);
+      }
+      foldOverrides = next;
+      if (foldOverrides.size) machineScopedStorage(window.localStorage).setItem(FOLD_STORAGE_KEY, JSON.stringify(Object.fromEntries(foldOverrides)));
+      else machineScopedStorage(window.localStorage).removeItem(FOLD_STORAGE_KEY);
+      applyFilter(false);
+      // Exact places are final at once; the forces need a moment to settle.
+      scheduleFit(!reducedMotion(), activeStyle?.precise ? 0 : 450);
+    }
+    controlsRef.current = {
+      showAll: () => { cancelFit(); fitToView(!reducedMotion()); },
+      recenter: () => { cancelFit(); focusWorkspace(!reducedMotion()); },
+      foldAll: foldAllProjects,
+    };
+    // A deferred fit still pending would undo the frame just asked for.
+    function cancelFit() {
+      if (fitTimer != null) { window.clearTimeout(fitTimer); fitTimer = null; }
+    }
+
+    // ─── reveal an agent the page's search found ───
+    // Its folds open, then the camera centres it (the selected workspace stays:
+    // nothing outside it is dimmed), the attach ring lights it a moment, and its card opens.
+    /** The ring around the agent just found, followed on every tick. */
+    let found: Candidate | null = null;
+    let foundTimer: number | null = null;
+    /** Asked before the graph loaded: revealed once it has. */
+    let revealLater: string | null = null;
+    const FOUND_MS = 1800;
+
+    function frameAgent(id: string) {
+      const n = state.nodes.find((x) => x.id === id);
+      if (!n) return;
+      if (fitTimer != null) { window.clearTimeout(fitTimer); fitTimer = null; }
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      const k = d3.zoomTransform(svgEl!).k;
+      fitNodes([n], [], !still, Math.min(2.4, Math.max(1.4, k)));
+      const x = n.x ?? n.tx;
+      const y = n.y ?? n.ty;
+      if (x != null && y != null) {
+        found = { id: `found:${id}`, ring: ringOf(n, { x, y }), node: n };
+        showRing(found);
+        if (foundTimer != null) window.clearTimeout(foundTimer);
+        foundTimer = window.setTimeout(() => {
+          foundTimer = null;
+          if (found && ringKey === found.id && !session) showRing(null);
+          found = null;
+        }, FOUND_MS);
+      }
+      cardRef.current?.open(id);
+      gNodes.select<SVGGElement>(`g.node[data-id="${cssEscape(id)}"]`).node()?.focus({ preventScroll: true });
+    }
+
+    function revealAgent(id: string) {
+      const n = state.nodes.find((x) => x.id === id);
+      if (!n) { revealLater = id; return; }
+      revealLater = null;
+      const byId = new Map(state.nodes.map((x) => [x.id, x]));
+      const open = foldsHiding(
+        [id],
+        state.links.map((l) => ({ source: nodeId(l.source), target: nodeId(l.target) })),
+        (fold) => { const x = byId.get(fold); return !!x && isFolded(x); },
+      );
+      if (open.length) {
+        for (const fold of open) foldOverrides.set(fold, false);
+        machineScopedStorage(window.localStorage).setItem(FOLD_STORAGE_KEY, JSON.stringify(Object.fromEntries(foldOverrides)));
+        applyFilter(false);
+      }
+      // A node just unfolded gets a moment to leave its parent before the camera aims at it.
+      if (open.length) window.setTimeout(() => { if (!disposed) frameAgent(id); }, 280);
+      else frameAgent(id);
+    }
+    revealRef.current = revealAgent;
 
     // ─── load live agents and seed nodes ───
     // Rebuilds the master from the daemon: at mount, and after every edit made
     // from this page (pole created, agent moved). Existing Node objects are
     // reused by id, so a reload keeps positions instead of flying in again.
+    let loadVersion = 0;
     async function load(refit = true) {
+      const version = ++loadVersion;
       try {
         const [agentsRes, projectsRes, polesRes] = await Promise.all([
-          fetch('/api/ui/agents', { cache: 'no-store' }),
+          sharedGet('/api/ui/agents'),
           fetch('/api/ui/projects', { cache: 'no-store' }),
           fetch('/api/ui/workspaces', { cache: 'no-store' }),
         ]);
-        const j = agentsRes.ok ? await agentsRes.json() : { agents: [] };
+        if (!agentsRes.ok) return;
+        const j = await agentsRes.json();
         const pj = projectsRes.ok ? await projectsRes.json() : { projects: [] };
         const wj = polesRes.ok ? await polesRes.json() : { workspaces: [] };
-        const metaBySlug = new Map<string, { color?: string; icon?: string }>();
-        for (const p of (pj.projects ?? []) as Array<{ slug: string; color?: string; icon?: string }>) {
-          metaBySlug.set(p.slug.toLowerCase(), { color: p.color, icon: p.icon });
+        if (disposed || version !== loadVersion) return;
+        const metaBySlug = new Map<string, { name?: string; color?: string; icon?: string }>();
+        const activityBySlug = new Map<string, number>();
+        for (const p of (pj.projects ?? []) as Array<{ slug: string; name?: string; color?: string; icon?: string; last_activity?: number | null }>) {
+          metaBySlug.set(p.slug.toLowerCase(), p);
+          if (typeof p.last_activity === 'number') activityBySlug.set(p.slug.toLowerCase(), p.last_activity);
         }
         const poles = (wj.workspaces ?? []) as PoleRecord[];
         const live = (j.agents || []) as LiveAgent[];
         setPoles(poles);
+        setGraphProjects([...metaBySlug.keys()]);
+        setGraphActivity(activityBySlug);
+        if (polesRes.ok) setPolesLoaded(true);
 
         // Who sits at the centre: the agent the daemon flags as main. An empty
         // seat stays empty: falling back to the first agent of the list drew a
@@ -1529,6 +2060,27 @@ export function AgentsClient() {
         mainName = mainAgentOf(live, poles.map((p) => p.lead_agent));
         const hierarchy = resolveHierarchy(live, poles, mainName);
         rootAgents = new Set(live.filter((a) => !hierarchy.parentOf.get(a.name)).map((a) => a.name));
+        // In the order of the wheel's cards, from the same list: the arrangements lay them out that way.
+        const cardOrder = workspaceCardOrder(workspaceChoices({
+          agents: live, workspaces: poles, projects: [...metaBySlug.keys()], hierarchy, labels: { all: '', unassigned: '' },
+        }));
+        const rank = (slug: string) => { const at = cardOrder.indexOf(slug); return at < 0 ? cardOrder.length : at; };
+        workspaces = [...poles].sort((a, b) => rank(a.slug) - rank(b.slug)).map((pole) => ({
+          key: pole.slug, label: pole.name, color: pole.color,
+          target: hierarchy.leadOfWorkspace.get(pole.slug) ?? workspaceNodeId(pole.slug),
+        }));
+        const projectKeys = new Set([...metaBySlug.keys(), ...hierarchy.workspaceOfProject.keys()]);
+        for (const { project } of live) if (project) projectKeys.add(project.toLowerCase());
+        projects = [...projectKeys].map((key) => {
+          const meta = metaBySlug.get(key);
+          return {
+            key, label: meta?.name || key, color: meta?.color || null, icon: meta?.icon || null,
+            workspace: hierarchy.workspaceOfProject.get(key) ?? null,
+            target: hierarchy.leadOfProject.get(key) ?? null,
+          };
+        });
+        projectLabelsRef.current = new Map(projects.map((project) => [project.key, project.label]));
+        projectMetaRef.current = new Map(projects.map((project) => [project.key, { label: project.label, color: project.color }]));
         const previous = new Map(state.nodes.map((n) => [n.id, n]));
         const nodes: Node[] = [];
         for (const a of live) {
@@ -1537,6 +2089,7 @@ export function AgentsClient() {
           n.isMain = isMain;
           n.kind = isMain ? a.kind || 'main' : a.role || 'live';
           n.model = a.model || n.model;
+          n.displayName = agentLabel(a) === a.name ? null : agentLabel(a);
           n.project = a.project ?? null;
           n.live = true;
           n.reportsTo = a.reports_to ?? null;
@@ -1548,8 +2101,8 @@ export function AgentsClient() {
           n.face = graphNodeFace(a, meta);
           n.projectColor = meta?.color ?? null;
           n.projectIcon = meta?.icon ?? null;
-          // A pole lead belongs to its pole (it is not dimmed as foreign when
-          // the pole is focused) and wears the orchestrator's ring.
+          // A pole lead belongs to its pole (the camera frames it with the
+          // pole) and wears the orchestrator's ring.
           const led = hierarchy.workspaceOfLead.get(a.name) ?? null;
           n.hubOf = led;
           n.workspace = led ?? (proj ? hierarchy.workspaceOfProject.get(proj) ?? null : null);
@@ -1569,7 +2122,7 @@ export function AgentsClient() {
           n.lastAction = i18n('agentsPage.poleProjects', { count: ws.projects.length });
           nodes.push(n);
         }
-        const links: { source: any; target: any }[] = [];
+        const links: { source: string; target: string }[] = [];
         for (const [child, parent] of hierarchy.parentOf) {
           if (!parent) continue;
           links.push({ source: parent.kind === 'agent' ? parent.id : workspaceNodeId(parent.slug), target: child });
@@ -1587,10 +2140,17 @@ export function AgentsClient() {
         }
         knownAgents = new Set(live.map((a) => a.name));
         applyFilter(refit);
+        if (revealLater && nodes.some((x) => x.id === revealLater)) {
+          const id = revealLater;
+          // Once the first layout has spread: framed earlier, the node would still be flying out.
+          window.setTimeout(() => { if (!disposed) revealAgent(id); }, 400);
+          revealLater = null;
+        }
         setAgentNames(live.map((a) => a.name));
         setGraphAgents(live);
         setMainAgent(mainName);
       } catch (err) {
+        if (disposed || version !== loadVersion) return;
         // Never silent: an empty graph with nothing in the console is how
         // this failure hid on 26/09/2026.
         console.error('[agents] graph load failed', err);
@@ -1598,8 +2158,27 @@ export function AgentsClient() {
       }
     }
     loadRef.current = () => load(false);
-    const onAgentsChanged = () => { void load(false); };
+    const onAgentsChanged = (event: Event) => {
+      const rename = (event as CustomEvent<AgentRename | undefined>).detail;
+      if (rename) {
+        const { oldName, newName } = rename;
+        // Keep the live D3 node and its simulation state when the new list arrives.
+        const node = state.nodes.find((n) => n.id === oldName);
+        if (node) {
+          node.id = newName;
+          const orderKey = layoutKeys.get(oldName) ?? oldName;
+          layoutKeys.delete(oldName);
+          layoutKeys.set(newName, orderKey);
+        }
+        if (frames) rekeyAgent(frames, rename);
+        rekeyAgent(pins, rename);
+        rekeyAgent(foldOverrides, rename);
+        if (knownAgents?.delete(oldName)) knownAgents.add(newName);
+      }
+      void load(false);
+    };
     window.addEventListener(AGENTS_CHANGED_EVENT, onAgentsChanged);
+    window.addEventListener(AGENTS_STRUCTURE_CHANGED_EVENT, onAgentsChanged);
 
     function toggleNodeFold(id: string) {
       const n = state.nodes.find((x) => x.id === id);
@@ -1607,9 +2186,13 @@ export function AgentsClient() {
       foldOverrides = toggleFold(foldOverrides, id, isFolded(n), foldedByDefault(n));
       if (foldOverrides.size) machineScopedStorage(window.localStorage).setItem(FOLD_STORAGE_KEY, JSON.stringify(Object.fromEntries(foldOverrides)));
       else machineScopedStorage(window.localStorage).removeItem(FOLD_STORAGE_KEY);
-      // The camera stays on the node the user is working on.
+      // The camera stays on the node the user is working on, unless the
+      // style's board changed size: then the whole board moved, and is refitted.
+      // A board without regions is the span of its exact places.
+      const board = () => JSON.stringify(boardBounds() ?? targetSpan());
+      const before = board();
       applyFilter(false);
-      applyDim(workspaceRef.current);
+      if (activeStyle?.precise && board() !== before) scheduleFit();
     }
     foldRef.current = {
       info: (id) => {
@@ -1649,6 +2232,8 @@ export function AgentsClient() {
         const { missions } = await r.json();
         state.totalCost = 0;
         state.totalEvents = 0;
+        missionTitlesRef.current = new Map((missions as MissionTitleFields[]).map((m) => [m.id, missionDisplayTitle(m)]));
+        beams.setDelegations(delegationsUnderWay(missions as DelegatedMission[]));
         state.nodes.forEach((n) => {
           const mine = missions.filter((m: any) => m.agent_name === n.id);
           n.events = mine.reduce((s: number, m: any) => s + (m.event_count || 0), 0);
@@ -1667,12 +2252,6 @@ export function AgentsClient() {
           cost: state.totalCost,
         };
         setStats((prev) => (prev.active === next.active && prev.events === next.events && prev.cost === next.cost ? prev : next));
-        if (readoutRef.current) {
-          // Counts = what's actually displayed (filtered view), not the
-          // master, so the readout follows the selected workspace.
-          const subs = Math.max(0, viewNodes.length - 1);
-          readoutRef.current.textContent = i18n('agentsPage.graph.readout', { nodes: viewNodes.length, edges: viewLinks.length, subagents: subs });
-        }
         const names = state.nodes.map((n) => n.id);
         setAgentNames((prev) => (prev.length === names.length && prev.every((n, i) => n === names[i]) ? prev : names));
       } catch {}
@@ -1681,29 +2260,53 @@ export function AgentsClient() {
     refreshNodeStats();
 
     return () => {
+      disposed = true;
       window.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
       window.removeEventListener(AGENTS_CHANGED_EVENT, onAgentsChanged);
+      loadVersion += 1;
+      window.removeEventListener(AGENTS_STRUCTURE_CHANGED_EVENT, onAgentsChanged);
       clearInterval(statsTimer);
       if (fitTimer != null) window.clearTimeout(fitTimer);
       sim.stop();
-      svg.on('.zoom', null);
+      stopGlide();
+      circleRing.dispose();
+      renderer.dispose();
+      beams.dispose();
+      stopMessages();
+      svg.interrupt().on('.zoom', null);
       if (frame) cancelAnimationFrame(frame);
+      if (paintFrame) cancelAnimationFrame(paintFrame);
+      press.reset();
+      svgEl.removeEventListener('touchstart', onCanvasTouch, true);
       if (settleTimer != null) window.clearTimeout(settleTimer);
+      if (foundTimer != null) window.clearTimeout(foundTimer);
+      revealRef.current = null;
       redrawRef.current = null;
       focusProjectRef.current = null;
+      controlsRef.current = null;
+      paintStyleRef.current = null;
+      updateStyleRef.current = null;
     };
   }, []);
-
-  const poleChips = [{ slug: 'all', label: 'all' }, ...poles.map((p) => ({ slug: p.slug, label: p.name }))];
+  // After the D3 effect, which publishes `revealRef`: a request waiting for the canvas lands on it.
+  const revealAgent = useCallback((name: string) => revealRef.current?.(name), []);
+  useAgentsReveal(revealAgent);
+  useSelectorMask(layerRef, shieldRef, rootRef, !!mobileBar);
+  const topRightInset = useAgentsTopRightInset();
 
   return (
     // `h-full`: the route's height, the viewport's alone, an island's in the workspace (§1).
     <div ref={rootRef} className="relative z-[1] h-full overflow-hidden">
       {/* graph */}
+      {/* Masked under the workspace selector (cf. canvas-selector-mask), in the page's pixels: the mask is on this
+         box, which a zoom never scales, so it stays put while the stage inside moves. */}
+      <div ref={layerRef} className="fixed inset-0">
       {/* Its own compositor layer: a wheel zoom scales it (cf. paintZoom). */}
-      <div className="fixed inset-0 origin-top-left will-change-transform">
-        <svg ref={stageRef} id="graph" className="block h-full w-full" xmlns="http://www.w3.org/2000/svg">
+      <div className="absolute inset-0 origin-top-left will-change-transform">
+        {/* The Circle's halo, under the graph: a canvas paints its glow far cheaper than SVG filters (cf. canvas-circle-ring). */}
+        <canvas ref={ringCanvasRef} id="circle-ring" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
+        <svg ref={stageRef} id="graph" className="relative block h-full w-full" xmlns="http://www.w3.org/2000/svg">
           <defs>
             {/* Circular clip for image icons (project/agent logo as a URL).
                Radii aligned with node-core (main=30, sub=20). */}
@@ -1732,198 +2335,101 @@ export function AgentsClient() {
               <stop offset="60%" stopColor="rgba(245,158,11,.14)" />
               <stop offset="100%" stopColor="rgba(245,158,11,0)" />
             </radialGradient>
+            {/* Light and shade of an empty workspace's globe, over its flat colour. */}
+            <radialGradient id="g-sphere-light" cx="34%" cy="28%" r="62%">
+              <stop offset="0%" stopColor="#fff" stopOpacity={0.8} />
+              <stop offset="45%" stopColor="#fff" stopOpacity={0.14} />
+              <stop offset="100%" stopColor="#fff" stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="g-sphere-shade" cx="40%" cy="35%" r="75%">
+              <stop offset="50%" stopColor="#000" stopOpacity={0} />
+              <stop offset="100%" stopColor="#000" stopOpacity={0.45} />
+            </radialGradient>
           </defs>
           <g id="viewport">
+            <g id="halos" pointerEvents="none" />
+            <g id="surfaces" pointerEvents="none" />
             <g id="links" />
             <g id="flows" />
+            <g id="beams" pointerEvents="none" />
             <g id="nodes" />
+            <g id="attach-ring" pointerEvents="none" />
           </g>
+          {/* Above the graph, out of the zoom: what the mask hides under the selector is neither hovered nor clicked. */}
+          <path ref={shieldRef} data-selector-shield fill="none" pointerEvents="all" />
         </svg>
         {mascots.map((m) => createPortal(<LiveAgentMascot name={m.id} look={m.look} size={m.size} />, m.el, m.id))}
       </div>
-
-      {/* Shared TopBar (logo + nav + active-agents strip + theme
-          toggle), with the page's stats badge + Add Agent button
-          injected as `extra`. fixed top + z-[6] so it overlays the
-          full-screen canvas. */}
-      {/* Pole selector — centred under the top bar. Always shown: its last
-       *  chip creates a pole, which is how the first one gets made. The
-       *  selection only reframes and dims the graph; Kanban / Stats /
-       *  Missions stay global. */}
-        <div className="pointer-events-none fixed left-1/2 top-[calc(var(--timon-topbar-h)+14px)] z-[5] -translate-x-1/2 hidden flex-col items-center gap-1.5 md:flex">
-          {/* Workspace header chip — centered, aligned under the header */}
-          <div className="pointer-events-auto relative flex items-center justify-center rounded-xl bg-card/90 px-6 py-2 shadow-elev-1 backdrop-blur-sm">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-foreground">
-              {i18n('agentsPage.graph.workspace')}
-            </span>
-          </div>
-          {/* Toggles chip */}
-          <div className="pointer-events-auto flex flex-wrap justify-center gap-1 rounded-xl bg-card/90 px-2 py-1.5 shadow-elev-1 backdrop-blur-sm">
-            {poleChips.map((w) => (
-              <button
-                key={w.slug}
-                type="button"
-                onClick={() => setWorkspace(w.slug)}
-                className={cn(
-                  'rounded-md px-2 py-0.5 text-[10.5px] transition-colors',
-                  workspace === w.slug
-                    ? 'bg-primary/15 text-primary'
-                    : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {w.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPoleDialog({ pole: null })}
-              title={i18n('agentsPage.newPole')}
-              aria-label={i18n('agentsPage.newPole')}
-              className="flex items-center gap-1 rounded-md bg-foreground/[0.05] px-2 py-0.5 text-[10.5px] text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-            >
-              <Plus className="size-3" />
-              {i18n('agentsPage.newPole')}
-            </button>
-          </div>
-        </div>
-      {/* Mobile pole chips — floating under the topbar */}
-        <div className="fixed left-[calc(var(--timon-nav-w)+8px)] top-[calc(var(--timon-topbar-h)+58px)] z-[5] flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card/80 px-1.5 py-1 shadow-lg backdrop-blur md:hidden">
-          <span className="px-1 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{i18n('agentsPage.graph.workspace')}</span>
-          {poleChips.map((w) => (
-            <button
-              key={w.slug}
-              type="button"
-              onClick={() => setWorkspace(w.slug)}
-              className={cn(
-                'rounded-md border px-2 py-0.5 text-[11px] transition-colors',
-                workspace === w.slug
-                  ? 'border-primary bg-primary/15 text-primary'
-                  : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {w.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => setPoleDialog({ pole: null })}
-            aria-label={i18n('agentsPage.newPole')}
-            className="flex items-center rounded-md border border-dashed border-border px-1.5 py-0.5 text-muted-foreground"
-          >
-            <Plus className="size-3" />
-          </button>
-        </div>
-
-
-
-      {/* tooltip */}
-      <div
-        ref={tipRef}
-        id="tooltip"
-        className="pointer-events-none fixed z-[9] min-w-[170px] rounded-lg border border-border bg-popover px-3 py-2.5 text-[11.5px] opacity-0 shadow-elev-3 transition-opacity"
-        style={{ transform: 'translate(-50%, -110%)' }}
-      >
-        <div className="flex items-center gap-2 text-[12.5px] font-semibold">
-          <span
-            className="swatch"
-            style={{ width: 8, height: 8, borderRadius: 2, background: 'hsl(var(--success))' }}
-          />
-          <span className="t-name" />
-        </div>
-        <div className="status mt-1 flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">
-          <span className="d size-1.5 rounded-full" style={{ background: 'hsl(var(--success))' }} />
-          <span className="t-status" />
-        </div>
-        <div className="t-last mt-1.5 truncate text-[10.5px] text-muted-foreground" />
       </div>
 
-      {seatCandidates && !orgOpen && (
-        <MainSeatNotice candidates={seatCandidates} className="fixed bottom-16 left-4 z-[5] w-[min(18rem,calc(100%-6rem))]" />
+      {Style && selectedEntry && (
+        <AgentsCanvasStyleContext.Provider value={activateStyle}>
+          <PluginBoundary key={selectedEntry.id} pluginId={selectedEntry.pluginId} fallback={null}>
+            <Style />
+          </PluginBoundary>
+        </AgentsCanvasStyleContext.Provider>
       )}
 
-      {/* Auto-fit: reframes the whole constellation into view. Top right, the
-          one corner no widget slot claims: at the bottom it sat on top of
-          the right-hand placeholder. */}
-      <button
-        type="button"
-        onClick={() => fitRef.current?.()}
-        title={i18n('agentsPage.autoFitView')}
-        aria-label={i18n('agentsPage.autoFitView')}
-        className="fixed right-4 top-[calc(var(--timon-topbar-h)+14px)] z-[5] flex size-9 items-center justify-center rounded-lg bg-card/90 text-muted-foreground shadow-elev-1 backdrop-blur transition-colors hover:bg-card hover:text-foreground"
-      >
-        <Maximize2 className="size-4" />
-      </button>
+      {mobileBar
+        ? <>
+          {mobileBar.center && createPortal(<WorkspaceSheetChip selector={workspaceSelector} />, mobileBar.center)}
+          {mobileBar.menu && createPortal(<>
+            <CanvasArrangementMenuItems styles={styles} active={selectedStyle?.key ?? null} select={selectStyle} />
+            {foldAllAction && <MenuActionItem icon={foldAllAction === 'fold' ? <ListCollapse /> : <ListTree />} onClick={() => controlsRef.current?.foldAll()}>{i18n(foldAllAction === 'fold' ? 'agentsPage.foldAllAgents' : 'agentsPage.unfoldAllAgents')}</MenuActionItem>}
+            <MenuActionItem data-agents-fit icon={<Scan />} onClick={() => controlsRef.current?.showAll()}>{i18n('agentsPage.showAllWorkspaces')}</MenuActionItem>
+            {workspace !== ALL_WORKSPACES && <MenuActionItem icon={<Focus />} onClick={() => controlsRef.current?.recenter()}>{i18n('agentsPage.recenterWorkspace')}</MenuActionItem>}
+          </>, mobileBar.menu)}
+        </>
+        : <>
+          {/* The style buttons at the bottom left, before the wheel in the page as on screen. */}
+          <CanvasStyleCorner>
+            <CanvasArrangementBar styles={styles} active={selectedStyle?.key ?? null} select={selectStyle} />
+            {selectedStyle && <CanvasStyleMenu styles={styles} active={selectedStyle} select={selectStyle} corner="bottom-left" />}
+          </CanvasStyleCorner>
+          <WorkspaceDock selector={workspaceSelector} />
+        </>}
 
-      {/* readout: 16px above the action bar, not 8, so it reads as a caption
-          of the canvas rather than a part of the bar. */}
-      <div
-        ref={readoutRef}
-        className="pointer-events-none fixed bottom-[4.5rem] left-1/2 -translate-x-1/2 z-[4] rounded-md bg-card/70 px-2.5 py-1 tabular-nums text-[10.5px] text-muted-foreground backdrop-blur"
-      >
-        {i18n('agentsPage.graph.readoutIdle')}
-      </div>
+      <NodeCardHost controller={cardRef} stageRef={stageRef} describe={describeNode} reload={reload} />
 
-      {/* Action bar — quick shortcuts above the event stream console.
-       *  On mobile the bar becomes horizontally scrollable (overflow-x-auto)
-       *  to avoid overflowing the viewport. We keep the creation actions +
-       *  the _main chat; the Kanban / Missions nav links live in the main
-       *  menu, not here. */}
-      {/* Ghost buttons in one bar: outlined buttons inside an outlined bar
-          were a box in a box. The plugins' own controls get the same look. */}
-      <div className="fixed bottom-4 left-1/2 z-[5] flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 overflow-x-auto rounded-xl bg-card/90 px-2 py-1.5 shadow-elev-2 backdrop-blur scrollbar-none [&_[data-slot-region]_button]:border-transparent [&_[data-slot-region]_button]:bg-transparent [&_[data-slot-region]_button]:shadow-none">
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium"
-          onClick={() => setShowNewTask(true)}
-        >
-          <ListTodo className="size-3.5" />
-          {i18n('agentsPage.graph.newTask')}
-        </Button>
-        <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium" asChild>
-          <Link
-            href="/edit?new=1"
-            onClick={(e) => {
-              e.preventDefault();
-              openAgentEditor({ isNew: true });
-            }}
+      {seatCandidates && !orgOpen && (
+        <MainSeatNotice candidates={seatCandidates} className="fixed bottom-[var(--timon-notices-bottom,4rem)] left-[calc(var(--timon-nav-w)+16px)] z-[5] w-[min(18rem,calc(100%-var(--timon-nav-w)-2rem))]" />
+      )}
+
+      {/* Marked for the corner fade, which measures it (cf. canvas-corner-fade). */}
+      <div data-agents-canvas-controls className={cn('fixed top-[calc(var(--timon-topbar-h)+12px)] z-[5] flex gap-2', topRightInset)}>
+        {/* On a computer the style menu stands with the arrangements, at the bottom left. */}
+        {mobileBar && selectedStyle && <CanvasStyleMenu
+          styles={styles}
+          active={selectedStyle}
+          select={selectStyle}
+        />}
+        {/* On a phone these controls are entries of the bottom bar's "⋯" menu. */}
+        {!mobileBar && <TooltipProvider delayDuration={300} skipDelayDuration={300}>
+          {foldAllAction && <CanvasControl
+            label={i18n(foldAllAction === 'fold' ? 'agentsPage.foldAllAgents' : 'agentsPage.unfoldAllAgents')}
+            onClick={() => controlsRef.current?.foldAll()}
           >
-            <UserPlus className="size-3.5" />
-            {i18n('agentsPage.graph.newAgent')}
-          </Link>
-        </Button>
-        {/* Controls of plugins (agent import, export): nothing painted when empty. */}
-        <SlotRegion name="agents.toolbar" className="flex shrink-0 items-center gap-2" />
-        <TeamPackPicker />
-        <Button
-          size="sm"
-          variant={orgOpen ? 'default' : 'ghost'}
-          className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium"
-          onClick={() => setOrgOpen((v) => !v)}
-          aria-pressed={orgOpen}
-        >
-          <ListTree className="size-3.5" />
-          {i18n('agentsPage.orgTitle')}
-        </Button>
-        <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium" asChild>
-          <Link href="/chat">
-            <MessageSquare className="size-3.5" />
-            {i18n('chatEntry.openMain')}
-          </Link>
-        </Button>
-        {/* Mobile-only: opens the event-stream sidebar. On desktop it's
-         *  already always visible so the button is hidden. */}
-
+            {/* A list folding into its first rows, or opening on its branches: the hierarchy, not a sort. */}
+            {foldAllAction === 'fold' ? <ListCollapse className="size-4" /> : <ListTree className="size-4" />}
+          </CanvasControl>}
+          <CanvasControl label={i18n('agentsPage.showAllWorkspaces')} onClick={() => controlsRef.current?.showAll()}>
+            {/* An empty frame: everything fitted into view, not the window going full screen. */}
+            <Scan className="size-4" />
+          </CanvasControl>
+          <CanvasControl
+            label={i18n('agentsPage.recenterWorkspace')}
+            disabledReason={workspace === ALL_WORKSPACES ? i18n('agentsPage.recenterNeedsWorkspace') : null}
+            onClick={() => controlsRef.current?.recenter()}
+          >
+            {/* The same frame on one point: the workspace in force. */}
+            <Focus className="size-4" />
+          </CanvasControl>
+        </TooltipProvider>}
       </div>
-
-
-
-      {/* Mobile only: FAB + bottom sheet to list and search the .main agents. */}
-      <MobileAgentList />
 
       <OrgTree
         open={orgOpen}
-        onOpenChange={setOrgOpen}
+        onOpenChange={(open) => organization?.setOpen(open)}
         agents={graphAgents}
         poles={poles}
         hierarchy={hierarchy}
@@ -1935,6 +2441,7 @@ export function AgentsClient() {
       />
       {menu && (
         <NodeMenu
+          key={menu.id}
           target={menu}
           agents={graphAgents}
           poles={poles}
@@ -1948,41 +2455,71 @@ export function AgentsClient() {
           onReportsTo={onReportsTo}
           onMovePole={onMovePole}
           onEditPole={(pole) => setPoleDialog({ pole })}
+          workspaceMenu={(pole) => ({
+            focused: workspace === pole.slug,
+            canManage: canManageWorkspaces,
+            onRename: () => setPoleDialog({ pole, mode: 'rename-workspace' }),
+            onColor: () => setPoleDialog({ pole, mode: 'color-workspace' }),
+            onFocus: () => setWorkspace(workspace === pole.slug ? ALL_WORKSPACES : pole.slug),
+          })}
           onDuplicate={setDuplicateOf}
+          onRename={setRenameOf}
         />
       )}
       {duplicateOf && <DuplicateAgentDialog source={duplicateOf} onClose={() => setDuplicateOf(null)} />}
+      {renameOf && <RenameAgentDialog agent={renameOf} onClose={() => setRenameOf(null)} />}
       {poleDialog && (
         <PoleDialog
           pole={poleDialog.pole}
+          mode={poleDialog.mode}
           agents={agentNames}
           onClose={() => setPoleDialog(null)}
           onSaved={reload}
         />
       )}
 
-      {showNewTask && (
-        <TaskFormModal
-          agents={agentNames.map((n) => ({ name: n }))}
-          onClose={() => setShowNewTask(false)}
-          onSaved={() => { setShowNewTask(false); }}
-        />
-      )}
-
-
-
-
       <style>{`
-        #tooltip.on { opacity: 1; }
+        ${WORKSPACE_HALO_CSS}
+        ${EMPTY_SPHERE_CSS}
         /* The node-core circle is dark in BOTH themes (radial gradient
            g-sub / g-main on a near-black base), so the label needs to
            stay light regardless of theme — --foreground flips to
            near-black in light mode and the text disappeared. */
         .node-label { font: 600 11px var(--font-sans), system-ui, sans-serif; letter-spacing: .04em; fill: hsl(0 0% 96% / 0.88); pointer-events: none; user-select: none; }
         .node-label.main { font-size: 12.5px; fill: hsl(0 0% 100%); font-weight: 600; }
-        /* The node a dragged node would be dropped onto. */
-        g.node.drop-target .node-core { stroke: hsl(var(--primary)) !important; stroke-width: 3.5 !important; }
-        g.node.drop-target .halo { opacity: 0.95 !important; }
+        /* The one target a dragged agent would attach to: a soft glowing pulse,
+           still for those who ask the system for less motion. */
+        .attach-ring {
+          fill: none; stroke: hsl(var(--primary)); stroke-width: 3; vector-effect: non-scaling-stroke;
+          filter: drop-shadow(0 0 6px hsl(var(--primary) / 0.75));
+          animation: attach-pulse 1.3s ease-in-out infinite;
+        }
+        @keyframes attach-pulse {
+          0%, 100% { stroke-opacity: 0.95; stroke-width: 3; }
+          50% { stroke-opacity: 0.5; stroke-width: 5.5; }
+        }
+        @media (prefers-reduced-motion: reduce) { .attach-ring { animation: none; } }
+        /* The Circle's halo reads the theme's primary colour from its own \`color\` (cf. canvas-circle-ring). */
+        #circle-ring { color: hsl(var(--primary)); }
+        /* On the Circle a node is carried, then glides back to its spot. */
+        #graph.nodes-held g.node { cursor: grab; }
+        /* A finger lifts the node, by moving or by resting: the node says it is held,
+           grown past the fingertip and trembling, still for those who ask
+           the system for less motion. */
+        g.node.lifted .node-core { stroke: hsl(var(--primary)) !important; stroke-width: 3 !important; }
+        g.node.lifted > * { transform-box: view-box; transform-origin: 0 0; scale: 1.18; animation: node-lift-wiggle .28s ease-in-out infinite alternate; }
+        @keyframes node-lift-wiggle { from { rotate: -4deg; } to { rotate: 4deg; } }
+        @media (prefers-reduced-motion: reduce) { g.node.lifted > * { animation: none; } }
+        /* The canvas is the finger's: no callout, no selection, no browser pan or zoom. */
+        #graph { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
+        /* While a finger pans, pinches or carries a node, what animates on its
+           own (flows, pulses, globes) holds still: each frame
+           then repaints what the gesture moves and nothing else. The lifted
+           node and the attach ring keep moving: they are the gesture. */
+        #graph.gesturing * { animation-play-state: paused !important; }
+        #graph.gesturing :is(g.node.lifted > *, .attach-ring) { animation-play-state: running !important; }
+        g.node { outline: none; }
+        g.node:focus-visible .node-core { stroke: hsl(var(--ring)) !important; stroke-width: 3 !important; }
         /* A pole without a lead agent: a grouping, drawn hollow and dashed. */
         g.node.pole .node-core { fill: hsl(var(--card) / 0.6); stroke-dasharray: 4 3; stroke-width: 1.6; }
         g.node.pole .node-label { fill: hsl(var(--foreground) / 0.85); }
@@ -2021,10 +2558,11 @@ export function AgentsClient() {
         :root:not(.dark) #g-sub stop:last-child { stop-color: #33363a; }
         :root:not(.dark) #g-main stop:first-child { stop-color: #4d4340; }
         :root:not(.dark) #g-main stop:last-child { stop-color: #37302d; }
-        .link { stroke: hsl(var(--primary) / 0.4); stroke-width: 1.5; transition: stroke .2s ease, stroke-opacity .2s ease; fill: none; }
-        .link.active { stroke: hsl(var(--primary) / 0.85); stroke-width: 1.8; }
-        .link-flow { stroke: hsl(var(--primary)); stroke-width: 1.3; stroke-dasharray: 4 8; fill: none; opacity: 0; }
-        .link-flow.on { opacity: .85; animation: flow 1.1s linear infinite; }
+        :is(.link, .link-shared) { stroke: hsl(var(--primary) / 0.4); stroke-width: 1.5; transition: stroke .2s ease, stroke-opacity .2s ease, stroke-width .3s ease; fill: none; }
+        ${LINK_TONE_CSS}
+        ${BEAM_CSS}
+        :is(.link-flow, .link-flow-shared) { stroke: hsl(var(--primary)); stroke-width: 1.3; stroke-dasharray: 4 8; fill: none; opacity: 0; }
+        :is(.link-flow, .link-flow-shared).on { opacity: .85; animation: flow 1.1s linear infinite; }
         @keyframes flow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -36; } }
         .pulse-ring { fill: none; stroke: hsl(var(--success)); stroke-width: 1.2; opacity: 0; }
         .pulse-ring.on { animation: ring-pulse 1.4s ease-out infinite; }
@@ -2061,8 +2599,8 @@ export function AgentsClient() {
            pulse ring and the needs-action halo stay, they say the agent works. */
         g.node[data-head='mascot'] :is(.halo, .ring, .ring2) { display: none; }
         g.node[data-head='mascot'] .node-core { fill: transparent !important; }
-        /* Still outlined as a drop target: that ring answers a drag, it is not a frame. */
-        g.node[data-head='mascot']:not(.drop-target) .node-core { stroke: none !important; }
+        /* Still outlined while held for a touch drag: that answers the press, it is not a frame. */
+        g.node[data-head='mascot']:not(.lifted) .node-core { stroke: none !important; }
 
         /* Fine mission state, beside the ring: finished turn / open / cut. */
         .liveness-dot { visibility: hidden; stroke: hsl(var(--background)); stroke-width: 1.5; }

@@ -33,8 +33,9 @@ export type UsageEvent =
   | ({ name: 'onboarding_screen'; surface: UsageSurface; screen: string; action: OnboardingScreenAction } & OnboardingScreenDetail);
 
 export const USAGE_EVENT_ROUTE = '/api/ui/telemetry/event';
-/** Pages of a signed-out visitor: the daemon would refuse them anyway. */
-const SIGNED_OUT = /^\/(?:login|invite|confirm-email)(?:\/|$)/;
+/** Pages of a signed-out visitor, or of an invited person who owes the mailed
+ *  code (`/verify-email`): the daemon would refuse them anyway. */
+const SIGNED_OUT = /^\/(?:login|invite|confirm-email|verify-email)(?:\/|$)/;
 /** How often the reporter looks for a client-side navigation. */
 export const PAGE_POLL_MS = 1_000;
 /** At most one `ui_error` per section in this span: a render loop must not flood. */

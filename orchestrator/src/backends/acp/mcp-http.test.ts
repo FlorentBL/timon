@@ -18,7 +18,7 @@ process.on('exit', () => rmSync(TMP_HOME, { recursive: true, force: true }));
 
 const { defineProvider } = await import('./provider.js');
 const { announcedMcp } = await import('./driver.js');
-const { createAcpReplayPeer } = await import('../../../../packages/sdk/src/testing/acp-checks.js');
+const { createAcpReplayPeer } = await import('../../../../packages/provider-testing/src/acp-checks.js');
 type Services = Parameters<typeof defineProvider>[0];
 
 const STDIO = { type: 'stdio', name: 'local', command: 'node', args: ['s.mjs'], env: { K: 'v' } } as const;

@@ -144,10 +144,15 @@ export function accentPair(color: string | null | undefined): AccentPair {
  */
 export function accentVars(color: string | null | undefined): CSSProperties {
   const { light, dark } = accentPair(color);
-  // Alpha is appended to the hex, so a colour we could not parse (a CSS
-  // keyword, a variable) gets the opaque value rather than `redcc`.
-  const alpha = (value: string, suffix: string) =>
-    /^#[0-9a-f]{6}$/i.test(value) ? `${value}${suffix}` : value;
+  // Alpha is appended to the hex, or set on a theme token (`hsl(var(--x))`,
+  // what the hashed palette of an agent without a colour hands out): opaque,
+  // that token filled the whole disc and hid its initial. A colour we cannot
+  // parse otherwise (a CSS keyword) gets the opaque value rather than `redcc`.
+  const alpha = (value: string, suffix: string) => {
+    if (/^#[0-9a-f]{6}$/i.test(value)) return `${value}${suffix}`;
+    const token = /^hsl\(var\((--[\w-]+)\)\)$/.exec(value);
+    return token ? `hsl(var(${token[1]}) / ${(parseInt(suffix, 16) / 255).toFixed(2)})` : value;
+  };
   return {
     '--accent': light,
     '--accent-dark': dark,

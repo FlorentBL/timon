@@ -5,6 +5,8 @@
 
 > **PluginRealtime** = `object`
 
+Owner-only realtime transport, available from apiVersion 4.
+
 ## Methods
 
 ### publish()

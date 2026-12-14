@@ -9,6 +9,9 @@
     "./client": "./lib/client.js"
   },
   "files": ["lib", "icon.svg", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.31.0"
+  },
   "timon": {
     "id": "quota-monitor",
     "apiVersion": 17,

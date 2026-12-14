@@ -20,10 +20,10 @@ import { scopedDb } from '../users/scoped-db.js';
 
 import type {
   PluginUiDocument, PluginOwnUiDocument, PluginUiDocumentInput, PluginUiDocumentErrorCode,
-} from './contract/ui-documents.js';
+} from './sdk-contract/ui-documents.js';
 export type {
   PluginUiDocument, PluginOwnUiDocument, PluginUiDocumentInput, PluginUiDocumentErrorCode,
-} from './contract/ui-documents.js';
+} from './sdk-contract/ui-documents.js';
 
 export class PluginUiDocumentError extends Error {
   constructor(readonly code: PluginUiDocumentErrorCode, message: string = code) {

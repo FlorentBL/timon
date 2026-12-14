@@ -125,7 +125,9 @@ test('the beginner menu keeps the essentials and hides only advanced pages', () 
   const hidden = beginner.payload.hidden as string[];
   assert.ok(hidden.length > 0, 'the simpler screen does hide something');
   const kept = NAV_PAGES.map((p) => p.path).filter((p) => !hidden.includes(p));
-  for (const page of ['/', '/agents', '/bots', '/projects', '/kanban', '/brain']) assert.ok(kept.includes(page), page);
+  for (const page of ['/', '/agents', '/bots', '/kanban', '/brain']) assert.ok(kept.includes(page), page);
+  // The project grid is a view of `/agents`: no menu entry of its own to keep or hide.
+  assert.ok(!NAV_PAGES.some((p) => p.path === '/projects'));
   for (const page of ['/terminal', '/workflows', '/triggers', '/plugins']) assert.ok(hidden.includes(page), page);
 });
 

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-process-tree-'));
 const {
-  backgroundDescendants, cliBaseline, cliProcessPid, descendantsOf,
+  backgroundDescendants, cliBaseline, isLanguageServer, parsePsArgs, cliProcessPid, descendantsOf,
   parseCimCsv, parseProcStat, parsePsOutput, parseTasklistCsv, processImage, readProcessTable,
 } = await import('./process-tree.js');
 const { getHost } = await import('./index.js');
@@ -122,4 +122,57 @@ test('processImage names this very process', { skip: process.platform === 'linux
   const image = process.platform === 'win32' ? win32.basename(process.execPath) : basename(process.execPath);
   const name = processImage(getHost(), process.pid);
   assert.equal(name?.toLowerCase(), image.toLowerCase());
+});
+
+const withCmd = (pid: number, ppid: number, name: string, cmd: string) => ({ pid, ppid, name, cmd });
+
+test('a lazily started language server is plumbing, on Windows with its wrappers', () => {
+  const cli = 100;
+  const base = [proc(cli, 1, 'node.exe'), proc(101, cli, 'node.exe')];
+  const baseline = cliBaseline(base, cli);
+  const table = [
+    ...base,
+    withCmd(300, cli, 'cmd.exe', 'C:\\Windows\\system32\\cmd.exe /d /s /c pyright-langserver.cmd --stdio'),
+    withCmd(301, 300, 'conhost.exe', '\\??\\C:\\Windows\\system32\\conhost.exe 0x4'),
+    withCmd(302, 300, 'node.exe', '"C:\\Program Files\\nodejs\\node.exe" C:\\x\\pyright\\dist\\langserver.index.js --stdio'),
+  ];
+  assert.deepEqual(backgroundDescendants(table, cli, baseline), []);
+});
+
+test('a language server does not hide a real background job beside it', () => {
+  const cli = 100;
+  const baseline = cliBaseline([proc(cli, 1), proc(101, cli, 'node')], cli);
+  const table = [
+    proc(cli, 1), proc(101, cli, 'node'),
+    withCmd(300, cli, 'pyright-langserver', 'pyright-langserver --stdio'),
+    withCmd(400, cli, 'bash', 'bash -c "npm run dev"'), withCmd(401, 400, 'node', 'node server.js'),
+  ];
+  assert.deepEqual(backgroundDescendants(table, cli, baseline).map((p) => p.pid).sort(), [400, 401]);
+});
+
+test('a tool shell running a dev server and a language server stays background work', () => {
+  const cli = 100;
+  const baseline = cliBaseline([proc(cli, 1), proc(101, cli, 'node')], cli);
+  const table = [
+    proc(cli, 1), proc(101, cli, 'node'),
+    withCmd(400, cli, 'bash', 'bash -c "npm run dev & gopls"'),
+    withCmd(401, 400, 'node', 'node server.js'), withCmd(402, 400, 'gopls', 'gopls serve'),
+  ];
+  assert.deepEqual(backgroundDescendants(table, cli, baseline).map((p) => p.pid).sort(), [400, 401, 402]);
+});
+
+test('isLanguageServer is narrow: a mention in an argument or a dev server is not one', () => {
+  assert.equal(isLanguageServer(withCmd(1, 0, 'node', 'node /usr/lib/node_modules/typescript-language-server/lib/cli.mjs --stdio')), false, 'script is cli.mjs: by name only');
+  assert.equal(isLanguageServer(withCmd(1, 0, 'typescript-language-server', '/usr/bin/node /usr/bin/typescript-language-server --stdio')), true);
+  assert.equal(isLanguageServer(withCmd(1, 0, 'node', 'node /opt/pyright/langserver.index.js --stdio')), true);
+  assert.equal(isLanguageServer(withCmd(1, 0, 'bash', 'bash -c "npm test -- pyright-langserver"')), false);
+  assert.equal(isLanguageServer(withCmd(1, 0, 'node', 'node dev-server.js --stdio')), false);
+  assert.equal(isLanguageServer(proc(1, 0, 'gopls')), true);
+  assert.equal(isLanguageServer(proc(1, 0, 'node')), false);
+});
+
+test('parseCimCsv reads an optional command line with doubled quotes; parsePsArgs maps pid to args', () => {
+  const csv = '"10","4","cmd.exe","cmd /c ""a b"" --stdio"\r\n"11","10","node.exe",""\r\n';
+  assert.deepEqual(parseCimCsv(csv), [{ pid: 10, ppid: 4, name: 'cmd.exe', cmd: 'cmd /c "a b" --stdio' }, proc(11, 10, 'node.exe')]);
+  assert.equal(parsePsArgs('  5 /usr/bin/foo --x\n').get(5), '/usr/bin/foo --x');
 });

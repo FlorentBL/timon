@@ -11,6 +11,8 @@ import type { AccountUsageView } from '@/lib/account-usage';
 
 export type Agent = {
   name: string;
+  /** The name people read (`config.display_name`); null or absent: the identifier is shown. */
+  display_name?: string | null;
   backend?: string;
   model?: string;
   /** Explicit role from the agent config (coder/reviewer/…). */
@@ -131,7 +133,7 @@ export type SkillItem = {
 export type McpItem = {
   id: string;
   name?: string;
-  transport_type: 'stdio' | 'http' | 'external';
+  transport_type: 'stdio' | 'http' | 'external' | 'plugin';
   tools_count: number;
   source?: 'timon' | 'claude_ai' | 'claude_cli';
 };

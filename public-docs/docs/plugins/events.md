@@ -3,7 +3,7 @@ title: Listening to events
 sidebar_position: 13.9
 ---
 
-Your plugin follows what happens in Timon by listening to events: `ctx.events.on(kind, handler)` in the host half, `ctx.events.subscribe(kind, handler)` in the browser half. Both return a function that stops listening; Timon also stops every listener when your plugin unloads. Events are read-only: a plugin never emits one on Timon's bus. Your own events go through [business events](integrations.md#business-events) or [live updates](realtime.md).
+Your plugin follows what happens in Timon by listening to events: `ctx.events.on(kind, handler)` in the host half, `ctx.events.subscribe(kind, handler)` in the browser half. Both return a function that stops listening; Timon also stops every listener when your plugin unloads. Events are read-only: a plugin never emits one on Timon's bus. Your own events go through [business events](integrations.md#business-events) or [live updates](realtime.md). To follow another plugin's business events, use `ctx.businessEvents.on` ([Listening to another plugin's events](integrations.md#listening-to-another-plugins-events)); `ctx.events.on` only follows the kinds in the table below, never a plugin's events.
 
 Every kind needs `events:subscribe`. Most also need the read permission of what they carry, because receiving the object is reading it. A kind that is not in the table below throws when you subscribe, and the message lists the allowed kinds.
 

@@ -17,11 +17,15 @@
 
 > `optional` **mode?**: `"inject"` \| `"broker"`
 
+New secrets only. `broker` needs `brokerSpec`.
+
 ***
 
 ### name
 
 > **name**: `string`
+
+An environment-variable name: `^[A-Z][A-Z0-9_]*$`.
 
 ***
 

@@ -1,0 +1,61 @@
+{
+  "remoteAccess": {
+    "title": "Timon dans vos autres outils",
+    "addressLabel": "Adresse à coller dans votre app d'IA",
+    "copy": "Copier",
+    "copied": "Adresse copiée",
+    "copyFailed": "Impossible de copier l'adresse",
+    "more": "Plus d'options",
+    "copyLocal": "Copier l'adresse pour une app de cet ordinateur",
+    "guide": "Ouvrir le guide",
+    "status": {
+      "tailnet": "Joignable depuis votre tailnet. Claude et ChatGPT sur le web demandent une adresse publique.",
+      "public": "Adresse publique. Chaque app demande votre accord avant d'entrer."
+    },
+    "notReachable": {
+      "title": "Pas encore joignable de l'extérieur",
+      "status": "Les apps d'autres machines, et Claude ou ChatGPT sur le web, ne peuvent pas joindre ce Timon.",
+      "publish": "Rendre joignable"
+    },
+    "howTo": {
+      "toggle": "Comment l'ajouter",
+      "tabs": {
+        "customConnector": "Claude",
+        "developerMode": "ChatGPT",
+        "other": "Autres apps"
+      },
+      "steps": {
+        "customConnector": "Dans les réglages de Claude, ouvrez Connecteurs et choisissez Ajouter un connecteur personnalisé : collez l'adresse, puis connectez-vous à Timon et autorisez.",
+        "developerMode": "Dans les réglages de ChatGPT, ouvrez Apps et connecteurs et choisissez Créer (mode développeur) : collez l'adresse, choisissez OAuth, puis connectez-vous à Timon et autorisez.",
+        "other": "Ajoutez un serveur MCP distant (Streamable HTTP) avec cette adresse : l'app ouvre d'elle-même la connexion à Timon."
+      }
+    },
+    "apps": {
+      "title": "Apps connectées",
+      "approved": "autorisée {when}",
+      "lastUsed": "utilisée {when}",
+      "menu": "Options de {name}",
+      "revoke": "Retirer l'accès",
+      "confirmTitle": "Retirer l'accès de {name} ?",
+      "confirmDetail": "Elle perd l'accès à Timon immédiatement. Pour la réutiliser, ajoutez-y Timon de nouveau.",
+      "revoked": "{name} n'a plus accès",
+      "revokeFailed": "Impossible de retirer l'accès"
+    },
+    "consent": {
+      "title": "Autoriser {name} à utiliser Timon ?",
+      "actsAs": "Elle agira en tant que {email}.",
+      "grants": "Elle peut utiliser les outils Timon que votre compte permet : missions, Kanban, agents, mémoire.",
+      "returnsTo": "Vous revenez ensuite sur {host}.",
+      "revocable": "Vous pouvez retirer cet accès à tout moment depuis la page MCP.",
+      "allow": "Autoriser",
+      "deny": "Refuser",
+      "allowedTitle": "Accès autorisé",
+      "deniedTitle": "Accès refusé",
+      "backToApp": "Vous pouvez revenir dans l'app.",
+      "errorTitle": "Cette app ne peut pas se connecter",
+      "unknownClient": "Cette app n'est pas enregistrée auprès de ce Timon. Ajoutez-y Timon de nouveau.",
+      "badRedirect": "Cette app demande à revenir sur une adresse qu'elle n'a pas enregistrée.",
+      "failed": "Timon n'a pas pu vérifier cette demande. Réessayez depuis l'app."
+    }
+  }
+}

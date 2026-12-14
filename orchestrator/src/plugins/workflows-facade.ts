@@ -31,11 +31,11 @@ import { assertSpawnAllowed, PluginPolicyError } from './policy.js';
 
 import type {
   PluginWorkflow, PluginWorkflowDetail, PluginWorkflowRun, PluginWorkflowRunStatus,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 export type {
   PluginWorkflowRunSummary, PluginWorkflow, PluginWorkflowDetail, PluginWorkflowRun,
   PluginWorkflowRunStatus,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 
 export type ScopedWorkflows = {
   list(): PluginWorkflow[];

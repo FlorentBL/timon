@@ -16,3 +16,5 @@
 ### lines?
 
 > `optional` **lines?**: `number`
+
+1 to 1000, default 100.

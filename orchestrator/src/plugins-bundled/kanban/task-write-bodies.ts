@@ -58,3 +58,10 @@ export const parseAttachSeriesBody = strictParser({
   /** A series id, the id of the mission piloting it, or `current`. Shape checked by the route. */
   series: z.string().max(255).optional(),
 });
+
+/** `POST /api/tasks/:id/retry` — optional new agent, or backend and model together. */
+export const parseTaskRetryBody = strictParser({
+  agent_name: z.string().min(1).max(255).optional(),
+  backend_override: z.string().min(1).max(255).optional(),
+  model_override: z.string().min(1).max(255).optional(),
+});

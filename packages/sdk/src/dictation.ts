@@ -1,7 +1,7 @@
 /**
  * Contract of a speech-to-text engine (`kind: dictation`, client API 14).
  * A leaf module: the main entry re-exports it, and the test kit
- * (`@timon-ai/sdk/testing`) reads it without reaching the daemon's tree.
+ * (`@timon-ai/provider-testing`) reads it as types.
  */
 
 /**

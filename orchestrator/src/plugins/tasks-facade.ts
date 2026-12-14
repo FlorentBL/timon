@@ -68,11 +68,11 @@ import { linkSchema } from '../plugins-bundled/kanban/todo-api.js';
 import type {
   PluginTask, PluginTaskLink, PluginTaskLinkInput, PluginTaskInput, PluginTaskPatch, PluginTaskFilter,
   PluginTaskDoneInput, PluginTaskErrorCode,
-} from './contract/tasks.js';
+} from './sdk-contract/tasks.js';
 export type {
   PluginTask, PluginTaskLink, PluginTaskLinkInput, PluginTaskInput, PluginTaskPatch, PluginTaskFilter,
   PluginTaskDoneInput, PluginTaskErrorCode,
-} from './contract/tasks.js';
+} from './sdk-contract/tasks.js';
 
 export class PluginTaskError extends Error {
   constructor(readonly code: PluginTaskErrorCode, message: string, readonly reason?: string) {

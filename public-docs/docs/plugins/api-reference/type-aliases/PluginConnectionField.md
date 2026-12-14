@@ -5,6 +5,8 @@
 
 > **PluginConnectionField** = `object`
 
+A field the generic connection form asks for; the value lands in `config`.
+
 ## Properties
 
 ### key

@@ -11,15 +11,16 @@ process.env.TIMON_HOME = temporaryHome;
 // (`generated-docs.test.mjs`) compares that copy with the committed one.
 const root = resolve(process.env.TIMON_DOCS_OUT || resolve(site, 'docs'), 'plugins/api-reference');
 /**
- * One TypeDoc run per public entry point of `@timon-ai/sdk`. Separate runs keep
- * the main entry's page paths stable (`api-reference/type-aliases/X.md`, linked
- * from the guides) and give each sub-path its own folder; a single multi-entry
- * run would move every main-entry page under a module folder.
+ * One TypeDoc run per public entry point of `@timon-ai/sdk`, and one for the
+ * provider bench, `@timon-ai/provider-testing` (a package of its own). Separate
+ * runs keep the main entry's page paths stable (`api-reference/type-aliases/X.md`,
+ * linked from the guides) and give each sub-path its own folder; a single
+ * multi-entry run would move every main-entry page under a module folder.
  */
 const entries = [
-  {name: '@timon-ai/sdk', source: 'index.ts', folder: ''},
-  {name: '@timon-ai/sdk/provider', source: 'provider.ts', folder: 'provider'},
-  {name: '@timon-ai/sdk/testing', source: 'testing.ts', folder: 'testing'},
+  {name: '@timon-ai/sdk', pkg: 'sdk', source: 'index.ts', folder: ''},
+  {name: '@timon-ai/sdk/provider', pkg: 'sdk', source: 'provider.ts', folder: 'provider'},
+  {name: '@timon-ai/provider-testing', pkg: 'provider-testing', source: 'index.ts', folder: 'provider-testing'},
 ];
 function annotate(directory) {
   for (const entry of readdirSync(directory, {withFileTypes: true})) {
@@ -44,8 +45,8 @@ try {
   for (const entry of entries) {
     const out = join(root, entry.folder);
     await plugin({siteDir: site, siteConfig: {presets: [['classic', {docs: {path: 'docs'}}]]}}, {
-      entryPoints: [resolve(site, '../packages/sdk/src', entry.source)],
-      tsconfig: resolve(site, '../packages/sdk/tsconfig.json'),
+      entryPoints: [resolve(site, '../packages', entry.pkg, 'src', entry.source)],
+      tsconfig: resolve(site, '../packages', entry.pkg, 'tsconfig.json'),
       out,
       name: entry.name,
       readme: 'none',

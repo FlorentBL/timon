@@ -57,6 +57,7 @@ const DialogHeader = ui.DialogHeader as ComponentType<Children>;
 const DialogTitle = ui.DialogTitle as ComponentType<Children>;
 const DialogDescription = ui.DialogDescription as ComponentType<Children>;
 const DropdownMenu = ui.DropdownMenu as ComponentType<Children>;
+const MenuActionItem = ui.MenuActionItem as ComponentType<Children & { icon?: ReactNode; onClick?: () => void }>;
 const DropdownMenuTrigger = ui.DropdownMenuTrigger as ComponentType<Children & { asChild?: boolean }>;
 const DropdownMenuContent = ui.DropdownMenuContent as ComponentType<Children & { align?: 'start' | 'center' | 'end'; side?: 'top' | 'bottom' }>;
 const DropdownMenuItem = ui.DropdownMenuItem as ComponentType<Children & { onSelect?: () => void; className?: string }>;
@@ -89,7 +90,7 @@ export function listenForTeams(): () => void {
 
 const ICON = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
 
-function TeamIcon({ className }: { className: string }) {
+function TeamIcon({ className }: { className?: string }) {
   return (
     <svg {...ICON} className={className}>
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -548,7 +549,21 @@ function TeamHost({ api, navigate }: { api: Api; navigate: Navigate }) {
  * the assistant when the pack is enabled. The second asks the app for the
  * enabled packs ({@link PICK_TEAM_EVENT}), which a plugin cannot list.
  */
-export function AddTeamEntry({ api, navigate }: { api: Api; navigate: Navigate }) {
+export function AddTeamEntry({ api, navigate, menuItem = false }: { api: Api; navigate: Navigate; menuItem?: boolean }) {
+  const pickInstalled = () => { if (!requestTeamPicker()) navigate('/plugins?t=team'); };
+  if (menuItem) {
+    // The two entries straight in the Agents page menu (`agents.action`): a
+    // menu inside a menu would be one gesture too many.
+    return (
+      <>
+        <MenuActionItem icon={<svg {...ICON}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></svg>} onClick={() => navigate('/plugins?t=team')}>
+          {t('addTeam.fromFile')}
+        </MenuActionItem>
+        <MenuActionItem icon={<TeamIcon />} onClick={pickInstalled}>{t('addTeam.installed')}</MenuActionItem>
+        <TeamHost api={api} navigate={navigate} />
+      </>
+    );
+  }
   return (
     <>
       <DropdownMenu>
@@ -567,7 +582,7 @@ export function AddTeamEntry({ api, navigate }: { api: Api; navigate: Navigate }
               <span className="text-xs text-muted-foreground">{t('addTeam.fromFileHint')}</span>
             </span>
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => { if (!requestTeamPicker()) navigate('/plugins?t=team'); }} className="items-start gap-2">
+          <DropdownMenuItem onSelect={pickInstalled} className="items-start gap-2">
             <TeamIcon className="mt-0.5 size-3.5 shrink-0" />
             <span className="flex flex-col">
               <span className="text-sm">{t('addTeam.installed')}</span>

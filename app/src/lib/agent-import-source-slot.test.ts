@@ -73,7 +73,7 @@ test("the import's own source for other agent tools occupies the socket the way 
 
 test('the entries of the import land in the slots declared at boot, exact admission', () => {
   mountImport();
-  for (const slot of ['agents.toolbar', 'onboarding.agent']) {
+  for (const slot of ['agents.action', 'agents.toolbar', 'bots.rail.action', 'onboarding.agent']) {
     assert.equal(UI_LAYOUT_CHILD_SLOTS[slot], 'list', slot);
     assert.ok(manifest.timon.client.slots.includes(slot), `the manifest names ${slot}`);
     clientContext(manifest.timon.id, manifest.timon.client.slots).slots.register({ slot }, Empty);

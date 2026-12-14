@@ -1,5 +1,5 @@
 /**
- * Copy of `PLUGIN_EVENT_KINDS` (orchestrator/src/plugins/contract/events.ts): the app
+ * Copy of `PLUGIN_EVENT_KINDS` (packages/sdk/src/contract/events.ts): the app
  * and the daemon are separate packages. The browser half of a plugin reads the
  * global SSE stream, which also carries `event` / `event_delta` — the mission
  * transcripts the host half is already denied. Both halves must apply the same

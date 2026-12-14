@@ -25,7 +25,7 @@ const english = readLocaleDictionary(join(DEFAULT_PATHS.sourceDir, 'en'));
 const WEBVIEW_CODES = new Set(['unknown', 'http_status', 'module_unavailable', 'daemon_html_response']);
 
 /** Where the helpers are defined: their code is a parameter, not a code. */
-const HELPERS = new Set(['api-error.ts', 'plugins/contract/api-error.ts']);
+const HELPERS = new Set(['api-error.ts']);
 
 type Use = { code: string; params: string[] | null; where: string };
 

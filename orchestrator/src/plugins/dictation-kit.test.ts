@@ -1,5 +1,5 @@
 /**
- * The dictation bench of `@timon-ai/sdk/testing` (API 14, TODO #484) tested on
+ * The dictation bench of `@timon-ai/provider-testing` (API 14, TODO #484) tested on
  * itself: an engine that breaks the contract must FAIL the checks a third party
  * runs, each for its own reason — a bench that passes everything protects no
  * one. Refusals first, then the fake engine that passes them all.
@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DictationEngine, DictationEvent, DictationSession, DictationStartOptions } from '../../../packages/sdk/src/dictation.js';
 
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 const {
   chunkPcm, concatPcm, createFakeDictationEngine, DICTATION_SAMPLE_RATE, dictationEngineChecks, dictationEngineProblem,
   dictationEventProblem, fakeUtterance, pcmToWav, readWavPcm, runDictation, silencePcm, speechLikePcm,

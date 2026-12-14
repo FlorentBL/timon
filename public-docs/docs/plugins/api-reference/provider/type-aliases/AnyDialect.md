@@ -4,3 +4,5 @@
 # Type Alias: AnyDialect
 
 > **AnyDialect** = [`Dialect`](../interfaces/Dialect.md) \| [`RemoteDialect`](RemoteDialect.md)
+
+Any dialect the registry holds.

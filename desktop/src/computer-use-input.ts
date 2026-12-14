@@ -22,7 +22,9 @@ export interface SystemCommand {
    */
   worker?: { args: string[]; input: string; /** Environment of the long-lived process (the script of a Windows worker travels there). */ env?: Record<string, string>; /** The worker's answer line is the result (stdout), not just "ok". */ reply?: boolean };
 }
-export type InputPlatform = 'darwin' | 'win32' | 'linux';
+/** The executor every system reader receives: a one-shot command runner. */
+export type Exec = (command: SystemCommand) => Promise<{ stdout: string }>;
+export type InputPlatform ='darwin' | 'win32' | 'linux';
 
 export type InputAction =
   | { kind: 'move'; x: number; y: number }
@@ -389,13 +391,13 @@ ${WINDOWS_UIA_LIB}
 function Invoke-TimonQuery($q) {
   $result = $null
   switch ($q.q) {
-    'foreground' { $fg = [TimonInput]::Foreground(); $result = Get-TimonApp $fg; $result.title = [TimonInput]::Title($fg) }
+    'foreground' { $fg = [TimonInput]::Foreground(); $result = Get-TimonApp $fg; $result.title = [TimonInput]::Title($fg); $result.pid = [TimonInput]::Pid($fg) }
     'windows' {
       $fg = [TimonInput]::Foreground()
-      $result = @(foreach ($h in [TimonInput]::Visible()) { $a = Get-TimonApp $h; @{ id = [string]$h; title = [TimonInput]::Title($h); app = $a.name; exe = $a.exe; focused = ($h -eq $fg) } })
+      $result = @(foreach ($h in [TimonInput]::Visible()) { $a = Get-TimonApp $h; @{ id = [string]$h; title = [TimonInput]::Title($h); app = $a.name; exe = $a.exe; focused = ($h -eq $fg); pid = [TimonInput]::Pid($h) } })
     }
     'focus' { $result = @{ ok = [TimonInput]::Focus([long]$q.id) } }
-    'at' { $h = [TimonInput]::At([int]$q.x, [int]$q.y); $result = @{ title = '' }; if ($h -ne 0) { $result.title = [TimonInput]::Title($h) } }
+    'at' { $h = [TimonInput]::At([int]$q.x, [int]$q.y); $result = @{ title = '' }; if ($h -ne 0) { $result.title = [TimonInput]::Title($h); $result.pid = [TimonInput]::Pid($h) } }
     'rect' { $r = [TimonInput]::Rect([long]$q.id); if ($r) { $result = @{ x = $r[0]; y = $r[1]; width = $r[2]; height = $r[3] } } }
     'a11y_probe' { try { Initialize-TimonUia; $result = @{ ok = $true } } catch { $result = @{ ok = $false } } }
     'a11y_tree' { $result = Invoke-TimonUiaTree $q }
@@ -612,4 +614,15 @@ export function buildInputCommand(platform: InputPlatform, action: InputAction, 
     case 'win32': return windowsCommand(windowsSteps(action, display, glide));
     case 'linux': return linuxCommand(action, display, glide);
   }
+}
+
+/** Performs one action. The command is built first: it validates the action (a key name refused) before anything runs. */
+export async function runInput(exec: Exec, platform: InputPlatform, action: InputAction, display: DisplayInfo, motion?: PointerMotion): Promise<void> {
+  await exec(buildInputCommand(platform, action, display, motion));
+}
+
+/** The CFBundleIdentifier of an Info.plist (XML form), or null when absent or not a plain identifier. */
+export function parseBundleId(plist: string): string | null {
+  const match = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]*)<\/string>/.exec(plist);
+  return match && /^[A-Za-z0-9.-]{1,200}$/.test(match[1]!) ? match[1]! : null;
 }

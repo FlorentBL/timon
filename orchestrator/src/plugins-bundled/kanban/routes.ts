@@ -9,7 +9,7 @@ import express, { type Router } from 'express';
 import { z } from 'zod';
 import { AgentConfig, isRunning, killAgent, listAgents } from '../../agent.js';
 import { backendIdForModel, catalogClaimsModel } from '../../backends/catalog.js';
-import { asBackendName } from '../../backends/index.js';
+import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
 export { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from '../../code-gate.js';
 import { config } from '../../config/load.js';
@@ -51,7 +51,7 @@ import { taskWorkspaceRefusal } from '../../task-workspace.js';
 import { taskOriginFromRequest, withTaskOrigin } from '../../task-origin.js';
 import { backendRefusal, landingRefusal, pipelineRefusal, planGroupRefusal, projectRefusal } from './task-field-guards.js';
 import { isClosingOnly, parseTaskUpdateBody } from './task-update-body.js';
-import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody } from './task-write-bodies.js';
+import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody, parseTaskRetryBody } from './task-write-bodies.js';
 import { parsePipelineCreateBody, parsePipelineRunBody, parsePipelineUpdateBody } from './pipeline-body.js';
 import { isOwnMissionTask, ownMissionTaskId } from './own-task.js';
 import { crossProjectRefusal, rejectCrossProject } from './project-fence.js';
@@ -930,6 +930,7 @@ export function createTaskFromBody(
 export function reroutingWarning(task: TaskRow): string | null {
   let routing: TaskRouting;
   try { routing = previewTaskRouting(task); } catch { return null; }
+  if (routing.unroutable) return `task ${task.id.slice(0, 8)} will be blocked at dispatch: ${routing.unroutable}`;
   if (routing.agent === task.agent_name) return null;
   return `task ${task.id.slice(0, 8)} will be run by ${routing.agent}, not ${task.agent_name}: ` +
     `${describeRouting(task.agent_name, routing)} (backend and model follow ${routing.agent})`;
@@ -1595,6 +1596,93 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     dbApi.attachTasksToSeries(ids, seriesId, pilot.id);
     auditRequest(req, 'task.attach_series', `${task.id} series:${seriesId} pilot:${pilot.id} tasks:${ids.length}`);
     res.json({ series_id: seriesId, pilot_mission_id: pilot.id, attached: ids, task: scope.getTask(task.id) });
+  });
+
+  // Runs a BLOCKED task again now (#282): the way out of a quota wait that the
+  // task would otherwise sit through, optionally on another agent or backend.
+  // It is the PUT's requeue with its refusals, minus everything that is not a
+  // retry: the chain (iteration, root, group, series, worktree) is not touched.
+  app.post('/api/tasks/:id/retry', (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (rejectIfDenied(req, res, 'kanban:write')) return;
+    const params = z.object({ id: z.string().min(1).max(255).regex(/^[A-Za-z0-9_-]+$/) }).safeParse(req.params);
+    if (!params.success) { res.status(400).json(apiError('task_invalid', 'Invalid task identifier.')); return; }
+    const parsed = parseTaskRetryBody(req.body ?? {});
+    if (!parsed.ok) { res.status(400).json(apiError('task_body_invalid', parsed.error, { detail: parsed.error })); return; }
+    const body = parsed.value;
+    const scope = scopedDb(viewerFromRequest(req));
+    const task = scope.getTask(params.data.id);
+    if (!task) { res.status(404).json(apiError('not_found', 'not found')); return; }
+    if (rejectCrossProject(req, res, task)) return;
+    if (task.status !== 'BLOCKED') {
+      res.status(409).json(apiError('task_retry_not_blocked',
+        `task refused: only a BLOCKED task can be retried, this one is ${task.status}`, { status: task.status }));
+      return;
+    }
+    if ((body.backend_override === undefined) !== (body.model_override === undefined)) {
+      const detail = 'backend and model go together: pass both, or neither';
+      res.status(400).json(apiError('task_field_invalid', detail, { detail }));
+      return;
+    }
+    const backendError = backendRefusal(body);
+    if (backendError) { res.status(400).json(apiError('task_field_invalid', backendError, { detail: backendError })); return; }
+    if (body.backend_override !== undefined) {
+      const slugs = backendCatalog().find((b) => b.id === body.backend_override)?.models.map((m) => m.slug) ?? [];
+      if (slugs.length > 0 && !slugs.includes(body.model_override ?? '')) {
+        const detail = `model "${body.model_override}" is not a model of backend "${body.backend_override}" (available: ${slugs.join(' | ')})`;
+        res.status(400).json(apiError('task_field_invalid', detail, { detail }));
+        return;
+      }
+    }
+    const reassigned = body.agent_name !== undefined && body.agent_name !== task.agent_name;
+    if (reassigned) {
+      const refusal = delegationRefusal(req, body.agent_name!);
+      if (refusal) {
+        res.status(403).json(apiError('orchestration_denied', `task refused: ${refusal}`, { detail: refusal }));
+        return;
+      }
+    }
+    const agent = body.agent_name ?? task.agent_name;
+    const overrideRefusal = taskOverrideDenied(req, body, agent, reassigned ? task : null, task);
+    if (overrideRefusal) {
+      forbidden(req, res, { kind: 'override', reason: overrideRefusal });
+      return;
+    }
+    if (reassigned && (task.type === 'code' || task.type === 'merge')) {
+      const detail = taskWorkspaceRefusal({ project: task.project, agent_name: agent }, agentCwd(agent));
+      if (detail) { res.status(400).json(apiError('task_field_invalid', detail, { detail })); return; }
+    }
+    // Same budget as a requeue through the PUT: an agent's retry of a task that
+    // keeps dying is refused, a person's resets it.
+    const retrier = delegatingAgent(req);
+    if (retrier !== null) {
+      const refusal = agentRequeueRefusal(task, reassigned || body.backend_override !== undefined);
+      if (refusal) {
+        auditRequest(req, 'task.requeue_refused', task.id);
+        res.status(409).json(apiError('crash_loop', refusal, { detail: refusal }));
+        return;
+      }
+    }
+    const hold = chainCapHold(task);
+    if (hold) {
+      auditRequest(req, 'task.requeue_refused', task.id);
+      res.status(409).json(apiError('verification_cap_held',
+        `task refused: chain root ${hold.rootId} reached the review cap; a person lifts it by moving that root off BLOCKED, then retries this task`));
+      return;
+    }
+    if (reassigned || body.backend_override !== undefined) {
+      dbApi.updateTask(task.id, {
+        agentName: body.agent_name,
+        backendOverride: body.backend_override,
+        modelOverride: body.model_override,
+      });
+    }
+    // Clears the blocked reason, the interruption cause and the quota wait with
+    // the status, so the dispatcher no longer holds the task for the reopening.
+    dbApi.updateTaskStatus(task.id, 'PENDING');
+    if (retrier === null) dbApi.resetTaskRequeues(task.id);
+    auditRequest(req, 'task.retry', `${task.id}${reassigned ? ` agent:${agent}` : ''}${body.backend_override ? ` backend:${body.backend_override}` : ''}`);
+    res.json({ task: scope.getTask(task.id) });
   });
 
   app.get('/api/tasks/:id', (req, res) => {

@@ -203,3 +203,20 @@ test('renaming a pole twice mints no ghost pole from the intermediate name', asy
   assert.deepEqual(records.find((w) => w.slug === 'design-lab')?.projects, ['canvas', 'deck', 'kit']);
   assert.equal(dbApi.getProjectRow('kit')?.workspace, 'design-lab', 'a tag resolving by slug is left as written');
 });
+
+test('renaming a pole twice keeps a project attached by its intermediate name', async () => {
+  await withServer(async (call) => {
+    assert.equal((await call('POST', '/api/workspaces', 'manager', { name: 'Twice Studio' })).status, 201);
+    assert.equal((await call('PATCH', '/api/workspaces/twice-studio', 'manager', { name: 'Agence' })).status, 200);
+    // The Canvas attaches a project by the pole's current name.
+    dbApi.upsertProject('client-site', { workspace: 'Agence' });
+    assert.deepEqual(listWorkspaceRecords().find((w) => w.slug === 'twice-studio')?.projects, ['client-site']);
+
+    assert.equal((await call('PATCH', '/api/workspaces/twice-studio', 'manager', { name: 'Produit' })).status, 200);
+  });
+  const records = listWorkspaceRecords();
+  assert.deepEqual(records.find((w) => w.slug === 'twice-studio')?.projects, ['client-site']);
+  assert.equal(records.some((w) => w.slug === 'agence'), false, 'the old name does not come back as a pole');
+  assert.equal(dbApi.getProjectRow('client-site')?.workspace, 'Produit');
+});
+

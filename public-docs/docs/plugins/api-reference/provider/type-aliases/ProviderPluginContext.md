@@ -11,6 +11,8 @@
 
 > **backends**: `object`
 
+Requires `backends:register`. Registrations are removed when the plugin unloads.
+
 #### registerDialect()
 
 > **registerDialect**(`id`, `dialect`): () => `void`
@@ -97,11 +99,15 @@
 
 > **provider**: [`ProviderServices`](ProviderServices.md)
 
+Requires `backends:register` and `apiVersion` 12.
+
 ***
 
 ### settings
 
 > **settings**: `object`
+
+Requires `settings`. Reads the plugin's own declared settings, secrets included.
 
 #### get()
 

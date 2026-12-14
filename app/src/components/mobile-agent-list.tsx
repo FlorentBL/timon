@@ -12,6 +12,8 @@ import { onAgentStateEvent } from '@/lib/active-agents';
 import { STATE_VISUALS, type ActiveState } from '@/lib/agent-state';
 import { AgentAvatar, agentIdentity } from '@/components/agent-avatar';
 import { useProjectMeta } from '@/hooks/use-project-meta';
+import { useAgentLabels } from '@/lib/agent-label';
+import { sharedGet } from '@/lib/shared-read';
 
 /**
  * Mobile-only quick navigator for the agents canvas.
@@ -69,8 +71,10 @@ export function isMainAgent(a: RawAgent): boolean {
   return a.main === true || a.role === 'orchestrator';
 }
 
-export function MobileAgentList() {
-  const [open, setOpen] = useState(false);
+export function MobileAgentList({ controller }: { controller?: { open: boolean; setOpen: (open: boolean) => void } } = {}) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controller?.open ?? localOpen;
+  const setOpen = controller?.setOpen ?? setLocalOpen;
   const [query, setQuery] = useState('');
   const [agents, setAgents] = useState<MainAgent[]>([]);
   // The project's logo and colour fill in for an agent without its own, as in every other view.
@@ -79,7 +83,7 @@ export function MobileAgentList() {
   const refresh = useCallback(async () => {
     try {
       const [rosterRes, activeRes] = await Promise.all([
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
         fetch('/api/ui/agents/active', { cache: 'no-store' }),
       ]);
       const roster = rosterRes.ok ? await rosterRes.json() : { agents: [] };
@@ -135,13 +139,15 @@ export function MobileAgentList() {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
+  const labelOf = useAgentLabels();
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return agents;
-    return agents.filter((a) => a.name.toLowerCase().includes(q));
-  }, [agents, query]);
+    // Found by the name people read or by the identifier.
+    return agents.filter((a) => labelOf(a.name).toLowerCase().includes(q) || a.name.toLowerCase().includes(q));
+  }, [agents, query, labelOf]);
 
   // Swipe down on the handle → close. Follows the touch's Y delta.
   const dragY = useRef<number | null>(null);
@@ -158,15 +164,14 @@ export function MobileAgentList() {
 
   return (
     <>
-      {/* FAB — mobile only, above the action bar. */}
-      <button
+      {!controller && <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label={t('mobileAgentList.open')}
         className="fixed bottom-20 right-4 z-[7] grid size-12 place-items-center rounded-full border border-border bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95 md:hidden"
       >
         <Users className="size-5" />
-      </button>
+      </button>}
 
       {open && (
         <div className="timon-below-window-band fixed inset-0 z-[21] md:hidden" role="dialog" aria-modal="true" aria-label={t('mobileAgentList.title')}>
@@ -211,7 +216,7 @@ export function MobileAgentList() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('mobileAgentList.search')}
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60 [@media_(pointer:coarse)]:text-[16px]"
                 />
                 {query && (
                   <button
@@ -262,7 +267,7 @@ export function MobileAgentList() {
                           className="block truncate text-[13px] text-foreground"
                           style={a.color ? { color: a.color } : undefined}
                         >
-                          {a.name}
+                          {labelOf(a.name)}
                         </span>
                         {a.project && (
                           <span className="block truncate text-[10px] text-muted-foreground">

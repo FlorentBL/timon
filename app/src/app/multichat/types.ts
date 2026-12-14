@@ -30,6 +30,8 @@ export const DEFAULT_LAYOUT: GridLayout = { cols: 2, rows: 2 };
 
 export type AgentMeta = {
   name: string;
+  /** The name people read (`config.display_name`); null or absent: the identifier is shown. */
+  display_name?: string | null;
   project: string | null;
   icon_url: string | null;
   emoji: string | null;

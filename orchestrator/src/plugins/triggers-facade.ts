@@ -63,13 +63,13 @@ import { pluginCallerAllows } from './als.js';
 import type {
   PluginTriggerInfo, PluginOwnTrigger, PluginTriggerInput, PluginTriggerCreated,
   PluginTriggerTestOptions,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 export type {
   PluginTriggerInfo, PluginOwnTrigger, PluginTriggerInput, PluginTriggerCreated,
   PluginTriggerTestOptions,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 
-export type { PluginTriggerTestResult } from './contract/automation.js';
+export type { PluginTriggerTestResult } from './sdk-contract/automation.js';
 
 /** `viewer` and the fields after it are optional for the API 6 door, which needs only the viewer. */
 export type TriggerCallerScope = {

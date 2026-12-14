@@ -20,12 +20,12 @@ import { projectView } from './projects-facade.js';
 
 import type {
   PluginProjectEventKind, PluginProjectEvent, PluginProjectEventHandler,
-} from './contract/projects.js';
+} from './sdk-contract/projects.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginProjectEventKind, PluginProjectOrigin, PluginProjectCreatedEvent, PluginProjectUpdatedEvent,
   PluginProjectEvent, PluginProjectEventMap, PluginProjectEventHandler,
-} from './contract/projects.js';
+} from './sdk-contract/projects.js';
 
 export const PLUGIN_PROJECT_EVENT_KINDS = Object.freeze(['project_created', 'project_updated'] as const);
 /** `PluginProjectEventKind` spells this list out in the public contract; compilation fails if they part. */

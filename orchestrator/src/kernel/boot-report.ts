@@ -7,7 +7,7 @@
  */
 import { daemonMessage, type DaemonMessage } from '../daemon-message.js';
 import type { EntryDecision } from './registry.js';
-import type { BuiltInBrowserReport } from '../plugins/contract/system.js';
+import type { BuiltInBrowserReport } from '../plugins/sdk-contract/system.js';
 
 /** The one boot line that sums up the module plan. */
 export function kernelBootSummary(input: {

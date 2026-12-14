@@ -20,7 +20,7 @@ import { resourceHealth } from '../../resources.js';
 import { daemonMemory } from '../../daemon-memory.js';
 import { sseHandler } from '../../sse.js';
 import { getBackendUsage } from '../../usage.js';
-import { splitBackendInstance } from '../../backends/instance-id.js';
+import type { DbViewer } from '../../users/owned.js';
 import { getBackendAccountFor } from '../../backends/accounts.js';
 import { diagnose } from '../../doctor.js';
 import { fenceCoverage } from '../../fence-coverage.js';
@@ -42,6 +42,9 @@ import { BRAND } from '../../brand.js';
 import { packagedDaemon } from '../../data-version.js';
 import { onboardingStep } from '../../onboarding-events.js';
 import { apiError } from '../../api-error.js';
+import { activeBackendCooldowns } from '../../backend-fallback.js';
+import { listBackendAccountsFor } from '../../backends/accounts.js';
+import { splitBackendInstance } from '../../backends/instance-id.js';
 import { alreadyCompleteBody, invalidIdentityBody, invalidPresetBody, mainAgentErrorBody, restartRefusalBody, restartRequiredBody, resumeErrorBody, teamErrorBody } from './setup-errors.js';
 
 export function registerRoutes(app: Router): void {
@@ -413,13 +416,30 @@ export function registerRoutes(app: Router): void {
     });
   });
 
-  app.get('/api/health/resources', (_req, res) => {
+  app.get('/api/health/resources', (req, res) => {
     res.json({
       ...resourceHealth(), liveMissions: liveMissionCount(), daemon: daemonMemory(),
       // The threshold the dispatcher compares load1 to, and what holds the queue
       // now (#195): without them a held queue reads as a stalled one.
       loadThreshold: loadStatus().threshold,
       dispatchHold: currentDispatchHold(),
+      // Backends sidelined by a usage limit or a breaker (#283).
+      backendCooldowns: cooldownsVisibleTo(viewerFromRequest(req)),
     });
+  });
+}
+
+/**
+ * Cooldown rows are keyed by backend instance, and an account instance
+ * (`claude@<id>`) names an account the caller may not have been granted: those
+ * rows follow the same access list as the backends catalogue (#283). A bare
+ * backend stays visible; the superadmin and the daemon token see everything.
+ */
+function cooldownsVisibleTo(viewer: DbViewer | null) {
+  if (viewer?.isSuperadmin) return activeBackendCooldowns();
+  const granted = new Set(viewer ? listBackendAccountsFor(viewer).map((row) => row.id) : []);
+  return activeBackendCooldowns().filter((c) => {
+    const { accountId } = splitBackendInstance(c.backend);
+    return accountId === null || granted.has(accountId);
   });
 }

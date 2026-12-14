@@ -25,6 +25,10 @@ import type { NativeProviderDefinition } from './engine/definition.js';
 import type { BuildSpawnOpts } from './types.js';
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
+// The fake children of earlier tests can still count as live on a slow runner, and the spawn
+// circuit breaker (twice the soft cap, 8 on a small CI machine) then refuses a launch this file
+// asserts on. The breaker is not under test here.
+process.env.TIMON_HARD_MAX_LIVE_MISSIONS = '1000';
 
 const { getHost } = await import('../host/index.js');
 const { spawnAgent, upsertAgent } = await import('../agent.js');

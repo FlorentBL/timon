@@ -1,5 +1,6 @@
 /**
- * Whether a newer Timon is published for this build's channel
+ * Whether a newer Timon is published on the channel this daemon follows: the
+ * build's own, or the one `TIMON_UPDATE_CHANNEL` picks
  * (docs/AUTO-UPDATE.md §4, §6, P1b).
  *
  * One GET of the signed manifest, nothing in it but a generic User-Agent: no
@@ -23,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { BuildChannel } from '../../build-info.js';
 import {
-  ENVELOPE_MAX, RELEASES_URL, compareVersions, isVersion, verifyReleaseManifest,
+  ENVELOPE_MAX, RELEASES_URL, compareVersions, isFetchableReleaseUrl, isVersion, verifyReleaseManifest,
   type ReleaseChannel, type ReleaseChannelEntry, type ReleasePublicKey, type ReleasesPayload,
 } from './manifest.js';
 
@@ -87,9 +88,30 @@ export type UpdateOffer = {
   artifacts: UpdateArtifact[];
 };
 
+/** `TIMON_UPDATE_CHANNEL`: `auto` follows the channel the build was made for. */
+export type UpdateChannelSetting = 'auto' | 'stable' | 'beta';
+
+export function channelSettingOf(raw: string | undefined): UpdateChannelSetting {
+  return raw === 'stable' || raw === 'beta' ? raw : 'auto';
+}
+
+/**
+ * The channel a check reads: the setting, else the build's. A source build
+ * stays `dev` whatever the setting says, so it never checks.
+ */
+export function effectiveChannel(build: BuildChannel, setting: UpdateChannelSetting): BuildChannel {
+  if (build === 'dev' || setting === 'auto') return build;
+  return setting;
+}
+
 export type UpdateStatus = {
   installed: string;
+  /** The channel the check reads (`effectiveChannel`). */
   channel: BuildChannel;
+  /** The channel stamped on this build (`build-info.json`). */
+  buildChannel: BuildChannel;
+  /** The `TIMON_UPDATE_CHANNEL` setting. */
+  channelSetting: UpdateChannelSetting;
   /** The `TIMON_UPDATES_CHECK` setting. */
   enabled: boolean;
   state: UpdateState;
@@ -100,17 +122,39 @@ export type UpdateStatus = {
   host: { os: 'linux' | 'mac' | 'win' | null; arch: string };
   /** End of this build (`build-info.json`), `null` when it never ends: the banner speaks of both at once. */
   buildExpiresAt: string | null;
+  /**
+   * The release list set by `TIMON_RELEASES_URL` in place of timon-ai.com's,
+   * `null` when none is: every interface says it, so a test machine is never
+   * left on a test list unnoticed.
+   */
+  releasesOverride: string | null;
 };
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export type CheckerDeps = {
   enabled: () => boolean;
+  /** The channel stamped on this build; the setting below may point the check elsewhere. */
   channel: () => BuildChannel;
+  /** `TIMON_UPDATE_CHANNEL`; absent reads as `auto`. */
+  channelSetting?: () => UpdateChannelSetting;
   buildExpiresAt?: () => string | null;
   installed: () => string;
   keyring: () => readonly ReleasePublicKey[];
   stateFile: string;
+  /**
+   * `TIMON_RELEASES_URL`, from the environment or `timon.config.json` only:
+   * the list to read instead of `url`. Its signature, the keyring, the
+   * anti-rollback and the version rules stay; only plain http to a loopback
+   * host is let through, for the list and its installers.
+   */
+  releasesOverride?: () => string | null;
+  /**
+   * Anti-rollback and notifications while the override is in force: a test
+   * list issued today must not make the real one look like a replay once the
+   * override is gone.
+   */
+  overrideStateFile?: string;
   fetch?: FetchLike;
   now?: () => Date;
   url?: string;
@@ -144,8 +188,8 @@ function artifactsOf(entry: ReleaseChannelEntry): UpdateArtifact[] {
 }
 
 /**
- * The entry a build of `channel` may be offered: a stable build reads
- * `stable` alone and never sees an rc; a beta build takes the higher of both.
+ * The entry a daemon following `channel` may be offered: on stable it reads
+ * `stable` alone and never sees an rc; on beta it takes the higher of both.
  */
 export function entryFor(payload: ReleasesPayload, channel: 'beta' | 'stable'): { entry: ReleaseChannelEntry; from: ReleaseChannel } | null {
   const { beta, stable } = payload.channels;
@@ -159,21 +203,40 @@ function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
-/** An https URL without credentials, or a refusal that never echoes the URL (a CDN's carries a signed query). */
-function secureTarget(location: string, base: string): string {
+/**
+ * An https URL without credentials (or loopback http, when allowed), or a
+ * refusal that never echoes the URL (a CDN's carries a signed query).
+ */
+function secureTarget(location: string, base: string, loopbackHttp: boolean): string {
   let next: URL;
   try { next = new URL(location, base); } catch { throw new Error('manifest redirected to an invalid address'); }
-  if (next.protocol !== 'https:' || next.username || next.password) throw new Error('manifest redirected off https');
+  if (!isFetchableReleaseUrl(next, loopbackHttp)) throw new Error('manifest redirected off https');
   return next.href;
+}
+
+/**
+ * The override as it may be read: https, or http on a loopback host, without
+ * credentials. Anything else fails the check, it never falls back to the real
+ * list behind the person's back.
+ */
+export function checkOverrideUrl(raw: string): string {
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error('TIMON_RELEASES_URL is not a URL'); }
+  if (!isFetchableReleaseUrl(url, true)) {
+    throw new Error('TIMON_RELEASES_URL must be https, or http on a loopback host (127.0.0.1, ::1, localhost), without credentials');
+  }
+  return url.href;
 }
 
 /**
  * GET with redirects followed by hand: each target is checked before it is
  * requested, and each hop's body is cancelled unread. The notice feed reuses it.
+ * `loopbackHttp`: a list read through the override may stay on a loopback http server.
  */
-export async function fetchManifest(fetchImpl: FetchLike, url: string): Promise<Response> {
+export async function fetchManifest(fetchImpl: FetchLike, url: string, options: { loopbackHttp?: boolean } = {}): Promise<Response> {
+  const loopbackHttp = options.loopbackHttp === true;
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-  let target = secureTarget(url, url);
+  let target = secureTarget(url, url, loopbackHttp);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const res = await fetchImpl(target, {
       method: 'GET',
@@ -187,7 +250,7 @@ export async function fetchManifest(fetchImpl: FetchLike, url: string): Promise<
     await res.body?.cancel().catch(() => undefined);
     const location = res.headers.get('location');
     if (!location) throw new Error(`manifest HTTP ${res.status} without a location`);
-    target = secureTarget(location, target);
+    target = secureTarget(location, target, loopbackHttp);
   }
   throw new Error('manifest redirected too many times');
 }
@@ -216,9 +279,14 @@ export async function readCapped(res: Response, max: number): Promise<string> {
 export class UpdateChecker {
   private offer: UpdateOffer | null = null;
   private offerExpiresAt = 0;
+  /** The channel the offer was read for: another channel's offer is never shown. */
+  private offerChannel: BuildChannel | null = null;
   private lastVerdict: 'up_to_date' | 'available' | 'failed' | null = null;
+  /** The channel of the last check that left the machine; the verdict above speaks for it alone. */
+  private checkedChannel: BuildChannel | null = null;
   private checkedAt: string | null = null;
   private running: Promise<UpdateStatus> | null = null;
+  private runningChannel: BuildChannel | null = null;
   /** Start of the last check that left the machine, whoever asked for it; 0 before the first. */
   private lastAttemptAt = 0;
   private consecutiveFailures = 0;
@@ -233,46 +301,71 @@ export class UpdateChecker {
     return this.deps.now?.() ?? new Date();
   }
 
+  private override(): string | null {
+    return this.deps.releasesOverride?.() || null;
+  }
+
+  private stateFile(): string {
+    return this.override() !== null && this.deps.overrideStateFile ? this.deps.overrideStateFile : this.deps.stateFile;
+  }
+
   readState(): PersistedState {
     try {
-      return Persisted.parse(JSON.parse(readFileSync(this.deps.stateFile, 'utf8')) as unknown);
+      return Persisted.parse(JSON.parse(readFileSync(this.stateFile(), 'utf8')) as unknown);
     } catch {
       return { lastIssuedAt: null, notifiedVersion: null };
     }
   }
 
   private writeState(state: PersistedState): void {
-    mkdirSync(dirname(this.deps.stateFile), { recursive: true });
-    const tmp = `${this.deps.stateFile}.tmp`;
+    const file = this.stateFile();
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-    renameSync(tmp, this.deps.stateFile);
+    renameSync(tmp, file);
+  }
+
+  private channelSetting(): UpdateChannelSetting {
+    return this.deps.channelSetting?.() ?? 'auto';
+  }
+
+  /** The channel a check reads now: the setting moves it without a restart. */
+  private channel(): BuildChannel {
+    return effectiveChannel(this.deps.channel(), this.channelSetting());
   }
 
   /** Why no check runs, or `null` when one may. */
   private blocked(): 'off' | 'dev' | null {
-    if (this.deps.channel() === 'dev') return 'dev';
+    if (this.channel() === 'dev') return 'dev';
     if (!this.deps.enabled()) return 'off';
     return null;
   }
 
   status(): UpdateStatus {
     const blocked = this.blocked();
-    const offer = blocked === null && this.offer && this.offerExpiresAt > this.now().getTime() ? this.offer : null;
+    const channel = this.channel();
+    const offer = blocked === null && this.offer && this.offerChannel === channel && this.offerExpiresAt > this.now().getTime()
+      ? this.offer
+      : null;
     let state: UpdateState;
     if (blocked) state = blocked;
     else if (offer) state = 'available';
-    else if (this.lastVerdict === null) state = 'unchecked';
+    // Nothing checked yet, or checked for the channel left behind.
+    else if (this.lastVerdict === null || this.checkedChannel !== channel) state = 'unchecked';
     // An offer whose manifest expired is knowledge lost, not "up to date".
     else state = this.lastVerdict === 'available' ? 'unchecked' : this.lastVerdict;
     return {
       installed: this.deps.installed(),
-      channel: this.deps.channel(),
+      channel,
+      buildChannel: this.deps.channel(),
+      channelSetting: this.channelSetting(),
       enabled: this.deps.enabled(),
       state,
       checkedAt: this.checkedAt,
       available: offer,
       host: { os: hostOs(this.deps.platform ?? process.platform), arch: this.deps.arch ?? process.arch },
       buildExpiresAt: this.deps.buildExpiresAt?.() ?? null,
+      releasesOverride: this.override(),
     };
   }
 
@@ -282,9 +375,11 @@ export class UpdateChecker {
    * by hand or by the desktop counts too, so the schedule never repeats it at once.
    * A retry is spread by `RETRY_JITTER` around its nominal wait; the interval
    * after a success is not, since the first check already spread the phase.
+   * A channel changed since the last check makes one due at once.
    */
   nextCheckAt(intervalMs: number): number {
     if (this.lastAttemptAt === 0) return this.firstDueAt;
+    if (this.checkedChannel !== this.channel()) return this.lastAttemptAt;
     const delay = checkDelayAfter(this.consecutiveFailures, intervalMs);
     if (this.consecutiveFailures === 0) return this.lastAttemptAt + delay;
     return this.lastAttemptAt + Math.round(delay * (1 + this.retryJitter));
@@ -298,10 +393,18 @@ export class UpdateChecker {
     this.firstDueAt = this.now().getTime() + delayMs;
   }
 
-  /** One check; concurrent callers share it. Never throws. */
+  /**
+   * One check; concurrent callers on the same channel share it. A caller who
+   * just changed the channel waits for the check under way, then gets one of
+   * its own. Never throws.
+   */
   check(): Promise<UpdateStatus> {
-    if (this.running) return this.running;
-    this.running = this.run().finally(() => { this.running = null; });
+    if (this.running) {
+      if (this.runningChannel === this.channel()) return this.running;
+      return this.running.then(() => this.check());
+    }
+    this.runningChannel = this.channel();
+    this.running = this.run().finally(() => { this.running = null; this.runningChannel = null; });
     return this.running;
   }
 
@@ -309,16 +412,22 @@ export class UpdateChecker {
     // Off or a source build: not a single request leaves the machine.
     if (this.blocked()) return this.status();
     this.lastAttemptAt = this.now().getTime();
+    const channel = this.channel() as 'beta' | 'stable';
+    this.checkedChannel = channel;
     const log = this.deps.log ?? ((message: string) => console.warn(`[updates] ${message}`));
     try {
       const installed = this.deps.installed();
       if (!isVersion(installed)) throw new Error(`installed version ${installed} is not x.y.z[-rc.N]`);
-      const channel = this.deps.channel() as 'beta' | 'stable';
-      const res = await fetchManifest(this.deps.fetch ?? fetch, this.deps.url ?? RELEASES_URL);
+      const override = this.override();
+      // Said at every check, not once at boot: a log read days later still shows it.
+      if (override !== null) log(`release list overridden: ${override}`);
+      const url = override !== null ? checkOverrideUrl(override) : this.deps.url ?? RELEASES_URL;
+      const loopbackHttp = override !== null;
+      const res = await fetchManifest(this.deps.fetch ?? fetch, url, { loopbackHttp });
       if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
       const body = await readCapped(res, ENVELOPE_MAX);
       const persisted = this.readState();
-      const payload = verifyReleaseManifest(body, this.deps.keyring(), { now: this.now(), minIssuedAt: persisted.lastIssuedAt });
+      const payload = verifyReleaseManifest(body, this.deps.keyring(), { now: this.now(), minIssuedAt: persisted.lastIssuedAt, loopbackHttp });
       if (!persisted.lastIssuedAt || Date.parse(payload.issuedAt) > Date.parse(persisted.lastIssuedAt)) {
         persisted.lastIssuedAt = payload.issuedAt;
         this.writeState(persisted);
@@ -333,8 +442,9 @@ export class UpdateChecker {
           artifacts: artifactsOf(picked.entry),
         }
         : null;
-      const known = this.offer?.version ?? null;
+      const known = this.offerChannel === channel ? this.offer?.version ?? null : null;
       this.offer = offer;
+      this.offerChannel = channel;
       this.offerExpiresAt = Date.parse(payload.expiresAt);
       this.lastVerdict = offer ? 'available' : 'up_to_date';
       this.checkedAt = this.now().toISOString();
@@ -361,3 +471,4 @@ export class UpdateChecker {
 }
 
 export const stateFileIn = (home: string): string => join(home, 'updates', 'state.json');
+export const overrideStateFileIn = (home: string): string => join(home, 'updates', 'state-override.json');

@@ -1,5 +1,5 @@
 /**
- * The agency offer against a simulated site (a loopback HTTP server), never
+ * The partner program application against a simulated site (a loopback HTTP server), never
  * the real one: the contract's body, the token kept and replaced, the retries
  * (offline, 429) that wait for their turn, the refusals (400, 413) that are
  * never retried, and the withdrawal (204, 404, offline). Neither the address
@@ -9,14 +9,14 @@ import '../../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, statSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const {
-  CONSENT_VERSION, PARTNER_LEADS_URL, PartnerLeads, RETRY_BASE_MS, normalizeLocale, partnersDestination, partnersServerOverride,
+  AgencyApplication, CONSENT_VERSION, PARTNER_LEADS_URL, PartnerLeads, RETRY_BASE_MS, normalizeLocale, partnersDestination, partnersServerOverride,
 } = await import('./partner-lead.js');
 
 type Hit = { method: string; url: string; body: Record<string, unknown> };
@@ -57,6 +57,7 @@ async function deadUrl(): Promise<string> {
 }
 
 const EMAIL = '  Boss@Agency.Example ';
+const APPLICATION = { agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR', phone: '+33 1 23 45 67 89', message: 'We run agents for 12 clients.' };
 const NORMALIZED = 'boss@agency.example';
 
 function setup(destination: () => string | null): { leads: InstanceType<typeof PartnerLeads>; file: string; logs: string[]; clock: { now: number } } {
@@ -74,15 +75,19 @@ test('a lead is POSTed on the exact contract and its token kept, 0600, never log
   try {
     const { leads, file, logs } = setup(() => site.url);
     site.replies.push({ status: 201, body: { withdrawToken: 'tok-1' } });
-    const view = await leads.subscribe('u1', EMAIL, 'fr-FR');
+    const view = await leads.subscribe('u1', EMAIL, 'fr-FR', APPLICATION);
     assert.equal(view.state, 'subscribed');
     assert.equal(view.email, NORMALIZED);
     assert.deepEqual(site.hits, [{
       method: 'POST', url: '/api/partners/leads',
-      body: { email: NORMALIZED, usageKind: 'agency', locale: 'fr-FR', appVersion: '0.1.8-rc.2', consentVersion: CONSENT_VERSION },
+      body: {
+        email: NORMALIZED, usageKind: 'agency', locale: 'fr-FR', appVersion: '0.1.8-rc.2', consentVersion: CONSENT_VERSION,
+        agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR', phone: '+33 1 23 45 67 89', message: 'We run agents for 12 clients.',
+      },
     }]);
-    assert.equal(CONSENT_VERSION, '2026-11-15');
+    assert.equal(CONSENT_VERSION, '2026-12-01');
     assert.match(readFileSync(file, 'utf8'), /tok-1/);
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /Lovelace|Acme/, 'the application is not kept once the site took it');
     if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.deepEqual(logs, []);
   } finally {
@@ -95,8 +100,8 @@ test('a new POST replaces the token: the latest one is kept and withdraws', asyn
   try {
     const { leads, file } = setup(() => site.url);
     site.replies.push({ status: 201, body: { withdrawToken: 'tok-old' } }, { status: 201, body: { withdrawToken: 'tok-new' } }, { status: 204 });
-    await leads.subscribe('u1', EMAIL, 'fr');
-    await leads.subscribe('u1', 'other@agency.example', 'fr');
+    await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
+    await leads.subscribe('u1', 'other@agency.example', 'fr', APPLICATION);
     assert.doesNotMatch(readFileSync(file, 'utf8'), /tok-old/);
     const view = await leads.withdraw('u1');
     assert.equal(view.state, 'none');
@@ -112,7 +117,7 @@ test('429: the lead waits for its turn (Retry-After), no tight loop, then goes',
   try {
     const { leads, clock, logs } = setup(() => site.url);
     site.replies.push({ status: 429, headers: { 'retry-after': '600' } });
-    const view = await leads.subscribe('u1', EMAIL, 'pt-BR');
+    const view = await leads.subscribe('u1', EMAIL, 'pt-BR', APPLICATION);
     assert.equal(view.state, 'pending');
     assert.equal(view.error, 'rate_limited');
     await leads.tick();
@@ -135,7 +140,7 @@ test('429: the lead waits for its turn (Retry-After), no tight loop, then goes',
 test('offline: the lead stays pending on a growing delay, and goes at the next start once online', async () => {
   let url = await deadUrl();
   const { leads, clock, logs } = setup(() => url);
-  const view = await leads.subscribe('u1', EMAIL, 'fr');
+  const view = await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
   assert.equal(view.state, 'pending');
   assert.equal(view.error, 'unreachable');
   clock.now += RETRY_BASE_MS;
@@ -162,10 +167,10 @@ test('400 and 413 are never retried and read as an error', async () => {
   try {
     const { leads, clock } = setup(() => site.url);
     site.replies.push({ status: 400, body: { error: 'invalid email boss@agency.example' } });
-    const invalid = await leads.subscribe('u1', EMAIL, 'fr');
+    const invalid = await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
     assert.deepEqual([invalid.state, invalid.error], ['rejected', 'invalid']);
     site.replies.push({ status: 413 });
-    const large = await leads.subscribe('u2', EMAIL, 'fr');
+    const large = await leads.subscribe('u2', EMAIL, 'fr', APPLICATION);
     assert.deepEqual([large.state, large.error], ['rejected', 'too_large']);
     clock.now += 24 * 3_600_000;
     leads.resetSchedule();
@@ -181,12 +186,12 @@ test('withdrawal: 404 counts as done and erases the token; offline it waits and 
   try {
     const { leads, file, clock } = setup(() => site.url);
     site.replies.push({ status: 201, body: { withdrawToken: 'tok-a' } }, { status: 404 });
-    await leads.subscribe('u1', EMAIL, 'fr');
+    await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
     assert.equal((await leads.withdraw('u1')).state, 'none');
     assert.doesNotMatch(readFileSync(file, 'utf8'), /tok-a/);
 
     site.replies.push({ status: 201, body: { withdrawToken: 'tok-b' } }, { status: 503 }, { status: 204 });
-    await leads.subscribe('u2', EMAIL, 'fr');
+    await leads.subscribe('u2', EMAIL, 'fr', APPLICATION);
     assert.equal((await leads.withdraw('u2')).state, 'withdrawing');
     clock.now += RETRY_BASE_MS;
     await leads.tick();
@@ -199,7 +204,7 @@ test('withdrawal: 404 counts as done and erases the token; offline it waits and 
 
 test('a lead never sent is withdrawn on the spot; without a destination nothing is attempted', async () => {
   const { leads } = setup(() => null);
-  const view = await leads.subscribe('u1', EMAIL, 'fr');
+  const view = await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
   assert.deepEqual([view.state, view.error], ['pending', 'unavailable']);
   assert.equal((await leads.withdraw('u1')).state, 'none');
 });
@@ -228,7 +233,7 @@ test('a daemon under test never reaches timon-ai.com, whatever its environment s
       fetch: (async (url: string | URL | Request) => { urls.push(String(url)); return Response.json({ withdrawToken: 'x' }, { status: 201 }); }) as typeof fetch,
       log: () => undefined,
     });
-    const view = await leads.subscribe('u1', EMAIL, 'fr');
+    const view = await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
     await leads.tick();
     assert.deepEqual(urls, [], 'no request at all');
     assert.deepEqual([view.state, view.error], ['pending', 'unavailable']);
@@ -243,4 +248,119 @@ test('locales take the contract\'s three shapes', () => {
   assert.equal(normalizeLocale('pt_BR'), 'pt-BR');
   assert.equal(normalizeLocale('zh-Hans-CN'), null);
   assert.equal(normalizeLocale('english'), null);
+});
+
+test('empty optional fields are left out of the body, never sent blank', async () => {
+  const site = await fakeSite();
+  try {
+    const { leads } = setup(() => site.url);
+    site.replies.push({ status: 201, body: { withdrawToken: 'tok' } });
+    const parsed = AgencyApplication.parse({ agencyName: ' Acme ', firstName: 'Ada', lastName: 'L', country: 'BE', phone: ' ', message: '' });
+    await leads.subscribe('u1', EMAIL, 'nl', parsed);
+    assert.deepEqual(Object.keys(site.hits[0]!.body), [
+      'email', 'usageKind', 'locale', 'appVersion', 'consentVersion', 'agencyName', 'firstName', 'lastName', 'country',
+    ]);
+    assert.equal(site.hits[0]!.body.agencyName, 'Acme');
+  } finally {
+    await site.close();
+  }
+});
+
+test('while it waits, the application is kept; a refusal drops it', async () => {
+  let url = await deadUrl();
+  const { leads, file, clock } = setup(() => url);
+  await leads.subscribe('u1', EMAIL, 'fr', APPLICATION);
+  assert.match(readFileSync(file, 'utf8'), /Lovelace/, 'needed to send it later');
+  const site = await fakeSite();
+  try {
+    url = site.url;
+    site.replies.push({ status: 400 });
+    clock.now += RETRY_BASE_MS;
+    await leads.tick();
+    assert.equal(leads.view('u1').state, 'rejected');
+    assert.equal(site.hits[0]!.body.lastName, 'Lovelace');
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /Lovelace/);
+  } finally {
+    await site.close();
+  }
+});
+
+test('the form\'s rules, as the site holds them', () => {
+  const ok = { agencyName: 'A', firstName: 'B', lastName: 'C', country: 'FR' };
+  assert.equal(AgencyApplication.safeParse(ok).success, true);
+  for (const bad of [
+    { ...ok, agencyName: '' },
+    { ...ok, agencyName: '   ' },
+    { ...ok, agencyName: 'x'.repeat(121) },
+    { ...ok, agencyName: 'two\nlines' },
+    { ...ok, firstName: 'x'.repeat(81) },
+    { ...ok, lastName: '' },
+    { ...ok, country: '' },
+    { ...ok, country: 'F1' },
+    { ...ok, country: 'FRA' },
+    { ...ok, phone: '+33 (0)1 23-45.67' + '8'.repeat(20) },
+    { ...ok, phone: '06 12 ab' },
+    { ...ok, message: 'x'.repeat(2001) },
+  ]) assert.equal(AgencyApplication.safeParse(bad).success, false, JSON.stringify(bad).slice(0, 80));
+  assert.equal(AgencyApplication.safeParse({ ...ok, phone: '+33 (0)1 23-45.67', message: 'x'.repeat(2000), agencyName: 'x'.repeat(120) }).success, true);
+  assert.equal(AgencyApplication.parse({ ...ok, country: ' be ' }).country, 'BE', 'the country leaves in capitals');
+  assert.equal(AgencyApplication.parse({ ...ok, agencyName: `  ${'x'.repeat(120)}  ` }).agencyName.length, 120, 'trimmed before the length check');
+});
+
+test('a request left waiting by an earlier version, without an application, is set aside and never sent', async () => {
+  const site = await fakeSite();
+  try {
+    const { leads, file } = setup(() => site.url);
+    writeFileSync(file, JSON.stringify({ version: 1, leads: { u1: {
+      state: 'pending', email: NORMALIZED, locale: 'fr', requestedAt: 1, attempts: 2, nextAttemptAt: 0,
+    } } }));
+    await leads.tick();
+    assert.equal(site.hits.length, 0);
+    assert.deepEqual([leads.view('u1').state, leads.view('u1').error], ['rejected', 'refused']);
+  } finally {
+    await site.close();
+  }
+});
+
+/** The body the site receives, for one application. */
+async function posted(application: Record<string, unknown>): Promise<{ body: Record<string, unknown>; bytes: number }> {
+  const site = await fakeSite();
+  try {
+    const { leads } = setup(() => site.url);
+    site.replies.push({ status: 201, body: { withdrawToken: 'tok' } });
+    await leads.subscribe('u1', EMAIL, 'zh-CN', AgencyApplication.parse(application));
+    const body = site.hits[0]!.body;
+    return { body, bytes: Buffer.byteLength(JSON.stringify(body)) };
+  } finally {
+    await site.close();
+  }
+}
+
+const noNull = (body: Record<string, unknown>): boolean => Object.values(body).every((value) => value !== null && value !== '');
+
+test('the exact shape sent: a full application, and one without phone nor message', async () => {
+  const full = await posted({ ...APPLICATION, country: 'fr' });
+  assert.deepEqual(full.body, {
+    email: NORMALIZED, usageKind: 'agency', locale: 'zh-CN', appVersion: '0.1.8-rc.2', consentVersion: '2026-12-01',
+    agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR', phone: '+33 1 23 45 67 89', message: 'We run agents for 12 clients.',
+  });
+  assert.ok(noNull(full.body));
+  for (const omitted of [{}, { phone: '', message: '' }, { phone: '   ', message: ' \n ' }]) {
+    const short = await posted({ agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR', ...omitted });
+    assert.deepEqual(short.body, {
+      email: NORMALIZED, usageKind: 'agency', locale: 'zh-CN', appVersion: '0.1.8-rc.2', consentVersion: '2026-12-01',
+      agencyName: 'Acme Agency', firstName: 'Ada', lastName: 'Lovelace', country: 'FR',
+    }, JSON.stringify(omitted));
+    assert.equal('phone' in short.body || 'message' in short.body, false);
+    assert.ok(noNull(short.body));
+  }
+});
+
+test('the body stays under the site\'s 16 KiB: 2,000 CJK characters, and the worst escaping the rules allow', async () => {
+  const cjk = await posted({ ...APPLICATION, agencyName: '代'.repeat(120), firstName: '名'.repeat(80), lastName: '姓'.repeat(80), message: '合'.repeat(2000) });
+  assert.equal((cjk.body.message as string).length, 2000);
+  assert.ok(cjk.bytes < 16 * 1024, `${cjk.bytes} bytes`);
+  // A control character is the costliest: six bytes once JSON-escaped.
+  const worst = await posted({ ...APPLICATION, agencyName: '代'.repeat(120), firstName: '\u0001'.repeat(80), lastName: '\u0001'.repeat(80), message: `x${'\u0001'.repeat(1998)}x` });
+  assert.ok(worst.bytes < 16 * 1024, `${worst.bytes} bytes`);
 });

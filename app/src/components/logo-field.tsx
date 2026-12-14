@@ -61,6 +61,8 @@ export type LogoFieldProps = {
   withValueInput?: boolean;
   /** Side of the preview circle, in CSS pixels. */
   size?: number;
+  /** One line: the preview, its actions beside it, no hint under them (a narrow form). */
+  compact?: boolean;
 };
 
 export function LogoField({
@@ -72,6 +74,7 @@ export function LogoField({
   disabled,
   withValueInput = true,
   size = 88,
+  compact = false,
 }: LogoFieldProps) {
   const [source, setSource] = useState<LogoCropSource | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -105,7 +108,7 @@ export function LogoField({
 
   return (
     <div
-      className={`flex flex-col items-center gap-2 rounded-md border border-dashed p-2 transition-colors ${
+      className={`flex ${compact ? 'items-center gap-3' : 'flex-col items-center gap-2'} rounded-md border border-dashed p-2 transition-colors ${
         dragOver ? 'border-foreground/50 bg-muted/60' : 'border-transparent'
       }`}
       onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -138,7 +141,7 @@ export function LogoField({
           </span>
         )}
       </button>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
+      <div className={`flex flex-wrap items-center gap-1.5 ${compact ? 'justify-start' : 'justify-center'}`}>
         <Button
           type="button"
           variant="outline"
@@ -190,9 +193,11 @@ export function LogoField({
           className="h-8 text-center text-xs"
         />
       )}
-      <p className="text-center text-[10px] leading-tight text-muted-foreground">
-        {t('projectsPage.logoHint')}
-      </p>
+      {!compact && (
+        <p className="text-center text-[10px] leading-tight text-muted-foreground">
+          {t('projectsPage.logoHint')}
+        </p>
+      )}
       <input
         ref={fileInputRef}
         type="file"

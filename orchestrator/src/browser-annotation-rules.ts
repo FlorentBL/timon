@@ -14,8 +14,8 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { detectSecret, isSecretField, isSecretPlaceholder, maskUrl } from './browser-recording-rules.js';
-import type { AnnotationRect, AnnotationLocator, AnnotationTarget } from './plugins/contract/browser-annotations.js';
-export type { AnnotationRect, AnnotationLocator, AnnotationTarget } from './plugins/contract/browser-annotations.js';
+import type { AnnotationRect, AnnotationLocator, AnnotationTarget } from './plugins/sdk-contract/browser-annotations.js';
+export type { AnnotationRect, AnnotationLocator, AnnotationTarget } from './plugins/sdk-contract/browser-annotations.js';
 
 export const ANNOTATION_OUTER_HTML_MAX = 8 * 1024;
 export const ANNOTATION_TEXT_MAX = 300;

@@ -17,8 +17,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 import { dbApi } from './db.js';
 import { PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
-import type { WriteOrigin } from './plugins/contract/origin.js';
-export type { WriteOrigin } from './plugins/contract/origin.js';
+import type { WriteOrigin } from './plugins/sdk-contract/origin.js';
+export type { WriteOrigin } from './plugins/sdk-contract/origin.js';
 
 const SYSTEM: WriteOrigin = Object.freeze({ kind: 'system', id: null });
 

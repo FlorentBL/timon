@@ -18,6 +18,8 @@ import { isZoneVisible, useCapabilities } from '@/lib/capabilities';
 import { CopyNotificationButton } from '@/plugins-client/notifications/copy-notification-button';
 import { NotificationKindBadge } from '@/plugins-client/notifications/notification-icon';
 import { systemNotificationText, type SystemNotificationPresentation } from '@/lib/system-notifications';
+import { useAgentLabels } from '@/lib/agent-label';
+import { PluginPermissionNotificationAction } from '@/components/plugin-permissions/notification-action';
 
 type NotificationType = 'action_required' | 'alert' | 'report';
 type FilterTab = 'all' | 'alert' | 'action_required' | 'report';
@@ -68,6 +70,7 @@ export function NotifCard({
   onDismiss: (id: string) => void;
 }) {
   const isUrgent = n.urgent === 1;
+  const labelOf = useAgentLabels();
 
   // Built the same way as the Web Push payload — see lib/notification-href.
   const missionHref = notificationHref(n, { providers: useProviderAccess() });
@@ -82,7 +85,7 @@ export function NotifCard({
       <div className="flex min-w-0 items-center gap-2">
         <NotificationKindBadge n={n} urgent={isUrgent} label={kindLabel} />
         <p className="min-w-0 truncate text-[10px] text-muted-foreground/70" suppressHydrationWarning>
-          <span data-notification-agent className="font-medium text-muted-foreground">{n.agent ?? BRAND.displayName}</span>
+          <span data-notification-agent className="font-medium text-muted-foreground">{n.agent ? labelOf(n.agent) : BRAND.displayName}</span>
           {' · '}
           <span className="tabular-nums">{reltime(n.created_at)} {t('notifications.ago')}</span>
         </p>
@@ -123,6 +126,7 @@ export function NotifCard({
           {expanded ? t('notifications.showLess') : t('notifications.showMore')}
         </button>
       )}
+      {!missionHref && <PluginPermissionNotificationAction notification={n} />}
       {/* Over the card, not beside it: hidden, they take no width from the text. */}
       <div className="absolute right-2 top-2 flex items-center gap-0.5 rounded-md bg-card opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         <CopyNotificationButton notification={display} className="size-6" />
@@ -144,9 +148,12 @@ export function NotifCard({
 
   if (missionHref) {
     return (
-      <ChatLink href={missionHref} className="block">
-        {cardContent}
-      </ChatLink>
+      <div>
+        <ChatLink href={missionHref} className="block">
+          {cardContent}
+        </ChatLink>
+        <PluginPermissionNotificationAction notification={n} />
+      </div>
     );
   }
   return cardContent;

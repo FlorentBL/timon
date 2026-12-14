@@ -13,6 +13,7 @@ import { useCapabilities } from '@/lib/capabilities';
 import { autoTourArmed, declineTourOffer, disarmAutoTour, markTourOffered, readTourOffered, shouldAutoStartTour, shouldOfferTour, startOnboardingTour } from '@/lib/guided-tour';
 import { t } from '@/lib/i18n';
 import { islandWorkspaceReady } from '@/lib/island-bus';
+import { isStandalonePath } from '@/lib/standalone-app';
 
 const TOAST_ID = 'guided-tour-offer';
 /** Past this, the tour starts anyway (in the chat page if no workspace showed up). */
@@ -34,7 +35,8 @@ export function GuidedTourOffer(): null {
   }, [configured]);
 
   useEffect(() => {
-    if (shown.current || !caps) return;
+    // A standalone app's window is no place for Timon's tour: its main window offers it.
+    if (shown.current || !caps || isStandalonePath(pathname)) return;
     const since = Date.now();
     const timer = setInterval(() => {
       if (shown.current) { clearInterval(timer); return; }

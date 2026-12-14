@@ -177,6 +177,10 @@ export type PermissionGate = (input: {
   input: unknown;
   tool_use_id: string;
   scopes?: readonly ApprovalScope[];
+  /** Cf. `RequestInput.timonScopes` (`permissions.ts`). */
+  timonScopes?: boolean;
+  /** The protocol's kind of the call and the files it names (ACP): `tool_name` is then its title. */
+  acp?: { readonly kind: string | null; readonly paths: readonly string[] };
   /** Cf. `RequestInput.onPaste` (`permissions.ts`). */
   onPaste?: (command: string) => void;
   /** Cf. `RequestInput.signal` and `retireAtOnce` (`permissions.ts`). */
@@ -213,6 +217,9 @@ export function permissionHost(
         // carries none gets one, so two of them never collapse into one card.
         tool_use_id: req.toolCallId ?? randomUUID(),
         ...(req.scopes?.length ? { scopes: req.scopes } : {}),
+        // A protocol that tells the kind of a call (ACP) lets Timon remember a
+        // wider Allow of its shell calls and edits (`approval-rules.ts`).
+        ...(req.kind !== undefined ? { timonScopes: true, acp: { kind: req.kind, paths: req.paths ?? [] } } : {}),
         ...(relayPaste ? { onPaste: relayPaste } : {}),
         // A driver that stops waiting never asks for the same call again: no
         // reconnection to wait for, the card goes as soon as the agent drops it.
@@ -232,8 +239,8 @@ export function permissionHost(
 /**
  * `SessionHost.ask` for one mission: the `question` card (`ask_user`), raised
  * through the same gate as a tool use, so every rule of that card holds — an
- * unattended mission is refused with the name of who to ask instead, a
- * developer account is never auto-answered (it is a form, not a tool use).
+ * unattended mission is refused with the name of who to ask instead, and the
+ * permission mode never answers it (it is a form, not a tool use).
  */
 export function questionHost(
   missionId: string,

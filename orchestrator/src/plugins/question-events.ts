@@ -22,12 +22,12 @@ import { todoEventAudience } from './todo-events.js';
 
 import type {
   PluginQuestionEventKind, PluginQuestionEvent, PluginQuestionEventHandler,
-} from './contract/questions.js';
+} from './sdk-contract/questions.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginQuestionEventKind, PluginQuestionActor, PluginQuestionPendingEvent, PluginQuestionResolvedEvent,
   PluginQuestionEvent, PluginQuestionEventMap, PluginQuestionEventHandler,
-} from './contract/questions.js';
+} from './sdk-contract/questions.js';
 
 export const PLUGIN_QUESTION_EVENT_KINDS = Object.freeze(['question_pending', 'question_resolved'] as const);
 /** `PluginQuestionEventKind` spells this list out in the public contract; compilation fails if they part. */
@@ -39,15 +39,18 @@ export function isPluginQuestionEventKind(kind: unknown): kind is PluginQuestion
 
 /** The plugin's translation of a question write, with the account it belongs to. */
 export function pluginQuestionEventFromBus(ev: QuestionBusEvent): { ev: PluginQuestionEvent; ownerUserId: string | null } | null {
-  const mission = dbApi.getMission(ev.question.missionId);
+  // An MCP elicitation confirms an action for the person: no plugin hears of it, so none answers it in their place.
+  const card = ev.question;
+  if (card.kind === 'elicitation') return null;
+  const mission = dbApi.getMission(card.missionId);
   if (!mission) return null;
-  const question = projectQuestion(ev.question);
+  const question = projectQuestion(card);
   if (ev.type === 'pending') {
     return {
       ownerUserId: mission.owner_user_id,
       ev: Object.freeze({
         kind: 'question_pending', questionId: question.id, question,
-        origin: Object.freeze({ kind: 'agent', id: ev.question.agent }),
+        origin: Object.freeze({ kind: 'agent', id: card.agent }),
       }),
     };
   }

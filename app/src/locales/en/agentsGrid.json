@@ -29,7 +29,6 @@
     "restartContainers": "Restart the containers",
     "stopContainers": "Stop the containers",
     "openUrl": "Open {url}",
-    "gitPublication": "Git publication",
     "notGitRepository": "not a git repository",
     "unpublishedLocalOnly": "unpublished — local disk only",
     "unpublishedNoCommits": "unpublished — no commits",
@@ -46,14 +45,92 @@
     "hideHiddenProjects": "Hide the set-aside projects again",
     "showHiddenProjects": "Show hidden projects",
     "hiddenProjects": "hidden · {count}",
-    "refreshProjectsAgents": "Refresh projects and agents",
-    "projectCount": "{count, plural, one {# project} other {# projects}}",
+    "hideArchivedProjects": "Hide archived projects again",
+    "showArchivedProjects": "Show archived projects",
+    "archivedProjects": "archived · {count}",
     "loading": "Loading…",
     "noMatchingProject": "No project matches the filter.",
+    "workspaceBar": {
+      "label": "Workspaces",
+      "all": "All"
+    },
     "newTask": "New task",
     "newProject": "New project",
     "newAgent": "New agent",
     "askAgent": "Ask {name}",
-    "mainAgentFallback": "the main agent"
+    "mainAgentFallback": "the main agent",
+    "card": {
+      "open": "Open {name}",
+      "actions": "Actions for {name}",
+      "edit": "Edit the project",
+      "hidden": "Hidden from the grid",
+      "archived": "Archived",
+      "activeAgo": "active {age} ago",
+      "noActivity": "no activity yet",
+      "agentTip": "{name} · {role}",
+      "moreAgents": "{count, plural, one {# more agent} other {# more agents}}",
+      "unpublished": "unpublished",
+      "atWork": "{count, plural, one {# agent at work} other {# agents at work}}",
+      "openCode": "Open the repository",
+      "openTerminal": "Open a terminal in its folder",
+      "terminalRefused": "No terminal can open on this page.",
+      "decideCommands": "Decide the waiting commands with {name}",
+      "decideCommandsHere": "Open the project to see the waiting commands",
+      "problem": {
+        "dockerStopped": "{count, plural, one {# container stopped} other {# containers stopped}}",
+        "gitPush": "{count, plural, one {# commit to push} other {# commits to push}}",
+        "commands": "{count, plural, one {# command waiting} other {# commands waiting}}",
+        "gitUnpublished": "never published",
+        "watcherStopped": "index watcher stopped",
+        "neverIndexed": "never indexed"
+      }
+    },
+    "band": {
+      "title": "To do",
+      "filter": "Show only: {label}",
+      "filterBar": "Active filter",
+      "showing": "{count, plural, one {# project shown} other {# projects shown}}",
+      "showAll": "Show all",
+      "box": {
+        "watcherStopped": "{count, plural, one {watcher stopped} other {watchers stopped}}",
+        "gitPush": "{count, plural, one {branch to push} other {branches to push}}",
+        "commits": "{count, plural, one {# commit} other {# commits}}",
+        "neverIndexed": "{count, plural, one {never indexed} other {never indexed}}",
+        "gitUnpublished": "{count, plural, one {never published} other {never published}}",
+        "dockerProjects": "{count, plural, one {project with containers down} other {projects with containers down}}",
+        "commandsProjects": "{count, plural, one {project with commands waiting} other {projects with commands waiting}}"
+      },
+      "bulk": {
+        "restartAll": "Restart all ({count})",
+        "indexAll": "Index all ({count})",
+        "startAll": "Start all ({count})",
+        "openQueue": "Open the queue",
+        "running": "{done}/{total}…",
+        "done": "{count, plural, one {# project done} other {# projects done}}",
+        "doneWithFailures": "{done} done · {failed} failed",
+        "oneByOne": "Confirmed on each project"
+      },
+      "sort": {
+        "label": "Sort",
+        "current": "Sort: {mode}",
+        "activity": "Activity",
+        "urgency": "Urgency",
+        "name": "Name"
+      },
+      "layout": {
+        "label": "Layout",
+        "cards": "Cards",
+        "list": "List"
+      },
+      "signals": {
+        "label": "Indications",
+        "show": "Show the indications (git, containers…)",
+        "hide": "Hide the indications (git, containers…)"
+      }
+    },
+    "signal": {
+      "git": "Git",
+      "containers": "Containers"
+    }
   }
 }

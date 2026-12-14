@@ -68,6 +68,7 @@ export const AGENT_CONFIG_PROPERTIES = {
   role: { type: 'string', description: 'Role held on the project (orchestrator, coder, reviewer, merger…).' },
   backend: { type: 'string', description: 'LLM backend id (see backends_list). Leave unset to inherit. Without the `agents:privileged-config` permission a call is refused (403, with a reason) for a backend that cannot arbitrate tool uses per call, such as codex.' },
   model: { type: 'string', description: 'Model slug for that backend (see backends_list). Leave unset to inherit.' },
+  reasoning_effort: { type: ['string', 'null'], description: 'Reasoning effort of the agent (low, medium, high…; the levels depend on the model, see backends_list); null clears it. The daemon checks it against the model and refuses with `reasoning_effort_refused`.' },
   permission_mode: { type: 'string', description: 'Claude modes (plan, default, acceptEdits, auto, dontAsk, bypassPermissions) or codex sandbox names (read-only, workspace-write, danger-full-access), which sit on the same ladder. Never above the level of the calling agent; without `agents:privileged-config` only default, acceptEdits, plan and auto. A value the agent already holds is never refused.' },
   skills: { ...STR_LIST, description: 'The whole set of skills checked on the agent (see skill_list), stored as its own skill attachments, not in config.json: a new id gets a catalogue (include) attachment, a listed one keeps its mode, an unlisted one is detached. Import mode or an exclusion: skill_attach. From a mission, a new skill whose `allowed-tools` the agent does not already hold is refused.' },
   mcp_servers: { ...STR_LIST, description: 'MCP server ids attached to the agent (see mcp_server_list). From a mission, a stdio server (a command on the host) the agent does not already hold is refused (403 with a reason): the user attaches it from the Agents page. Without `agents:privileged-config` a call cannot attach any on a NEW agent: leave unset.' },
@@ -76,6 +77,13 @@ export const AGENT_CONFIG_PROPERTIES = {
   excluded_mcp_servers: { ...STR_LIST, description: 'MCP servers excluded for this agent.' },
   memory_scope: { type: 'string', enum: ['NONE', 'SESSION', 'AGENT', 'GLOBAL'], description: 'Memory scope.' },
   reports_to: { type: ['string', 'null'], description: 'Name of the agent this one reports to (team hierarchy); null clears it.' },
+  display_name: {
+    type: ['string', 'null'],
+    description:
+      'The name people read on screen instead of the agent\'s identifier: free text (capitals, spaces, emoji, any script), ' +
+      '64 characters at most, on one line; not unique. null or an empty text clears it (the identifier is shown again). ' +
+      'It never changes the identifier: tools, messages and `reports_to` keep using `name` (agent_rename changes that one).',
+  },
   emoji: { type: 'string', description: 'Emoji shown for the agent.' },
   color: { type: 'string', description: 'Accent colour of the agent.' },
   look: {
@@ -97,7 +105,7 @@ export const AGENT_CONFIG_PROPERTIES = {
 
 /** Fields kept when a full upsert rewrites the agent (prompt change): the editable
  *  ones plus the ones the CLI's round-trip used to drop (role, picture, context). */
-export const PRESERVED_ON_REWRITE = ['role', 'icon_url', 'global_context', 'browser_profile_id', 'look', 'avatar'];
+export const PRESERVED_ON_REWRITE = ['reasoningEffort', 'role', 'icon_url', 'global_context', 'browser_profile_id', 'look', 'avatar'];
 
 export const AGENT_CONFIG_KEYS = Object.keys(AGENT_CONFIG_PROPERTIES);
 
@@ -105,6 +113,11 @@ export const AGENT_CONFIG_KEYS = Object.keys(AGENT_CONFIG_PROPERTIES);
 export function pickAgentConfig(args) {
   const config = {};
   for (const key of AGENT_CONFIG_KEYS) if (args[key] !== undefined) config[key] = args[key];
+  // The config file spells it camelCase.
+  if (config.reasoning_effort !== undefined) {
+    config.reasoningEffort = config.reasoning_effort;
+    delete config.reasoning_effort;
+  }
   return config;
 }
 
@@ -187,7 +200,8 @@ export const tools = [
       'missions, tasks, routines, triggers, messages, memory rules, secret grants, project roles, hierarchy. ' +
       'Requires `agents:manage`; refused (409) when `new_name` exists or a mission of the agent is running. ' +
       'The answer lists in `triggers_to_check` the event triggers whose filter matches the old name by pattern or substring: ' +
-      'they are left unchanged and their owner is notified, tell the user.',
+      'they are left unchanged and their owner is notified, tell the user. ' +
+      'This changes the identifier; to change only the name people read on screen, use agent_update `display_name`.',
     inputSchema: {
       type: 'object',
       properties: { name: name(), new_name: { type: 'string', description: 'New agent name; must not exist yet.' } },
@@ -448,8 +462,11 @@ export const handlers = {
         if (Array.isArray(value) && value.length === 0) continue;
         merged[key] = value;
       }
-      Object.assign(merged, patch);
+      const { reasoningEffort, ...rest } = patch;
+      Object.assign(merged, rest);
       await call('POST', '/api/agents', { name: args.name, system_prompt: args.system_prompt, config: merged });
+      // Checked against the model by the config PATCH only.
+      if (reasoningEffort !== undefined) await call('PATCH', `/api/agents/${enc(args.name)}/config`, { reasoningEffort });
       return { name: args.name, updated: Object.keys(patch).concat('system_prompt') };
     }
     if (Object.keys(patch).length === 0) throw new Error('nothing to update: pass system_prompt or at least one config field');

@@ -13,7 +13,7 @@ import { ProjectHasAgentsError, removeProject, type AgentsFate } from '../../pro
 import { ensureProjectOrchestrator, inheritedLlm, previewRoleAgent, roleForTaskType } from '../../agent-seed.js';
 import { readProjectIcon, saveProjectIcon } from '../../uploads.js';
 import { createDemoProject } from '../../project-demo.js';
-import { rejectIfDenied } from '../../users/identity.js';
+import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { agentConfigRefusal, agentWideningDenied, isPrivilegedCaller, overrideAuthority, rejectOverride } from '../../users/privileged-overrides.js';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -24,6 +24,7 @@ import {
 import { todoOriginFromRequest } from '../../todo-origin.js';
 import { createWorkspace, deleteWorkspace, getWorkspace, listWorkspaceRecords, updateWorkspace } from '../../workspaces.js';
 import { apiError } from '../../api-error.js';
+import { agentsInMission, projectsActivityResponseSchema, workspaceMissionsPerDay } from './activity.js';
 
 const HEX_COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const AGENT_NAME = z.string().trim().min(1).max(120);
@@ -158,7 +159,10 @@ export function registerRoutes(app: Router): void {
     catch (err) { res.status(400).json(apiError('workspace_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
 
-  app.get('/api/projects/activity', (_req, res) => {
+  // Signed-in callers only: the live part names the agents in a mission, and
+  // both new parts are scoped to the caller's own missions.
+  app.get('/api/projects/activity', (req, res) => {
+    if (!requireAuth(req, res)) return;
     try {
       const byProject = new Map<string, number>();
       const bump = (slug: string | null | undefined, at: number | null | undefined) => {
@@ -169,15 +173,22 @@ export function registerRoutes(app: Router): void {
 
       for (const row of dbApi.listProjectRows()) bump(row.slug, row.last_activity);
 
+      const agents = listAgents();
       const projectOfAgent = new Map<string, string>();
-      for (const a of listAgents()) {
+      for (const a of agents) {
         if (a.project) projectOfAgent.set(a.name, a.project);
       }
       for (const r of dbApi.lastActivityByAgent()) {
         bump(projectOfAgent.get(r.agent_name), r.at);
       }
 
-      res.json({ activity: Object.fromEntries(byProject) });
+      const viewer = viewerFromRequest(req);
+      const now = Date.now();
+      res.json(projectsActivityResponseSchema.parse({
+        activity: Object.fromEntries(byProject),
+        in_mission: agentsInMission(agents, viewer, now),
+        ...workspaceMissionsPerDay(listWorkspaceRecords(), agents, viewer, now),
+      }));
     } catch (err) {
       res.status(500).json(apiError('project_request_failed', (err as Error).message, { detail: (err as Error).message }));
     }

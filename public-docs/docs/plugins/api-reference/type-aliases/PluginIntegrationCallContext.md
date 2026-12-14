@@ -5,6 +5,8 @@
 
 > **PluginIntegrationCallContext** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Properties
 
 ### identity

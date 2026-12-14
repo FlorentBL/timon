@@ -34,8 +34,8 @@ import {
 import { isUsageNotSignedInError, type UsageNotSignedInCode } from './backends/usage-error.js';
 import { listBackendAccountsFor } from './backends/accounts.js';
 import type { DbViewer } from './users/owned.js';
-import type { UsageEntry, UsageCollector } from './plugins/contract/usage.js';
-export type { UsageEntry, UsageCollector } from './plugins/contract/usage.js';
+import type { UsageEntry, UsageCollector } from './plugins/sdk-contract/usage.js';
+export type { UsageEntry, UsageCollector } from './plugins/sdk-contract/usage.js';
 
 export type UsageReport =
   | { backend: BackendName; supported: true; connected: true; usage: AccountUsage }

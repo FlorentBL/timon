@@ -21,7 +21,7 @@ import { isSealed } from './secrets/box.js';
 import { vaultEnabled } from './secrets/availability.js';
 import { openWithVault, pluginKvIdentity, sealWithVault } from './secrets/store.js';
 import { mcpRelayRoute } from './mcp-relay-route.js';
-import type { OAuthTokens } from './plugins/contract/mcp-servers.js';
+import type { OAuthTokens } from './plugins/sdk-contract/mcp-servers.js';
 
 const STORE = '@timon/mcp-oauth';
 

@@ -1,0 +1,17 @@
+{
+  "projectSections": {
+    "unsorted": "To sort",
+    "counts": "{projects, plural, one {# project} other {# projects}} · {agents, plural, one {# agent} other {# agents}}",
+    "working": "{count, number} at work",
+    "lead": "Lead: {name}",
+    "curve": "{count, plural, one {# mission} other {# missions}} over the last 7 days",
+    "edit": "Edit",
+    "empty": "No project yet.",
+    "emptyDrop": "No project yet. Drop a project card here to move it into this workspace.",
+    "asleepSince": "No activity for more than 30 days",
+    "show": "Show {count, plural, one {# sleeping project} other {# sleeping projects}}",
+    "fold": "Fold {count, plural, one {# sleeping project} other {# sleeping projects}}",
+    "collapse": "Collapse",
+    "expand": "Expand"
+  }
+}

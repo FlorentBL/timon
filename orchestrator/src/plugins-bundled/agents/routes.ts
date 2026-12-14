@@ -9,7 +9,7 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, killRunningForAgent, listAgents, loadConfig, patchAgentConfig, renamedTriggerReason, spawnAgent, upsertAgent } from '../../agent.js';
+import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
@@ -27,18 +27,19 @@ import { scopedDb } from '../../users/scoped-db.js';
 import { AgentNoCwdError, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
-import { defaultExcludedMcpIds, deleteMcp, getMcp, listMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
-import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_CALLBACK_PATH, OAuthExchangeError, oauthErrorCode, oauthRedirectUri, oauthReturnPath, oauthState, pkcePair, putPending, settleState, takePending, usedState, type OAuthReturn } from '../../oauth.js';
+import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, listMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
+import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_CALLBACK_PATH, OAuthExchangeError, OAuthFlowError, oauthErrorCode, oauthFlowCompletion, oauthRedirectUri, oauthReturnPath, oauthState, pkcePair, putPending, settleState, takePending, usedState, type OAuthReturn } from '../../oauth.js';
 import { apiPort } from '../../api-url.js';
 import { agentDir, skillFile } from '../../paths.js';
 import { computerUseAllAppsRefusal, computerUseAppsRefusal, computerUseExcludedAppsRefusal, computerUseMachineRefusal, computerUseModeRefusal, findAgentFolder, isValidAgentName, storedComputerUseAllApps, storedComputerUseApps, storedComputerUseMachine, type AgentConfig as StoredAgentConfig } from '../../agent-config.js';
 import { computerMachineOwnerRefusal } from '../computer-use/hosts.js';
 import { normalizeAgentName } from '../../agent-name.js';
+import { agentDisplayNameRefusal, checkAgentDisplayName, type AgentDisplayNameRefusal } from '../../agent-display-name.js';
 import { normalizeAgentNameParam } from '../../agent-name-param.js';
 import { buildInjections } from '../../prompt-injections.js';
 import { chooseMainAgent, mainAgentName, mainSeatRemovalRefusal, mainSeatState, renameAgentKeepingSeat } from '../../main-agent.js';
 import { missionLiveness, type MissionLiveness } from '../../mission-liveness.js';
-import { checkReportsTo } from '../../reports-to.js';
+import { checkReportsTo, patchDropsReportsTo } from '../../reports-to.js';
 import { orchestratesSchema, mayDelegate } from '../../agent-orchestration.js';
 import { delegatingAgent, effectiveOrchestration, UNKNOWN_CALLER } from '../../delegation-guard.js';
 import { auditActor, auditRequest } from '../../users/audit-actor.js';
@@ -145,6 +146,25 @@ const agentLookRequestSchema = z.object({
   look: z.record(z.string(), z.unknown()).optional(),
   use_mascot: z.boolean().optional(),
 }).strict();
+
+/**
+ * An agent's display name: free text, checked by the rule shared with the
+ * screens (`agent-display-name.ts`). `null` or a blank text clears it. The
+ * issue carries the reason, which the screen translates.
+ */
+const agentDisplayNameSchema = z.unknown().transform((value, ctx) => {
+  const check = checkAgentDisplayName(value);
+  if (check.ok) return check.value;
+  ctx.addIssue({ code: 'custom', message: check.reason });
+  return z.NEVER;
+});
+
+function displayNameRefusal(value: unknown): ReturnType<typeof apiError> | null {
+  const parsed = agentDisplayNameSchema.safeParse(value);
+  if (parsed.success) return null;
+  const reason = parsed.error.issues[0]?.message as AgentDisplayNameRefusal;
+  return apiError('agent_display_name_refused', agentDisplayNameRefusal(reason), { reason });
+}
 
 const ICON_URL_REFUSAL = 'icon_url must be a picture served by Timon (/api/uploads/…); upload it with PUT /api/agents/:name/avatar';
 
@@ -403,6 +423,11 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
   return null;
 }
 
+/** The mission whose token made this request, or null (a person, the CLI outside a mission). */
+function callerMissionId(req: express.Request): string | null {
+  return req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+}
+
 /**
  * The team of the agent a mission-bound caller runs, or null. Agents belong to
  * no user: the team is their only boundary, so the trash keeps the one
@@ -410,7 +435,7 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
  * restores the trashed agents of its team only.
  */
 function callerTeam(req: express.Request): string | null {
-  const missionId = req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+  const missionId = callerMissionId(req);
   if (!missionId) return null;
   const mission = scopedDb(viewerFromRequest(req)).getMission(missionId);
   if (!mission) return null;
@@ -565,8 +590,12 @@ export function registerRoutes(app: express.IRouter): void {
   // look). The working directory, tools, MCP servers and directives are
   // configuration, read behind the permission like the detail route.
   app.get('/api/agents', (req, res) => {
+    // One read of the agents folder for the list and the seat: each read loads
+    // every agent's configuration. The seat is the install's, so it is taken
+    // from the whole list, never from what a mission in a team may see.
+    const roster = listAgents();
     const agents = teamVisibleAgents(
-      listAgents(),
+      roster,
       req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null,
     );
     // `main` names the agent one talks to, whatever it was called at
@@ -574,7 +603,7 @@ export function registerRoutes(app: express.IRouter): void {
     // second hand-made orchestrator took its place on the Company canvas.
     // `main_seat` says when nobody holds the seat, and who may take it: with
     // every `main` false, the UI could only guess (TIM-0142).
-    const seat = mainSeatState();
+    const seat = mainSeatState(roster);
     const main = seat.holder;
     const main_seat = { holder: seat.holder, empty: seat.empty, candidates: seat.candidates };
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {
@@ -585,7 +614,7 @@ export function registerRoutes(app: express.IRouter): void {
     res.json({
       main_seat,
       agents: agents.map((a) => ({
-        name: a.name, backend: a.backend, model: a.model, project: a.project, reports_to: a.reports_to, team: a.team,
+        name: a.name, display_name: a.display_name, backend: a.backend, model: a.model, project: a.project, reports_to: a.reports_to, team: a.team,
         ephemeral: a.ephemeral, orchestrator: a.orchestrator, has_system_prompt: a.has_system_prompt,
         emoji: a.emoji, color: a.color, icon_url: a.icon_url, role: a.role, role_emoji: a.role_emoji,
         main: a.name === main,
@@ -825,8 +854,7 @@ export function registerRoutes(app: express.IRouter): void {
         // persistent backends (claude) it stays running between turns.
         // The actual "is claude working right now" bit lives in memory.
         const turn = getTurnState(m.id);
-        // A replay Timon still owes is work in progress (TODO #666).
-        const isWorking = clientTurnState(m.id, false).turnActive;
+        const isWorking = missionTurnActive(m.id);
         const state: ActiveState = hasPending
           ? 'needs_action'
           : isWorking
@@ -868,6 +896,7 @@ export function registerRoutes(app: express.IRouter): void {
         const a = getAgent(e.name);
         return {
           ...e,
+          display_name: a?.display_name ?? null,
           project: a?.project ?? null,
           emoji: a?.emoji ?? null,
           color: a?.color ?? null,
@@ -1089,6 +1118,10 @@ export function registerRoutes(app: express.IRouter): void {
       res.status(400).json(apiError('agent_icon_url_refused', ICON_URL_REFUSAL));
       return;
     }
+    if (body.config && 'display_name' in body.config) {
+      const refused = displayNameRefusal(body.config.display_name);
+      if (refused) { res.status(400).json(refused); return; }
+    }
     try {
       validateCwd(body.config?.cwd);
       validateBrowserAssignment(req, body.name, body.config ?? {});
@@ -1182,9 +1215,10 @@ export function registerRoutes(app: express.IRouter): void {
       // command line. PATCH /api/agents/:name/config already does this
       // for partial updates; the POST path used to skip it which is why
       // changing the model mid-chat didn't take effect.
-      const killed = killRunningForAgent(body.name);
+      // A mission saving its own agent is spared: it waits for this answer.
+      const { killed, spared } = restartAgentSparingCaller(body.name, callerMissionId(req));
       const notices = agentConfigNotices(body.name, agent);
-      res.json({ ...agent, _killed: killed, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...agent, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       res.status(400).json(apiError('agent_save_refused', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -1360,7 +1394,7 @@ export function registerRoutes(app: express.IRouter): void {
         'backend', 'cwd', 'model', 'permission_mode',
         'allowed_tools', 'disallowed_tools',
         'skills', 'mcp_servers', 'excluded_mcp_servers', 'project',
-        'emoji', 'color', 'icon_url', 'look', 'avatar',
+        'emoji', 'color', 'icon_url', 'look', 'avatar', 'display_name',
         'role', 'directives', 'global_context', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps',
         'team', 'reports_to', 'memory_scope', 'reasoningEffort',
@@ -1396,10 +1430,21 @@ export function registerRoutes(app: express.IRouter): void {
         patch.reports_to = checkReportsTo(req.params.name, patch.reports_to);
         const refusal = reparentRefusal(req, req.params.name, patch.reports_to as string | null);
         if (refusal) { rejectOverride(req, res, 'agent.reparent_denied', `agent:${req.params.name}`, refusal); return; }
+      } else if (patchDropsReportsTo(req.params.name, patch)) {
+        // A new project or the orchestrator role drops a manager outside the
+        // project, as the canvas and the editor do. Dropping it is a change of
+        // reporting line: the same guard applies to an agent's token.
+        const refusal = reparentRefusal(req, req.params.name, null);
+        if (refusal) { rejectOverride(req, res, 'agent.reparent_denied', `agent:${req.params.name}`, refusal); return; }
+        patch.reports_to = null;
       }
       if ('icon_url' in patch) {
         const icon = agentIconUrlSchema.safeParse(patch.icon_url);
         if (!icon.success) { res.status(400).json(apiError('agent_icon_url_refused', ICON_URL_REFUSAL)); return; }
+      }
+      if ('display_name' in patch) {
+        const refused = displayNameRefusal(patch.display_name);
+        if (refused) { res.status(400).json(refused); return; }
       }
       if ('cwd' in patch) validateCwd(patch.cwd);
       if ('browser_profile_id' in patch || 'project' in patch || 'cwd' in patch) validateBrowserAssignment(req, req.params.name, { ...loadConfig(req.params.name), ...patch });
@@ -1430,7 +1475,9 @@ export function registerRoutes(app: express.IRouter): void {
         // obey the same rewrite guard as `system_prompt` (secu-4, point 2 bis).
         // `skills` writes the agent's own skill attachments: the same guard as
         // `skill_attach` on the agent scope (skill-attachment-routes.ts).
-        if ('directives' in patch || 'global_context' in patch || 'skills' in patch) {
+        // `display_name` is quoted to the agent in its preamble: free text
+        // that reaches the prompt, so the same guard again.
+        if ('directives' in patch || 'global_context' in patch || 'skills' in patch || 'display_name' in patch) {
           const promptRefusal = promptRewriteRefusal(req, req.params.name);
           if (promptRefusal) {
             rejectOverride(req, res, 'agent.prompt_rewrite_denied', `agent:${req.params.name}`, promptRefusal);
@@ -1453,10 +1500,13 @@ export function registerRoutes(app: express.IRouter): void {
         'computer_use_all_apps', 'computer_use_excluded_apps', 'memory_scope', 'reasoningEffort',
       ] as const;
       const needsRespawn = respawnTriggers.some((k) => k in patch);
-      let killed = 0;
-      if (needsRespawn) killed = killRunningForAgent(req.params.name);
+      // A mission updating its own agent is spared: it waits for this answer,
+      // and picks the change up on its next turn.
+      const { killed, spared } = needsRespawn
+        ? restartAgentSparingCaller(req.params.name, callerMissionId(req))
+        : { killed: 0, spared: 0 };
       const notices = agentConfigNotices(req.params.name, next);
-      res.json({ ...next, _killed: killed, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...next, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.startsWith('agent not found')) {
@@ -2172,6 +2222,28 @@ export function registerRoutes(app: express.IRouter): void {
         : 'The publisher sent no authorization code. Start the authorization again from Timon.' });
       return;
     }
+    if (pending.kind) {
+      // Another module's flow (a Google account): it exchanges and stores, this route keeps the rest.
+      const complete = oauthFlowCompletion(pending.kind);
+      if (!complete) {
+        settleState(state, 'failed');
+        refuse(503, { mcpId: pending.mcp_id, back,
+          message: 'The module that started this authorization is switched off. Turn it on, then start again from Timon.' });
+        return;
+      }
+      try {
+        const done = await complete(pending, code);
+        settleState(state, 'ok');
+        sendOAuthCallbackPage(res, 200, { ok: true, mcpId: pending.mcp_id, back, message: done.message });
+      } catch (err) {
+        settleState(state, 'failed');
+        refuse(500, { mcpId: pending.mcp_id, back,
+          message: err instanceof OAuthExchangeError || err instanceof OAuthFlowError
+            ? err.message
+            : 'The authorization could not be completed. Start it again from Timon.' });
+      }
+      return;
+    }
     try {
       const tokens = await exchangeCode(
         pending.metadata, pending.client, pending.redirect_uri, code, pending.code_verifier,
@@ -2205,6 +2277,10 @@ export function registerRoutes(app: express.IRouter): void {
         return;
       }
       if (rejectIfDenied(req, res, 'mcp:manage')) return;
+      if (isGoogleMcpServer(req.params.id)) {
+        res.status(409).json(apiError('mcp_managed', new McpManagedServerError(req.params.id).message));
+        return;
+      }
       const ok = deleteMcp(req.params.id);
       if (!ok) {
         res.status(404).json(apiError('mcp_not_found', 'mcp not found'));

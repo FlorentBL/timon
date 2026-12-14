@@ -1,11 +1,15 @@
 /**
  * MCP server storage. Each server is one JSON file at ~/.timon/mcp/<id>.json.
  *
- * Two transports supported:
+ * Transports:
  *   - stdio: an executable + args, runs locally inside the orchestrator
  *     container. Use for things like chrome-devtools-mcp, postgres MCP, etc.
  *   - http: a remote URL (a hosted MCP), with optional Authorization
  *     and other headers.
+ *   - plugin: a route of a loaded plugin's own, which only that plugin
+ *     declares (`upsertPluginRouteMcp`); agents reach it through the relay,
+ *     which dispatches in process with the mission's identity.
+ *   - external: a connector the harness loads itself (a stub, never launched).
  *
  * The OAuth tokens of an http server are not in that file: they are sealed in
  * the secrets vault (`mcp-oauth-store.ts`), the file keeps the rest of the
@@ -30,16 +34,23 @@ import { pinnedLaunchTarget } from './mcp-launch-proxy.js';
 import { vaultEnabled } from './secrets/availability.js';
 import { SecretStoreError, createSecret, deleteSecret, readSecretValue, updateSecret } from './secrets/store.js';
 import { mcpRelayRoute } from './mcp-relay-route.js';
+import {
+  googleMcpCredentials, googleMcpPublicOnly, googleMcpUrl, isGoogleMcpService,
+  type GoogleMcpBinding, type GoogleMcpCaller,
+} from './mcp-google.js';
+import { pluginServesRoutes } from './plugins/plugin-route-dispatch.js';
 import { hasSecretArgs, maskSecretArgs, secretArgSpot } from './mcp-arg-secrets.js';
 import {
   McpOAuthVaultUnavailableError, forgetMcpOAuthTokens, mcpOAuthVaultAvailable, readMcpOAuthClientSecret, readMcpOAuthTokens,
   storeMcpOAuthClientSecret, storeMcpOAuthTokens,
 } from './mcp-oauth-store.js';
-import type { OAuthClient } from './plugins/contract/mcp-servers.js';
+import type { OAuthClient } from './plugins/sdk-contract/mcp-servers.js';
 import type {
-  McpExternalConfig, McpServer, McpSummary, McpHttpConfig, McpSource, McpStdioConfig, OAuthStatus, OAuthTokens,
-} from './plugins/contract/mcp-servers.js';
-export type { McpServer, McpSummary, McpExternalConfig, McpHttpConfig, McpSource, McpStdioConfig, McpTransport, OAuthStatus } from './plugins/contract/mcp-servers.js';
+  McpExternalConfig, McpServer, McpSummary, McpHttpConfig, McpPluginConfig, McpSource, McpStdioConfig, OAuthStatus, OAuthTokens,
+} from './plugins/sdk-contract/mcp-servers.js';
+export type {
+  McpServer, McpSummary, McpExternalConfig, McpHttpConfig, McpPluginConfig, McpSource, McpStdioConfig, McpTransport, OAuthStatus,
+} from './plugins/sdk-contract/mcp-servers.js';
 
 /** A header whose value the vault holds: the secret's id, and what goes before its value (`Bearer `). */
 export type McpHeaderSecret = {
@@ -74,6 +85,14 @@ export type McpHeaderSecret = {
  */
 export type McpStoredHttpConfig = McpHttpConfig & {
   header_secrets?: Record<string, McpHeaderSecret>;
+  /**
+   * A server the Google connector declared for one account and one service
+   * (`mcp-google.ts`): the relay adds that account's bearer. Written only by
+   * `putGoogleMcpServer`; `upsertMcp` drops it from any incoming transport and
+   * refuses to rewrite such a server, so no caller can point an account's
+   * bearer at a url of its choosing.
+   */
+  google?: GoogleMcpBinding;
 };
 
 /**
@@ -96,7 +115,7 @@ export type McpStoredStdioConfig = McpStdioConfig & {
 
 /** A server as its file holds it (`McpServer` plus the storage-only fields). */
 export type McpStoredServer = Omit<McpServer, 'transport'> & {
-  transport: McpStoredStdioConfig | McpStoredHttpConfig | McpExternalConfig;
+  transport: McpStoredStdioConfig | McpStoredHttpConfig | McpExternalConfig | McpPluginConfig;
 };
 
 export const MCP_DIR = join(TIMON_HOME, 'mcp');
@@ -311,7 +330,7 @@ function summarise(s: McpStoredServer): McpSummary {
     oauth_status: oauthStatus(s),
     // Said on the list, not only in the daemon's log: the page is where a user
     // looks for why an agent did not get the server.
-    ...((relayedServer(s) || bridgedStdioServer(s)) && !vaultEnabled() ? { held_back: 'vault_off' as const } : {}),
+    ...((relayedServer(s) || bridgedStdioServer(s) || pluginRouteServer(s)) && !vaultEnabled() ? { held_back: 'vault_off' as const } : {}),
   };
 }
 
@@ -610,10 +629,15 @@ export function upsertMcp(input: UpsertMcpInput): McpStoredServer {
     if (!input.transport.command) throw new Error('stdio transport requires command');
   } else if (input.transport.type === 'http') {
     if (!input.transport.url) throw new Error('http transport requires url');
+  } else if ((input.transport as { type: string }).type === 'plugin') {
+    // Only the plugin itself declares a route of its own (`upsertPluginRouteMcp`):
+    // whoever writes here could otherwise point agents at any plugin's routes.
+    throw new Error('a plugin MCP server is declared by its plugin only');
   } else {
     throw new Error(`unknown transport type: ${(input.transport as { type: string }).type}`);
   }
   const existing = readRaw(input.id);
+  if (existing && googleBindingOf(existing)) throw new McpManagedServerError(input.id);
   // Preserve oauth state across UI saves: the editor only round-trips
   // url/headers, so we'd otherwise wipe tokens on every "Save".
   let transport = withoutHeaderSecrets(input.transport);
@@ -1031,8 +1055,8 @@ function withoutHeaderSecrets(transport: McpStoredStdioConfig | McpStoredHttpCon
     const { env_secrets: _dropped, args_secrets: _droppedArgs, ...rest } = transport;
     return rest;
   }
-  if (!('header_secrets' in transport)) return transport;
-  const { header_secrets: _dropped, ...rest } = transport;
+  if (!('header_secrets' in transport) && !('google' in transport)) return transport;
+  const { header_secrets: _dropped, google: _account, ...rest } = transport;
   return rest;
 }
 
@@ -1118,6 +1142,77 @@ export function deleteMcp(id: string): boolean {
   return true;
 }
 
+/** A write refused because the server belongs to the Google connector, which alone declares and removes it. */
+export class McpManagedServerError extends Error {
+  constructor(readonly id: string) {
+    super(`MCP server ${id} is managed by the Google connector: change or remove the Google account from its page instead`);
+    this.name = 'McpManagedServerError';
+  }
+}
+
+/** The account and service a server is bound to, when the Google connector declared it. */
+function googleBindingOf(s: McpStoredServer): GoogleMcpBinding | null {
+  if (s.transport.type !== 'http' || !s.transport.google) return null;
+  const { account, service } = s.transport.google;
+  if (typeof account !== 'string' || !account || !isGoogleMcpService(service)) return null;
+  return { account, service };
+}
+
+/** Whether a server belongs to the Google connector: only a person, through its page, decides who gets it. */
+export function isGoogleMcpServer(id: string): boolean {
+  if (!ID_RE.test(id)) return false;
+  const s = readRaw(id);
+  return s !== null && s.transport.type === 'http' && s.transport.google !== undefined;
+}
+
+/** Every server the Google connector declared, with its binding. */
+export function listGoogleMcpServers(): Array<{ id: string; binding: GoogleMcpBinding }> {
+  if (!existsSync(MCP_DIR)) return [];
+  const out: Array<{ id: string; binding: GoogleMcpBinding }> = [];
+  for (const f of readdirSync(MCP_DIR)) {
+    if (!f.endsWith('.json')) continue;
+    const id = f.slice(0, -'.json'.length);
+    if (!ID_RE.test(id)) continue;
+    const s = readRaw(id);
+    const binding = s ? googleBindingOf(s) : null;
+    if (binding) out.push({ id, binding });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * Declares (or renames) the server of one account's service at Google's
+ * endpoint. Keeps what the server learnt (tools cache, status) when it is
+ * already this binding's. Refuses to take over a server someone else
+ * declared under the same id: `false`, nothing written.
+ */
+export function putGoogleMcpServer(input: { id: string; name: string; description: string; binding: GoogleMcpBinding }): boolean {
+  validId(input.id);
+  if (!isGoogleMcpService(input.binding.service)) throw new Error(`unknown Google service: ${String(input.binding.service)}`);
+  const existing = readRaw(input.id);
+  const before = existing ? googleBindingOf(existing) : null;
+  if (existing && !before) return false;
+  const url = googleMcpUrl(input.binding.service);
+  const same = before?.account === input.binding.account && before.service === input.binding.service
+    && existing?.transport.type === 'http' && existing.transport.url === url;
+  const next: McpStoredServer = {
+    id: input.id,
+    name: input.name,
+    description: input.description,
+    transport: { type: 'http', url, google: { account: input.binding.account, service: input.binding.service } },
+    source: 'timon',
+    ...(same && existing ? {
+      last_status: existing.last_status,
+      last_seen_at: existing.last_seen_at,
+      tools_cache: existing.tools_cache,
+      tools_cached_at: existing.tools_cached_at,
+    } : {}),
+  };
+  if (same && existing && existing.name === next.name && existing.description === next.description) return true;
+  writeFileRecord(next);
+  return true;
+}
+
 /**
  * The headers `header_secrets` names, read from the vault; `null` when one
  * cannot be (vault switched off, locked, secret deleted): the server is then
@@ -1200,7 +1295,7 @@ export function setMcpOAuth(
 ): McpServer | null {
   validId(id);
   const s = readRaw(id);
-  if (!s || s.transport.type !== 'http') return null;
+  if (!s || s.transport.type !== 'http' || googleBindingOf(s)) return null;
   const next: McpServer = {
     ...s,
     transport: { ...s.transport, oauth },
@@ -1290,7 +1385,8 @@ function hasEntries(record: Record<string, unknown> | undefined): boolean {
  */
 function relayedServer(s: McpStoredServer): s is McpStoredServer & { transport: McpStoredHttpConfig } {
   if (s.transport.type !== 'http') return false;
-  return Boolean(s.transport.oauth) || hasEntries(s.transport.headers) || hasEntries(s.transport.header_secrets);
+  return Boolean(s.transport.oauth) || Boolean(s.transport.google)
+    || hasEntries(s.transport.headers) || hasEntries(s.transport.header_secrets);
 }
 
 /**
@@ -1312,6 +1408,84 @@ export function bridgedStdioServer(s: McpStoredServer): s is McpStoredServer & {
 export function stdioRelayTarget(transport: Pick<McpStoredStdioConfig, 'command' | 'args' | 'args_secrets'>): string {
   // Masked: a credential argument never reaches a route, and a new key keeps the route, as a new variable does.
   return `stdio:${JSON.stringify([transport.command, ...publicArgs(transport)])}`;
+}
+
+/** A route of a plugin's own (`McpPluginConfig`). */
+export function pluginRouteServer(s: McpStoredServer): s is McpStoredServer & { transport: McpPluginConfig } {
+  return s.transport.type === 'plugin';
+}
+
+/**
+ * What a plugin route's relay route derives from, in place of an url: the
+ * plugin and the path. Another plugin or another path is another route, and
+ * the old one leads nowhere.
+ */
+export function pluginRelayTarget(transport: Pick<McpPluginConfig, 'plugin_id' | 'path'>): string {
+  return `plugin:${JSON.stringify([transport.plugin_id, transport.path])}`;
+}
+
+/** Path of a plugin MCP route: under the plugin's prefix, no traversal, no query, no fragment, no encoding. */
+const PLUGIN_ROUTE_PATH_RE = /^(?:\/[A-Za-z0-9._~-]+)+\/?$/;
+export const PLUGIN_ROUTE_PATH_MAX = 200;
+
+/** Why `path` cannot be a plugin MCP route; `null` when it can. */
+export function pluginRoutePathRefusal(path: unknown): string | null {
+  if (typeof path !== 'string' || !path) return 'path is required';
+  if (path.length > PLUGIN_ROUTE_PATH_MAX) return `path is longer than ${PLUGIN_ROUTE_PATH_MAX} characters`;
+  if (!PLUGIN_ROUTE_PATH_RE.test(path)) {
+    return 'path must start with / and hold only letters, digits and . _ ~ - between single slashes (no query, fragment or encoded character)';
+  }
+  if (path.split('/').some((segment) => segment === '.' || segment === '..')) return 'path must not contain . or .. segments';
+  return null;
+}
+
+export type UpsertPluginRouteMcpInput = {
+  id: string;
+  name?: string;
+  description?: string;
+  /** The declaring plugin, from its context: never from what it sends. */
+  pluginId: string;
+  path: string;
+  createdBy?: McpServer['created_by'];
+};
+
+/**
+ * Declares (or changes) a route of `pluginId`'s own as an MCP server. Only the
+ * plugin facade calls this, with the id of the plugin that calls it: neither a
+ * person nor a mission writes this transport (`upsertMcp` refuses it).
+ */
+export function upsertPluginRouteMcp(input: UpsertPluginRouteMcpInput): McpStoredServer {
+  validId(input.id);
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(input.pluginId)) throw new Error('invalid plugin id');
+  const refusal = pluginRoutePathRefusal(input.path);
+  if (refusal) throw new Error(refusal);
+  const existing = readRaw(input.id);
+  // A Google account's server is the Google connector's alone, whoever asks.
+  if (existing && googleBindingOf(existing)) throw new McpManagedServerError(input.id);
+  const merged: McpStoredServer = {
+    id: input.id,
+    name: input.name ?? input.id,
+    description: input.description,
+    transport: { type: 'plugin', plugin_id: input.pluginId, path: input.path },
+    last_status: existing?.last_status,
+    last_seen_at: existing?.last_seen_at,
+    tools_cache: existing?.tools_cache,
+    tools_cached_at: existing?.tools_cached_at,
+    source: 'timon',
+    ...(input.createdBy ? { created_by: input.createdBy } : {}),
+  };
+  writeRaw(merged);
+  // What the former transport kept in the vault (headers, variables, tokens) has no use left.
+  forgetUnreferencedKeys(input.id, existing, merged);
+  if (existing?.transport.type === 'http' && existing.transport.oauth) forgetMcpOAuthTokens(input.id);
+  return merged;
+}
+
+/** The plugin and path a `plugin` server leads to; `null` once it is gone or no longer one. */
+export function mcpPluginRoute(id: string): { pluginId: string; path: string } | null {
+  if (!ID_RE.test(id)) return null;
+  const s = readRaw(id);
+  return s && pluginRouteServer(s) ? { pluginId: s.transport.plugin_id, path: s.transport.path } : null;
 }
 
 /** What a launch hands a CLI for a server that carries a credential (`mcp-relay.ts`). */
@@ -1353,6 +1527,43 @@ export async function resolveLaunchServers(
       }
     }
     const name = s.name && /^[A-Za-z0-9_-]+$/.test(s.name) ? s.name : id;
+    if (s.transport.type === 'http' && s.transport.google) {
+      const binding = googleBindingOf(s);
+      const credentials = googleMcpCredentials();
+      // An account disconnected, a service Google did not grant, the connector
+      // switched off: the agent gets no server that could only fail.
+      if (!binding || s.transport.url !== googleMcpUrl(binding.service) || !credentials?.launchable(binding)) continue;
+      if (!relay) {
+        console.warn(`[timon] mcp ${id} left out of the launch: a Google server goes through the relay, and this launch has no mission to bind it to`);
+        continue;
+      }
+      const target = relay({ id, url: s.transport.url });
+      if (!target) {
+        console.warn(`[timon] mcp ${id} left out of the launch: the MCP relay is unavailable (secrets vault off)`);
+        continue;
+      }
+      out.push({ type: 'http', name, ...target });
+      continue;
+    }
+    if (pluginRouteServer(s)) {
+      // A plugin disabled or removed serves nothing: the CLI would only get a dead server.
+      if (!pluginServesRoutes(s.transport.plugin_id)) {
+        console.warn(`[timon] mcp ${id} left out of the launch: plugin ${s.transport.plugin_id} is not loaded`);
+        continue;
+      }
+      // Only the relay knows the mission a call comes from: a plugin route is never handed out otherwise.
+      if (!relay) {
+        console.warn(`[timon] mcp ${id} left out of the launch: a plugin route goes through the relay, and this launch has no mission to bind it to`);
+        continue;
+      }
+      const target = relay({ id, url: pluginRelayTarget(s.transport) });
+      if (!target) {
+        console.warn(`[timon] mcp ${id} left out of the launch: the MCP relay is unavailable (secrets vault off)`);
+        continue;
+      }
+      out.push({ type: 'http', name, ...target });
+      continue;
+    }
     if (relayedServer(s)) {
       // A key the vault cannot give now would only reach the CLI as a dead server.
       if (!vaultHeaders(id, s.transport)) continue;
@@ -1405,7 +1616,7 @@ export async function resolveLaunchServers(
   return out;
 }
 
-/** The relayed server a relay route leads to: `null` once deleted, moved to another url, or no longer relayed. */
+/** The relayed server a relay route leads to: `null` once deleted, moved to another url or route, or no longer relayed. */
 export function mcpRelayServerForRoute(route: string): string | null {
   if (!existsSync(MCP_DIR)) return null;
   for (const f of readdirSync(MCP_DIR)) {
@@ -1416,6 +1627,7 @@ export function mcpRelayServerForRoute(route: string): string | null {
     if (!s) continue;
     if (relayedServer(s) && mcpRelayRoute(id, s.transport.url) === route) return id;
     if (bridgedStdioServer(s) && mcpRelayRoute(id, stdioRelayTarget(s.transport)) === route) return id;
+    if (pluginRouteServer(s) && mcpRelayRoute(id, pluginRelayTarget(s.transport)) === route) return id;
   }
   return null;
 }
@@ -1452,7 +1664,12 @@ export type McpRelayUpstream = {
   headers: Record<string, string>;
   /** Held to public addresses (`McpServer.public_only`): the relay pins every hop. */
   publicOnly: boolean;
+  /** Called when the server still answers 401 to a fresh credential. */
+  onUnauthorized?: () => void;
 };
+
+/** Why a relayed server cannot be reached now, in words the model can relay to the person. */
+export type McpRelayRefusal = { refusal: string };
 
 /**
  * The upstream of a relayed server, read at every request — a server deleted,
@@ -1463,12 +1680,15 @@ export type McpRelayUpstream = {
  * with no OAuth, whose key nothing can renew), so the caller stops instead of
  * replaying a dead credential.
  */
-export async function mcpRelayUpstream(id: string, rejected?: string): Promise<McpRelayUpstream | null> {
+export async function mcpRelayUpstream(
+  id: string, rejected?: string, caller?: GoogleMcpCaller,
+): Promise<McpRelayUpstream | McpRelayRefusal | null> {
   validId(id);
   // A refresh in flight is waited for: it may be the one that settles this request.
   await refreshing.get(id)?.catch(() => undefined);
   let s = readRaw(id);
   if (!s || !relayedServer(s)) return null;
+  if (s.transport.type === 'http' && s.transport.google) return googleUpstream(s, rejected, caller);
   const current = (server: McpStoredServer): McpRelayUpstream | null => {
     if (server.transport.type !== 'http') return null;
     const fromVault = vaultHeaders(server.id, server.transport);
@@ -1491,6 +1711,31 @@ export async function mcpRelayUpstream(id: string, rejected?: string): Promise<M
   s = await refreshOnce(s, true);
   const after = current(s);
   return after && authorizationOf(after) !== rejected ? after : null;
+}
+
+/**
+ * A Google server: the account's bearer from the connector, toward Google's
+ * endpoint for the service and the variant the connector chose for this
+ * mission. The url comes from the core, never from the file nor the
+ * connector: a bearer for an account reaches Google only.
+ */
+async function googleUpstream(
+  s: McpStoredServer, rejected: string | undefined, caller: GoogleMcpCaller | undefined,
+): Promise<McpRelayUpstream | McpRelayRefusal | null> {
+  const binding = googleBindingOf(s);
+  if (!binding || s.transport.type !== 'http' || s.transport.url !== googleMcpUrl(binding.service) || !caller) return null;
+  const credentials = googleMcpCredentials();
+  if (!credentials) {
+    return { refusal: `MCP server ${s.id} comes from the Google connector, which is switched off: turn the module back on in Timon to use it.` };
+  }
+  const grant = await credentials.upstream(binding, caller, rejected);
+  if ('refusal' in grant) return grant;
+  return {
+    url: googleMcpUrl(binding.service, grant.variant),
+    headers: { Authorization: grant.authorization },
+    publicOnly: googleMcpPublicOnly(),
+    ...(grant.onUnauthorized ? { onUnauthorized: grant.onUnauthorized } : {}),
+  };
 }
 
 function authorizationOf(upstream: McpRelayUpstream): string | undefined {

@@ -128,7 +128,7 @@ export function BetaLockScreen({ lock, machine, onActivated = () => { window.loc
             <p className="mt-1 text-xs text-muted-foreground">{t('betaLock.keyHint')}</p>
             <form className="mt-4 space-y-3" onSubmit={(event) => { void activate(event); }}>
               <textarea
-                /* code-font: pasted license key */ className="min-h-24 w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
+                /* code-font: pasted license key */ className="min-h-24 w-full rounded-md border border-border bg-background p-3 font-mono text-xs [@media_(pointer:coarse)]:text-[16px]"
                 value={key}
                 onChange={(event) => { setKey(event.target.value); }}
                 // i18n-exempt: licence key format

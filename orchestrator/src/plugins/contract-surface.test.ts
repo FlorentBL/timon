@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { Context } from '@deepseek-ai/cordis';
 
@@ -40,6 +40,8 @@ type Snapshot = {
   kitTypes?: Record<string, TypeEntry>;
   /** Types of a dictation engine and of its manifest block (API 14). */
   dictationTypes?: Record<string, TypeEntry>;
+  /** The `standalone` block of a page's manifest (API 30). */
+  standaloneTypes?: Record<string, TypeEntry>;
 };
 
 const PROVIDER_TYPE_NAMES = ['BackendProfile', 'RegisteredProfile', 'Dialect', 'EnvResolver', 'SecretRef', 'SettingRef',
@@ -111,6 +113,14 @@ const DICTATION_TYPE_NAMES = ['DictationEngine', 'DictationSession', 'DictationE
   'PluginDictationDecl', 'PluginDictationEngineDecl'];
 const dictationTypes = describeTypeExports(join(dirname(fileURLToPath(import.meta.url)), '../../..', 'packages/sdk/src/index.ts'), DICTATION_TYPE_NAMES, true);
 
+/**
+ * The `standalone` block of a page (API 30): what the desktop writes on the
+ * system for an app. A field removed or a permission renamed here changes what
+ * installed apps may ask for.
+ */
+const STANDALONE_TYPE_NAMES = ['PluginStandaloneDecl', 'PluginStandalonePermission'];
+const standaloneTypes = describeTypeExports(join(dirname(fileURLToPath(import.meta.url)), '../../..', 'packages/sdk/src/index.ts'), STANDALONE_TYPE_NAMES, true);
+
 /** Types of the provider kit that authors write against (the rest of the kit's types are plumbing). */
 const KIT_TYPE_NAMES: Record<'provider' | 'testing', readonly string[]> = {
   provider: ['Backend', 'ProviderAgentConfig', 'ProviderDefinition', 'LinesCodec', 'ProcessDriverCodec', 'RemoteDriverCodec',
@@ -137,11 +147,20 @@ const KIT_TYPE_NAMES: Record<'provider' | 'testing', readonly string[]> = {
 };
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+/**
+ * Where each kit entry lives: `@timon-ai/sdk/provider` (MIT, types and constants) and the
+ * conformance bench, `@timon-ai/sdk/testing` until it became its own AGPL package,
+ * `@timon-ai/provider-testing`. The snapshot keeps the `testing.` prefix: same exports.
+ */
+const KIT_ENTRIES: Record<'provider' | 'testing', string> = {
+  provider: 'packages/sdk/src/provider.ts',
+  testing: 'packages/provider-testing/src/index.ts',
+};
 
 function kitTypeSurface(): Record<string, Omit<TypeEntry, 'since'>> {
   const out: Record<string, Omit<TypeEntry, 'since'>> = {};
   for (const [entry, names] of Object.entries(KIT_TYPE_NAMES)) {
-    Object.assign(out, describeTypeExports(join(REPO_ROOT, `packages/sdk/src/${entry}.ts`), names));
+    Object.assign(out, describeTypeExports(join(REPO_ROOT, KIT_ENTRIES[entry as 'provider' | 'testing']), names));
   }
   return out;
 }
@@ -151,7 +170,7 @@ const kitTypes = kitTypeSurface();
 async function kitRuntimeSurface(): Promise<Record<string, Omit<RuntimeEntry, 'since'>>> {
   const out: Record<string, Omit<RuntimeEntry, 'since'>> = {};
   for (const entry of ['provider', 'testing'] as const) {
-    const mod = await import(`../../../packages/sdk/src/${entry}.js`) as Record<string, unknown>;
+    const mod = await import(pathToFileURL(join(REPO_ROOT, KIT_ENTRIES[entry])).href) as Record<string, unknown>;
     for (const name of Object.keys(mod).sort()) {
       const member = mod[name];
       const path = `${entry}.${name}`;
@@ -176,8 +195,8 @@ const SNAPSHOT_FILE = join(dirname(fileURLToPath(import.meta.url)), 'contract-su
 
 /**
  * Flat description of an object: `storage.kv.get → { type: 'function',
- * arity: 1 }`. Plain objects are walked; anything else is a leaf, because a
- * plugin sees a class instance or an array as one value, not as a namespace.
+ * arity: 1 }`. Plain objects are walked. Array elements and class internals
+ * are skipped, but an array can carry a public method.
  */
 export function describeSurface(value: object, prefix = ''): Record<string, { type: string; arity?: number }> {
   const out: Record<string, { type: string; arity?: number }> = {};
@@ -188,7 +207,16 @@ export function describeSurface(value: object, prefix = ''): Record<string, { ty
       out[path] = { type: 'function', arity: member.length };
       continue;
     }
-    if (Array.isArray(member)) { out[path] = { type: 'array' }; continue; }
+    if (Array.isArray(member)) {
+      out[path] = { type: 'array' };
+      for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(member))) {
+        const method: unknown = descriptor.value;
+        if (typeof method === 'function' && !/^\d+$/.test(name)) {
+          out[`${path}.${name}`] = { type: 'function', arity: method.length };
+        }
+      }
+      continue;
+    }
     if (member !== null && typeof member === 'object' && Object.getPrototypeOf(member) === Object.prototype) {
       out[path] = { type: 'object' };
       Object.assign(out, describeSurface(member, path));
@@ -204,7 +232,13 @@ export function describeSurface(value: object, prefix = ''): Record<string, { ty
  *  (`fetch`). A narrower context would let a removal go unnoticed. */
 function fullContext() {
   const res = readManifest({
-    timon: { id: 'surface-probe', apiVersion: PLUGIN_API_VERSION, permissions: [...PLUGIN_PERMISSIONS] },
+    timon: {
+      id: 'surface-probe', apiVersion: PLUGIN_API_VERSION, permissions: [...PLUGIN_PERMISSIONS],
+      // `google:use` comes with the scopes it asks for.
+      google: { scopes: ['gmail.readonly'] },
+      // `mcp:attach` comes with a server a person could consent to.
+      mcpServers: [{ id: 'probe', url: 'https://mcp.example.com/mcp' }],
+    },
   });
   assert.equal(res.ok, true);
   if (!res.ok) throw new Error('unreachable');
@@ -288,8 +322,16 @@ if (process.env.TIMON_SURFACE_UPDATE === '1') {
       snapshot.dictationTypes[name] = { since: known.since, ...shape };
     }
   }
+  snapshot.standaloneTypes ??= {};
+  for (const [name, shape] of Object.entries(standaloneTypes)) {
+    const known = snapshot.standaloneTypes[name];
+    if (!known) { snapshot.standaloneTypes[name] = { since: PLUGIN_API_VERSION, ...shape }; continue; }
+    if (Object.entries(known.members).every(([member, type]) => shape.members[member] === type)) {
+      snapshot.standaloneTypes[name] = { since: known.since, ...shape };
+    }
+  }
   snapshot.apiVersion = PLUGIN_API_VERSION;
-  snapshot.members = Object.fromEntries(Object.entries(members).sort(([a], [b]) => a.localeCompare(b)));
+  snapshot.members =Object.fromEntries(Object.entries(members).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(SNAPSHOT_FILE, `${JSON.stringify(snapshot, null, 2)}\n`);
 }
 
@@ -340,6 +382,17 @@ test('the dictation engine types keep their shape and their introduction version
     assert.ok(entry.since >= 14 && entry.since <= PLUGIN_API_VERSION, `${name}: since`);
     const { since: _since, ...shape } = entry;
     assert.deepEqual(dictationTypes[name], shape, `SDK dictation type ${name} changed`);
+  }
+});
+
+test('the standalone block types keep their shape and their introduction version', () => {
+  assert.ok(snapshot.standaloneTypes, 'record them with TIMON_SURFACE_UPDATE=1, and read docs/SDK-COMPAT.md');
+  assert.deepEqual(Object.keys(standaloneTypes).sort(), [...STANDALONE_TYPE_NAMES].sort(), 'every standalone type is exported by the SDK');
+  assert.deepEqual(Object.keys(snapshot.standaloneTypes).sort(), [...STANDALONE_TYPE_NAMES].sort());
+  for (const [name, entry] of Object.entries(snapshot.standaloneTypes)) {
+    assert.ok(entry.since >= 30 && entry.since <= PLUGIN_API_VERSION, `${name}: since`);
+    const { since: _since, ...shape } = entry;
+    assert.deepEqual(standaloneTypes[name], shape, `SDK standalone type ${name} changed`);
   }
 });
 

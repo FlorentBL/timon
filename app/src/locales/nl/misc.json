@@ -184,7 +184,7 @@
     },
     "search": {
       "placeholder": "Agents zoeken…",
-      "label": "Agents zoeken op naam, project, pool of team",
+      "label": "Agents zoeken op naam, project, werkruimte of team",
       "clear": "Zoekopdracht wissen",
       "ratio": "{count}/{total}",
       "count": "{count, plural, one {# gevonden agent} other {# gevonden agents}}",
@@ -261,6 +261,7 @@
       "stopped": "handmatig gestopt",
       "timeout": "beurt te lang stil",
       "turn_budget": "beurtbudget bereikt",
+      "tool_loop": "dezelfde toolaanroep herhaald",
       "crash": "onverwachte stop",
       "unknown": "onbekende oorzaak"
     },

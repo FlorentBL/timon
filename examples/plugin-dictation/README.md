@@ -75,12 +75,14 @@ disposable process before it is ready.
 
 ## Testing your engine
 
-`@timon-ai/sdk/testing` holds the bench Timon applies to every engine.
+`@timon-ai/provider-testing` holds the bench Timon applies to every engine. It is
+a test-only package (AGPL-3.0 with the plugin exception): a development
+dependency of your tests, never shipped with the plugin.
 `test/conformance.test.mjs` runs it on both engines, with the host half mounted
 in memory by `test/host.mjs`:
 
 ```js
-import { defineConformanceTests, dictationEngineChecks, readWavPcm } from '@timon-ai/sdk/testing'
+import { defineConformanceTests, dictationEngineChecks, readWavPcm } from '@timon-ai/provider-testing'
 
 defineConformanceTests(test, dictationEngineChecks(myEngine, {
   manifest,                                                   // your package.json
@@ -98,7 +100,8 @@ writes "Thank you." on a quiet microphone fails. Fake audio
 (`silencePcm`, `speechLikePcm`, `fakeUtterance`), `runDictation` and a fake
 engine (`createFakeDictationEngine`) are there for your own tests.
 
-Run `node --test test/` from a project where `@timon-ai/sdk` is installed.
+Run `node --test test/` from a project where `@timon-ai/sdk` and
+`@timon-ai/provider-testing` are installed.
 
 The package embeds no `SIGNATURE` file on purpose. Its interface strings are in
 English for brevity: a published plugin should provide its own translations.

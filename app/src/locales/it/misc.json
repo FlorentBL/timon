@@ -184,7 +184,7 @@
     },
     "search": {
       "placeholder": "Cerca agenti…",
-      "label": "Cerca agenti per nome, progetto, polo o team",
+      "label": "Cerca agenti per nome, progetto, area di lavoro o team",
       "clear": "Cancella la ricerca",
       "ratio": "{count}/{total}",
       "count": "{count, plural, one {# agente corrispondente} other {# agenti corrispondenti}}",
@@ -261,6 +261,7 @@
       "stopped": "fermata a mano",
       "timeout": "turno silenzioso da troppo tempo",
       "turn_budget": "budget del turno raggiunto",
+      "tool_loop": "stessa chiamata a strumento ripetuta",
       "crash": "arresto imprevisto",
       "unknown": "causa sconosciuta"
     },

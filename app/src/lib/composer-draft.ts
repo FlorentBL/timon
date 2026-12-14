@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { machineLocalStorage } from '@/lib/machines/machine-storage';
 
 const PREFIX = 'timon.composer-draft.v1:';
@@ -71,4 +71,49 @@ export function useComposerDraft(key: string): [string, ComposerDraftSetter] {
   }, []);
 
   return [text, setDraft];
+}
+
+export type ComposerQuote = {
+  id: string;
+  eventId: number | null;
+  author: string;
+  excerpt: string;
+  markdown: string;
+};
+
+function readQuotes(stored: string): ComposerQuote[] {
+  if (!stored) return [];
+  try {
+    const value: unknown = JSON.parse(stored);
+    if (!Array.isArray(value)) return [];
+    return value.filter((item): item is ComposerQuote =>
+      item !== null && typeof item === 'object' &&
+      typeof item.id === 'string' && (item.eventId === null || Number.isSafeInteger(item.eventId)) &&
+      typeof item.author === 'string' && typeof item.excerpt === 'string' &&
+      typeof item.markdown === 'string' && item.markdown.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/** Use the same conversation and machine scope as the text draft. */
+export function useComposerQuotes(key: string) {
+  const [stored, setStored] = useComposerDraft('timon.composer-quotes.v1:' + key);
+  const quotes = useMemo(() => readQuotes(stored), [stored]);
+  const setQuotes = useCallback((update: SetStateAction<ComposerQuote[]>) => {
+    setStored((previous) => {
+      const next = typeof update === 'function' ? update(readQuotes(previous)) : update;
+      return next.length ? JSON.stringify(next) : '';
+    });
+  }, [setStored]);
+
+  return [quotes, setQuotes] as const;
+}
+
+/** Assemble the user turn at dispatch so the same text goes out via send, steer or queue. */
+export function textWithQuotes(text: string, quotes: readonly ComposerQuote[]): string {
+  if (quotes.length === 0) return text;
+  const blocks = quotes.map(({ markdown }) =>
+    markdown.split(/\r?\n/).map((line) => line ? '> ' + line : '>').join('\n'));
+  return [...blocks, text].filter(Boolean).join('\n\n');
 }

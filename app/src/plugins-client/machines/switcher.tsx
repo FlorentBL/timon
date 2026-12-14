@@ -28,6 +28,7 @@ import { activeMachineId } from '@/lib/machines/machine-storage';
 import { useSettingsNavigation } from '@/lib/settings-navigation';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { MENU_DIMMED, MENU_FOLLOWS } from '@/lib/menu-colours';
 import { MachineBanner } from './banner';
 import { refreshFleet, requestAddMachine, useFleet } from './fleet-store';
 import { MACHINES_SETTINGS_TARGET } from './settings-target';
@@ -119,7 +120,7 @@ export function MachineSwitcher(): ReactElement {
             <DropdownMenuItem onSelect={() => void go(LOCAL_MACHINE_ID, t('machines.thisComputer'))} className="gap-2.5">
               <MachineIcon local status="online" />
               <span className="min-w-0 flex-1 truncate">{t('machines.thisComputer')}</span>
-              {local && <Check className="size-4 text-primary" aria-label={t('machines.switcher.active')} />}
+              {local && <Check className={cn('size-4 text-primary', MENU_FOLLOWS)} aria-label={t('machines.switcher.active')} />}
             </DropdownMenuItem>
             {(fleet.machines ?? []).map((machine) => {
               const as = remoteAccountLabel(machine);
@@ -128,9 +129,9 @@ export function MachineSwitcher(): ReactElement {
                   <MachineIcon local={false} status={machine.status} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{machine.name}</span>
-                    {as && <span className="truncate text-[11px] text-muted-foreground">{t('machines.switcher.actingAs', { account: as })}</span>}
+                    {as && <span className={cn('truncate text-[11px]', MENU_DIMMED)}>{t('machines.switcher.actingAs', { account: as })}</span>}
                   </span>
-                  {machine.id === activeId && <Check className="size-4 text-primary" aria-label={t('machines.switcher.active')} />}
+                  {machine.id === activeId && <Check className={cn('size-4 text-primary', MENU_FOLLOWS)} aria-label={t('machines.switcher.active')} />}
                 </DropdownMenuItem>
               );
             })}

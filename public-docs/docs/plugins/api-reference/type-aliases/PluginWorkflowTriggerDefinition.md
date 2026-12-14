@@ -5,6 +5,8 @@
 
 > **PluginWorkflowTriggerDefinition** = [`PluginIntegrationDefinition`](PluginIntegrationDefinition.md) & `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Type Declaration
 
 ### configSchema
@@ -14,6 +16,8 @@
 ### timeoutMs?
 
 > `optional` **timeoutMs?**: `number`
+
+Bounds setup, not the lifetime of the armed trigger.
 
 ### start()
 

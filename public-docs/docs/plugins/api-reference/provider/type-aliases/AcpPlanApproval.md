@@ -5,6 +5,8 @@
 
 > **AcpPlanApproval** = `object`
 
+A plan put to the person: a title, the plan itself (plain text or Markdown, line breaks kept) and its steps.
+
 ## Properties
 
 ### plan

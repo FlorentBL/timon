@@ -24,6 +24,10 @@ type Workspace = {
    *  hand over from once (`lib/layout-handover.ts`). */
   previousKey?: string | null;
   previousOwner?: string | null;
+  /** The keys of the page this view took over (`FORMER_VIEWS`): its cards and
+   *  its named arrangements are handed over once. */
+  formerKey?: string | null;
+  formerSharedKey?: string | null;
   project: string | null;
   view: string;
   owner: string | null;
@@ -145,9 +149,9 @@ export function preloadWorkspace(view: string, params: URLSearchParams, budgetMs
   const work = resolveRoute(view, at).then(async (entry) => {
     if (!entry || started !== epoch) return;
     remember(entry);
-    await Promise.all(WORKSPACE_LAYOUT_ROWS.map(({ suffix, legacy }) => preloadStoredLayout(
+    await Promise.all(WORKSPACE_LAYOUT_ROWS.map(({ suffix, legacy, former }) => preloadStoredLayout(
       `${entry.key}.${suffix}`,
-      workspaceRowHandover(entry.previousKey, suffix, legacy),
+      workspaceRowHandover(entry.previousKey, suffix, legacy, former ? entry.formerKey : null),
     )));
   });
   const preload: Preload = { at: now, wait: Promise.resolve(), waited: false };

@@ -9,6 +9,7 @@ licence so that what you build on them stays yours.
 |---|---|
 | Everything not listed below: the daemon (`orchestrator/`), the web app (`app/`), the desktop app (`desktop/`), the documentation site (`public-docs/`), the plugins in `plugins/` | AGPL-3.0-only, with the plugin exception |
 | `packages/sdk/` (the `@timon-ai/sdk` package) | [MIT](packages/sdk/LICENSE) |
+| `packages/provider-testing/` (the `@timon-ai/provider-testing` package: the conformance bench for provider and dictation plugins, a test-only dependency that a plugin never ships) | [AGPL-3.0-only, with the plugin exception](packages/provider-testing/LICENSE) |
 | `examples/` (the plugin templates) | [MIT](examples/LICENSE) |
 | Third-party code bundled in this repository | its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
 

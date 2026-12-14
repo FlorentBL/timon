@@ -20,7 +20,8 @@ import { CHAT_ISLAND_KEY, parseChatIslandParams } from '@/lib/chat-island-params
 import { CHAT_COLUMNS_EXCLUSIVE } from '@/components/chat/chat-island-host';
 import { ChatMediaCard } from '@/components/chat/media-block';
 import { FenceGrantCard } from '@/components/chat/fence-grant-card';
-import { CHAT_FENCE_GRANT_SLOT, CHAT_MEDIA_SLOT } from '@/lib/plugin-host/slots';
+import { ElicitationCard } from '@/components/chat/elicitation-card';
+import { CHAT_ELICITATION_SLOT, CHAT_FENCE_GRANT_SLOT, CHAT_MEDIA_SLOT } from '@/lib/plugin-host/slots';
 import { EGRESS_ISLAND_KEY, parseEgressIslandParams } from '@/lib/egress';
 
 // Loaded on demand (docs/BUNDLE-SIZE.md): statically imported, every page of the app paid for it.
@@ -28,6 +29,7 @@ const DelegationsWidget = dynamic(() => import('./missions/delegations-widget').
 // Framed by the host (`frame` left to `tile`): the props it is typed with never reach it.
 const EgressWidget = dynamic<WidgetProps>(() => import('./missions/egress-view').then((m) => m.EgressWidget), { ssr: false });
 const EgressIsland = dynamic(() => import('./missions/egress-view').then((m) => m.EgressIsland), { ssr: false });
+const SeriesPlanDefaultSettings = dynamic(() => import('./missions/series-plan-default-settings').then((m) => m.SeriesPlanDefaultSettings), { ssr: false });
 const MissionTitleModelSettings = dynamic(() => import('./missions/title-model-settings').then((m) => m.MissionTitleModelSettings), { ssr: false });
 
 const TAB_SURFACE: Readonly<Record<ActivityTabId, { href: string; zone?: string }>> = {
@@ -46,6 +48,9 @@ export const coreMissionsClient: BundledClientPlugin = {
     // The "Allow for this agent" card of a path the mission fence refused (TODO #1162),
     // the default occupant of its boot slot, like the media card.
     ctx.register({ slot: CHAT_FENCE_GRANT_SLOT, fallback: true }, FenceGrantCard);
+    // An MCP server's request for the person's confirmation (elicitation), the
+    // default occupant of its boot slot; the loader keeps third parties out of it.
+    ctx.register({ slot: CHAT_ELICITATION_SLOT, fallback: true }, ElicitationCard);
     registerWidget(ctx, { key: 'recent', widget: { title: t('widgetCatalog.recentMissions.title'), icon: widgetPicto('recentMissions'), description: t('widgetCatalog.recentMissions.description'), zone: 'gauche', height: 300, minHeight: 150 }, Component: RecentMissions });
     // Delegated missions still owed a return. Registered like any other card
     // (`cockpit.widget`), so it is movable into the chat rails as well as the
@@ -76,6 +81,8 @@ export const coreMissionsClient: BundledClientPlugin = {
     // Which model names the account's conversations (TODO #358): a graft of
     // the native Missions category, as a third-party plugin would add one.
     ctx.register({ slot: 'settings.missions' }, MissionTitleModelSettings);
+    // The account's default series plan and its skip switch (issue #203).
+    ctx.register({ slot: 'settings.missions' }, SeriesPlanDefaultSettings);
     // An agent's chat as a content of the island workspace. Same slot, same
     // contract as a third-party content: no privilege (§5).
     ctx.register({

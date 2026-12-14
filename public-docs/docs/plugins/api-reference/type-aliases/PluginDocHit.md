@@ -17,6 +17,8 @@
 
 > **route**: `string`
 
+`/plugins/permissions`: pass it to `read`.
+
 ***
 
 ### score

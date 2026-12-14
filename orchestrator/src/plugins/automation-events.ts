@@ -15,8 +15,8 @@ import type { RoutineRow, WorkflowRunRow } from '../db.js';
 import type { Pipeline, PipelineRunResult } from '../pipelines.js';
 import { todoOriginFromRequest } from '../todo-origin.js';
 import type { TriggerRow } from '../triggers/store.js';
-import type { AutomationOrigin } from './contract/automation.js';
-export type { AutomationOrigin } from './contract/automation.js';
+import type { AutomationOrigin } from './sdk-contract/automation.js';
+export type { AutomationOrigin } from './sdk-contract/automation.js';
 
 export type RawAutomationEvent = (
   | { kind: 'routine_created' | 'routine_updated' | 'routine_deleted'; row: RoutineRow }

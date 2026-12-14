@@ -21,11 +21,11 @@ import {
 import type {
   PluginBrowserRecording, PluginBrowserRecordingRef, PluginBrowserRecordingOp,
   PluginBrowserRecordingDetail,
-} from './contract/browser-recordings.js';
+} from './sdk-contract/browser-recordings.js';
 export type {
   PluginBrowserRecording, PluginBrowserRecordingStep, PluginBrowserRecordingRef,
   PluginBrowserRecordingOp, PluginBrowserRecordingDetail,
-} from './contract/browser-recordings.js';
+} from './sdk-contract/browser-recordings.js';
 
 export type ScopedBrowserRecordings = {
   list(filter?: { profileId?: string }): PluginBrowserRecording[];

@@ -25,7 +25,7 @@
  * project: their id is `gitRepoId(slug, repo)`, the bare slug for the root.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { onAccountChange } from './account-change';
 import { sseOn } from './sse-stream';
 import { apiErrorMessage } from '@/lib/api-error';
@@ -528,4 +528,28 @@ export function useGit<R extends GitResource>(resource: R, id: string | null): G
     [resource, id],
   );
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY as GitSnapshot<DataOf[R]>);
+}
+
+/**
+ * The publication state of several projects at once: the To do band counts
+ * the branches to push of every project, including the ones whose card is
+ * folded away. Same entries as `useGit('remote', slug)`, so a card and the
+ * band share one read; the answer changes only when a project's data does,
+ * never on the loading flag alone.
+ */
+export function useGitRemotes(slugs: readonly string[]): ReadonlyMap<string, GitRemote | null> {
+  const key = slugs.join('\n');
+  const [remotes, setRemotes] = useState<ReadonlyMap<string, GitRemote | null>>(() => new Map());
+  useEffect(() => {
+    const ids = key ? key.split('\n') : [];
+    const read = () => setRemotes((prev) => {
+      const next = new Map(ids.map((id) => [id, getGitSnapshot('remote', id).data] as const));
+      const same = prev.size === next.size && [...next].every(([id, data]) => prev.get(id) === data);
+      return same ? prev : next;
+    });
+    const unsubs = ids.map((id) => subscribeGit('remote', id, read));
+    read();
+    return () => { for (const u of unsubs) u(); };
+  }, [key]);
+  return remotes;
 }

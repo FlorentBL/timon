@@ -4,3 +4,5 @@
 # Type Alias: BackendCapability
 
 > **BackendCapability** = *typeof* `BACKEND_CAPABILITIES`\[`number`\]
+
+Declared backend capabilities (`Dialect.capabilities`, `BackendProfile.capabilities`), API 7.

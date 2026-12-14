@@ -5,6 +5,9 @@
 
 > **ProviderRetryPayload** = `object`
 
+Payload of a `provider_retry` event. `attempt` and `max` are null when the
+ provider does not count (codex's `Reconnecting... waiting for network`).
+
 ## Properties
 
 ### attempt
@@ -17,11 +20,15 @@
 
 > **cause**: `string`
 
+The provider's own words for the failure it is retrying.
+
 ***
 
 ### delay\_ms
 
 > **delay\_ms**: `number` \| `null`
+
+Wait before the next attempt, when the provider announces it.
 
 ***
 

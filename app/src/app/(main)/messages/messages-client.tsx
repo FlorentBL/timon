@@ -159,12 +159,12 @@ function Correspondents({ from, to, size, className }: {
     <div className={cn('flex min-w-0 items-center gap-1.5', className)}>
       <AgentAvatar identity={from} size={size} live={false} />
       <span className={cn('truncate font-medium', text)} style={{ color: from.accent }}>
-        {from.name}
+        {from.label}
       </span>
       <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
       <AgentAvatar identity={to} size={size} live={false} />
       <span className={cn('truncate', text)} style={{ color: to.accent }}>
-        {to.name}
+        {to.label}
       </span>
     </div>
   );
@@ -405,7 +405,7 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
             <SelectContent>
               <SelectItem value="*">⊕ {t('inboxPage.allAgents')}</SelectItem>
               {agents.map((a) => (
-                <SelectItem key={a.name} value={a.name}>{a.name}</SelectItem>
+                <SelectItem key={a.name} value={a.name}>{identityOf(a.name).label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -432,7 +432,7 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
             <SelectContent>
               <SelectItem value="*">{t('inboxPage.anySender')}</SelectItem>
               {senders.map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+                <SelectItem key={s} value={s}>{identityOf(s).label}</SelectItem>
               ))}
             </SelectContent>
           </Select>

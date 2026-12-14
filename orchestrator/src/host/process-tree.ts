@@ -7,15 +7,17 @@
  * question is "does anything run under this pid that was not there when the
  * CLI came up" — see `backgroundDescendants`.
  *
- * Reads only pid, parent pid and executable name, never a command line: those
- * carry credentials. Never throws; an unreadable table is an empty one, which
+ * Reads pid, parent pid and executable name. A command line is read too
+ * (`cmd`), but only to be matched against the language-server rule in
+ * `backgroundDescendants`: it carries credentials, so it is never logged or
+ * stored beyond the snapshot. Never throws; an unreadable table is an empty one, which
  * the reaper reads as "nothing in the background" (today's behaviour), never
  * as a reason to keep a mission alive.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import type { Host } from './types.js';
 
-export type ProcessEntry = { pid: number; ppid: number; name: string };
+export type ProcessEntry = { pid: number; ppid: number; name: string; cmd?: string };
 
 type TableHost = Pick<Host, 'platform' | 'execAsync'>;
 
@@ -44,12 +46,26 @@ export function parsePsOutput(stdout: string): ProcessEntry[] {
   return out;
 }
 
-/** Windows, from `ConvertTo-Csv` of `Win32_Process` (ProcessId, ParentProcessId, Name). */
+/** Windows, from `ConvertTo-Csv` of `Win32_Process` (ProcessId, ParentProcessId,
+ *  Name, optionally CommandLine; a quote inside a field is doubled). */
 export function parseCimCsv(stdout: string): ProcessEntry[] {
   const out: ProcessEntry[] = [];
   for (const line of stdout.split(/\r?\n/)) {
-    const m = /^"(\d+)","(\d+)","([^"]*)"\s*$/.exec(line.trim());
-    if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[3]! });
+    const m = /^"(\d+)","(\d+)","([^"]*)"(?:,"((?:[^"]|"")*)")?\s*$/.exec(line.trim());
+    if (!m) continue;
+    const entry: ProcessEntry = { pid: Number(m[1]), ppid: Number(m[2]), name: m[3]! };
+    if (m[4]) entry.cmd = m[4].replace(/""/g, '"');
+    out.push(entry);
+  }
+  return out;
+}
+
+/** `ps -A -o pid=,args=` (macOS and other Unix): the command line per pid. */
+export function parsePsArgs(stdout: string): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
+    if (m) out.set(Number(m[1]), m[2]!);
   }
   return out;
 }
@@ -105,14 +121,21 @@ async function readProcTable(): Promise<ProcessEntry[]> {
   const rows = await Promise.all(names.filter((n) => /^\d+$/.test(n)).map(async (n) => {
     try {
       // portability: Linux pseudo-fs, see above
-      return parseProcStat(await readFile(`/proc/${n}/stat`, 'utf8'));
+      const entry = parseProcStat(await readFile(`/proc/${n}/stat`, 'utf8'));
+      if (!entry) return null;
+      try {
+        // portability: Linux pseudo-fs, see above
+        const raw = await readFile(`/proc/${n}/cmdline`, 'utf8');
+        if (raw) entry.cmd = raw.replace(/\0+$/, '').split('\0').map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
+      } catch { /* no command line: the entry still counts by name */ }
+      return entry;
     } catch { return null; } // exited between readdir and read
   }));
   return rows.filter((r): r is ProcessEntry => r !== null);
 }
 
 const WINDOWS_TABLE_SCRIPT =
-  'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Csv -NoTypeInformation';
+  'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Csv -NoTypeInformation';
 
 /** One snapshot of every process. Empty when the platform cannot say. */
 export async function readProcessTable(host: TableHost): Promise<ProcessEntry[]> {
@@ -123,7 +146,17 @@ export async function readProcessTable(host: TableHost): Promise<ProcessEntry[]>
       return r.code === 0 ? parseCimCsv(r.stdout.replace(/^\uFEFF/, '')) : [];
     }
     const r = await host.execAsync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { timeout: 5_000 });
-    return r.code === 0 ? parsePsOutput(r.stdout) : [];
+    if (r.code !== 0) return [];
+    const table = parsePsOutput(r.stdout);
+    try {
+      // A second, best-effort call: without it the table is still usable by name.
+      const a = await host.execAsync('ps', ['-A', '-o', 'pid=,args='], { timeout: 5_000 });
+      if (a.code === 0) {
+        const args = parsePsArgs(a.stdout);
+        for (const e of table) { const c = args.get(e.pid); if (c) e.cmd = c; }
+      }
+    } catch { /* names only */ }
+    return table;
   } catch {
     return [];
   }
@@ -177,10 +210,57 @@ export function cliBaseline(table: readonly ProcessEntry[], cliPid: number): num
   return table.filter((p) => p.ppid === cliPid).map((p) => p.pid);
 }
 
+/** Split a command line into words, honouring double and single quotes. */
+function commandWords(cmd: string): string[] {
+  const words: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (let m = re.exec(cmd); m; m = re.exec(cmd)) words.push(m[1] ?? m[2] ?? m[3]!);
+  return words;
+}
+
+function wordBase(word: string): string {
+  return word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase(); // portability: splits a command-line word of any OS
+}
+
+// An executable or script that is a language server: `pyright-langserver`,
+// `typescript-language-server`, `langserver.index.js`, plus the common ones
+// whose name does not say so. Deliberately a closed shape, not "any --stdio".
+const LANGUAGE_SERVER =
+  /^(?:[\w.@-]*-(?:langserver|language-server)|langserver\.index|language_server|gopls|rust-analyzer|clangd|jdtls|solargraph|omnisharp|pylsp|ruby-lsp|terraform-ls)(?:\.(?:cmd|bat|exe|js|mjs|cjs))?$/;
+const LAUNCHERS = new Set(['node', 'node.exe', 'bun', 'bun.exe', 'deno', 'deno.exe', 'python', 'python3', 'python.exe']);
+
+/** True when the process runs a language server: its program, the script a
+ *  launcher runs, or what `cmd /c` runs. A mere mention in an argument
+ *  (`npm test -- langserver`) does not count. */
+export function isLanguageServer(e: ProcessEntry): boolean {
+  if (!e.cmd) return LANGUAGE_SERVER.test(e.name.toLowerCase());
+  const words = commandWords(e.cmd);
+  const program = wordBase(words[0] ?? '');
+  if (LANGUAGE_SERVER.test(program) || LANGUAGE_SERVER.test(e.name.toLowerCase())) return true;
+  const rest = words.slice(1);
+  if (program === 'cmd' || program === 'cmd.exe') {
+    const c = rest.findIndex((w) => /^\/c$/i.test(w));
+    return c >= 0 && rest[c + 1] !== undefined && LANGUAGE_SERVER.test(wordBase(rest[c + 1]!));
+  }
+  if (LAUNCHERS.has(program)) {
+    const script = rest.find((w) => !w.startsWith('-'));
+    return script !== undefined && LANGUAGE_SERVER.test(wordBase(script));
+  }
+  return false;
+}
+
 /**
  * The work the CLI started after its baseline: a shell of its Bash tool, and
  * whatever that shell runs. This is what keeps a mission "not idle" after its
  * turn ended with `run_in_background`.
+ *
+ * A language server is not that work: Claude Code starts one lazily, as a
+ * direct child of the CLI, the first time a file of its language is touched,
+ * so it is absent from the baseline yet lives as long as the CLI. A
+ * direct child that is one (or its `cmd /c <server>` wrapper on Windows, with
+ * its `conhost`) is plumbing along with its subtree, like the baseline. Only
+ * the direct child decides: a Bash-tool shell that merely has a language
+ * server somewhere below it, next to a dev server it runs, still counts.
  */
 export function backgroundDescendants(
   table: readonly ProcessEntry[],
@@ -188,8 +268,9 @@ export function backgroundDescendants(
   baseline: readonly number[],
 ): ProcessEntry[] {
   const plumbing = new Set(baseline);
+  const all = descendantsOf(table, cliPid);
   const byPid = new Map(table.map((e) => [e.pid, e]));
-  return descendantsOf(table, cliPid).filter((p) => {
+  const topOf = (p: ProcessEntry): ProcessEntry => {
     // Walk up to the direct child of the CLI this process hangs under.
     let top = p;
     for (let hops = 0; top.ppid !== cliPid && hops < 64; hops++) {
@@ -197,6 +278,8 @@ export function backgroundDescendants(
       if (!parent) break;
       top = parent;
     }
-    return !plumbing.has(top.pid);
-  });
+    return top;
+  };
+  for (const p of all) if (p.ppid === cliPid && isLanguageServer(p)) plumbing.add(p.pid);
+  return all.filter((p) => !plumbing.has(topOf(p).pid));
 }

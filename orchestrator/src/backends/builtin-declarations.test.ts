@@ -189,18 +189,17 @@ test('timon.provider.backends: an entry is held to the plugin vocabulary plus th
 test('a sign-in line carries the variables declared for the system it runs on, in front of the command', async () => {
   const { signInLine } = await import('./builtin-declarations.js');
   const env = { linux: { A_STORE: 'disabled:', B_MODE: 'file' }, darwin: { C_MODE: 'x' } };
-  assert.equal(signInLine('agy acp --login', env, 'linux'), 'A_STORE=disabled: B_MODE=file agy acp --login');
-  assert.equal(signInLine('agy acp --login', env, 'darwin'), 'C_MODE=x agy acp --login');
-  assert.equal(signInLine('agy acp --login', env, 'win32'), 'agy acp --login', 'PowerShell has no `NAME=value cmd` form');
-  assert.equal(signInLine('agy acp --login', undefined, 'linux'), 'agy acp --login');
+  assert.equal(signInLine('acme login', env, 'linux'), 'A_STORE=disabled: B_MODE=file acme login');
+  assert.equal(signInLine('acme login', env, 'darwin'), 'C_MODE=x acme login');
+  assert.equal(signInLine('acme login', env, 'win32'), 'acme login', 'PowerShell has no `NAME=value cmd` form');
+  assert.equal(signInLine('acme login', undefined, 'linux'), 'acme login');
 });
 
-test('Antigravity signs in where its missions read the sign-in: the manifest and the plugin name the same variables', async () => {
-  const { antigravityKeychainEnv } = await import('../../official-providers/provider-acp/lib/agents.js');
+test('Antigravity signs in by running `agy` itself, with no variable: its missions read the keychain it signs in to', () => {
   const declared = BUILTIN_DECLARATIONS.antigravity;
   assert.ok(declared, 'the official plugin declares the backend');
-  assert.deepEqual(declared.signInEnv?.linux ?? {}, antigravityKeychainEnv('linux'));
-  assert.deepEqual(declared.signInEnv?.darwin ?? {}, antigravityKeychainEnv('darwin'));
+  assert.equal(declared.signInCommand, 'agy', 'agy 1.5.25 has no sign-in subcommand: its first run signs in');
+  assert.equal(declared.signInEnv, undefined, 'a keychain switched off at sign-in would hide it from every unfenced agy');
 });
 
 test('timon.provider.backends: what a backend declares is what the operator was shown, once per id', async () => {

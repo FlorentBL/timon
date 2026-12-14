@@ -14,6 +14,20 @@
     "markdownImage": "Image non affichée",
     "markdownImageAlt": "Image non affichée : {alt}"
   },
+  "chatGoogle": {
+    "label": "Contenu de {service}",
+    "serviceGmail": "Gmail",
+    "serviceCalendar": "Google Agenda",
+    "serviceDrive": "Google Drive",
+    "serviceGoogle": "Google",
+    "keptUntil": "Conservé jusqu'au {date}",
+    "expiredOn": "Expiré le {date}",
+    "disconnected": "Compte déconnecté",
+    "disconnectedOn": "Compte déconnecté le {date}",
+    "expired": "Contenu Google expiré (règle des 30 jours)",
+    "badge": "Google",
+    "badgeExpired": "Expiré"
+  },
   "filePreview": {
     "previousImage": "Image précédente",
     "nextImage": "Image suivante",

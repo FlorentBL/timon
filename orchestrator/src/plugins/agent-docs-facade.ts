@@ -16,8 +16,8 @@ import { AGENT_DOC_MAX_BYTES, deleteDoc, listDocs, readDoc, writeDoc } from '../
 import { withWriteOrigin } from '../write-origin.js';
 import { PluginAgentError, resolveOwnAgent, type AgentCallerScope } from './agents-facade.js';
 
-import type { PluginAgentDoc } from './contract/agents.js';
-export type { PluginAgentDoc } from './contract/agents.js';
+import type { PluginAgentDoc } from './sdk-contract/agents.js';
+export type { PluginAgentDoc } from './sdk-contract/agents.js';
 
 export type ScopedAgentDocs = {
   list(agent: string): Promise<PluginAgentDoc[]>;

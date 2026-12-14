@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appsAfter, enabledAfter, openAppName, parseComputerUseProposal } from './computer-use-proposals';
+import { appsAfter, enabledAfter, machineAfter, openAppName, parseComputerUseProposal } from './computer-use-proposals';
 
 const payload = {
   agent: 'support.tim', addApps: [{ app: 'discord', mode: 'foreground' }, { app: 'notepad', mode: 'background' }], removeApps: ['SLACK'], enable: true,
@@ -37,4 +37,23 @@ test('an open window names an application as the system does, only when it is un
   assert.equal(openAppName('Note', windows), null, 'two applications match');
   assert.equal(openAppName('Zoom', windows), null, 'not open: kept as written');
   assert.equal(openAppName('slack.exe', windows), 'Slack');
+});
+
+test('a proposal that names a computer carries it before and after, and one that does not changes nothing', () => {
+  const withMachine = parseComputerUseProposal({ ...payload, machine: { id: 'dev-1', name: 'MacBook' }, before: { ...payload.before, machine: { id: null, name: null } } })!;
+  assert.deepEqual(withMachine.machine, { id: 'dev-1', name: 'MacBook' });
+  assert.deepEqual(withMachine.before.machine, { id: null, name: null });
+  assert.deepEqual(machineAfter(withMachine), { id: 'dev-1', name: 'MacBook' });
+  const without = parseComputerUseProposal(payload)!;
+  assert.equal(without.machine, undefined);
+  assert.equal(machineAfter(without), undefined);
+});
+
+test('a card Timon raised after a refusal carries the application found, and later the scope it was allowed with', () => {
+  const raised = parseComputerUseProposal({ ...payload, auto: { app: 'Discord', bundle: 'com.hnc.Discord', exe: null } })!;
+  assert.deepEqual(raised.auto, { app: 'Discord', bundle: 'com.hnc.Discord', exe: null });
+  assert.equal(raised.scope, undefined);
+  assert.equal(parseComputerUseProposal({ ...payload, auto: { app: 'Discord' }, scope: 'conversation' })!.scope, 'conversation');
+  assert.equal(parseComputerUseProposal({ ...payload, scope: 'forever' })!.scope, undefined);
+  assert.equal(parseComputerUseProposal({ ...payload, auto: { bundle: 'x' } })!.auto, undefined, 'no name, no offer');
 });

@@ -13,8 +13,7 @@
  *     import { Button } from '@timon/ui'
  *     const B = Button as React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>>
  *
- * The list is frozen by `app/src/lib/plugin-host/contract-surface.json`: an
- * export may be added, never removed (see `docs/SDK-COMPAT.md`).
+ * The list of exports is frozen: an export may be added, never removed.
  */
 
 declare module '@timon/ui' {
@@ -107,7 +106,7 @@ declare module '@timon/ui' {
   export const NativeViewCover: PlatformComponent;
 
   /**
-   * The card of a Kanban item, a TO DO idea or a task (client API 15, TODO #837):
+   * The card of a Kanban item, a TO DO idea or a task (client API 15):
    * the product's own tiles are laid out with it. Presentation only — every zone
    * is a node you pass, and an absent zone paints nothing. Props: `density`
    * (`'card'`, a board tile, or `'row'`, a compact list line), `as` (`'article'`,
@@ -256,6 +255,240 @@ declare module '@timon/ui' {
    * every agent's menu. Paint a `DropdownMenuItem`. Client API 15.
    */
   export function useAgentMenuItem(): AgentMenuItem | null;
+
+  /** One view of the Agents page, as its view selector lists it (client API 23). */
+  export type AgentsViewInfo = {
+    /** The registration key, also what the address carries (`/agents?view=<key>`). */
+    key: string;
+    /** The name the selector shows. */
+    label: string;
+    /** SVG markup or URL of the view's picto; `null` when it gave none. */
+    icon: string | null;
+  };
+  /**
+   * The Agents page an `agents.view` occupant is painted in (client API 23):
+   * `active`, the key of the view on screen; `views`, every view of the page
+   * in the selector's order; `select(key)`, which shows another view and
+   * writes it in the address (an unknown key does nothing). `null` outside
+   * the page. A view is mounted only while it is the one on screen, and
+   * receives no props: the page keeps the top bar, the widget rails and the
+   * selector around it, so fill the page's body (`absolute inset-0`) and
+   * leave the bottom band (about 80 px) to the page's own bars.
+   */
+  export function useAgentsView(): {
+    active: string;
+    views: readonly AgentsViewInfo[];
+    select(key: string): void;
+  } | null;
+
+  export type CanvasPoint = { x: number; y: number };
+  export type CanvasBounds = CanvasPoint & { width: number; height: number };
+
+  export type CanvasNode = {
+    id: string;
+    name: string;
+    kind: 'main' | 'workspace' | 'agent';
+    workspace: string | null;
+    project: string | null;
+    /** Own state, even when the node is hidden under a fold. */
+    state: 'thinking' | 'needs_action' | 'done' | 'idle';
+    hidden: boolean;
+    folded: boolean;
+    hiddenCount: number;
+    pinned: boolean;
+  };
+
+  export type CanvasWorkspace = {
+    key: string;
+    label: string;
+    color: string | null;
+    target: string;
+  };
+
+  export type CanvasProject = {
+    key: string;
+    label: string;
+    icon: string | null;
+    color: string | null;
+    workspace: string | null;
+    target: string | null;
+  };
+
+  export type AgentsCanvasScene = {
+    nodes: readonly CanvasNode[];
+    /** Resolved reporting links, including those hidden under folds. */
+    links: readonly { source: string; target: string }[];
+    workspaces: readonly CanvasWorkspace[];
+    projects: readonly CanvasProject[];
+    /** The focused workspace, or null when all are shown. */
+    workspace: string | null;
+  };
+
+  export type AgentsCanvasLayout = {
+    positions: ReadonlyMap<string, CanvasPoint>;
+    regions?: readonly {
+      id: string;
+      workspace: string | null;
+      bounds: CanvasBounds;
+      /** Existing node to delegate drops onto this region to. */
+      target?: string | null;
+      /** A pinned node whose offset also moves this region. */
+      anchor?: string | null;
+      /** Project this region stands for: an agent dropped onto it is offered to join it when no `target` takes the drop. */
+      project?: string | null;
+    }[];
+  };
+
+  /** A node's footprint, centred on the node, in canvas units: what a dragged group pushes aside. */
+  export type CanvasCollisionShape = { kind: 'circle'; r: number } | { kind: 'rect'; width: number; height: number };
+
+  export type AgentsCanvasStyle = {
+    /** Pure placement in canvas coordinates, with hidden nodes supplied for context. */
+    layout(scene: AgentsCanvasScene, frame: CanvasBounds): AgentsCanvasLayout;
+    /** Optional SVG decoration behind the shared avatars, in the same coordinate space. */
+    paint?(layer: SVGGElement, scene: AgentsCanvasScene, layout: AgentsCanvasLayout): void;
+    /** Hide reporting lines when grouping already explains the scene. Defaults to visible. */
+    showLinks?: boolean;
+    /** Settle at the exact layout coordinates, for styles with bounded regions. */
+    precise?: boolean;
+    /** Footprint of a node when a drag pushes the others aside. Null or absent: a disc around the avatar and its caption. */
+    collision?(node: CanvasNode, scene: AgentsCanvasScene): CanvasCollisionShape | null;
+  };
+
+  /** Use a stable style object from the component registered in agents.canvas.style. Client API 23. */
+  export function useAgentsCanvasStyle(style: AgentsCanvasStyle): void;
+
+  /** Actions of the Agents page, available in every view (client API 23). */
+  export type AgentsAction = 'task' | 'agent' | 'project' | 'workspace' | 'organization' | 'mainChat' | 'mobileAgents';
+  /**
+   * For `agents.action.menu` (single) and its `agents.action` items (list).
+   * The host owns the button, context gesture, placement and keyboard focus.
+   * Paint `MenuActionItem`s. The host closes
+   * after an item click unless the event was cancelled. Render `Slot` with
+   * `name="agents.action"` to include the registered items in a replacement.
+   * `close()` returns focus to the opener. `null` outside the menu.
+   */
+  export function useAgentsActionMenu(): {
+    open: boolean;
+    run(action: AgentsAction): void;
+    close(): void;
+    canOpenOrganization: boolean;
+  } | null;
+
+  /**
+   * For `agents.node.card` (single): the card a node of the Agents canvas
+   * shows when the pointer rests on it, when it is tapped, or from the
+   * keyboard. The host owns the surface, its place beside the node, the open
+   * and close delays, focus and Escape; paint the content. `setModel` saves
+   * through the agent's config route and reloads the canvas. Call
+   * `keepOpen(true)` while something the card opened (a picker, a dialog) is
+   * on screen, `keepOpen(false)` once it closes. `null` outside the card.
+   * Client API 23.
+   */
+  export function useAgentNodeCard(): {
+    agent: {
+      name: string;
+      label: string;
+      role: string | null;
+      backend: string | null;
+      model: string | null;
+      main: boolean;
+      project: { key: string; label: string; color: string | null } | null;
+      workspace: { slug: string; label: string; color: string | null } | null;
+      state: 'thinking' | 'needs_action' | 'done' | 'idle';
+      mission: { id: string; title: string | null } | null;
+      face: { emoji: string | null; color: string | null; iconUrl: string | null };
+    };
+    canEdit: boolean;
+    openedBy: 'hover' | 'tap' | 'keyboard';
+    openChat(): void;
+    openSettings(): void;
+    setModel(pick: { backend: string; model: string }): Promise<boolean>;
+    keepOpen(on: boolean): void;
+    close(): void;
+  } | null;
+
+  /**
+   * One entry of the Agents page menu, drawn like the product's own: a
+   * `role="menuitem"` button out of the tab order. `icon` is an icon element
+   * placed before the label; it needs no colour, it is dimmed at rest and takes
+   * the entry's colour when the entry is hovered or focused. Other props are
+   * those of a `<button>`. Client API 23. The same component paints an entry
+   * of a workspace's menu on the canvas (`agents.workspace.menu`), where it
+   * takes that menu's look and keyboard navigation and closes it once chosen.
+   * `h(MenuActionItem, { icon: h(OrbitIcon), onClick: open }, 'Open Orbit')`.
+   */
+  export const MenuActionItem: PlatformComponent;
+
+  /**
+   * For `agents.workspace.menu` (list): the workspace's own menu on the Agents
+   * canvas, opened by a right click on the workspace's node or from its lead's
+   * menu (client API 23). An entry is registered once and painted for every
+   * workspace, after the product's entries: paint a `MenuActionItem`. The menu
+   * closes after the click and unmounts the entry with it, so an entry does
+   * not host a dialog of its own (use `confirmAction`, or a slot that stays
+   * mounted). `workspace.color` is `#rrggbb` or `null`; `lead` is the agent
+   * that leads it; `projects` are slugs. `focused`: the canvas shows this
+   * workspace alone. `canManage`: the account may manage workspaces. `null`
+   * outside that slot.
+   */
+  export function useAgentsWorkspaceMenu(): {
+    workspace: {
+      slug: string;
+      name: string;
+      color: string | null;
+      lead: string | null;
+      projects: readonly string[];
+    };
+    focused: boolean;
+    canManage: boolean;
+  } | null;
+
+  /** One choice of the Agents canvas workspace selector (client API 23). */
+  export type AgentsWorkspaceChoice = {
+    /** The workspace's slug, `*` for every workspace, `-` for what belongs to none. */
+    key: string;
+    kind: 'all' | 'workspace' | 'unassigned';
+    /** Shown name; the two special choices are named in the user's language. */
+    name: string;
+    /** `#rrggbb`, or `null`: use the theme's accent. */
+    color: string | null;
+    projects: number;
+    agents: number;
+    /** Names of the choice's agents, its lead first. */
+    members: readonly string[];
+    /**
+     * The faces a card shows: the lead of each of the choice's projects, the
+     * most recently active first, one per project; the members when no
+     * project has a lead. May be absent: then read `members`.
+     */
+    faces?: readonly string[];
+  };
+  /**
+   * For `agents.workspace.selector` (single): the workspace selector at the
+   * bottom of the Agents canvas (client API 23). The canvas owns the filter
+   * and the place: the occupant is painted in a box at the bottom centre,
+   * between the view selector and the page's buttons, and fills its width.
+   * `workspaces` lists the choices in order (all, each workspace, then what
+   * belongs to none when there is any); `active` is the key in force;
+   * `select(key)` applies another to the canvas and its address. `create()`
+   * and `edit(key)` open the product's dialogs and do nothing without
+   * `canManage`. On a phone the occupant is painted in a drawer instead:
+   * `placement` is then `'sheet'`, the drawer owns the vertical swipe, and
+   * `close()` closes it (call it after a deliberate choice). `placement`
+   * absent or `'dock'`: the box at the bottom of the canvas, no `close`.
+   * `null` outside the canvas.
+   */
+  export function useAgentsWorkspaceSelector(): {
+    workspaces: readonly AgentsWorkspaceChoice[];
+    active: string;
+    select(key: string): void;
+    canManage: boolean;
+    create(): void;
+    edit(key: string): void;
+    placement?: 'dock' | 'sheet';
+    close?(): void;
+  } | null;
 
   /** A connection type, as the `settings.connection.form` slot receives it. */
   export type ConnectionTypeInfo = {
@@ -644,9 +877,12 @@ declare module '@timon/ui' {
    * Escape, and the update flow. `highlights` are plain text, written by hand at
    * the release, at most five, possibly none: then show `notesUrl` alone.
    * `download` is the desktop app's download (`null` in a browser or a window
-   * on another machine, where `actions` links the installer). `step` says where
+   * on another machine, where `actions` drive the update of the server Timon
+   * runs on, then link the installer for the computer the page runs on; only
+   * the link when the server cannot be updated from there). `step` says where
    * the flow stands (`offer`, `idle`, `downloading`, `verifying`,
-   * `download-failed`, `ready`, `missions`, `installing`, `restarting`, …);
+   * `download-failed`, `ready`, `missions`, `installing`, `restarting`,
+   * `server-command`, `refused`, …);
    * `line` and `command` are what to say under it, `alert` whether it is a
    * refusal. Paint `actions` as they come, the main one first, and call `run()`
    * — or open `href` — on a click. At `missions` they are "Install anyway" and
@@ -716,6 +952,21 @@ declare module '@timon/ui' {
   };
   /** The bubble a `chat.message.action` occupant is painted under; null elsewhere. Client API 15. */
   export function useChatMessage(): ChatMessageView | null;
+  /** The conversation a chat column shows (client API 24). */
+  export type ChatMissionView = {
+    /** The conversation this chat column shows; null before one is picked. */
+    missionId: string | null;
+    agentId: string;
+    /** The project the column's agent belongs to; null when it has none. */
+    project: string | null;
+  };
+  /**
+   * The conversation shown in the chat column a widget (`chat.left.widget`,
+   * `chat.right.widget`) is painted in; null outside a chat column. Read-only:
+   * two chats open side by side give each widget the mission of its own
+   * column. Client API 24.
+   */
+  export function useChatMission(): ChatMissionView | null;
   /** The earlier message the next turn answers. */
   export type ComposerReply = { eventId: number; role: 'agent' | 'user'; excerpt: string };
   /**
@@ -793,7 +1044,7 @@ declare module '@timon/ui' {
     updatedAt: number;
     status: 'draft' | 'reviewed' | 'learned';
     learnMissionId: string | null;
-    /** The one `browser-*` skill the conversion mission created, once it has (#466). */
+    /** The one `browser-*` skill the conversion mission created, once it has. */
     learnedSkillId?: string | null;
     stepsAvailable: boolean;
     [field: string]: unknown;
@@ -1290,6 +1541,55 @@ declare module '@timon/ui' {
    * resolve to `false` without opening anything.
    */
   export function useOpenInNewWindow(): ((route?: string) => Promise<boolean>) | null;
+
+  /**
+   * The window of a standalone app (client API 30), as its page sees it: the
+   * page of a `kind: page` plugin a person installed as an app of their
+   * system (manifest `standalone`), shown alone under its own title bar.
+   */
+  export type StandaloneAppValue = {
+    /** The app's id (`app_…`), the one of its link `timon://app/<id>`. */
+    id: string;
+    /** The name the person gave the app. */
+    name: string;
+    /** What the manifest declared in `standalone.permissions`. */
+    permissions: readonly ('notifications' | 'badge' | 'tray' | 'alwaysOnTop')[];
+    /**
+     * The count on the app's icon (Dock, taskbar, launcher); `0` or `null`
+     * clears it, a count above 9999 shows 9999. Needs `badge`. Resolves to
+     * `true` once shown, `false` when refused or where nothing can show it.
+     */
+    setBadge(count: number | null): Promise<boolean>;
+    /**
+     * A notification of the system, under the app's name and logo: a title
+     * (one line, 120 characters at most) and a body (500 at most). Needs
+     * `notifications`. Resolves to `true` once sent.
+     */
+    notify(notification: { title: string; body?: string }): Promise<boolean>;
+    /**
+     * What the window's title says after the app's name (an open folder, a
+     * conversation): one line, 120 characters at most; `null` for the name
+     * alone. The page's own title goes with the page.
+     */
+    setTitle(title: string | null): void;
+    /**
+     * The app as this computer's email app: `mailto:` links clicked anywhere
+     * open the app's window with `?mailto=<link>` in its address, for the page
+     * to open a new message. In the desktop only; `null` in a browser and in
+     * an older desktop. `get` resolves to whether links open in this app now;
+     * `set(true)` asks the person in the desktop's own dialog (nothing changes
+     * without their yes), `set(false)` gives the links back. Both resolve to
+     * whether the app is the email app afterwards.
+     */
+    mailHandler: { get(): Promise<boolean>; set(enabled: boolean): Promise<boolean> } | null;
+  };
+  /**
+   * The window of the standalone app the calling page is shown in (client
+   * API 30); `null` everywhere else, Timon's own layout included: hide what
+   * builds on it there. A gesture the manifest did not declare resolves to
+   * `false` and sends nothing.
+   */
+  export function useStandaloneApp(): StandaloneAppValue | null;
 
   /**
    * A `nav.item` entry drawn like the product's own (client API 15). Props:
@@ -1938,6 +2238,92 @@ declare module '@timon/ui' {
   };
   /** The project of a `project.settings` row (client API 19); `null` outside the slot. */
   export function useProjectSettings(): ProjectSettingsValue | null;
+
+  /** Where a `project.signal` line is painted (client API 24): a project's card, or its panel. */
+  export type ProjectSignalMode = 'card' | 'panel';
+  /** A problem's weight (client API 24): `attention` can wait a little, `broken` waits for a gesture now. */
+  export type ProjectSignalTone = 'attention' | 'broken';
+  /**
+   * What a line reports about its project (client API 24): it counts in the
+   * project's health dot, its first problem with an `action` is the card's
+   * main action, and the Projects view's "To do" band adds the problems of
+   * every project up, one box per `kind`.
+   */
+  export type ProjectSignalProblem = {
+    /** Stable id of the kind of problem, unique within your plugin: the band groups projects on it. */
+    kind: string;
+    tone: ProjectSignalTone;
+    /** One line naming it on this project, in your own translated text: "3 commits to push". */
+    label: string;
+    /** What it counts (commits, containers down…); 1 when absent. The band adds the counts up. */
+    count?: number;
+    /** Priority among a project's problems, lower first; 100 when absent. The product's take 10 to 60. */
+    order?: number;
+    /** Its picto, a React element (`h(Icon)`), on the card's main action and in the band's box. */
+    icon?: unknown;
+    /**
+     * The gesture that fixes it on this project, offered as the card's main
+     * action and beside the problem in the panel: `run` (the host shows a
+     * spinner while its promise is pending) or `href` (an address of the app,
+     * or a web page, `http:` or `https:`, opened in a new tab). `refusal`
+     * disables it and says why.
+     */
+    action?: { label: string; run?: () => unknown; href?: string; refusal?: string | null };
+    /**
+     * The gesture the band offers for every project that has the problem:
+     * `run` is called on each project, one after the other (a failure, a
+     * rejected promise, is listed with its project and does not stop the
+     * others); `href` opens one page instead. `label` receives the number of
+     * projects. Leave it out for a gesture each project must confirm.
+     */
+    bulk?: { label: (projects: number) => string; run?: () => Promise<unknown>; href?: string };
+    /** The band box's text, given how many projects have it and what they count together; `label` when absent. */
+    groupLabel?: (projects: number, total: number) => string;
+  };
+  /**
+   * The project a `project.signal` line is painted for (client API 24). The
+   * line is registered once and painted for every project, so it reads the
+   * project from here, never from props. Paint ONE line with
+   * `ProjectSignalLine`, or nothing (`null`) when there is nothing to say
+   * about this project (no repository, no container). The host may mount the
+   * line hidden, for a project not on screen, only so that its problems still
+   * count in the band: read from a shared store, never fetch once per mount.
+   */
+  export type ProjectSignalValue = {
+    /** Slug of the project. */
+    project: string;
+    mode: ProjectSignalMode;
+    /** No activity on the project for 30 days: a line may stay quiet about what can wait. */
+    asleep: boolean;
+    /**
+     * Replaces the problems this line reports for the project; `[]` clears
+     * them. Call it from an effect, with the problems of the current state:
+     * the host compares what changed (kind, tone, label, count, order, the
+     * labels and refusal of the gestures) and keeps the latest closures. The
+     * line's problems are dropped when it unmounts.
+     */
+    report(problems: readonly ProjectSignalProblem[]): void;
+  };
+  /** The project of a `project.signal` line (client API 24); `null` outside the slot. */
+  export function useProjectSignal(): ProjectSignalValue | null;
+  /**
+   * One line of a project's state (client API 24), the same on the card and
+   * in the panel: the picto, the line's name (a tooltip on the card, a title
+   * in the panel), one line of state, then the gestures (`children`, each a
+   * `ProjectSignalAction`) at the right. Props:
+   * `{ icon, label, text, tone?: 'ok' | 'neutral' | 'attention' | 'broken', detail?, children? }`;
+   * `detail` is the longer text a tooltip shows on the state.
+   */
+  export const ProjectSignalLine: PlatformComponent;
+  /**
+   * A gesture at the end of a `ProjectSignalLine` (client API 24): an icon
+   * button named by a real tooltip. Props: `{ label, children (the picto),
+   * onClick?, href?, disabled?, busy?, tone?: 'attention' | 'broken' }`; with
+   * `href` it is a link (a web page, `http:` or `https:`, opens a new tab:
+   * a stack's address is often `http://localhost:<port>`), with `busy` it
+   * spins.
+   */
+  export const ProjectSignalAction: PlatformComponent;
 
   /**
    * What a widget hands its tab when it is one tab of a stack (client API 19).

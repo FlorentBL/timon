@@ -11,6 +11,7 @@ import { CronExpressionParser } from 'cron-parser';
 import { evaluateFilter } from './filter.js';
 import { lookup, type TriggerInput } from './payload.js';
 import { missingProviders, runActions, type ActionOutcome } from './actions.js';
+import { runWithTriggerOrigin } from './origin.js';
 import { daemonMessage } from '../daemon-message.js';
 import { createNotification } from '../notifications.js';
 import {
@@ -43,7 +44,9 @@ function journalKey(opts: FireOptions): string | null {
 
 function execute(trigger: Trigger, input: TriggerInput, opts: FireOptions, reason: string | null = null): FireResult {
   if (trigger.source !== 'schedule') markTriggered(trigger.id, Date.now());
-  const outcomes = runActions(trigger, input);
+  // What the actions set off in this process is this trigger's output: a plugin
+  // event published along the way must not wake an event trigger (origin.ts).
+  const outcomes = runWithTriggerOrigin(trigger.id, () => runActions(trigger, input));
   const failed = outcomes.filter((o): o is Extract<ActionOutcome, { ok: false }> => !o.ok);
   // Nothing happened: the sender's retry must not be taken for a duplicate.
   // A partial failure keeps the claim — a retry would repeat what succeeded.

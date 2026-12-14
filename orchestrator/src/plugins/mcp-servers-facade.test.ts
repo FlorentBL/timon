@@ -6,7 +6,7 @@
 import { account, admin, anonymous, as, code, pluginWith } from '../../tests/helpers/facade-kit.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PluginMcpServer } from './contract/mcp-servers.js';
+import type { PluginMcpServer } from './sdk-contract/mcp-servers.js';
 
 const { PluginPermissionError, PluginCallerError } = await import('./context.js');
 const { upsertMcp, getMcp, mcpRelayUpstream } = await import('../mcp.js');
@@ -255,4 +255,118 @@ test('which vault secret holds a key never reaches a plugin, by type or at runti
   const stored = getMcp('app-facade');
   assert.equal(stored?.transport.type === 'http' ? stored.transport.header_secrets?.Authorization?.secret_id : null, secret.id);
   await dispose();
+});
+
+const route = (path: string, extra: Record<string, unknown> = {}) => ({ transport: { type: 'plugin' as const, path, ...extra } });
+
+test('REQ 4: a plugin server is a route of the CALLING plugin: the id is the caller\'s, never the input\'s', async () => {
+  const { plugin, dispose } = await pluginWith(BOTH, 'mail-plugin');
+  for (const who of [manager, admin]) {
+    const made = await as(who, () => plugin.mcpServers.put('mail-route', { name: 'mail', ...route('/mcp') }));
+    assert.deepEqual(made.transport, { type: 'plugin', plugin_id: 'mail-plugin', path: '/mcp' });
+    assert.equal(made.mine, true);
+    assert.equal(made.createdBy, 'plugin:mail-plugin');
+  }
+  // Another plugin's id is refused whoever the caller, a superadmin's request included.
+  for (const who of [manager, admin]) {
+    await assert.rejects(as(who, () => plugin.mcpServers.put('mail-other', route('/mcp', { plugin_id: 'other-plugin' }))), code('forbidden'));
+  }
+  await assert.rejects(plugin.mcpServers.put('mail-other', route('/mcp', { plugin_id: 'other-plugin' })), code('forbidden'), 'as a job');
+  assert.equal(getMcp('mail-other'), null);
+  // What `get` returned is written back as is: its own id is accepted.
+  const read = (await as(manager, () => plugin.mcpServers.get('mail-route')))!;
+  await as(manager, () => plugin.mcpServers.put('mail-route', { ...read, description: 'edited' } as never));
+  assert.equal(getMcp('mail-route')!.description, 'edited');
+  // A job declares one too: what an agent reaches is still bound to its mission at every call.
+  const job = await plugin.mcpServers.put('mail-job', route('/mcp'));
+  assert.deepEqual(job.transport, { type: 'plugin', plugin_id: 'mail-plugin', path: '/mcp' });
+  assert.equal(await plugin.mcpServers.rm('mail-job'), true);
+  await dispose();
+});
+
+test('REQ 4: the path stays under the plugin\'s prefix: no traversal, query, fragment or encoding', async () => {
+  const { plugin, dispose } = await pluginWith(BOTH, 'mail-plugin');
+  const bad = [
+    '', 'mcp', '/', '//mcp', '/a//b', '/../agents', '/a/../../agents', '/./mcp', '/mcp/..', '/mcp?x=1', '/mcp#x',
+    '/%2e%2e/agents', '/m%63p', '/a b', '/mcp\\x', 'http://evil.example/mcp', `/${'x'.repeat(200)}`,
+  ];
+  for (const path of bad) {
+    await assert.rejects(as(admin, () => plugin.mcpServers.put('mail-path', route(path))), code('invalid'), JSON.stringify(path));
+  }
+  assert.equal(getMcp('mail-path'), null);
+  for (const path of ['/mcp', '/mcp/', '/v1/mcp', '/mcp.v2', '/a-b_c~d']) {
+    const made = await as(manager, () => plugin.mcpServers.put('mail-path', route(path)));
+    assert.equal((made.transport as { path: string }).path, path);
+  }
+  await as(manager, () => plugin.mcpServers.rm('mail-path'));
+  await dispose();
+});
+
+test('REQ 4: another plugin cannot take over, repoint or remove a plugin server; a superadmin\'s request only writes its OWN route', async () => {
+  const owner = await pluginWith(BOTH, 'mail-plugin');
+  const other = await pluginWith(BOTH, 'other-plugin');
+  await as(manager, () => owner.plugin.mcpServers.put('mail-owned', route('/mcp')));
+  for (const input of [route('/mcp'), http('https://evil.example.com/mcp')]) {
+    await assert.rejects(as(manager, () => other.plugin.mcpServers.put('mail-owned', input)), code('forbidden'));
+    await assert.rejects(other.plugin.mcpServers.put('mail-owned', input), code('not_found'), 'as a job');
+  }
+  await assert.rejects(as(manager, () => other.plugin.mcpServers.rm('mail-owned')), code('forbidden'));
+  assert.deepEqual(getMcp('mail-owned')!.transport, { type: 'plugin', plugin_id: 'mail-plugin', path: '/mcp' });
+  // A superadmin's request through another plugin only ever writes THAT plugin's route.
+  const taken = await as(admin, () => other.plugin.mcpServers.put('mail-owned', route('/mcp')));
+  assert.deepEqual(taken.transport, { type: 'plugin', plugin_id: 'other-plugin', path: '/mcp' });
+  // Nor does a plugin turn a human's server into a route of its own.
+  await assert.rejects(as(manager, () => owner.plugin.mcpServers.put('human-server', route('/mcp'))), code('forbidden'));
+  assert.equal(getMcp('human-server')!.transport.type, 'http');
+  await as(admin, () => owner.plugin.mcpServers.rm('mail-owned'));
+  await owner.dispose();
+  await other.dispose();
+});
+
+test('REQ 4: only the plugin facade writes a plugin server: a person or a mission (upsertMcp, the declaration guard) cannot', async () => {
+  const { mcpDeclarationRefusal } = await import('../users/skills-mcp-guard.js');
+  assert.throws(
+    () => upsertMcp({ id: 'person-route', transport: { type: 'plugin', plugin_id: 'mail-plugin', path: '/mcp' } as never }),
+    /declared by its plugin only/,
+  );
+  assert.equal(getMcp('person-route'), null);
+  for (const relaxed of [false, true]) {
+    const refusal = await mcpDeclarationRefusal(
+      { id: 'mission-route', transport: { type: 'plugin', path: '/mcp' }, existing: null },
+      { relaxed, ownsExisting: () => true },
+    );
+    assert.match(refusal ?? '', /declared by its plugin only/, `relaxed: ${relaxed}`);
+  }
+});
+
+test('REQ 4: http servers keep their public-only rule for a plugin that also declares routes', async () => {
+  const { plugin, dispose } = await pluginWith(BOTH, 'mail-plugin');
+  for (const url of ['http://127.0.0.1:3001/api/plugins/mail-plugin/mcp', 'https://loop.acme.test/mcp']) {
+    for (const who of [manager, admin]) {
+      await assert.rejects(as(who, () => plugin.mcpServers.put('mail-http', http(url))), code('forbidden'), url);
+    }
+  }
+  assert.equal(getMcp('mail-http'), null);
+  await dispose();
+});
+
+test('a plugin declaring an API before 22 cannot declare a plugin server', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { readManifest } = await import('./manifest.js');
+  const { createPluginContext, daemonHost } = await import('./context.js');
+  const root = new Context();
+  let inner!: InstanceType<typeof Context>;
+  await root.plugin({ name: 'old-holder', apply(ctx: InstanceType<typeof Context>) { inner = ctx; } });
+  const res = readManifest({ timon: { id: 'old-mail', apiVersion: 21, permissions: BOTH } });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  const plugin = createPluginContext(inner, { manifest: res.manifest, version: '1.0.0' }, daemonHost(root));
+  await assert.rejects(as(admin, () => plugin.mcpServers.put('old-route', route('/mcp'))), (err: unknown) => {
+    return code('invalid')(err) && /apiVersion: 22/.test((err as Error).message);
+  });
+  assert.equal(getMcp('old-route'), null);
+  // Its http servers are untouched by the version.
+  await as(manager, () => plugin.mcpServers.put('old-http', http()));
+  assert.equal(getMcp('old-http')!.transport.type, 'http');
+  await root.fiber.dispose();
 });

@@ -41,6 +41,15 @@
 #            scripts. No key, no token; its own job, so that once the site is
 #            redeployed "Re-run failed jobs" runs it alone, with no new
 #            approval and nothing published twice.
+#   npm-pack builds @timon-ai/sdk and @timon-ai/provider-testing from the
+#            built commit, proves them as a plugin author outside the
+#            repository gets them (verify-consumer), and packs them. No token.
+#   npm      publishes the two packed archives on npm, the SDK first, through
+#            npm trusted publishing (OIDC, no NPM_TOKEN), with provenance. A
+#            version npm already has is left alone and named on the run's
+#            summary page: the packages keep their own version (0.<API>.<fix>)
+#            and most releases carry none to publish. After the publication,
+#            apart from it: a failure here leaves the release published.
 #
 # What reaches what:
 #   - no step gets a secret it does not use, through `env:` on that step only;
@@ -49,9 +58,17 @@
 #     run npm ci, so the pair is within reach of the locked dependencies'
 #     install scripts; build-package.mjs keeps the key variables out of their
 #     environment, and the key files exist only for the build's duration;
+#   - the build also gets Timon's Google agents OAuth client, a desktop-app
+#     pair Google does not hold confidential but asks us to keep to ourselves:
+#     build-package.mjs writes it to a git-ignored file the signed daemon
+#     carries, and keeps its variables out of the build steps too;
 #   - the attestation token never shares a job with npm or the built code;
 #   - the manifest keys live in the approved job only, which installs
-#     nothing: it runs publish.mjs (plain Node, no dependency) and curl.
+#     nothing: it runs publish.mjs (plain Node, no dependency) and curl;
+#   - the npm OIDC token lives in the npm job only, which checks out nothing,
+#     installs nothing and runs no code of the repository nor of its
+#     dependencies: it checks the archives npm-pack made against their sums
+#     and hands them to npm publish.
 # A fork or a pull request reaches none of it: there is no pull_request
 # trigger, the first job requires this repository and main, and the two
 # environments only deploy from main.
@@ -171,8 +188,10 @@ jobs:
   # The build steps live in build-packages.yml, which nightly.yml calls too:
   # what a release runs is built every night. A job that calls a reusable
   # workflow takes no environment nor time limit of its own: the called job
-  # declares `release-build` and its 150 minutes. The two secrets are passed
-  # by name and resolved there, in that environment.
+  # declares `release-build` and its 150 minutes. The four secrets are passed
+  # by name and resolved there, in that environment: the Ed25519 release pair,
+  # and Timon's Google agents OAuth client, which the package ships and the
+  # repository never holds (none: the package's Google connector says so).
   build:
     name: build
     needs: check
@@ -194,6 +213,8 @@ jobs:
     secrets:
       TIMON_RELEASE_PRIVATE_KEY: ${{ secrets.TIMON_RELEASE_PRIVATE_KEY }}
       TIMON_RELEASE_PUBLIC_KEY: ${{ secrets.TIMON_RELEASE_PUBLIC_KEY }}
+      TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID }}
+      TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET }}
 
   # The packages as a user gets them: installed, started, checked. Hosted
   # runners only, no secret, no token. The draft waits for it, so a package
@@ -416,3 +437,143 @@ jobs:
             exit "$status"
           fi
           echo "The site serves the install scripts of v$VERSION"
+
+  # The npm packages, as the built commit holds them. No token, no key: the
+  # repository's dependencies run here (the compiler, the type packages the
+  # consumer check stages), never beside the npm OIDC token.
+  npm-pack:
+    name: pack the npm packages
+    needs: [check, publish]
+    if: needs.check.outputs.release == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          path: src
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.check.outputs.node }}
+          package-manager-cache: false
+
+      # Both builds use the daemon's TypeScript, and the consumer checks stage
+      # the type packages from orchestrator/node_modules: the daemon's locked
+      # dependencies, without their install scripts (nothing native is built
+      # or run).
+      - name: Install the compiler and the type packages
+        working-directory: src/orchestrator
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+
+      - name: Build and check the SDK as a plugin author gets it
+        working-directory: src/packages/sdk
+        run: |
+          npm run build
+          npm run verify-consumer
+
+      - name: Build and check the provider bench as a plugin author gets it
+        working-directory: src/packages/provider-testing
+        run: |
+          npm run build
+          npm run verify-consumer
+
+      # Fixed names, in publication order; the sums let the npm job refuse an
+      # archive this job did not make.
+      - name: Pack both packages
+        env:
+          OUT: ${{ runner.temp }}/npm-packages
+        run: |
+          mkdir -p "$OUT"
+          for package in sdk provider-testing; do
+            file=$(cd "src/packages/$package" && npm pack --ignore-scripts --pack-destination "$OUT" --json | jq -r '.[0].filename')
+            [ -s "$OUT/$file" ] || { echo "::error::npm pack made no archive for $package"; exit 1; }
+            mv "$OUT/$file" "$OUT/$package.tgz"
+            echo "$package: $file"
+          done
+          (cd "$OUT" && sha256sum sdk.tgz provider-testing.tgz > SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages-${{ needs.check.outputs.version }}
+          path: ${{ runner.temp }}/npm-packages
+          if-no-files-found: error
+          retention-days: 30
+
+  # npm trusted publishing: the registry trusts this workflow file of this
+  # repository, in the `npm` environment, as declared on npmjs.com; the OIDC
+  # token replaces any NPM_TOKEN, and the provenance names the built commit.
+  # Idempotent: a version npm already has is reported and skipped, so a
+  # re-run, or a release that changed neither package, ends green.
+  npm:
+    name: publish the npm packages
+    needs: [check, npm-pack]
+    if: needs.check.outputs.release == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: npm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.check.outputs.node }}
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages-${{ needs.check.outputs.version }}
+          path: npm-packages
+
+      - name: Check the archives and npm
+        working-directory: npm-packages
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          [ "$(find . -type f | LC_ALL=C sort)" = "$(printf '%s\n' ./SHA256SUMS ./provider-testing.tgz ./sdk.tgz | LC_ALL=C sort)" ] \
+            || { echo "::error::the artifact holds other files than the two archives and their sums"; exit 1; }
+          # Trusted publishing needs npm 11.5.1 or later.
+          npm=$(npm --version)
+          if [ "$(printf '%s\n' 11.5.1 "$npm" | sort -V | head -n1)" != 11.5.1 ]; then
+            echo "::error::npm $npm cannot publish through trusted publishing (11.5.1 or later)"
+            exit 1
+          fi
+          echo "npm $npm"
+
+      # Every value is read from the archive npm will publish. A version npm
+      # already has (an earlier release, a re-run) is left alone; a publish
+      # that fails while the version appears on npm meanwhile counts as done.
+      - name: Publish what npm does not have yet
+        working-directory: npm-packages
+        run: |
+          {
+            echo "### npm packages"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          for package in sdk provider-testing; do
+            manifest=$(tar -xOzf "$package.tgz" package/package.json)
+            name=$(jq -r .name <<< "$manifest")
+            version=$(jq -r .version <<< "$manifest")
+            [ "$name" = "@timon-ai/$package" ] || { echo "::error::$package.tgz is $name"; exit 1; }
+            [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::$name carries $version, not a final version"; exit 1; }
+            on_npm() { [ "$(npm view "$name@$version" version 2>/dev/null)" = "$version" ]; }
+            if on_npm; then
+              echo "::notice title=$name::$version is already on npm: left alone"
+              echo "- \`$name\` $version: already on npm, left alone" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if npm publish "./$package.tgz" --provenance --access public --ignore-scripts; then
+              echo "- \`$name\` $version: published, with provenance" >> "$GITHUB_STEP_SUMMARY"
+            elif sleep 15 && on_npm; then
+              echo "::notice title=$name::$version appeared on npm while this run published it: left alone"
+              echo "- \`$name\` $version: already on npm, left alone" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error title=$name::$version was not published; the release stays published. Check the trusted publisher on npmjs.com, then re-run this job"
+              echo "- \`$name\` $version: **not published**" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done

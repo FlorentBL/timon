@@ -10,7 +10,7 @@ import {
   sharedProbe, type BuiltInBrowserRead,
 } from './built-in-browser.js';
 import { getHost } from './host/index.js';
-import type { BuiltInBrowserReport } from './plugins/contract/system.js';
+import type { BuiltInBrowserReport } from './plugins/sdk-contract/system.js';
 
 const serverDown: BuiltInBrowserReport = {
   provider: 'none', server: true, unit: 'timon-browser-abc',

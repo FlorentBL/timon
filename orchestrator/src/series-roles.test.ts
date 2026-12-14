@@ -117,6 +117,7 @@ test('merge, review iteration and doc tasks created automatically carry the seri
 
   // doc-task reads `series_id` the same way whatever the terminal type.
   const chore = task('chore', { seriesId });
+  ranMission(chore.id);
   dbApi.updateTaskStatus(chore.id, 'DONE', { doneComment: 'done' });
   await maybeCreateDocTask(dbApi.getTask(chore.id)!);
   const doc = dbApi.listTasks().find((t) => t.type === 'doc' && t.deps.includes(chore.id));
@@ -127,3 +128,10 @@ test('merge, review iteration and doc tasks created automatically carry the seri
 test('series choices never touch roles.json', () => {
   assert.equal(JSON.stringify(readRoles(PROJECT)), rolesBefore);
 });
+
+/** Only a task that ran a mission is documented (#319). */
+function ranMission(taskId: string): void {
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'ran.agent', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(taskId, missionId);
+}

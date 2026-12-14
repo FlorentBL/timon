@@ -16,8 +16,8 @@ import { PROJECTS_DIR, projectDir, projectRolesFile, projectMetaFile, projectMem
 import { asBackendName, type BackendName } from './backends/index.js';
 import { dbApi, type ProjectRow } from './db.js';
 import { isServedIconUrl } from './uploads.js';
-import type { TaskRole } from './plugins/contract/projects.js';
-export type { TaskRole } from './plugins/contract/projects.js';
+import type { TaskRole } from './plugins/sdk-contract/projects.js';
+export type { TaskRole } from './plugins/sdk-contract/projects.js';
 
 export type RoleSpec = {
   agent: string;
@@ -249,7 +249,11 @@ export function writeMeta(slug: string, meta: ProjectMeta): ProjectMeta {
   if ('kind' in meta) fields.kind = meta.kind ?? null;
   if ('status' in meta) fields.status = meta.status || 'active';
   if ('grepai_watch' in meta) fields.grepai_watch = meta.grepai_watch ?? null;
-  fields.color = meta.color || cur?.color || autoColorFor(meta.name || slug);
+  // An explicit empty colour is the way back to "auto": the colour drawn from
+  // the name, as on creation. Absent, the stored colour stays.
+  fields.color = 'color' in meta && !meta.color?.trim()
+    ? autoColorFor(meta.name || cur?.name || slug)
+    : meta.color || cur?.color || autoColorFor(meta.name || slug);
   dbApi.upsertProject(slug, fields);
   return rowToMeta(dbApi.getProjectRow(slug)!);
 }

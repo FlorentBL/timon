@@ -23,7 +23,7 @@ import { CONFIG_FILE, config, setConfig } from '../../config/load.js';
 import { FenceExceptionSchema, FencePathSchema, type TimonConfig } from '../../config/schema.js';
 import { missionIsolationNow } from '../../doctor.js';
 import { isFenceAgent } from '../../host/isolation.js';
-import type { DoctorReport } from '../../plugins/contract/system.js';
+import type { DoctorReport } from '../../plugins/sdk-contract/system.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { forbidden, isPersonAuth } from '../../users/identity.js';
 

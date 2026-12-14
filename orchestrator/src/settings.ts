@@ -64,6 +64,12 @@ export type SettingDef = {
    * to sit behind a toggle anyone can flip.
    */
   hidden?: boolean;
+  /**
+   * The only values a string setting takes. A write outside them is refused,
+   * and an outside value found in the environment, the config file or the
+   * table is skipped as unreadable, so the next source down applies.
+   */
+  options?: readonly string[];
 };
 
 export type SettingSource = 'env' | 'config' | 'db' | 'default';
@@ -113,6 +119,20 @@ export const SETTINGS: SettingDef[] = [
     description: "Reads the signed list of announcements on timon-ai.com with the update check, to show them as "
       + "cards at the bottom left. Same request as the update check: no licence, account or machine identifier. "
       + "Off, or with the update check off: nothing is requested." },
+  { key: 'TIMON_UPDATE_CHANNEL', type: 'string', default: 'auto', group: 'Misc', owner: '@timon/updates',
+    options: ['auto', 'stable', 'beta'],
+    label: 'Update channel',
+    description: "Which published versions the update check offers. stable: a version once it has spent its time "
+      + "on beta; beta: every version as soon as it is published; auto: the channel this build was made for. "
+      + "Moving back to stable never offers an older version. A build run from the sources never checks." },
+  // Hidden, and never read from the table: the settings API is writable from a
+  // browser, and this decides where the installers come from.
+  { key: 'TIMON_RELEASES_URL', type: 'string', default: '', group: 'Misc', owner: '@timon/updates', hidden: true,
+    label: 'Release list override',
+    description: "For testing an update on a test machine, env or config only. The signed release list to read "
+      + "instead of timon-ai.com's: https, or http on a loopback host (an SSH tunnel to a local file server), which "
+      + "its installers may then use too. The signature, the version rules and the installer checks stay. "
+      + "Empty: timon-ai.com." },
 
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',
@@ -125,6 +145,12 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_MAX_PARALLEL', type: 'int', default: 8, group: 'Missions',
     label: 'Kanban tasks dispatched in parallel',
     description: "Number of Kanban tasks dispatched at the same time. The global live-mission cap bounds the rest." },
+  { key: 'TIMON_MAX_STEPS_PER_TURN', type: 'int', default: 0, group: 'Missions', unit: 'calls',
+    label: 'Tool calls per turn (limit)',
+    description: "0 disables it (default). Ceiling on the tool calls one turn may make. At 80 % the agent is warned in its running turn; at the limit the mission is stopped with the cause \"tool call limit reached\", and its Kanban task is not replayed automatically. The count starts again at each turn." },
+  { key: 'TIMON_MISSION_TOKEN_BUDGET', type: 'int', default: 0, group: 'Missions', unit: 'tokens',
+    label: 'Token budget per mission',
+    description: "0 disables it (default). Ceiling on the input plus output tokens a mission may use across all its turns. At 80 % the agent is warned in its running turn; at 100 % the mission is stopped with the cause \"token budget reached\", and its Kanban task is not replayed automatically. Cached input is not counted separately. The total is kept in memory: a daemon restart starts it again at zero." },
   { key: 'TIMON_LOAD_THRESHOLD', type: 'float', default: 0.9, group: 'Missions',
     label: 'Machine load threshold per core',
     description: "1-minute loadavg normalised per core above which spawning is slowed down.",
@@ -340,6 +366,13 @@ export const SETTINGS: SettingDef[] = [
     label: 'Delay before a form expires (autonomous missions)',
     description: "Applies to a form an agent opens (`question`, `kanban_plan`) instead of the delay before auto-deny: a form takes reading and choosing, not a single click. Past it the form expires and the agent is told to go on without the answer. Hard-clamped like the other delays to 80 % of \"Blocked turn before reap\". Chat missions never expire." },
 
+  { key: 'TIMON_ELICITATION_TIMEOUT_MS', type: 'int', default: 900_000, group: 'Permissions', unit: 'ms', min: 10_000,
+    label: 'Delay before an MCP confirmation is cancelled',
+    description: "An MCP server may ask the user to confirm an action or fill in a few fields (an elicitation) and the agent waits for the answer. Past this delay with no answer, Timon answers \"cancel\" for the user and the agent goes on. Autonomous missions never ask: their elicitations are declined at once." },
+
+  { key: 'TIMON_PERMISSION_LATE_ANSWER', type: 'bool', default: true, group: 'Permissions',
+    label: 'Answer an expired card later',
+    description: "A card that expired (auto-deny of an autonomous mission, a call the agent abandoned, a mission that ended, a restart) stays answerable. When you answer it later, the answer reaches the same mission as a new message that states the original request, that it expired, and your answer; an approval means \"you may do it now\", not a retroactive allow. A Kanban task that is no longer in progress is never reopened: you get a notification instead. Turn off to keep an expired card closed for good. Only Timon's own timers are concerned: an agent's own timeout (for instance Hermes') still cuts its call on its side." },
   { key: 'TIMON_PERMISSION_DETACH_GRACE_MS', type: 'int', default: 30_000, group: 'Permissions', unit: 'ms',
     label: 'Grace before retiring an abandoned card', advanced: true,
     description: "When the agent stops waiting for a card (call cancelled, MCP bridge gone), the card is retired after this delay, unless the bridge reconnects to it first. Longer than the bridge's own reconnect backoff, so a dropped socket is not mistaken for a cancellation." },
@@ -373,7 +406,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_FACT_CAPTURE_ENABLED', type: 'bool', default: false, group: 'Memory — capture',
     label: 'Capture facts at the end of a mission',
     description: "At the end of each mission, a small model extracts the notable facts (decisions, pitfalls, preferences). That is the source that feeds the overnight synthesis." },
-  { key: 'TIMON_FACT_CAPTURE_MODEL', type: 'string', default: 'claude-haiku-4-5-20251001', group: 'Memory — capture',
+  { key: 'TIMON_FACT_CAPTURE_MODEL', type: 'string', default: 'haiku', group: 'Memory — capture',
     label: 'Capture model',
     description: "Model that extracts facts at the end of a mission. Deliberately small and fast: the job is simple and fires on every mission." },
 
@@ -531,6 +564,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_BRAIN_VAULT', type: 'string', default: '', group: 'Misc', input: 'directory',
     label: 'Obsidian vault folder',
     description: "Empty = automatic detection in the usual locations." },
+  { key: 'TIMON_VAULT_AGENT_WRITE', type: 'bool', default: true, group: 'Misc',
+    label: 'Let agents write in the vault',
+    description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },
   { key: 'TIMON_VAULT_MCP_SERVER', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'Notes connector kept for task agents',
     description: "Id of one external MCP server, as the MCP page lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none." },
@@ -543,6 +579,15 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_CHROME_PATH', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'Chrome used to sign in from the built-in browser',
     description: "Empty = Google Chrome, then Microsoft Edge, then Chromium, found automatically. Full path of the Chrome, Edge or Chromium to open for Sign in with Chrome (the file must be named like one of them); needed only when yours is installed somewhere unusual or as a snap or flatpak." },
+  // Hidden: read from the environment or timon.config.json only, never from the table (env > config > default).
+  { key: 'TIMON_BROWSER_LANES', type: 'string', default: 'per-mission', group: 'Misc', owner: '@timon/browser-embedded', hidden: true,
+    options: ['per-mission', 'shared'],
+    label: 'Built-in browser tabs per mission',
+    description: "per-mission: each mission browses in its own tabs of the profile, sharing its sign-ins. shared: every mission and the panel share the same tabs, as before." },
+  { key: 'TIMON_BROWSER_MAX_LANES', type: 'int', default: 4, group: 'Misc', owner: '@timon/browser-embedded',
+    min: 2, max: 16,
+    label: 'Built-in browser: simultaneous tab sets',
+    description: "How many tab sets one browser profile can hold at once, your own panel included. Each mission that browses takes one; a mission that finds none free is refused until another finishes. Takes effect for the next mission." },
   { key: 'TIMON_LOG_SYSTEM_PROMPT', type: 'bool', default: false, group: 'Misc',
     label: 'Log the full system prompt',
     description: "Debug: very verbose. Written to prompts-<day>.log in the tmp folder of the Timon home, not to the daemon log.", advanced: true },
@@ -556,6 +601,11 @@ export const SETTINGS: SettingDef[] = [
   { key: BROWSER_HOST_SETTING, type: 'bool', default: true, group: 'Infra', advanced: true,
     label: 'Built-in browser service on a server',
     description: "Linux, installed package, no desktop session (a server): installing the background service also installs a second one that runs the built-in browser with no window, so agents can browse with the app closed. Off: it is not installed, and the next service install or update removes it. Never installed on a machine with a desktop, where the Timon app runs the browser." },
+  // Hidden until outside clients can actually connect: a toggle in Settings
+  // would offer a feature that does not work yet (`remote-mcp/switch.ts`).
+  { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
+    label: 'MCP access for outside AI apps',
+    description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address on the MCP page. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
   { key: 'TIMON_ORCH_URL', type: 'string', default: 'http://localhost:3000', group: 'Infra', advanced: true,
     label: 'Orchestrator URL for agents',
     description: "Injected into TIMON MCPs launched in missions." },
@@ -660,7 +710,7 @@ export function invalidateSettingsCache(): void {
   cache = null;
 }
 
-function parse(type: SettingType, raw: string): boolean | number | string | null {
+function parse(type: SettingType, raw: string, options?: readonly string[]): boolean | number | string | null {
   switch (type) {
     case 'bool':
       // Accepts both historical conventions ('1'/'0') and booleans
@@ -677,7 +727,7 @@ function parse(type: SettingType, raw: string): boolean | number | string | null
       return Number.isFinite(n) ? n : null;
     }
     case 'string':
-      return raw;
+      return options && !options.includes(raw) ? null : raw;
   }
 }
 
@@ -703,19 +753,19 @@ function buildCache(): Map<string, ResolvedSetting> {
     let source: SettingSource = 'default';
 
     if (dbValue !== null && !def.hidden) {
-      const parsed = parse(def.type, dbValue);
+      const parsed = parse(def.type, dbValue, def.options);
       if (parsed !== null) { value = parsed; source = 'db'; }
     }
     // `timon.config.json` overrides the database: it is the PORTABLE source,
     // the one an export takes along, whereas the `settings` table is local.
     const fromConfig = configSettings()[def.key];
     if (fromConfig !== undefined) {
-      const parsed = parse(def.type, String(fromConfig));
+      const parsed = parse(def.type, String(fromConfig), def.options);
       if (parsed !== null) { value = parsed; source = 'config'; }
     }
     // The env overrides everything else: a punctual override always wins.
     if (envRaw !== undefined && envRaw !== '') {
-      const parsed = parse(def.type, envRaw);
+      const parsed = parse(def.type, envRaw, def.options);
       if (parsed !== null) { value = parsed; source = 'env'; }
     }
     out.set(def.key, { def, value, source, dbValue });
@@ -779,8 +829,9 @@ export function setSetting(key: string, raw: string | null): { ok: true } | { ok
     invalidateSettingsCache();
     return { ok: true };
   }
-  const parsed = parse(def.type, raw);
+  const parsed = parse(def.type, raw, def.options);
   if (parsed === null) {
+    if (def.options) return { ok: false, error: `${key} must be one of ${def.options.join(', ')}` };
     return { ok: false, error: `invalid value for ${key} (type ${def.type}): ${raw}` };
   }
   const range = outOfRange(def, parsed);

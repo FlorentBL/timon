@@ -52,6 +52,28 @@ test('every setting owner is a bundled plugin of the catalog', async () => {
   for (const owner of owners) assert.ok(ids.has(owner), `unknown owner ${owner}`);
 });
 
+test('a setting with options refuses any other value, and skips one found in a source', async () => {
+  const { setSetting, settingStr } = await import('./settings.js');
+  const key = 'TIMON_UPDATE_CHANNEL';
+  invalidateSettingsCache();
+  assert.equal(settingStr(key), 'auto');
+  const refused = setSetting(key, 'nightly');
+  assert.equal(refused.ok, false);
+  assert.match(refused.ok ? '' : refused.error, /must be one of auto, stable, beta/);
+  assert.equal(setSetting(key, 'beta').ok, true);
+  assert.equal(settingStr(key), 'beta');
+  process.env[key] = 'nightly';
+  invalidateSettingsCache();
+  assert.equal(resolve(key)?.source, 'db', 'an unknown value in the environment is skipped');
+  assert.equal(settingStr(key), 'beta');
+  dbApi.setSetting(key, 'BETA');
+  invalidateSettingsCache();
+  assert.equal(settingStr(key), 'auto', 'nor is one in the table taken');
+  delete process.env[key];
+  assert.equal(setSetting(key, null).ok, true);
+  assert.equal(settingStr(key), 'auto');
+});
+
 test('a hidden setting is read from the env only, never written nor listed for the interface', async () => {
   const { setSetting, settingBool, settingGroups, SETTINGS } = await import('./settings.js');
   const key = 'TIMON_INTEGRATION_CLEANUP_ENABLED';

@@ -7,6 +7,7 @@ import { createReleaseNotes } from './release-notes.mjs';
 import { FRAGMENTS_DIR, readFragments, withUnreleased } from '../../scripts/changelog-fragments.mjs';
 import { RELEASE_MANIFEST_VERSION, digest, productFiles, verifyRelease } from './release-integrity.mjs';
 import { BUILD_INFO_FILE, buildInfoPath, readBuildInfo } from './build-info.mjs';
+import { stageGoogleAgentClient } from './google-agent-client.mjs';
 import { buildFence } from '../../native/timon-fence/build.mjs';
 import { buildJobRun } from '../../native/timon-job-run/build.mjs';
 
@@ -202,6 +203,11 @@ export async function prepareDaemonRelease() {
     changelog = withUnreleased(changelog, readFragments(join(repo, FRAGMENTS_DIR)));
     const info = stageBuildInfo(stage);
     console.log(`[release] ${BUILD_INFO_FILE}: channel ${info.channel}, built ${info.builtAt}, expires ${info.expiresAt ?? 'never'}`);
+    // Written by the build from its secrets, git-ignored; a build without
+    // them ships no pair and the Google connector says so.
+    console.log(stageGoogleAgentClient(stage, join(repo, 'orchestrator'))
+      ? '[release] Google agent client: staged'
+      : '[release] Google agent client: none, the Google connector will be hidden in this build');
     writeFileSync(join(stage, 'scripts', 'release-notes.json'), JSON.stringify(createReleaseNotes(changelog, pkg.version), null, 2) + '\n');
     cpSync(new URL('./release-notes.mjs', import.meta.url), join(stage, 'scripts', 'release-notes.mjs'));
     await exportDocs(join(stage, 'public-docs'));

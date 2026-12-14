@@ -13,7 +13,7 @@ import { checkCwd, cwdProblem } from './cwd-check.js';
 import { basename, join, normalize, resolve, sep } from 'node:path';
 import { agentDir } from './paths.js';
 import { execFileHost } from './host/index.js';
-import { apiError } from './plugins/contract/api-error.js';
+import { apiError } from './api-error.js';
 import { GitReadCache, invalidateGitReads } from './git-read-cache.js';
 
 const exec = execFileHost;

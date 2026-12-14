@@ -7,7 +7,9 @@ import { createAgentTools } from '../src/agents/tools.js';
 function rig({ mascotFor, failInPage = false } = {}) {
   const ran = [];
   const cdp = {
+    watch: async () => {}, dialog: () => null, dialogError: () => null,
     inPage: async (tabId, func, ...args) => { if (failInPage) throw new Error('cannot script'); ran.push({ tabId, fn: func.name, args }); return func.name === 'pageText' ? { title: 't', url: 'https://a.test/', text: 'x', total: 1 } : true; },
+    frames: async () => ({ mainId: 'f', list: [{ id: 'f', parentId: null, url: 'https://a.test/', origin: 'https://a.test', name: '', sessionId: null, rootId: 'f' }] }),
     send: async (tabId, method) => {
       if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } };
       if (method === 'Runtime.evaluate') return { result: { value: 1 } };

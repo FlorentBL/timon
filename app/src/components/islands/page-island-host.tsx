@@ -3,7 +3,7 @@
 /**
  * A page outside `AppFrame` as host of the island workspace
  * (`docs/ISLAND-WORKSPACE.md` §1, step 6): `/events`, `/notifications`,
- * `/agents`, `/projects`, `/multichat`. These pages paint their own TopBar,
+ * `/agents`, `/multichat`. These pages paint their own TopBar,
  * `fixed` over a full-height column, and offset their body by
  * `--timon-nav-w` and `--timon-topbar-h`. The TopBar stays outside; the body
  * is the route's island.

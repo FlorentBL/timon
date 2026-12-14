@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} がコマンドの実行を求めています",
       "titleFrom": "{agent} · {project} がコマンドの実行を求めています",
+      "permissionTitle": "{agent} がコマンドの実行を求めています",
       "badge": "コマンド",
       "allow": "許可",
       "paste": "ターミナルに貼り付け",

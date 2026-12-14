@@ -5,6 +5,10 @@
 
 > **PluginMascotDecl** = `object`
 
+The parts a mascot pack adds (API 15), by look field: slugs, each stored in
+an agent's look as `<pluginId>:<slug>` while the plugin is installed and
+enabled. The drawing is registered by the browser half in `mascot.parts`.
+
 ## Properties
 
 ### acc?

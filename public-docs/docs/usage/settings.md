@@ -37,6 +37,8 @@ Stored secrets are never displayed by default. To read one again, open it from t
 
 The **Obsidian** tab is the last one of **Settings → Memory**, which opens on **Injection**. Type the path of your vault folder, or choose **Browse**: the desktop app on this computer opens your system's folder picker; connected to another machine, or in a plain browser, Timon lists the folders of the machine it runs on, since that is where the vault is read.
 
+**Let agents write in the vault**, on the same tab, is on by default: every agent may write in the vault folder as in its own project, so a mission in Accept edits mode, or a Claude Code mission in Auto mode, notes a decision there without a card, and the sandbox lets it through. Turn it off to make a write in the vault ask first, or be refused on a mission nobody watches. A vault you gave an agent or a project as a read-only extra folder stays read-only for it.
+
 ## Memory presets
 
 In **Settings → Resources → Confinement**, Timon shows detected RAM and the automatic RAM
@@ -94,8 +96,11 @@ default is turned off, launches with no explicit provider use an active one.
 Existing running missions are not stopped by this setting.
 
 Its **Models** section starts with a line such as *3 of 12 models appear in the
-selector*, with **Hide all** or **Show all** beside it, and a search field. Each
-model is a row with its label, its exact ID and a switch that shows or hides it
+selector*, with **Hide all** or **Show all** beside it, and a search field.
+**Hide all** and **Show all** act on the models the search shows, or on every
+model without a search. **Hide all** never hides the default model: it stays
+visible, with a message saying so; make another model the default to hide it.
+Each model is a row with its label, its exact ID and a switch that shows or hides it
 in the selectors, saved at once. A row's **…** menu makes it the default model,
 opens **Edit** (label, picture, context window and, for a provider you added
 yourself, how it thinks) or removes it. The line's **…** menu adds a model by
@@ -131,7 +136,7 @@ new provider joins the list and opens on its own page.
 
 A model's **Edit** dialog also has a **context window** field. Its placeholder shows the
 window Timon detected (for example `auto · 400k`). If the context gauge in the
-chat (the ring beside the send button, with the maximum in its centre)
+chat (the ring after the permission shield, with the maximum in its centre)
 shows the wrong limit for your plan or gateway, type the right one, such as
 `200k`, `1M` or `128000`. A value you type is used instead of the detected one,
 including the value the CLI reports. Clear the field to go back to detection.
@@ -237,6 +242,15 @@ The same tab holds **Share anonymous usage statistics**: its row says whether st
 
 A turn waiting on a permission card you have not answered is never stopped by either setting.
 
+A fast loop is caught without a setting: an agent that keeps making the same tool call and getting the same result (six of its last twenty calls) is told, in its running turn, to report what it cannot do instead of trying again. If it goes on (twelve of the last twenty), the mission is stopped with the cause *same tool call repeated*, and its Kanban task is not replayed automatically. Tools made to wait, such as reading a background job's output, are not counted.
+
+Two optional ceilings, off by default, stop a model that loops on varied calls, which the check above does not catch. Both are in **Settings → Missions**:
+
+- **Tool calls per turn (limit)** (`TIMON_MAX_STEPS_PER_TURN`, `0` turns it off): the most tool calls one turn may make. The count starts again at each turn.
+- **Token budget per mission** (`TIMON_MISSION_TOKEN_BUDGET`, `0` turns it off): the most input plus output tokens a mission may use across all its turns. Timon adds what each turn used, including for Codex, whose provider reports its session total rather than the turn's.
+
+At 80 % of a ceiling the agent is told, in its running turn, to wrap up or report what blocks it. At 100 % the mission is stopped with the cause *tool call limit reached* or *token budget reached*, shown on its Kanban task, which is not replayed automatically. Timon keeps these counts in memory: a restart of the daemon starts them again at zero.
+
 Two more govern an autonomous mission (a Kanban task, a routine, a sub-mission) whose turn has ended:
 
 - **Idle time before reap** (10 min by default, `TIMON_REAP_IDLE_MS`): the mission is ended and frees its slot once its turn has ended and nothing has been heard from it for this long.
@@ -248,13 +262,15 @@ The same tab holds **Worktree creation without progress** (2 min by default, `TI
 
 ## Answer deadlines on autonomous missions (Permissions)
 
-A card opened by a mission nobody is watching (a Kanban task, a routine, a sub-mission) does not wait forever: past a delay, the agent is told it got no answer and goes on without it. The card shows the time left (**Expires in 12:34**). A conversation you are having never expires. **Settings → Missions → Permissions** sets the delays:
+A card opened by a mission nobody is watching (a Kanban task, a routine, a sub-mission) does not wait forever: past a delay, the agent is told it got no answer and goes on without it. The card shows the time left (**Expires in 12:34**). A conversation you are having never expires: a question or a plan the agent asks you waits until you answer, whatever its provider. One exception remains, an agent CLI with a limit of its own that Timon cannot lift (Hermes ends a call after 5 min): its card then stays answerable, and your answer reaches the mission as a new message. **Settings → Missions → Permissions** sets the delays:
 
 - **Delay before auto-deny (autonomous missions)** (5 min by default): an Allow / Deny card, when no phone could be notified.
 - **Delay before auto-deny (human notified)** (35 min by default): the same card, once a push notification reached one of your devices.
 - **Delay before a form expires (autonomous missions)** (30 min by default): a form the agent opens, which takes reading and choosing.
 
-All three stay under the **Silent turn before reap** delay above. When a form expires and the agent asks the same questions again, the new card starts from what you had already ticked and typed in this browser tab. The Kanban planner does the same, and also keeps your choices across a page reload, until you launch the plan.
+All three stay under the **Silent turn before reap** delay above.
+
+**Delay before an MCP confirmation is cancelled** (15 min by default, `TIMON_ELICITATION_TIMEOUT_MS`) is the time you have to answer an MCP server that asks you to confirm an action from a conversation; past it, Timon answers **Cancel** for you. An autonomous mission never shows that card: its requests are declined at once. See [When a server asks you to confirm](connectors.md#when-a-server-asks-you-to-confirm). When a form expires and the agent asks the same questions again, the new card starts from what you had already ticked and typed in this browser tab. The Kanban planner does the same, and also keeps your choices across a page reload, until you launch the plan.
 
 ## Conversation titles
 

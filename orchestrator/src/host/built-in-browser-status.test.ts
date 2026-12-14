@@ -13,7 +13,7 @@ import {
   type BuiltInBrowserFacts, type FileProbe,
 } from './built-in-browser-status.js';
 import type { BrowserHostService } from './browser-host-service.js';
-import type { BuiltInBrowserReport } from '../plugins/contract/system.js';
+import type { BuiltInBrowserReport } from '../plugins/sdk-contract/system.js';
 
 const UNIT = 'timon-browser-0123456789abcdef01234567';
 

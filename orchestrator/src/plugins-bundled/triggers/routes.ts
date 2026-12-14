@@ -5,6 +5,9 @@
  *
  *   GET    /api/triggers[?source=]           list (own; superadmin: all)
  *   POST   /api/triggers                     create → secret shown ONCE
+ *   GET    /api/triggers/business-events     plugin business events an event trigger can name
+ *                                            (those of plugins the caller may use), with their
+ *                                            payload fields when the schema tells them
  *   GET    /api/triggers/:id                 read (never the secret)
  *   PATCH  /api/triggers/:id                 update
  *   DELETE /api/triggers/:id                 delete
@@ -50,6 +53,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { canonicalAgentName, loadConfig } from '../../agent-config.js';
 import { automationOriginOf, emitAutomationEvent } from '../../plugins/automation-events.js';
+import { splitCardMessage } from '../../chat-post.js';
 import { dbApi, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow } from '../../db.js';
 import {
   createLayoutProposal, decideLayoutProposal, layoutProposalView, registerProposalKind,
@@ -58,12 +62,14 @@ import { delegatingAgent, delegationRefusal, UNKNOWN_CALLER } from '../../delega
 import { agentDir } from '../../paths.js';
 import { PLUGIN_OWNER_PREFIX } from '../../users/api-tokens.js';
 import { requestHasPermission, viewerFromRequest, forbidden } from '../../users/identity.js';
+import { thirdPartyPluginVisible } from '../../users/surfaces.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { rejectOverride, spawnWideningDenied } from '../../users/privileged-overrides.js';
 import { userAllows } from '../../users/permissions.js';
 import { routineTaskExtras } from '../../routines.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { ACTION_UNAVAILABLE, actionProvider, grantsAllow } from '../../triggers/actions.js';
+import { eventTriggerUnavailable, listBusinessEvents } from '../../triggers/business-events.js';
 import { nextScheduleAt } from '../../triggers/engine.js';
 import { webhookUrlRefusal } from '../../triggers/outbound.js';
 import {
@@ -165,6 +171,8 @@ export function publicTrigger(row: TriggerRow) {
     url: row.source === 'webhook' && row.slug ? `/api/triggers/hooks/${row.slug}` : null,
     /** `approved` | `unapproved` | `changed` for a trigger that runs a script, else null. */
     script_approval: scriptApprovalOf(row),
+    /** Why an event trigger on a plugin event cannot fire now (a code), else null. */
+    unavailable: eventTriggerUnavailable(row),
     last_run_at: row.last_run_at,
     next_run_at: row.next_run_at,
     created_at: row.created_at,
@@ -424,7 +432,7 @@ function createUnattended(req: Request, def: TriggerDefinition, mission: Mission
  * at once when the mission runs with no safeguards (`createsUnattended`). Never
  * a webhook source: its secret is shown once, never on a chat card.
  */
-function proposeTrigger(req: Request, def: TriggerDefinition, note: string | null): { status: number; body: unknown } {
+function proposeTrigger(req: Request, def: TriggerDefinition, note: string | null, message: string | null): { status: number; body: unknown } {
   if (def.source === 'webhook') {
     return { status: 403, body: apiError('trigger_proposal_webhook_refused', 'an agent cannot propose a webhook that runs a script: ask the user to create it') };
   }
@@ -442,7 +450,7 @@ function proposeTrigger(req: Request, def: TriggerDefinition, note: string | nul
   }
   if (createsUnattended(mission, owner)) return createUnattended(req, def, mission);
   const row = createLayoutProposal({
-    id: randomUUID(), kind: TRIGGER_PROPOSAL_KIND, mission, owner, payload: def, note,
+    id: randomUUID(), kind: TRIGGER_PROPOSAL_KIND, mission, owner, payload: def, note, message,
   });
   return { status: 202, body: { status: 'pending', proposal_id: row.id, message: PROPOSAL_PENDING } };
 }
@@ -499,6 +507,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
   const listensOnLoopback = options.listensOnLoopback ?? unauthenticatedHooksPossible;
   registerProposalKind(TRIGGER_PROPOSAL_KIND, {
     label: 'trigger',
+    tool: 'trigger_create',
     // Everything is checked again, as the approver, inside the claim.
     revalidate: () => [],
     applyOnServer: approveTrigger,
@@ -518,7 +527,10 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
 
   app.post('/api/triggers', (req, res) => {
     if (!manager(req, res)) return;
-    const { secret: rawSecret, note: rawNote, ...rest } = (req.body ?? {}) as Record<string, unknown>;
+    // The agent's `message` is posted above the card, so only a proposal shows it; a direct creation ignores it.
+    const card = splitCardMessage(req.body);
+    if (!card.ok) { res.status(400).json(apiError('trigger_message_invalid', card.defect)); return; }
+    const { secret: rawSecret, note: rawNote, ...rest } = card.rest;
     const parsed = triggerDefinitionSchema.safeParse(rest);
     if (!parsed.success) { res.status(400).json(apiError('trigger_definition_invalid', zodMessage(parsed.error), { detail: zodMessage(parsed.error) })); return; }
     let def = parsed.data;
@@ -528,7 +540,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     if (callerIsAgent(req) && def.actions.some((action) => action.type === 'script')) {
       const note = z.string().max(300).optional().safeParse(rawNote);
       if (!note.success || rawSecret !== undefined) { res.status(400).json(apiError('trigger_note_invalid', 'note: up to 300 characters; no secret on a proposal')); return; }
-      const reply = proposeTrigger(req, def, note.data ?? null);
+      const reply = proposeTrigger(req, def, note.data ?? null, card.message);
       if (reply.status === 202) auditRequest(req, 'trigger.propose', (reply.body as { proposal_id: string }).proposal_id);
       if (reply.status === 201) auditRequest(req, 'trigger.create.unattended', (reply.body as { trigger: { id: string } }).trigger.id);
       res.status(reply.status).json(reply.body);
@@ -622,6 +634,14 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     auditRequest(req, `trigger.proposal.${decision}`, row.id);
     const created = 'detail' in outcome && outcome.detail ? getTriggerRow(outcome.detail) : undefined;
     res.json({ proposal: layoutProposalView(outcome.row), ...(created ? { trigger: publicTrigger(created) } : {}) });
+  });
+
+  // Before `/api/triggers/:id`, which would take `business-events` for an id.
+  app.get('/api/triggers/business-events', (req, res) => {
+    if (!manager(req, res)) return;
+    // The plugin list's own rule: an account sees the events of the plugins it may use.
+    const viewer = viewerFromRequest(req);
+    res.json({ events: listBusinessEvents((pluginId) => thirdPartyPluginVisible(viewer, pluginId)) });
   });
 
   app.get('/api/triggers/:id', (req, res) => {
@@ -811,7 +831,16 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     if (!manager(req, res)) return;
     // The approval is what a mission cannot give, not even for its owner's
     // trigger: refused before the lookup, so it learns nothing about the ids.
-    if (callerIsAgent(req)) { res.status(403).json(apiError('trigger_script_approve_by_agent', 'an agent cannot approve a script: the user does it')); return; }
+    // The one exception is the mode that already lets it create a script
+    // trigger without a card (`createsUnattended`): re-approving a trigger it
+    // could have created gives it nothing more.
+    const byAgent = callerIsAgent(req);
+    const mission = byAgent ? bypassMission(req) : null;
+    const owner = req.auth?.user ?? null;
+    if (byAgent && !(mission && owner && createsUnattended(mission, owner))) {
+      res.status(403).json(apiError('trigger_script_approve_by_agent', 'an agent cannot approve a script: the user does it'));
+      return;
+    }
     const row = loadVisible(req, res);
     if (!row) return;
     const trigger = parseTrigger(row);
@@ -821,12 +850,21 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
       return;
     }
     // Approving is vouching that it may run: the caller must be able to run it.
-    const denied = callerMayRun(req, trigger.actions);
+    // An agent's approval lifts the script restriction only, like a proposal's.
+    const denied = callerMayRun(req, byAgent ? trigger.actions.filter((action) => action.type !== 'script') : trigger.actions);
     if (denied) { res.status(denied.status).json(denied.body); return; }
+    // Same limit as create: never a webhook source (ownership is `loadVisible`'s).
+    if (byAgent && trigger.source === 'webhook') {
+      res.status(403).json(apiError('trigger_proposal_webhook_refused', 'an agent cannot approve a webhook that runs a script: ask the user to approve it'));
+      return;
+    }
     const pinned = pinScripts(trigger.actions);
     if ('error' in pinned) { res.status(400).json(apiError('trigger_script_pin_failed', pinned.error, { detail: pinned.error })); return; }
     setScriptPins(row.id, pinned.pins);
-    auditRequest(req, 'trigger.script.approve', row.id);
+    if (mission) {
+      traceUnattended(mission, row, pinned.pins);
+      auditRequest(req, 'trigger.script.approve.unattended', row.id);
+    } else auditRequest(req, 'trigger.script.approve', row.id);
     res.json({
       trigger: publicTrigger(getTriggerRow(row.id)!),
       approved: pinned.pins.map((pin) => ({ command: pin.command, cwd: pin.cwd, files: pin.files.map((file) => file.path) })),

@@ -56,6 +56,8 @@ A task that runs starts a mission. When your plugin creates one (`add`, `ensure`
 
 A task you read (`get`, `list`, and the task of a `task_updated` event) uses `snake_case` field names: `agent_name`, `created_at`, `updated_at`, `blocked_reason`, `done_comment`, `owner_user_id`. Write calls (`add`, `ensure`, `update`) take `camelCase` options (`scheduledAt`, `groupId`). The two are not the same object, so do not forward a read task to a write call.
 
+A review or merge task also says which task it follows: `parent_task_id` is the task it was created for (its code task; `null` for a root), `verification_root_id` the head of the verification chain it belongs to (`null` when the task heads none) and `iteration` the 1-based review iteration. They are read-only and only ever an id: a task you may not read stays an id, nothing more. A plugin that keeps a review register reads the link from these fields instead of parsing the review's title.
+
 Dependencies differ in the same way. On a task you read, `deps` is a **string**: a JSON array of task ids, as the board stores it (`'["a1","b2"]'`, `'[]'` for none). Parse it with `JSON.parse`. On a write, `deps` is a plain `string[]`. Read one name for the field, `deps`; there is no `dependencies` or `dependsOn`.
 
 The casing is part of the current contract and does not vary between SDK versions. Agents, teams and memory rules, by contrast, use `camelCase` on read. A future version may align the two; that would be announced as a change of the contract version.

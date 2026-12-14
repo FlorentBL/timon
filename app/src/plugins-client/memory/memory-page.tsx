@@ -1,5 +1,6 @@
 'use client';
 
+import { useAgentLabels } from '@/lib/agent-label';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,7 @@ import { t } from '@/lib/i18n';
 import { formatDateTime, formatRelativeTime } from '@/lib/intl';
 import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { ACTION_CLASS, actionLabel, missingTextKey } from './audit-labels';
+import { sharedGet } from '@/lib/shared-read';
 
 /* ───────── types ───────── */
 type Kind = 'decision' | 'pitfall' | 'preference';
@@ -391,6 +393,7 @@ function ProposalRow({ p, onAccept, onReject }: { p: Proposal; onAccept: () => v
 
 /* ───────── browse ───────── */
 function Browse({ deepAgent, deepProject }: { deepAgent: string | null; deepProject: string | null }) {
+  const labelOf = useAgentLabels();
   const [scope, setScope] = useState<'project' | 'agent'>(deepAgent ? 'agent' : 'project');
   const [projects, setProjects] = useState<Project[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -401,7 +404,7 @@ function Browse({ deepAgent, deepProject }: { deepAgent: string | null; deepProj
     (async () => {
       const [rp, ra] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
       ]);
       const jp = rp.ok ? await rp.json() : { projects: [] };
       const ja = ra.ok ? await ra.json() : { agents: [] };
@@ -437,7 +440,7 @@ function Browse({ deepAgent, deepProject }: { deepAgent: string | null; deepProj
             : (agents.length
                 ? agents.map((a) => (
                     <SidebarItem key={a.name} active={a.name === agent} onClick={() => setAgent(a.name)}
-                      label={a.name} sub={a.role || undefined} />
+                      label={labelOf(a.name)} sub={a.role || undefined} />
                   ))
                 : <SidebarEmpty>{t('memoryPage.noAgents')}</SidebarEmpty>)}
         </div>
@@ -613,7 +616,7 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
           onChange={(e) => setContent(e.target.value)}
           placeholder={placeholder}
           spellCheck={false}
-          /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50"
+          /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50 [@media_(pointer:coarse)]:text-[16px]"
         />
         <div className="memory-md min-h-[160px] overflow-auto bg-card/20 px-4 py-3"
           dangerouslySetInnerHTML={{ __html: mdToSafeHtml(content) }} />

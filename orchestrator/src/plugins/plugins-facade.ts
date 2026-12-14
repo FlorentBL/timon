@@ -27,8 +27,8 @@ import { galleryPlugins, loaderFromApp } from './runtime.js';
 import { applyToggle, assertToggleMutable, resolveToggleTarget } from './toggle.js';
 import { pluginCallerAllows } from './als.js';
 
-import type { PluginInfo } from './contract/plugins.js';
-export type { PluginInfo } from './contract/plugins.js';
+import type { PluginInfo } from './sdk-contract/plugins.js';
+export type { PluginInfo } from './sdk-contract/plugins.js';
 
 export type ScopedPlugins = {
   list(): PluginInfo[];

@@ -5,6 +5,8 @@
 
 > **PluginDoctorReport** = `DoctorReport` & `object`
 
+The doctor report of this machine; `desktop` is true when the desktop shell runs the daemon.
+
 ## Type Declaration
 
 ### desktop

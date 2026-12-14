@@ -29,12 +29,19 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { MenuActionItem } from '@/components/ui/menu-action-item';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useTodoItem } from '@/plugins-client/kanban/todo-badge-slot';
 import { useTodoDetail } from '@/plugins-client/kanban/todo-detail-slot';
 import { useMissionItem } from '@/plugins-client/missions/mission-badge-slot';
 import { useAgentMenuItem } from '@/plugins-client/bots/agent-menu-slot';
+import { useAgentsView } from '@/lib/agents-views';
+import { useAgentsCanvasStyle } from '@/lib/agents-canvas-style';
+import { useAgentsActionMenu } from '@/lib/agents-actions';
+import { useAgentNodeCard } from '@/lib/agents-node-card';
+import { useAgentsWorkspaceSelector } from '@/lib/agents-workspace-selector';
+import { useAgentsWorkspaceMenu } from '@/lib/agents-workspace-menu';
 import { useConnectionForm } from '@/components/settings/connection-form-slot';
 import { useBrowserChrome, useBrowserSurface } from '@/components/browser-chrome';
 import { useBrowserRecording } from '@/hooks/use-browser-recording';
@@ -59,6 +66,7 @@ import { useNotice, useNotices } from '@/components/notices/notice-context';
 import { useUpdateDialog } from '@/components/updates/update-dialog-context';
 import { canRecallPrompt, isTextareaWrapped, usePromptHistory } from '@/lib/prompt-history';
 import { MessageActionButton, useChatMessage, useComposerReply } from '@/components/chat/message-actions';
+import { useChatMission } from '@/components/chat/chat-mission';
 import { useModelPicker } from '@/components/model-picker/picker-context';
 import { useProviderCliCards } from '@/components/provider-cli/provider-cli-context';
 import { useTaskForm } from '@/components/task-form/task-form-context';
@@ -95,8 +103,11 @@ import { usePullRequestDialog } from '@/plugins-client/kanban/pull-request-dialo
 import { GitStackProjectPicker, useGitStackProject } from '@/plugins-client/kanban/git-stack-project';
 import { useTodoOpener } from '@/plugins-client/kanban/todo-opener';
 import { useProjectSettings } from '@/components/project-settings-slot';
+import { useProjectSignal } from '@/components/project-signal/project-signal';
+import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
+import { useStandaloneApp } from '@/components/standalone/standalone-app-context';
 
 /** What `@timon/ui` exposes. One object, so `platform-globals` and the served
  *  module cannot list different members. */
@@ -119,6 +130,21 @@ export const UI_KIT = {
   useMissionItem,
   // The agent an `agent.menu.item` occupant is rendered for (client API 15).
   useAgentMenuItem,
+  // The Agents page an `agents.view` occupant is painted in (client API 23):
+  // the view on screen, the list of views, and the way to another one.
+  useAgentsView,
+  useAgentsCanvasStyle,
+  useAgentsActionMenu,
+  // The card of an Agents canvas node (`agents.node.card`, client API 23).
+  useAgentNodeCard,
+  // The workspace choices an `agents.workspace.selector` occupant paints, the
+  // one in force and the way to another (client API 23).
+  useAgentsWorkspaceSelector,
+  // The workspace an `agents.workspace.menu` entry is painted for (client API 23).
+  useAgentsWorkspaceMenu,
+  // One entry of that menu (`agents.action`), drawn like the product's own:
+  // its picto follows the hovered or focused item.
+  MenuActionItem,
   // The connection type a `settings.connection.form` occupant is a form for,
   // and in `edit` mode the connection it opens on.
   useConnectionForm,
@@ -143,6 +169,9 @@ export const UI_KIT = {
   // The bubble a `chat.message.action` occupant sits under, the reply the
   // composer is about to send, and the product's own action button (client API 15).
   useChatMessage, useComposerReply, MessageActionButton,
+  // The conversation a chat column shows, for the widgets painted in it
+  // (`chat.left.widget`, `chat.right.widget`; client API 24).
+  useChatMission,
   // The built-in browser a `browser.toolbar` / `browser.drawer` occupant is
   // painted in (client API 13), its recording (`@timon/browser-recording`),
   // the picture a `browser.surface` layer sits on and the annotations
@@ -216,6 +245,9 @@ export const UI_KIT = {
   useTodoOpener,
   // The project a `project.settings` row is painted for (client API 19).
   useProjectSettings,
+  // A project's state line (client API 24, `project.signal`): the project, card or panel,
+  // whether it sleeps, and `report` for the problems it sees; the line and its gestures.
+  useProjectSignal, ProjectSignalLine, ProjectSignalAction,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits
   // for the person, its header actions moved to the widget's menu, and whether it is in view.
   useWidgetCount, useWidgetAttention, useWidgetMenu, useWidgetInFront,
@@ -254,6 +286,9 @@ export const UI_KIT = {
   // The signed-in account became another one (client API 20): a module cache of what a
   // plugin read from the daemon empties itself, as the product's own stores do. No id given.
   onAccountChange: onAccountSwitch,
+  // The window of a standalone app (client API 30): the badge on its icon, a
+  // notification, the title after its name; `null` outside such a window.
+  useStandaloneApp,
 };
 
 /**

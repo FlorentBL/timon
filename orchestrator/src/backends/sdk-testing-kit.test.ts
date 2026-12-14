@@ -1,5 +1,5 @@
 /**
- * The conformance bench published as `@timon-ai/sdk/testing`, tested as a
+ * The conformance bench published as `@timon-ai/provider-testing`, tested as a
  * third party would meet it: bound to a dialect with no registry, on the two
  * published examples — and made to FAIL. A bench that cannot fail certifies
  * nothing; each mutation below breaks one promise and must be caught by the
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 const TMP = mkdtempSync(join(tmpdir(), 'timon-sdk-testing-'));
 process.on('exit', () => rmSync(TMP, { recursive: true, force: true }));
 
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 const { echoDialect } = await import('../../tests/helpers/example-dialects.js') as { echoDialect: Record<string, unknown> };
 const { memoryDialect } = await import('../../tests/helpers/example-dialects.js') as { memoryDialect: never };
 

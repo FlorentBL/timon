@@ -37,7 +37,7 @@ import { MCP_FEATURED_SLOT, McpTabProvider } from '@/lib/mcp-tab-context';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 
-type Transport = 'stdio' | 'http' | 'external';
+type Transport = 'stdio' | 'http' | 'external' | 'plugin';
 
 type OAuthStatus = 'none' | 'pending' | 'authorized' | 'expired';
 
@@ -69,7 +69,14 @@ type HttpConfig = {
   headers?: Record<string, string>;
 };
 
-type Detail = Summary & { transport: StdioConfig | HttpConfig };
+/** A route of a plugin's own: only that plugin declares or changes it. */
+type PluginConfig = {
+  type: 'plugin';
+  plugin_id: string;
+  path: string;
+};
+
+type Detail = Summary & { transport: StdioConfig | HttpConfig | PluginConfig };
 
 type EditorState = {
   id: string;
@@ -83,6 +90,8 @@ type EditorState = {
   // http
   url: string;
   headersText: string;
+  /** Set for a plugin's own route: shown, never edited here. */
+  pluginRoute: { pluginId: string; path: string } | null;
 };
 
 const BLANK_EDITOR: EditorState = {
@@ -95,6 +104,7 @@ const BLANK_EDITOR: EditorState = {
   envText: '',
   url: '',
   headersText: '',
+  pluginRoute: null,
 };
 
 function parseLines(text: string): string[] {
@@ -125,6 +135,16 @@ function kvToLines(o?: Record<string, string>): string {
 }
 
 function detailToEditor(d: Detail): EditorState {
+  if (d.transport.type === 'plugin') {
+    return {
+      ...BLANK_EDITOR,
+      id: d.id,
+      name: d.name || '',
+      description: d.description || '',
+      transport: 'plugin',
+      pluginRoute: { pluginId: d.transport.plugin_id, path: d.transport.path },
+    };
+  }
   if (d.transport.type === 'stdio') {
     return {
       ...BLANK_EDITOR,
@@ -390,7 +410,7 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('mcpPage.searchPlaceholder')}
-            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70"
+            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
           />
         </div>
         <div className="flex-1" />
@@ -579,6 +599,11 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
                 />
               </div>
 
+              {draft.pluginRoute ? (
+                <p className="rounded-md bg-muted/40 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+                  {t('mcpPage.editor.pluginRoute', { plugin: draft.pluginRoute.pluginId, path: draft.pluginRoute.path })}
+                </p>
+              ) : (
               <Tabs
                 value={draft.transport}
                 onValueChange={(v) =>
@@ -676,6 +701,7 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
                   </div>
                 </TabsContent>
               </Tabs>
+              )}
             </div>
           </div>
 
@@ -692,9 +718,11 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
             <Button variant="ghost" onClick={() => setOpen(false)}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={save} disabled={saving}>
-              {saving ? t('mcpPage.editor.saving') : t('common.save')}
-            </Button>
+            {!draft.pluginRoute && (
+              <Button onClick={save} disabled={saving}>
+                {saving ? t('mcpPage.editor.saving') : t('common.save')}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

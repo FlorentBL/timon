@@ -11,7 +11,7 @@
  * English column (an agent's reason, a person's edit) leaves the code NULL, so
  * the translation can never describe another sentence than the stored one.
  */
-import { API_ERROR_CODE } from './plugins/contract/api-error.js';
+import { API_ERROR_CODE } from './api-error.js';
 
 export type DaemonMessageParams = Readonly<Record<string, string | number>>;
 

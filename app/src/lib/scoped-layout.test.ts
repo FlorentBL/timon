@@ -737,3 +737,65 @@ test('the read-ahead of a switch paints the previous row but never erases it', a
     forgetStoredLayouts();
   }
 });
+
+// TODO #1118: `/projects` became the Projects view of `/agents`, which reads
+// `/agents`'s rows. The cards the page held are handed over once, after a
+// remote machine's own row and before the pre-workspace cockpit.
+test('the cards of the former /projects page go to an empty /agents row once, then are erased', async () => {
+  const { workspaceRowHandover } = await import('./workspace-route');
+  const chain = workspaceRowHandover(null, 'widgets', 'cockpit', 'projects-key');
+  assert.deepEqual(chain, [{ scope: 'projects-key.widgets', consumed: true }, { scope: 'cockpit' }]);
+  const d = rowsDaemon([['projects-key.widgets', { cards: ['projects'] }], ['cockpit', { cards: ['stock'] }]]);
+  const first = await harness(d.fetchImpl);
+  try {
+    await first.render('agents-key.widgets', chain);
+    await first.act(settle);
+    assert.deepEqual(first.state.raw, { cards: ['projects'] });
+    assert.deepEqual(d.requests, ['GET agents-key.widgets', 'GET projects-key.widgets', 'PUT agents-key.widgets', 'DELETE projects-key.widgets']);
+    assert.equal(d.stored.has('projects-key.widgets'), false);
+    assert.deepEqual(d.stored.get('cockpit'), { cards: ['stock'] }, 'the shared row stays');
+  } finally { await first.close(); }
+
+  // Idempotent: the next document reads the row it holds now, and nothing else.
+  d.requests.length = 0;
+  const again = await harness(d.fetchImpl);
+  try {
+    await again.render('agents-key.widgets', chain);
+    await again.act(settle);
+    assert.deepEqual(again.state.raw, { cards: ['projects'] });
+    assert.deepEqual(d.requests, ['GET agents-key.widgets']);
+  } finally { await again.close(); }
+});
+
+test('an /agents row that already holds cards keeps them, and the /projects row is left alone', async () => {
+  const { workspaceRowHandover } = await import('./workspace-route');
+  const d = rowsDaemon([['agents-key.widgets', { cards: ['canvas'] }], ['projects-key.widgets', { cards: ['projects'] }]]);
+  const h = await harness(d.fetchImpl);
+  try {
+    await h.render('agents-key.widgets', workspaceRowHandover(null, 'widgets', 'cockpit', 'projects-key'));
+    await h.act(settle);
+    assert.deepEqual(h.state.raw, { cards: ['canvas'] });
+    assert.deepEqual(d.requests, ['GET agents-key.widgets']);
+    assert.deepEqual(d.stored.get('projects-key.widgets'), { cards: ['projects'] });
+  } finally { await h.close(); }
+});
+
+test('a remote machine\'s own /agents row wins over the former page\'s', async () => {
+  const { workspaceRowHandover } = await import('./workspace-route');
+  const chain = workspaceRowHandover('old-agents-key', 'widgets', 'cockpit', 'projects-key');
+  assert.deepEqual(chain.map((source) => source.scope), ['old-agents-key.widgets', 'projects-key.widgets', 'cockpit']);
+  const d = rowsDaemon([['old-agents-key.widgets', { cards: ['remote'] }], ['projects-key.widgets', { cards: ['projects'] }]]);
+  const h = await harness(d.fetchImpl);
+  try {
+    await h.render('agents-key.widgets', chain);
+    await h.act(settle);
+    assert.deepEqual(h.state.raw, { cards: ['remote'] });
+    assert.deepEqual(d.stored.get('projects-key.widgets'), { cards: ['projects'] }, 'not read, not erased');
+  } finally { await h.close(); }
+});
+
+test('only the cards row names the former page: a split or a chat\'s columns are not taken over', async () => {
+  const { WORKSPACE_LAYOUT_ROWS, workspaceRowHandover } = await import('./workspace-route');
+  assert.deepEqual(WORKSPACE_LAYOUT_ROWS.filter((row) => row.former).map((row) => row.suffix), ['widgets']);
+  assert.deepEqual(workspaceRowHandover('old', 'islands'), [{ scope: 'old.islands', consumed: true }], 'no former key, no change');
+});

@@ -1,18 +1,20 @@
 'use client';
 
 /**
- * The rail of bots: the main agent on top, then the bots grouped by team, and
- * at the foot one bar holding the search, "New bot", "New team" and what
- * plugins add there (`bots.rail.action`, "Import").
+ * The rail of bots: the main agent on top, then the project-less bots grouped
+ * by team, then the agents of each project under its name, and at the foot
+ * one bar holding the search, "New bot", "New team" and what plugins add
+ * there (`bots.rail.action`, "Import").
  *
  * A click selects the bot whose chat is shown. The "…" of a row, or a right
  * click on it, opens the bot's menu: its team, then what plugins add
- * (`agent.menu.item`, "Export").
+ * (`agent.menu.item`, "Export"). Teams are for project-less bots: a project
+ * agent's menu holds only what plugins add.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { Check, ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, Search, Trash2, UserMinus, UsersRound, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, MoreHorizontal, Pencil, Plus, Search, Trash2, UserMinus, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -25,21 +27,52 @@ import { t } from '@/lib/i18n';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { SlotRegion, useSlotEntries } from '@/lib/plugin-host/render';
 import { cn } from '@/lib/utils';
+import { MENU_DIMMED } from '@/lib/menu-colours';
+import { accentVars } from '@/lib/accent-color';
+import { autoColor, isIconUrl } from '@/lib/project-visual';
 import { AGENT_MENU_SLOT, AgentMenuSlot } from './agent-menu-slot';
 import { addMember, removeMember } from './teams-api';
 import { TeamDialog, removeTeam, type TeamEditing } from './teams-menu';
-import { NO_TEAM, mainBotOf, type Bot, type Team } from './types';
+import { NO_TEAM, mainBotOf, type Bot, type BotProject, type Team } from './types';
 import { compareText } from '@/lib/intl';
+import { machineLocalStorage } from '@/lib/machines/machine-storage';
+import { agentLabel } from '@/lib/agent-label';
 
-export type BotGroup = { key: string; team: Team | null; bots: Bot[] };
+/** A section of the rail: a team, the team-less bots, or a project. */
+export type BotGroup = { key: string; team: Team | null; project: BotProject | null; bots: Bot[] };
 
-/** Teams first (alphabetical), the team-less bots last. The main agent is
- *  pinned above every group by the rail itself, never inside one. */
-export function groupBots(bots: Bot[], teams: Team[]): BotGroup[] {
+/** Key prefix of a project's section, next to the team ids and `NO_TEAM`. */
+export const PROJECT_GROUP = 'project:';
+
+/** The name a project's section shows: its name, else its slug. */
+export function projectLabel(project: BotProject): string {
+  return project.name?.trim() || project.slug;
+}
+
+/**
+ * The project-less bots first — teams (alphabetical), then the team-less
+ * ones — and the projects after them (alphabetical by name): this view is
+ * first that of the person who never creates a project, and their bots must
+ * not sink under the agents of projects. A project only shows when it has an
+ * agent here: unlike a team, it is not a place to move bots into. The main
+ * agent is pinned above every group by the rail itself, never inside one.
+ */
+/** Bots are listed in the order of the names people read. */
+const byLabel = (a: Bot, b: Bot): number => compareText(agentLabel(a), agentLabel(b)) || compareText(a.name, b.name);
+
+export function groupBots(bots: Bot[], teams: Team[], projects: readonly BotProject[] = []): BotGroup[] {
   const byTeam = new Map<string, Bot[]>();
+  const byProject = new Map<string, Bot[]>();
   const main = mainBotOf(bots);
   for (const bot of bots) {
     if (bot.name === main) continue;
+    if (bot.project) {
+      // Slugs are compared without case, as agent names are.
+      const slug = bot.project.toLowerCase();
+      const list = byProject.get(slug);
+      if (list) list.push(bot); else byProject.set(slug, [bot]);
+      continue;
+    }
     const key = bot.team ?? NO_TEAM;
     const list = byTeam.get(key);
     if (list) list.push(bot); else byTeam.set(key, [bot]);
@@ -48,7 +81,8 @@ export function groupBots(bots: Bot[], teams: Team[]): BotGroup[] {
   const groups: BotGroup[] = sorted.map((team) => ({
     key: team.id,
     team,
-    bots: (byTeam.get(team.id) ?? []).sort((a, b) => compareText(a.name, b.name)),
+    project: null,
+    bots: (byTeam.get(team.id) ?? []).sort(byLabel),
   }));
   // A team a bot points to but the viewer cannot see (scoped list, or a team
   // deleted between two reads) must not swallow that bot: it falls back into
@@ -57,28 +91,47 @@ export function groupBots(bots: Bot[], teams: Team[]): BotGroup[] {
   const loose = [...byTeam.entries()]
     .filter(([key]) => key === NO_TEAM || !known.has(key))
     .flatMap(([, list]) => list)
-    .sort((a, b) => compareText(a.name, b.name));
-  if (loose.length > 0) groups.push({ key: NO_TEAM, team: null, bots: loose });
-  return groups;
+    .sort(byLabel);
+  if (loose.length > 0) groups.push({ key: NO_TEAM, team: null, project: null, bots: loose });
+  // A project the list does not know (deleted, or not readable) still groups
+  // its agents, under its slug.
+  const knownProjects = new Map(projects.map((project) => [project.slug.toLowerCase(), project]));
+  const projectGroups = [...byProject.entries()]
+    .map(([slug, list]) => ({ slug, list, project: knownProjects.get(slug) ?? { slug: list[0]?.project ?? slug } }))
+    .sort((a, b) => compareText(projectLabel(a.project), projectLabel(b.project)))
+    .map(({ slug, list, project }): BotGroup => ({
+      key: `${PROJECT_GROUP}${slug}`,
+      team: null,
+      project,
+      bots: list.sort(byLabel),
+    }));
+  return [...groups, ...projectGroups];
 }
 
-/** Whether a bot answers the search: its name or its role, case and accents ignored. */
+const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Whether a bot answers the search: its name, its identifier or its role, case and accents ignored. */
 export function botMatches(bot: Bot, query: string): boolean {
-  const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const q = fold(query.trim());
   if (q.length === 0) return true;
-  return fold(bot.name).includes(q) || fold(bot.role ?? '').includes(q);
+  return fold(agentLabel(bot)).includes(q) || fold(bot.name).includes(q) || fold(bot.role ?? '').includes(q);
 }
 
 /**
  * The groups the rail shows for a search: the bots that answer it, under
- * their team. While searching, a team with no match is dropped; without a
- * search an empty team stays, as the place to move bots into.
+ * their team or project. A project whose name answers keeps all its agents.
+ * While searching, a group with no match is dropped; without a search an
+ * empty team stays, as the place to move bots into.
  */
 export function visibleGroups(groups: readonly BotGroup[], query: string): BotGroup[] {
-  if (query.trim().length === 0) return [...groups];
+  const q = fold(query.trim());
+  if (q.length === 0) return [...groups];
   return groups
-    .map((group) => ({ ...group, bots: group.bots.filter((bot) => botMatches(bot, query)) }))
+    .map((group) => {
+      const named = group.project
+        && (fold(projectLabel(group.project)).includes(q) || fold(group.project.slug).includes(q));
+      return named ? group : { ...group, bots: group.bots.filter((bot) => botMatches(bot, query)) };
+    })
     .filter((group) => group.bots.length > 0);
 }
 
@@ -157,7 +210,7 @@ function MoreButton({ label, open, onOpen, className }: {
   );
 }
 
-const ITEM_ICON = 'mr-2 size-3.5 text-muted-foreground';
+const ITEM_ICON = `mr-2 size-3.5 ${MENU_DIMMED}`;
 
 /**
  * The one menu of the rail, wherever it was opened: a bot, a team heading, or
@@ -205,15 +258,17 @@ function RailMenuView({ menu, teams, onClose, onMove, onEditTeam, onNewBot, onNe
     );
   } else if (menu.kind === 'bot') {
     const { bot, pinned } = menu;
-    const canMove = !pinned && teams.length > 0;
-    const canLeave = !pinned && !!bot.team;
+    // Teams group project-less bots: a project agent is neither moved into one nor out.
+    const teamable = !pinned && !bot.project;
+    const canMove = teamable && teams.length > 0;
+    const canLeave = teamable && !!bot.team;
     body = (
       <>
         {canMove && (
           <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setPage('teams'); }}>
             <UsersRound className={ITEM_ICON} />
             <span className="flex-1">{t('bots.moveToTeam')}</span>
-            <ChevronRight className="ml-2 size-3.5 text-muted-foreground" />
+            <ChevronRight className={cn('ml-2 size-3.5', MENU_DIMMED)} />
           </DropdownMenuItem>
         )}
         {canLeave && (
@@ -224,7 +279,7 @@ function RailMenuView({ menu, teams, onClose, onMove, onEditTeam, onNewBot, onNe
         )}
         {(canMove || canLeave) && pluginEntries && <div aria-hidden className="h-1.5" />}
         <AgentMenuSlot agent={{ name: bot.name, role: bot.role ?? null }} />
-        {!pinned && !canMove && !canLeave && !pluginEntries && (
+        {teamable && !canMove && !canLeave && !pluginEntries && (
           <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">{t('bots.noTeamYet')}</DropdownMenuLabel>
         )}
       </>
@@ -285,8 +340,14 @@ function BlankItems({ onNewBot, onNewTeam }: { onNewBot: () => void; onNewTeam: 
   );
 }
 
-function BotFace({ bot, state, size }: { bot: Bot; state: ActiveState | undefined; size: 'lg' | 'xl' }) {
-  const identity = agentIdentity(bot, null);
+function BotFace({ bot, state, size, project }: {
+  bot: Bot;
+  state: ActiveState | undefined;
+  size: 'lg' | 'xl';
+  /** A project agent without a picture of its own wears its project's. */
+  project?: BotProject | null;
+}) {
+  const identity = agentIdentity(bot, project ? { color: project.color ?? null, icon: project.icon ?? null } : null);
   return state
     ? <ActiveAgentAvatar identity={identity} state={state} size={size} />
     : <AgentAvatar identity={identity} size={size} roleBadge={false} />;
@@ -317,22 +378,24 @@ function MainBot({ bot, selected, state, menuOpen, onSelect, onMenu }: {
       >
         <BotFace bot={bot} state={state} size="xl" />
         <span className="min-w-0 max-w-full">
-          <span className="block truncate text-[14px] font-semibold text-foreground">{bot.name}</span>
+          <span className="block truncate text-[14px] font-semibold text-foreground">{agentLabel(bot)}</span>
           {bot.role && <span className="block truncate text-[11px] text-muted-foreground">{bot.role}</span>}
         </span>
       </button>
       {menuOpen !== null && (
-        <MoreButton label={t('bots.botMenu', { name: bot.name })} open={menuOpen} onOpen={onMenu} className="absolute right-2 top-2" />
+        <MoreButton label={t('bots.botMenu', { name: agentLabel(bot) })} open={menuOpen} onOpen={onMenu} className="absolute right-2 top-2" />
       )}
     </div>
   );
 }
 
-function BotRow({ bot, selected, state, menuOpen, draggable, onSelect, onMenu, onDragState }: {
+function BotRow({ bot, project, selected, state, menuOpen, draggable, onSelect, onMenu, onDragState }: {
   bot: Bot;
+  project: BotProject | null;
   selected: boolean;
   state: ActiveState | undefined;
-  menuOpen: boolean;
+  /** Null when its menu would be empty: no "…", and a right click opens the rail's own. */
+  menuOpen: boolean | null;
   /** Teams exist: the row can be dropped on one. */
   draggable: boolean;
   onSelect: (name: string) => void;
@@ -352,22 +415,98 @@ function BotRow({ bot, selected, state, menuOpen, draggable, onSelect, onMenu, o
         'group mx-2 flex items-center gap-1 rounded-xl pr-1.5 transition-colors hover:bg-muted/40',
         selected && 'bg-muted/70 hover:bg-muted/70',
       )}
-      onContextMenu={(e) => { claim(e); onMenu(atPointer(e)); }}
+      onContextMenu={menuOpen === null ? undefined : (e) => { claim(e); onMenu(atPointer(e)); }}
     >
       <button
         type="button"
         onClick={() => onSelect(bot.name)}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1.5 pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <BotFace bot={bot} state={state} size="lg" />
+        <BotFace bot={bot} state={state} size="lg" project={project} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-foreground">{bot.name}</span>
+          <span className="block truncate text-[13px] font-medium text-foreground">{agentLabel(bot)}</span>
           {bot.role && <span className="block truncate text-[11px] text-muted-foreground">{bot.role}</span>}
         </span>
       </button>
-      <MoreButton label={t('bots.botMenu', { name: bot.name })} open={menuOpen} onOpen={onMenu} />
+      {menuOpen !== null && <MoreButton label={t('bots.botMenu', { name: agentLabel(bot) })} open={menuOpen} onOpen={onMenu} />}
     </div>
   );
+}
+
+/** A project's mark: its logo (image or emoji), else a folder in its colour. */
+function ProjectPicto({ project, color }: { project: BotProject; color: string }) {
+  const icon = project.icon?.trim() || null;
+  if (icon && isIconUrl(icon)) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={icon} alt="" className="size-3.5 shrink-0 rounded-sm object-contain" />;
+  }
+  if (icon) return <span aria-hidden className="w-3.5 shrink-0 text-center text-[12px] leading-none">{icon}</span>;
+  return <Folder aria-hidden className="size-3.5 shrink-0 text-[var(--accent)] dark:text-[var(--accent-dark)]" style={accentVars(color)} />;
+}
+
+/**
+ * A project's heading: its mark and its name in its colour. A click folds the
+ * section; folded, it still shows the selected agent, so the open chat keeps
+ * its row.
+ */
+function ProjectHeading({ project, collapsed, count, onToggle }: {
+  project: BotProject;
+  collapsed: boolean;
+  count: number;
+  onToggle: () => void;
+}) {
+  const label = projectLabel(project);
+  const color = project.color || autoColor(label);
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      aria-label={t(collapsed ? 'bots.expandProject' : 'bots.collapseProject', { project: label })}
+      className="group flex w-full items-center gap-1.5 rounded-md pb-1 pl-4 pr-4 pt-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <ProjectPicto project={project} color={color} />
+      <span
+        className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--accent)] dark:text-[var(--accent-dark)]"
+        style={accentVars(color)}
+      >
+        {label}
+      </span>
+      {collapsed && <span className="shrink-0 text-[10.5px] tabular-nums text-muted-foreground">{count}</span>}
+      <ChevronDown
+        aria-hidden
+        className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', collapsed && '-rotate-90')}
+      />
+    </button>
+  );
+}
+
+/** Where the folded projects of the rail are kept: per browser and per machine,
+ *  since the projects are the daemon's. */
+const COLLAPSED_KEY = 'timon.bots.collapsedProjects';
+
+/** The project sections the user folded, kept across visits. */
+export function useCollapsedProjects(): [Set<string>, (key: string) => void] {
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    try {
+      const raw = machineLocalStorage()?.getItem(COLLAPSED_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) setCollapsed(new Set(parsed.filter((v): v is string => typeof v === 'string')));
+    } catch {
+      /* storage refused or corrupt: every project open */
+    }
+  }, []);
+  // The next set is worked out here, not in a `setState` updater: React may
+  // call an updater twice (Strict Mode, a replayed render), and the write to
+  // storage is a side effect that belongs to the click alone.
+  const toggle = (key: string): void => {
+    const next = new Set(collapsed);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    setCollapsed(next);
+    try { machineLocalStorage()?.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* kept for this visit only */ }
+  };
+  return [collapsed, toggle];
 }
 
 /** A team's heading; its "…" or a right click opens the team's menu. */
@@ -388,10 +527,12 @@ function TeamHeading({ team, menuOpen, onMenu }: {
 }
 
 export function BotsRail({
-  bots, teams, selected, states, onSelect, onChanged, headerActions,
+  bots, teams, projects = [], selected, states, onSelect, onChanged, headerActions,
 }: {
   bots: Bot[];
   teams: Team[];
+  /** Names, colours and marks of the projects heading their agents' sections. */
+  projects?: readonly BotProject[];
   selected: string | null;
   states: Map<string, ActiveState>;
   onSelect: (name: string) => void;
@@ -406,8 +547,10 @@ export function BotsRail({
   const [menu, setMenu] = useState<RailMenu | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  const [collapsed, toggleCollapsed] = useCollapsedProjects();
   const pluginEntries = useSlotEntries(AGENT_MENU_SLOT).length > 0;
-  const groups = visibleGroups(groupBots(bots, teams), query);
+  const searching = query.trim().length > 0;
+  const groups = visibleGroups(groupBots(bots, teams, projects), query);
   const mainName = mainBotOf(bots);
   const main = bots.find((bot) => bot.name === mainName && botMatches(bot, query)) ?? null;
   // The team-less heading only means something next to teams.
@@ -454,22 +597,27 @@ export function BotsRail({
         )}
         {groups.map((group) => {
           const target = group.team?.id ?? null;
+          // Only the project-less sections take a dropped bot: a team, or none.
+          const droppable = namedTeams && !group.project;
+          // Folded, a project still shows the selected agent; a search unfolds it.
+          const folded = !!group.project && !searching && collapsed.has(group.key);
+          const rows = folded ? group.bots.filter((bot) => bot.name === selected) : group.bots;
           return (
             <section
               key={group.key}
-              aria-label={group.team ? group.team.name : t('bots.noTeam')}
+              aria-label={group.project ? projectLabel(group.project) : group.team ? group.team.name : t('bots.noTeam')}
               data-drop-target={dropOn === group.key || undefined}
               className={cn('rounded-xl pb-1 transition-colors', dragging && dropOn === group.key && 'bg-muted/60')}
-              onDragOver={namedTeams ? (e) => {
+              onDragOver={droppable ? (e) => {
                 if (!e.dataTransfer.types.includes(BOT_DRAG_TYPE)) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
                 if (dropOn !== group.key) setDropOn(group.key);
               } : undefined}
-              onDragLeave={namedTeams ? (e) => {
+              onDragLeave={droppable ? (e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((key) => (key === group.key ? null : key));
               } : undefined}
-              onDrop={namedTeams ? (e) => {
+              onDrop={droppable ? (e) => {
                 const name = e.dataTransfer.getData(BOT_DRAG_TYPE);
                 if (!name) return;
                 e.preventDefault();
@@ -479,7 +627,14 @@ export function BotsRail({
                 if (bot) void move(bot, target);
               } : undefined}
             >
-              {group.team ? (
+              {group.project ? (
+                <ProjectHeading
+                  project={group.project}
+                  collapsed={folded}
+                  count={group.bots.length}
+                  onToggle={() => toggleCollapsed(group.key)}
+                />
+              ) : group.team ? (
                 <TeamHeading
                   team={group.team}
                   menuOpen={isOpen('team', group.team.id)}
@@ -494,14 +649,15 @@ export function BotsRail({
                 <p className="px-4 pb-1 text-[11px] text-muted-foreground/70">{t('bots.teamEmpty')}</p>
               )}
               <div className="flex flex-col gap-0.5">
-                {group.bots.map((bot) => (
+                {rows.map((bot) => (
                   <BotRow
                     key={bot.name}
                     bot={bot}
+                    project={group.project}
                     selected={selected === bot.name}
                     state={states.get(bot.name)}
-                    menuOpen={isOpen('bot', bot.name)}
-                    draggable={namedTeams}
+                    menuOpen={group.project && !pluginEntries ? null : isOpen('bot', bot.name)}
+                    draggable={droppable}
                     onSelect={onSelect}
                     onMenu={(place) => setMenu({ kind: 'bot', bot, pinned: false, ...place })}
                     onDragState={(on) => { setDragging(on); if (!on) setDropOn(null); }}
@@ -511,7 +667,7 @@ export function BotsRail({
             </section>
           );
         })}
-        {nothing && query.trim().length > 0 && (
+        {nothing && searching && (
           <p className="px-4 pt-6 text-center text-[12px] text-muted-foreground">{t('bots.noMatch')}</p>
         )}
       </div>
@@ -540,7 +696,7 @@ export function BotsRail({
               onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
               placeholder={t('bots.search')}
               aria-label={t('bots.search')}
-              className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [@media_(pointer:coarse)]:text-[16px]"
             />
             {query && (
               <RailTip label={t('bots.clearSearch')}>

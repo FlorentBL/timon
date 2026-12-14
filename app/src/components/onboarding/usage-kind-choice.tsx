@@ -3,39 +3,38 @@
 /**
  * "Who do you use Timon for?", the second question of the profile step: three
  * rows in the same card style as the profile, optional. The agency row
- * carries the partner badge; once chosen, the offer opens under it with an
- * unticked box and the account's address, which the person may change.
+ * carries the partner badge; once chosen, the offer opens under it with one
+ * button that opens the application panel (`AgencyApplicationSheet`), and,
+ * once the application is sent, says so.
  *
  * The answer is written to the daemon on click (`saveUsageKind`), so a change
- * of mind is a change; the offer request is sent by the step's "Continue",
- * only when the box is ticked (`subscribeAgencyOffer`).
+ * of mind is a change; the application is sent from the panel, never by the
+ * step's "Continue".
  */
 import { useId, type ReactElement } from 'react';
+import { Button } from '@/components/ui/button';
 import { Building2, Check, Handshake, UserRound } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { settingsAccountPath } from '@/lib/settings-path';
 import { cn } from '@/lib/utils';
-import { USAGE_KINDS, type UsageKind } from '@/lib/agency-offer';
+import { USAGE_KINDS, type AgencyOfferView, type UsageKind } from '@/lib/agency-offer';
 
 const ICONS: Record<UsageKind, typeof UserRound> = { solo: UserRound, team: Building2, agency: Handshake };
 
-export type AgencyOfferDraft = { wanted: boolean; email: string };
-
 export function UsageKindChoice({
   value,
-  disabled,
   onChoose,
   offer,
-  onOffer,
+  onApply,
 }: {
   value: UsageKind | null;
-  disabled: boolean;
   onChoose: (kind: UsageKind) => void;
-  offer: AgencyOfferDraft;
-  onOffer: (next: AgencyOfferDraft) => void;
+  /** The application as the daemon holds it; `null` while it loads. */
+  offer: AgencyOfferView | null;
+  onApply: () => void;
 }): ReactElement {
   const titleId = useId();
-  const emailId = useId();
+  const sent = offer?.state === 'subscribed' || offer?.state === 'pending';
   return (
     <div className="flex w-full flex-col items-center">
       <h2 id={titleId} className="text-[20px] font-semibold leading-tight tracking-[-0.01em]">{t('onboarding.usage.title')}</h2>
@@ -54,7 +53,6 @@ export function UsageKindChoice({
               type="button"
               data-usage-kind={kind}
               aria-pressed={chosen}
-              disabled={disabled}
               onClick={() => onChoose(kind)}
               className={cn(
                 'group flex w-full items-center gap-3.5 rounded-xl p-3.5 text-left transition-colors',
@@ -100,38 +98,29 @@ export function UsageKindChoice({
         <div data-agency-offer className="timon-onboarding-rise mt-3 w-full rounded-2xl bg-primary/[0.07] p-4 text-left ring-1 ring-primary/20">
           <p className="text-[13.5px] font-semibold">{t('onboarding.usage.offer.title')}</p>
           <ul className="mt-2 space-y-1.5">
-            {(['early', 'partners', 'discount'] as const).map((line) => (
-              <li key={line} className={cn('flex items-start gap-2 text-[13px] leading-snug', line === 'discount' && 'font-semibold')}>
+            {(['early', 'partners'] as const).map((line) => (
+              <li key={line} className="flex items-start gap-2 text-[13px] leading-snug">
                 <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-primary" />
                 <span>{t(`onboarding.usage.offer.${line}`)}</span>
               </li>
             ))}
           </ul>
-          <div className="mt-4 rounded-xl bg-card p-3 shadow-elev-1">
-            <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium">
-              <input
-                type="checkbox"
-                data-agency-consent
-                checked={offer.wanted}
-                disabled={disabled}
-                onChange={(event) => onOffer({ ...offer, wanted: event.target.checked })}
-                className="size-4 shrink-0 accent-primary"
-              />
-              {t('onboarding.usage.offer.consent')}
-            </label>
-            <input
-              id={emailId}
-              type="email"
-              data-agency-email
-              autoComplete="email"
-              value={offer.email}
-              disabled={disabled}
-              aria-label={t('onboarding.usage.offer.emailLabel')}
-              onChange={(event) => onOffer({ ...offer, email: event.target.value })}
-              className="mt-2 h-9 w-full rounded-lg bg-background px-3 text-[13px] ring-1 ring-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <p className="mt-2 text-[12px] leading-snug text-muted-foreground">{t('onboarding.usage.offer.notice', { settingsPath: settingsAccountPath('profile') })}</p>
-          </div>
+          {sent ? (
+            <div data-agency-applied className="mt-4 rounded-xl bg-card p-3 shadow-elev-1">
+              <p className="flex items-center gap-2 text-[13px] font-medium">
+                <Check aria-hidden className="size-4 shrink-0 text-primary" />
+                {offer?.state === 'subscribed' ? t('onboarding.usage.offer.sent') : t('onboarding.usage.offer.waiting')}
+              </p>
+              <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">{t('onboarding.usage.offer.notice', { settingsPath: settingsAccountPath('profile') })}</p>
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-col items-start gap-2">
+              <Button type="button" size="sm" data-agency-apply onClick={onApply}>
+                {t('onboarding.usage.offer.apply')}
+              </Button>
+              {offer?.state === 'rejected' && <p className="text-[12px] text-destructive">{t('onboarding.usage.offer.refused')}</p>}
+            </div>
+          )}
         </div>
       )}
     </div>

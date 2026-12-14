@@ -1,0 +1,18 @@
+{
+  "seriesPlanDefault": {
+    "title": "Default series plan",
+    "description": "Each multi-part job opens the series plan dialog. Save the execution mode and the model presets you pick every time, and turn on the switch to launch with them without being asked. The dialog stays one request away: tell the agent you want to choose this time.",
+    "mode": "Default execution mode",
+    "modeNone": "None — always ask",
+    "primary": "Primary models preset",
+    "fallback": "Fallback models preset",
+    "presetNone": "None — models of the project's roles",
+    "presetMissing": "Preset no longer available",
+    "skip": "Skip the series plan dialog and launch with this plan",
+    "skipHint": "Off by default. The agent is told the plan was applied without asking.",
+    "skipNeedsMode": "Choose a default execution mode first.",
+    "loading": "Loading the default series plan…",
+    "saved": "Default series plan saved",
+    "saveError": "Could not save the default series plan"
+  }
+}

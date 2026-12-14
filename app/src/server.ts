@@ -1,11 +1,9 @@
 /**
  * The cockpit's HTTP server.
  *
- * Next handles everything, with one exception: the WebSocket upgrades of the
- * built-in terminal (`lib/ui/terminal-ws-proxy.ts`). A Next route handler
- * never sees them (the `Request`/`Response` API does not expose the upgrade)
- * — hence this custom server, which relays those upgrades and hands
- * everything else to the Next handler.
+ * The custom server relays terminal WebSocket upgrades, which Next route
+ * handlers cannot see, and remote MCP writes, whose bodies must be bounded
+ * before the Next proxy reads them. Next handles the other requests.
  *
  * Started by `npm start` / `npm run dev` through tsx.
  */
@@ -17,6 +15,7 @@ import { TIMON_HOME } from './lib/paths';
 import { useStandaloneConfig } from './lib/standalone-config';
 import { handleTerminalUpgrade, matchTerminalWsPath } from './lib/ui/terminal-ws-proxy';
 import { createWindowPolicy } from './lib/ui/window-csp';
+import { relayIncomingWrite } from './lib/ui/mcp-relay';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number(process.env.PORT ?? 3100);
@@ -29,13 +28,12 @@ if (!dev) useStandaloneConfig(process.cwd());
 // destroys every socket it does not route itself — including the terminal
 // upgrades this server proxies, while they wait for their upstream.
 // The only place Next looks for that server is `httpServer`: hand it a decoy
-// that never listens. HMR in dev goes through `getUpgradeHandler()` below.
+// that never listens. Forward dev upgrades to the listener Next adds there:
+// Next 16's `getUpgradeHandler()` reaches a no-op on the render server.
 const nextUpgradeDecoy = http.createServer();
-// `webpack: true` matches `next build --webpack` (package.json). Without it
-// Next 16 sets `TURBOPACK=auto` for a custom server: dev would compile with
-// Turbopack, which ignores the `webpack()` hook of `next.config.mjs`, and
-// production would pick the Turbopack runtime for a webpack build.
-const app = next({ dev, hostname, port, dir: process.cwd(), httpServer: nextUpgradeDecoy, webpack: true });
+// Next chooses the runtime separately from the build. Pin production to
+// webpack to match the artifacts from `next build --webpack`.
+const app = next({ dev, hostname, port, dir: process.cwd(), httpServer: nextUpgradeDecoy, webpack: !dev });
 const handle = app.getRequestHandler();
 // Every response, before Next sees the request (TODO #533).
 const windowPolicy = createWindowPolicy({ dev });
@@ -55,10 +53,15 @@ function createServer(): http.Server {
       return;
     }
     // No policy, no page: a response never leaves without it.
-    void windowPolicy(req, res).then(() => handle(req, res), () => {
-      res.statusCode = 500;
-      res.end();
-    });
+    void windowPolicy(req, res)
+      .then(() => relayIncomingWrite(req, res) ?? handle(req, res))
+      .catch(() => {
+        if (res.headersSent) res.destroy();
+        else {
+          res.statusCode = 500;
+          res.end();
+        }
+      });
   });
 
   server.on('upgrade', (req, socket, head) => {
@@ -71,11 +74,7 @@ function createServer(): http.Server {
       void handleTerminalUpgrade(terminal, req, socket, head).catch(() => socket.destroy());
       return;
     }
-    // Next's HMR in dev: its own WS server lives behind `getUpgradeHandler`.
-    if (dev) {
-      void app.getUpgradeHandler()(req, socket, head);
-      return;
-    }
+    if (dev && req.url?.split('?')[0] === '/_next/hmr' && nextUpgradeDecoy.emit('upgrade', req, socket, head)) return;
     socket.destroy();
   });
 

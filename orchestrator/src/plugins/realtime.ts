@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { bus } from '../bus.js';
 import { redactDeep } from '../secrets/redact.js';
 
-import type { PluginRealtimeOptions } from './contract/realtime.js';
-export type { PluginRealtimeOptions, PluginRealtime } from './contract/realtime.js';
+import type { PluginRealtimeOptions } from './sdk-contract/realtime.js';
+export type { PluginRealtimeOptions, PluginRealtime } from './sdk-contract/realtime.js';
 
 const envelopeSchema = z.object({
   // Bundled ids also use scoped module names; neither form permits SSE framing.

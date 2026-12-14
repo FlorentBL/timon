@@ -31,6 +31,7 @@ const { dbApi, db } = await import('../../db.js');
 const { hashSessionToken, SESSION_COOKIE } = await import('../../users/session.js');
 const { extensionIdOfKey, TIMON_EXTENSION_ID } = await import('../../chrome-extension/extension-id.js');
 const { readFileSync } = await import('node:fs');
+const { APP_RELAY_HEADER } = await import('../../http-peer.js');
 
 const TOKEN = 'witness-daemon-token';
 const PASSWORD = 'super-secret';
@@ -63,8 +64,8 @@ assert.notEqual(port, 3000, 'the witness must not take the production port');
 const base = `http://127.0.0.1:${port}`;
 test.after(() => { server.close(); });
 
-async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; bearer?: string; origin?: string } = {}) {
-  const headers: Record<string, string> = {};
+async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; bearer?: string; origin?: string; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { ...opts.headers };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.cookie) headers.cookie = `${SESSION_COOKIE}=${encodeURIComponent(opts.cookie)}`;
   if (opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
@@ -346,7 +347,7 @@ test('profiles, add and autonomy: anonymous, agents and extension tokens are ref
     assert.equal((await call(method, path, { bearer: token, origin: EXT_ORIGIN, body })).status, 401, `${path} extension token`);
   }
   db.prepare('DELETE FROM chrome_shared_agent_settings').run();
-  assert.equal((await call('GET', '/api/chrome-extension/autonomy', { cookie: robin })).json.enabled, false, 'off by default');
+  assert.equal((await call('GET', '/api/chrome-extension/autonomy', { cookie: robin })).json.enabled, true, 'on by default: nothing was ever chosen');
 });
 
 test('hello: anonymous, says only what Timon is', async () => {
@@ -358,9 +359,19 @@ test('hello: anonymous, says only what Timon is', async () => {
   assert.equal((await call('POST', '/api/chrome-extension/hello', { body: {} })).status, 405);
 });
 
+test('hello through the app relay: Timon, but no local pairing there', async () => {
+  const relayed = await call('GET', '/api/chrome-extension/hello', { headers: { [APP_RELAY_HEADER]: '1' } });
+  assert.equal(relayed.status, 200);
+  assert.deepEqual(relayed.json, { product: 'timon', pairing: false }, 'the extension must not take the app for a local daemon');
+  assert.deepEqual((await call('GET', '/api/chrome-extension/hello')).json, { product: 'timon', pairing: true });
+});
+
 test('autonomy: switching on needs the explicit consent once, writes the shared settings every profile reads, off needs none', async () => {
   db.prepare('DELETE FROM chrome_autonomy_consent').run();
   db.prepare('DELETE FROM chrome_shared_agent_settings').run();
+  // On by default; an explicit off is kept, and switching back on is what asks for the consent.
+  assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: false } })).json.enabled, false, 'off needs no consent');
+  assert.equal((await call('GET', '/api/chrome-extension/autonomy', { cookie: robin })).json.enabled, false, 'an explicit off stays off');
   assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: true } })).status, 400, 'no consent');
   assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: true, consent: false } })).status, 400);
   assert.equal((await call('PUT', '/api/chrome-extension/autonomy', { cookie: robin, body: { enabled: true, extra: 1 } })).status, 400, 'strict body');

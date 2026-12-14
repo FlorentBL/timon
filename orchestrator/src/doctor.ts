@@ -56,8 +56,8 @@ import { builtInBrowserLatest } from './built-in-browser.js';
 import { legacyBrowserNotes } from './legacy-browser-cleanup.js';
 export { refreshBuiltInBrowser } from './built-in-browser.js';
 import { formatBuiltInBrowser } from './host/built-in-browser-status.js';
-import type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/contract/system.js';
-export type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/contract/system.js';
+import type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/sdk-contract/system.js';
+export type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } from './plugins/sdk-contract/system.js';
 
 /**
  * Binaries TIMON invokes. `required` = the orchestrator can't do anything

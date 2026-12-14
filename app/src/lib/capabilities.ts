@@ -43,6 +43,8 @@ export type Capabilities = {
   edition: string;
   profile: string;
   capabilities: string[];
+  /** Typed as always there, yet the readers below use `?.`: a daemon older
+   *  than the field, or a test double, answers without it. */
   modules: ModuleState[];
   ui: { hidden: string[]; home: string };
   kernel: boolean;
@@ -61,6 +63,9 @@ export type Capabilities = {
   /** The licence on the daemon lets a layout plugin replace the whole
    *  interface. Absent (an older daemon) reads as `false`. */
   whitelabel?: boolean;
+  /** The MCP access for outside AI apps is switched on (`TIMON_REMOTE_MCP`,
+   *  off by default). Absent (an older daemon) reads as `false`. */
+  remoteMcp?: boolean;
   /**
    * Surfaces this viewer may see (M.4). Absent or `{ all: true }` is the
    * historical unrestricted payload (first-run, superadmin, old daemon).
@@ -175,8 +180,20 @@ export function useCapabilities(): Capabilities | null {
 
 export function isModuleOn(caps: Capabilities | null, name: string): boolean {
   if (!caps) return true; // not loaded yet: show
-  const m = caps.modules.find((x) => x.id === name);
+  const m = caps.modules?.find((x) => x.id === name);
   return m ? m.active : true;
+}
+
+/**
+ * Whether the capabilities say `name` runs, with no benefit of the doubt.
+ *
+ * For a module that is not part of the product's own face (a dev tool, an
+ * off-by-default module): showing it on a guess, while the capabilities load
+ * or when they are silent about it, would flash its surface in on every
+ * install where it is off.
+ */
+export function isModuleExplicitlyOn(caps: Capabilities | null, name: string): boolean {
+  return caps?.modules?.find((x) => x.id === name)?.active === true;
 }
 
 /**
@@ -188,7 +205,7 @@ export function isModuleOn(caps: Capabilities | null, name: string): boolean {
  * empty object, so "the module's default".
  */
 export function moduleOptions(caps: Capabilities | null, name: string): Record<string, unknown> {
-  return caps?.modules.find((x) => x.id === name)?.options ?? {};
+  return caps?.modules?.find((x) => x.id === name)?.options ?? {};
 }
 
 export function isZoneVisible(caps: Capabilities | null, zone: string): boolean {
@@ -239,6 +256,33 @@ export function isPageSurfaceAllowed(caps: Capabilities | null, pathname: string
   if (surfacesUnrestricted(caps)) return true;
   const pages = caps!.surfaces && 'pages' in caps!.surfaces ? caps!.surfaces.pages : [];
   return pages.includes(pathname);
+}
+
+/**
+ * Former pages that live on as a view of another route, by that route.
+ *
+ * The project grid was `/projects` before it became the Projects view of
+ * `/agents`; the permission catalogue still grants `page:/projects`, and a
+ * role holding it must keep its grid without being handed the canvas.
+ */
+const FORMER_PAGES_OF: Readonly<Record<string, readonly string[]>> = {
+  '/agents': ['/projects'],
+};
+
+/**
+ * Whether the page at `pathname` may be opened at all: its own grant, the
+ * grant of one of its views (`page:/agents?view=projects`, a route the
+ * catalogue lists for the module that holds the view), or the grant of a
+ * former page that is now one of its views. The route opens, and each view
+ * still checks its own grant: `agents-projects.tsx` accepts any of the three,
+ * the canvas only `/agents`. Never a substitute for `isPageSurfaceAllowed` on
+ * what the route holds beside that view.
+ */
+export function isPageRouteAllowed(caps: Capabilities | null, pathname: string): boolean {
+  if (isPageSurfaceAllowed(caps, pathname)) return true;
+  if ((FORMER_PAGES_OF[pathname] ?? []).some((former) => isPageSurfaceAllowed(caps, former))) return true;
+  const pages = caps?.surfaces && 'pages' in caps.surfaces ? caps.surfaces.pages : [];
+  return pages.some((page) => page.startsWith(`${pathname}?`));
 }
 
 export function isNavSurfaceAllowed(

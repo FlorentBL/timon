@@ -7,6 +7,9 @@
   "main": "lib/index.js",
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.31.0"
+  },
   "timon": {
     "id": "example-realtime",
     "apiVersion": 4,

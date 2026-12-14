@@ -203,6 +203,9 @@ export const LICENSE_STATE_FILE = join(TIMON_HOME, 'license.state.json');
  *  (`plugins-bundled/settings/partner-lead.ts`). `0600`, zone `secrets`: personal
  *  data under its own consent, never exported nor shown to a mission. */
 export const PARTNER_LEADS_FILE = join(TIMON_HOME, 'partner-leads.json');
+/** The standalone apps installed from `page` plugins: name, logo, plugin and
+ *  owner of each (`standalone-apps/store.ts`, contract in docs/PLUGINS.md). */
+export const STANDALONE_APPS_FILE = join(TIMON_HOME, 'standalone-apps.json');
 
 export const projectDir = (slug: string) => join(PROJECTS_DIR, slug);
 export const projectRolesFile = (slug: string) => join(projectDir(slug), 'roles.json');

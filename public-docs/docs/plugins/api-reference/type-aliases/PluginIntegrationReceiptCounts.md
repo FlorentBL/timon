@@ -5,6 +5,8 @@
 
 > **PluginIntegrationReceiptCounts** = `object`
 
+Receipts not delivered yet: waiting their first try, retrying, out of retries.
+
 ## Properties
 
 ### failed

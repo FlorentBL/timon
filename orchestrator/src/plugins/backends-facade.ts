@@ -10,8 +10,8 @@
  * backend is `ctx.backends.register` (`backends:register`).
  */
 import type { DbViewer } from '../users/owned.js';
-import type { PluginBackendCatalog } from './contract/backends.js';
-export type { PluginBackendCatalog } from './contract/backends.js';
+import type { PluginBackendCatalog } from './sdk-contract/backends.js';
+export type { PluginBackendCatalog } from './sdk-contract/backends.js';
 
 export type CatalogCallerScope = {
   /** The account of the request; `null` in a job. */

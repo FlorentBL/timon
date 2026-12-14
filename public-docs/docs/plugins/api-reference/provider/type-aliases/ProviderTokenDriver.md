@@ -5,17 +5,26 @@
 
 > **ProviderTokenDriver** = `object`
 
+A long-lived token the CLI mints through the same paste-code page (`claude setup-token`),
+played by the daemon like a login. The CLI draws a screen and reads the code there, so it runs
+in a pseudo-terminal, in a throwaway folder; nothing it prints leaves the daemon but the page's
+address, and the token goes from its output to `save` and nowhere else.
+
 ## Properties
 
 ### ttlMs?
 
 > `readonly` `optional` **ttlMs?**: `number`
 
+How long a flow waits for the person. Default 10 minutes.
+
 ## Methods
 
 ### args()
 
 > **args**(): `string`[]
+
+The CLI's arguments.
 
 #### Returns
 
@@ -26,6 +35,8 @@
 ### env()
 
 > **env**(`dir`, `base`): `Record`\<`string`, `string`\>
+
+The environment that points the CLI at the throwaway `dir`; `base` is the system whitelist, to extend.
 
 #### Parameters
 
@@ -47,6 +58,8 @@
 
 > **parse**(`output`): \{ `kind`: `"paste-code"`; `url`: `string`; \} \| `null`
 
+The page to open, once the CLI printed it (escape sequences included, as the terminal got them).
+
 #### Parameters
 
 ##### output
@@ -62,6 +75,8 @@
 ### rejected()
 
 > **rejected**(`output`): `boolean`
+
+The CLI refused the pasted code and waits for another one.
 
 #### Parameters
 
@@ -79,6 +94,8 @@
 
 > **save**(`token`): `void`
 
+Keeps the token where the provider's launches read it. Throws when it cannot.
+
 #### Parameters
 
 ##### token
@@ -95,6 +112,8 @@
 
 > **stored**(): `boolean`
 
+Whether a token is kept now.
+
 #### Returns
 
 `boolean`
@@ -104,6 +123,8 @@
 ### token()
 
 > **token**(`output`): `string` \| `null`
+
+The token, once the CLI printed it; null until then.
 
 #### Parameters
 

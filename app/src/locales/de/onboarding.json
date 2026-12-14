@@ -383,19 +383,16 @@
       },
       "offer": {
         "title": "Gemacht für Agenturen",
-        "early": "Früher Zugang zu Timon Pro und ein direkter Draht zum Team",
+        "early": "Früher Zugang zu den Agenturangeboten und ein direkter Draht zum Team",
         "partners": "Ein Platz im Partnerprogramm",
-        "discount": "Die ersten 10 ausgewählten Agenturen erhalten 50 % Rabatt auf Timon Pro, lebenslang.",
-        "consent": "Schickt mir das Agenturangebot an",
-        "emailLabel": "E-Mail-Adresse für das Agenturangebot",
-        "notice": "Nur dieses Angebot, von Timon an diese Adresse gesendet. Jederzeit widerrufbar unter {settingsPath}.",
-        "invalidEmail": "Gib eine gültige E-Mail-Adresse ein oder entferne das Häkchen.",
-        "failed": "Die Anfrage zum Angebot konnte nicht gespeichert werden. Versuche es noch einmal oder entferne das Häkchen.",
-        "refused": "Diese Adresse wurde abgelehnt. Prüfe sie oder entferne das Häkchen."
+        "apply": "Für das Partnerprogramm bewerben",
+        "sent": "Bewerbung gesendet",
+        "waiting": "Bewerbung gespeichert: Timon sendet sie, sobald es online ist.",
+        "notice": "Du kannst sie jederzeit unter {settingsPath} zurückziehen.",
+        "refused": "Deine Bewerbung wurde abgelehnt. Prüfe sie und bewirb dich erneut."
       },
       "failed": "Deine Antwort konnte nicht gespeichert werden. Versuche es noch einmal.",
       "continue": "Weiter",
-      "sending": "Wird gesendet…",
       "pickProfile": "Wähle, was dich herführt, um fortzufahren."
     }
   }

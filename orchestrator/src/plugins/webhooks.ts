@@ -62,9 +62,9 @@ import {
 } from './webhook-schemes.js';
 import { PLUGIN_HOOK_NAME_RE, PLUGIN_HOOK_SLUG_RE, pluginHookPath, pluginHookSlug } from './webhook-path.js';
 
-import type { PluginWebhookRequest, PluginWebhookHandler, PluginWebhookOwnerRun } from './contract/webhooks.js';
+import type { PluginWebhookRequest, PluginWebhookHandler, PluginWebhookOwnerRun } from './sdk-contract/webhooks.js';
 import { apiError } from '../api-error.js';
-export type { PluginWebhookRequest, PluginWebhookHandler, PluginWebhookOwnerRun, PluginWebhookOwnerSkip } from './contract/webhooks.js';
+export type { PluginWebhookRequest, PluginWebhookHandler, PluginWebhookOwnerRun, PluginWebhookOwnerSkip } from './sdk-contract/webhooks.js';
 
 export { pluginHookPath, pluginHookSlug } from './webhook-path.js';
 

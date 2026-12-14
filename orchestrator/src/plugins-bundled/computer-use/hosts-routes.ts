@@ -1,5 +1,6 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
+import { hostname } from 'node:os';
 import { API_ERROR_CODE, apiError } from '../../api-error.js';
 import { isPersonAuth, requireAuth } from '../../users/identity.js';
 import { announceHost, completeCommand, HOST_POLL_MAX_S, listHosts, nextCommand } from './hosts.js';
@@ -10,6 +11,8 @@ const helloSchema = z.object({
   platform: z.string().trim().min(1).max(32),
   // The desktop's own `status` answer, kept as it came; only its size is bounded.
   status: z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 8192, 'status is too large'),
+  // The agents whose request waits for the host's person; a host that predates it sends none.
+  pending: z.array(z.string().max(200)).max(50).optional(),
 }).strict();
 
 const resultSchema = z.discriminatedUnion('ok', [
@@ -77,6 +80,7 @@ export function registerComputerHostRoutes(app: Router): void {
     if (!requireAuth(req, res)) return;
     res.setHeader('Cache-Control', 'no-store');
     if (!isPersonAuth(req.auth)) { res.status(403).json(apiError('computer_hosts_people_only', 'The list of hosts is reserved to people.')); return; }
-    res.json({ ok: true, hosts: listHosts({ userId: req.auth.user?.id ?? null, isSuperadmin: req.auth.isSuperadmin }) });
+    // `thisMachine` lets the interface say which computer the daemon runs on when its desktop is absent.
+    res.json({ ok: true, thisMachine: hostname(), hosts: listHosts({ userId: req.auth.user?.id ?? null, isSuperadmin: req.auth.isSuperadmin }) });
   });
 }

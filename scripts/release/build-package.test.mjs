@@ -15,7 +15,10 @@ import {
   inspect, materializeKeys, osName, outputPaths, parseArgs, releaseKind, resolveKeys, selectInstallers, setVersion,
   signingEnv, stepEnv, validateBuildSummary, versionKind, versionOf, writeOutputs,
 } from './build-package.mjs';
+import { GOOGLE_AGENT_CLIENT_ENV } from '../../desktop/scripts/google-agent-client.mjs';
 
+// Shapes only: not a client Google knows.
+const GOOGLE_ENV = { [GOOGLE_AGENT_CLIENT_ENV.clientId]: '123456789012-abcdefghijklmnop.apps.googleusercontent.com', [GOOGLE_AGENT_CLIENT_ENV.clientSecret]: 'test-only-secret-0123456789' };
 const scratch = () => mkdtempSync(join(tmpdir(), 'build-package-'));
 const SHA = 'a'.repeat(64);
 const COMMIT = 'b'.repeat(40);
@@ -181,7 +184,12 @@ test('stepEnv keeps the release key variables from every step but the signing on
     PATH: '/usr/bin', NODE_ENV: 'production',
     [KEY_PEM_ENV.privateKey]: 'PRIVATE PEM', [KEY_PEM_ENV.publicKey]: 'PUBLIC PEM',
     [KEY_FILE_ENV.privateKey]: '/elsewhere/priv.pem', [KEY_FILE_ENV.publicKey]: '/elsewhere/pub.pem',
+    ...GOOGLE_ENV,
   };
+  for (const step of plan) {
+    const env = stepEnv(caller, step);
+    for (const name of Object.values(GOOGLE_AGENT_CLIENT_ENV)) assert.equal(env[name], undefined, `${step.label} sees ${name}`);
+  }
   for (const step of plan.slice(0, -1)) {
     const env = stepEnv(caller, step);
     for (const name of [...Object.values(KEY_PEM_ENV), ...Object.values(KEY_FILE_ENV)]) assert.equal(env[name], undefined, `${step.label} sees ${name}`);
@@ -279,6 +287,32 @@ test('inspect: a clean checkout on CI with keys has no blocker', () => {
   assert.match(lines[0], /^rc 0\.1\.9-rc\.1 for linux \(linux-x64\)/);
   assert.ok(lines.some((line) => line.includes('desktop: npm run dist -- --linux --publish never')));
   assert.ok(lines.every((line) => !line.includes(keys)), 'the plan never prints where the keys are');
+  assert.equal(state.google, null);
+  assert.ok(lines.some((line) => /^google +no agent client: the Google connector will say it is not available/.test(line)));
+  assert.ok(lines.includes('3. remove any orchestrator/src/plugins-bundled/google-connector/agent-client.generated.json (git-ignored)'));
+});
+
+test('inspect: the Google agent client comes from the build variables, never printed', () => {
+  const checkout = fakeCheckout('0.1.8');
+  const keys = scratch();
+  writeFileSync(join(keys, 'dev-release.key.pem'), 'k');
+  writeFileSync(join(keys, 'dev-release.pub.pem'), 'p');
+  const opts = parseArgs(['--version', '0.1.9-rc.1', '--channel', 'beta', '--checkout', checkout, '--key-dir', keys]);
+  const state = inspect(opts, { env: { CI: 'true', ...GOOGLE_ENV }, platform: 'linux', arch: 'x64' });
+  assert.deepEqual(state.blockers, []);
+  assert.deepEqual(state.google, { clientId: GOOGLE_ENV[GOOGLE_AGENT_CLIENT_ENV.clientId], clientSecret: GOOGLE_ENV[GOOGLE_AGENT_CLIENT_ENV.clientSecret] });
+  const lines = describe(state, opts);
+  assert.ok(lines.some((line) => line.startsWith(`google    agent client from ${GOOGLE_AGENT_CLIENT_ENV.clientId}`)));
+  assert.ok(lines.includes('3. write orchestrator/src/plugins-bundled/google-connector/agent-client.generated.json (git-ignored)'));
+  for (const value of Object.values(GOOGLE_ENV)) assert.ok(lines.every((line) => !line.includes(value)), 'a value in the plan');
+  // Half a pair, or a value in the wrong variable, stops the build before npm ci.
+  const half = inspect(opts, { env: { CI: 'true', [GOOGLE_AGENT_CLIENT_ENV.clientSecret]: 'test-only-secret-0123456789' }, platform: 'linux', arch: 'x64' });
+  assert.equal(half.blockers.length, 1);
+  assert.match(half.blockers[0], /go together/);
+  const swapped = inspect(opts, { env: { CI: 'true', [GOOGLE_AGENT_CLIENT_ENV.clientId]: 'test-only-secret-0123456789', [GOOGLE_AGENT_CLIENT_ENV.clientSecret]: 'test-only-secret-0123456789' }, platform: 'linux', arch: 'x64' });
+  assert.equal(swapped.blockers.length, 1);
+  assert.match(swapped.blockers[0], /client id is not a Google OAuth client id/);
+  assert.doesNotMatch(swapped.blockers[0], /test-only-secret/);
 });
 
 test('inspect lists every reason a real run would stop', () => {

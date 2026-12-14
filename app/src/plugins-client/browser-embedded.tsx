@@ -30,7 +30,8 @@ export const browserEmbeddedClient: BundledClientPlugin = {
         // refused only on the user's card.
         params: {
           agent: { type: 'string', required: true, maxLength: 128, description: 'Name of the agent whose built-in browser opens (letters, digits, `.`, `_`, `-`). Its profile follows from the agent; no param chooses one.' },
-          mission: { type: 'string', nullable: true, maxLength: 64, description: 'Mission whose browser profile to show (letters, digits, `-`); null for the agent\'s own profile.' },
+          // Still declared so a proposal that carries it is not refused; the view drops it.
+          mission: { type: 'string', nullable: true, maxLength: 64, description: 'Ignored: the browser follows the conversation the chat shows for this agent, or the agent\'s own profile.' },
           display: { type: 'string', enum: ['auto', 'mobile', 'desktop'], description: 'Viewport the page renders at; `auto` follows the island\'s width.' },
         },
         volatileParams: ['mission'],

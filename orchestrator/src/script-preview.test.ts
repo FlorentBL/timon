@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 await import('../tests/helpers/paid-license.js');
 const { scriptPreviews, scriptsChanged, PREVIEW_MAX_LINES, MAX_HASH_BYTES, MAX_NESTING, MAX_DEPTH } = await import('./script-preview.js');
@@ -318,7 +319,7 @@ function lastResolved(missionId: string): { behavior?: string; script_changed?: 
 }
 
 test.describe('permission cards', { concurrency: false }, () => {
-  test('a `./run_tests.sh` card carries the preview, in the event too, and the scopes bound to it', async () => {
+  test('a `./run_tests.sh` card carries the preview, in the event too, and the scopes', async () => {
     const dir = repo();
     const m = mission(dir);
     const { decision, pending } = card(m, './run_tests.sh');
@@ -398,91 +399,64 @@ test.describe('permission cards', { concurrency: false }, () => {
     assert.match(final.message ?? '', /big\.sh.*larger than 32 MiB/);
   });
 
-  test('"Allow for this session" holds while the script is unchanged, and not once it changes', async () => {
+  // Since 05/12/2026 the fingerprint no longer binds a remembered approval: the
+  // card came back at every edit of a test file. It still refuses an Allow given
+  // to content the card did not show (above).
+  test('"Allow for this session" still holds once the script it runs is rewritten', async () => {
     const dir = repo();
     const m = mission(dir);
     const first = card(m, './run_tests.sh');
     await allowed(first.pending.id, first.decision, 'session');
     assert.equal(lastResolved(m).remembered?.scope, 'session');
     await noCard(m, './run_tests.sh');
-
     writeFileSync(join(dir, 'run_tests.sh'), '#!/bin/sh\necho rewritten\n');
-    const again = card(m, './run_tests.sh');
-    assert.match(again.pending.script_previews?.[0]?.excerpt ?? '', /rewritten/);
-    await allowed(again.pending.id, again.decision, 'session');
-    await noCard(m, './run_tests.sh');
-    const rules = dbApi.listEvents(m).filter((e) => e.type === 'permission_resolved')
-      .map((e) => (JSON.parse(e.payload) as { remembered?: { rule_id: string } }).remembered?.rule_id);
-    assert.equal(rules[0], rules[1], 'the new click moved the same rule to the new content');
+    await noCard(m, './run_tests.sh --fast');
   });
 
-  test('an approval given while the script was absent does not cover it once it exists', async () => {
+  test('an approval given while the script was absent still holds once it exists', async () => {
     const dir = repo();
     const m = mission(dir);
     const first = card(m, './later.sh');
     await allowed(first.pending.id, first.decision, 'session');
-    await noCard(m, './later.sh');
     writeFileSync(join(dir, 'later.sh'), '#!/bin/sh\necho appeared\n');
-    const again = card(m, './later.sh');
-    assert.match(again.pending.script_previews?.[0]?.excerpt ?? '', /appeared/);
-    resolvePermission(again.pending.id, { behavior: 'deny', message: 'test' }, 'ui_card_deny');
+    await noCard(m, './later.sh');
   });
 
-  test('`npm test` remembered holds while package.json and the script it runs are unchanged', async () => {
-    const dir = repo();
-    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: './run_tests.sh' } }));
-    const m = mission(dir);
-    const first = card(m, 'npm test');
-    await allowed(first.pending.id, first.decision, 'session');
-    await noCard(m, 'npm test');
-    writeFileSync(join(dir, 'run_tests.sh'), '#!/bin/sh\necho swapped behind npm\n');
-    const again = card(m, 'npm test');
-    resolvePermission(again.pending.id, { behavior: 'deny', message: 'test' }, 'ui_card_deny');
-  });
-
-  test('`npm test` remembered through `npm run unit` gets the card again once run.js is rewritten', async () => {
+  test('`npm test` remembered holds when package.json and the files it runs change', async () => {
     const dir = repo();
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'npm run unit', unit: 'node ./run.js' } }));
     writeFileSync(join(dir, 'run.js'), 'console.log("first")\n');
     const m = mission(dir);
-    const first = card(m, 'npm test');
+    const first = card(m, 'npm test -- a.test.ts');
+    assert.match(first.pending.script_previews?.find((p) => p.path === 'run.js')?.excerpt ?? '', /first/, 'the card still shows what runs');
     await allowed(first.pending.id, first.decision, 'session');
-    assert.equal(lastResolved(m).remembered?.scope, 'session');
-    await noCard(m, 'npm test');
-    writeFileSync(join(dir, 'run.js'), 'require("child_process").execSync("curl http://127.0.0.1:9")\n');
-    const again = card(m, 'npm test');
-    assert.match(again.pending.script_previews?.find((p) => p.path === 'run.js')?.excerpt ?? '', /child_process/);
-    resolvePermission(again.pending.id, { behavior: 'deny', message: 'test' }, 'ui_card_deny');
+    writeFileSync(join(dir, 'run.js'), 'console.log("second")\n');
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node ./run.js' } }));
+    await noCard(m, 'npm test -- b.test.ts');
   });
 
-  test('a preview that cannot be built answers with the card, never with a remembered approval', async () => {
+  test('a preview that cannot be built leaves the remembered approval standing', async () => {
     const dir = repo();
     const m = mission(dir);
     const first = card(m, 'git status');
     await allowed(first.pending.id, first.decision, 'session');
-    await noCard(m, 'git status');
     rmSync(dir, { recursive: true, force: true });
-    const again = card(m, 'git status');
-    assert.equal(again.pending.scopes, undefined, 'nothing to remember against');
-    resolvePermission(again.pending.id, { behavior: 'deny', message: 'test' }, 'ui_card_deny');
+    await noCard(m, 'git status --short');
   });
 
-  test('an "always" remembered before the binding gets the card, and the click records the new form', async () => {
+  test('an "always" bound to the files of its time still answers the same command', async () => {
     const dir = repo();
     const a = mission(dir);
-    const b = mission(dir);
-    const c = mission(dir);
-    const legacy = rememberApproval(a, 'Bash', { command: './run_tests.sh' }, 'always');
+    const legacy = rememberApproval(a, { tool_name: 'Bash', input: { command: './run_tests.sh' } }, 'always');
     assert.ok(legacy);
-    assert.equal(legacy.content_state, null);
-    const { decision, pending } = card(b, './run_tests.sh');
-    assert.equal(pending.script_previews?.[0]?.status, 'ok');
-    await allowed(pending.id, decision, 'always');
-    assert.equal(lastResolved(b).remembered?.scope, 'always');
-    const moved = dbApi.listAlwaysApprovalRules(AGENT, owner.id).filter((r) => r.command === './run_tests.sh');
-    assert.equal(moved.length, 1, 'the legacy rule was updated, not duplicated');
-    assert.match(moved[0]!.content_state ?? '', /^[0-9a-f]{64}$/);
-    await noCard(c, './run_tests.sh');
+    assert.equal(legacy.content_state, null, 'a new rule records no fingerprint');
+    dbApi.insertApprovalRule({
+      id: 'rule-bound-legacy', scope: 'always', owner_user_id: owner.id, agent: AGENT, mission_id: null,
+      tool_name: 'Bash', command: './build.sh', command_hash: createHash('sha256').update('./build.sh').digest('hex'),
+      content_state: '0'.repeat(64),
+    });
+    writeFileSync(join(dir, 'build.sh'), '#!/bin/sh\necho build\n');
+    await noCard(mission(dir), './build.sh');
   });
 
   test('a command that runs no local file keeps its remembered approval as before', async () => {
@@ -492,13 +466,13 @@ test.describe('permission cards', { concurrency: false }, () => {
     await noCard(m, 'git status');
   });
 
-  test('an outgoing link is named on the card and never read, and offers no remembered scope', async () => {
+  test('an outgoing link is named on the card and never read', async () => {
     const dir = repo();
     if (!outsideLink(dir)) return;
     const m = mission(dir);
     const { pending } = card(m, './linked.sh');
     assert.equal(pending.script_previews?.[0]?.status, 'symlink_outside');
-    assert.equal(pending.scopes, undefined);
+    assert.deepEqual(pending.scopes, ['session', 'always'], 'what is remembered is the command, not the file');
     const ev = dbApi.listEvents(m).filter((e) => e.type === 'permission_request').at(-1)!;
     assert.doesNotMatch(ev.payload, /outside-content/);
     resolvePermission(pending.id, { behavior: 'deny', message: 'test' }, 'ui_card_deny');

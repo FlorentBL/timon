@@ -10,7 +10,13 @@ Once your pro licence is active and Multi-user is installed and on, its **Team**
 
 Each person keeps their own missions, projects and settings; what they may see beyond their own work is what their groups allow.
 
-The address of an account invited or created from the Team page is not confirmed: nobody proved they read it. Its owner confirms it from **Profile**, under **Sign-in email**, with **Confirm your address** › **Send the code** (it needs an internet connection; a card at the bottom left of the app reminds them); until then, **Forgot password** cannot send them a code, and an administrator resets their password from the Team page. The same applies after anyone changes their sign-in email.
+Accepting an invitation asks for a code, as the first account's setup does: once the invited person has chosen their password, Timon mails a code to the invited address, and the app opens only after they type it (it needs an internet connection). Until then, reloading the page or signing in again brings them back to the code; **Sign out** leaves it.
+
+The address of an account created from the Team page is not confirmed either: nobody proved they read it. Its owner confirms it from **Profile**, under **Sign-in email**, with **Confirm your address** › **Send the code** (it needs an internet connection; a card at the bottom left of the app reminds them); until then, **Forgot password** cannot send them a code, and an administrator resets their password from the Team page. The same applies after anyone changes their sign-in email.
+
+### When the code cannot arrive
+
+On a machine without internet, or while Timon's email service is down, the code never reaches the person, and an invited person stays on the code screen. An administrator can vouch for the address instead: on the Team page, **Users**, the member's row says **Address not confirmed**; choose **Confirm** next to it. The person's next page load opens the app in full. Do it only for an address you know belongs to that person: the action is written to the activity log under your name. It does not register the address with Timon's email service, so **Forgot password** still cannot send that person a code until they confirm the address themselves from **Profile**; until then, reset their password from the Team page. An administrator's own address is always confirmed with its code.
 
 ### What permissions do not cover
 

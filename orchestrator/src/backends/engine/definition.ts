@@ -11,7 +11,7 @@
  */
 
 import type {
-  AccountUsage, BuildSpawnOpts, DiscoveredModel, NormalizedEvent, ImageAttachment, NativeCompact, PermissionModel, ProfileRuntime,
+  AccountUsage, BuildSpawnOpts, DiscoveredModel, HostRequestAnswer, NormalizedEvent, ImageAttachment, NativeCompact, PermissionModel, ProfileRuntime,
   RateLimitReporting, RemoteSessionOpenArgs, SessionDriver, SessionOpenArgs, SessionStdio, SessionStore, SpanOp,
   SpanState, SpawnResult, UsageProbeOptions,
 } from '../types.js';
@@ -41,6 +41,13 @@ export type LinesCodec = {
   /** A follow-up turn onto the persistent process. Never called for a
    *  `process-per-turn` provider: its next turn is a new launch. */
   writeUserInput(io: SessionStdio, text: string, images?: ImageAttachment[]): void;
+  /**
+   * Answers a `host_request` event `parseLine` produced (an MCP elicitation…),
+   * on the process that emitted it. Must not throw, and must write nothing once
+   * stdin is closed. Absent = the CLI never waits on its host, or this codec
+   * cannot answer: the daemon then declines every request at once.
+   */
+  answerHostRequest?(io: SessionStdio, requestId: string, answer: HostRequestAnswer): void;
 };
 
 /** A provider that speaks a session protocol over the process's pipes (ACP):
@@ -89,6 +96,24 @@ export type SessionStrategy = {
    * plain text by default (Grok's `--verbatim`) can let the command through.
    */
   readonly compact?: NativeCompact;
+  /**
+   * Cuts the provider session where a chat rewind cut the thread
+   * (docs/specs/rewind.md), at the mission's next spawn, before its prompt is
+   * sent. `sessionId` is the session the cut part was spoken in; `events` is the
+   * thread as it stands after the cut; `scratch` is the mission's private folder
+   * the provider's launches opened (`ctx.provider.scratch.mission`), where a
+   * per-mission session store lives, or null when none exists. Resolves the
+   * session the turn resumes, or null for a fresh one, and optionally the
+   * provider message to resume it at (`BuildSpawnOpts.resumeAt`). Absent, on any
+   * throw, or when that launch cannot find the session (`notFound`), Timon starts
+   * a fresh session seeded with a summary of the visible thread.
+   */
+  readonly rewind?: (ctx: {
+    readonly missionId: string;
+    readonly sessionId: string;
+    readonly events: readonly { readonly id: number; readonly type: string; readonly payload: string }[];
+    readonly scratch: string | null;
+  }) => Promise<{ readonly resume: string | null; readonly resumeAt?: string }>;
 };
 
 /** How tool uses are arbitrated. */
@@ -114,8 +139,26 @@ export type PermissionStrategy = {
    * every other mode in `plan`, never higher: the launch receives the resolved
    * mode, the permission ceiling judges it, and the screens offer only these.
    * Absent = every mode is honoured as such.
+   *
+   * List `auto` ONLY when the CLI has a judge of its own (a classifier or a
+   * reviewing model that decides every action and only sends up the doubtful
+   * ones), and put that judge behind it at launch. A CLI without one leaves
+   * `auto` out and lists `acceptEdits`: an agent set to `auto` then runs in
+   * `acceptEdits` (`AUTO_MODE_FALLBACK`), not in `plan`. An agent with no mode
+   * set resolves as `auto`, the product's default.
    */
   readonly supportedModes?: readonly PermissionMode[];
+  /**
+   * Modes the provider honours only OUTSIDE Timon's mission fence: their judge
+   * lives in the CLI's own sandbox, which a fenced launch turns off
+   * (`nestedSandbox`, required with it). Where the fence applies (Landlock on
+   * Linux, Seatbelt on macOS, isolation not off), these modes leave the
+   * supported list: the screens stop offering them, and an agent set to one
+   * runs as the list resolves it (`auto` in `acceptEdits`). Each must be one of
+   * `supportedModes` (of every mode when that is absent), never `plan`.
+   * Absent = every supported mode is honoured, fenced or not.
+   */
+  readonly unfencedOnlyModes?: readonly PermissionMode[];
   /**
    * The CLI has a sandbox of its own that cannot run inside Timon's mission
    * fence, and this is how a fenced launch turns it off: the fence then
@@ -123,6 +166,14 @@ export type PermissionStrategy = {
    * Absent = the CLI has no such sandbox, or none Timon ever turns on.
    */
   readonly nestedSandbox?: NestedSandboxDeclaration;
+  /**
+   * Whether the mission fence opens Unix sockets to this provider's next launch, asked at each
+   * launch: a CLI whose sign-in sits behind one (a keychain over the D-Bus session bus) can then
+   * reach it, once a person allowed it on the provider's page. Heard from a provider the release
+   * ships only: a third-party one would open Docker or ssh-agent to its missions. A throw is a
+   * no. Absent = the fence's own rule (the setting and its exceptions).
+   */
+  readonly fenceUnixSockets?: () => boolean;
 };
 
 /** What the stream says about a usage limit. The detector stays in the core. */
@@ -141,7 +192,7 @@ export type UsageStrategy = {
   probe(profile?: ProfileRuntime, options?: UsageProbeOptions): Promise<AccountUsage | null>;
 };
 
-/** Model ids the CLI itself says this account may use; rejects when it cannot tell. Never opens a session to ask. */
+/** Model ids the CLI itself says this account may use, or `DiscoveredModel` entries carrying a model's levels and context window; rejects when it cannot tell. Never opens a session to ask. */
 export type ModelsStrategy = {
   discover(profile: ProfileRuntime): Promise<Array<string | DiscoveredModel>>;
 };

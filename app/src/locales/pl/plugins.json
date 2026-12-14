@@ -227,7 +227,7 @@
       },
       "@timon/bots": {
         "label": "TIMs",
-        "description": "Twoje TIM-y bez projektu, pogrupowane według zespołów, z czatem wybranego."
+        "description": "Twoje TIM-y i agenci Twoich projektów, pogrupowani według zespołów i projektów, z czatem wybranego."
       },
       "@timon/files-widget": {
         "label": "Pliki",
@@ -373,6 +373,19 @@
       "pickArchiveRemote": "Wybierz archiwum wtyczki na połączonej maszynie…",
       "uploadArchive": "Wyślij archiwum z tego komputera…",
       "hintRemote": "Folder wtyczki lub jego archiwum .tgz albo .zip na maszynie, z którą połączone jest to okno, albo archiwum wysłane z tego komputera. Zobaczysz jej szczegóły, zanim cokolwiek zostanie zainstalowane."
+    },
+    "spawn": {
+      "title": "Uruchamianie misji",
+      "lead": "Każda uruchomiona misja zużywa subskrypcje AI tego komputera.",
+      "quota": "Najwyżej {max, plural, one {# misja} few {# misje} many {# misji} other {# misji}} na {minutes} min, wspólny limit wszystkich wtyczek.",
+      "allow": "Zezwól na uruchamianie misji",
+      "allowHint": "Bez zaznaczenia pierwsza misja zostanie odrzucona, a karta poprosi o decyzję. Możesz zezwolić później na stronie szczegółów.",
+      "state": {
+        "approved": "Może uruchamiać misje",
+        "signed": "Dozwolone dzięki podpisowi wydawcy",
+        "denied": "Odrzucone w timon.config.json (pluginPolicy.spawn.denied)",
+        "none": "Brak zgody: jego misje są odrzucane"
+      }
     },
     "team": {
       "unsigned": "Niepodpisany",

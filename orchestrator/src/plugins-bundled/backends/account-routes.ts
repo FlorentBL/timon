@@ -38,7 +38,7 @@ import {
 } from '../../backends/accounts.js';
 import { backendTakesAccounts, profileServes } from '../../backends/registry.js';
 import type { SecretTarget } from '../../secrets/resolve.js';
-import { clearBackendCooldown, isBackendCoolingDown } from '../../backend-fallback.js';
+import { activeBackendCooldowns, clearBackendCooldown, isBackendCoolingDown } from '../../backend-fallback.js';
 import { backendCatalog, tryDefaultBackendName } from '../../backends/index.js';
 import { productModelBrands } from '../../backends/builtin-declarations.js';
 import {
@@ -46,11 +46,11 @@ import {
   submitAccountLoginCode, type LoginInitiator,
 } from '../../backends/account-login.js';
 import { SESSION_COOKIE, hashSessionToken, readCookie } from '../../users/session.js';
-import type { AccountState } from '../../plugins/contract/accounts.js';
-import type { PluginBackendCatalog } from '../../plugins/contract/backends.js';
+import type { AccountState } from '../../plugins/sdk-contract/accounts.js';
+import type { PluginBackendCatalog } from '../../plugins/sdk-contract/backends.js';
 import type { Assert, Equals } from '../../type-equality.js';
 import { apiError } from '../../api-error.js';
-export type { AccountState } from '../../plugins/contract/accounts.js';
+export type { AccountState } from '../../plugins/sdk-contract/accounts.js';
 
 const Name = z.string().trim().min(1).max(60);
 const CreateBody = z.object({
@@ -76,6 +76,12 @@ export function accountState(row: BackendAccountRow): AccountState {
   return isBackendCoolingDown(accountInstance(row)) ? 'cooldown' : 'active';
 }
 
+/** When a cooling-down account reopens, for the status chip (#283). */
+function cooldownOf(instance: string): { cooldownUntil: number } | Record<string, never> {
+  const row = activeBackendCooldowns().find((c) => c.backend === instance);
+  return row ? { cooldownUntil: row.until } : {};
+}
+
 export function publicAccount(row: BackendAccountRow, viewer: DbViewer) {
   return {
     id: row.id,
@@ -85,6 +91,7 @@ export function publicAccount(row: BackendAccountRow, viewer: DbViewer) {
     ownerUserId: row.owner_user_id,
     mine: row.owner_user_id === viewer.id,
     state: accountState(row),
+    ...cooldownOf(accountInstance(row)),
     /** Signed in through Timon. An account signed in by hand still runs. */
     connected: row.identity_key !== null,
     // Who it is signed in as: for whoever manages it, not for a grantee.

@@ -59,8 +59,14 @@ upsertAgent({ name: 'implicit-agent', system_prompt: 'Test agent.', config: {
 
 /** The arguments of the last launch of `binary` (`claude`, `codex`), stand-ins included. */
 function lastArgs(binary: string): string[] {
-  const hit = [...launches].reverse().find((l) => l.name === binary || l.name.endsWith(`/${binary}`) || l.name.endsWith(`\\${binary}.cmd`));
-  assert.ok(hit, `no ${binary} launch among ${launches.map((l) => l.name).join(', ')}`);
+  // A fenced launch runs the fence launcher (`--policy <file> -- cli …`, Seatbelt's `-f <file> -- cli …`):
+  // read the CLI behind its `--`, as on a machine where the launcher is built.
+  const unwrapped = launches.map((l) => {
+    const at = (l.args[0] === '--policy' || l.args[0] === '-f') ? l.args.indexOf('--') : -1;
+    return at >= 0 && l.args[at + 1] ? { name: l.args[at + 1]!, args: l.args.slice(at + 2) } : l;
+  });
+  const hit = [...unwrapped].reverse().find((l) => l.name === binary || l.name.endsWith(`/${binary}`) || l.name.endsWith(`\\${binary}.cmd`));
+  assert.ok(hit, `no ${binary} launch among ${unwrapped.map((l) => l.name).join(', ')}`);
   return hit.args;
 }
 

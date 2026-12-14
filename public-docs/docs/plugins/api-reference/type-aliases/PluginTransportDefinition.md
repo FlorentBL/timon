@@ -5,6 +5,8 @@
 
 > **PluginTransportDefinition** = [`PluginIntegrationDefinition`](PluginIntegrationDefinition.md) & `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Type Declaration
 
 ### configSchema
@@ -18,6 +20,8 @@
 ### receive()
 
 > **receive**(`context`, `request`): [`PluginInboundMessage`](PluginInboundMessage.md) \| `Promise`\<[`PluginInboundMessage`](PluginInboundMessage.md) \| `null`\> \| `null`
+
+Throw on failed authentication; null acknowledges an authenticated ignored event.
 
 #### Parameters
 
@@ -36,6 +40,8 @@
 ### send()
 
 > **send**(`context`, `reply`): [`PluginTransportDelivery`](PluginTransportDelivery.md) \| `Promise`\<[`PluginTransportDelivery`](PluginTransportDelivery.md)\>
+
+One bounded send step. The host persists its checkpoint before continuing.
 
 #### Parameters
 

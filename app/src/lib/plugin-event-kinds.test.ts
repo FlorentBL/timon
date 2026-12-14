@@ -22,7 +22,7 @@ function fakeSse() {
 
 test('the browser allowlist is the host allowlist', () => {
   const here = dirname(fileURLToPath(import.meta.url));
-  const source = readFileSync(join(here, '..', '..', '..', 'orchestrator', 'src', 'plugins', 'contract', 'events.ts'), 'utf8');
+  const source = readFileSync(join(here, '..', '..', '..', 'packages', 'sdk', 'src', 'contract', 'events.ts'), 'utf8');
   const block = /export const PLUGIN_EVENT_KINDS = Object\.freeze\(\[([\s\S]*?)\]/.exec(source);
   assert.ok(block, 'PLUGIN_EVENT_KINDS not found in the host contract');
   const hostKinds = [...(block[1] ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1]);

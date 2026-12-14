@@ -190,3 +190,29 @@ test('the levels a probe reports reach the catalogue; the profile\'s own levels 
     ['plain', undefined],
   ]);
 });
+
+test('the window a probe reports reaches the catalogue; the profile\'s own window wins, an invalid one is dropped', async () => {
+  const { modelsEndpoint: _dropped, ...base } = profileOf('disco-window');
+  const p: BackendProfile = {
+    ...base,
+    models: [
+      { slug: 'known-a', label: 'Known A' },
+      { slug: 'known-b', label: 'Known B', contextWindow: 50_000 },
+    ],
+  };
+  await refreshModels(p, true, async () => [
+    { slug: 'known-a', contextWindow: 184_300 },
+    { slug: 'known-b', contextWindow: 262_100 },
+    { slug: 'fresh', contextWindow: 1_000_000 },
+    { slug: 'bad-float', contextWindow: 1.5 },
+    { slug: 'bad-zero', contextWindow: 0 },
+  ]);
+  const found = discoveredModels('disco-window');
+  assert.deepEqual(found?.map((m) => [m.slug, m.contextWindow]), [
+    ['known-a', 184_300],
+    ['known-b', 50_000],
+    ['bad-float', undefined],
+    ['bad-zero', undefined],
+    ['fresh', 1_000_000],
+  ]);
+});

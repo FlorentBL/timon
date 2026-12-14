@@ -4,3 +4,5 @@
 # Type Alias: PluginAgentOrigin
 
 > **PluginAgentOrigin** = `WriteOrigin`
+
+Who wrote: `kind: 'plugin', id: ctx.id` is this plugin's own write.

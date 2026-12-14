@@ -7,9 +7,10 @@
  * computer: this one's desktop, or what the chosen host last reported.
  */
 import React, { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { t } from '@/lib/i18n';
-import { fetchComputerHosts, type ComputerHost } from '@/lib/computer-use';
+import { fetchComputerHosts, fetchComputerSetup, fetchThisMachine, type ComputerHost } from '@/lib/computer-use';
 import { ComputerUseSetup, ComputerUseSetupView } from './computer-use-setup';
 
 const THIS_COMPUTER = '__local__';
@@ -58,6 +59,25 @@ export function ComputerUseTargetView({
   );
 }
 
+/**
+ * Shown when this machine has no Timon screen: says why the choice above matters and how to get another computer,
+ * and offers the first computer that already shares in one click.
+ */
+export function NoScreenNotice({ here, suggestion, onPick }: { here: string | null; suggestion: ComputerHost | null; onPick: (id: string) => void }): React.ReactElement {
+  const name = here ?? t('computerTarget.thisMachine');
+  return (
+    <div data-computer-target-noscreen className="mt-2 rounded-lg bg-amber-500/10 px-3.5 py-3">
+      <p className="text-[12px]">{t('computerTarget.noScreen', { here: name })}</p>
+      {suggestion && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => onPick(suggestion.id)} data-computer-target-suggest>{t('computerTarget.control', { name: suggestion.name })}</Button>
+          <span className="text-[11.5px] text-muted-foreground">{t('computerTarget.alreadySharing', { name: suggestion.name })}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** What the card under the choice says about a chosen computer that is not connected. */
 function Disconnected({ name }: { name: string | null }): React.ReactElement {
   return (
@@ -72,14 +92,24 @@ function Disconnected({ name }: { name: string | null }): React.ReactElement {
 
 /** The choice of computer and the prerequisites of the one chosen. */
 export function ComputerUseTarget({
-  machine, onChange, load = fetchComputerHosts,
+  machine, onChange, load = fetchComputerHosts, loadSetup = fetchComputerSetup, loadThisMachine = fetchThisMachine,
 }: {
   machine: string;
   onChange: (next: string) => void;
   /** Injected by tests. */
   load?: typeof fetchComputerHosts;
+  loadSetup?: typeof fetchComputerSetup;
+  loadThisMachine?: typeof fetchThisMachine;
 }): React.ReactElement {
   const [hosts, setHosts] = useState<ComputerHost[] | null>(null);
+  // Null until this machine's desktop has answered once: a card is never shown on a guess.
+  const [localReachable, setLocalReachable] = useState<boolean | null>(null);
+  const [here, setHere] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void loadThisMachine().then((name) => { if (!cancelled) setHere(name); });
+    return () => { cancelled = true; };
+  }, [loadThisMachine]);
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -97,7 +127,10 @@ export function ComputerUseTarget({
   return (
     <>
       <ComputerUseTargetView machine={machine} hosts={hosts} onChange={onChange} />
-      {machine === '' && <ComputerUseSetup />}
+      {machine === '' && localReachable === false && hosts !== null && (
+        <NoScreenNotice here={here} suggestion={hosts.find((candidate) => candidate.online) ?? null} onPick={onChange} />
+      )}
+      {machine === '' && <ComputerUseSetup load={loadSetup} onSetup={(setup) => setLocalReachable(setup.reachable)} />}
       {machine !== '' && host?.online && host.setup && (
         <ComputerUseSetupView setup={host.setup} busy={false} onAllow={() => undefined} onRestart={() => undefined} remoteName={host.name} />
       )}

@@ -5,6 +5,8 @@
 
 > **ProviderCredentialStore** = `object`
 
+A release-owned opaque credential. Values never enter an HTTP response.
+
 ## Methods
 
 ### clear()
@@ -20,6 +22,8 @@
 ### parseBody()
 
 > **parseBody**(`body`): `string` \| `null`
+
+Strict zod HTTP body validation; null means malformed.
 
 #### Parameters
 

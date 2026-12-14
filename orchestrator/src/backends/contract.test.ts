@@ -7,7 +7,7 @@
  * JSONL fixtures file, and the whole contract is checked.
  *
  * The checks themselves live in the bench the SDK publishes
- * (`@timon-ai/sdk/testing`, `packages/sdk/src/testing/`): a plugin author
+ * (`@timon-ai/provider-testing`, `packages/provider-testing/src/`): a plugin author
  * runs the SAME suite on their dialect. This file only keeps what depends on the
  * product registry (coverage, frozen table of dialects, profile name).
  *
@@ -66,7 +66,7 @@ const { mountOfficialProviders, buildUnderSeal } = await import('../../tests/hel
 /* The providers the release ships as plugins (grok today) are registered the way the loader does: the contract
    covers them as it covers the core's. A plugin's services answer inside a launch, hence the seal. */
 await mountOfficialProviders();
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 
 /* A THIRD-PARTY dialect enters the same suite as the first-party ones.
    `examples/plugin-provider` is the template an author copies: making it

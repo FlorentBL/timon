@@ -5,6 +5,8 @@
 
 > **PluginIntegrationDisposer** = () => `void` \| `Promise`\<`void`\>
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Returns
 
 `void` \| `Promise`\<`void`\>

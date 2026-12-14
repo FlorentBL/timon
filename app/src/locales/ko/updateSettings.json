@@ -23,7 +23,7 @@
       "update": "업데이트",
       "more": "업데이트 작업 더 보기",
       "notes": "릴리스 노트",
-      "download": "설치 프로그램 다운로드",
+      "download": "이 컴퓨터용으로 다운로드",
       "allInstallers": "모든 설치 프로그램",
       "automaticOff": "자동 확인 끄기",
       "automaticOn": "자동 확인 켜기",
@@ -33,7 +33,16 @@
       "lockedConfig": "timon.config.json이 결정합니다.",
       "showClosedNotices": "닫은 카드 다시 표시",
       "closedNoticesShown": "닫은 카드가 다시 표시됩니다.",
-      "closedNoticesFailed": "닫은 카드를 다시 표시할 수 없습니다."
+      "closedNoticesFailed": "닫은 카드를 다시 표시할 수 없습니다.",
+      "channel": {
+        "title": "업데이트 채널",
+        "stable": "안정",
+        "beta": "베타",
+        "status": {
+          "stable": "베타에서 검증된 버전",
+          "beta": "게시되는 즉시 새 버전"
+        }
+      }
     }
   }
 }

@@ -14,8 +14,25 @@ export function packagedCliLauncher(platform) {
     return ['@echo off', 'setlocal DisableDelayedExpansion',
       `"%~dp0${runtime}" "%~dp0${cli}" %*`, 'exit /b %errorlevel%', ''].join('\r\n');
   }
-  const resources = platform === 'darwin' ? 'Resources' : 'resources';
-  const runtime = posix.join('..', resources, 'node', 'node');
+  return posixLauncher(platform === 'darwin' ? 'Resources' : 'resources', 'node');
+}
+
+/**
+ * The extensionless `cli/timon` a Windows package ships next to `timon.cmd`,
+ * for Git Bash and MSYS, where the agents' shell commands run. cmd.exe ends
+ * the command line at the first line break, so `%*` drops the rest of a
+ * multi-line argument and every argument after it; this one hands the
+ * arguments to the shipped Node as they are. cmd.exe and PowerShell look a
+ * bare name up through PATHEXT and keep `timon.cmd`: the same `foo` /
+ * `foo.cmd` pair npm installs for every global package. LF line endings, or
+ * sh reads `\r` into the last argument.
+ */
+export function windowsPosixCliLauncher() {
+  return posixLauncher('resources', 'node.exe');
+}
+
+function posixLauncher(resources, node) {
+  const runtime = posix.join('..', resources, 'node', node);
   const cli = posix.join('..', resources, 'orchestrator', 'bin', 'timon');
   // Resolve links without GNU readlink -f: macOS ships the BSD implementation.
   return `#!/bin/sh
@@ -39,5 +56,6 @@ export function writePackagedCli(appDirectory, platform) {
   mkdirSync(directory, { recursive: true });
   const file = join(directory, platform === 'win32' ? 'timon.cmd' : 'timon');
   writeFileSync(file, packagedCliLauncher(platform), { mode: 0o755 });
+  if (platform === 'win32') writeFileSync(join(directory, 'timon'), windowsPosixCliLauncher(), { mode: 0o755 });
   return file;
 }

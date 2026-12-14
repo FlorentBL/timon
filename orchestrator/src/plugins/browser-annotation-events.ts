@@ -17,12 +17,12 @@ import { todoEventAudience } from './todo-events.js';
 
 import type {
   PluginBrowserAnnotationEventKind, PluginBrowserAnnotationEvent,
-} from './contract/browser-annotations.js';
+} from './sdk-contract/browser-annotations.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginBrowserAnnotationEventKind, PluginBrowserAnnotationEvent, PluginBrowserAnnotationEventMap,
   PluginBrowserAnnotationEventHandler,
-} from './contract/browser-annotations.js';
+} from './sdk-contract/browser-annotations.js';
 
 export const PLUGIN_BROWSER_ANNOTATION_EVENT_KINDS = Object.freeze([
   'browser_annotation_created', 'browser_annotation_updated', 'browser_annotation_sent',

@@ -50,7 +50,7 @@ export function useBotPick(after?: () => void): (name: string) => void {
 export function BotsRailWidget({ handle, className }: WidgetProps): ReactElement {
   const pathname = usePathname();
   const params = useSearchParams();
-  const { bots, teams, refresh } = useBots();
+  const { bots, teams, projects, refresh } = useBots();
   const states = useBotStates();
   const pick = useBotPick();
   // Only `/bots` names a selected bot: elsewhere the chats it opened are tabs.
@@ -60,6 +60,7 @@ export function BotsRailWidget({ handle, className }: WidgetProps): ReactElement
       <BotsRail
         bots={bots}
         teams={teams}
+        projects={projects}
         selected={selected}
         states={states}
         onSelect={pick}

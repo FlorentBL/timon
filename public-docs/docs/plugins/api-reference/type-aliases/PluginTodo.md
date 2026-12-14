@@ -5,11 +5,15 @@
 
 > **PluginTodo** = `object`
 
+An idea of the TO DO notebook, as `ctx.kanban.todos` returns it.
+
 ## Properties
 
 ### attachment\_count
 
 > **attachment\_count**: `number`
+
+Number of files attached to the idea (`attachments.list` gives them). API 15.
 
 ***
 
@@ -41,6 +45,9 @@
 
 > `optional` **landing?**: [`PluginTodoLanding`](PluginTodoLanding.md) \| `null`
 
+Where the branch of the idea's jobs stands, read-only: `null` when no job
+ of the idea has an integration branch. Absent from an older host.
+
 ***
 
 ### links
@@ -58,6 +65,8 @@
 ### owner\_user\_id
 
 > **owner\_user\_id**: `string` \| `null`
+
+Account the idea belongs to; `plugin:<id>` when a plugin job created it.
 
 ***
 
@@ -82,6 +91,8 @@
 ### status
 
 > **status**: `string`
+
+`open`, `done` or `promoted` (a task was made from it).
 
 ***
 

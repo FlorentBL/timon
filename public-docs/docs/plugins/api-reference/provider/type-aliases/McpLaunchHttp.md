@@ -11,6 +11,8 @@
 
 > `readonly` **headers**: `Readonly`\<`Record`\<`string`, `string`\>\>
 
+Final headers. An OAuth server is the daemon's relay here: its relay token, never the bearer.
+
 ***
 
 ### name

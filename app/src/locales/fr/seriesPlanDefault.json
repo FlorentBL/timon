@@ -1,0 +1,18 @@
+{
+  "seriesPlanDefault": {
+    "title": "Plan de série par défaut",
+    "description": "Chaque chantier en plusieurs parties ouvre la fenêtre du plan de série. Enregistrez le mode d'exécution et les préréglages de modèles que vous choisissez à chaque fois, puis activez l'option pour lancer avec eux sans qu'on vous demande. La fenêtre reste à portée : dites à l'agent que vous voulez choisir cette fois.",
+    "mode": "Mode d'exécution par défaut",
+    "modeNone": "Aucun — toujours demander",
+    "primary": "Préréglage des modèles principaux",
+    "fallback": "Préréglage des modèles de repli",
+    "presetNone": "Aucun — modèles des rôles du projet",
+    "presetMissing": "Préréglage disparu",
+    "skip": "Ne pas ouvrir la fenêtre du plan de série et lancer avec ce plan",
+    "skipHint": "Désactivé par défaut. L'agent est prévenu que le plan a été appliqué sans demander.",
+    "skipNeedsMode": "Choisissez d'abord un mode d'exécution par défaut.",
+    "loading": "Chargement du plan de série par défaut…",
+    "saved": "Plan de série par défaut enregistré",
+    "saveError": "Impossible d'enregistrer le plan de série par défaut"
+  }
+}

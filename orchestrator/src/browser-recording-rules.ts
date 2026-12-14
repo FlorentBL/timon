@@ -12,9 +12,9 @@ import { z } from 'zod';
 import type {
   SecretKind, SecretHint, RecordedStep, RecordedStepType as ContractStepType,
   RecordingStopReason as ContractStopReason,
-} from './plugins/contract/browser-recordings.js';
+} from './plugins/sdk-contract/browser-recordings.js';
 import type { Assert, Equals } from './type-equality.js';
-export type { SecretKind, SecretHint, RecordedStep } from './plugins/contract/browser-recordings.js';
+export type { SecretKind, SecretHint, RecordedStep } from './plugins/sdk-contract/browser-recordings.js';
 
 // --- copied from desktop/src/native-browser-recorder.ts -------------------------------------
 export const SECRET_INPUT_TYPES: readonly string[] = ['password'];

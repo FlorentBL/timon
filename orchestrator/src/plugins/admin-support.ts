@@ -12,8 +12,8 @@
 import { z } from 'zod';
 import { dbApi, type DbViewer } from '../db.js';
 
-import type { PluginAdminErrorCode } from './contract/admin.js';
-export type { PluginAdminErrorCode } from './contract/admin.js';
+import type { PluginAdminErrorCode } from './sdk-contract/admin.js';
+export type { PluginAdminErrorCode } from './sdk-contract/admin.js';
 
 export class PluginAdminError extends Error {
   constructor(

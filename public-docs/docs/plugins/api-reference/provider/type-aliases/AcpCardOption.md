@@ -17,6 +17,8 @@
 
 > `readonly` **id**: `string`
 
+The agent's id of the option: what `selected` holds.
+
 ***
 
 ### label

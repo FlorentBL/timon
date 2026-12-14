@@ -22,7 +22,7 @@ export function setBackendHomeDirsSource(source: () => HomeDirTable): void {
 
 /**
  * The table of a process no daemon started: the published SDK ships no manifest, so its testing kit
- * hands over the copy generated from them (`packages/sdk/src/product-credential-dirs.ts`), and a
+ * hands over the copy generated from them (`packages/provider-testing/src/product-credential-dirs.ts`), and a
  * provider's own test is refused `.claude` as the daemon would refuse it at registration. Ignored
  * once the daemon installed its source, whichever came first.
  */

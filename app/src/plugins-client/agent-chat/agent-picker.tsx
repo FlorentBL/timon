@@ -14,6 +14,7 @@ import {
   type PickableAgent,
   type KnownProject,
 } from './use-agents';
+import { agentLabel } from '@/lib/agent-label';
 
 /**
  * The agents a query finds, sorted by name. Every word of the query must appear
@@ -32,10 +33,10 @@ export function filterAgents(
     .filter((a) => {
       if (words.length === 0) return true;
       const project = findProject(projects, a.project);
-      const haystack = foldText([a.name, a.role ?? '', a.project ?? '', project?.name ?? '', a.team ?? ''].join(' '));
+      const haystack = foldText([agentLabel(a), a.name, a.role ?? '', a.project ?? '', project?.name ?? '', a.team ?? ''].join(' '));
       return words.every((word) => haystack.includes(word));
     })
-    .sort((a, b) => compareText(a.name, b.name));
+    .sort((a, b) => compareText(agentLabel(a), agentLabel(b)) || compareText(a.name, b.name));
 }
 
 /**
@@ -171,7 +172,7 @@ export function AgentPicker({
           onBlur={() => setExpanded(false)}
           onClick={() => setExpanded(true)}
           onKeyDown={handleKey}
-          className="w-full rounded-lg border border-border bg-background/60 py-1.5 pl-8 pr-2.5 text-[12px] outline-none focus:border-primary/60"
+          className="w-full rounded-lg border border-border bg-background/60 py-1.5 pl-8 pr-2.5 text-[12px] outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
         />
       </div>
       {visible && (
@@ -214,7 +215,7 @@ export function AgentPicker({
                   )}
                 >
                   <FramedFace visage={agentFace(a.name, agents, projects)} className="size-6" glyphClassName="text-[10px]" />
-                  <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{agentLabel(a)}</span>
                   <span className="max-w-[45%] shrink-0 truncate text-[10.5px] text-muted-foreground/75">
                     {isExcluded ? t('agentChat.picker.onCard') : (project?.name || a.project || '')}
                   </span>

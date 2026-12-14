@@ -1,5 +1,6 @@
 'use client';
 
+import { useAgentLabels } from '@/lib/agent-label';
 import { useState } from 'react';
 
 import { Tile } from '@/components/tile';
@@ -50,6 +51,7 @@ function Row({ block, share, reads, onOpen }: { block: InjectionBlock; share: nu
  * the real source the block names, then the list is read again.
  */
 export function AgentInjectionsCard({ handle, className }: WidgetProps) {
+  const labelOf = useAgentLabels();
   const chat = useChatRail();
   const agents = useAgents();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -74,9 +76,9 @@ export function AgentInjectionsCard({ handle, className }: WidgetProps) {
             <select
               value={agent ?? ''}
               onChange={(e) => { setChosen(e.target.value); setOpenId(null); }}
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground [@media_(pointer:coarse)]:text-[16px]"
             >
-              {agents.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+              {agents.map((a) => <option key={a.name} value={a.name}>{labelOf(a.name)}</option>)}
             </select>
           </label>
         )}

@@ -5,6 +5,8 @@
 
 > **PluginAgentDoc** = `object`
 
+A document as the listing shows it.
+
 ## Properties
 
 ### modified

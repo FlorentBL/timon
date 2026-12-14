@@ -12,9 +12,10 @@ import { filterSchema } from './filter.js';
 import { PATH_RE } from './payload.js';
 import { AUTH_SCHEMES } from './signature.js';
 import { SECRET_NAME_RE } from '../secrets/resolve.js';
+import { parseIntegrationId } from '../plugins/integration-primitives.js';
 import type {
   TriggerAction as ContractTriggerAction, TriggerDefinition as ContractTriggerDefinition,
-} from '../plugins/contract/automation.js';
+} from '../plugins/sdk-contract/automation.js';
 import type { Assert, Equals } from '../type-equality.js';
 
 export const TRIGGER_SOURCES = ['schedule', 'webhook', 'event'] as const;
@@ -30,6 +31,19 @@ export const EVENT_KINDS = [
   'mission_complete', 'task_done', 'task_blocked', 'agent_message', 'notification', 'todo_done', 'todo_resolved',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
+
+/**
+ * A plugin business event, by its full name `<plugin>:<name>@<version>`
+ * (`timon-mail:mail.received@1`). Checked for its shape only: the plugin may be
+ * switched off when the trigger is saved, and the trigger fires again once it
+ * registers the event, without being saved again.
+ */
+export type BusinessEventName = `${string}:${string}@${number}`;
+export function isBusinessEventName(value: unknown): value is BusinessEventName {
+  return typeof value === 'string' && parseIntegrationId(value) !== undefined;
+}
+const businessEventName = z.custom<BusinessEventName>(isBusinessEventName,
+  'event: a built-in event, or a plugin business event `<plugin>:<name>@<version>`');
 
 /** A webhook route name: lower-case, URL-safe, readable. */
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -205,7 +219,7 @@ export const webhookConfigSchema = z.object({
 }).strict();
 
 export const eventConfigSchema = z.object({
-  event: z.enum(EVENT_KINDS),
+  event: z.union([z.enum(EVENT_KINDS), businessEventName]),
   rate_limit: rateLimit.optional(),
   coalesce: coalesceSchema.optional(),
 }).strict();

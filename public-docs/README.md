@@ -26,7 +26,7 @@ npm run check:policy
 node scripts/gen-examples.mjs
 ```
 
-`gen:sdk` runs TypeDoc once per public entry point (`@timon-ai/sdk` at the root of `docs/plugins/api-reference/`, `@timon-ai/sdk/provider` and `@timon-ai/sdk/testing` in their own folders) and then applies the publication policy to every generated page. To publish a new sub-path, add it to `entries` in `scripts/gen-sdk.mjs`, give its source file an `@packageDocumentation` header and list its index page in `sidebars.ts`.
+`gen:sdk` runs TypeDoc once per public entry point (`@timon-ai/sdk` at the root of `docs/plugins/api-reference/`, `@timon-ai/sdk/provider` and `@timon-ai/provider-testing` (the bench, its own package) in their own folders) and then applies the publication policy to every generated page. To publish a new sub-path, add it to `entries` in `scripts/gen-sdk.mjs`, give its source file an `@packageDocumentation` header and list its index page in `sidebars.ts`.
 
 Generators create and remove their own temporary Timon homes. SDK generation uses TypeDoc through `docusaurus-plugin-typedoc`; configuration generation loads only the pure schema; CLI generation executes only bounded root help and reads subcommand syntax without running it. `gen:cli` requires the `timeout` executable (GNU coreutils on Linux; provide it explicitly on other systems).
 

@@ -16,7 +16,7 @@ import { apiError } from '../../api-error.js';
 import { canonicalAgentName, listAgents, loadConfig, spawnAgent, teamVisibleAgents, BackendExhaustedError } from '../../agent.js';
 import { extensionGrant } from '../../chrome-extension/auth.js';
 import { daemonReachableUrl } from '../../chrome-extension/daemon-url.js';
-import { CHROME_ORIGIN } from '../../chrome-extension/origin.js';
+import { chromeOrigin } from '../../chrome-extension/origin.js';
 import { pageContextsSchema } from '../../chrome-extension/page-context.js';
 import { planTurn } from '../../chrome-extension/turn.js';
 import {
@@ -80,6 +80,8 @@ const MessageBody = z.object({
   image: imageSchema.optional(),
   /** The points marked on the page ("Annotate"): comments and elements, to be fixed. */
   annotations: AnnotationsSchema.optional(),
+  /** The browser window of the panel the person typed in: the agent opens its tabs there. */
+  window_id: z.number().int().min(0).optional(),
 }).strict();
 /** `agent` absent: the person's recent conversations across every agent they see. */
 const ConversationsQuery = z.object({ agent: AgentName.optional(), limit: z.coerce.number().int().min(1).max(CONVERSATIONS_MAX).optional() });
@@ -359,7 +361,7 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
         return;
       }
       const turn = turnFor(mission.id, backendOf(agent, mission.backend_override));
-      const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, CHROME_ORIGIN, turn.shown);
+      const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown);
       if (outcome.status >= 300) {
         res.status(outcome.status).json(outcome.body);
         return;
@@ -377,7 +379,7 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
     const first = turnFor(missionId, backendOf(agent));
     try {
       await spawnAgent(agent, first.input, undefined, {
-        missionId, ownerUserId: extensionGrant(req)!.user.id, origin: CHROME_ORIGIN, presentation: first.shown.presentation, images: first.images,
+        missionId, ownerUserId: extensionGrant(req)!.user.id, origin: chromeOrigin(body.data.window_id), presentation: first.shown.presentation, images: first.images,
         missionLabel: message.trim().slice(0, 200), explicitResume: null,
       });
     } catch (err) {

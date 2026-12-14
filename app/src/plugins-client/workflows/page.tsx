@@ -4,6 +4,7 @@
  * `/workflows` gallery: one card per workflow with its published version,
  * trigger state and last run. The builder lives in `builder.tsx`.
  */
+import { useAgentLabels } from '@/lib/agent-label';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -18,6 +19,7 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { RunStatusBadge } from './trace-panel';
 import { EMPTY_DEFINITION, formatRelative, type Workflow } from './types';
+import { sharedGet } from '@/lib/shared-read';
 
 export { WorkflowBuilder } from './builder';
 
@@ -68,6 +70,7 @@ function WorkflowCard({ workflow }: { workflow: Workflow }) {
 }
 
 export function WorkflowsPage() {
+  const labelOf = useAgentLabels();
   const router = useRouter();
   const [workflows, setWorkflows] = useState<Workflow[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -91,7 +94,7 @@ export function WorkflowsPage() {
   useEffect(() => {
     if (!open) return;
     void (async () => {
-      const response = await fetch('/api/ui/agents', { cache: 'no-store' });
+      const response = await sharedGet('/api/ui/agents');
       const value = await readJson(response);
       const list = Array.isArray(value.agents) ? (value.agents as { name: string }[]).filter((item) => typeof item.name === 'string') : [];
       setAgents(list);
@@ -164,9 +167,9 @@ export function WorkflowsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="workflow-agent">{t('workflows.agent')}</Label>
-                <select id="workflow-agent" value={agent} disabled={saving} onChange={(event) => setAgent(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                <select id="workflow-agent" value={agent} disabled={saving} onChange={(event) => setAgent(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]">
                   {agents.length === 0 && <option value="">{t('workflows.noCatalogue')}</option>}
-                  {agents.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+                  {agents.map((item) => <option key={item.name} value={item.name}>{labelOf(item.name)}</option>)}
                 </select>
                 <p className="text-xs text-muted-foreground">{t('workflows.agentHint')}</p>
               </div>

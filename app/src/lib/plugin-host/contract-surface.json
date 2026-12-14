@@ -1,5 +1,5 @@
 {
-  "apiVersion": 20,
+  "apiVersion": 30,
   "clientContext": {
     "api": {
       "type": "function",
@@ -775,6 +775,55 @@
       "usePullRequestDialog": {
         "type": "export",
         "since": 20
+      },
+      "useAgentsCanvasStyle": {
+        "type": "function",
+        "arity": 1,
+        "since": 23
+      },
+      "useAgentsView": {
+        "type": "export",
+        "since": 23
+      },
+      "useAgentsActionMenu": {
+        "type": "export",
+        "since": 23
+      },
+      "useAgentNodeCard": {
+        "type": "export",
+        "since": 23
+      },
+      "useAgentsWorkspaceSelector": {
+        "type": "export",
+        "since": 23
+      },
+      "useAgentsWorkspaceMenu": {
+        "type": "export",
+        "since": 23
+      },
+      "MenuActionItem": {
+        "type": "export",
+        "since": 23
+      },
+      "useProjectSignal": {
+        "type": "export",
+        "since": 24
+      },
+      "ProjectSignalLine": {
+        "type": "export",
+        "since": 24
+      },
+      "ProjectSignalAction": {
+        "type": "export",
+        "since": 24
+      },
+      "useChatMission": {
+        "type": "export",
+        "since": 24
+      },
+      "useStandaloneApp": {
+        "type": "export",
+        "since": 30
       }
     },
     "api.js": {

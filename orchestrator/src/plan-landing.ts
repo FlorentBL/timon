@@ -25,7 +25,7 @@
  */
 import { loadConfig } from './agent-config.js';
 import { registeredProjects } from './browser-project.js';
-import { dbApi } from './db.js';
+import { dbApi, type SeriesPlanLandingRecord } from './db.js';
 import { integrationBranchName, integrationBranchRefusal, localBaseRef } from './git-integration.js';
 import { integrationBaseRef, readProjectIntegration, type ProjectIntegration } from './project-integration.js';
 import { listRepoBranches, repoBranchExists, type RepoBranch } from './repo-branches.js';
@@ -209,6 +209,21 @@ function seriesBranch(seriesId: string | null | undefined, slug: string, repo: s
   return rows[0]?.branch ?? null;
 }
 
+/**
+ * The kind of the branch the series' job is under way on. A branch planned as
+ * existing stays so. One planned as new that the repository has by now is the
+ * job's own (the dispatcher cut it, or the pilot made it to carry work not yet
+ * pushed) and is taken as it is: kept `new`, the dispatcher would refuse it as
+ * an unrelated branch, and every task of the job would stay blocked. Kept
+ * `new` only while the branch is still to be cut, or cannot be read. The form
+ * offers the job under way as an existing branch whatever its record, so the
+ * answer's kind only says "carry on" here.
+ */
+function heldKind(held: string, planned: SeriesPlanLandingRecord | undefined, repo: string | null): PlanBranchKind {
+  if (planned?.branch === held && planned.branch_kind === 'existing') return 'existing';
+  return repo && repoBranchExists(repo, held) === true ? 'existing' : 'new';
+}
+
 export type PlanLandingOptions = {
   /** The name the agent (`kanban_plan`) proposed, or the branch the answer chose. */
   branch?: SeriesPlanAnswer['branch'] | null;
@@ -307,8 +322,7 @@ export function planLanding(agentName: string, chantier: string, opts: PlanLandi
   // a new job of the same series, judged like any other.
   if (held && (chosenName === null || chosenName === held)) {
     branch = held;
-    // Fixed with the branch: what the planner recorded, not what is proposed now.
-    kind = planned?.branch === held && planned.branch_kind === 'existing' ? 'existing' : 'new';
+    kind = heldKind(held, planned, repo);
   } else if (chosen && chosenName) {
     const strict = !chosen.legacy || (opts.form === true && local);
     const checked = checkPlanBranch(chosen.name, setting, repo, { kind, strict, local });

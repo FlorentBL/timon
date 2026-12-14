@@ -17,6 +17,8 @@
 
 > `optional` **group?**: `string` \| `null`
 
+Plan group the choice governs (≤ 60 chars); absent = the whole series.
+
 ***
 
 ### model?
@@ -28,3 +30,5 @@
 ### scope
 
 > **scope**: `string`
+
+A task type: `code`, `review`, `merge`, `research`, `doc` or `chore`.

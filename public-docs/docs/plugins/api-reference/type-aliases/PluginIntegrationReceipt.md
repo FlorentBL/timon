@@ -5,6 +5,9 @@
 
 > **PluginIntegrationReceipt** = `object`
 
+A receipt as its owner may see it. Never the raw message, the reply, the
+reply context or the delivery checkpoint: only a masked text preview.
+
 ## Properties
 
 ### attempts
@@ -22,6 +25,8 @@
 ### externalId
 
 > `readonly` **externalId**: `string`
+
+The provider's id, with anything that looks like a credential masked.
 
 ***
 
@@ -41,6 +46,8 @@
 
 > `readonly` **lastError**: `string` \| `null`
 
+Scrubbed reason of the last failure.
+
 ***
 
 ### missionId
@@ -53,17 +60,23 @@
 
 > `readonly` **nextAt**: `number` \| `null`
 
+Next retry while retrying; `null` once failed.
+
 ***
 
 ### preview
 
 > `readonly` **preview**: `string`
 
+First 200 characters of the message text, masked.
+
 ***
 
 ### stage
 
 > `readonly` **stage**: `"inbox"` \| `"reply"`
+
+`inbox`: the mission is not created yet; `reply`: the answer is not delivered yet.
 
 ***
 

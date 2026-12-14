@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { TIMON_HOME } from './paths.js';
 import { apiError, type ApiErrorBody } from './api-error.js';
+import type { ComputerUseMode } from './computer-use-mode.js';
 
 /**
  * A refusal the computer-use routes answer with. A bare string is text with no
@@ -10,11 +11,33 @@ import { apiError, type ApiErrorBody } from './api-error.js';
  */
 export class NativeComputerError extends Error {
   readonly body: ApiErrorBody;
-  constructor(cause: string | ApiErrorBody, readonly status = 400) {
+  constructor(cause: string | ApiErrorBody, readonly status = 400, readonly refusedApp?: RefusedApp) {
     const body = typeof cause === 'string' ? apiError('computer_command_failed', cause, { detail: cause }) : cause;
     super(body.error);
     this.body = body;
   }
+}
+
+/**
+ * The application a `computer_app_not_allowed`, `computer_background_only` or `computer_virtual_input_unsupported` refusal is about, as the
+ * desktop read it: what the daemon offers the person to allow from the conversation. Kept off the
+ * body the agent reads. `needs`: the mode the refused command required (`any`: accessibility reads).
+ */
+export type RefusedApp = { name: string; bundle: string | null; exe: string | null; needs: 'foreground' | 'any' };
+
+const appText = (value: unknown): string | null => (
+  typeof value === 'string' && value.trim() && value.length <= 300 && ![...value].some((c) => c.charCodeAt(0) < 0x20) ? value.trim() : null
+);
+
+/** The desktop's `app` field, checked: a name to show is required, everything else is optional. */
+export function parseRefusedApp(value: unknown): RefusedApp | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const raw = value as Record<string, unknown>;
+  const bundle = appText(raw.bundle);
+  const exe = appText(raw.exe);
+  const name = appText(raw.name) ?? exe ?? bundle;
+  if (!name) return undefined;
+  return { name, bundle, exe, needs: raw.needs === 'foreground' ? 'foreground' : 'any' };
 }
 
 /** The body a computer route answers an unexpected failure with. */
@@ -75,11 +98,16 @@ export function computerUnavailableHint(reason: string | null): string {
 }
 
 /** The desktop answers with a code (`computer_stopped`) or with prose; both end as a coded refusal. */
-function desktopRefusal(body: { error?: unknown; code?: unknown }, status: number, secrets: readonly string[]): NativeComputerError {
+function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }, status: number, secrets: readonly string[]): NativeComputerError {
   const message = typeof body.error === 'string' ? body.error : undefined;
   const code = typeof body.code === 'string' ? body.code : '';
   if (code === 'computer_stopped') {
     return new NativeComputerError(apiError('computer_stopped', 'Computer use was stopped by the user. They must resume it first.'), 409);
+  }
+  if (code === 'computer_screen_locked') {
+    // Never a hint to unlock: the person does it, and an agent typing a password would be the worst outcome.
+    return new NativeComputerError(apiError('computer_screen_locked', 'The screen is locked, asleep or taken by another user\'s session, so this action was refused. '
+      + 'Stop now and tell the user: they must unlock it themselves. Never try to unlock it, wake it with the keyboard or type a password; wait until the user says it is ready.'), 409);
   }
   if (code === 'computer_unavailable') {
     // The reason is the only thing read from the desktop's text: a closed list, never echoed as is.
@@ -89,12 +117,17 @@ function desktopRefusal(body: { error?: unknown; code?: unknown }, status: numbe
   if (code === 'computer_app_not_allowed') {
     // The desktop's text names the foreground application so the agent understands what to ask for.
     const found = message ?? 'The foreground application is not in the agent\'s allowed list.';
-    return new NativeComputerError(apiError('computer_app_not_allowed', `${found} Ask the user to add the application to the allowed applications in this agent's settings, or to bring an allowed one to the front.`, { detail: found }), 403);
+    return new NativeComputerError(apiError('computer_app_not_allowed', `${found} Ask the user to add the application to the allowed applications in this agent's settings, or to bring an allowed one to the front.`, { detail: found }), 403, parseRefusedApp(body.app));
   }
   if (code === 'computer_app_excluded') {
     // "All applications" is on, but the user excluded this one: asking to add it to the list changes nothing.
     const found = message ?? 'The foreground application is excluded for this agent.';
     return new NativeComputerError(apiError('computer_app_excluded', `${found} Do not work around it: bring another application to the front, or ask the user to do this step themselves.`, { detail: found }), 403);
+  }
+  if (code === 'computer_timon_page' && message?.startsWith('Timon itself')) {
+    // open_app on Timon: no window is in front to blame, the application asked for is the refusal.
+    return new NativeComputerError(apiError('computer_timon_page', 'Timon itself cannot be opened by an agent: only the user acts in Timon, where cards and permissions are approved. '
+      + 'Do not work around it: ask the user to do this step themselves.'), 403);
   }
   if (code === 'computer_timon_page') {
     // Approving a card or a permission is the user's alone, and an injected click would carry their session.
@@ -102,10 +135,25 @@ function desktopRefusal(body: { error?: unknown; code?: unknown }, status: numbe
       + 'Do not work around it: bring another window to the front, or ask the user to do this step themselves.'), 403);
   }
   if (code === 'computer_background_only') {
-    return new NativeComputerError(apiError('computer_background_only', 'This agent works in the background: use a11y_tree and a11y_action. Screenshots, the mouse, the keyboard and focusing a window are refused, so the user keeps their screen.'), 403);
+    return new NativeComputerError(apiError('computer_background_only', 'This agent works in the background: use a11y_tree and a11y_action. Screenshots, the mouse, the keyboard and focusing a window are refused, so the user keeps their screen.'), 403, parseRefusedApp(body.app));
+  }
+  if (code === 'computer_virtual_input_unsupported') {
+    // The application is set to "Foreground, free pointer" and cannot take events that way here: nothing was done,
+    // and the real pointer was not used instead. The person may switch it to Foreground (a card offers it).
+    const found = message ?? 'This application cannot be driven with a free pointer on this computer.';
+    return new NativeComputerError(apiError('computer_virtual_input_unsupported', `${found} Do not work around it with another tool: wait for the user's answer.`, { detail: found }), 422, parseRefusedApp(body.app));
+  }
+  if (code === 'computer_virtual_only') {
+    return new NativeComputerError(apiError('computer_virtual_only', 'This application is allowed with a free pointer only: the user keeps the real pointer and keyboard. '
+      + 'Name its window with focus_window (it is not brought forward), or take a screenshot with its windowId, then act there.'), 403);
   }
   if (code === 'a11y_element_stale') {
     return new NativeComputerError(apiError('a11y_element_stale', 'That element no longer exists: the window changed. Call computer_a11y_tree again and use the new ids.'), 409);
+  }
+  if (code === 'mark_stale') {
+    // A number only holds until the next capture, and while its window stays put: the fix is a new annotated capture.
+    return new NativeComputerError(apiError('computer_mark_stale', 'That mark number no longer holds: it only lasts until the next capture, and while its window stays where it was. '
+      + 'Take a new screenshot with marks: true and use its numbers, or click by coordinates.'), 409);
   }
   if (code === 'a11y_action_unsupported') {
     // The desktop's text lists the actions the element does accept: the agent picks one of them.
@@ -118,6 +166,20 @@ function desktopRefusal(body: { error?: unknown; code?: unknown }, status: numbe
   }
   if (code === 'a11y_unavailable') {
     return new NativeComputerError(apiError('a11y_unavailable', `The accessibility tree is not available on this machine. ${A11Y_HINT} Work from screenshots meanwhile.`), 503);
+  }
+  if (code === 'app_not_found') {
+    // The desktop's text quotes what the agent asked for: nothing it did not send.
+    const found = message ?? 'No application matches this name.';
+    return new NativeComputerError(apiError('computer_app_not_found', found, { detail: found }), 404);
+  }
+  if (code === 'app_launch_failed') {
+    const found = message ?? 'The application could not be started.';
+    return new NativeComputerError(apiError('computer_app_launch_failed', `${found} Do not try the shell, Spotlight or the Finder instead: ask the user to open it.`, { detail: found }), 502);
+  }
+  if (code === 'open_app_unsupported') {
+    // The desktop knows its system and whether Cua Driver answers: its text is the exact reason.
+    const found = message ?? 'Opening an application is not available on this system. Ask the user to open it.';
+    return new NativeComputerError(apiError('computer_open_app_unsupported', found, { detail: found }), 501);
   }
   if (code === 'window_not_found') {
     return new NativeComputerError(apiError('computer_window_not_found', 'That window no longer exists. Call list_windows again.'), 404);
@@ -146,8 +208,8 @@ export async function callNativeComputer(
   options: {
     home?: string;
     timeoutMs?: number;
-    allowedApps?: readonly { app: string; mode: 'foreground' | 'background' }[];
-    mode?: 'foreground' | 'background';
+    allowedApps?: readonly { app: string; mode: ComputerUseMode }[];
+    mode?: ComputerUseMode;
     /** Every application but `excludedApps`, the unlisted ones in `mode`. Sent only when on: a desktop that predates it then reads the list alone. */
     allApps?: boolean;
     excludedApps?: readonly string[];
@@ -168,7 +230,7 @@ export async function callNativeComputer(
   } catch {
     throw new NativeComputerError(apiError('computer_unavailable', `${NO_DESKTOP} Ask the user to reopen it.`), 503);
   }
-  let body: { ok?: unknown; result?: unknown; error?: unknown; code?: unknown };
+  let body: { ok?: unknown; result?: unknown; error?: unknown; code?: unknown; app?: unknown };
   try { body = await response.json() as typeof body; } catch { body = {}; }
   if (!response.ok || body.ok === false) throw desktopRefusal(body, response.status, typed);
   return body.result;

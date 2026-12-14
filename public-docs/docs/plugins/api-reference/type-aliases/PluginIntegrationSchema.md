@@ -5,6 +5,8 @@
 
 > **PluginIntegrationSchema** = `object`
 
+Structural contract: a Zod schema or a small handwritten parser can implement it.
+
 ## Methods
 
 ### parse()

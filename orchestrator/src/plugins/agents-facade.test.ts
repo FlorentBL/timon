@@ -99,7 +99,7 @@ test('create marks the origin and reads back identity only', async () => {
   const { plugin, dispose } = await pluginWith(['agents:manage']);
   const made = await as(manager, () => plugin.agents.create(input('hermes-alpha', { model: 'opus', directives: 'Be brief.' })));
   assert.deepEqual(made, {
-    name: 'hermes-alpha', backend: 'claude', model: 'opus', project: null, role: 'research',
+    name: 'hermes-alpha', displayName: null, backend: 'claude', model: 'opus', project: null, role: 'research',
     hasSystemPrompt: true, createdBy: 'plugin:acme-agents', mine: true, look: null, avatar: null, reportsTo: null,
   });
   assert.equal(loadConfig('hermes-alpha').created_by, 'plugin:acme-agents');
@@ -112,6 +112,34 @@ test('create marks the origin and reads back identity only', async () => {
   for (const secret of ['secret prompt of a human', 'internal', tmpdir()]) {
     assert.ok(!leaked.includes(secret), `list must not expose ${secret}`);
   }
+  await dispose();
+});
+
+test('the display name is written, read back, refused off the rule and cleared with null', async () => {
+  const { plugin, dispose } = await pluginWith(['agents:manage']);
+  const shown = 'Hermes, the Messenger 🪽';
+  const made = await as(manager, () => plugin.agents.create(input('hermes-named', { displayName: `  ${shown}  ` })));
+  assert.equal(made.name, 'hermes-named');
+  assert.equal(made.displayName, shown);
+  assert.equal(loadConfig('hermes-named').display_name, shown);
+  assert.equal((await as(manager, () => plugin.agents.list())).find((a) => a.name === 'hermes-named')?.displayName, shown);
+
+  // A second agent may show the same name: the identifier tells them apart.
+  const twin = await as(manager, () => plugin.agents.create(input('hermes-twin', { displayName: shown })));
+  assert.equal(twin.displayName, shown);
+
+  for (const bad of ['two\nlines', 'evil\u202ename', 'a'.repeat(65)]) {
+    await assert.rejects(as(manager, () => plugin.agents.update('hermes-named', { displayName: bad })), code('invalid'));
+  }
+  assert.equal(loadConfig('hermes-named').display_name, shown);
+
+  // A prompt rewrite that does not mention it keeps it.
+  await as(manager, () => plugin.agents.update('hermes-named', { systemPrompt: 'rewritten' }));
+  assert.equal(loadConfig('hermes-named').display_name, shown);
+
+  const cleared = await as(manager, () => plugin.agents.update('hermes-named', { displayName: null }));
+  assert.equal(cleared.displayName, null);
+  assert.equal(loadConfig('hermes-named').display_name, undefined);
   await dispose();
 });
 
@@ -329,8 +357,10 @@ test('examples/plugin-agent-sync: creates, then refreshes, and never touches a p
 
 test('a backend a plugin registered: per-call arbitration for any manager, sandbox for a superadmin only', async () => {
   const { plugin, dispose } = await pluginWith(['agents:manage']);
+  // A program of its own: a third party's profile that would run `claude` or `codex` is kept
+  // inactive at registration, so it would never reach the arbitration this test is about.
   const profile = (id: string, dialect: string) => ({
-    id, dialect, label: id, defaultModel: 'acme-1', models: [{ slug: 'acme-1', label: 'acme-1' }], env: {},
+    id, dialect, label: id, cmd: 'acme-cli', defaultModel: 'acme-1', models: [{ slug: 'acme-1', label: 'acme-1' }], env: {},
   });
   const offBridge = registerProfile('acme-provider', profile('acme-bridge', 'claude'));
   const offSandbox = registerProfile('acme-provider', profile('acme-sandbox', 'codex'));

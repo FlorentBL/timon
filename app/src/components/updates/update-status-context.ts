@@ -15,6 +15,7 @@
 import { createContext, useContext } from 'react';
 import type { UpdateArtifact, UpdateOffer, UpdateStatus } from '@/lib/updates';
 import type { UpdateDownloadControl } from '@/lib/update-download';
+import type { RemoteUpdateControl } from '@/lib/update-remote';
 
 export type UpdateStatusValue = {
   /** The version this daemon runs. */
@@ -35,6 +36,14 @@ export type UpdateStatusValue = {
    * `installers[0]` then.
    */
   download: UpdateDownloadControl | null;
+  /**
+   * The update of the daemon's own machine, asked from this page when
+   * `download` is `null`: the server downloads, installs and restarts.
+   * `null` when the daemon refuses it (no `settings`, an older daemon), or on
+   * the lock screen. When its `host.supported` is false the link stays, said
+   * to be for this computer.
+   */
+  remote: RemoteUpdateControl | null;
 };
 
 const UpdateStatusContext = createContext<UpdateStatusValue | null>(null);

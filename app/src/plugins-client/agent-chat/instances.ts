@@ -21,6 +21,8 @@ import { COCKPIT_CENTER } from '@/components/cockpit/cockpit-zones';
 import { MAIN_AGENT_CARD_ID } from '@/lib/main-agent-card';
 import { mainAgentOf, type MainAgentCandidate } from '@/lib/main-agent';
 import { loadLayout, saveLayout } from '@/lib/ui-layout-store';
+import type { AgentRename } from '@/lib/agents-changed';
+import { sharedGet } from '@/lib/shared-read';
 
 /** Layout scope holding the instance list. Must match `^[a-z0-9][a-z0-9._-]*$`
  *  (the daemon's scope grammar), so it can't be the `@timon/…` module id. */
@@ -258,6 +260,19 @@ export function subscribeInstances(listener: () => void): () => void {
   return () => subscribers.delete(listener);
 }
 
+/** Reflect the references that the daemon already migrated, without writing the layout again. */
+export function renameInstanceAgents({ oldName, newName }: AgentRename): void {
+  const contains = (instance: AgentChatInstance) =>
+    instance.agent === oldName || instance.subAgents.some((sub) => sub.agent === oldName);
+  if (!instances.some(contains)) return;
+  instances = instances.map((instance) => contains(instance) ? {
+    ...instance,
+    agent: instance.agent === oldName ? newName : instance.agent,
+    subAgents: instance.subAgents.map((sub) => sub.agent === oldName ? { ...sub, agent: newName } : sub),
+  } : instance);
+  publish();
+}
+
 /**
  * Loads the list once per page. A daemon that did not answer leaves the list
  * empty and `chargees` false: the next mount tries again, and nothing is
@@ -290,7 +305,7 @@ export async function loadInstances(): Promise<void> {
  */
 async function installedAgents(): Promise<readonly InstalledAgent[] | undefined> {
   try {
-    const r = await fetch('/api/ui/agents', { cache: 'no-store' });
+    const r = await sharedGet('/api/ui/agents');
     if (!r.ok) return undefined;
     const j = (await r.json()) as { agents?: InstalledAgent[] };
     return j.agents ?? [];

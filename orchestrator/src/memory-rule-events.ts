@@ -23,12 +23,12 @@ import { outsidePluginRequest } from './plugins/als.js';
 import type {
   PluginMemoryEventKind, PluginMemoryActor, PluginMemoryRuleSnapshot, PluginMemoryEvent,
   PluginMemoryEventHandler,
-} from './plugins/contract/memory.js';
+} from './plugins/sdk-contract/memory.js';
 import type { Assert, Equals } from './type-equality.js';
 export type {
   PluginMemoryEventKind, PluginMemoryActor, PluginMemoryRuleSnapshot, PluginMemoryRuleAddedEvent,
   PluginMemoryRuleRemovedEvent, PluginMemoryEvent, PluginMemoryEventMap, PluginMemoryEventHandler,
-} from './plugins/contract/memory.js';
+} from './plugins/sdk-contract/memory.js';
 
 export const PLUGIN_MEMORY_EVENT_KINDS = Object.freeze(['memory_rule_added', 'memory_rule_removed'] as const);
 /** `PluginMemoryEventKind` spells this list out in the public contract; compilation fails if they part. */

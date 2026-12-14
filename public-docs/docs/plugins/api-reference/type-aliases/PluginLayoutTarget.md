@@ -5,6 +5,8 @@
 
 > **PluginLayoutTarget** = `object`
 
+Where an arrangement applies: a view (`/` cockpit, `/chat`, `/agents`…) and a project slug (`null` = none).
+
 ## Properties
 
 ### project?

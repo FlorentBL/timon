@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The dictation bench of `@timon-ai/sdk/testing` on both engines: the checks
+ * The dictation bench of `@timon-ai/provider-testing` on both engines: the checks
  * Timon holds every engine to. No microphone, no model, no daemon — the host
  * half is mounted in memory (`./host.mjs`) and fed fake audio.
  *
@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   defineConformanceTests, dictationEngineChecks, fakeUtterance, runDictation, speechLikePcm,
-} from '@timon-ai/sdk/testing'
+} from '@timon-ai/provider-testing'
 import { createDaemonEngine, createPageEngine } from '../lib/client.js'
 import { mountHost } from './host.mjs'
 

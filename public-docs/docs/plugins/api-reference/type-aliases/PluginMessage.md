@@ -5,6 +5,8 @@
 
 > **PluginMessage** = `object`
 
+A message as a plugin reads it.
+
 ## Properties
 
 ### createdAt
@@ -16,6 +18,8 @@
 ### from
 
 > **from**: `string`
+
+The agent that wrote it, or `plugin:<id>`.
 
 ***
 
@@ -40,6 +44,8 @@
 ### payload
 
 > **payload**: `string`
+
+The text; a JSON object travels as its JSON.
 
 ***
 

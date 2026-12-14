@@ -32,6 +32,18 @@ export type AuthScheme = (typeof AUTH_SCHEMES)[number];
 export const EVENT_KINDS = ['task_done', 'task_blocked', 'mission_complete', 'agent_message', 'notification', 'todo_done', 'todo_resolved'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
+export function isEventKind(event: string): event is EventKind {
+  return EVENT_KINDS.some((kind) => kind === event);
+}
+
+export type BusinessEventInfo = {
+  event: string;
+  plugin: string;
+  name: string;
+  version: number;
+  fields: string[] | null;
+};
+
 export const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
 export const URGENCIES = ['critical', 'bug', 'minor', 'idea'] as const;
 export const ACTION_TYPES = ['todo', 'task', 'notify', 'workflow', 'webhook', 'script'] as const;
@@ -80,7 +92,7 @@ export const SCRIPT_MAX_TIMEOUT_S = 3600;
 export type Coalesce = { key: string; quiet_ms: number; max_ms?: number };
 export type ScheduleConfig = { cron: string; tz?: string };
 export type WebhookConfig = { auth: AuthScheme; rate_limit?: number; coalesce?: Coalesce };
-export type EventConfig = { event: EventKind; rate_limit?: number; coalesce?: Coalesce };
+export type EventConfig = { event: string; rate_limit?: number; coalesce?: Coalesce };
 
 export type ScriptApproval = 'approved' | 'unapproved' | 'changed';
 
@@ -107,6 +119,7 @@ export type TriggerPublic = {
   url: string | null;
   /** Where its scripts stand against their approval; null without a script, absent on an older daemon. */
   script_approval?: ScriptApproval | null;
+  unavailable?: 'event_not_registered' | 'owner_not_an_account' | 'owner_cannot_use_plugin' | null;
   last_run_at: number | null;
   next_run_at: number | null;
   created_at: number;
@@ -211,7 +224,7 @@ export type TriggerDraft = {
   tz: string;
   slug: string;
   auth: AuthScheme;
-  event: EventKind;
+  event: string;
   rateLimit: string;
   coalesceKey: string;
   /** Seconds, decimals allowed: the daemon counts milliseconds. */

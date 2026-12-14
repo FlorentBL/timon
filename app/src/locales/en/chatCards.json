@@ -33,5 +33,52 @@
     "reset": "reset {when}",
     "overage": "overage:",
     "overageTitle": "Overage credits used this month: {used} of {limit} {currency}"
+  },
+  "elicitation": {
+    "title": "{server} asks for your confirmation",
+    "subtitle": "MCP server called by {agent}",
+    "openLink": "Open {host}",
+    "urlHint": "Finish on that page, then accept here.",
+    "unacceptable": "Timon cannot show every field this request needs: decline or cancel it.",
+    "unusableUrl": "This request has no usable web address: decline or cancel it.",
+    "required": "Required",
+    "choose": "Choose…",
+    "accept": "Accept",
+    "decline": "Decline",
+    "cancel": "Cancel",
+    "expiresIn": "Expires in {time}",
+    "expiring": "Expiring…",
+    "expiresHint": "With no answer by then, Timon cancels the request and the agent goes on without it.",
+    "state": {
+      "accepted": "Accepted",
+      "declined": "Declined",
+      "cancelled": "Cancelled",
+      "expired": "Expired, nobody answered",
+      "closed": "Closed, the turn stopped",
+      "withdrawn": "Withdrawn, the agent stopped waiting",
+      "gone": "No longer waiting"
+    },
+    "fieldErrors": {
+      "required": "Required",
+      "email": "Enter an email address",
+      "url": "Enter a web address",
+      "date": "Enter a date",
+      "dateTime": "Enter a date and a time",
+      "number": "Enter a number",
+      "integer": "Enter a whole number",
+      "minLength": "At least {limit} characters",
+      "maxLength": "At most {limit} characters",
+      "minimum": "At least {limit}",
+      "maximum": "At most {limit}",
+      "choice": "Pick one of the choices"
+    },
+    "errors": {
+      "gone": "This request is no longer waiting for an answer.",
+      "withdrawn": "The agent stopped waiting for this answer: it was not sent.",
+      "forbidden": "Only you can accept this request, from your own session.",
+      "invalid": "The server's form refused these values.",
+      "invalidWith": "The server's form refused these values: {message}",
+      "network": "Timon could not send your answer. Try again."
+    }
   }
 }

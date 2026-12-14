@@ -5,6 +5,8 @@
 
 > **PluginPermissionCatalog** = `object`
 
+Every right of this install: the core's checks, then the surfaces and plugins that are active.
+
 ## Properties
 
 ### actions
@@ -16,6 +18,8 @@
 ### choices
 
 > **choices**: [`PluginPermissionChoice`](PluginPermissionChoice.md)[]
+
+API 16. Absent from an older host: an editor then shows the actions as checkboxes.
 
 ***
 

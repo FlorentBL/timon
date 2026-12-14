@@ -1,8 +1,11 @@
+/* First, as CSS requires: Turbopack refuses an `@import` after the rules
+ * `@tailwind` expands to. webpack's css-loader already hoisted these two above
+ * the file's own rules, so the cascade is unchanged. */
+@import '@xyflow/react/dist/style.css';
+@import '@xterm/xterm/css/xterm.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-@import '@xyflow/react/dist/style.css';
-@import '@xterm/xterm/css/xterm.css';
 
 /*! Symbols Nerd Font Mono 3.5.1 — Copyright (c) 2014 Ryan L McIntyre — MIT License
  * https://github.com/ryanoasis/nerd-fonts (full text: src/styles/fonts/LICENSE-nerd-fonts) */
@@ -45,6 +48,16 @@
        not left at 0px before the first paint. */
     --timon-topbar-h: 68px;
     --timon-chrome-fill: hsl(var(--chrome));
+    /* Steps above the page that always go one way: a little of the text
+       colour mixed into the page's. Lighter at each step in dark, a warmer,
+       deeper grey at each step in light, never back towards the page's own
+       white. The theme's surface scale cannot serve: in light its odd steps
+       (cards, menus) go whiter than the canvas, so a card on a tinted block
+       zigzags. Opaque, so a dragged or hovered card never lets its block
+       through. Used by nested blocks: block, tile on it, tile hovered. */
+    --timon-step-1: color-mix(in oklab, hsl(var(--foreground)) 4.5%, hsl(var(--background)));
+    --timon-step-2: color-mix(in oklab, hsl(var(--foreground)) 8.5%, hsl(var(--background)));
+    --timon-step-3: color-mix(in oklab, hsl(var(--foreground)) 12%, hsl(var(--background)));
     /* Islands: every zone of a split screen is a rounded panel and the
        backdrop (the chrome colour) is the only separator between them. The
        radius matches the corners painted by components/chrome-corners.tsx. */
@@ -281,6 +294,44 @@
     margin: 0 auto;
     object-fit: contain;
   }
+  /* A tool result read from a Google account (components/chat/google-content-block.tsx):
+     a lifted surface inside the call's body, its origin and date on one line. */
+  .google-content {
+    margin: 4px 0 2px;
+    padding: 6px 8px 7px;
+    border-radius: calc(var(--radius) * 0.6);
+    background: hsl(var(--surface-chip));
+  }
+  .google-content-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25em 0.6em;
+    font-size: 0.78em;
+    color: hsl(var(--muted-foreground));
+  }
+  .google-content-origin { font-weight: 500; color: hsl(var(--foreground)); }
+  .google-content-account { overflow-wrap: anywhere; }
+  .google-content-when { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .google-content .tool-result { margin-bottom: 0; }
+  .google-content-marker {
+    margin: 5px 0 0;
+    font-size: 0.85em;
+    font-style: italic;
+    color: hsl(var(--muted-foreground));
+  }
+  .google-content-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: calc(var(--radius) * 0.4);
+    background: hsl(var(--surface-chip));
+    color: hsl(var(--muted-foreground));
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .google-content-badge-expired { font-style: italic; }
+
   /* An image written in markdown is never loaded: its caption stands in. */
   .md-image-note {
     display: inline-block;

@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { formatDateTime } from '@/lib/intl';
-import { requestJson, triggerApi } from './api';
-import { isScriptRun, type ActionOutcome, type Delivery, type DeliveryStatus, type ScriptRun, type TriggerPublic } from './model';
+import { requestJson, triggerApi, TRIGGERS_API } from './api';
+import { isEventKind, isScriptRun, PATH_RE, type ActionOutcome, type BusinessEventInfo, type Delivery, type DeliveryStatus, type ScriptRun, type TriggerPublic } from './model';
 import { TriggerModal, TriggerModalTitle } from './modal';
-import { INPUT } from './trigger-editor';
+import { INPUT, pluginPayload } from './trigger-editor';
 
 const STATUS_TONE: Record<DeliveryStatus, string> = {
   received: 'border-[hsl(var(--success)/0.4)] text-[hsl(var(--success))]',
@@ -94,6 +94,21 @@ export function TestDialog({ trigger, onClose }: { trigger: TriggerPublic; onClo
   const [answer, setAnswer] = useState<TestAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasPayload = trigger.source !== 'schedule';
+  const eventName = trigger.source === 'event' ? (trigger.config as { event?: string } | null)?.event ?? '' : '';
+  const isPluginEvent = eventName !== '' && !isEventKind(eventName);
+  const [listed, setListed] = useState<BusinessEventInfo | undefined>(undefined);
+  useEffect(() => {
+    if (!isPluginEvent) return;
+    let active = true;
+    void requestJson<{ events: BusinessEventInfo[] }>('GET', `${TRIGGERS_API}/business-events`).then((res) => {
+      if (active && res.ok) setListed(res.data.events.find(({ event }) => event === eventName));
+    });
+    return () => { active = false; };
+  }, [isPluginEvent, eventName]);
+  // The daemon wraps what is typed as { event, id, payload }: the sample is that event's payload,
+  // keyed by its listed fields when it has some, else a neutral object.
+  const sampleKeys = (listed?.fields ?? []).filter((f) => !f.includes('.') && PATH_RE.test(f)).slice(0, 4);
+  const pluginSample = isPluginEvent ? JSON.stringify(Object.fromEntries((sampleKeys.length ? sampleKeys : ['id']).map((f) => [f, '…'])), null, 2) : null;
 
   async function send() {
     setError(null);
@@ -124,14 +139,15 @@ export function TestDialog({ trigger, onClose }: { trigger: TriggerPublic; onClo
         {hasPayload ? (
           <>
             <div>
-              <label htmlFor="trigger-test-payload" className="mb-1 block text-[11px] text-muted-foreground">{t('triggersPage.test.payload')}</label>
+              <label htmlFor="trigger-test-payload" className="mb-1 block text-[11px] text-muted-foreground">{t(isPluginEvent ? 'triggersPage.test.payloadPlugin' : 'triggersPage.test.payload')}</label>
               <textarea
                 id="trigger-test-payload" rows={8} value={payload} onChange={(e) => setPayload(e.target.value)}
                 // code-font: a JSON payload
                 className={cn(INPUT, 'font-mono text-xs')} spellCheck={false}
                 // i18n-exempt: sample JSON payload
-                placeholder={'{\n  "action": "opened",\n  "issue": { "title": "Crash on start" }\n}'}
+                placeholder={pluginSample ?? '{\n  "action": "opened",\n  "issue": { "title": "Crash on start" }\n}'}
               />
+              {isPluginEvent && <p className="mt-1 text-[11px] text-muted-foreground">{t('triggersPage.test.payloadPluginHint', { example: pluginPayload(listed).template })}</p>}
             </div>
             {trigger.source === 'webhook' && (
               <div>

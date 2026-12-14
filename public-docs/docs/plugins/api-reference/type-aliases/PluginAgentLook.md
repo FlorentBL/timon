@@ -5,6 +5,10 @@
 
 > **PluginAgentLook** = `object`
 
+The mascot an agent is drawn with when it has no picture, as stored and read
+back. A field may hold a pack's part, even one whose plugin was removed
+since: draw an id you do not know with a default.
+
 ## Properties
 
 ### acc

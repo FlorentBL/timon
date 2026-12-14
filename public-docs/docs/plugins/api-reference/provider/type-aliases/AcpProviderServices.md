@@ -5,6 +5,8 @@
 
 > **AcpProviderServices** = `object`
 
+What the session needs: the MCP servers of the mission, and for a `'session-new'` model probe the declared program's pipes.
+
 ## Properties
 
 ### binary?

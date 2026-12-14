@@ -43,10 +43,10 @@ import {
 
 import type {
   PluginSecretInfo, PluginSecretInput, PluginHttpCallInput, PluginHttpCallResult,
-} from './contract/secrets.js';
+} from './sdk-contract/secrets.js';
 export type {
   PluginSecretInfo, PluginSecretInput, PluginHttpCallInput, PluginHttpCallResult,
-} from './contract/secrets.js';
+} from './sdk-contract/secrets.js';
 
 export type ScopedSecretsAdmin = {
   list(): PluginSecretInfo[];

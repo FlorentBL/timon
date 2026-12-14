@@ -31,6 +31,7 @@ const Button = ui.Button as ComponentType<Children & {
   size?: 'sm' | 'default';
   className?: string;
 }>;
+const MenuActionItem = ui.MenuActionItem as ComponentType<Children & { icon?: ReactNode; onClick?: () => void }>;
 const Switch = ui.Switch as ComponentType<{
   id?: string;
   checked: boolean;
@@ -357,26 +358,48 @@ function ExportDialog({ api, open, onOpenChange }: { api: Api; open: boolean; on
   );
 }
 
-/** "Export" next to "Import agents" in the Agents page's action bar. */
-export function ExportEntry({ api }: { api: Api }) {
+/** Export from the Agents page menu or a legacy toolbar. */
+export function ExportEntry({ api, menuItem = false }: { api: Api; menuItem?: boolean }) {
   const [open, setOpen] = React.useState(false);
+  const glyph = (
+    <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m17 8-5-5-5 5" />
+      <path d="M12 3v12" />
+    </svg>
+  );
   return (
     <>
-      {/* Same size, icon and gap as the bar's own entries; the arrow leaves the tray. */}
-      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium" onClick={() => setOpen(true)}>
-        <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <path d="m17 8-5-5-5 5" />
-          <path d="M12 3v12" />
-        </svg>
-        {t('export.open')}
-      </Button>
+      {/* In the menu, the product's own entry: same size, same hover, a picto that follows it. */}
+      {menuItem
+        ? <MenuActionItem icon={glyph} onClick={() => setOpen(true)}>{t('export.open')}</MenuActionItem>
+        : (
+          <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium" onClick={() => setOpen(true)}>
+            {glyph}
+            {t('export.open')}
+          </Button>
+        )}
       <ExportDialog api={api} open={open} onOpenChange={setOpen} />
     </>
   );
 }
 
 const MenuItem = ui.DropdownMenuItem as ComponentType<Children & { onSelect?: () => void; disabled?: boolean }>;
+
+/**
+ * Every other entry of an agent's menu leads with an icon; without one this
+ * label would sit out of line. Drawn inline: `@timon/ui` hands out no icons
+ * and the plugin bundles no icon set.
+ */
+function DownloadGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 15V3" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+    </svg>
+  );
+}
 
 /** Downloads the archive of one agent; resolves the message key of a failure, `null` on success. */
 export async function exportOne(api: Api, name: string): Promise<string | null> {
@@ -409,7 +432,7 @@ export function ExportAgentMenuItem({ api }: { api: Api }) {
         });
       }}
     >
-      {t('export.one')}
+      <DownloadGlyph />{t('export.one')}
     </MenuItem>
   );
 }

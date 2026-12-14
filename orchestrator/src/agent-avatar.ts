@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { getAgent, patchAgentConfig } from './agent.js';
 import { deleteAgentIconByUrl, saveAgentIcon } from './uploads.js';
-import type { AgentAvatarInput as ContractAgentAvatarInput } from './plugins/contract/agents.js';
+import type { AgentAvatarInput as ContractAgentAvatarInput } from './plugins/sdk-contract/agents.js';
 import type { Assert, Equals } from './type-equality.js';
 
 /** Base64 of the 2 MB image cap (`uploads.ts`), with a little headroom for a

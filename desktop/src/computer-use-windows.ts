@@ -6,9 +6,10 @@
  * Nothing here is spliced into a script: macOS and Windows run fixed text, a window id travels as
  * JSON, and Linux builds an argv array.
  */
-import { macCommand, windowsQueryCommand, type InputPlatform, type SystemCommand } from './computer-use-input.js';
+import { macCommand, windowsQueryCommand, type Exec, type InputPlatform, type SystemCommand } from './computer-use-input.js';
+import { stricterComputerUseMode, type ComputerUseMode } from './computer-use-protocol.js';
 
-export type Exec = (command: SystemCommand) => Promise<{ stdout: string }>;
+export type { Exec };
 
 /** What identifies an application: every spelling the user may have put in the list. */
 export interface AppIdentity {
@@ -25,6 +26,8 @@ export interface WindowInfo { id: string; title: string; app: string; focused: b
 export interface WindowBounds { x: number; y: number; width: number; height: number }
 export interface WindowEntry extends WindowInfo {
   identity: AppIdentity;
+  /** The process that owns the window, when the system gives it: the desktop app's own windows are told by it. */
+  pid?: number;
   /** Read with the list where it costs nothing (macOS); elsewhere `windowBounds` asks for it. */
   bounds?: WindowBounds;
 }
@@ -104,7 +107,7 @@ function run() {
       if ($.AXUIElementCopyAttributeValue(ObjC.castRefToObject(win[0]), $('AXTitle'), name) === 0 && name[0]) title = text(ObjC.castRefToObject(name[0]));
     }
   } catch (e) { title = ''; }
-  return JSON.stringify({ bundle: text(app.bundleIdentifier), name: text(app.localizedName), exe: text(app.executableURL ? app.executableURL.lastPathComponent : null), title });
+  return JSON.stringify({ bundle: text(app.bundleIdentifier), name: text(app.localizedName), exe: text(app.executableURL ? app.executableURL.lastPathComponent : null), title, pid: Number(app.processIdentifier) });
 }
 `.trim();
 
@@ -133,7 +136,7 @@ function run() {
     if (focused) frontSeen = true;
     const b = info.kCGWindowBounds;
     const bounds = b ? { x: b.X, y: b.Y, width: b.Width, height: b.Height } : null;
-    out.push({ id: pid + ':' + info.kCGWindowNumber, title: info.kCGWindowName || '', app: info.kCGWindowOwnerName || '', bundle, focused, bounds });
+    out.push({ id: pid + ':' + info.kCGWindowNumber, title: info.kCGWindowName || '', app: info.kCGWindowOwnerName || '', bundle, focused, bounds, pid });
     if (out.length >= ${MAX_WINDOWS}) break;
   }
   return JSON.stringify(out);
@@ -183,7 +186,7 @@ function run(argv) {
       const count = list === null ? 0 : Number(list.count);
       for (let i = 0; i < count && !title; i++) { const w = list.objectAtIndex(i); if (sameBox(axBox(w), wanted)) title = axText(w, 'AXTitle'); }
     } catch (e) { title = ''; }
-    return JSON.stringify({ title: title || info.kCGWindowName || '' });
+    return JSON.stringify({ title: title || info.kCGWindowName || '', pid: info.kCGWindowOwnerPID });
   }
   return JSON.stringify({ title: '' });
 }
@@ -208,6 +211,12 @@ function parseJson(stdout: string): unknown {
 }
 
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
+
+/** A process id as a script printed it (a number, or digits from a command): a positive integer, or nothing. */
+function pidOf(value: unknown): number | undefined {
+  const pid = typeof value === 'string' && /^\d{1,10}$/.test(value.trim()) ? Number(value.trim()) : value;
+  return typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
 
 /** A rectangle as a script printed it: four finite numbers and a size of at least one point, or nothing. */
 function boundsOf(value: unknown): WindowBounds | undefined {
@@ -241,6 +250,8 @@ function entriesOf(value: unknown): WindowEntry[] {
     const entry: WindowEntry = { id, title: str(raw.title), app: identity.name || identity.exe || identity.bundle || '', focused: raw.focused === true, identity };
     const bounds = boundsOf(raw.bounds);
     if (bounds) entry.bounds = bounds;
+    const pid = pidOf(raw.pid);
+    if (pid !== undefined) entry.pid = pid;
     out.push(entry);
   }
   return out;
@@ -276,17 +287,22 @@ async function linuxClassName(exec: Exec, windowId: string): Promise<string> {
   return quoted[1] ?? quoted[0] ?? '';
 }
 
-async function linuxIdentity(exec: Exec, windowId: string): Promise<AppIdentity | null> {
-  let pid = '';
-  try { pid = (await exec(xdotool('getwindowpid', windowId))).stdout.trim(); } catch { /* no pid: the class may still name it */ }
+/** The process owning an X11 window (_NET_WM_PID, as xdotool reads it), when the window publishes it. */
+async function linuxWindowPid(exec: Exec, windowId: string): Promise<number | undefined> {
+  try { return pidOf((await exec(xdotool('getwindowpid', windowId))).stdout); } catch { return undefined; }
+}
+
+async function linuxProcess(exec: Exec, windowId: string): Promise<{ identity: AppIdentity | null; pid?: number }> {
+  const pid = await linuxWindowPid(exec, windowId);
   // Without xprop the process name read below names the application.
   const className = await linuxClassName(exec, windowId);
   let exe = '';
-  if (/^\d+$/.test(pid)) {
+  if (pid !== undefined) {
     // portability: Linux branch only, the same X11 session xdotool needs
-    try { exe = (await exec({ file: 'ps', args: ['-p', pid, '-o', 'comm='] })).stdout.trim(); } catch { /* gone */ }
+    try { exe = (await exec({ file: 'ps', args: ['-p', String(pid), '-o', 'comm='] })).stdout.trim(); } catch { /* gone */ }
   }
-  return identityOf({ name: className || exe, exe });
+  const identity = identityOf({ name: className || exe, exe });
+  return pid === undefined ? { identity } : { identity, pid };
 }
 
 /**
@@ -320,9 +336,9 @@ async function linuxWindows(exec: Exec): Promise<WindowEntry[]> {
   for (const id of ids.filter((candidate) => !clients || clients.has(candidate)).slice(0, MAX_WINDOWS)) {
     let title = '';
     try { title = (await exec(xdotool('getwindowname', id))).stdout.trim(); } catch { continue; }
-    const identity = await linuxIdentity(exec, id);
+    const { identity, pid } = await linuxProcess(exec, id);
     if (!identity || isFrame(identity)) continue;
-    out.push({ id, title, app: identity.name || identity.exe || '', focused: id === active, identity });
+    out.push({ id, title, app: identity.name || identity.exe || '', focused: id === active, identity, ...(pid === undefined ? {} : { pid }) });
   }
   return out;
 }
@@ -392,14 +408,14 @@ export function parseClientStacking(out: string | null): string[] | null {
 }
 
 /**
- * The title of the window under X11 pixel (`x`, `y`): the topmost managed, visible and titled window
+ * The window under X11 pixel (`x`, `y`): the topmost managed, visible and titled window
  * whose frame holds it. X11 has no "window at a point" short of moving the pointer there
  * (`xdotool getmouselocation`), which would hover, or focus under focus-follows-mouse, before the
  * verdict. Untitled windows are skipped as the window list skips them: Timon's ghost pointer sheet
  * is one, click-through and covering the display. Null when the stacking order cannot be read (no
- * xprop, no window manager publishing it); '' when no window holds the point.
+ * xprop, no window manager publishing it); an empty title when no window holds the point.
  */
-async function linuxTitleAt(exec: Exec, x: number, y: number): Promise<string | null> {
+async function linuxWindowAt(exec: Exec, x: number, y: number): Promise<WindowAt | null> {
   const stack = parseClientStacking(await tryTool(exec, { file: 'xprop', args: ['-root', '_NET_CLIENT_LIST_STACKING'] }));
   if (!stack) return null;
   const found = await tryTool(exec, xdotool('search', '--onlyvisible', '--name', '.'));
@@ -409,15 +425,29 @@ async function linuxTitleAt(exec: Exec, x: number, y: number): Promise<string | 
     const rect = await linuxBounds(exec, id);
     if (!rect || x < rect.x || y < rect.y || x >= rect.x + rect.width || y >= rect.y + rect.height) continue;
     const title = await tryTool(exec, xdotool('getwindowname', id));
-    return title === null ? null : title.trim();
+    if (title === null) return null;
+    const pid = await linuxWindowPid(exec, id);
+    return pid === undefined ? { title: title.trim() } : { title: title.trim(), pid };
   }
-  return '';
+  return { title: '' };
 }
 
 // ── Per-OS entry points ────────────────────────────────────────────────────
 
 /** A point of the virtual desktop, in points: the coordinates Electron gives the displays in. */
 export interface ScreenPoint { x: number; y: number }
+
+/** The top-level window at a point: its title ('' when no window is there) and its owning process when known. */
+export interface WindowAt { title: string; pid?: number }
+
+/** A script's answer `{ title, pid? }`, or null when it is nothing readable. */
+function windowAtOf(value: unknown): WindowAt | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.title !== 'string') return null;
+  const pid = pidOf(raw.pid);
+  return pid === undefined ? { title: raw.title } : { title: raw.title, pid };
+}
 
 /** A script's answer `{ title }`: the title, or null when the script printed nothing readable. */
 function titleOf(stdout: string): string | null {
@@ -428,17 +458,19 @@ function titleOf(stdout: string): string | null {
 }
 
 /**
- * The title of the top-level window a click at `point` reaches, '' when no window is there, null when
+ * The top-level window a click at `point` reaches (an empty title when no window is there), null when
  * the system cannot tell. `scaleFactor` turns points into the physical pixels Windows (once DPI-aware)
  * and X11 work in; macOS answers in points.
  */
-export async function readWindowTitleAt(platform: InputPlatform, exec: Exec, point: ScreenPoint, scaleFactor: number): Promise<string | null> {
+export async function readWindowAt(platform: InputPlatform, exec: Exec, point: ScreenPoint, scaleFactor: number): Promise<WindowAt | null> {
   const scale = scaleFactor > 0 ? scaleFactor : 1;
   const px = { x: Math.round(point.x * scale), y: Math.round(point.y * scale) };
   try {
-    if (platform === 'darwin') return titleOf((await exec(macCommand(MAC_WINDOW_AT_SCRIPT, [point.x, point.y]))).stdout);
-    if (platform === 'win32') return titleOf((await exec(windowsQueryCommand({ q: 'at', x: px.x, y: px.y }))).stdout);
-    return await linuxTitleAt(exec, px.x, px.y);
+    if (platform === 'darwin') {
+      return windowAtOf(parseJson((await exec(macCommand(MAC_WINDOW_AT_SCRIPT, [point.x, point.y]))).stdout));
+    }
+    if (platform === 'win32') return windowAtOf(parseJson((await exec(windowsQueryCommand({ q: 'at', x: px.x, y: px.y }))).stdout));
+    return await linuxWindowAt(exec, px.x, px.y);
   } catch (error) {
     if (process.env.TIMON_COMPUTER_USE_DEBUG === '1') console.error(`[computer-use] reading the window under a point failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`);
     return null;
@@ -454,32 +486,36 @@ export async function readAccessibilityTitle(platform: InputPlatform, exec: Exec
   if (platform !== 'darwin') return null;
   const [pid, number] = id.split(':').map(Number);
   if (!Number.isInteger(pid) || !Number.isInteger(number)) return null;
-  try { return titleOf((await exec(macCommand(MAC_WINDOW_TITLE_SCRIPT, [pid, number]))).stdout); } catch { return null; }
+  try {
+    return titleOf((await exec(macCommand(MAC_WINDOW_TITLE_SCRIPT, [pid, number]))).stdout);
+  } catch { return null; }
 }
 
-/** The window in front: its application (null when the system cannot tell) and its title ('' when unreadable). */
-export interface ForegroundWindow { app: AppIdentity | null; title: string }
+/** The window in front: its application (null when the system cannot tell), its title ('' when unreadable) and its owning process when known. */
+export interface ForegroundWindow { app: AppIdentity | null; title: string; pid?: number }
 
-/** A script's answer: the application, and the title it printed beside it. */
-function foregroundOf(stdout: string): ForegroundWindow {
-  const value = parseJson(stdout);
-  const title = value && typeof value === 'object' ? str((value as Record<string, unknown>).title) : '';
-  return { app: identityOf(value), title };
+/** A script's answer: the application, and the title and process beside it. */
+function foregroundOf(value: unknown): ForegroundWindow {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const pid = pidOf(raw.pid);
+  return { app: identityOf(value), title: str(raw.title), ...(pid === undefined ? {} : { pid }) };
 }
 
 /** The window in front, read in one go: the allowed applications are judged on its application, the Timon page guard on its title. */
 export async function readForegroundWindow(platform: InputPlatform, exec: Exec): Promise<ForegroundWindow> {
   try {
-    if (platform === 'darwin') return foregroundOf((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout);
-    if (platform === 'win32') return foregroundOf((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout);
+    if (platform === 'darwin') {
+      return foregroundOf(parseJson((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout));
+    }
+    if (platform === 'win32') return foregroundOf(parseJson((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout));
     // Without a window manager there is no active window: the window holding the input focus is the next best.
     let active = (await exec(xdotool('getactivewindow')).catch(() => ({ stdout: '' }))).stdout.trim();
     if (!/^\d+$/.test(active)) active = (await exec(xdotool('getwindowfocus'))).stdout.trim();
     if (!/^\d+$/.test(active)) return { app: null, title: '' };
-    const app = await linuxIdentity(exec, active);
+    const { identity: app, pid } = await linuxProcess(exec, active);
     let title = '';
     try { title = (await exec(xdotool('getwindowname', active))).stdout.trim(); } catch { /* untitled */ }
-    return { app, title };
+    return { app, title, ...(pid === undefined ? {} : { pid }) };
   } catch (error) {
     // Diagnostic mode only: a null here becomes a refusal ("could not be read"), which said nothing about why.
     if (process.env.TIMON_COMPUTER_USE_DEBUG === '1') console.error(`[computer-use] reading the foreground application failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`);
@@ -501,6 +537,11 @@ async function entries(platform: InputPlatform, exec: Exec): Promise<WindowEntry
   }
   if (platform === 'win32') return entriesOf(parseJson((await exec(windowsQueryCommand({ q: 'windows' }))).stdout));
   return linuxWindows(exec);
+}
+
+/** The open windows with their application and process, front to back. */
+export async function listWindowEntries(platform: InputPlatform, exec: Exec): Promise<WindowEntry[]> {
+  return entries(platform, exec);
 }
 
 /** The open windows, front to back as far as the system says. */
@@ -551,13 +592,13 @@ export async function focusWindow(platform: InputPlatform, exec: Exec, id: strin
 /** Case and a trailing ".exe" never matter: "Notepad", "notepad.exe" and "NOTEPAD.EXE" are one name. */
 const normalize = (value: string): string => value.trim().toLowerCase().replace(/\.exe$/, '');
 
-type AllowedEntry = string | { app: string; mode: 'foreground' | 'background' };
+type AllowedEntry = string | { app: string; mode: ComputerUseMode };
 
 /**
  * "All applications", as the daemon sends it: every application is allowed, the unlisted ones in
  * `mode`, except `excluded`, which always wins, an explicit entry included.
  */
-export interface AllAppsScope { mode: 'foreground' | 'background'; excluded: readonly string[] }
+export interface AllAppsScope { mode: ComputerUseMode; excluded: readonly string[] }
 
 const namesOf = (app: AppIdentity): string[] => [app.bundle, app.name, app.exe].filter((name): name is string => !!name).map(normalize);
 
@@ -571,25 +612,24 @@ export function isAppExcluded(app: AppIdentity | null, excluded: readonly string
 /**
  * How the list allows this application: the mode of the entries that name it (any of its three names),
  * or null when none does. An empty or absent list allows nothing. When two entries name the same
- * application with different modes, the background one wins: the stricter reading.
+ * application with different modes, the stricter one wins (background, then virtual, then foreground).
  *
  * With `everything` ("All applications"), an excluded application is refused whatever the list says,
  * a listed one keeps its mode and any other takes the scope's mode. An unreadable application is
  * still refused.
  */
 export function appMode(
-  app: AppIdentity | null, allowed: readonly AllowedEntry[], fallback: 'foreground' | 'background' = 'foreground', everything: AllAppsScope | null = null,
-): 'foreground' | 'background' | null {
+  app: AppIdentity | null, allowed: readonly AllowedEntry[], fallback: ComputerUseMode = 'foreground', everything: AllAppsScope | null = null,
+): ComputerUseMode | null {
   if (!app) return null;
   if (everything && isAppExcluded(app, everything.excluded)) return null;
   const names = namesOf(app);
-  let found: 'foreground' | 'background' | null = null;
+  let found: ComputerUseMode | null = null;
   for (const entry of allowed) {
     const { app: listed, mode } = typeof entry === 'string' ? { app: entry, mode: fallback } : entry;
     const wanted = normalize(listed);
     if (!wanted || !names.includes(wanted)) continue;
-    if (mode === 'background') return 'background';
-    found = 'foreground';
+    found = found ? stricterComputerUseMode(found, mode) : mode;
   }
   return found ?? everything?.mode ?? null;
 }

@@ -1,0 +1,27 @@
+{
+  "name": "@timon-ai/plugin-agents-canvas-style",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.31.0"
+  },
+  "timon": {
+    "id": "example-agents-canvas-style",
+    "apiVersion": 23,
+    "kind": "behavior",
+    "label": "Canvas rows",
+    "description": "Adds a rows layout to the Agents canvas style menu.",
+    "permissions": [],
+    "client": {
+      "slots": ["agents.canvas.style"],
+      "external": ["@timon/ui"],
+      "mode": "esm"
+    },
+    "settings": [],
+    "license": { "required": false }
+  }
+}

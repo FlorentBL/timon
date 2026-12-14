@@ -92,6 +92,16 @@ export function userAllows(
 export const EGRESS_PROXY_TOKEN_SCOPE = 'egress-proxy';
 
 /**
+ * Stored in `api_tokens.scope` for the one-call credential the MCP endpoint
+ * mints when an outside client, approved by a person through OAuth
+ * (`remote-mcp/oauth-store.ts`), runs a tool. It acts as that person, but
+ * capped like a mission (`MISSION_TOKEN_PERMISSIONS` ∩ the account's rights)
+ * and never as a superadmin: an app on another machine is not the person at
+ * the screen. Here for the same reason as the egress scope.
+ */
+export const REMOTE_MCP_USER_TOKEN_SCOPE = 'remote-mcp-user';
+
+/**
  * Cap on ordinary mission-bound `api_tokens` row (secu-3 / AUDIT-SECU #3).
  *
  * An ordinary spawned agent authenticates as its launcher but does not inherit

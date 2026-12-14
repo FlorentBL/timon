@@ -177,3 +177,36 @@ test('installed handlers: the window records once the OS agrees', async () => {
   // Before the window loads the client, nothing is granted.
   assert.equal(await session(granted, '').ask(WINDOW, 'media', audio), false);
 });
+
+test('installed handlers: a standalone app window answers for its own page, and never reaches the microphone', async () => {
+  const APP: Contents = { id: 3 };
+  type Request = Parameters<PermissionSession<Contents>['setPermissionRequestHandler']>[0];
+  type Check = Parameters<PermissionSession<Contents>['setPermissionCheckHandler']>[0];
+  let request: Request | null = null;
+  let check: Check | null = null;
+  const asked: string[] = [];
+  const logs: string[] = [];
+  let micAsked = 0;
+  installWindowPermissions<Contents>({
+    setPermissionRequestHandler: (handler) => { request = handler; },
+    setPermissionCheckHandler: (handler) => { check = handler; },
+  }, {
+    windowOrigin: () => ORIGIN, isWindow: (contents) => contents === WINDOW, log: (line) => logs.push(line),
+    microphone: { status: () => 'granted', ensure: () => { micAsked++; return Promise.resolve('granted'); } },
+    appWindow: (contents, permission, isMainFrame, origin) => {
+      if (contents !== APP) return null;
+      asked.push(`${permission}:${isMainFrame}:${origin}`);
+      return permission === 'clipboard-sanitized-write';
+    },
+  });
+  const ask = (contents: Contents, permission: string, details: Parameters<Request>[3]) => new Promise<boolean>((resolve) => { request!(contents, permission, resolve, details); });
+  assert.equal(await ask(APP, 'clipboard-sanitized-write', { isMainFrame: true, requestingUrl: `${ORIGIN}/standalone/x` }), true);
+  assert.equal(await ask(APP, 'media', { isMainFrame: true, requestingUrl: `${ORIGIN}/standalone/x`, securityOrigin: ORIGIN, mediaTypes: ['audio'] }), false);
+  assert.equal(micAsked, 0, 'the OS microphone gate is never reached for an app window');
+  assert.match(logs.at(-1) ?? '', /refused to a standalone app window \(http:\/\/127\.0\.0\.1:3110\)/);
+  assert.equal(check!(APP, 'clipboard-read', ORIGIN, { isMainFrame: true }), false);
+  assert.deepEqual(asked, [`clipboard-sanitized-write:true:${ORIGIN}/standalone/x`, `media:true:${ORIGIN}`, `clipboard-read:true:${ORIGIN}`]);
+  // Timon's own window keeps its own rules.
+  assert.equal(await ask(WINDOW, 'clipboard-read', { isMainFrame: true, requestingUrl: `${ORIGIN}/terminal` }), true);
+  assert.equal(check!(null, 'notifications', ORIGIN, { isMainFrame: false }), true);
+});

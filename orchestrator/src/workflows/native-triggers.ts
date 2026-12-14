@@ -16,8 +16,8 @@ import type { Trigger } from '../triggers/store.js';
 import type { TriggerInput } from '../triggers/payload.js';
 import { launchTrigger, workflowDefinition } from './triggers.js';
 import { evaluateExpr } from './expr.js';
-import type { EntryNode } from '../plugins/contract/automation.js';
-export type { EntryNode } from '../plugins/contract/automation.js';
+import type { EntryNode } from '../plugins/sdk-contract/automation.js';
+export type { EntryNode } from '../plugins/sdk-contract/automation.js';
 
 /** Root nodes a native trigger may start a run from. */
 export const ENTRY_NODE_TYPES: readonly string[] = ['trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.event'];

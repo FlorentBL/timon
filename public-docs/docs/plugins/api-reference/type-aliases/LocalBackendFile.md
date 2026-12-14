@@ -4,3 +4,5 @@
 # Type Alias: LocalBackendFile
 
 > **LocalBackendFile** = `LocalBackendShapes`\[`"file"`\]
+
+A declarative backend file, once validated.

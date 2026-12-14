@@ -47,6 +47,8 @@
 
 > **last\_error**: `string` \| `null`
 
+`HTTP <status>` or an error name; never a response body.
+
 ***
 
 ### state

@@ -7,6 +7,10 @@
   "main": "lib/index.js",
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "dictation-models.json", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/provider-testing": "^0.31.0",
+    "@timon-ai/sdk": "^0.31.0"
+  },
   "timon": {
     "id": "example-dictation",
     "apiVersion": 14,

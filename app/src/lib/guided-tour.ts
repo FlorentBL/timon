@@ -37,7 +37,7 @@ export type TourOfferState = {
 };
 
 /** Pages where a card would be noise: login, the setup, a page that is not the app. */
-const QUIET = ['/login', '/onboarding', '/setup', '/invite', '/confirm-email'];
+const QUIET = ['/login', '/onboarding', '/setup', '/invite', '/confirm-email', '/verify-email'];
 
 /** One decision, pure: a card is offered once, on a configured install, in the app. */
 export function shouldOfferTour(s: TourOfferState, enabled = GUIDED_TOUR_ENABLED): boolean {

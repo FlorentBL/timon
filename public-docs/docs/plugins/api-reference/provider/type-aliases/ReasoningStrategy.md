@@ -5,6 +5,8 @@
 
 > **ReasoningStrategy** = `object`
 
+Kinds of thinking control this provider can send for a custom provider's model; absent = levels only.
+
 ## Properties
 
 ### controls

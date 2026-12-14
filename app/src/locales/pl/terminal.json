@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} prosi cię o uruchomienie polecenia",
       "titleFrom": "{agent} · {project} prosi cię o uruchomienie polecenia",
+      "permissionTitle": "{agent} chce uruchomić polecenie",
       "badge": "polecenie",
       "allow": "Zezwól",
       "paste": "Wklej do terminala",

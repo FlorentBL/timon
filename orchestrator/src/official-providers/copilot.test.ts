@@ -1,6 +1,6 @@
 /**
  * The official Copilot provider, run the way a third party's would be: its `apply(ctx)` against the
- * stand-in `ctx` of `@timon-ai/sdk/testing`, then the conformance bench of the SDK on what it
+ * stand-in `ctx` of `@timon-ai/provider-testing`, then the conformance bench on what it
  * registered. What the generic bench cannot see is here: the channels of the system prompt and the
  * message, the MCP file, the translation of the permission mode, the stream edge cases.
  */
@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BuildSpawnOpts, NativeProviderDefinition, ProfileRuntime } from '../backends/types.js';
 
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 const { providerRuntime } = await import('../backends/provider-runtime.js');
 const { COMMAND_POLICY } = await import('../backends/command-policy.js');
 const plugin = await import('../../official-providers/provider-copilot/lib/index.js') as { apply(ctx: unknown): void };
@@ -27,6 +27,10 @@ const { ALLOWLIST_REFUSAL_TEXT, copilotRules, createEventMapper, extraDirArgs } 
   createEventMapper(events: typeof providerRuntime.events): (raw: unknown) => import('../backends/types.js').NormalizedEvent[];
 };
 const { modelIdsFromSessionNew } = await import('../backends/model-ids.js');
+const { createAssistedApprovalProbe, hasAssistedApproval } = await import('../../official-providers/provider-copilot/lib/assisted.js') as {
+  hasAssistedApproval(version: string | null | undefined): boolean;
+  createAssistedApprovalProbe(services: unknown, options?: { onChange?: (available: boolean) => void; ttlMs?: number }): { available(now?: number): Promise<boolean> };
+};
 
 const TMP_HOME = mkdtempSync(join(tmpdir(), 'timon-copilot-plugin-'));
 process.on('exit', () => rmSync(TMP_HOME, { recursive: true, force: true }));
@@ -146,6 +150,17 @@ function shellAllowed(args: string[], commandLine: string): boolean {
     !denies.some((r) => matches(r, cmd)) && (allTools || allows.some((r) => matches(r, cmd))));
 }
 
+/** A deny rule matches the command: refused whatever the allow rules or the review say. */
+function denied(args: string[], commandLine: string): boolean {
+  const denies = args.filter((a) => a.startsWith('--deny-tool=')).map((a) => a.slice('--deny-tool='.length));
+  return commandLine.split(/&&|\|\||;|\|/).map((c) => c.trim()).filter(Boolean).some((cmd) => denies.some((rule) => {
+    const m = /^shell\((.+)\)$/.exec(rule);
+    if (!m) return false;
+    const body = m[1]!.endsWith(':*') ? m[1]!.slice(0, -2) : m[1]!;
+    return cmd === body || cmd.startsWith(`${body} `);
+  }));
+}
+
 /** What a real `code` task on copilot carries: the dispatcher's grants for the
  *  type plus the `timon-task` and `timon-worktree` skills'. */
 const CODE_TASK_GRANTS = [
@@ -153,10 +168,10 @@ const CODE_TASK_GRANTS = [
   'Bash(timon:*)', 'mcp__timon__kanban_mark_as_done',
 ];
 
-const SANDBOXED_MODES = ['auto', 'default', 'acceptEdits', undefined] as const;
+const ALLOWLIST_MODES = ['default', 'acceptEdits', undefined] as const;
 
-test('sandboxed modes hand out an allowlist, never a blanket permission', async () => {
-  for (const mode of SANDBOXED_MODES) {
+test('the allowlist modes hand out an allowlist, never a blanket permission', async () => {
+  for (const mode of ALLOWLIST_MODES) {
     const sp = await provider.launch(
       opts({}, { permission_mode: mode, allowed_tools: CODE_TASK_GRANTS }), PROFILE);
     const label = String(mode);
@@ -174,9 +189,88 @@ test('sandboxed modes hand out an allowlist, never a blanket permission', async 
   }
 });
 
-test('auto refuses the commands that get around the deny rules', async () => {
+test('auto is Copilot\'s assisted approval over the workspace allowlist, never a blanket permission', async () => {
+  for (const mode of ['auto', 'workspace-write']) {
+    const sp = await provider.launch(opts({}, { permission_mode: mode, allowed_tools: CODE_TASK_GRANTS }), PROFILE);
+    assert.ok(sp.args.includes('--assisted-approval'), mode);
+    // An organisation that switches assisted approval off leaves `--allow-all-tools` in force,
+    // and assisted approval does not review what `--allow-all-urls` / `--allow-all-paths` open.
+    for (const flag of ['--allow-all-tools', '--allow-all-urls', '--allow-all-paths', '--allow-all', '--yolo']) {
+      assert.ok(!sp.args.includes(flag), `${mode}: ${flag}`);
+    }
+    assert.ok(!sp.args.includes('--allow-tool=shell'), `${mode}: generic shell`);
+    assert.ok(!sp.args.some((a) => a.startsWith('--allow-tool=url') || a.startsWith('--allow-url')), `${mode}: url rule`);
+    // What the allowlist covers runs without a review.
+    for (const allowed of ['read', 'write', 'timon', 'timon_ask']) assert.ok(sp.args.includes(`--allow-tool=${allowed}`), `${mode}: ${allowed}`);
+    for (const command of ['git status', 'npx tsc --noEmit', 'timon task list']) assert.equal(shellAllowed(sp.args, command), true, `${mode}: ${command}`);
+    // The deny rules win over the review.
+    for (const command of ['sudo ls', 'shutdown now', 'systemctl --user restart timon-orchestrator', 'timon service install',
+      'timon update approve 9.9.9', 'timon app restart', 'timon daemon']) {
+      assert.ok(denied(sp.args, command), `${mode}: ${command}`);
+    }
+  }
+});
+
+test('the other modes never turn the judge on', async () => {
+  for (const permission_mode of ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions', undefined]) {
+    const sp = await provider.launch(opts({}, { permission_mode }), PROFILE);
+    assert.ok(!sp.args.includes('--assisted-approval'), String(permission_mode));
+  }
+  const readOnly = await provider.launch({ ...opts({}, { permission_mode: 'auto' }), readOnlyTools: true }, PROFILE);
+  assert.ok(!readOnly.args.includes('--assisted-approval'), 'read-only tools');
+});
+
+test('every mode is declared while the CLI has assisted approval', () => {
+  assert.deepEqual([...(provider.permission.supportedModes ?? [])], ['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
+  assert.deepEqual([...(dialect.supportedPermissionModes ?? [])], ['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
+});
+
+test('assisted approval is read from the CLI version: 1.0.104 or later', () => {
+  for (const version of ['1.0.104', '1.0.110', '1.1.0', '2.0.0', 'GitHub Copilot CLI 1.0.104.', null, undefined, '', 'unknown']) {
+    assert.equal(hasAssistedApproval(version), true, String(version));
+  }
+  for (const version of ['1.0.103', '1.0.89', '0.9.999', 'GitHub Copilot CLI 1.0.89.']) {
+    assert.equal(hasAssistedApproval(version), false, version);
+  }
+});
+
+test('a CLI too old for assisted approval does not declare auto, and an auto launch gets the allowlist', async () => {
+  const old = kit.createProviderContext({ binaries: { copilot: { version: '1.0.89' } } });
+  try {
+    plugin.apply(old);
+    // The first launch before the check answered: the judge is not on a CLI that lacks it.
+    const first = old.registered.providers.get('copilot') as typeof provider;
+    const sp = await first.launch(opts({}, { permission_mode: 'auto' }), PROFILE);
+    assert.ok(!sp.args.includes('--assisted-approval'));
+    assert.ok(!sp.args.includes('--allow-all-tools'));
+    assert.ok(sp.args.includes('--allow-tool=read') && sp.args.includes('--allow-tool=write'));
+    const replaced = old.registered.providers.get('copilot') as typeof provider;
+    assert.deepEqual([...(replaced.permission.supportedModes ?? [])], ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
+    assert.equal(replaced.transport.kind, provider.transport.kind);
+  } finally {
+    old.cleanup();
+  }
+});
+
+test('the version probe reports a change once, and is asked again after its delay', async () => {
+  let version: string | null = '1.0.89';
+  let asked = 0;
+  const heard: boolean[] = [];
+  const probe = createAssistedApprovalProbe(
+    { binary: { async version() { asked += 1; return version; } } } as never,
+    { onChange: (available) => heard.push(available), ttlMs: 1000 },
+  );
+  assert.equal(await probe.available(0), false);
+  assert.equal(await probe.available(10), false);
+  assert.equal(asked, 1, 'cached within its delay');
+  version = '1.0.104';
+  assert.equal(await probe.available(Date.now() + 5000), true);
+  assert.deepEqual(heard, [false, true]);
+});
+
+test('the allowlist refuses the commands that get around the deny rules', async () => {
   const sp = await provider.launch(
-    opts({}, { permission_mode: 'auto', allowed_tools: CODE_TASK_GRANTS }), PROFILE);
+    opts({}, { permission_mode: 'acceptEdits', allowed_tools: CODE_TASK_GRANTS }), PROFILE);
   const refused = [
     // Variants the deny list alone would let through.
     'sudo -n true', 'rm -fr /', 'rm -rf / --no-preserve-root', 'rm -rf $HOME',
@@ -210,8 +304,8 @@ test('auto refuses the commands that get around the deny rules', async () => {
   for (const command of permitted) assert.equal(shellAllowed(sp.args, command), true, command);
 });
 
-test('without any grant, auto still keeps git read-only commands and the timon CLI only', async () => {
-  const sp = await provider.launch(opts({}, { permission_mode: 'auto' }), PROFILE);
+test('without any grant, the allowlist still keeps git read-only commands and the timon CLI only', async () => {
+  const sp = await provider.launch(opts({}, { permission_mode: 'default' }), PROFILE);
   assert.equal(shellAllowed(sp.args, 'git log --oneline'), true);
   assert.equal(shellAllowed(sp.args, 'timon task list'), true);
   assert.equal(shellAllowed(sp.args, 'timon service install'), false);
@@ -251,21 +345,27 @@ test('a timon grant opens the named Timon commands, never the CLI as a whole', (
 });
 
 test('workspace allows the mission MCP servers, plan only the Timon bridge', async () => {
-  assert.ok(copilot.permissionArgs('auto', ['timon', 'timon_ask', 'my-db']).includes('--allow-tool=my-db'));
+  assert.ok(copilot.permissionArgs('default', ['timon', 'timon_ask', 'my-db']).includes('--allow-tool=my-db'));
   assert.ok(!copilot.permissionArgs('plan', ['timon', 'timon_ask', 'my-db']).includes('--allow-tool=my-db'));
 });
 
-test('bypassPermissions is the one unsandboxed mode, the deny rules still hold', async () => {
+test('bypassPermissions is the one unsandboxed mode, and it blocks no command', async () => {
+  // Whoever picks Bypass takes its risk (decision of 06/12/2026): no `--deny-tool` at all.
   for (const mode of ['bypassPermissions', 'danger-full-access']) {
     const sp = await provider.launch(opts({}, { permission_mode: mode }), PROFILE);
     assert.ok(sp.args.includes('--allow-all-tools'), mode);
     assert.ok(sp.args.includes('--allow-all-urls'), mode);
-    assert.ok(sp.args.includes('--deny-tool=shell(sudo:*)'), mode);
-    assert.ok(sp.args.includes('--deny-tool=shell(systemctl --user restart timon-orchestrator)'), mode);
-    for (const command of ['timon service install', 'timon service uninstall', 'timon update approve 9.9.9']) {
-      assert.equal(shellAllowed(sp.args, command), false, `${mode}: ${command}`);
+    assert.deepEqual(sp.args.filter((a) => a.startsWith('--deny-tool')), [], mode);
+    for (const command of ['timon service install', 'timon update approve 9.9.9', 'sudo ls']) {
+      assert.equal(shellAllowed(sp.args, command), true, `${mode}: ${command}`);
     }
-    assert.equal(shellAllowed(sp.args, 'sudo ls'), false, mode);
+  }
+  // Every other mode keeps the list.
+  for (const permission_mode of ['auto', 'acceptEdits', 'default', 'plan', undefined]) {
+    const sp = await provider.launch(opts({}, { permission_mode }), PROFILE);
+    assert.ok(sp.args.includes('--deny-tool=shell(sudo:*)'), String(permission_mode));
+    assert.ok(sp.args.includes('--deny-tool=shell(systemctl --user restart timon-orchestrator)'), String(permission_mode));
+    assert.ok(denied(sp.args, 'timon service install'), String(permission_mode));
   }
 });
 
@@ -355,6 +455,10 @@ test('the backend block warns the model that a Copilot refusal is final', () => 
   assert.match(dialect.permissionsHint ?? '', /nobody can approve it/);
 });
 
+test('the backend block forbids the Copilot-Session trailer in commit messages (#355)', () => {
+  assert.match(dialect.permissionsHint ?? '', /never add a `Copilot-Session:` trailer/);
+});
+
 test("a sub-agent's inner stream stays out of the transcript", () => {
   assert.deepEqual(mapCopilotEvent({
     type: 'assistant.message', agentId: 'sub-1', data: { messageId: 'm', content: 'inner' },
@@ -372,7 +476,7 @@ test('model ids are read from both session/new shapes', () => {
 });
 
 
-/* ── The conformance bench of the SDK, on the recorded (documented-schema) turn ────────────── */
+/* ── The conformance bench, on the recorded (documented-schema) turn ────────────── */
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), '..', 'backends', '__fixtures__', 'copilot.jsonl');
 const benchScratch = await ctx.provider.scratch.mission({ ...opts(), missionId: kit.DEFAULT_MISSION_ID });
@@ -405,5 +509,5 @@ test('a read-only-tools launch denies read, write, shell and URL whatever the mo
     assert.ok(sp.args.includes('--allow-tool=timon'));
   }
   const ordinary = await provider.launch(opts({}, { permission_mode: 'auto' }), PROFILE);
-  assert.ok(ordinary.args.includes('--allow-tool=write'), 'an ordinary mission keeps its workspace');
+  assert.ok(ordinary.args.includes('--allow-tool=write') && ordinary.args.includes('--assisted-approval'), 'an ordinary mission keeps its workspace');
 });

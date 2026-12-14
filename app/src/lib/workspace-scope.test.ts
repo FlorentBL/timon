@@ -102,9 +102,28 @@ test('the previous keys are the same view and project hashed with the previous o
     sharedKey: await sharedPresetsScope('owner-a', '/chat'),
     previousKey: null,
     previousSharedKey: null,
+    formerKey: null,
+    formerSharedKey: null,
   });
   const remote = await workspaceKeys('owner-remote', 'owner-a', '/chat', 'alpha');
   assert.equal(remote.key, await workspaceScope('owner-remote', '/chat', 'alpha'));
   assert.equal(remote.previousKey, local.key);
   assert.equal(remote.previousSharedKey, local.sharedKey);
+});
+
+// TODO #1118: the project grid moved from `/projects` to the Projects view of
+// `/agents`, whose rows are `/agents`'s. The page's own rows are named so that
+// the view takes them over once.
+test('the Agents page names the keys of the former /projects page, no other view does', async () => {
+  const agents = await workspaceKeys('owner-a', null, '/agents', null);
+  assert.equal(agents.formerKey, await workspaceScope('owner-a', '/projects', null));
+  assert.equal(agents.formerSharedKey, await sharedPresetsScope('owner-a', '/projects'));
+  assert.notEqual(agents.formerKey, agents.key);
+  // Same project on both sides: a `?project=` address keeps its own.
+  assert.equal((await workspaceKeys('owner-a', null, '/agents', 'beta')).formerKey, await workspaceScope('owner-a', '/projects', 'beta'));
+  for (const view of ['/', '/chat', '/projects', '/kanban']) {
+    const keys = await workspaceKeys('owner-a', null, view, null);
+    assert.equal(keys.formerKey, null, view);
+    assert.equal(keys.formerSharedKey, null, view);
+  }
 });

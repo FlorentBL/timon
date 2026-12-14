@@ -24,8 +24,8 @@ import {
   createTaskWorktree, disposeTaskWorktree, worktreeOfTask, WorktreeServiceError,
 } from '../worktree-service.js';
 
-import type { PluginWorktree, PluginWorktreeErrorCode } from './contract/worktrees.js';
-export type { PluginWorktree, PluginWorktreeErrorCode } from './contract/worktrees.js';
+import type { PluginWorktree, PluginWorktreeErrorCode } from './sdk-contract/worktrees.js';
+export type { PluginWorktree, PluginWorktreeErrorCode } from './sdk-contract/worktrees.js';
 
 export class PluginWorktreeError extends Error {
   constructor(readonly code: PluginWorktreeErrorCode, message: string = code) {

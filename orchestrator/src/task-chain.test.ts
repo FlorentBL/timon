@@ -126,6 +126,10 @@ test('terminal task → doc created immediately', async () => {
   // sent back BLOCKED by the closing guard (merge-sha-guard), so it would
   // never go DONE here.
   const choreId = mkTask('chore');
+  // Only a task that ran a mission is documented (#319).
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'p.coder', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(choreId, missionId);
   dbApi.updateTaskStatus(choreId, 'DONE', { doneComment: 'ops fait' });
   await runTaskChain(choreId);
   assert.equal(childrenOf(choreId, 'doc').length, 1);

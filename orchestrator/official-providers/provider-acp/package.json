@@ -18,6 +18,18 @@
         "type": "boolean",
         "label": "Antigravity quota gauge (experimental: read through an internal interface of agy)",
         "default": true
+      },
+      {
+        "key": "systemKeychain",
+        "type": "boolean",
+        "label": "Let Antigravity use the system keychain (Linux: opens Unix sockets to its fenced missions)",
+        "default": false
+      },
+      {
+        "key": "skipPermissions",
+        "type": "boolean",
+        "label": "Let Bypass permissions approve everything inside Antigravity (at your own risk: agy's approve-everything flag, on your Google account)",
+        "default": false
       }
     ],
     "provider": {
@@ -143,12 +155,7 @@
           "credentialDirs": [
             ".gemini/antigravity-cli"
           ],
-          "signInCommand": "agy acp --login",
-          "signInEnv": {
-            "linux": {
-              "DBUS_SESSION_BUS_ADDRESS": "disabled:"
-            }
-          },
+          "signInCommand": "agy",
           "setupCard": {
             "label": "Antigravity",
             "order": 8

@@ -342,7 +342,8 @@ export class PackagedCliUpdatePendingError extends Error {
     super(`These data were last used by ${recorded === null ? 'an earlier Timon' : `Timon ${recorded}`} and Timon ${version} `
       + 'is not yet approved to update them, so this command did not open them. Open the Timon app to review the update '
       + '(it keeps a copy of your data first), then run this command again. '
-      + `Without the app, on Linux or macOS: timon update apply, then timon update approve ${version}.`);
+      + 'Without the app, on any system: timon upgrade, which starts the service if needed and approves the update '
+      + `after the same copy; with the service already running Timon ${version}: timon update approve ${version}.`);
     this.name = 'PackagedCliUpdatePendingError';
   }
 }

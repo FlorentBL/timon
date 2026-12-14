@@ -5,6 +5,8 @@
 
 > **PluginAuditEntry** = `object`
 
+One line of the install's audit log. `actor` names a non-human caller (`plugin:<id>`, `daemon`).
+
 ## Properties
 
 ### action

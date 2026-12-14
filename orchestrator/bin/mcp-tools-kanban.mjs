@@ -55,6 +55,24 @@ export const tools = [
     },
   },
   {
+    name: 'kanban_retry',
+    title: 'Retry a blocked task now',
+    description:
+      'Puts a BLOCKED task back to PENDING at once (CLI `timon task retry`), clearing a usage-limit wait, so it runs now ' +
+      'instead of when the quota reopens. Optionally on another agent, or on another backend AND model (pass both, ' +
+      'from backends_list). Its chain (iteration, review root, series, worktree) is kept. Refused (409) on a task that is not BLOCKED.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: id('Task'),
+        agent_name: { type: 'string', description: 'Run it on this agent instead.' },
+        backend_override: { type: 'string', description: 'Backend id from backends_list; needs model_override.' },
+        model_override: { type: 'string', description: 'Model of that backend; needs backend_override.' },
+      },
+      required: ['id'],
+    },
+  },
+  {
     name: 'series_fallback_clear',
     title: 'Clear a series fallback',
     description: 'Removes the fallback rule of one scope for a series (CLI `timon series fallback clear`).',
@@ -266,6 +284,10 @@ export const handlers = {
   },
   async kanban_attach_series(args, { call }) {
     return await call('POST', `/api/tasks/${enc(args.id)}/attach-series`, { series: args.series_id ?? 'current' });
+  },
+  async kanban_retry(args, { call }) {
+    const { id: taskId, ...body } = args;
+    return (await call('POST', `/api/tasks/${enc(taskId)}/retry`, body)).task;
   },
   async series_fallback_clear(args, { call }) {
     const query = args.group ? `?group=${enc(args.group)}` : '';

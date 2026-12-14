@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { oauthReturnPath } from './oauth.js';
 
-test('only the MCP tab and the Apps page are accepted', () => {
+test('only the MCP tab, the Apps page and the Google connector page are accepted', () => {
   assert.equal(oauthReturnPath('/apps'), '/apps');
   assert.equal(oauthReturnPath('/mcp'), '/mcp');
-  for (const value of ['/settings', '//evil.example', 'https://evil.example/apps', '/apps?x=1', '', null, undefined, 3]) {
+  assert.equal(oauthReturnPath('/connectors/google'), '/connectors/google');
+  for (const value of ['/settings', '/connectors', '/connectors/google/x', '/connectors/googleevil', '//evil.example', 'https://evil.example/apps', '/apps?x=1', '', null, undefined, 3]) {
     assert.equal(oauthReturnPath(value), undefined, String(value));
   }
 });

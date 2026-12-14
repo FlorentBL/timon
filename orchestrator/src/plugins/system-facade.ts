@@ -23,10 +23,10 @@ import { resourceHealth } from '../resources.js';
 import { redactText } from '../secrets/redact.js';
 import { parseAdminInput, PluginAdminError, type AdminCallerScope } from './admin-support.js';
 
-import type { PluginSystemHealth, PluginDoctorReport, PluginLogsOptions } from './contract/system.js';
+import type { PluginSystemHealth, PluginDoctorReport, PluginLogsOptions } from './sdk-contract/system.js';
 export type {
   PluginSystemHealth, PluginDoctorReport, PluginLogKind, PluginLogsOptions,
-} from './contract/system.js';
+} from './sdk-contract/system.js';
 
 export type ScopedSystem = {
   health(): PluginSystemHealth;

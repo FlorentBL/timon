@@ -9,6 +9,7 @@ import type { Agent, MissionSummary } from './chat-types';
 import { formatNumber, formatRelativeTime } from '@/lib/intl';
 import { t } from '@/lib/i18n';
 import { backendLabel, useBackendCatalog, type BackendName } from '@/lib/backends';
+import { useAgentLabel } from '@/lib/agent-label';
 
 /**
  * The current mission's sheet — extracted verbatim from `MissionInfoPanel`.
@@ -45,6 +46,7 @@ export function MissionCard({
 }) {
   const current = missions.find((m) => m.id === currentMissionId) ?? null;
   const catalog = useBackendCatalog();
+  const agentShown = useAgentLabel(agent.name);
   const modelShort = model.replace(/^claude-/, '').replace(/-\d{8}$/, '');
   // Cost/tokens: prefer the live SSE-driven `stats` (updates while a mission
   // runs), fall back to the mission row (covers historical / replayed views
@@ -111,7 +113,7 @@ export function MissionCard({
           {modelShort}
         </span>
         <span className="text-muted-foreground">{t('chatSurface.missionCard.agent')}</span>
-        <span className="truncate text-[11px]">{agent.name}</span>
+        <span className="truncate text-[11px]" title={agent.name}>{agentShown}</span>
       </div>
       {!current && (
         <p className="mt-2 text-[11.5px] text-muted-foreground/70">

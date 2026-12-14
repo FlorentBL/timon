@@ -7,9 +7,7 @@
     "moduleResolution": "Bundler",
     "noUncheckedIndexedAccess": true,
     "outDir": "dist",
-    "rootDir": "../..",
-    "types": ["node"],
-    "typeRoots": ["../../orchestrator/node_modules/@types"]
+    "rootDir": "src"
   },
-  "include": ["src/index.ts", "src/provider.ts", "src/testing.ts"]
+  "include": ["src/index.ts", "src/provider.ts"]
 }

@@ -70,7 +70,7 @@ test('an account that reads agents exports one it did not create, without a secr
   applyAgentAvatar(name, { mime: 'image/png', data: PNG });
   const mine = dbApi.createTeam(`tm-mine-${seq}`, 'Mine', { color: '#123456', ownerUserId: 'reader-x' });
   const { patchAgentConfig } = await import('../agent.js');
-  patchAgentConfig(name, { team: mine.id });
+  patchAgentConfig(name, { team: mine.id, display_name: 'Full, the Exported 📦' });
   trigger(name, 'reader-x', 'Morning', 'whsec_SUPER-SECRET-VALUE');
   trigger(name, 'someone-else', 'Not yours');
   trigger(`${name}-other`, 'reader-x', 'Another agent');
@@ -79,6 +79,7 @@ test('an account that reads agents exports one it did not create, without a secr
   try {
     const out = await as(reader, () => plugin.agents.export(name));
     assert.equal(out.name, name);
+    assert.equal(out.displayName, 'Full, the Exported 📦');
     assert.equal(out.role, 'coder');
     assert.equal(out.backend, 'claude');
     assert.equal(out.model, 'opus');

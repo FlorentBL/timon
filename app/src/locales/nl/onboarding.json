@@ -383,19 +383,16 @@
       },
       "offer": {
         "title": "Gemaakt voor bureaus",
-        "early": "Vroege toegang tot Timon Pro en een directe lijn met het team",
+        "early": "Vroege toegang tot het aanbod voor bureaus en een directe lijn met het team",
         "partners": "Een plek in het partnerprogramma",
-        "discount": "De eerste 10 geselecteerde bureaus krijgen levenslang 50% korting op Timon Pro.",
-        "consent": "Stuur me het bureau-aanbod op",
-        "emailLabel": "E-mailadres voor het bureau-aanbod",
-        "notice": "Alleen dit aanbod, door Timon naar dit adres gestuurd. Je kunt je toestemming altijd intrekken in {settingsPath}.",
-        "invalidEmail": "Vul een geldig e-mailadres in of vink het vakje uit.",
-        "failed": "De aanvraag voor het aanbod kon niet worden geregistreerd. Probeer het opnieuw of vink het vakje uit.",
-        "refused": "Dit adres is geweigerd. Controleer het of vink het vakje uit."
+        "apply": "Aanmelden voor het partnerprogramma",
+        "sent": "Aanmelding verstuurd",
+        "waiting": "Aanmelding geregistreerd: Timon verstuurt ze zodra het online is.",
+        "notice": "Je kunt ze altijd intrekken in {settingsPath}.",
+        "refused": "Je aanmelding is geweigerd. Controleer ze en meld je opnieuw aan."
       },
       "failed": "Je antwoord kon niet worden opgeslagen. Probeer het opnieuw.",
       "continue": "Doorgaan",
-      "sending": "Verzenden…",
       "pickProfile": "Kies wat je hierheen brengt om door te gaan."
     }
   }

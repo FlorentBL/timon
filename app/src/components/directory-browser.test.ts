@@ -16,7 +16,10 @@ type Env = {
 };
 
 const LEVELS: Record<string, unknown> = {
-  '/srv/vault': { path: '/srv/vault', parent: '/srv', entries: [{ name: 'notes', path: '/srv/vault/notes', hidden: false }, { name: '.obsidian', path: '/srv/vault/.obsidian', hidden: true }], truncated: false, home: '/home/robin', roots: ['/'] },
+  '/srv': { path: '/srv', parent: '/', entries: [{ name: 'vault', path: '/srv/vault', hidden: false }], truncated: false, home: '/home/robin', roots: ['/'] },
+  '/srv/vault': { path: '/srv/vault', parent: '/srv', entries: [{ name: 'archive', path: '/srv/vault/archive', hidden: false }, { name: 'notes', path: '/srv/vault/notes', hidden: false }, { name: '.obsidian', path: '/srv/vault/.obsidian', hidden: true }], truncated: false, home: '/home/robin', roots: ['/'] },
+  // A Windows daemon with two drives, read deep: the breadcrumb folds its middle.
+  'C:\\Users\\robin\\code\\timon\\app\\src': { path: 'C:\\Users\\robin\\code\\timon\\app\\src', parent: 'C:\\Users\\robin\\code\\timon\\app', entries: [{ name: 'lib', path: 'C:\\Users\\robin\\code\\timon\\app\\src\\lib', hidden: false }], truncated: false, home: 'C:\\Users\\robin', roots: ['C:\\', 'D:\\'] },
   '/srv/vault/notes': { path: '/srv/vault/notes', parent: '/srv/vault', entries: [], truncated: false, home: '/home/robin', roots: ['/'] },
 };
 
@@ -95,6 +98,14 @@ async function harness(env: Env): Promise<{ pick: () => Promise<DirectoryPick> }
   return { pick: () => pick!('/srv/vault') };
 }
 
+/** Sets a controlled field's value the way typing does, so React sees the change. */
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
 const buttonNamed = (text: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -136,9 +147,88 @@ test('Enter in the path field does not submit a form around the host', async () 
     }
     await env.render(env.React.createElement(Host));
     await env.act(async () => { void pick!('/srv/vault'); await settle(); });
-    await env.act(async () => { buttonNamed('Open')!.click(); await settle(); });
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Folder path"]');
+    assert.ok(field, 'the path field');
+    await env.act(async () => { typeInto(field, '/srv/vault/notes'); await settle(); });
+    await env.act(async () => { field.form?.requestSubmit(); await settle(); });
     assert.equal(submitted, 0);
     assert.equal(env.fetched.length, 2, 'the typed path was opened');
+  });
+});
+
+test('pathCrumbs cuts the served path into the levels above it, without joining anything', async () => {
+  const { pathCrumbs } = await import('./directory-browser');
+  assert.deepEqual(pathCrumbs('/srv/vault/notes', ['/']), [
+    { label: '/', path: '/' }, { label: 'srv', path: '/srv' }, { label: 'vault', path: '/srv/vault' }, { label: 'notes', path: '/srv/vault/notes' },
+  ]);
+  assert.deepEqual(pathCrumbs('/', ['/']), [{ label: '/', path: '/' }]);
+  // A drive keeps the daemon's spelling, whatever case its root is listed in.
+  assert.deepEqual(pathCrumbs('c:\\Users\\robin', ['C:\\', 'D:\\']), [
+    { label: 'c:', path: 'c:\\' }, { label: 'Users', path: 'c:\\Users' }, { label: 'robin', path: 'c:\\Users\\robin' },
+  ]);
+  assert.deepEqual(pathCrumbs('D:\\', ['C:\\', 'D:\\']), [{ label: 'D:', path: 'D:\\' }]);
+  // A network share has no drive in the roots: the share itself is the first level.
+  assert.deepEqual(pathCrumbs('\\\\nas\\media\\films', ['C:\\']), [
+    { label: '\\\\nas\\media', path: '\\\\nas\\media\\' }, { label: 'films', path: '\\\\nas\\media\\films' },
+  ]);
+  assert.deepEqual(pathCrumbs('', ['/']), []);
+});
+
+test('the breadcrumb opens a level above, and the keyboard walks the list', async () => {
+  await withDom('nas-01', async (env) => {
+    const { pick } = await harness(env);
+    let result: Promise<DirectoryPick> | null = null;
+    await env.act(async () => { result = pick(); await settle(); });
+    const crumbs = () => Array.from(document.querySelectorAll('nav button, nav [aria-current]')).map((el) => el.textContent);
+    assert.deepEqual(crumbs(), ['/', 'srv', 'vault']);
+    assert.equal(document.querySelector('nav [aria-current]')?.textContent, 'vault', 'the level on screen is not a button');
+    assert.equal(document.activeElement?.textContent, 'archive', 'the first folder takes the keyboard');
+
+    await env.act(async () => { press(document.activeElement!, 'ArrowDown'); });
+    assert.equal(document.activeElement?.textContent, 'notes');
+    await env.act(async () => { press(document.activeElement!, 'ArrowDown'); });
+    assert.equal(document.activeElement?.textContent, 'notes', 'the last row stays put');
+    await env.act(async () => { press(document.activeElement!, 'Enter'); await settle(); });
+    assert.equal(env.fetched.at(-1), '/api/ui/host/directories?path=%2Fsrv%2Fvault%2Fnotes', 'Enter opens the folder');
+    assert.deepEqual(crumbs(), ['/', 'srv', 'vault', 'notes']);
+
+    // An empty folder: Backspace still goes up, and the folder just left gets the focus back.
+    await env.act(async () => { press(document.activeElement!, 'Backspace'); await settle(); });
+    assert.equal(env.fetched.at(-1), '/api/ui/host/directories?path=%2Fsrv%2Fvault');
+    assert.equal(document.activeElement?.textContent, 'notes');
+
+    // Backspace while typing a path edits the path.
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Folder path"]');
+    assert.ok(field);
+    const before = env.fetched.length;
+    await env.act(async () => { field.focus(); press(field, 'Backspace'); await settle(); });
+    assert.equal(env.fetched.length, before);
+
+    await env.act(async () => { buttonNamed('srv')!.click(); await settle(); });
+    assert.equal(env.fetched.at(-1), '/api/ui/host/directories?path=%2Fsrv');
+    assert.equal(document.activeElement?.textContent, 'vault', 'coming from a deeper level, its folder is focused');
+    await env.act(async () => { buttonNamed('Choose this folder')!.click(); await settle(); });
+    assert.deepEqual(await result!, { status: 'chosen', path: '/srv' });
+  });
+});
+
+test('on a Windows daemon with drives, the root is a menu and a deep path folds its middle', async () => {
+  await withDom('nas-01', async (env) => {
+    const { useDirectoryPicker } = await import('./directory-browser');
+    let pick: ((current: string) => Promise<DirectoryPick>) | null = null;
+    function Host() {
+      const picker = useDirectoryPicker();
+      pick = picker.pick;
+      return picker.dialog;
+    }
+    await env.render(env.React.createElement(Host));
+    await env.act(async () => { void pick!('C:\\Users\\robin\\code\\timon\\app\\src'); await settle(); });
+    const nav = document.querySelector('nav');
+    assert.ok(nav);
+    assert.ok(nav.querySelector('button[aria-label="Drives"]')?.textContent?.includes('C:'), 'the drives open from the first crumb');
+    assert.ok(nav.querySelector('button[aria-label="Enclosing folders"]'), 'the middle folds into a menu');
+    assert.deepEqual(Array.from(nav.querySelectorAll('button:not([aria-haspopup]), [aria-current]')).map((el) => el.textContent), ['code', 'timon', 'app', 'src']);
+    assert.ok(buttonNamed('lib'));
   });
 });
 

@@ -5,6 +5,8 @@
 
 > **PluginPipeline** = `object`
 
+A pipeline as any plugin sees it: no prompt.
+
 ## Properties
 
 ### createdAt
@@ -28,6 +30,8 @@
 ### inputs
 
 > **inputs**: `string`[]
+
+The keys the prompts read from a run's input (`{{input.key}}`).
 
 ***
 

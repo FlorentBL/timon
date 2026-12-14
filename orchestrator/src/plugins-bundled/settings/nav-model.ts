@@ -27,9 +27,9 @@ export function sharedNavKey(owner: string): string {
 export const NAV_PAGES: ReadonlyArray<{ path: string; title: string }> = [
   { path: '/', title: 'Cockpit' },
   { path: '/brain', title: 'Brain' },
-  { path: '/agents', title: 'Agents' },
+  // One entry for the agents and their projects: Projects is a view of the page.
+  { path: '/agents', title: 'Agents (canvas, projects and workspaces views)' },
   { path: '/bots', title: 'TIMs' },
-  { path: '/projects', title: 'Projects' },
   { path: '/multichat', title: 'Multichat' },
   { path: '/kanban', title: 'Kanban' },
   { path: '/triggers', title: 'Triggers (routines and triggers)' },

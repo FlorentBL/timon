@@ -5,6 +5,14 @@
 
 > **PluginBackendAccount** = `object`
 
+Administration and system, API 10 — every permission is sensitive:
+`ctx.secrets` (`secrets:list` / `secrets:manage` / `secrets:broker`),
+`ctx.users`, `backendAccounts` (`accounts:*`, a superadmin's
+request), `ctx.plugins` and `ctx.modules` (`plugins:*`), `ctx.system`
+(`system:read` / `system:logs`), `ctx.backup`, `ctx.browser`,
+`ctx.docs`, `ctx.license` (edition only). Refusals carry a
+`PluginAdminErrorCode`.
+
 ## Properties
 
 ### backend
@@ -17,6 +25,8 @@
 
 > **grantedTo**: `string`[]
 
+Accounts the owner shared it with.
+
 ***
 
 ### id
@@ -28,6 +38,8 @@
 ### instance
 
 > **instance**: `string`
+
+What `agents` and tasks name: `<backend>@<account>`.
 
 ***
 

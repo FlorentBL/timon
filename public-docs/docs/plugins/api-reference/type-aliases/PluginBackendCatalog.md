@@ -5,6 +5,9 @@
 
 > **PluginBackendCatalog** = `object`
 
+The catalogue of backends, accounts and models, as the Providers page and the
+agents' tools read it.
+
 ## Properties
 
 ### backends
@@ -62,6 +65,16 @@
 #### models
 
 > **models**: [`CatalogModel`](CatalogModel.md)[]
+
+#### modeUnavailable?
+
+> `optional` **modeUnavailable?**: `object`
+
+Modes left out of `supportedPermissionModes` on this machine, and why: `fenced` = Timon's isolation turns their judge off.
+
+##### Index Signature
+
+\[`mode`: `string`\]: `"fenced"`
 
 #### nativeCompact?
 

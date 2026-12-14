@@ -5,11 +5,15 @@
 
 > **PluginSetting** = `object`
 
+A setting the plugin declares, edited in `/settings`.
+
 ## Properties
 
 ### default?
 
 > `optional` **default?**: `string` \| `number` \| `boolean`
+
+Proposed in `/settings` until the user enters a value.
 
 ***
 

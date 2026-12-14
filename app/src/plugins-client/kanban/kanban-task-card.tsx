@@ -25,6 +25,7 @@ import { canMarkMerged } from '@/lib/mark-merged';
 import { effectiveProgress } from '@/lib/project-todo-tags';
 import { hasSeriesGraph } from '@/lib/series-graph';
 import { taskRunAgent } from '@/lib/task-runner';
+import { useAgentLabels } from '@/lib/agent-label';
 import { cn } from '@/lib/utils';
 import type { CatalogTarget } from '@/components/model-picker';
 import { MetaBadge, ProgressBadge, UrgencyBadge } from './project-todo-tag-chips';
@@ -80,6 +81,7 @@ export function KanbanTaskCard({
   onDragStart: () => void;
   onDragEnd: () => void;
 }) {
+  const labelOf = useAgentLabels();
   const running = t.status === 'IN_PROGRESS';
   const deps = parseDeps(t.deps);
   const waits = waitingOnCount(deps, byId);
@@ -94,7 +96,7 @@ export function KanbanTaskCard({
   ].filter(Boolean).join(' · ');
   const scheduled = t.scheduled_at ? formatScheduled(t.scheduled_at) : null;
   // The mission is reached from its button; a click anywhere else opens the task.
-  const showsMission = !!t.mission_id && (running || t.status === 'DONE');
+  const showsMission = !!t.mission_id && (running || t.status === 'DONE' || t.status === 'BLOCKED');
 
   // The daemon's summary says what the mission waits on and for how long; the
   // agent state alone only knows that it waits.
@@ -114,7 +116,7 @@ export function KanbanTaskCard({
         <AgentAvatar identity={agent} />
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px] font-semibold">{taskRunAgent(t)}</span>
+        <span className="truncate text-[13px] font-semibold">{labelOf(taskRunAgent(t))}</span>
         {subtitle && <span className="truncate text-[12px] tabular-nums text-muted-foreground">{subtitle}</span>}
       </span>
       <TaskParamsBadge task={t} onSaved={onSaved} target={modelTarget} />

@@ -5,6 +5,8 @@
 
 > **RemoteDriverCodec** = `object`
 
+A provider with no process (HTTP, WebSocket…).
+
 ## Properties
 
 ### kind
@@ -16,6 +18,8 @@
 ### extractSessionId()?
 
 > `optional` **extractSessionId**(`ev`): `string` \| `null`
+
+Cf. `ProcessDriverCodec.extractSessionId`.
 
 #### Parameters
 
@@ -33,11 +37,13 @@
 
 > **openSession**(`args`): [`SessionDriver`](../interfaces/SessionDriver.md)
 
+`profileId`, `env` and `launch` are there for a provider registered natively; a definition built from a legacy dialect never has them.
+
 #### Parameters
 
 ##### args
 
-`Omit`\<[`RemoteSessionOpenArgs`](RemoteSessionOpenArgs.md), `"launch"` \| `"env"` \| `"profileId"`\> & `Partial`\<`Pick`\<[`RemoteSessionOpenArgs`](RemoteSessionOpenArgs.md), `"launch"` \| `"env"` \| `"profileId"`\>\>
+`Omit`\<[`RemoteSessionOpenArgs`](RemoteSessionOpenArgs.md), `"profileId"` \| `"launch"` \| `"env"`\> & `Partial`\<`Pick`\<[`RemoteSessionOpenArgs`](RemoteSessionOpenArgs.md), `"profileId"` \| `"launch"` \| `"env"`\>\>
 
 #### Returns
 

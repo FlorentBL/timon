@@ -1,6 +1,6 @@
 /**
  * The project pill above the composer and its menu: "Project settings…" opens
- * the project's window on the conversation's project; greyed with the reason
+ * the project's window on the conversation's project, on its Settings tab; greyed with the reason
  * for an account without `projects:manage`; and no pill at all for a
  * conversation outside any project.
  */
@@ -97,8 +97,12 @@ test('the project pill opens a menu whose "Project settings…" opens the projec
     assert.equal(item.getAttribute('aria-disabled'), null);
     assert.ok(!view.document.querySelector('[data-composer-project-reason]'));
     await view.click(item);
-    const title = Array.from(view.document.querySelectorAll('[role="dialog"] h2'), (h) => h.textContent);
-    assert.ok(title.some((text) => text?.includes('acme')), `the project's window on acme (${title.join(' | ')})`);
+    // The project's side panel, over the chat: the page stays where it was.
+    const title = view.document.querySelector('[role="dialog"][data-project-panel] h2')?.textContent ?? '';
+    assert.match(title, /acme/i, `the project's window on acme (${title})`);
+    // Straight on its form: the menu still asks for `settings`, the form section's former name.
+    assert.ok(view.document.querySelector('[data-project-section="project"]'), 'the form\'s section');
+    assert.ok(view.document.querySelector('[data-project-field="name"] input'), 'the form\'s fields are open');
   } finally {
     await view.unmount();
   }

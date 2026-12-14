@@ -5,6 +5,8 @@
 
 > **PluginTodoInput** = `object`
 
+A new idea. Its owner is the caller (`plugin:<id>` in a job), never a field.
+
 ## Properties
 
 ### author?

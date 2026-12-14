@@ -278,6 +278,9 @@ function checkText(title: string, body: string, chainIds: readonly string[]): Pr
     : { name: 'pr_text', ok: false, detail: `the title or the description carries ${found.join(', ')}` };
 }
 
+/** Paths per `git check-ignore` call, so a large diff costs few git calls. */
+const PRIVATE_PATHS_CHUNK = 200;
+
 /**
  * Paths of the diff that the repository's own ignore rules cover: force-added
  * files that were meant to stay out of it. For Timon this is `docs/`, the
@@ -287,15 +290,21 @@ async function checkPrivatePaths(repo: string, range3: string): Promise<PrCheck>
   const diff = await gitRead(repo, ['diff', '--name-only', '-z', '--no-renames', range3]);
   if (diff.code !== 0) return { name: 'private_paths', ok: false, detail: 'cannot list the files the branch changes' };
   const paths = diff.stdout.split('\0').filter(Boolean);
-  // Each top-level folder once, then each file at the root: a file inside an
-  // ignored folder is ignored even when no rule names it.
-  const candidates = [...new Set(paths.map((p) => (p.includes('/') ? `${p.slice(0, p.indexOf('/'))}/` : p)))];
-  if (candidates.length === 0) return { name: 'private_paths', ok: true, detail: 'the branch changes no file' };
-  const r = await gitRead(repo, ['check-ignore', '--no-index', '--', ...candidates]);
-  // 0: some are ignored, 1: none is; anything else is an error, which refuses.
-  if (r.code === 1) return { name: 'private_paths', ok: true, detail: 'no file of the diff is one the repository ignores' };
-  if (r.code !== 0) return { name: 'private_paths', ok: false, detail: 'cannot check the files of the diff against the ignore rules' };
-  const ignored = r.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (paths.length === 0) return { name: 'private_paths', ok: true, detail: 'the branch changes no file' };
+  // Real file paths, never a folder spec ending in a slash: git matches such a
+  // spec against a blank CRLF line or a line of spaces of the .gitignore, a
+  // false positive on every folder. git still honours a rule that ignores a
+  // parent folder when it is given the file inside it. Chunked so that a large
+  // diff stays within the command line limits with a bounded number of calls.
+  const ignored: string[] = [];
+  for (let i = 0; i < paths.length; i += PRIVATE_PATHS_CHUNK) {
+    const r = await gitRead(repo, ['check-ignore', '--no-index', '--', ...paths.slice(i, i + PRIVATE_PATHS_CHUNK)]);
+    // 0: some are ignored, 1: none is; anything else is an error, which refuses.
+    if (r.code === 1) continue;
+    if (r.code !== 0) return { name: 'private_paths', ok: false, detail: 'cannot check the files of the diff against the ignore rules' };
+    ignored.push(...r.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
+  }
+  if (ignored.length === 0) return { name: 'private_paths', ok: true, detail: 'no file of the diff is one the repository ignores' };
   return {
     name: 'private_paths',
     ok: false,

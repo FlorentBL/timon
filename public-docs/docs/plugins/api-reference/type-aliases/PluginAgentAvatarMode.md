@@ -4,3 +4,5 @@
 # Type Alias: PluginAgentAvatarMode
 
 > **PluginAgentAvatarMode** = `"emoji"` \| `"image"` \| `"mascot"`
+
+Which head the agent shows: its emoji, its picture or its mascot (`look`).

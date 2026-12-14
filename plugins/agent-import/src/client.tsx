@@ -43,6 +43,7 @@ const Button = ui.Button as ComponentType<Children & {
   size?: 'sm' | 'default';
   className?: string;
 }>;
+const MenuActionItem = ui.MenuActionItem as ComponentType<Children & { icon?: ReactNode; onClick?: () => void }>;
 const TooltipProvider = ui.TooltipProvider as ComponentType<Children & { delayDuration?: number }>;
 const Tooltip = ui.Tooltip as ComponentType<Children>;
 const TooltipTrigger = ui.TooltipTrigger as ComponentType<Children & { asChild?: boolean }>;
@@ -830,20 +831,27 @@ function ImportDialog({ api, open, onOpenChange }: { api: Api; open: boolean; on
   );
 }
 
-/** "Import agents" in the action bar of the Agents and Bots pages. */
-function ToolbarEntry({ api }: { api: Api }) {
+/** Import agents from a toolbar or from the Agents page menu. */
+function ToolbarEntry({ api, menuItem = false }: { api: Api; menuItem?: boolean }) {
   const [open, setOpen] = React.useState(false);
+  const glyph = (
+    <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M12 15V3" />
+    </svg>
+  );
   return (
     <>
-      {/* Same size, icon and gap as the bar's own entries ("New task", "Organization"). */}
-      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium" onClick={() => setOpen(true)}>
-        <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <path d="m7 10 5 5 5-5" />
-          <path d="M12 15V3" />
-        </svg>
-        {t('open')}
-      </Button>
+      {/* In the menu, the product's own entry: same size, same hover, a picto that follows it. */}
+      {menuItem
+        ? <MenuActionItem icon={glyph} onClick={() => setOpen(true)}>{t('open')}</MenuActionItem>
+        : (
+          <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px] font-medium" onClick={() => setOpen(true)}>
+            {glyph}
+            {t('open')}
+          </Button>
+        )}
       <ImportDialog api={api} open={open} onOpenChange={setOpen} />
     </>
   );
@@ -934,6 +942,9 @@ export function apply(ctx: ClientContext): () => void {
   const AddTeam = () => <AddTeamEntry api={api} navigate={navigate} />;
   const Onboarding = () => <OnboardingEntry api={api} />;
   const Export = () => <ExportEntry api={api} />;
+  const MenuImport = () => <ToolbarEntry api={api} menuItem />;
+  const MenuExport = () => <ExportEntry api={api} menuItem />;
+  const MenuAddTeam = () => <AddTeamEntry api={api} navigate={navigate} menuItem />;
   const Rail = () => <RailEntry api={api} />;
   const ExportAgent = () => <ExportAgentMenuItem api={api} />;
   // Built once here: a new function per render would ask the daemon again at every paint.
@@ -951,6 +962,9 @@ export function apply(ctx: ClientContext): () => void {
     ctx.slots.register({ slot: ENTRY_SLOTS[0] }, Toolbar),
     ctx.slots.register({ slot: ENTRY_SLOTS[0] }, AddTeam),
     ctx.slots.register({ slot: ENTRY_SLOTS[0] }, Export),
+    ctx.slots.register({ slot: 'agents.action' }, MenuImport),
+    ctx.slots.register({ slot: 'agents.action' }, MenuAddTeam),
+    ctx.slots.register({ slot: 'agents.action' }, MenuExport),
     ctx.slots.register({ slot: ENTRY_SLOTS[1] }, Onboarding),
     ctx.slots.register({ slot: RAIL_SLOT }, Rail),
     ctx.slots.register({ slot: AGENT_MENU_SLOT }, ExportAgent),

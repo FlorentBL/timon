@@ -35,12 +35,12 @@ import type {
   PluginMemoryRule, PluginMemoryRuleInput, PluginMemoryRuleFilter, PluginMemoryFileInfo,
   PluginMemoryFile, PluginMemoryTargetScope, PluginMemoryOverview, PluginMemorySearchResult,
   PluginMemoryErrorCode,
-} from './contract/memory.js';
+} from './sdk-contract/memory.js';
 export type {
   PluginMemoryRule, PluginMemoryRuleInput, PluginMemoryRuleFilter, PluginMemoryFileInfo,
   PluginMemoryFile, PluginMemoryTargetScope, PluginMemoryOverview, PluginMemorySearchResult,
   PluginMemoryErrorCode,
-} from './contract/memory.js';
+} from './sdk-contract/memory.js';
 
 export class PluginMemoryError extends Error {
   constructor(readonly code: PluginMemoryErrorCode, message: string) {

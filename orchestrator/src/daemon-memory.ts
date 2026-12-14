@@ -1,7 +1,7 @@
 import { getHeapStatistics } from 'node:v8';
 import { sseGauge } from './sse.js';
-import type { DaemonMemory } from './plugins/contract/system.js';
-export type { DaemonMemory } from './plugins/contract/system.js';
+import type { DaemonMemory } from './plugins/sdk-contract/system.js';
+export type { DaemonMemory } from './plugins/sdk-contract/system.js';
 
 const MB = 1024 * 1024;
 const round = (bytes: number): number => Math.round((bytes / MB) * 10) / 10;

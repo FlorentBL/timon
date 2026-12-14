@@ -5,6 +5,8 @@
 
 > **ProviderGeneratedMedia** = `object`
 
+A picture the daemon kept in the mission's chat; put the list in the turn's `result` as `generated_media`.
+
 ## Properties
 
 ### file

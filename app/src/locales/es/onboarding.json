@@ -383,19 +383,16 @@
       },
       "offer": {
         "title": "Pensado para agencias",
-        "early": "Acceso anticipado a Timon Pro y línea directa con el equipo",
+        "early": "Acceso anticipado a las ofertas para agencias y línea directa con el equipo",
         "partners": "Un lugar en el programa de partners",
-        "discount": "Las 10 primeras agencias seleccionadas obtienen un 50 % de descuento en Timon Pro de por vida.",
-        "consent": "Quiero recibir la oferta para agencias en",
-        "emailLabel": "Dirección de correo para la oferta para agencias",
-        "notice": "Solo esta oferta, enviada por Timon a esta dirección. Puedes retirar tu consentimiento cuando quieras en {settingsPath}.",
-        "invalidEmail": "Introduce una dirección de correo válida o desmarca la casilla.",
-        "failed": "No se ha podido registrar la solicitud de la oferta. Vuelve a intentarlo o desmarca la casilla.",
-        "refused": "Esta dirección ha sido rechazada. Compruébala o desmarca la casilla."
+        "apply": "Solicitar el programa de partners",
+        "sent": "Solicitud enviada",
+        "waiting": "Solicitud registrada: Timon la envía en cuanto tenga conexión.",
+        "notice": "Puedes retirarla cuando quieras en {settingsPath}.",
+        "refused": "Tu solicitud ha sido rechazada. Revísala y vuelve a enviarla."
       },
       "failed": "No se ha podido guardar tu respuesta. Vuelve a intentarlo.",
       "continue": "Continuar",
-      "sending": "Enviando…",
       "pickProfile": "Elige qué te trae por aquí para continuar."
     }
   }

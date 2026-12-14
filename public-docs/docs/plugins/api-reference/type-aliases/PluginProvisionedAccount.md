@@ -5,6 +5,8 @@
 
 > **PluginProvisionedAccount** = `object`
 
+An account created by the account provider, as the core stored it.
+
 ## Properties
 
 ### email

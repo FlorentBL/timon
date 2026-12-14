@@ -37,6 +37,17 @@ Every call is bounded by who is acting:
 
 Errors carry a `code`: `invalid`, `not_found`, `forbidden` and, for agents, `conflict`.
 
+## The two names of an agent
+
+`name` is the agent's identifier: unique, the name of its folder, and what every call of this page takes. `displayName` (API 23) is the name people read on screen: free text of 64 characters at most, on one line, not unique, `null` when the agent only has its identifier. Show `displayName ?? name`, and never address an agent by its display name.
+
+```js
+await ctx.agents.update('hermes.billing', { displayName: 'Billing desk 💶' })   // null clears it
+const shown = (await ctx.agents.list()).map((a) => a.displayName ?? a.name)
+```
+
+A text off the rule (a line break, bidirectional formatting, more than 64 characters) is refused with `invalid`. `ctx.agents.export` carries it.
+
 ## Delete, rename, picture, documents
 
 ```js
@@ -140,11 +151,33 @@ const server = await ctx.mcpServers.get('acme-search')   // headers: { Authoriza
 
 Not to be confused with `ctx.mcp`, which hands an agent on another machine Timon's own tools ([Timon tools for a remote agent](remote-mcp.md)). A server declaration is a command on the host or an endpoint every attached agent calls, so:
 
-- Only `http(s)` servers. Their host must resolve to public addresses, whoever the caller is: not the machine Timon runs on, your local network, a Tailscale network or a link-local address. It is checked again each time an agent starts with the server, and the agent only ever connects to the address that was checked. A `stdio` server (a command on the host) needs a superadmin as the caller of the request, a job never can, and its binary must also be allowed by the operator's `pluginPolicy.exec.allow`: it is empty by default, and Timon's own CLIs and generic launchers (`node`, `sh`…) are never allowed.
+- Only `http(s)` servers, or a route of your own plugin (`plugin`, API 22, below). Their host must resolve to public addresses, whoever the caller is: not the machine Timon runs on, your local network, a Tailscale network or a link-local address. It is checked again each time an agent starts with the server, and the agent only ever connects to the address that was checked. A `stdio` server (a command on the host) needs a superadmin as the caller of the request, a job never can, and its binary must also be allowed by the operator's `pluginPolicy.exec.allow`: it is empty by default, and Timon's own CLIs and generic launchers (`node`, `sh`…) are never allowed.
 - You change or remove only the servers you declared. Servers Timon injects, connectors discovered by the harness and servers added by a person stay out of reach.
 - Secrets are always read back masked (`***`), a superadmin's request included. Writing the masked value back keeps the stored secret as long as the server still points at the same place; if its URL changed, the write is refused.
 - OAuth sign-in is a step with the user in the browser: it is never written through this API.
 - From API 19, you can write a `get` result back after changing a field. `put` ignores what the host stamps or observes (`id`, `mine`, `createdBy`, `source`, `last_status`, `last_seen_at`, `tools_cache`, `tools_cached_at`, `public_only`, `app_slug`). Any other unknown key is still `invalid`, so a misspelt field is not swallowed. Forged OAuth state in a transport is still refused. A server of another kind (an `external` transport) cannot be written.
+
+### A route of your own (API 22)
+
+When your plugin serves MCP tools itself, declare that route instead of an `http` server. Agents then reach it with the identity of their conversation, which your route reads as it reads any request made with a mission's own token:
+
+```js
+ctx.router().post('/mcp', handleMcp)   // your MCP endpoint, /api/plugins/<your id>/mcp
+
+await ctx.mcpServers.put('acme-mail', {
+  name: 'acme_mail',
+  transport: { type: 'plugin', path: '/mcp' },
+})
+// get('acme-mail').transport: { type: 'plugin', plugin_id: '<your id>', path: '/mcp' }
+```
+
+- The server always points at **your** plugin: Timon takes the plugin id from the caller, never from the input. A `plugin_id` read back from `get` is accepted only when it is yours. Neither a person nor an agent can declare such a server, and another plugin cannot change or remove yours.
+- `path` is a path under your prefix: it starts with `/`, holds letters, digits and `. _ ~ -` between single slashes, has no `.` or `..` segment, no query, no fragment and no `%` encoding, and is at most 200 characters.
+- Attach it to your agents as usual (`mcpServers` of `ctx.agents.create` / `update`), or a person attaches it in the app. On the **MCP servers** page it shows read-only, with a delete button.
+- The agent's tool never learns where your plugin lives and holds no credential of yours: it talks to Timon's MCP relay on this machine. For each call, the relay checks the agent, its conversation and that the server is still attached, then hands the request to your router **inside Timon**, at your path. Nothing travels over the network and no token is passed on: the request carries no `Authorization`, cookie or relay token, and `ctx.caller()` answers `{ kind: 'mission' }`, `ctx.user()` the account the conversation acts for, as for a request made with that conversation's own token. A route you keep for a person (it checks `ctx.caller()?.kind === 'person'`) refuses it.
+- Any account allowed to use your plugin can use this server, an ordinary account as well as a superadmin. An agent's own token does not open your routes by itself: it carries a narrower set of rights than its account, without the use of any plugin. For a call through this server only, Timon adds the use of **your** plugin, and only when the conversation's account may use it, under the same rule as that account signed in to Timon. It is added to that one request and stored nowhere: the same token sent straight to your routes is still refused, and your route never sees the use of another plugin, even one whose server is attached to the same agent. The identity stays the conversation's, so a route you keep for a person still refuses it.
+- If that account may not use your plugin, or no longer may, if the account is disabled, if your plugin is disabled or removed, or if the conversation has ended, the agent receives an MCP error saying the server is not connected, never a sign-in challenge. It is checked at every call. A disabled or removed plugin's server is also left out when an agent starts. Deleting the declaration closes the route at the next call.
+- The relay needs the secrets vault, like a server with credentials. A plugin declaring an `apiVersion` below 22 gets `invalid`.
 
 ## Backends
 

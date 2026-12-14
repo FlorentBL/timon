@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import dynamic from 'next/dynamic';
@@ -14,6 +14,8 @@ import { AgentAdd } from './agent-add';
 import { AgentShortcuts } from './agent-shortcuts';
 import { AgentContextMenu, useChangeAvatar, type AgentMenuTarget } from './agent-context-menu';
 import { DuplicateAgentDialog } from '@/components/duplicate-agent-dialog';
+import { RenameAgentDialog } from '@/components/agent-editor/rename-agent-dialog';
+import { AGENTS_CHANGED_EVENT, type AgentRename } from '@/lib/agents-changed';
 import { CustomizeAgentDialog } from './customize-agent-dialog';
 import {
   shownAgent,
@@ -23,7 +25,7 @@ import {
   removeAgent,
   type AgentChatInstance,
 } from './instances';
-import { useAgents, useProjects, agentFace } from './use-agents';
+import { useAgents, useProjects, agentFace, findAgent } from './use-agents';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 
 // Loaded on demand: statically imported, it weighed on every page of the app.
@@ -121,12 +123,22 @@ export function AgentChatCard({
   const changeAvatar = useChangeAvatar();
   const [personnalise, setPersonnalise] = useState<string | null>(null);
   const [duplique, setDuplique] = useState<string | null>(null);
+  const [renameOf, setRenameOf] = useState<string | null>(null);
   const agents = useAgents();
   const projets = useProjects();
 
   const modes = useMemo(() => instanceModes(instance), [instance]);
   const onCard = useMemo(() => new Set(modes.map((m) => m.value.toLowerCase())), [modes]);
   const agent = shownAgent(instance, selection);
+
+  useEffect(() => {
+    const onAgentsChanged = (event: Event) => {
+      const rename = (event as CustomEvent<AgentRename | undefined>).detail;
+      if (rename) setSelection((current) => current === rename.oldName ? rename.newName : current);
+    };
+    window.addEventListener(AGENTS_CHANGED_EVENT, onAgentsChanged);
+    return () => window.removeEventListener(AGENTS_CHANGED_EVENT, onAgentsChanged);
+  }, []);
 
   const changerAgent = useCallback((nom: string) => {
     setSelection(nom);
@@ -185,17 +197,20 @@ export function AgentChatCard({
       {menu && (
         <AgentContextMenu
           target={menu}
+          role={findAgent(agents, menu.agent)?.role}
           onClose={() => setMenu(null)}
           onCustomize={() => setPersonnalise(menu.agent)}
           onChangeAvatar={changeAvatar ? () => changeAvatar(menu.agent) : undefined}
           onEdit={() => openAgentEditor({ agent: menu.agent })}
           onDuplicate={() => setDuplique(menu.agent)}
+          onRename={setRenameOf}
           onRemove={() => retirer(menu.agent)}
           onStop={() => { void arreterAgent(menu.agent); }}
           onMakeMain={() => { void definirOrchestratrice(menu.agent); }}
         />
       )}
       {duplique && <DuplicateAgentDialog source={duplique} onClose={() => setDuplique(null)} />}
+      {renameOf && <RenameAgentDialog agent={renameOf} onClose={() => setRenameOf(null)} />}
       {personnalise && (
         <CustomizeAgentDialog
           agent={personnalise}

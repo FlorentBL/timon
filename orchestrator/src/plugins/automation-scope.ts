@@ -11,8 +11,8 @@
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
 import type { DbViewer } from '../users/owned.js';
 
-import type { PluginAutomationErrorCode } from './contract/automation.js';
-export type { PluginAutomationErrorCode } from './contract/automation.js';
+import type { PluginAutomationErrorCode } from './sdk-contract/automation.js';
+export type { PluginAutomationErrorCode } from './sdk-contract/automation.js';
 
 export class PluginAutomationError extends Error {
   constructor(readonly code: PluginAutomationErrorCode, message: string) {

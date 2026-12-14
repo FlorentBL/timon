@@ -38,6 +38,8 @@ async function setup(can: Record<string, boolean>) {
   const entry = () => dom.window.document.querySelector<HTMLElement>('[data-menu-change-avatar]');
   const done = async () => {
     await React.act(async () => { root.unmount(); });
+    // The menu's focus scope restores focus on the next task.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     dom.window.close();
     for (const [key, d] of saved) { if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key); }
   };
@@ -45,7 +47,7 @@ async function setup(can: Record<string, boolean>) {
 }
 
 const HIERARCHY = {
-  parentOf: new Map(), leadOfWorkspace: new Map(), workspaceOfLead: new Map(),
+  main: null, parentOf: new Map(), leadOfWorkspace: new Map(), workspaceOfLead: new Map(),
   workspaceOfProject: new Map(), leadOfProject: new Map(),
 };
 

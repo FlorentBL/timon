@@ -401,6 +401,23 @@ export const TelemetrySchema = z.object({
   }),
 });
 
+/**
+ * The OAuth client the Google connector signs agents in with (Google's
+ * "desktop app" type, flagged as an AI agent). Official builds carry their
+ * own pair; a source checkout or a fork brings one here, or through
+ * `TIMON_GOOGLE_AGENT_CLIENT_ID` / `TIMON_GOOGLE_AGENT_CLIENT_SECRET`, which
+ * win. A desktop client's secret is not confidential, but it is never logged
+ * nor shown.
+ */
+export const GoogleSchema = z.object({
+  agentClient: z.object({
+    clientId: z.string().min(1).describe("OAuth client ID of a Google Cloud desktop-app client."),
+    clientSecret: z.string().min(1).describe("Client secret of that client, sent only to Google's token endpoint."),
+    testing: z.boolean().default(false).describe("Whether the client's consent screen is still in Testing, where Google asks to reconnect every 7 days."),
+  }).optional().describe("Google OAuth client used to connect Gmail, Calendar and Drive for agents; official builds carry their own."),
+  confirmedActions: z.boolean().default(false).describe("Let missions someone is watching use Google's tools that ask a confirmation first (sending mail, deleting an event, sharing a file); needs an agent provider that relays MCP confirmations. Unattended missions never get them."),
+});
+
 export const TimonConfigSchema = z.object({
   version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION).describe("Configuration schema version."),
   profile: ProfileSchema.default(() => profileForPlatform(process.platform)).describe("Host platform profile; defaults to the profile of the running operating system."),
@@ -430,6 +447,7 @@ export const TimonConfigSchema = z.object({
   secrets: SecretsSchema.prefault({}).describe("Secret injection and master-key storage preferences."),
   ui: UiSchema.prefault({}).describe("Instance UI visibility and home preferences."),
   telemetry: TelemetrySchema.prefault({}).describe("Anonymous usage statistics sent to the Timon team."),
+  google: GoogleSchema.prefault({}).describe("Google connector for agents."),
   /** Overrides of the `settings.ts` registry, same `TIMON_*` keys. */
   settings: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}).describe("Registry overrides keyed by setting name; environment overrides still take precedence."),
 });

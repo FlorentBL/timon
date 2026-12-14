@@ -5,6 +5,8 @@
 
 > **LaunchStrategy** = `object`
 
+Builds the command of one launch. The daemon spawns it: a provider describes, it never holds a process.
+
 ## Methods
 
 ### launch()

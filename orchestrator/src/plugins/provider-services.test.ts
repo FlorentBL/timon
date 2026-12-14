@@ -13,7 +13,7 @@ import { chmodSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
-import { createFakeCli } from '../../../packages/sdk/src/testing/fake-cli.js';
+import { createFakeCli } from '../../../packages/provider-testing/src/fake-cli.js';
 
 const { readManifest } = await import('./manifest.js');
 const { createPluginContext, daemonHost } = await import('./context.js');

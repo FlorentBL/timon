@@ -6,6 +6,10 @@
   "type": "module",
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/provider-testing": "^0.31.0",
+    "@timon-ai/sdk": "^0.31.0"
+  },
   "timon": {
     "id": "remote-backend-example",
     "apiVersion": 12,

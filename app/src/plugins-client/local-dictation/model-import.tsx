@@ -152,7 +152,7 @@ export function ModelImport({ models }: { models: readonly ModelListing[] | null
               // i18n-exempt: language codes
               placeholder="fr, en"
               aria-invalid={invalidLanguages}
-              className="h-8 w-full max-w-xs rounded-md bg-muted/60 px-2.5 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="h-8 w-full max-w-xs rounded-md bg-muted/60 px-2.5 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
             />
             <span className={`block text-[12px] ${invalidLanguages ? 'text-destructive' : 'text-muted-foreground'}`}>
               {t(invalidLanguages ? 'dictation.import.languagesInvalid' : 'dictation.import.languagesHint')}

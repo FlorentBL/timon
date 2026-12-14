@@ -35,6 +35,8 @@ export type LayoutOptions = {
   /** Frames of the previous layout, keyed by constellation root (cf.
    *  `framesOf`). A constellation found there keeps its centre. */
   previous?: ReadonlyMap<string, Frame> | null;
+  /** Keep a renamed node in its previous alphabetical slot until the canvas closes. */
+  orderKey?: (id: string) => string;
 };
 
 /** Where a constellation sits: its root's centre and the disc it claims. */
@@ -90,6 +92,11 @@ type Tree = {
 };
 
 export function layoutForest(ids: readonly string[], links: readonly LayoutLink[], opts: LayoutOptions): Map<string, Placement> {
+  const compare = (a: string, b: string): number => {
+    const left = opts.orderKey?.(a) ?? a;
+    const right = opts.orderKey?.(b) ?? b;
+    return left < right ? -1 : left > right ? 1 : a < b ? -1 : a > b ? 1 : 0;
+  };
   const k = opts.scale;
   const known = new Set(ids);
   const parentOf = new Map<string, string>();
@@ -118,7 +125,7 @@ export function layoutForest(ids: readonly string[], links: readonly LayoutLink[
     }
   };
   roots.forEach(reach);
-  for (const id of [...ids].sort()) {
+  for (const id of [...ids].sort(compare)) {
     if (reached.has(id)) continue;
     roots.push(id);
     reach(id);
@@ -139,7 +146,7 @@ export function layoutForest(ids: readonly string[], links: readonly LayoutLink[
   const trees = new Map<string, Tree>();
   const build = (id: string, depth: number, seen: Set<string>): Tree => {
     seen.add(id);
-    const kids = (childrenOf.get(id) ?? []).filter((c) => !seen.has(c)).sort();
+    const kids = (childrenOf.get(id) ?? []).filter((c) => !seen.has(c)).sort(compare);
     // Claim the kids before descending, so a node reached twice stays with
     // its first parent.
     kids.forEach((c) => seen.add(c));
@@ -223,7 +230,7 @@ export function layoutForest(ids: readonly string[], links: readonly LayoutLink[
     const min = claim + FAN_CLAIM * k;
     const step = 6 * k;
     const placedKids: Pt[] = [];
-    const fans = ids.filter((id) => trees.get(id)!.fan).sort();
+    const fans = ids.filter((id) => trees.get(id)!.fan).sort(compare);
     for (const id of fans) {
       const t = trees.get(id)!;
       const others = [...ids.filter((m) => m !== id).map((m) => local.get(m)!), ...placedKids];
@@ -254,13 +261,13 @@ export function layoutForest(ids: readonly string[], links: readonly LayoutLink[
   // packSiblings puts the first circle at the origin: the main agent's
   // constellation, then the largest ones around it, alphabetical on a tie.
   const rank = (c: { id: string }) => (c.id === opts.preferCenter ? 0 : 1);
-  circles.sort((a, b) => (rank(a) - rank(b)) || (b.r - a.r) || (a.id < b.id ? -1 : 1));
+  circles.sort((a, b) => (rank(a) - rank(b)) || (b.r - a.r) || compare(a.id, b.id));
   packSiblings(circles);
   const first = circles[0];
   const ox = opts.cx - (first?.x ?? 0);
   const oy = opts.cy - (first?.y ?? 0);
   circles.forEach((c) => { c.x += ox; c.y += oy; });
-  if (opts.previous?.size) settle(circles, opts.previous);
+  if (opts.previous?.size) settle(circles, opts.previous, compare);
   for (const c of circles) {
     const cx = c.x;
     const cy = c.y;
@@ -292,7 +299,7 @@ export function layoutForest(ids: readonly string[], links: readonly LayoutLink[
  * that grew holds its ground and its neighbours make room; one never seen
  * before (a new agent) keeps its packed spot and moves first.
  */
-function settle(circles: Array<{ id: string; x: number; y: number; r: number }>, previous: ReadonlyMap<string, Frame>) {
+function settle(circles: Array<{ id: string; x: number; y: number; r: number }>, previous: ReadonlyMap<string, Frame>, compare: (a: string, b: string) => number) {
   const mobility = new Map<string, number>();
   for (const c of circles) {
     const prev = previous.get(c.id);
@@ -301,7 +308,7 @@ function settle(circles: Array<{ id: string; x: number; y: number; r: number }>,
     c.y = prev.y;
     mobility.set(c.id, c.r > prev.r + 0.5 ? 0 : 1);
   }
-  const ordered = [...circles].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const ordered = [...circles].sort((a, b) => compare(a.id, b.id));
   for (let pass = 0; pass < 200; pass++) {
     let moved = false;
     for (let i = 0; i < ordered.length; i++) {

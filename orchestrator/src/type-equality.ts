@@ -1,6 +1,6 @@
 /**
  * Compile-time type equality, for the guards that keep the hand-written plugin
- * contract (`plugins/contract/`) and the constant or schema it describes in
+ * contract (`packages/sdk/src/contract/`) and the constant or schema it describes in
  * step (TODO #512). The contract cannot derive its unions from the runtime
  * (`typeof X[number]`, `z.infer`): it would import the implementation into the
  * public SDK. So it spells them out, and the implementation proves at

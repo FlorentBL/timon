@@ -20,9 +20,11 @@ import { useSyncExternalStore, type ComponentType } from 'react';
 import { Tile } from '@/components/tile';
 import type { WidgetProps } from '@/components/widget-host/widget-props';
 import { t } from '@/lib/i18n';
+import { AGENTS_CHANGED_EVENT, type AgentRename } from '@/lib/agents-changed';
 import {
   subscribeInstances,
   loadInstances,
+  renameInstanceAgents,
   saveInstance,
   currentInstances,
   deleteInstance,
@@ -168,6 +170,15 @@ export const agentChatClient: BundledClientPlugin = {
     };
 
     ctx.onDispose(subscribeInstances(synchroniser));
+    if (typeof window !== 'undefined') {
+      const browser = window;
+      const onAgentsChanged = (event: Event) => {
+        const rename = (event as CustomEvent<AgentRename | undefined>).detail;
+        if (rename) renameInstanceAgents(rename);
+      };
+      browser.addEventListener(AGENTS_CHANGED_EVENT, onAgentsChanged);
+      ctx.onDispose(() => browser.removeEventListener(AGENTS_CHANGED_EVENT, onAgentsChanged));
+    }
     synchroniser();
     void loadInstances();
   },

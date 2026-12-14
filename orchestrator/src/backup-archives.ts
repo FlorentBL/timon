@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { TIMON_HOME } from './paths.js';
 import { formatBytes, freeBytes } from './storage-failure.js';
-import type { BackupArchive } from './plugins/contract/backup.js';
+import type { BackupArchive } from './plugins/sdk-contract/backup.js';
 
 export const BACKUP_ARCHIVE_RE = /^timon-(\d{4})-(\d{2})-(\d{2})\.tar\.gz$/;
 export const BACKUP_PARTIAL_SUFFIX = '.partial';

@@ -5,6 +5,8 @@
 
 > **AcpCardAnswer** = `object`
 
+One question's answer: the ids of the options picked, and the text typed (`null` when none).
+
 ## Properties
 
 ### selected

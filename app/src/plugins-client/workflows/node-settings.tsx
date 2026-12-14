@@ -8,6 +8,7 @@
  * live catalogues (`/api/ui/backends/catalog`, `/api/ui/agents`,
  * `/api/ui/skills`, `/api/ui/mcp`) — PRD invariant §12.9.
  */
+import { useAgentLabels } from '@/lib/agent-label';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronLeft, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,7 +37,7 @@ const CRON_PRESETS: { key: string; expr: string }[] = [
 ];
 
 const INPUT = 'h-8 text-xs';
-const SELECT = 'h-8 w-full rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+const SELECT = 'h-8 w-full rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]';
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -186,6 +187,7 @@ export function nodeModelPatch(catalog: BackendCatalog, effort: unknown, next: M
 }
 
 function AgentIdentity({ config, onChange }: { config: Record<string, unknown>; onChange: (config: Record<string, unknown>) => void }) {
+  const labelOf = useAgentLabels();
   const catalog = useBackendCatalog();
   const catalogues = useCatalogues();
   const identity = (config.identity && typeof config.identity === 'object' ? config.identity : {}) as Record<string, unknown>;
@@ -216,7 +218,7 @@ function AgentIdentity({ config, onChange }: { config: Record<string, unknown>; 
         <Field label={t('workflows.agentRef')} hint={t('workflows.agentRefHint')}>
           <select className={SELECT} value={typeof config.ref === 'string' ? config.ref : ''} onChange={(event) => set({ ref: event.target.value })}>
             <option value="">—</option>
-            {catalogues.agents.map((agent) => <option key={agent.name} value={agent.name}>{agent.name}</option>)}
+            {catalogues.agents.map((agent) => <option key={agent.name} value={agent.name}>{labelOf(agent.name)}</option>)}
           </select>
         </Field>
       ) : (

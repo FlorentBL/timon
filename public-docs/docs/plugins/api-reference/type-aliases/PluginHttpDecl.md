@@ -5,6 +5,8 @@
 
 > **PluginHttpDecl** = `object`
 
+The hosts the plugin will reach, shown at install.
+
 ## Properties
 
 ### hosts

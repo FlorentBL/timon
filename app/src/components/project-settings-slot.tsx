@@ -2,7 +2,7 @@
 
 /**
  * `project.settings` (client API 19): the rows plugins add to a project's
- * settings, in the project's window, under one short label ("Integrations").
+ * settings, in the project's window, as its last section ("Integrations").
  *
  * Each occupant paints ONE row of the settings grammar: a title and a status
  * line on the left, one action on the right, the rest in a "…" menu; a form
@@ -35,9 +35,10 @@ export function ProjectSettingsSlot({ project }: { project: string }): React.Rea
   const value = useMemo(() => ({ project }), [project]);
   if (entries.length === 0) return null;
   return (
-    <section data-project-settings="" className="flex flex-col gap-1.5 has-[>div:empty]:hidden">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t('projectsPage.integrations')}</div>
-      <div className="flex flex-col gap-1 rounded-lg bg-muted/40 p-1">
+    // The label and the card of the panel's other sections (`PanelSection`): the panel is one scroll of them.
+    <section data-project-settings="" aria-label={t('projectsPage.integrations')} className="flex flex-col gap-2 has-[>div:empty]:hidden">
+      <div className="flex min-h-7 items-center text-[13px] font-medium text-muted-foreground">{t('projectsPage.integrations')}</div>
+      <div className="flex flex-col gap-0.5 rounded-xl bg-muted p-1">
         <ProjectSettingsContext.Provider value={value}>{renderSlotEntries(entries)}</ProjectSettingsContext.Provider>
       </div>
     </section>

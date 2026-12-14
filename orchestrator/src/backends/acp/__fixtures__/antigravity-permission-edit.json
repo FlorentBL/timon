@@ -1,0 +1,15 @@
+{
+  "_source": "agy 1.5.25 (`agy acp`, session mode default), 05/12/2026: the toolCall of a real session/request_permission for a write into a sibling folder, its paths replaced by placeholders. agy titled it relative to the session's cwd and named the file absolute in `locations`, `rawInput.Path` and the diff.",
+  "toolCall": {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_16429935376732747308",
+    "name": "write_file",
+    "args": { "Content": "ok", "Path": "<NEIGHBOUR>/auto-agy.txt" },
+    "status": "pending",
+    "kind": "edit",
+    "title": "File ../<NEIGHBOUR_NAME>/auto-agy.txt",
+    "locations": [{ "path": "<NEIGHBOUR>/auto-agy.txt" }],
+    "rawInput": { "Content": "ok", "Path": "<NEIGHBOUR>/auto-agy.txt" },
+    "content": [{ "type": "diff", "path": "<NEIGHBOUR>/auto-agy.txt", "newText": "ok" }]
+  }
+}

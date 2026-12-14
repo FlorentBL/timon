@@ -1,0 +1,17 @@
+{
+  "projectSections": {
+    "unsorted": "À ranger",
+    "counts": "{projects, plural, one {# projet} other {# projets}} · {agents, plural, one {# agent} other {# agents}}",
+    "working": "{count, number} au travail",
+    "lead": "Agent principal : {name}",
+    "curve": "{count, plural, one {# mission} other {# missions}} sur les 7 derniers jours",
+    "edit": "Modifier",
+    "empty": "Aucun projet pour l’instant.",
+    "emptyDrop": "Aucun projet pour l’instant. Déposez ici la carte d’un projet pour le ranger dans ce workspace.",
+    "asleepSince": "Aucune activité depuis plus de 30 jours",
+    "show": "Afficher {count, plural, one {# projet endormi} other {# projets endormis}}",
+    "fold": "Replier {count, plural, one {# projet endormi} other {# projets endormis}}",
+    "collapse": "Replier",
+    "expand": "Déplier"
+  }
+}

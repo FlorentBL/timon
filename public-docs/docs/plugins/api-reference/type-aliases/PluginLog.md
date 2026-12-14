@@ -5,6 +5,8 @@
 
 > **PluginLog** = `object`
 
+Log, storage, settings and host execution shapes of `PluginContext`.
+
 ## Methods
 
 ### error()

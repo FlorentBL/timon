@@ -17,11 +17,15 @@
 
 > **mine**: `boolean`
 
+Created by THIS plugin: `put` and `rm` accept it.
+
 ***
 
 ### product
 
 > **product**: `boolean`
+
+A skill of the product: read-only for every plugin.
 
 ***
 

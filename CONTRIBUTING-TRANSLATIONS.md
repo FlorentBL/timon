@@ -172,6 +172,7 @@ space before `:` `?` `!` `;`, quotes « … ».
 | agent, mission, workflow, routine, widget, plugin, skill, cockpit, backend | identical | masculine: `l'agent`, `le skill`, `le workflow` |
 | task | tâche | `task` survives in older Kanban messages; write `tâche` in new ones |
 | project | projet | |
+| workspace (a group of projects) | workspace | masculine: `le workspace`. Never « espace de travail », nor the former « pôle »: both are refused by `app/src/lib/workspace-vocabulary.test.ts` |
 | island | îlot | |
 | team (of agents, of bots) | équipe | `team` survives in the Bots rail |
 | turn (of an agent) | tour | |
@@ -323,7 +324,7 @@ Japanese brackets `「」` around a quoted name, `？` after a question, ASCII
 | machine | マシン | device | デバイス |
 | inbox | 受信箱 | notification | 通知 |
 | dictation | 音声入力 | annotation | 注釈 |
-| compact (a conversation) | 圧縮 | pole | ポール |
+| compact (a conversation) | 圧縮 | | |
 
 ### 한국어 (`ko`)
 
@@ -356,7 +357,7 @@ space before `:`.
 | device | 기기 | inbox | 받은편지함 |
 | notification | 알림 | dictation | 받아쓰기 |
 | annotation | 주석 | compact (a conversation) | 압축 |
-| pole | 폴 | attach (a skill) | 연결 |
+| attach (a skill) | 연결 | | |
 
 ### Deutsch (`de`)
 

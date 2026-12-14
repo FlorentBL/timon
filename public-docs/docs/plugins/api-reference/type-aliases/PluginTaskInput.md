@@ -5,11 +5,16 @@
 
 > **PluginTaskInput** = `object`
 
+A new task, aligned on `kanban_add`. `agent` is required unless `mirror`.
+`scheduledAt` is a Unix timestamp in MILLISECONDS.
+
 ## Properties
 
 ### agent?
 
 > `optional` **agent?**: `string`
+
+Agent that will run it. Optional for a mirror task (a label is stored).
 
 ***
 
@@ -22,6 +27,8 @@
 ### base?
 
 > `optional` **base?**: `string` \| `null`
+
+Git branch a `code` task's worktree starts from.
 
 ***
 
@@ -41,11 +48,15 @@
 
 > `optional` **extraAllowedTools?**: `string`[]
 
+Tools the agent already holds; none it lacks.
+
 ***
 
 ### extraMcp?
 
 > `optional` **extraMcp?**: `string`[]
+
+MCP servers the agent already declares; none the agent lacks.
 
 ***
 
@@ -58,6 +69,8 @@
 ### fallbackBackend?
 
 > `optional` **fallbackBackend?**: `string` \| `null`
+
+Explicit fallback for THIS task; `none` refuses any automatic fallback.
 
 ***
 
@@ -77,11 +90,17 @@
 
 > `optional` **mirror?**: `boolean`
 
+Make the task the inert image of an external ticket: never dispatched, its
+closure chains no review, doc or wake-up. Set at creation, never changed.
+Not combinable with `groupId`, `todoId`, `pipeline`, `base` or overrides.
+
 ***
 
 ### model?
 
 > `optional` **model?**: `string` \| `null`
+
+LLM for this task; the backend must be registered, the model fit it.
 
 ***
 
@@ -89,17 +108,24 @@
 
 > `optional` **permissionMode?**: `string` \| `null`
 
+Judged against the assigned agent's own mode: never above it.
+
 ***
 
 ### pipeline?
 
 > `optional` **pipeline?**: `string` \| `null`
 
+`full` (default), `code-self` or `code-group`.
+
 ***
 
 ### planGroup?
 
 > `optional` **planGroup?**: `string` \| `null`
+
+Group of the series plan (≤ 60 chars): the task and the chain
+ after it resolve their LLM and fallback on the group's rules first.
 
 ***
 
@@ -125,6 +151,8 @@
 
 > `optional` **silentReturn?**: `boolean`
 
+The work return never goes up to the orchestrator.
+
 ***
 
 ### title
@@ -136,6 +164,8 @@
 ### todoId?
 
 > `optional` **todoId?**: `number`
+
+TO DO idea this task works on; only an idea the caller owns.
 
 ***
 

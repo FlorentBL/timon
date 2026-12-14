@@ -21,6 +21,7 @@ import { settingInt } from '../../settings.js';
 import { hostFiles, type HostFiles } from '../../terminal-host/protocol.js';
 import { nodePtySpawner } from '../../terminal-host/pty.js';
 import { TerminalSessions } from '../../terminal-host/sessions.js';
+import { expireStaleCommandRequests } from './command-requests.js';
 import { HostedSessions } from './hosted.js';
 import { createUpgradeHandler, registerRoutes } from './routes.js';
 import { localStore, type SessionStore } from './store.js';
@@ -70,7 +71,26 @@ async function launchHost(host: Host, files: HostFiles): Promise<{ via: string }
   return { via: started.via };
 }
 
+const EXPIRY_SWEEP_MS = 60 * 60 * 1000;
+
+function sweepCommandRequests(): void {
+  try {
+    const expired = expireStaleCommandRequests();
+    if (expired) console.log(`[terminal-web] ${expired} command request(s) left pending for a week closed`);
+  } catch (err) {
+    console.warn('[terminal-web] command request sweep failed:', (err as Error).message);
+  }
+}
+
 export function apply(ctx: Context): void {
+  // A card nobody answered does not wait forever (`COMMAND_REQUEST_TTL_MS`).
+  ctx.effect(() => {
+    sweepCommandRequests();
+    const timer = setInterval(sweepCommandRequests, EXPIRY_SWEEP_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  });
+
   const idleMs = (): number => Math.max(1, settingInt('TIMON_TERMINAL_WEB_IDLE_MIN')) * 60_000;
   const local = (): TerminalSessions => new TerminalSessions({ spawn: nodePtySpawner, idleMs });
   const host = ctx.host as Host;

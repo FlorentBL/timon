@@ -11,17 +11,23 @@
 
 > **archives**: [`PluginBackupArchive`](PluginBackupArchive.md)[]
 
+Newest first.
+
 ***
 
 ### cron
 
 > **cron**: `string`
 
+Cron expression of the backup routine.
+
 ***
 
 ### dir
 
 > **dir**: `string`
+
+Folder of the archives, on the machine.
 
 ***
 
@@ -35,6 +41,8 @@
 
 > **keep**: `number`
 
+How many archives are kept (setting `TIMON_BACKUP_KEEP`).
+
 ***
 
 ### lastRunAt
@@ -46,6 +54,8 @@
 ### maxAgeDays
 
 > **maxAgeDays**: `number`
+
+Archives older than this many days are dropped; 0 = no age limit.
 
 ***
 

@@ -43,8 +43,9 @@ timon plugin add ./examples/plugin-provider-cursor
 
 and confirm the permission it asks for (`backends:register`). Authorize the program as below. The install loop itself has not
 been exercised end to end on a real installation: the tests load the package through the plugin context, not through the
-CLI. To *develop* the plugin (run its tests), add the SDK to your project's development dependencies from your developer
-distribution; it is not on the public npm registry.
+CLI. To *develop* the plugin (run its tests), add `@timon-ai/provider-testing` to your project's development dependencies
+(a test-only package, AGPL-3.0 with the plugin exception, never shipped with the plugin), next to `@timon-ai/sdk` (MIT):
+`npm install --save-dev @timon-ai/sdk @timon-ai/provider-testing`.
 
 Install Cursor's CLI and sign in **first**, in a terminal on the machine that runs the daemon:
 
@@ -115,9 +116,9 @@ node --test test/conformance.test.mjs
 
 ## Tests
 
-`test/conformance.test.mjs` runs the SDK's conformance bench (`@timon-ai/sdk/testing`) on the provider, then the ACP checks —
+`test/conformance.test.mjs` runs the conformance bench (`@timon-ai/provider-testing`) on the provider, then the ACP checks —
 `loadAcpScript`, `createAcpReplayPeer`, `acpSessionChecks` — which play the fixtures as a scripted Cursor over in-memory pipes:
 launch line, session and the MCP servers it declares, a turn, the permission round trip (with and without option kinds),
 the sign-in message, `authenticate`, the model probe, and Cursor's two blocking requests through a card
 (`session-ask-question.jsonl`, `session-create-plan.jsonl`). No Cursor, no account, no network. It runs from the repository's test suite
-(through `packages/sdk/scripts/verify-consumer.mjs`, against the built SDK package, as an outside author would).
+(through `packages/provider-testing/scripts/verify-consumer.mjs`, against the built packages, as an outside author would).

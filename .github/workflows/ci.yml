@@ -273,3 +273,55 @@ jobs:
       - name: Build
         working-directory: public-docs
         run: npm run build
+
+  # The two packages release.yml publishes on npm, checked as it builds them:
+  # @timon-ai/sdk and @timon-ai/provider-testing built, staged in a project
+  # outside the repository and type-checked and run there (verify-consumer),
+  # packed without being written, and the SDK's dist/ held to MIT files of its
+  # own. Not a required check; skipped when only inert content changed, and on
+  # a push whose tree its pull request tested.
+  npm-packages:
+    name: npm packages
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && (needs.changes.outputs.suites == 'guards' || github.event_name == 'push' && needs.changes.outputs.suites == 'tested')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: orchestrator/package-lock.json
+      # Both builds use the daemon's TypeScript; the consumer checks stage the
+      # type packages from orchestrator/node_modules.
+      - name: Install the daemon
+        working-directory: orchestrator
+        run: npm ci --include=dev
+      - name: Temporary Timon home
+        run: echo "TIMON_HOME=${RUNNER_TEMP}/timon-home" >> "$GITHUB_ENV"
+      - name: Build and check the SDK as a plugin author gets it
+        working-directory: packages/sdk
+        run: |
+          npm run build
+          npm run verify-consumer
+      - name: Build and check the provider bench as a plugin author gets it
+        working-directory: packages/provider-testing
+        run: |
+          npm run build
+          npm run verify-consumer
+      - name: Pack both packages without writing them
+        run: |
+          for package in sdk provider-testing; do
+            (cd "packages/$package" && npm pack --dry-run --ignore-scripts)
+          done
+      # dist/ of the SDK is MIT through and through (no file of the daemon, no
+      # AGPL notice), and npm pack ships what a publication needs and nothing
+      # else.
+      - name: The SDK's dist is MIT only, and the archives hold what they should
+        working-directory: orchestrator
+        run: npm test -- src/backends/sdk-mit-dist.test.ts src/backends/sdk-publish.test.ts

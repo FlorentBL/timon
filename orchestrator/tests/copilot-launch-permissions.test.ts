@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import type { ProviderPluginContext } from '../../packages/sdk/src/provider.js';
-import { bindDialect, createProviderContext, spawnOptions } from '../../packages/sdk/src/testing/index.js';
+import { bindDialect, createProviderContext, spawnOptions } from '../../packages/provider-testing/src/index.js';
 
 const { apply } = await import('../official-providers/provider-copilot/lib/index.js') as {
   apply(ctx: ProviderPluginContext): void;

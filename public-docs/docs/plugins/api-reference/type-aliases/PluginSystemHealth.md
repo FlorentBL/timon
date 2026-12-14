@@ -17,6 +17,8 @@
 
 > **instance**: `string`
 
+Digest of the data directory, as the public probe gives it.
+
 ***
 
 ### liveMissions

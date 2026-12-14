@@ -5,6 +5,8 @@
 
 > **PluginTeam** = `object`
 
+A team of bots: a label on agents that bounds who they may talk to.
+
 ## Properties
 
 ### color

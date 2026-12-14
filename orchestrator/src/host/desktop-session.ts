@@ -60,8 +60,11 @@ export type SessionExec = (name: string, args: string[]) => { code: number; stdo
  * Linux: does the account this process runs under have a desktop session? The installing
  * shell's own variables are not enough: an SSH login to a workstation has no DISPLAY either.
  * The user's systemd manager holds the variables a graphical login exported to it, and logind
- * names the account's graphical session (`Display`) even when the desktop did not export them.
- * Any one signal is enough; a probe that cannot run says nothing, and a server answers no to all.
+ * names the account's primary session (`Display`) even when the desktop did not export them.
+ * That session counts only if its own type is graphical: with no desktop, logind elects a `tty`
+ * session instead, which is what an SSH login is, and a server administered over SSH has no
+ * desktop. Any one signal is enough; a probe that cannot run says nothing, and a server answers
+ * no to all.
  *
  * A running display manager is no signal: it is machine-wide, and a dedicated account with no
  * desktop on a workstation would be taken for the person whose desktop it is. An account that
@@ -76,7 +79,9 @@ export function linuxGraphicalSession(env: NodeJS.ProcessEnv, exec: SessionExec,
     } catch { return ''; }
   };
   if (EXPORTED_DISPLAY.test(ask('systemctl', SHOW_ENVIRONMENT))) return true;
-  return uid !== undefined && GRAPHICAL_LOGIN.test(ask('loginctl', userDisplay(uid)));
+  if (uid === undefined) return false;
+  const session = primarySession(ask('loginctl', userDisplay(uid)));
+  return session !== null && GRAPHICAL_TYPE.test(ask('loginctl', sessionType(session)));
 }
 
 /** `SessionExec` on `spawnSync`, bounded: a `systemd --user` that hangs costs two seconds, once. */
@@ -98,9 +103,16 @@ export function linuxHasDesktop(): boolean {
 
 const EXPORTED_DISPLAY = /^(?:DISPLAY|WAYLAND_DISPLAY)=\S/m;
 const SHOW_ENVIRONMENT = ['--user', 'show-environment'];
-/** logind's `Display` is the account's graphical session id, empty when it has none. */
-const GRAPHICAL_LOGIN = /^Display=\S/m;
+/**
+ * logind's `Display` is the account's primary session id, empty when it has none. It is a
+ * graphical session when the account has one, and a text one (an SSH login) otherwise.
+ */
+const PRIMARY_SESSION = /^Display=(\S+)/m;
+/** The session types a desktop runs in; `tty` and `unspecified` have no window to show. */
+const GRAPHICAL_TYPE = /^Type=(?:x11|wayland|mir)\s*$/m;
 const userDisplay = (uid: number): string[] => ['show-user', String(uid), '--property=Display'];
+const sessionType = (session: string): string[] => ['show-session', session, '--property=Type'];
+const primarySession = (out: string): string | null => PRIMARY_SESSION.exec(out)?.[1] ?? null;
 const currentUid = (): number | undefined => process.getuid?.();
 
 /** `SessionExec` that does not hold the event loop: what a daemon asks with. */
@@ -123,5 +135,7 @@ export async function linuxGraphicalSessionAsync(
     } catch { return ''; }
   };
   if (EXPORTED_DISPLAY.test(await ask('systemctl', SHOW_ENVIRONMENT))) return true;
-  return uid !== undefined && GRAPHICAL_LOGIN.test(await ask('loginctl', userDisplay(uid)));
+  if (uid === undefined) return false;
+  const session = primarySession(await ask('loginctl', userDisplay(uid)));
+  return session !== null && GRAPHICAL_TYPE.test(await ask('loginctl', sessionType(session)));
 }

@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   isModuleOn,
-  isPageSurfaceAllowed,
+  isPageRouteAllowed,
   PAGE_MODULE,
   useCapabilities,
 } from '@/lib/capabilities';
@@ -51,6 +51,8 @@ export function ModulePageGate({ children }: { children: React.ReactNode }): Rea
   }
   const required = PAGE_MODULE[pathname];
   if (required && !isModuleOn(caps, required)) return <PluginOffScreen path={pathname} />;
-  if (!isPageSurfaceAllowed(caps, pathname)) return <ForbiddenScreen />;
+  // A route may hold a former page as one of its views (`/agents` and its
+  // Projects view): that page's grant opens it, and each view checks its own.
+  if (!isPageRouteAllowed(caps, pathname)) return <ForbiddenScreen />;
   return <>{children}</>;
 }

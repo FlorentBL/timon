@@ -20,6 +20,7 @@ import { isAutonomousMission, missionPermissionModel } from '../../agent.js';
 import { loadConfig } from '../../agent-config.js';
 import type { PermissionModel } from '../../backends/types.js';
 import { MediaError, explainPathRefusal, parseMediaPath, resolveMissionPath } from '../../chat-media.js';
+import { splitCardMessage } from '../../chat-post.js';
 import { dbApi, type MissionRow } from '../../db.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { forbidden, viewerFromRequest, isPersonAuth } from '../../users/identity.js';
@@ -143,9 +144,11 @@ export function registerRoutes(app: Router, opts: UiDocumentRouteOptions = {}): 
   app.post('/api/ui-documents', async (req, res) => {
     const auth = req.auth;
     if (!auth) { res.status(401).json({ error: 'unauthorized' }); return; }
-    const parsed = CreateBody.safeParse(req.body ?? {});
+    const card = splitCardMessage(req.body);
+    if (!card.ok) { res.status(400).json({ error: 'invalid_request', message: card.defect }); return; }
+    const parsed = CreateBody.safeParse(card.rest);
     if (!parsed.success) {
-      res.status(400).json({ error: 'invalid_request', message: 'expected { title, html | path, reply?, height?, mission_id? }' });
+      res.status(400).json({ error: 'invalid_request', message: 'expected { title, html | path, reply?, height?, mission_id?, message? }' });
       return;
     }
     const body = parsed.data;
@@ -172,6 +175,11 @@ export function registerRoutes(app: Router, opts: UiDocumentRouteOptions = {}): 
       // The owner showing a page to themself expects no answer from it (D3).
       if (body.reply) {
         res.status(400).json({ error: 'invalid_request', message: 'a document shown by its owner is display only' });
+        return;
+      }
+      // Posted as the agent's prose: an owner's own document has no agent to speak for.
+      if (card.message) {
+        res.status(400).json({ error: 'invalid_request', message: 'message is an agent\'s explanation of its card' });
         return;
       }
       origin = { kind: 'user', id: auth.user.id };
@@ -201,6 +209,7 @@ export function registerRoutes(app: Router, opts: UiDocumentRouteOptions = {}): 
     }
     const created = createUiDocument({
       id: randomUUID(), mission, origin, title: body.title, html, height: body.height ?? null, expectsReply: body.reply === true,
+      message: card.message,
     });
     if (!created.ok) {
       res.status(created.status).json({

@@ -8,8 +8,8 @@
 import { capabilitiesPayload } from '../kernel/capabilities.js';
 import type { AdminCallerScope } from './admin-support.js';
 
-import type { PluginEdition } from './contract/edition.js';
-export type { PluginEdition } from './contract/edition.js';
+import type { PluginEdition } from './sdk-contract/edition.js';
+export type { PluginEdition } from './sdk-contract/edition.js';
 
 export type ScopedLicense = { edition(): PluginEdition };
 

@@ -22,3 +22,5 @@
 ### project?
 
 > `optional` **project?**: `string`
+
+Project slug of the agent that asks.

@@ -17,7 +17,7 @@ import {
 import { partialTextDelta, streamJsonUser } from './stream-json.js';
 import { rateLimitFromEvent } from '../../rate-limit.js';
 
-const kit = await import('../../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../../packages/provider-testing/src/index.js');
 const codexPlugin = await import('../../../official-providers/provider-codex/lib/index.js') as { apply(ctx: unknown): void };
 const codexCtx = kit.createProviderContext();
 codexPlugin.apply(codexCtx);
@@ -70,7 +70,7 @@ test('the factories write what the codex dialect writes', () => {
   );
   assert.deepEqual(
     codex({ type: 'turn.completed', usage: { input_tokens: 5, cached_input_tokens: 2, output_tokens: 3 } }),
-    [resultSuccessEvent({ usage: { inputTokens: 5, outputTokens: 3, cacheReadInputTokens: 2 } })],
+    [(({ type, payload }) => ({ type, payload: { ...(payload as object), usage_scope: 'session' } }))(resultSuccessEvent({ usage: { inputTokens: 5, outputTokens: 3, cacheReadInputTokens: 2 } }))],
   );
   assert.deepEqual(
     codex({ type: 'turn.failed', error: { message: 'boom' } }),

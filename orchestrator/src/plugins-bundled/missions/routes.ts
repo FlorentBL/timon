@@ -10,16 +10,17 @@
  */
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
-import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isRunning, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, turnPreparing, whileTurnPrepares } from '../../agent.js';
+import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, turnPreparing, whileTurnPrepares } from '../../agent.js';
 import { missionModel } from '../../agent-config.js';
 import { sendAgentMessage, CrossTeamError, UnknownAgentError, UnknownMissionError, InvalidReplyError } from '../../agent-messages.js';
 import { cooldownReason, fallbackFor } from '../../backend-fallback.js';
+import { readAgentDisplayName } from '../../agent-display-name.js';
 import { messageDateTime } from '../../message-dates.js';
 import { asBackendName, defaultBackendName } from '../../backends/index.js';
 import { config } from '../../config/load.js';
 import { db, dbApi, MISSION_ARCHIVED_FILTERS, SPAN_CURSOR_PATTERN, viewerSeesAll, type EventRow, type MissionRow } from '../../db.js';
 import { handleSpawn } from '../../http-helpers.js';
-import { agentCommunicationAllowed, developerAutoAllows } from '../../users/agent-permissions.js';
+import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { createDelegationHandler } from '../../mission-delegation.js';
 import { messageOrigin } from '../../message-origin.js';
 import { missionLiveness } from '../../mission-liveness.js';
@@ -30,7 +31,7 @@ import { MISSION_ORIGIN_FILTERS, isMissionOriginFilter } from '../../mission-ori
 import { parseTimeBound } from '../../mission-search.js';
 import { EXCERPT_CLOSE, EXCERPT_OPEN, groupMissionResults, missionIdPrefix } from '../../mission-search-results.js';
 import { APPROVAL_SCOPES } from '../../backends/types.js';
-import { DENY_REASONS, expirePendingForMission, listPending as listPendingPermissions, parseDecisionOrigin, pendingPermissionSummary, requestPermission, resolvePermission, type PermissionAnswer, type PermissionDecision } from '../../permissions.js';
+import { DENY_REASONS, answerLatePermission, expirePendingForMission, isLateAnswerable, listPending as listPendingPermissions, parseDecisionOrigin, pendingPermissionSummary, requestPermission, resolvePermission, type PermissionAnswer, type PermissionDecision } from '../../permissions.js';
 import { decideAccess } from '../terminal-web/access.js';
 import { resolve } from '../../settings.js';
 import { expandSlashCommand } from '../../slash.js';
@@ -47,7 +48,7 @@ import { forkTitleFor, missionNameOf } from '../../mission-title-fork.js';
 import { CompactBodySchema, compactOperation, defaultCompactDeps, startCompaction, type CompactDeps } from '../../mission-compact.js';
 import { join } from 'node:path';
 import { forgetMissionMedia, openGeneratedMedia } from '../../chat-media.js';
-import { purgeMissionFiles, purgeMissionRows } from '../../mission-purge.js';
+import { missionSessionIds, purgeMissionFiles, purgeMissionRows, purgeMissionSessions } from '../../mission-purge.js';
 import { sendMedia } from '../../media-send.js';
 import { MediaRequestSchema, addMissionMedia, mediaErrorResponse } from '../../chat-media-block.js';
 import { ChatPostRequestSchema, MAX_CHAT_POST_CHARS, postAgentMessage } from '../../chat-post.js';
@@ -72,9 +73,10 @@ import { servedIconUrl } from '../../uploads.js';
 import { TitleModelBodySchema, effectiveTitleModel, instanceTitleModel, parseTitleModelChoice, serializeTitleModelChoice, titleBackends, titleChoiceRefusal } from '../../mission-title-model.js';
 import { apiError } from '../../api-error.js';
 import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
-import { findReplyTarget, resolveReplyTo } from '../../reply-to.js';
+import { findReplyTarget, messageTextOf, resolveReplyTo } from '../../reply-to.js';
 import { projectWritesOf } from '../../cross-project-writes.js';
-import { crossProjectWriteGuard } from '../../cross-project-guard.js';
+import { permissionModeVerdict, writeGuardHookVerdict } from '../../cross-project-guard.js';
+import { registerElicitationRoutes } from './elicitation-routes.js';
 
 /** What claude's PreToolUse hook sends: the call, as the hook received it. */
 const WriteGuardBodySchema = z.object({
@@ -98,6 +100,35 @@ const FIND_FRAGMENTS_PER_ROW = 5;
 
 const TitleBodySchema = z.object({ title: z.string().max(200).nullable().optional() });
 const PermissionModeBodySchema = z.object({ mode: z.string().trim().min(1).max(40) }).strict();
+const RewindBodySchema = z.object({ event_id: z.number().int().positive() }).strict();
+
+type RestoredMessage = { text: string; images: Array<{ media_type: string; data: string }> };
+
+/**
+ * What a rewind to `eventId` gives back to the composer, or null when that row
+ * is not a visible message the user typed in this mission: another agent's or
+ * the daemon's input carries an `origin.kind`, a tool result carries other
+ * blocks (docs/specs/rewind.md § 3-4).
+ */
+function rewindableUserMessage(missionId: string, eventId: number): RestoredMessage | null {
+  const row = (dbApi.scanMissionEvents(missionId, {
+    where: `id = ? AND type = 'user'`, params: [eventId], order: 'ASC', limit: 1,
+  }) as Array<{ type: string; payload: string }>)[0];
+  if (!row) return null;
+  let payload: { message?: { content?: unknown }; origin?: { kind?: unknown } };
+  try { payload = JSON.parse(row.payload) as typeof payload; } catch { return null; }
+  if (payload.origin?.kind !== undefined) return null;
+  const content = payload.message?.content;
+  const blocks = typeof content === 'string' ? [] : Array.isArray(content) ? content as Array<Record<string, unknown>> : null;
+  if (!blocks || blocks.some((b) => b?.type !== 'text' && b?.type !== 'image')) return null;
+  const images = blocks.flatMap((b) => {
+    const src = b.source as { type?: unknown; media_type?: unknown; data?: unknown } | undefined;
+    return b.type === 'image' && src?.type === 'base64' && typeof src.media_type === 'string' && typeof src.data === 'string'
+      ? [{ media_type: src.media_type, data: src.data }] : [];
+  });
+  const text = messageTextOf(row.type, row.payload);
+  return text || images.length ? { text, images } : null;
+}
 
 function extractFromMission(
   req: express.Request,
@@ -865,6 +896,10 @@ export function registerRoutes(
         // The mission that launched this one (mission_spawn, or the series
         // orchestrator for a Kanban task): the chat rail groups by it.
         parent_mission_id: m.parent_mission_id ?? null,
+        // The agent that launched it: the Agents canvas draws the delegation
+        // between the two while it runs. The launcher's mission may be off
+        // the page, its agent's name is what the canvas needs.
+        parent_agent: m.parent_agent ?? null,
         // The conversation this one was forked from, and its name when the
         // viewer sees it: the row shows the link.
         forked_from: m.forked_from ?? null,
@@ -874,6 +909,7 @@ export function registerRoutes(
         pinned_at: own.pinned_at,
         task_type: m.task_type,
         last_event_at: m.last_event_at,
+        agent_display_name: readAgentDisplayName(cfg.display_name),
         agent_emoji: cfg.emoji ?? null,
         agent_color: cfg.color ?? null,
         agent_icon_url: servedIconUrl(cfg.icon_url),
@@ -1174,6 +1210,15 @@ export function registerRoutes(
       status: m.status, process_alive: isRunning(m.id), turn_active: turnActive,
       turn_complete: turnComplete, interrupted_reason: m.interrupted_reason,
     });
+    // The parent that waits on this child (`mission_wait`) is reading its end
+    // state right here: its `mission_complete` return is consumed, so it must
+    // not come back later as a wake digest. Same end-of-turn test as the wait.
+    if (
+      req.auth?.kind === 'api-token' && req.auth.missionId && req.auth.missionId === m.parent_mission_id &&
+      ((m.status !== 'running' && m.status !== 'queued') || (turnComplete && !turnActive))
+    ) {
+      dbApi.pickMissionReturnRead(m.id, req.auth.missionId);
+    }
     const pendingForMission = listPendingPermissions(m.id);
     const pa = pendingForMission.length
       ? pendingForMission.reduce((a, b) => (a.created_at < b.created_at ? a : b))
@@ -1556,7 +1601,8 @@ export function registerRoutes(
 
   /**
    * Deletes a mission for good (TODO #252): its rows, by the table of
-   * `mission-purge.ts`, in one transaction, then its folders. Not
+   * `mission-purge.ts`, in one transaction, then its folders and the
+   * transcripts its CLI kept of its sessions outside the Timon home. Not
    * `DELETE /api/missions/:id`, which STOPS a mission and that two screens use
    * as their stop button. Explicit authentication: anonymous is a 401; only a
    * person at a screen purges (an agent or the daemon token is a 403), and only
@@ -1587,6 +1633,7 @@ export function registerRoutes(
       res.status(409).json(apiError('mission_running', 'stop the mission before deleting it'));
       return;
     }
+    const sessions = missionSessionIds(mission.id);
     const removed = purgeMissionRows(mission.id);
     if (!removed) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
@@ -1594,9 +1641,10 @@ export function registerRoutes(
     }
     expirePendingForMission(mission.id);
     forgetMissionMedia(mission.id);
-    const filesLeft = purgeMissionFiles(mission.id, mission.agent_name).length;
+    const sessionFiles = purgeMissionSessions(sessions);
+    const filesLeft = purgeMissionFiles(mission.id, mission.agent_name).length + sessionFiles.left;
     auditRequest(req, 'mission.purge', mission.id);
-    res.json({ ok: true, id: mission.id, removed, files_left: filesLeft });
+    res.json({ ok: true, id: mission.id, removed, files_left: filesLeft, session_files: sessionFiles.removed });
   });
 
   app.post('/api/missions/:id/summarize', async (req, res) => {
@@ -1680,6 +1728,81 @@ export function registerRoutes(
     const owned = ownedMissionOr404(req, res);
     if (!owned) return;
     res.json({ operation: compactOperation(owned.id) });
+  });
+
+  /** The caller's own interactive chat, or null once the refusal is answered. */
+  function rewindableChat(req: Request, res: Response, scope: ReturnType<typeof scopedDb>): NonNullable<ReturnType<typeof dbApi.getMission>> | null {
+    if (!requireAuth(req, res)) return null;
+    if (!isPersonAuth(req.auth) || !req.auth.user) {
+      forbidden(req, res, { kind: 'scope', reason: 'only the mission owner can rewind it, from a signed-in session' });
+      return null;
+    }
+    // Scoped to the viewer: someone else's chat and a missing id read the same,
+    // so the 403 below never tells whether the id exists.
+    const m = scope.getMission(req.params.id as string);
+    if (!m || m.owner_user_id !== req.auth.user.id || isAutonomousMission(m) || m.parent_mission_id) {
+      forbidden(req, res, { kind: 'scope', reason: 'only your own interactive chats can be rewound' });
+      return null;
+    }
+    return m;
+  }
+
+  /**
+   * Rewind a chat to one of its user messages (docs/specs/rewind.md): that
+   * message and everything after it leave the thread, the agent forgets them at
+   * its next turn, and the message comes back for the composer. A person's own
+   * interactive chat only: never the daemon token nor a mission token, never a
+   * mission the daemon or an agent started, never someone else's (403 rather
+   * than the usual 404: the spec's contract, and the caller already holds an
+   * event id of it).
+   */
+  app.post('/api/missions/:id/rewind', async (req, res) => {
+    const m = rewindableChat(req, res, scopedDb(viewerFromRequest(req)));
+    if (!m) return;
+    const parsed = RewindBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_body', 'expected { event_id: number }'));
+      return;
+    }
+    const restored = rewindableUserMessage(m.id, parsed.data.event_id);
+    if (!restored) {
+      res.status(400).json(apiError('message_not_found', 'event_id is not a visible user message of this mission'));
+      return;
+    }
+    try {
+      const rewindEventId = await rewindMissionTo(m.id, parsed.data.event_id);
+      res.json({ rewind_event_id: rewindEventId, restored });
+    } catch (err) {
+      if (err instanceof TurnInFlightError) {
+        res.status(409).json({ error: err.message, code: 'turn_in_progress' });
+        return;
+      }
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  /**
+   * Undo the rewinds made since the user last sent something
+   * (docs/specs/rewind.md): the thread and the agent's session come back as
+   * they were. 409 once a message was sent after the rewind, or during a turn.
+   */
+  app.post('/api/missions/:id/rewind/undo', (req, res) => {
+    const m = rewindableChat(req, res, scopedDb(viewerFromRequest(req)));
+    if (!m) return;
+    try {
+      const restored = undoMissionRewind(m.id);
+      if (restored === null) {
+        res.status(409).json({ error: 'nothing to undo: a message was sent after the rewind', code: 'rewind_not_undoable' });
+        return;
+      }
+      res.json({ restored });
+    } catch (err) {
+      if (err instanceof TurnInFlightError) {
+        res.status(409).json({ error: err.message, code: 'turn_in_progress' });
+        return;
+      }
+      res.status(500).json({ error: (err as Error).message });
+    }
   });
 
   /**
@@ -1776,7 +1899,8 @@ export function registerRoutes(
       return;
     }
     // Judged and stored as the backend serving the mission runs it: one that
-    // declares its supported modes runs any other in `plan`.
+    // declares its supported modes runs an `auto` it leaves out in `acceptEdits`
+    // and any other in `plan`.
     const backend = missionPermissionState(owned.id, RESTRICTED)?.backend;
     const mode = resolvedPermissionModeFor(backend, canonicalPermissionMode(wanted)) ?? canonicalPermissionMode(wanted);
     const refusal = permissionModeRefusal(mode, overrideAuthority(req), backend);
@@ -2054,14 +2178,22 @@ export function registerRoutes(
       res.status(410).json(apiError('permission_request_expired', 'mission finished — permission expired'));
       return;
     }
-    if (!conversion && req.auth?.kind === 'api-token' && req.auth.missionId === body.mission_id
-        && m && m.owner_user_id === req.auth.user?.id && developerAutoAllows(req.auth.user, body.tool_name)) {
-      dbApi.insertEvent(m.id, 'permission_dev_allowed', {
-        tool_name: body.tool_name, tool_use_id: body.tool_use_id,
-        auth_kind: req.auth.kind, user_id: req.auth.user!.id,
+    // The mission's mode answers first, as the session gate does for the other backends: bypass
+    // allows, acceptEdits allows an edit in the project, and what auto's classifier sends up is
+    // never allowed here (a card, or a refusal on a mission nobody watches).
+    if (!conversion && m) {
+      const byMode = permissionModeVerdict({
+        missionId: m.id, toolName: body.tool_name, input: body.input ?? {}, toolUseId: body.tool_use_id,
+        timonScopes: true,
       });
-      res.json({ behavior: 'allow', updatedInput: body.input ?? {} });
-      return;
+      if (byMode.decision === 'allow') {
+        res.json({ behavior: 'allow', updatedInput: body.input ?? {} });
+        return;
+      }
+      if (byMode.decision === 'deny') {
+        res.json({ behavior: 'deny', message: byMode.message });
+        return;
+      }
     }
     // The shim closes this socket when its client cancels the call (or when it
     // dies): the card must not stay pending for nobody (TIM-0098). `res`, not
@@ -2095,7 +2227,8 @@ export function registerRoutes(
 
   // Asked by claude's PreToolUse hook (bin/write-guard-hook.mjs) before every write tool and
   // shell command (TODO #1239). Auth: a signed-in caller; a mission token only for its own
-  // mission. Answers `none` for a call that writes into no other project, which is nearly all.
+  // mission. Answers `none` for a call that writes into no other project and, in `auto` /
+  // `acceptEdits`, nowhere outside the mission's project: nearly all of them.
   app.post('/api/permissions/write-guard', async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = WriteGuardBodySchema.safeParse(req.body ?? {});
@@ -2119,7 +2252,7 @@ export function registerRoutes(
     const waiting = new AbortController();
     res.on('close', () => { if (!res.writableEnded) waiting.abort(); });
     try {
-      const verdict = await crossProjectWriteGuard({
+      const verdict = await writeGuardHookVerdict({
         missionId: mission.id,
         agent: mission.agent_name,
         toolName: body.tool_name,
@@ -2134,6 +2267,8 @@ export function registerRoutes(
     }
   });
 
+  registerElicitationRoutes(app);
+
   app.get('/api/permissions', (req, res) => {
     const missionId = typeof req.query.mission_id === 'string' ? req.query.mission_id : undefined;
     // Cards belong to the mission they govern: only the missions the caller
@@ -2143,8 +2278,8 @@ export function registerRoutes(
     res.json({ pending });
   });
 
-  app.post('/api/permissions/:id/resolve', (req, res) => {
-    const body = req.body as { behavior?: unknown } & Partial<Omit<PermissionDecision, 'behavior'>> & {
+  app.post('/api/permissions/:id/resolve', async (req, res) => {
+    const body = req.body as { behavior?: unknown; mission_id?: unknown } & Partial<Omit<PermissionDecision, 'behavior'>> & {
       updatedInput?: unknown;
       message?: string;
       /** Action that originated the decision — see DECISION_ORIGINS (permissions.ts). */
@@ -2214,6 +2349,22 @@ export function registerRoutes(
     // answer the same 404.
     const pending = listPendingPermissions().find((p) => p.id === req.params.id);
     const governed = pending ? scopedDb(viewerFromRequest(req)).getMission(pending.mission_id) : undefined;
+    if (!pending) {
+      // An expired card is still answerable (#142): the answer becomes a new turn of
+      // its mission. The caller names the mission (the UI card knows it), since cards
+      // are looked up per mission. Only a person (or the operator's token) answers late:
+      // a mission token writing a message to itself is not an answer.
+      const lateMission = typeof body.mission_id === 'string' ? body.mission_id : '';
+      if (lateMission && req.auth && req.auth.kind !== 'api-token' && !scope
+        && scopedDb(viewerFromRequest(req)).getMission(lateMission) && isLateAnswerable(lateMission, req.params.id)) {
+        const answeredByLate = viewerFromRequest(req)?.id;
+        const late = await answerLatePermission(
+          lateMission, req.params.id, decision, parseDecisionOrigin(body.origin),
+          answeredByLate ? { kind: 'user', id: answeredByLate } : undefined,
+        );
+        if (late.ok) { res.json({ ok: true, late: true, delivery: late.delivery }); return; }
+      }
+    }
     if (!pending || !governed) {
       res.status(404).json(apiError('permission_request_gone', 'permission request not found (already resolved or expired)'));
       return;
@@ -2234,6 +2385,11 @@ export function registerRoutes(
         res.status(req.auth ? 403 : 401).json({ error: 'forbidden', message: "only the mission owner's browser can widen an approval" });
         return;
       }
+    }
+    // A card that offers no Allow (a command no agent may run) refuses one sent anyway.
+    if (decision.behavior === 'allow' && pending.choices && !pending.choices.includes('allow')) {
+      res.status(400).json(apiError('allow_not_offered', 'this request offers no "allow": the agent may not run this command'));
+      return;
     }
     if (decision.behavior === 'paste') {
       if (!pending.choices?.includes('paste')) {

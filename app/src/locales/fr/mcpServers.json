@@ -62,7 +62,8 @@
       "saveBeforeOAuth": "Enregistrez d'abord le serveur, puis revenez ici l'autoriser via OAuth si l'adresse l'exige.",
       "headers": "En-têtes",
       "headersHint": "(Clé: valeur par ligne, '=' fonctionne aussi. Une valeur enregistrée s'affiche ***, laissez-la pour la garder)",
-      "saving": "Enregistrement…"
+      "saving": "Enregistrement…",
+      "pluginRoute": "Servi par le plugin {plugin}, sur sa propre route {path}. Le plugin le déclare et le modifie : rattachez-le à des agents, ou supprimez-le ici."
     },
     "heading": "Serveurs MCP",
     "headline": "Serveurs Model Context Protocol : processus stdio locaux et adresses HTTP distantes à rattacher aux agents.",

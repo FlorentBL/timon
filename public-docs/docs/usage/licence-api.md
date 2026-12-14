@@ -24,6 +24,18 @@ Only an administrator account gets the field; other accounts see the state.
 **License details** opens the **License** screen, next to **Profile**, where
 you can also name this machine or release it.
 
+## Apply to the partner program
+
+If you said you use Timon for an agency, the **License** screen has a
+**Partner program** row: **Not applied yet**, or the date your application was
+sent. **Apply** opens a side panel with the same form as on the website:
+agency name, first name, last name, email address (your account's, which you
+can change), phone (optional), country, message (optional), and an unticked
+box to agree to the [privacy policy](https://timon-ai.com/privacy). Its **…**
+menu updates a sent application or withdraws it. See
+[the partner program application](privacy.md#the-partner-program-application)
+for what is sent.
+
 ## Activate from the command line
 
 Run these commands against your own Timon installation:

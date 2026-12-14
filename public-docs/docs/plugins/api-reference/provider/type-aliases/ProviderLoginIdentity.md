@@ -5,6 +5,8 @@
 
 > **ProviderLoginIdentity** = `object`
 
+Who an account is signed in as. `key` is stable and opaque (a hash): two accounts of the same person collide on it.
+
 ## Properties
 
 ### key

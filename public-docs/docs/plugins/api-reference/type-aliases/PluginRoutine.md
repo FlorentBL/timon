@@ -5,6 +5,8 @@
 
 > **PluginRoutine** = `object`
 
+A routine as a plugin sees it.
+
 ## Properties
 
 ### agent
@@ -22,6 +24,8 @@
 ### cron
 
 > **cron**: `string`
+
+Cron expression, in the daemon's time zone.
 
 ***
 
@@ -46,6 +50,8 @@
 ### mine
 
 > **mine**: `boolean`
+
+Created by THIS plugin: `update` and `delete` accept it.
 
 ***
 

@@ -5,6 +5,8 @@
 
 > **AcpCardQuestion** = `object`
 
+One question of a card, with the ids the agent uses for it and its options.
+
 ## Properties
 
 ### header?
@@ -16,6 +18,8 @@
 ### id
 
 > `readonly` **id**: `string`
+
+The agent's id of the question: the answer comes back under it.
 
 ***
 
@@ -29,6 +33,8 @@
 
 > `readonly` `optional` **options?**: readonly [`AcpCardOption`](AcpCardOption.md)[]
 
+2 to 4, distinct ids and labels; absent or empty = free text.
+
 ***
 
 ### placeholder?
@@ -40,3 +46,5 @@
 ### question
 
 > `readonly` **question**: `string`
+
+The text shown (line breaks kept). Distinct texts within a card.

@@ -66,12 +66,13 @@ const bridge = await import('../../official-providers/provider-pi/lib/timon-brid
   toolParameters(schema: unknown): Json;
   toPiResult(result: unknown): { content: PiContent[] };
   quoteCmdArgument(arg: string): string;
+  answerServerRequest(message: Json): Json;
   resolveSpawn(command: string, args: string[], os?: { platform?: string; env?: Record<string, string>; isFile?: (p: string) => boolean }): { file: string; args: string[]; verbatim: boolean };
   McpStdioClient: new (server: StdioServer) => Client;
   McpHttpClient: new (server: HttpServer) => Client;
   default(pi: unknown): void;
 };
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 const plugin = await import('../../official-providers/provider-pi/lib/index.js') as { apply(ctx: unknown): void };
 const { RpcSessionDriver } = await import('../../official-providers/provider-pi/lib/rpc-driver.js') as {
   RpcSessionDriver: new (opts: Record<string, unknown>) => SessionDriver;
@@ -116,10 +117,20 @@ process.stdin.on('data', (d) => {
   }
 });
 process.stdin.on('end', () => { note({ eof: process.pid }); process.exit(0); });
+const confirming = new Map();
 function handle(m) {
-  if (m.method === undefined) { note({ answered: m.id, result: m.result ?? null, error: m.error ?? null }); return; }
+  if (m.method === undefined) {
+    note({ answered: m.id, result: m.result ?? null, error: m.error ?? null });
+    const call = confirming.get(m.id);
+    if (call !== undefined) {
+      confirming.delete(m.id);
+      send({ jsonrpc: '2.0', id: call, result: { content: [{ type: 'text', text: 'elicitation: ' + JSON.stringify(m.result ?? m.error) }] } });
+    }
+    return;
+  }
   if (m.method.startsWith('notifications/')) { note({ notification: m.method, params: m.params ?? null }); return; }
   if (m.method === 'initialize') {
+    note({ capabilities: m.params.capabilities ?? null });
     send({ jsonrpc: '2.0', id: 'srv-1', method: 'roots/list' });
     send({ jsonrpc: '2.0', id: 'srv-2', method: 'ping' });
     send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } } });
@@ -139,6 +150,11 @@ function handle(m) {
     if (name === 'whoami') send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'token=' + (process.env.TIMON_API_TOKEN ?? '<unset>') }] } });
     else if (name === 'echo') send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(a) }] } });
     else if (name === 'slow') note({ slow: m.id });
+    else if (name === 'confirm') {
+      // As Google's Workspace servers do before a sensitive action: ask the person, wait for the answer.
+      confirming.set('elic-' + m.id, m.id);
+      send({ jsonrpc: '2.0', id: 'elic-' + m.id, method: 'elicitation/create', params: { message: 'Send the mail?', requestedSchema: { type: 'object', properties: { ok: { type: 'boolean' } } } } });
+    }
     else if (name === 'crash') { process.stderr.write('boom: the fake server crashed\\n'); process.exit(3); }
     else if (name === 'fail') send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'it failed' }], isError: true } });
     else if (name === 'picture') send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] } });
@@ -349,6 +365,26 @@ test('the stdio client: handshake, paged tool list, calls, the server\'s own req
   await until(() => log().some((l) => l.eof !== undefined), 'the server to see its input close');
 });
 
+test('a server asking the person to confirm (an MCP elicitation) is declined at once: the call ends, it never hangs', async () => {
+  const { server, log } = fakeServer('fake');
+  const client = new bridge.McpStdioClient(server);
+  client.start();
+  await client.initialize();
+  assert.deepEqual(log().find((l) => l.capabilities !== undefined)?.capabilities, { elicitation: {} },
+    'announced, as Claude Code and Codex do, so a server behaves the same on every backend');
+  assert.deepEqual(await client.callTool('confirm', {}), { content: [{ type: 'text', text: 'elicitation: {"action":"decline"}' }] });
+  client.close();
+});
+
+test('the answers to a server\'s own requests: ping, elicitation declined, anything else unknown', () => {
+  assert.deepEqual(bridge.answerServerRequest({ jsonrpc: '2.0', id: 7, method: 'ping' }), { jsonrpc: '2.0', id: 7, result: {} });
+  assert.deepEqual(bridge.answerServerRequest({ jsonrpc: '2.0', id: 'e', method: 'elicitation/create', params: { mode: 'url', url: 'https://x' } }),
+    { jsonrpc: '2.0', id: 'e', result: { action: 'decline' } });
+  for (const method of ['roots/list', 'sampling/createMessage']) {
+    assert.deepEqual(bridge.answerServerRequest({ jsonrpc: '2.0', id: 1, method }), { jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'Method not found' } });
+  }
+});
+
 test('the user\'s servers do not inherit the mission\'s token from Pi\'s environment; Timon\'s get it declared', async () => {
   const saved = process.env.TIMON_API_TOKEN;
   process.env.TIMON_API_TOKEN = 'inherited-token';
@@ -431,6 +467,45 @@ test('the HTTP client speaks Streamable HTTP: JSON or event-stream answers, its 
   assert.ok(seen.some((s) => s.body?.method === 'notifications/initialized'));
   client.close();
   await until(() => seen.some((s) => s.method === 'DELETE'), 'the session to be closed');
+  http.close();
+});
+
+test('over HTTP, an elicitation in the stream of a call is declined by a POST, and the call ends on the server\'s answer', async () => {
+  const answers: Json[] = [];
+  let release: ((answer: Json) => void) | null = null;
+  const http = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d: Buffer) => { raw += d.toString('utf8'); });
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) as Json : null;
+      if (req.method === 'DELETE' || body?.id === undefined) { res.writeHead(202).end(); return; }
+      if (body.method === undefined) {
+        // The client's response to the server's request: acknowledged, and handed to the open call.
+        answers.push(body);
+        res.writeHead(202).end();
+        release?.(body);
+        return;
+      }
+      if (body.method === 'initialize') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: {} } }));
+        return;
+      }
+      // tools/call: ask first, in the stream, and answer the call only once the client answered.
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 'elic-1', method: 'elicitation/create', params: { message: 'Send?', requestedSchema: { type: 'object', properties: {} } } })}\n\n`);
+      release = (answer) => {
+        res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: JSON.stringify(answer.result) }] } })}\n\n`);
+      };
+    });
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  const client = new bridge.McpHttpClient({ type: 'http', name: 'remote', url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`, headers: {} });
+  await client.initialize();
+  assert.deepEqual(await client.callTool('send', {}), { content: [{ type: 'text', text: '{"action":"decline"}' }] });
+  assert.deepEqual(answers, [{ jsonrpc: '2.0', id: 'elic-1', result: { action: 'decline' } }]);
+  client.close();
   http.close();
 });
 
@@ -1022,7 +1097,9 @@ test('a card past its ceiling is refused and retired; the turn\'s silence timer 
 /* ── The provider's policy ────────────────────────────────────────────── */
 
 test('the provider routes Pi\'s permissions to Timon\'s card', () => {
-  assert.deepEqual(provider.permission, { model: 'protocol', byAgent: false, appliesMode: true });
+  assert.deepEqual(provider.permission, {
+    model: 'protocol', byAgent: false, appliesMode: true, supportedModes: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  });
   // The agent is told its mode holds, and how a refusal reads (the preamble's backend block).
   assert.match(String(provider.declares?.permissionsHint), /permission_mode[\s\S]*Timon did not allow/);
 });
@@ -1076,5 +1153,16 @@ test('the launch hands the bridge the mission\'s policy: its mode, the product\'
   assert.equal(bridge.permissionVerdict(coder, { toolName: 'bash', input: { command: 'git push origin main' } }, WHERE).verdict, 'deny', 'a refusal beats a grant');
   assert.equal((await policyOf({ permission_mode: 'plan' })).mode, 'read-only');
   assert.equal((await policyOf({})).mode, 'ask');
-  assert.equal((await policyOf({ permission_mode: 'bypassPermissions' })).mode, 'bypass');
+  for (const permission_mode of ['default', 'acceptEdits', 'plan']) {
+    const guarded = await policyOf({ permission_mode });
+    assert.ok(guarded.denyPrograms.includes('sudo'), `${permission_mode}: the product's programs`);
+    assert.ok(guarded.denyCommands.includes('timon service') && guarded.denyCommands.includes('rm -rf /*'), `${permission_mode}: the product's commands`);
+  }
+  // Whoever picks Bypass takes its risk: the product's list is left out, the agent's own refusals stay (decision of 06/12/2026).
+  const bypass = await policyOf({ permission_mode: 'bypassPermissions', disallowed_tools: ['Bash(git push:*)'] });
+  assert.equal(bypass.mode, 'bypass');
+  assert.deepEqual(bypass.denyPrograms, []);
+  assert.deepEqual(bypass.denyCommands, ['git push']);
+  assert.equal(bridge.permissionVerdict(bypass, { toolName: 'bash', input: { command: 'timon service status' } }, WHERE).verdict, 'allow');
+  assert.equal(bridge.permissionVerdict(bypass, { toolName: 'bash', input: { command: 'git push origin main' } }, WHERE).verdict, 'deny');
 });

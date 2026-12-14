@@ -145,12 +145,24 @@ export type WindowPermissionDeps<W> = {
   isWindow: (contents: W | null) => boolean;
   microphone: MicrophoneAccess;
   log: (line: string) => void;
+  /**
+   * The window of a standalone app answers for its own page (`standalone-policy.ts`):
+   * `null` when `contents` is not one, its verdict otherwise. Never the
+   * microphone: an app gets what its manifest declares, nothing of Timon's.
+   */
+  appWindow?: (contents: W, permission: string, isMainFrame: boolean, origin: string | undefined) => boolean | null;
 };
 
 export function installWindowPermissions<W>(session: PermissionSession<W>, deps: WindowPermissionDeps<W>): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     // A media request names its frame's origin in `securityOrigin`.
     const origin = permission === 'media' ? details.securityOrigin ?? details.requestingUrl : details.requestingUrl;
+    const app = deps.appWindow?.(contents, permission, details.isMainFrame, origin) ?? null;
+    if (app !== null) {
+      if (!app) deps.log(`[desktop] permission ${permission} refused to a standalone app window (${originOnly(origin)})`);
+      callback(app);
+      return;
+    }
     const asker = { isWindow: deps.isWindow(contents), isMainFrame: details.isMainFrame, origin, windowOrigin: deps.windowOrigin() };
     const verdict = requestVerdict(asker, permission, details.mediaTypes);
     if (verdict === 'grant') { callback(true); return; }
@@ -169,6 +181,8 @@ export function installWindowPermissions<W>(session: PermissionSession<W>, deps:
     // The client's service worker (sw.js) shows notifications: Chromium checks
     // it with no contents and no main frame. Only that, only from Timon's origin.
     if (contents === null) return permission === 'notifications' && isWindowOrigin(origin, deps.windowOrigin());
+    const app = deps.appWindow?.(contents, permission, details.isMainFrame, origin) ?? null;
+    if (app !== null) return app;
     const asker = { isWindow: deps.isWindow(contents), isMainFrame: details.isMainFrame, origin, windowOrigin: deps.windowOrigin() };
     return checkVerdict(asker, permission, details.mediaType);
   });

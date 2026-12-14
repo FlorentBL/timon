@@ -7,7 +7,7 @@ Bring the agents you already have elsewhere into Timon: from **Grok Bot**, **Her
 
 ## Open the import
 
-- **Agents** page (or the foot of the **TIMs** list): **Import agents**.
+- **Agents** page, in its **+** menu (or the foot of the **TIMs** list): **Import agents**.
 - **Settings › Agent import**.
 - During the first-run setup, at the agent step: **I already have agents elsewhere: import them**.
 
@@ -18,7 +18,7 @@ The import is a plugin that ships with Timon, on by default. If you do not see i
 | Card | What to pick |
 |---|---|
 | **Hermes on the machine running Timon** | Nothing to export: tick the Hermes profiles to bring over, then **Import from Hermes**. Shown only when Timon finds Hermes on its machine. |
-| **Timon agent archive (.zip)** | A `.zip` exported from another Timon (**Export** on its Agents page, **Export** in the menu of a TIM on the TIMs page, or `timon agent export`). See [Copy agents to another Timon](agents.md#copy-agents-to-another-timon). |
+| **Timon agent archive (.zip)** | A `.zip` downloaded through **Export** in an agent's menu or the **+** menu of the **Agents** page, or written with `timon agent export`. See [Copy agents to another Timon](agents.md#copy-agents-to-another-timon). |
 | **Grok Bot, Hermes or another agent** | The `.zip` that Timon's export skill writes in the other tool. Make it first, as below, then pick it here. |
 
 ### Get the export from Grok Bot or Hermes
@@ -98,7 +98,7 @@ What your account may not write (skills, MCP servers, routines) is left out as w
 
 ## Add a team
 
-A team pack is a plugin that brings a whole team of agents. On the **Agents** page, **Add a team** has two entries: **Install a team pack (.zip)** opens **Plugins** with the **Team** filter, where **Install** takes the file; **Teams already installed** lists the team packs turned on, and opens the assistant for the one you pick. Before you install a pack, its sheet names each agent's skills, MCP servers and routines, the project roles it fills and the pipelines it ships.
+A team pack is a plugin that brings a whole team of agents. The **+** menu of the **Agents** page has two entries for it: **Install a team pack (.zip)** opens **Plugins** with the **Team** filter, where **Install** takes the file; **Teams already installed** lists the team packs turned on, and opens the assistant for the one you pick. Before you install a pack, its sheet names each agent's skills, MCP servers and routines, the project roles it fills and the pipelines it ships.
 
 When you turn a team pack on for the first time, its assistant opens on the **Agents** page, in three steps:
 

@@ -4,3 +4,5 @@
 # Type Alias: PluginConnectionApproval
 
 > **PluginConnectionApproval** = `"pending"` \| `"approved"` \| `"rejected"`
+
+Per-user connections of a plugin-declared type, available from apiVersion 7.

@@ -25,13 +25,13 @@ import { todoEventAudience } from './todo-events.js';
 
 import type {
   PluginUiDocumentEventKind, PluginUiDocumentActor, PluginUiDocumentEvent, PluginUiDocumentEventHandler,
-} from './contract/ui-documents.js';
+} from './sdk-contract/ui-documents.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginUiDocumentEventKind, PluginUiDocumentActor, PluginUiDocumentCreatedEvent,
   PluginUiDocumentResolvedEvent, PluginUiDocumentEvent, PluginUiDocumentEventMap,
   PluginUiDocumentEventHandler,
-} from './contract/ui-documents.js';
+} from './sdk-contract/ui-documents.js';
 
 export const PLUGIN_UI_DOCUMENT_EVENT_KINDS = Object.freeze(['ui_document_created', 'ui_document_resolved'] as const);
 /** `PluginUiDocumentEventKind` spells this list out in the public contract; compilation fails if they part. */

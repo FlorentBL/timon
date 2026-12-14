@@ -26,10 +26,10 @@ import type { Assert, Equals } from '../type-equality.js';
 import type {
   PluginPublicImage, PluginPublicImageError as ContractPluginPublicImageError, PluginPublicImageErrorCode,
   PluginPublicImageType,
-} from './contract/public-images.js';
+} from './sdk-contract/public-images.js';
 import { assertUrlShape, DestinationRefusedError, guardedFetch, type AddressLookup, type DestinationPolicy } from './net-guard.js';
 
-export type { PluginPublicImage, PluginPublicImageErrorCode, PluginPublicImageOptions, PluginPublicImageType } from './contract/public-images.js';
+export type { PluginPublicImage, PluginPublicImageErrorCode, PluginPublicImageOptions, PluginPublicImageType } from './sdk-contract/public-images.js';
 
 export class PluginPublicImageError extends Error {
   override readonly name: 'PluginPublicImageError';

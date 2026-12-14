@@ -1,8 +1,8 @@
 /**
  * A conversion mission's Allow/Deny cards (TODO #469, #471): a shell, write, edit, fetch or file-read
- * card, and the card of any MCP server that is not Timon's, is denied before any card exists, even
- * for a developer-owner whose missions are otherwise auto-allowed, and nothing of that mission is
- * ever auto-allowed. An ordinary mission of the same owner keeps the auto-allow.
+ * card, and the card of any MCP server that is not Timon's, is denied before any card exists, and
+ * nothing of that mission is ever auto-allowed, not even in bypassPermissions. A superadmin on the
+ * internal plan no longer skips the cards of an ordinary mission (decision of 05/12/2026).
  *
  * Witness app: the real auth middleware and the real permission route.
  */
@@ -25,7 +25,7 @@ import { licenseState, setLicenseState } from '../license/runtime.js';
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 
-// A verified developer account: superadmin on the internal plan, whose missions skip their cards.
+// A superadmin on the internal plan: once auto-allowed, now treated like any other account.
 const original = licenseState();
 setLicenseState({
   ...original, status: 'valid', reason: null, planId: 'internal', modules: '*', plugins: '*', users: null,
@@ -64,7 +64,7 @@ const BUILT_INS = ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'Notebook
 // An account connector and the project's index answer outside the daemon: no route list bounds them.
 const FOREIGN_MCP = ['mcp__claude_ai_Notes__semantic_search', 'mcp__claude_ai_Notes__write_note', 'mcp__claude_ai_Gmail__send_email', 'mcp__grepai__grepai_search'];
 
-test('a shell, write, edit, fetch or file-read card of a conversion is denied at once, the developer-owner notwithstanding', async () => {
+test('a shell, write, edit, fetch or file-read card of a conversion is denied at once, the superadmin owner notwithstanding', async () => {
   const { token, missionId } = conversion();
   for (const tool of BUILT_INS) {
     const answer = await card(token, missionId, tool);
@@ -73,7 +73,7 @@ test('a shell, write, edit, fetch or file-read card of a conversion is denied at
     assert.match(answer.json.message ?? '', /runs no shell and reads or writes no file/, tool);
   }
   assert.equal(listPending(missionId).length, 0, 'no card reached anybody');
-  assert.equal(events(missionId, 'permission_dev_allowed').length, 0);
+  assert.equal(events(missionId, 'permission_mode_allowed').length, 0);
   assert.equal(events(missionId, 'permission_conversion_denied').length, BUILT_INS.length);
 });
 
@@ -85,17 +85,18 @@ test('the card of an MCP server that is not Timon\'s is denied at once, the note
     assert.match(answer.json.message ?? '', /calls Timon's own tools only/, tool);
   }
   assert.equal(listPending(missionId).length, 0, 'no card reached anybody');
-  assert.equal(events(missionId, 'permission_dev_allowed').length, 0);
+  assert.equal(events(missionId, 'permission_mode_allowed').length, 0);
 });
 
-test('a card for one of Timon\'s own tools opens for a person instead of being auto-allowed', async () => {
+test('a card for one of Timon\'s own tools opens for a person instead of being auto-allowed, even in bypass', async () => {
   const { token, missionId } = conversion();
+  dbApi.setMissionPermissionModeOverride(missionId, 'bypassPermissions');
   const waiting = new AbortController();
   const asked = card(token, missionId, 'mcp__timon__skill_put', waiting.signal).catch(() => null);
   try {
     for (let i = 0; i < 100 && !listPending(missionId).length; i++) await new Promise((r) => setTimeout(r, 20));
     assert.equal(listPending(missionId).length, 1, 'the card waits for a person');
-    assert.equal(events(missionId, 'permission_dev_allowed').length, 0);
+    assert.equal(events(missionId, 'permission_mode_allowed').length, 0);
   } finally {
     // The route holds the request open until someone answers: the shim giving up closes it.
     waiting.abort();
@@ -103,11 +104,18 @@ test('a card for one of Timon\'s own tools opens for a person instead of being a
   }
 });
 
-test('an ordinary mission of the same developer keeps its auto-allow', async () => {
+test('an ordinary mission of a superadmin on the internal plan waits for a person, like anybody\'s', async () => {
   const { token, missionId } = mission();
-  const answer = await card(token, missionId, 'Bash');
-  assert.equal(answer.json.behavior, 'allow');
-  assert.equal(events(missionId, 'permission_dev_allowed').length, 1);
+  const waiting = new AbortController();
+  const asked = card(token, missionId, 'Bash', waiting.signal).catch(() => null);
+  try {
+    for (let i = 0; i < 100 && !listPending(missionId).length; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(listPending(missionId).length, 1, 'the card waits for a person');
+    assert.equal(events(missionId, 'permission_dev_allowed').length, 0);
+  } finally {
+    waiting.abort();
+    await asked;
+  }
 });
 
 test('the card rule is closed by default: forms and Timon\'s own MCP tools only', () => {

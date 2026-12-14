@@ -19,7 +19,7 @@ import { access, readdir, readFile, stat } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { BuiltInBrowserProblem, BuiltInBrowserReport } from '../plugins/contract/system.js';
+import type { BuiltInBrowserProblem, BuiltInBrowserReport } from '../plugins/sdk-contract/system.js';
 import type { BrowserHostService } from './browser-host-service.js';
 import { linuxGraphicalSessionAsync, type AsyncSessionExec } from './desktop-session.js';
 

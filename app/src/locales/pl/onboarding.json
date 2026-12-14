@@ -383,19 +383,16 @@
       },
       "offer": {
         "title": "Stworzone dla agencji",
-        "early": "Wczesny dostęp do Timon Pro i bezpośredni kontakt z zespołem",
+        "early": "Wczesny dostęp do ofert dla agencji i bezpośredni kontakt z zespołem",
         "partners": "Miejsce w programie partnerskim",
-        "discount": "Pierwszych 10 wybranych agencji otrzymuje dożywotnio 50% zniżki na Timon Pro.",
-        "consent": "Wyślijcie mi ofertę dla agencji na adres",
-        "emailLabel": "Adres e-mail do oferty dla agencji",
-        "notice": "Tylko ta oferta, wysłana przez Timona na ten adres. Zgodę możesz wycofać w dowolnej chwili w {settingsPath}.",
-        "invalidEmail": "Wpisz prawidłowy adres e-mail albo odznacz pole.",
-        "failed": "Nie udało się zapisać prośby o ofertę. Spróbuj ponownie albo odznacz pole.",
-        "refused": "Ten adres został odrzucony. Sprawdź go albo odznacz pole."
+        "apply": "Zgłoś się do programu partnerskiego",
+        "sent": "Zgłoszenie wysłane",
+        "waiting": "Zgłoszenie zapisane: Timon wyśle je, gdy tylko będzie online.",
+        "notice": "Możesz je wycofać w dowolnej chwili w {settingsPath}.",
+        "refused": "Twoje zgłoszenie zostało odrzucone. Sprawdź je i zgłoś się ponownie."
       },
       "failed": "Nie udało się zapisać twojej odpowiedzi. Spróbuj ponownie.",
       "continue": "Dalej",
-      "sending": "Wysyłanie…",
       "pickProfile": "Aby kontynuować, wybierz, co cię tu sprowadza."
     }
   }

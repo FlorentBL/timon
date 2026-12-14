@@ -40,7 +40,7 @@ function signRaw(payload: unknown, key: ReturnType<typeof pair>): { keyId: strin
   return { keyId: key.keyId, payload: bytes.toString('base64'), sig: sign(null, Buffer.concat([Buffer.from(RELEASES_SIGNATURE_DOMAIN), bytes]), key.privateKey).toString('base64') };
 }
 
-function both(input: unknown, keyring: ReleasePublicKey[], options: { now: Date; minIssuedAt?: string | null }): { ok: boolean; payload?: unknown; errors: string[] } {
+function both(input: unknown, keyring: ReleasePublicKey[], options: { now: Date; minIssuedAt?: string | null; loopbackHttp?: boolean }): { ok: boolean; payload?: unknown; errors: string[] } {
   const outcomes = [
     () => reference.verifyReleaseManifest(input as string, keyring, options),
     () => verifyReleaseManifest(input, keyring, options),
@@ -142,6 +142,26 @@ test('payload shapes: both accept and refuse the same', () => {
     const result = both(signRaw(payload, key), keyringOf(key), { now });
     assert.equal(result.ok, label === 'valid' || label === 'rc in beta', label);
   }
+});
+
+test('installers on a loopback http server: both sides refuse them, unless the list comes from the override', () => {
+  const key = pair();
+  const base = reference.composeReleasesPayload({ entry: entry('0.1.8-rc.1'), now }).payload;
+  const withUrl = (url: string, field: 'url' | 'notesUrl' = 'url'): unknown => {
+    const payload = structuredClone(base);
+    if (field === 'notesUrl') payload.channels.beta!.notesUrl = url;
+    else payload.channels.beta!.artifacts['win-x64-nsis']!.url = url;
+    return payload;
+  };
+  const accepted = ['http://127.0.0.1:8765/x.exe', 'http://localhost:8765/x.exe', 'http://[::1]:8765/x.exe', 'https://test.example/x.exe'];
+  const refused = ['http://192.168.1.20/x.exe', 'http://127.0.0.2/x.exe', 'http://localhost.evil.example/x.exe', 'http://u:p@127.0.0.1/x.exe', 'http://127.0.0.1/x.exe?t=1'];
+  for (const url of accepted) {
+    const envelope = signRaw(withUrl(url), key);
+    assert.equal(both(envelope, keyringOf(key), { now, loopbackHttp: true }).ok, true, url);
+    assert.equal(both(envelope, keyringOf(key), { now }).ok, url.startsWith('https:'), `${url} without the override`);
+  }
+  for (const url of refused) assert.equal(both(signRaw(withUrl(url), key), keyringOf(key), { now, loopbackHttp: true }).ok, false, url);
+  assert.equal(both(signRaw(withUrl('http://127.0.0.1/notes', 'notesUrl'), key), keyringOf(key), { now, loopbackHttp: true }).ok, false, 'the notes page stays https');
 });
 
 test('compareVersions and isPrerelease agree with the reference', () => {

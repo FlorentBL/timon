@@ -5,6 +5,8 @@
 
 > **PluginSessionResponse** = `object`
 
+The response of a plugin route, as far as opening a session needs it.
+
 ## Methods
 
 ### setHeader()

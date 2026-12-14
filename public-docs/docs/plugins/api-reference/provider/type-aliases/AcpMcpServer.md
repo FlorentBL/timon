@@ -5,6 +5,9 @@
 
 > **AcpMcpServer** = `object`
 
+Stdio MCP server as `session/new.mcpServers` wants it. `env` is a list of
+ `{name,value}` pairs, not a map.
+
 ## Properties
 
 ### args

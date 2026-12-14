@@ -70,6 +70,8 @@ test('a backend without Timon MCP servers is not promised their tools', () => {
   assert.match(text, /Runtime context — Timon/);
   assert.match(text, /Where things live/);
   assert.match(text, /NEVER start a process that does not end/);
+  assert.match(text, /Temporary files and folders\*\* go in `\$TMPDIR`/);
+  assert.match(text, /Timon removes when the mission ends\. Nothing to clean up yourself/);
   assert.match(text, /Scheduling/);
   // And the agent is told how to ask for a decision without a question tool.
   assert.match(text, /no question tool/);

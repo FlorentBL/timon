@@ -38,7 +38,12 @@ export type UpdateOffer = {
 
 export type UpdateStatus = {
   installed: string;
+  /** The channel the check reads: the build's, or the one `TIMON_UPDATE_CHANNEL` picks. */
   channel: 'beta' | 'stable' | 'dev';
+  /** The channel stamped on the build; absent from a daemon older than the setting. */
+  buildChannel?: 'beta' | 'stable' | 'dev';
+  /** `TIMON_UPDATE_CHANNEL`; absent from a daemon older than the setting. */
+  channelSetting?: 'auto' | 'stable' | 'beta';
   enabled: boolean;
   state: 'off' | 'dev' | 'unchecked' | 'up_to_date' | 'available' | 'failed';
   checkedAt: string | null;

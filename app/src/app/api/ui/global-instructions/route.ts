@@ -1,4 +1,4 @@
-import { proxyJson, relay, sessionProxyHeaders } from '@/lib/ui/proxy';
+import { proxyJson, relay, sessionProxyHeaders, withUpstreamCookies } from '@/lib/ui/proxy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,11 +16,11 @@ export async function PUT(req: Request): Promise<Response> {
     body: await req.text(),
     cache: 'no-store',
   });
-  return new Response(await upstream.text(), {
+  return withUpstreamCookies(new Response(await upstream.text(), {
     status: upstream.status,
     headers: {
       'content-type': upstream.headers.get('content-type') ?? 'application/json',
       'cache-control': 'no-store',
     },
-  });
+  }), upstream);
 }

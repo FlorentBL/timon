@@ -23,6 +23,7 @@
  *   permhyphen  asks permission with options that carry no `kind`, only the ids `allow-once`, `allow-always`, `reject-once` (Cursor's), reports the answer
  *   permshell   asks permission for a one-line shell command (`execute`), reports the answer
  *   preamble    text, a tool call it asks permission for, then `The summary (<answer>).`
+ *   permbare    asks permission for announced calls with omitted, empty and null rawInput
  *   [permission] …  a message Timon relays after a turn: echoed like `echo`
  *
  * Outside the prompt, the method `test/hang` is never answered.
@@ -159,6 +160,20 @@ async function prompt(id, sessionId, text) {
       });
       update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 't8', status: 'failed', rawOutput: 'rejected' });
       chunk(sessionId, `The summary (${r.result?.outcome?.optionId}).`);
+      return out({ id, result: { stopReason: 'end_turn' } });
+    }
+    case 'permbare': {
+      update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't9', title: 'mcp_timon.agent_list', kind: 'other', status: 'pending', rawInput: { limit: 5 } });
+      update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't10', title: 'announced', kind: 'execute', status: 'pending', rawInput: { command: 'ls' } });
+      update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't11', title: 'list files', kind: 'other', status: 'pending', rawInput: { command: 'ls' } });
+      const options = [
+        { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+      ];
+      const first = await call('session/request_permission', { sessionId, toolCall: { toolCallId: 't9' }, options });
+      const second = await call('session/request_permission', { sessionId, toolCall: { toolCallId: 't10', title: 'run ls', kind: 'other', rawInput: {} }, options });
+      const third = await call('session/request_permission', { sessionId, toolCall: { toolCallId: 't11', kind: 'execute', rawInput: null }, options });
+      chunk(sessionId, `${first.result?.outcome?.optionId}|${second.result?.outcome?.optionId}|${third.result?.outcome?.optionId}`);
       return out({ id, result: { stopReason: 'end_turn' } });
     }
     case 'permhyphen': {

@@ -245,7 +245,7 @@ test('"+" reads a typed number first, refuses another repository, and imports fr
     await m.until(() => !!q('[data-issue-body]'), 'the issue text');
     assert.equal(q('[data-issue-body]')?.textContent, body, 'the body as text, exactly');
     assert.equal(document.querySelectorAll('[data-issue-dialog] script').length, 0);
-    assert.match(q('[data-issue-dialog]')?.textContent ?? '', /Cut at 4,000 characters/);
+    assert.match(q('[data-issue-dialog]')?.textContent ?? '', /Cut at 65,536 characters/);
     assert.match(q('[data-issue-dialog]')?.textContent ?? '', /github · acme\/app#12/);
     assert.deepEqual(writes(m.calls), [], 'reading writes nothing');
 

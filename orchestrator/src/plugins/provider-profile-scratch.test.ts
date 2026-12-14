@@ -116,7 +116,7 @@ test('nothing the daemon cleans up reaches it: purge, cache trim, dispose, backe
 });
 
 test('the testing kit stands in with a temporary folder per profile, under the same rules', async () => {
-  const { createProviderContext, FAKE_TOKEN_REFERENCE } = await import('../../../packages/sdk/src/testing/context.js');
+  const { createProviderContext, FAKE_TOKEN_REFERENCE } = await import('../../../packages/provider-testing/src/context.js');
   const ctx = createProviderContext({ apiVersion: 18 });
   const dir = ctx.provider.scratch.profile(profile('kimi'));
   dir.writeFile('settings.json', '{}');

@@ -4,6 +4,7 @@
  * `/trace/[traceId]` (PRD §8.4): the causal tree of a trace — missions, tasks,
  * agent messages — and the spans of every mission, in one screen.
  */
+import { useAgentLabels } from '@/lib/agent-label';
 import Link from 'next/link';
 import { ChatLink } from '@/components/chat/chat-link';
 import { useEffect, useMemo, useState } from 'react';
@@ -33,6 +34,7 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone?: stri
 }
 
 function MissionTree({ missions, selected, onSelect }: { missions: TraceMission[]; selected: string | null; onSelect: (id: string | null) => void }) {
+  const labelOf = useAgentLabels();
   const children = useMemo(() => {
     const map = new Map<string | null, TraceMission[]>();
     const ids = new Set(missions.map((mission) => mission.id));
@@ -47,7 +49,7 @@ function MissionTree({ missions, selected, onSelect }: { missions: TraceMission[
       <button type="button" onClick={() => onSelect(selected === mission.id ? null : mission.id)} className={cn('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted', selected === mission.id && 'bg-muted')} style={{ paddingLeft: 8 + depth * 14 }}>
         <Bot className="size-3.5 shrink-0 text-primary" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[11.5px] font-medium">{mission.agent_name}</span>
+          <span className="block truncate text-[11.5px] font-medium">{labelOf(mission.agent_name)}</span>
           <span className="block truncate text-[10px] text-muted-foreground">{mission.mission?.slice(0, 80) || mission.id}</span>
         </span>
         <RunStatusBadge status={mission.status === 'done' ? 'completed' : mission.status} />
@@ -60,6 +62,7 @@ function MissionTree({ missions, selected, onSelect }: { missions: TraceMission[
 }
 
 export function TracePage({ traceId }: { traceId: string }) {
+  const labelOf = useAgentLabels();
   const [data, setData] = useState<TraceResponse | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [selected, setSelected] = useState<string | null>(null);
@@ -77,8 +80,8 @@ export function TracePage({ traceId }: { traceId: string }) {
   const groups = useMemo<TraceGroup[]>(() => {
     if (!data) return [];
     const missions = selected ? data.missions.filter((mission) => mission.id === selected) : data.missions;
-    return missions.map((mission) => ({ key: mission.id, title: `${mission.agent_name} · ${mission.id.slice(0, 8)}`, status: mission.status === 'done' ? 'ok' : mission.status === 'failed' ? 'error' : mission.status, spans: data.spans.filter((span) => span.mission_id === mission.id) })).filter((group) => group.spans.length > 0);
-  }, [data, selected]);
+    return missions.map((mission) => ({ key: mission.id, title: `${labelOf(mission.agent_name)} · ${mission.id.slice(0, 8)}`, status: mission.status === 'done' ? 'ok' : mission.status === 'failed' ? 'error' : mission.status, spans: data.spans.filter((span) => span.mission_id === mission.id) })).filter((group) => group.spans.length > 0);
+  }, [data, selected, labelOf]);
 
   if (status === 'loading') return <div className="p-6 text-sm text-muted-foreground">{t('common.loading')}</div>;
   if (status === 'missing' || !data) return <div className="p-6 text-sm text-muted-foreground"><p>{t('workflows.traceNotFound')}</p><Link href="/missions" className="mt-3 inline-block text-primary underline">{t('workflows.backToMissions')}</Link></div>;

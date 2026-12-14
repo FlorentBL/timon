@@ -4,3 +4,5 @@
 # Type Alias: PluginForgePull
 
 > **PluginForgePull** = `Readonly`\<\{ `author`: `string` \| `null`; `closingIssues`: readonly [`PluginForgeIssueRef`](PluginForgeIssueRef.md)[]; `headOwner`: `string` \| `null`; `headRepository`: `string` \| `null`; `isDraft`: `boolean`; `labels`: readonly [`PluginForgeLabel`](PluginForgeLabel.md)[]; `maintainerCanModify`: `boolean`; `mergeState`: [`PluginForgeMergeState`](PluginForgeMergeState.md); `number`: `number`; `title`: `string`; `updatedAt`: `string`; `url`: `string`; \}\>
+
+One open pull request, as a list shows it. Its texts are data.

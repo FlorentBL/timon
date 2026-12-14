@@ -47,6 +47,8 @@ function tabIds(layout: ReturnType<typeof buildSettingsLayout>, category: string
 
 test('the Obsidian vault lives under Memory, not Misc', () => {
   assert.deepEqual(placeSetting(ROWS[4]!), { category: 'memory', tab: 'obsidian' });
+  // Whether agents write in the vault sits next to the vault itself.
+  assert.deepEqual(placeSetting({ key: 'TIMON_VAULT_AGENT_WRITE', group: 'Misc', advanced: false }), { category: 'memory', tab: 'obsidian' });
 });
 
 test('LLM fallback splits into the quota switch and the breaker', () => {
@@ -307,6 +309,8 @@ test('the Updates pane sits under System, after Installation, for every account'
   const notices: SettingsRowLike = { key: 'TIMON_NOTICES_CHECK', group: 'Misc', advanced: false, owner: '@timon/updates' };
   assert.deepEqual(placeSetting(row), { category: 'system', tab: 'updates' });
   assert.deepEqual(placeSetting(notices), { category: 'system', tab: 'updates' });
+  const channel: SettingsRowLike = { key: 'TIMON_UPDATE_CHANNEL', group: 'Misc', advanced: false, owner: '@timon/updates' };
+  assert.deepEqual(placeSetting(channel), { category: 'system', tab: 'updates' });
   const admin = buildSettingsLayout(input({ superadmin: true, rows: [row, notices], plugins }));
   assert.deepEqual(tabIds(admin, 'system'), ['installation', 'updates', 'security']);
   const member = buildSettingsLayout(input({ rows: [row, notices], plugins }));

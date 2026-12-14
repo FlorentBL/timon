@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * Bots and teams of the `/bots` view, in one store shared by every reader
- * (the rail widget and the chat page).
+ * Bots, teams and projects of the `/bots` view, in one store shared by every
+ * reader (the rail widget and the chat page).
  *
- * Both lists are re-read on demand (`refresh`) because every mutation of the
+ * The lists are re-read on demand (`refresh`) because every mutation of the
  * teams menu changes one or the other: renaming a team, or moving a bot,
  * which is written on the bot's own config. They are also re-read when an
  * agent is saved elsewhere (`AGENTS_CHANGED_EVENT`): "New TIM" opens the
@@ -14,22 +14,42 @@
 import { useSyncExternalStore } from 'react';
 import { isGlobalAgent } from '@/app/agents-grid/agents-grid-client';
 import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
-import { mainBotOf, type Bot, type Team } from './types';
+import { mainBotOf, type Bot, type BotProject, type Team } from './types';
+import { sharedGet } from '@/lib/shared-read';
 
-/** A bot of this view: no project, and not a workspace hub. Ephemeral agents
+/** An agent of this view: any agent but a workspace hub. Ephemeral agents
  *  are left out — they are the throwaway product of a mission, and they would
- *  bury the handful of bots the user actually named. The main agent is kept
- *  under whatever name the daemon flags (`mainBotOf`), never by its seed name
- *  `_main`, which onboarding renames away. */
-export function isOrphanBot(bot: Bot, mainName: string | null): boolean {
-  if (bot.project) return false;
+ *  bury the agents the user actually named. The main agent is kept under
+ *  whatever name the daemon flags (`mainBotOf`), never by its seed name
+ *  `_main`, which onboarding renames away. Project agents are listed too
+ *  (grouped by project in the rail): what the daemon hands this account is
+ *  what it may see, so the view filters nothing more. */
+export function isBotsViewAgent(bot: Bot, mainName: string | null): boolean {
   if (bot.ephemeral) return false;
   return bot.name === mainName || !isGlobalAgent(bot.name);
+}
+
+/** An agent of this view that belongs to no project: the bots teams group. */
+export function isOrphanBot(bot: Bot, mainName: string | null): boolean {
+  return !bot.project && isBotsViewAgent(bot, mainName);
+}
+
+/**
+ * The agent a `?agent=` link selects: one of the view's list, named without
+ * case like agent folders on disk. Anything else — unknown, a workspace hub,
+ * an ephemeral agent, one the daemon does not hand this account — selects
+ * nothing: the view opens, no chat with it.
+ */
+export function linkedBot(bots: readonly Bot[], asked: string | null): Bot | null {
+  const wanted = asked?.trim().toLowerCase();
+  if (!wanted) return null;
+  return bots.find((bot) => bot.name.toLowerCase() === wanted) ?? null;
 }
 
 export type BotsData = {
   bots: Bot[];
   teams: Team[];
+  projects: BotProject[];
   loading: boolean;
   refresh: () => Promise<void>;
 };
@@ -42,7 +62,7 @@ type BotsSnapshot = Omit<BotsData, 'refresh'>;
  * and a chat banner that only saw a team move made in the rail at the next
  * read. Every caller now shares one snapshot, refreshed by `refresh()`.
  */
-const INITIAL: BotsSnapshot = { bots: [], teams: [], loading: true };
+const INITIAL: BotsSnapshot = { bots: [], teams: [], projects: [], loading: true };
 
 let snapshot: BotsSnapshot = INITIAL;
 const subscribers = new Set<() => void>();
@@ -59,17 +79,18 @@ function publish(next: BotsSnapshot): void {
 
 async function read(): Promise<void> {
   const at = epoch;
-  const [agentsRes, teamsRes] = await Promise.all([
-    fetch('/api/ui/agents', { cache: 'no-store' }).catch(() => null),
+  const [agentsRes, teamsRes, projectsRes] = await Promise.all([
+    sharedGet('/api/ui/agents').catch(() => null),
     fetch('/api/ui/teams', { cache: 'no-store' }).catch(() => null),
+    fetch('/api/ui/projects', { cache: 'no-store' }).catch(() => null),
   ]);
-  let { bots, teams } = snapshot;
+  let { bots, teams, projects } = snapshot;
   try {
     if (agentsRes?.ok) {
       const json = (await agentsRes.json()) as { agents?: Bot[] };
       const all = json.agents ?? [];
       const mainName = mainBotOf(all);
-      bots = all.filter((b) => isOrphanBot(b, mainName));
+      bots = all.filter((b) => isBotsViewAgent(b, mainName));
     }
     // Teams are optional: a daemon older than the teams routes answers 404,
     // and the rail then shows every bot under "no team" instead of nothing.
@@ -77,15 +98,21 @@ async function read(): Promise<void> {
       const json = (await teamsRes.json()) as { teams?: Team[] };
       teams = json.teams ?? [];
     }
+    // Projects only name and paint the groups: without them, a project's
+    // agents are still listed, under the project's slug.
+    if (projectsRes?.ok) {
+      const json = (await projectsRes.json()) as { projects?: BotProject[] };
+      projects = json.projects ?? [];
+    }
   } catch {
     /* an unreadable answer keeps the last known lists */
   }
   if (at !== epoch) return;
-  publish({ bots, teams, loading: false });
+  publish({ bots, teams, projects, loading: false });
 }
 
 /**
- * Re-reads both lists. A call made while a read is in flight is not folded
+ * Re-reads the lists. A call made while a read is in flight is not folded
  * into it: that read may have left before the mutation the caller just made,
  * so one more read follows it, shared by every call made in the meantime.
  */
@@ -129,6 +156,6 @@ const getSnapshot = (): BotsSnapshot => snapshot;
 const getServerSnapshot = (): BotsSnapshot => INITIAL;
 
 export function useBots(): BotsData {
-  const { bots, teams, loading } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  return { bots, teams, loading, refresh };
+  const { bots, teams, projects, loading } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return { bots, teams, projects, loading, refresh };
 }

@@ -5,6 +5,8 @@
 
 > **PluginJsonObject** = `object`
 
+Integration contracts and facades, available from apiVersion 3.
+
 ## Index Signature
 
 \[`key`: `string`\]: [`PluginJsonValue`](PluginJsonValue.md)

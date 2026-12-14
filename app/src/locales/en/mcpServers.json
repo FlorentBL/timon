@@ -62,7 +62,8 @@
       "saveBeforeOAuth": "Save the server first, then come back here to authorize it via OAuth if the endpoint requires it.",
       "headers": "Headers",
       "headersHint": "(Key: value per line, '=' also works. A saved value shows as ***: leave it to keep it)",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "pluginRoute": "Served by the plugin {plugin}, at its own route {path}. The plugin declares and changes it: attach it to agents, or delete it here."
     },
     "heading": "MCP servers",
     "headline": "Model Context Protocol servers: local stdio processes and remote HTTP endpoints you can attach to agents.",

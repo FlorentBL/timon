@@ -9,8 +9,8 @@ import { deleteMemoryRuleAndFence, reviseMemoryRule } from './memory-session-fen
 import { listProjects } from './projects.js';
 import { settingNum } from './settings.js';
 import { scopedDb } from './users/scoped-db.js';
-import type { MemoryOverview, MemorySearchResult } from './plugins/contract/memory.js';
-export type { MemoryOverview, MemorySearchResult } from './plugins/contract/memory.js';
+import type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/memory.js';
+export type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/memory.js';
 
 /* Cross-cutting search through ALL of memory (DB) — serves as a "pull" tool for a
    supervisor (_main via `timon memory search`). Rules via FTS5 + learnings via

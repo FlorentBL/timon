@@ -5,6 +5,9 @@
 
 > **SessionAnswer** = `object`
 
+What the person answered to one question: the labels they picked, in the
+ order of `options`, and what they typed (`null` when nothing).
+
 ## Properties
 
 ### picked

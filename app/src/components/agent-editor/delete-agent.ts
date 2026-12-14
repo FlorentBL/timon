@@ -10,13 +10,17 @@ import { settingsPath } from '@/lib/settings-path';
  * every place that deletes an agent says the same thing about the trash.
  * Resolves true once the daemon has deleted it.
  */
-export async function deleteAgentAfterConfirm(name: string, opts: { onRestored?: () => void | Promise<unknown> } = {}): Promise<boolean> {
+export async function deleteAgentAfterConfirm(
+  name: string,
+  opts: { onRestored?: () => void | Promise<unknown>; /** The name people read, written in the question and the toasts. */ label?: string } = {},
+): Promise<boolean> {
+  const shown = opts.label || name;
   // The confirmation says where the agent goes: the trash, unless it is off.
   const trash = await fetch('/api/ui/agent-trash', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() as Promise<{ enabled?: boolean }> : null))
     .catch(() => null);
   const toTrash = trash?.enabled !== false;
-  if (!(await confirmAction({ title: t(toTrash ? 'agentTrash.deleteConfirm' : 'agentTrash.deleteConfirmFinal', { name, settingsPath: settingsPath('system', 'backup') }), confirmLabel: t('confirmDialog.delete'), destructive: true }))) return false;
+  if (!(await confirmAction({ title: t(toTrash ? 'agentTrash.deleteConfirm' : 'agentTrash.deleteConfirmFinal', { name: shown, settingsPath: settingsPath('system', 'backup') }), confirmLabel: t('confirmDialog.delete'), destructive: true }))) return false;
   try {
     const r = await fetch('/api/ui/agents/' + encodeURIComponent(name), {
       method: 'DELETE',
@@ -27,14 +31,14 @@ export async function deleteAgentAfterConfirm(name: string, opts: { onRestored?:
     announceAgentsChanged();
     const { trash_id: trashId } = await r.json().catch(() => ({})) as { trash_id?: string | null };
     if (trashId) {
-      toast.success(t('agentTrash.deletedToast', { name }), {
+      toast.success(t('agentTrash.deletedToast', { name: shown }), {
         action: {
           label: t('agentTrash.restore'),
           onClick: () => {
             void fetch(`/api/ui/agent-trash/${encodeURIComponent(trashId)}/restore`, { method: 'POST' })
               .then(async (res) => {
                 if (!res.ok) throw new Error(await responseErrorMessage(res));
-                toast.success(t('agentTrash.restored', { name }));
+                toast.success(t('agentTrash.restored', { name: shown }));
                 announceAgentsChanged();
                 await opts.onRestored?.();
               })
@@ -43,7 +47,7 @@ export async function deleteAgentAfterConfirm(name: string, opts: { onRestored?:
         },
       });
     } else {
-      toast.success(t('agentsPage.deleted', { name }));
+      toast.success(t('agentsPage.deleted', { name: shown }));
     }
     return true;
   } catch (e) {

@@ -21,6 +21,7 @@ import { AGENT_DRAG_TYPE, SlotDropZone } from './slot-drop-zone';
 import { useIslandBus } from '@/lib/island-bus';
 import { canDragToIsland, chatSplitActions, startChatIslandDrag } from '@/lib/chat-island-drag';
 import { useMultichatGrid } from './grid-hold';
+import { agentLabel } from '@/lib/agent-label';
 
 // Loaded on demand: an empty grid, or a cell still picking its mission,
 // never fetches the chat.
@@ -123,7 +124,7 @@ export function ChatSlot({
           <div
             draggable
             tabIndex={splitActions.length > 0 ? 0 : undefined}
-            aria-label={t('multichat.slot.openMenu', { name: agent.name })}
+            aria-label={t('multichat.slot.openMenu', { name: agentLabel(agent) })}
             aria-haspopup={splitActions.length > 0 ? 'menu' : undefined}
             onDragStart={(e) => {
               e.dataTransfer.setData(AGENT_DRAG_TYPE, agent.name);
@@ -137,7 +138,7 @@ export function ChatSlot({
               onDragAgent(agent.name);
             }}
             onDragEnd={() => onDragAgent(null)}
-            title={t('multichat.slot.move', { name: agent.name })}
+            title={t('multichat.slot.move', { name: agentLabel(agent) })}
             className="flex min-w-0 cursor-grab items-center gap-1.5 active:cursor-grabbing"
           >
             {identity && (
@@ -153,7 +154,7 @@ export function ChatSlot({
               </div>
             )}
             <span className="truncate text-[10.5px] font-semibold text-foreground">
-              {agent.name}
+              {agentLabel(agent)}
             </span>
             {project?.name && (
               <span

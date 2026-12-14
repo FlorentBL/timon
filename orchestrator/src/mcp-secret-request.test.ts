@@ -64,9 +64,12 @@ test('secret_request is listed and every schema field reaches the daemon', async
     const list = await rpc(base, { method: 'tools/list' });
     const tool = list.result!.tools!.find((t) => t.name === 'secret_request');
     assert.ok(tool, 'secret_request must be advertised');
-    assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['header', 'hosts', 'lifetime', 'name', 'origin', 'reason', 'template']);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['header', 'hosts', 'lifetime', 'message', 'name', 'origin', 'reason', 'template']);
 
-    const args = { name: 'SHOP_API_KEY', reason: 'read orders', lifetime: 'once', hosts: ['api.shop.example'], header: 'X-Api-Key', template: '{{value}}' };
+    const args = {
+      name: 'SHOP_API_KEY', reason: 'read orders', lifetime: 'once', hosts: ['api.shop.example'], header: 'X-Api-Key', template: '{{value}}',
+      message: 'The order sync needs read access to the shop API.',
+    };
     const reply = await rpc(base, { method: 'tools/call', params: { name: 'secret_request', arguments: args } }, 'm-1');
     assert.equal(seen[0]!.method, 'POST');
     assert.equal(seen[0]!.url, '/api/secrets/requests');

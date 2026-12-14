@@ -29,11 +29,11 @@ import { PIPELINES, isTaskType, type FallbackScope, type TaskType } from './db.j
 import type {
   SeriesPlanAnswer, SeriesPlanBranch, SeriesPlanFinish, SeriesPlanGroupRole as ContractGroupRole,
   SeriesPlanMode as ContractMode, SeriesPlanRole as ContractRole, SeriesPlanRoleConfig,
-} from './plugins/contract/questions.js';
+} from './plugins/sdk-contract/questions.js';
 import type { Assert, Equals } from './type-equality.js';
 export type {
   SeriesPlanAnswer, SeriesPlanBranch, SeriesPlanFinish, SeriesPlanGroupConfig, SeriesPlanRoleConfig,
-} from './plugins/contract/questions.js';
+} from './plugins/sdk-contract/questions.js';
 
 /** An execution mode = a tile of the grid, on the UI side. */
 export const SERIES_PLAN_MODES = [
@@ -115,6 +115,9 @@ export type SeriesPlanForm = {
    *  `topic`), for a project that lands through pull requests. Ignored by any
    *  other project; the person answering may change it. */
   branch?: string;
+  /** Open the dialog even when the account's default plan would be applied
+   *  without asking (one launch). */
+  ask?: boolean;
 };
 
 /** A proposed branch name is a ref, not a paragraph (`plan-landing.ts`). */
@@ -221,6 +224,7 @@ export function validateSeriesPlanForm(form: unknown): string | null {
   }
   const groups = planGroupNames(volets as SeriesPlanVolet[]);
   if (groups.length > MAX_GROUPS) return `${groups.length} part groups (maximum ${MAX_GROUPS})`;
+  if (form.ask !== undefined && typeof form.ask !== 'boolean') return 'field `ask` is not a boolean';
   return branchFieldDefect(form.branch);
 }
 

@@ -5,6 +5,8 @@
 
 > **PluginProviderAccount** = `object`
 
+An account as the account provider reads it: never a credential.
+
 ## Properties
 
 ### createdAt
@@ -16,6 +18,15 @@
 ### email
 
 > **email**: `string`
+
+***
+
+### emailUnverified?
+
+> `optional` **emailUnverified?**: `boolean`
+
+API 27 — the address still waits for its mailed code: nobody proved they
+read it. Absent on an older host.
 
 ***
 

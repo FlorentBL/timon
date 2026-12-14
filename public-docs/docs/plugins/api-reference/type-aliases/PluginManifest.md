@@ -5,6 +5,9 @@
 
 > **PluginManifest** = `object`
 
+A plugin manifest once read: `kind` is always a list, deduced when the
+package omits it.
+
 ## Properties
 
 ### apiVersion
@@ -73,6 +76,14 @@
 
 ***
 
+### google?
+
+> `optional` **google?**: [`PluginGoogleDecl`](PluginGoogleDecl.md)
+
+API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google:use`.
+
+***
+
 ### http?
 
 > `optional` **http?**: [`PluginHttpDecl`](PluginHttpDecl.md)
@@ -113,15 +124,33 @@
 
 ***
 
+### listens?
+
+> `optional` **listens?**: `string`[]
+
+API 22 — business events of other plugins listened to (`ctx.businessEvents.on`), full names `<plugin>:<name>@<version>`. Requires `events:listen`.
+
+***
+
 ### mascot?
 
 > `optional` **mascot?**: [`PluginMascotDecl`](PluginMascotDecl.md)
 
 ***
 
+### mcpServers?
+
+> `optional` **mcpServers?**: [`PluginMcpServerDecl`](PluginMcpServerDecl.md)[]
+
+API 26 — remote MCP servers `ctx.permissions.request` may ask to attach to an agent. Requires `mcp:attach`.
+
+***
+
 ### migrations?
 
 > `optional` **migrations?**: `string`
+
+API 15 — folder of the package holding the migrations of `ctx.sql` (`NNN-name.sql`). Requires `storage:sql`.
 
 ***
 
@@ -153,6 +182,9 @@
 
 > **credentialDirs**: `string`[]
 
+Folders of the home (relative, no `..`, never the user's own key stores) the provider's CLI keeps its
+sign-in in. At most 16 for the whole plugin; more than 4 needs `apiVersion: 20`.
+
 #### osCredentials
 
 > **osCredentials**: `object`[]
@@ -168,6 +200,8 @@
 ### routes?
 
 > `optional` **routes?**: `PluginRoutesDecl`
+
+API 15 — routes reachable without a session, under the plugin prefix. Requires `http:public`.
 
 ***
 
@@ -189,9 +223,19 @@
 
 ***
 
+### standalone?
+
+> `optional` **standalone?**: [`PluginStandaloneDecl`](PluginStandaloneDecl.md)
+
+API 30 — `kind: page` only: the page installed as an app of the system.
+
+***
+
 ### team?
 
 > `optional` **team?**: `object`
+
+API 21 — `kind: team` only: the package file holding its `timon-agent-import` document.
 
 #### manifest
 

@@ -1,26 +1,39 @@
 'use client';
 
 /**
- * Settings › Profile › Partners: the agency offer of the signed-in account, as
- * one row (title, state, one action). Shown to an account that said it uses
- * Timon for an agency, or that already asked for the offer (so it can always
- * withdraw). "Withdraw" tells the daemon, which tells the site; "Subscribe"
- * opens a dialog with the address, prefilled with the account's.
+ * The partner program application of the signed-in account, as one settings
+ * row: title and state at the left, "Apply" at the right, withdrawing (and
+ * updating a sent application) in the "…" menu. Shown on Settings › Profile
+ * and Settings › License to an account that said it uses Timon for an agency,
+ * or that already applied (so it can always withdraw). "Apply" opens the
+ * application panel (`AgencyApplicationSheet`); "Withdraw" tells the daemon,
+ * which tells the site.
  */
-import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { toast } from 'sonner';
+import { AgencyApplicationSheet } from '@/components/agency-application/agency-application-sheet';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { ProviderSection, ProviderSettingRow } from '@/components/provider-page/provider-section';
-import { getLocale, t } from '@/lib/i18n';
+import { useMe } from '@/hooks/use-me';
+import { t } from '@/lib/i18n';
+import { formatDate } from '@/lib/intl';
 import {
-  AgencyOfferRequestError, agencyOfferStatusKey, loadAgencyOffer, loadUsageKind, looksLikeEmail, subscribeAgencyOffer,
-  withdrawAgencyOffer, type AgencyOfferView, type UsageKind,
+  loadAgencyOffer, loadUsageKind, withdrawAgencyOffer, type AgencyOfferView, type UsageKind,
 } from '@/lib/agency-offer';
 
-export function AgencyOfferRow({ accountEmail }: { accountEmail: string }): ReactElement | null {
+export function agencyOfferStatus(view: AgencyOfferView): string {
+  switch (view.state) {
+    case 'subscribed': return view.at ? t('agencyOffer.status.sentOn', { date: formatDate(view.at, 'long') }) : t('agencyOffer.status.sent');
+    case 'pending': return t('agencyOffer.status.pending');
+    case 'withdrawing': return t('agencyOffer.status.withdrawing');
+    case 'rejected': return view.error === 'invalid' ? t('agencyOffer.status.invalid') : t('agencyOffer.status.refused');
+    default: return t('agencyOffer.status.none');
+  }
+}
+
+export function AgencyOfferRow(): ReactElement | null {
+  const me = useMe();
   const [view, setView] = useState<AgencyOfferView | null>(null);
   const [usage, setUsage] = useState<UsageKind | null>(null);
   const [failed, setFailed] = useState(false);
@@ -63,90 +76,40 @@ export function AgencyOfferRow({ accountEmail }: { accountEmail: string }): Reac
   };
 
   const active = view.state === 'subscribed' || view.state === 'pending';
-  const canSubscribe = usage === 'agency' && (view.state === 'none' || view.state === 'rejected');
-  const status = t(agencyOfferStatusKey(view), { email: view.email ?? '' });
+  // The daemon takes an application from an agency account only.
+  const canApply = usage === 'agency' && (view.state === 'none' || view.state === 'rejected');
 
-  const action = active ? (
-    <Button type="button" size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => { void withdraw(); }} data-agency-withdraw>
-      {t('agencyOffer.withdraw')}
-    </Button>
-  ) : canSubscribe ? (
+  const action = canApply ? (
     <Button type="button" size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => setOpen(true)} data-agency-subscribe>
-      {t('agencyOffer.subscribe')}
+      {t('agencyOffer.apply')}
     </Button>
   ) : null;
 
-  const menu = active && usage === 'agency' ? (
-    <DropdownMenuItem onSelect={() => setOpen(true)}>{t('agencyOffer.changeEmail')}</DropdownMenuItem>
+  const menu = active ? (
+    <>
+      {usage === 'agency' && <DropdownMenuItem onSelect={() => setOpen(true)}>{t('agencyOffer.update')}</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={() => { void withdraw(); }} data-agency-withdraw>{t('agencyOffer.withdraw')}</DropdownMenuItem>
+    </>
   ) : view.state === 'rejected' ? (
-    <DropdownMenuItem onSelect={() => { void withdraw(); }}>{t('agencyOffer.withdraw')}</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => { void withdraw(); }} data-agency-withdraw>{t('agencyOffer.withdraw')}</DropdownMenuItem>
   ) : undefined;
 
   return (
     <ProviderSection title={t('agencyOffer.label')}>
-      <ProviderSettingRow data-agency-offer={view.state} title={t('agencyOffer.title')} status={status} action={action} menu={menu} menuLabel={t('agencyOffer.more')} />
-      <SubscribeDialog
+      <ProviderSettingRow
+        data-agency-offer={view.state}
+        title={t('agencyOffer.title')}
+        status={agencyOfferStatus(view)}
+        action={action}
+        menu={menu}
+        menuLabel={t('agencyOffer.more')}
+      />
+      <AgencyApplicationSheet
         open={open}
         onOpenChange={setOpen}
-        initialEmail={view.email ?? accountEmail}
-        onDone={(next) => { setView(next); setOpen(false); }}
+        accountEmail={view.email ?? me?.user?.email ?? ''}
+        onSent={(next) => { setView(next); setOpen(false); toast.success(t('agencyOffer.recorded')); }}
       />
     </ProviderSection>
-  );
-}
-
-function SubscribeDialog({ open, onOpenChange, initialEmail, onDone }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  initialEmail: string;
-  onDone: (view: AgencyOfferView) => void;
-}): ReactElement {
-  const [email, setEmail] = useState(initialEmail);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (open) { setEmail(initialEmail); setError(''); }
-  }, [open, initialEmail]);
-
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (!looksLikeEmail(email)) { setError(t('agencyOffer.invalidEmail')); return; }
-    setBusy(true);
-    try {
-      const next = await subscribeAgencyOffer(email, getLocale());
-      if (next.state === 'rejected' && next.error === 'invalid') { setError(t('agencyOffer.invalidEmail')); return; }
-      toast.success(t('agencyOffer.recorded'));
-      onDone(next);
-    } catch (failure) {
-      setError(t(failure instanceof AgencyOfferRequestError && failure.status === 400 ? 'agencyOffer.invalidEmail' : 'agencyOffer.failed'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={(event) => { void submit(event); }} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{t('agencyOffer.dialogTitle')}</DialogTitle>
-          </DialogHeader>
-          <Input
-            type="email"
-            autoComplete="email"
-            aria-label={t('agencyOffer.emailLabel')}
-            value={email}
-            onChange={(event) => { setEmail(event.target.value); setError(''); }}
-          />
-          <p className="text-[12px] leading-snug text-muted-foreground">{t('agencyOffer.notice')}</p>
-          {error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>{t('agencyOffer.cancel')}</Button>
-            <Button type="submit" disabled={busy}>{t('agencyOffer.submit')}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

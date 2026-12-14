@@ -8,6 +8,8 @@ import { mainAgentOf } from '@/lib/main-agent';
  *  `agents:read` also gets, `team` included (step teams.2). */
 export type Bot = {
   name: string;
+  /** The name people read (`config.display_name`); null or absent: the identifier is shown. */
+  display_name?: string | null;
   project?: string | null;
   team?: string | null;
   role?: string | null;
@@ -27,6 +29,15 @@ export type Team = {
   created_at: number;
 };
 
+/** A project as GET /api/projects renders it: what a group heading of the
+ *  rail needs to name and paint the project its agents belong to. */
+export type BotProject = {
+  slug: string;
+  name?: string;
+  color?: string | null;
+  icon?: string | null;
+};
+
 /** The main agent is kept pinned at the top of the rail: it has no project
  *  either, but it is the pilot, not one bot among others. The daemon names it
  *  (`main`), whatever it was called at onboarding. */
@@ -34,5 +45,6 @@ export function mainBotOf(bots: readonly Bot[]): string | null {
   return mainAgentOf(bots);
 }
 
-/** Section holding the bots no team claims — always last in the rail. */
+/** Section holding the project-less bots no team claims — after the teams,
+ *  before the projects. */
 export const NO_TEAM = '__none__';

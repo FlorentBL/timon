@@ -13,6 +13,8 @@ import { ChatAppearanceItems, useChatAppearanceControls } from '@/components/cha
 import { GUIDED_TOUR_ENABLED, startOnboardingTour } from '@/lib/guided-tour';
 import { GLASS_TUNING_ENABLED } from '@/lib/glass-scope';
 import { t } from '@/lib/i18n';
+import { MENU_DIMMED } from '@/lib/menu-colours';
+import { cn } from '@/lib/utils';
 import { useSettingsNavigation } from '@/lib/settings-navigation';
 import { NativeViewCover } from '@/lib/native-view-cover';
 
@@ -22,7 +24,7 @@ const GlassProfilesMenuSection = dynamic(() => import('@/components/glass-profil
 const PageGlassSubmenu = dynamic(() => import('@/components/islands/island-glass-menu').then((m) => m.PageGlassSubmenu), { ssr: false });
 const IslandArrangementsSection = dynamic(() => import('@/components/island-arrangements-menu').then((m) => m.IslandArrangementsSection), { ssr: false });
 
-const ITEM = 'flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs outline-none focus:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50';
+const ITEM = 'group flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs outline-none focus:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50';
 
 /** Appearance controls share one place in every topbar. Widgets move and
  * resize at any time: there is no layout editing mode to switch on here. */
@@ -88,7 +90,7 @@ export function ThemeToggle() {
           <Dropdown.Sub>
             <Dropdown.SubTrigger className={ITEM}>
               <MessageSquare className="size-4" /><span className="flex-1">{t('chatPage.appearance.title')}</span>
-              <ChevronRight className="size-3.5 text-muted-foreground" />
+              <ChevronRight className={cn('size-3.5', MENU_DIMMED)} />
             </Dropdown.SubTrigger>
             <Dropdown.Portal>
               <Dropdown.SubContent sideOffset={6} className="z-50 min-w-[15rem] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-elev-2">

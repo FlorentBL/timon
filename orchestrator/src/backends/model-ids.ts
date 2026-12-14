@@ -52,8 +52,8 @@ export function modelIdsFromSessionNew(result: unknown): string[] {
  * should reject rather than resolve `[]`.)
  */
 export function normalizeDiscoveredModels(
-  found: ReadonlyArray<string | { slug: string; supportedReasoningLevels?: string[] }>,
-): Array<{ slug: string; supportedReasoningLevels?: string[] }> {
+  found: ReadonlyArray<string | { slug: string; supportedReasoningLevels?: string[]; contextWindow?: number }>,
+): Array<{ slug: string; supportedReasoningLevels?: string[]; contextWindow?: number }> {
   return found
     .map((m) => (typeof m === 'string' ? { slug: m } : m))
     .filter((m) => typeof m.slug === 'string' && m.slug.length > 0);

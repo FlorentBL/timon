@@ -3,7 +3,7 @@ title: Voice dictation
 sidebar_position: 8.5
 ---
 
-Dictate instead of typing: the mic in the chat composer writes what you say into your message, and the cockpit's voice mode talks with an agent hands-free.
+Dictate instead of typing: the mic in the chat composer writes what you say into your message, and the cockpit's voice mode talks with an agent hands-free. The mic shares its place with the send button: it shows while the message box is empty and nothing runs, and turns into send as soon as you type.
 
 How it works depends on where you open Timon:
 

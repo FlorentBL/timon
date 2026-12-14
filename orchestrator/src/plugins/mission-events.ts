@@ -26,14 +26,14 @@ import { todoEventAudience } from './todo-events.js';
 
 import type {
   PluginMissionEventKind, PluginMissionOrigin, PluginMissionEvent, PluginMissionEventHandler,
-} from './contract/missions.js';
+} from './sdk-contract/missions.js';
 import type { Assert, Equals } from '../type-equality.js';
 export type {
   PluginMissionEventKind, PluginMissionOrigin, PluginMissionStartedEvent,
   PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent, PluginMissionTranscriptEvent,
   PluginMissionTranscriptDeltaEvent, PluginMissionEvent, PluginMissionEventMap,
   PluginMissionEventHandler,
-} from './contract/missions.js';
+} from './sdk-contract/missions.js';
 
 export const PLUGIN_MISSION_EVENT_KINDS = Object.freeze(['mission_started', 'turn_complete', 'mission_title_changed', 'event', 'event_delta'] as const);
 /** `PluginMissionEventKind` spells this list out in the public contract; compilation fails if they part. */

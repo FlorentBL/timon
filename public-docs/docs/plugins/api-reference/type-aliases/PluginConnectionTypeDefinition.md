@@ -5,11 +5,15 @@
 
 > **PluginConnectionTypeDefinition** = [`PluginIntegrationDefinition`](PluginIntegrationDefinition.md) & `object`
 
+Per-user connections of a plugin-declared type, available from apiVersion 7.
+
 ## Type Declaration
 
 ### configSchema
 
 > **configSchema**: [`PluginIntegrationSchema`](PluginIntegrationSchema.md)
+
+Validates `config`; a Zod schema fits.
 
 ### description?
 
@@ -34,6 +38,8 @@
 ### test()?
 
 > `optional` **test**(`context`): [`PluginConnectionTestResult`](PluginConnectionTestResult.md) \| `Promise`\<[`PluginConnectionTestResult`](PluginConnectionTestResult.md)\>
+
+The "Test" button. Absent: the daemon checks the URL answers over HTTP.
 
 #### Parameters
 

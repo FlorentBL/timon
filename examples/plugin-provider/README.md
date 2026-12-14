@@ -54,13 +54,16 @@ the CLI honours every mode.
 
 ## Testing
 
-`test/conformance.test.mjs` runs the conformance bench of `@timon-ai/sdk/testing`
+`test/conformance.test.mjs` runs the conformance bench of `@timon-ai/provider-testing`
 on the dialect: the checks Timon applies to its own providers, on a recorded turn
-(`test/fixtures/turn.jsonl`). No CLI, no account, no network. The SDK is not on the
-public npm registry: add it to your project's development dependencies from your
-developer distribution, then:
+(`test/fixtures/turn.jsonl`). No CLI, no account, no network. The bench is a
+test-only package: it carries a copy of the daemon's provider runtime, under
+AGPL-3.0 with the plugin exception, so it goes in your development dependencies
+and never ships with the plugin, which depends on `@timon-ai/sdk` (MIT) alone.
+Install both, then run the test:
 
 ```bash
+npm install --save-dev @timon-ai/sdk @timon-ai/provider-testing
 node --test test/conformance.test.mjs
 ```
 

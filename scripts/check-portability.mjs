@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { checkedManifests, isCheckedManifest, npmScriptProblem } from './portability-npm-scripts.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
-const TREES = ['orchestrator/src', 'orchestrator/tests', 'app/src', 'desktop/src', 'packages/sdk/src', 'packages/sdk/scripts'];
+const TREES = ['orchestrator/src', 'orchestrator/tests', 'app/src', 'desktop/src', 'packages/sdk/src', 'packages/sdk/scripts', 'packages/provider-testing/src', 'packages/provider-testing/scripts'];
 const EXT = new Set(['.ts', '.tsx', '.mts', '.js', '.mjs']);
 const HOST_DIR = join('orchestrator', 'src', 'host') + sep;
 const PRAGMA = /\/\/\s*portability:/;

@@ -28,7 +28,7 @@ const BENCH = process.env.TIMON_PI_BENCH ?? '';
 const PI = BENCH ? join(BENCH, 'prefix', 'bin', 'pi') : '';
 const skip = !BENCH || !existsSync(PI) ? 'TIMON_PI_BENCH does not name the Pi bench' : false;
 
-const kit = await import('../../../packages/sdk/src/testing/index.js');
+const kit = await import('../../../packages/provider-testing/src/index.js');
 const { COMMAND_POLICY } = await import('../backends/command-policy.js');
 
 type Policy = Record<string, unknown> & { mode: 'read-only' | 'ask' | 'edits' | 'bypass' };

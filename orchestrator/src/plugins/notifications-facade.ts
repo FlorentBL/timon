@@ -16,10 +16,10 @@ import { scopedDb } from '../users/scoped-db.js';
 
 import type {
   PluginNotification, PluginNotificationListFilter, PluginNotificationErrorCode,
-} from './contract/notifications.js';
+} from './sdk-contract/notifications.js';
 export type {
   PluginNotification, PluginNotificationListFilter, PluginNotificationErrorCode,
-} from './contract/notifications.js';
+} from './sdk-contract/notifications.js';
 
 const TYPES: readonly NotificationType[] = ['action_required', 'alert', 'report'];
 

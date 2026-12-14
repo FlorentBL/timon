@@ -58,11 +58,11 @@ import { assertSpawnAllowed, PluginPolicyError } from './policy.js';
 import type {
   PluginPipelineStep, PluginPipelineInput, PluginPipeline, PluginOwnPipeline, PluginPipelineRun,
   PluginPipelineRunStatus,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 export type {
   PluginPipelineStep, PluginPipelineInput, PluginPipeline, PluginOwnPipeline, PluginPipelineRun,
   PluginPipelineRunStatus,
-} from './contract/automation.js';
+} from './sdk-contract/automation.js';
 
 export type ScopedPipelines = {
   list(): Array<PluginPipeline | PluginOwnPipeline>;
