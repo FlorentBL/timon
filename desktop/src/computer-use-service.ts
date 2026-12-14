@@ -541,6 +541,12 @@ export class ComputerUseService {
   ): Promise<unknown> {
     // A bare name takes `mode`, the agent's default.
     const apps = allowedApps.map((entry): AllowedApp => (typeof entry === 'string' ? { app: entry, mode } : entry));
+    // A person's stop skips the queue: waiting behind the command in progress and the agent commands queued
+    // after it would let them run. A gesture already sent to the system stays done.
+    if (actor === 'human' && command.command === 'stop') {
+      this.stop();
+      return Promise.resolve({ stopped: this.stopped });
+    }
     const run = this.queue.then(() => {
       this.drawing = actor === 'agent';
       this.agent = this.drawing ? agent : undefined;
