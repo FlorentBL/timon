@@ -177,3 +177,26 @@ test('launching an agent of a project out of reach answers like an unknown agent
     assert.equal(reader.json.code, 'project_role_denied');
   });
 });
+
+test('a folder overlapping a project out of reach is refused to an agent, its manager too', async () => {
+  grantTestPermissions(dbApi, alice.id, ['agents:read', 'agents:manage', 'missions:spawn', 'agents:privileged-config']);
+  await withServer(async (call) => {
+    // Around Y: no project holds the folder, yet it opens Y's files.
+    const around = await call('PATCH', '/api/agents/x.coder/config', 'alice', { cwd: join(yRoot, '..') });
+    assert.equal(around.status, 403);
+    assert.equal(around.json.code, 'project_role_denied');
+    const dirs = await call('PUT', '/api/agents/x.coder/extra-dirs', 'alice', { extra_dirs: [{ path: yRoot, mode: 'read' }] });
+    assert.equal(dirs.status, 403);
+    assert.equal(dirs.json.code, 'project_role_denied');
+    const added = await call('POST', '/api/agents/x.coder/extra-dirs', 'alice', { path: yRoot, mode: 'read' });
+    assert.equal(added.status, 403);
+    // Her own project's folder stays hers.
+    const own = await call('PUT', '/api/agents/x.coder/extra-dirs', 'alice', { extra_dirs: [{ path: xRoot, mode: 'read' }] });
+    assert.equal(own.status, 200, JSON.stringify(own.json));
+    // A manager of Y's is as unknown to her as any of Y's agents.
+    const manager = await call('PATCH', '/api/agents/x.coder/config', 'alice', { reports_to: 'y.coder' });
+    assert.equal(manager.status, 404);
+    assert.equal(manager.json.code, 'agent_not_found');
+    assert.equal((await call('PATCH', '/api/agents/x.coder/config', 'alice', { reports_to: 'hub' })).status, 200);
+  });
+});

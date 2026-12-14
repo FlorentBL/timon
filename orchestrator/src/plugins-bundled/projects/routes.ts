@@ -15,6 +15,8 @@ import { readProjectIcon, saveProjectIcon } from '../../uploads.js';
 import { createDemoProject } from '../../project-demo.js';
 import { rejectIfDenied, rejectIfProjectDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { visibleProjectSlugs } from '../../users/project-access.js';
+import { agentVisibleTo } from '../../users/agent-access.js';
+import { rejectIfAgentDenied, rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
 import { agentConfigRefusal, agentWideningDenied, isPrivilegedCaller, overrideAuthority, rejectOverride } from '../../users/privileged-overrides.js';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -121,11 +123,19 @@ export function registerRoutes(app: Router): void {
   // Poles. Reads are open like the project list; writing one is
   // `projects:manage`, the same permission as creating the projects it groups.
   app.get('/api/workspaces', (req, res) => {
-    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    const viewer = viewerFromRequest(req);
+    const visible = visibleProjectSlugs(viewer);
     try {
       const workspaces = listWorkspaceRecords();
+      if (visible === null) { res.json({ workspaces }); return; }
+      // A pole's lead is an agent like any other: one of a project the caller
+      // may not see is not named.
       res.json({
-        workspaces: visible === null ? workspaces : workspaces.map((w) => ({ ...w, projects: w.projects.filter((slug) => visible.has(slug)) })),
+        workspaces: workspaces.map((w) => ({
+          ...w,
+          projects: w.projects.filter((slug) => visible.has(slug)),
+          lead_agent: w.lead_agent && agentVisibleTo(viewer, w.lead_agent) ? w.lead_agent : null,
+        })),
       });
     }
     catch (err) { res.status(500).json(apiError('project_request_failed', (err as Error).message, { detail: (err as Error).message })); }
@@ -139,6 +149,8 @@ export function registerRoutes(app: Router): void {
       res.status(400).json(apiError('invalid_detail', detail, { detail }));
       return;
     }
+    // A pole's lead must be an agent the caller may see.
+    if (parsed.data.lead_agent && rejectIfAgentDenied(req, res, parsed.data.lead_agent, 'view')) return;
     try { res.status(201).json({ workspace: createWorkspace(parsed.data) }); }
     catch (err) { res.status(400).json(apiError('workspace_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
@@ -155,6 +167,7 @@ export function registerRoutes(app: Router): void {
       res.status(404).json(apiError('workspace_unknown', 'unknown workspace'));
       return;
     }
+    if (parsed.data.lead_agent && rejectIfAgentDenied(req, res, parsed.data.lead_agent, 'view')) return;
     try { res.json({ workspace: updateWorkspace(req.params.slug, parsed.data) }); }
     catch (err) { res.status(400).json(apiError('workspace_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
@@ -197,9 +210,12 @@ export function registerRoutes(app: Router): void {
 
       const viewer = viewerFromRequest(req);
       const now = Date.now();
+      // The caller's own missions, still filtered: removed from a project, one
+      // no longer learns who works on it.
+      const inMission = Object.entries(agentsInMission(agents, viewer, now)).filter(([slug]) => !seen || seen.has(slug));
       res.json(projectsActivityResponseSchema.parse({
         activity: Object.fromEntries(byProject),
-        in_mission: agentsInMission(agents, viewer, now),
+        in_mission: Object.fromEntries(inMission),
         ...workspaceMissionsPerDay(listWorkspaceRecords(), agents, viewer, now),
       }));
     } catch (err) {
@@ -213,6 +229,9 @@ export function registerRoutes(app: Router): void {
   // are what every picker needs.
   app.post('/api/projects', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    // Project sharing: registering another project's folder (or one around it)
+    // would hand its files to the new project's owner.
+    if (rejectIfFolderOutOfReach(req, res, [(req.body as { cwd?: unknown } | undefined)?.cwd])) return;
     try {
       // The account behind the request (a mission's launcher included) owns
       // what it registers; the operator's daemon token is no account.
@@ -290,6 +309,8 @@ export function registerRoutes(app: Router): void {
     const { agents, to } = query.data;
     // Deleting, detaching or moving agents changes agents, not just the project.
     if (agents && rejectIfDenied(req, res, 'agents:manage')) return;
+    // The project they move to is written too: the caller must be able to edit it.
+    if (to && rejectIfProjectDenied(req, res, to, 'edit')) return;
     try {
       const fate: AgentsFate | undefined = agents === 'move' ? { mode: 'move', to: to! } : agents ? { mode: agents } : undefined;
       res.json({ ok: true, ...removeProject(req.params.slug, fate) });
@@ -311,6 +332,9 @@ export function registerRoutes(app: Router): void {
   app.put('/api/projects/:slug/meta', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
+    // A new folder must not take in another project's files.
+    const cwd = (req.body as { cwd?: unknown } | undefined)?.cwd;
+    if (cwd !== dbApi.getProjectRow(req.params.slug)?.cwd && rejectIfFolderOutOfReach(req, res, [cwd])) return;
     try {
       const { meta, warnings } = updateProjectFromBody(req.params.slug, req.body, writerOf(req));
       res.json({ meta, ...(warnings.length ? { warnings } : {}) });
@@ -355,6 +379,8 @@ export function registerRoutes(app: Router): void {
       }
       const spec = parseRoleSpecInput(v);
       if (spec) {
+        // A pinned agent runs the project's tasks: the caller must be able to launch it.
+        if (rejectIfAgentDenied(req, res, spec.agent, 'launch')) return;
         const err = roleAgentCwdError(req.params.slug, k, spec.agent, force);
         if (err) { res.status(400).json(apiError('role_agent_refused', err, { detail: err })); return; }
         const refusal = roleLlmRefusal(req, req.params.slug, k, spec);
@@ -376,7 +402,9 @@ export function registerRoutes(app: Router): void {
     if (rejectIfProjectDenied(req, res, req.params.slug, 'administer')) return;
     try {
       const force = (req.body as Record<string, unknown> | undefined)?.force === true;
-      const refusal = roleLlmRefusal(req, req.params.slug, req.params.role, parseRoleSpecInput(req.body));
+      const pinned = parseRoleSpecInput(req.body);
+      if (pinned && rejectIfAgentDenied(req, res, pinned.agent, 'launch')) return;
+      const refusal = roleLlmRefusal(req, req.params.slug, req.params.role, pinned);
       if (refusal) { rejectOverride(req, res, 'project.role_denied', `${req.params.slug}/${req.params.role}`, refusal); return; }
       res.json({ roles: setProjectRoleFromInput(req.params.slug, req.params.role, req.body, { force, origin: todoOriginFromRequest(req) }) });
     } catch (err) { answerProjectError(req, res, err); }

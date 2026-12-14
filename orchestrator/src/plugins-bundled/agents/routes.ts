@@ -25,7 +25,7 @@ import { recordComputerUseGranted } from '../../computer-use-granted.js';
 import { listSkillAttachments } from '../../skill-attachments.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { agentVisibility, filterVisibleAgents } from '../../users/agent-access.js';
-import { rejectIfAgentDenied, rejectIfAgentPlacementDenied } from '../../users/sharing-gate.js';
+import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
 import { AgentNoCwdError, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
@@ -1150,12 +1150,16 @@ export function registerRoutes(app: express.IRouter): void {
     // save puts it.
     const existing = isValidAgentName(body.name) && existsSync(agentDir(body.name));
     if (existing && rejectIfAgentDenied(req, res, body.name, 'edit')) return;
-    if (rejectIfAgentPlacementDenied(req, res, body.config ?? {}, existing ? loadConfig(body.name) : {})) return;
+    const stored = existing ? loadConfig(body.name) : {};
+    if (rejectIfAgentPlacementDenied(req, res, body.config ?? {}, stored)) return;
+    if (body.config?.cwd !== stored.cwd && rejectIfFolderOutOfReach(req, res, [body.config?.cwd])) return;
     try {
       validateCwd(body.config?.cwd);
       validateBrowserAssignment(req, body.name, body.config ?? {});
       if (body.config && 'reports_to' in body.config) {
         body.config.reports_to = checkReportsTo(body.name, body.config.reports_to);
+        // A manager of a project the caller may not see answers like an unknown agent.
+        if (body.config.reports_to && rejectIfAgentDenied(req, res, body.config.reports_to, 'view')) return;
         // A brand-new agent has nobody above it to rob; an existing one is
         // re-parented only within the caller's own delegation list.
         if (existsSync(agentDir(body.name))) {
@@ -1436,7 +1440,9 @@ export function registerRoutes(app: express.IRouter): void {
       }
       // Project sharing: the gate let the caller edit the agent where it is;
       // where the patch moves it must be a project the caller may edit too.
-      if (rejectIfAgentPlacementDenied(req, res, patch, loadConfig(req.params.name))) return;
+      const stored = loadConfig(req.params.name);
+      if (rejectIfAgentPlacementDenied(req, res, patch, stored)) return;
+      if (patch.cwd !== stored.cwd && rejectIfFolderOutOfReach(req, res, [patch.cwd])) return;
       // `timon agent set-scope` and agent_set_scope send this; it used to be
       // dropped here, so the scope never changed.
       const computerShape = computerFieldsRefusal(patch);
@@ -1462,6 +1468,7 @@ export function registerRoutes(app: express.IRouter): void {
       }
       if ('reports_to' in patch) {
         patch.reports_to = checkReportsTo(req.params.name, patch.reports_to);
+        if (typeof patch.reports_to === 'string' && rejectIfAgentDenied(req, res, patch.reports_to, 'view')) return;
         const refusal = reparentRefusal(req, req.params.name, patch.reports_to as string | null);
         if (refusal) { rejectOverride(req, res, 'agent.reparent_denied', `agent:${req.params.name}`, refusal); return; }
       } else if (patchDropsReportsTo(req.params.name, patch)) {
