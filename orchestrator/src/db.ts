@@ -208,6 +208,14 @@ db.function('timon_slug_in_bound', { deterministic: false }, (slug: unknown, jso
   return !bound.registered.has(slug) || bound.visible.has(slug) ? 1 : 0;
 });
 
+// The same bound for an agent, by the project its config places it in.
+db.function('timon_agent_in_bound', { deterministic: false }, (agent: unknown, json: unknown) => {
+  if (typeof json !== 'string' || typeof agent !== 'string' || !agent) return 1;
+  const bound = parseBound(json);
+  const project = missionProjectResolver(null, null, agent, bound.registry);
+  return !project || !bound.registered.has(project) || bound.visible.has(project) ? 1 : 0;
+});
+
 let missionRegistryStmt: Database.Statement | null = null;
 function missionRegistry(): MissionRegistryRow[] {
   // Prepared on first use: the projects table is created further down this module.
@@ -302,6 +310,38 @@ function notificationScopeSql(viewer: DbViewer | null | undefined): { sql: strin
       OR COALESCE((SELECT timon_mission_in_bound((SELECT mpt.project FROM tasks mpt WHERE mpt.id = nm.task_id), nm.cwd_override, nm.agent_name, ?)
                      FROM missions nm WHERE nm.id = notifications.mission_id), 1) = 1)`;
   return { sql: `${owner.sql} AND ${bound}`, params: [...owner.params, json, json] };
+}
+
+/**
+ * The scoped-read rule of a message between agents: the owner rule, then the
+ * bound of project sharing on both ends. A message from or to an agent of a
+ * project the viewer may not see names that agent and carries its work: it is
+ * left out, for a `:read:all` reader as for its own owner after a removal.
+ */
+function messageScopeSql(viewer: DbViewer | null | undefined): { sql: string; params: unknown[] } {
+  const owner = ownerSql(viewer, 'agent_messages', 'agent_messages.owner_user_id');
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return owner;
+  const json = JSON.stringify({ registry: missionRegistry(), visible: [...scope.visible] });
+  return {
+    sql: `${owner.sql} AND timon_agent_in_bound(agent_messages.from_agent, ?) = 1 AND timon_agent_in_bound(agent_messages.to_agent, ?) = 1`,
+    params: [...owner.params, json, json],
+  };
+}
+
+/** The JS twin of `messageScopeSql`, for a row already read. */
+function messageRowVisible(row: AgentMessageRow | undefined, viewer: DbViewer | null | undefined): AgentMessageRow | undefined {
+  const own = rowVisible(row, viewer, 'agent_messages');
+  if (!own) return undefined;
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return own;
+  const visible = scope.visible;
+  const registry = missionRegistry();
+  const inBound = (agent: string) => {
+    const project = missionProjectResolver(null, null, agent, registry);
+    return !project || !scope.registered.has(project) || visible.has(project);
+  };
+  return inBound(own.from_agent) && inBound(own.to_agent) ? own : undefined;
 }
 
 /** The JS twin of `notificationScopeSql`, for a row already read. */
@@ -8587,7 +8627,7 @@ export const dbApi = {
   },
   listMessagesByTrace(traceId: string, viewer?: DbViewer | null): AgentMessageRow[] {
     return (listMessagesByTraceStmt.all(traceId) as AgentMessageRow[])
-      .filter((row) => rowVisible(row, viewer, 'agent_messages'));
+      .filter((row) => messageRowVisible(row, viewer));
   },
   /** Close every `running` span of a mission (reap, crash, mission_complete).
    *  Returns the number of spans closed. */
@@ -9315,10 +9355,9 @@ export const dbApi = {
     return row;
   },
   getMessage(id: string, viewer?: DbViewer | null): AgentMessageRow | undefined {
-    return rowVisible(
+    return messageRowVisible(
       db.prepare(`SELECT * FROM agent_messages WHERE id = ?`).get(id) as AgentMessageRow | undefined,
       viewer,
-      'agent_messages',
     );
   },
   listInbox(
@@ -9326,7 +9365,7 @@ export const dbApi = {
     opts: { status?: MessageStatus; fromAgent?: string; limit?: number; viewer?: DbViewer | null } = {},
   ): AgentMessageRow[] {
     const limit = opts.limit ?? 50;
-    const owner = ownerSql(opts.viewer, 'agent_messages');
+    const owner = messageScopeSql(opts.viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     if (opts.status && opts.fromAgent) {
@@ -9391,7 +9430,7 @@ export const dbApi = {
   /** Inbox across ALL agents (recipient-agnostic) — powers the "ALL" view. */
   listAllInbox(opts: { status?: MessageStatus; limit?: number; viewer?: DbViewer | null } = {}): AgentMessageRow[] {
     const limit = opts.limit ?? 200;
-    const owner = ownerSql(opts.viewer, 'agent_messages');
+    const owner = messageScopeSql(opts.viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     if (opts.status) {
@@ -9406,12 +9445,11 @@ export const dbApi = {
   },
   pickMessage(id: string, viewer?: DbViewer | null): AgentMessageRow | null {
     const tx = db.transaction((mid: string) => {
-      const row = rowVisible(
+      const row = messageRowVisible(
         db.prepare(
           `SELECT * FROM agent_messages WHERE id = ? AND status = 'pending'`,
         ).get(mid) as AgentMessageRow | undefined,
         viewer,
-        'agent_messages',
       );
       if (!row) return null;
       db.prepare(`UPDATE agent_messages SET status = 'picked', picked_at = ? WHERE id = ?`).run(Date.now(), mid);
@@ -9438,7 +9476,7 @@ export const dbApi = {
     return n;
   },
   listMessagesForMission(missionId: string, limit = 100, viewer?: DbViewer | null): AgentMessageRow[] {
-    const owner = ownerSql(viewer, 'agent_messages');
+    const owner = messageScopeSql(viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     return db.prepare(
