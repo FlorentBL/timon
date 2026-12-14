@@ -40,7 +40,7 @@ The type id is qualified: `acme-gateway:gateway@1`. It disappears when the plugi
 
 ## Finish pairing inside your plugin
 
-With **API 32**, a signed plugin can save a connection from its own pairing flow. Declare `connections:register` and the sensitive permission `connections:users:write`. Keep `connections:users:read` if you also need to read keys, and `http:outbound` for `ctx.fetch`.
+With **API 32**, signed and built-in plugins can save a connection during pairing, as can unsigned plugins loaded in [developer mode](testing.md#developer-admission). Declare `connections:register` and the sensitive permission `connections:users:write`. Keep `connections:users:read` if you also need to read keys, and `http:outbound` for `ctx.fetch`.
 
 Call the methods from a request made through a **superadmin's browser session on this machine**. Only that account's connections and types currently registered by your plugin are eligible. Jobs, anonymous requests, paired devices, mission tokens and the daemon token cannot write. Finish the call before sending the response.
 

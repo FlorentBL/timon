@@ -195,8 +195,9 @@ export type PluginConnections = {
     userSecret(ownerUserId: string, connectionId: string, name: string): Promise<string | undefined>;
     /**
      * Create an approved, enabled connection of a type this plugin registered.
-     * API 32, sensitive `connections:users:write`, signed plugins only. All three
-     * writes require a superadmin's browser session and affect only that account.
+     * API 32, sensitive `connections:users:write`. Built-in and signed plugins
+     * can use all three writes, as can unsigned plugins loaded in developer mode.
+     * Each write requires a superadmin's browser session and affects only that account.
      * The returned connection lists secret names only.
      */
     createOwn(type: string, input: PluginUserConnectionInput): Promise<PluginUserConnection>;
