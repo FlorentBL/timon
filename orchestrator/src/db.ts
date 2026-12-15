@@ -5098,12 +5098,14 @@ const setTaskLlmStmt = db.prepare(
 );
 const setSeriesLlmStmt = db.prepare(
   `UPDATE tasks SET backend_override = ?, model_override = ?, updated_at = ?
-    WHERE series_id = ? AND type = ? AND status IN ('PENDING', 'BLOCKED')`,
+    WHERE series_id = ? AND type = ? AND status IN ('PENDING', 'BLOCKED')
+      AND (? IS NULL OR strict_agent = ?)`,
 );
 // `IS ?` so that a NULL group (tasks outside any group) matches as a value.
 const setSeriesGroupLlmStmt = db.prepare(
   `UPDATE tasks SET backend_override = ?, model_override = ?, updated_at = ?
-    WHERE series_id = ? AND type = ? AND plan_group IS ? AND status IN ('PENDING', 'BLOCKED')`,
+    WHERE series_id = ? AND type = ? AND plan_group IS ? AND status IN ('PENDING', 'BLOCKED')
+      AND (? IS NULL OR strict_agent = ?)`,
 );
 const retargetPendingMessagesStmt = db.prepare(
   `UPDATE agent_messages SET to_mission = ? WHERE to_mission = ? AND status = 'pending'`,
@@ -6966,12 +6968,14 @@ export const dbApi = {
     /** The (type, plan group) pairs that moved; omitted = every task. A pair
      *  rather than a type: a type may have moved in one group and stayed in
      *  another, whose fallback was refused or dry. */
-    moved?: ReadonlyArray<{ type: TaskType; planGroup: string | null }>,
+    moved?: ReadonlyArray<{ type: TaskType; planGroup: string | null; strict?: boolean }>,
   ): number {
     const targets = (listTasksBySeriesStmt.all(seriesId) as TaskRow[]).filter((t) => {
       const reason = toInterruptionReason(t.interrupted_reason);
       if (t.status !== 'BLOCKED' || reason === null) return false;
-      if (moved && !moved.some((m) => m.type === t.type && m.planGroup === (t.plan_group ?? null))) return false;
+      // `strict` set: only the tasks of that kind moved (see `setSeriesLlmOverride`).
+      if (moved && !moved.some((m) => m.type === t.type && m.planGroup === (t.plan_group ?? null)
+        && (m.strict === undefined || m.strict === (t.strict_agent === 1)))) return false;
       return BACKEND_FALLBACK_REASONS.includes(reason);
     });
     let requeued = 0;
@@ -7007,9 +7011,13 @@ export const dbApi = {
      *  group only; `null`: the tasks outside any group. The fallback of a
      *  group is its own, so a type moves group by group. */
     planGroup?: string | null,
+    /** Omitted: every task. `true`: the `strict_agent` tasks only, `false`:
+     *  the others — a strict task only moves onto a declared fallback. */
+    strict?: boolean,
   ): number {
-    if (planGroup === undefined) return setSeriesLlmStmt.run(backend, model, Date.now(), seriesId, type).changes;
-    return setSeriesGroupLlmStmt.run(backend, model, Date.now(), seriesId, type, planGroup).changes;
+    const flag = strict === undefined ? null : strict ? 1 : 0;
+    if (planGroup === undefined) return setSeriesLlmStmt.run(backend, model, Date.now(), seriesId, type, flag, flag).changes;
+    return setSeriesGroupLlmStmt.run(backend, model, Date.now(), seriesId, type, planGroup, flag, flag).changes;
   },
 
   /**

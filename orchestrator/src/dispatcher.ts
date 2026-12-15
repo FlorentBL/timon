@@ -1921,6 +1921,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           planGroup: task.plan_group,
           fromModel: spec.model ?? loadConfig(effectiveAgentName).model ?? null,
           ownerUserId: task.owner_user_id ?? null,
+          declaredOnly: task.strict_agent === 1,
         },
         // Fallback set explicitly on THIS task at creation — takes
         // priority over the series rule and the global setting (cf.
@@ -2223,7 +2224,10 @@ function moveOverloadedTask(task: TaskRow): void {
   const from = spec.backend ?? config.backend;
   const target = fallbackFor(
     from,
-    { seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null, ownerUserId: task.owner_user_id ?? null },
+    {
+      seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null,
+      ownerUserId: task.owner_user_id ?? null, declaredOnly: task.strict_agent === 1,
+    },
     { backend: task.fallback_backend_override, model: task.fallback_model_override },
   );
   if (!target) {
@@ -2826,6 +2830,7 @@ export function requeueBackendBlockedTasks(now = Date.now()): number {
           planGroup: task.plan_group,
           fromModel: spec.model ?? cfg.model ?? null,
           ownerUserId: task.owner_user_id ?? null,
+          declaredOnly: task.strict_agent === 1,
         },
         { backend: task.fallback_backend_override, model: task.fallback_model_override },
         reopened ? reopensAt : null,
