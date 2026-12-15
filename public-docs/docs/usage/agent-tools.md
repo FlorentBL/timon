@@ -556,6 +556,8 @@ The conversation says so: a card tells you that `ACME_TOKEN` was created by the 
 
 `secret_list` shows an agent the secrets its mission receives (name, whether it is a variable or used by Timon on its behalf, where it comes from, when it expires) and, for its own project only, the ones that exist but are not open to it, with the reason. Never a value, and never a secret of another project. It replaces a look at the environment, and the tool tells the agent what to do next: ask you for a value with `secret_request`, or ask you to open an existing one.
 
+The Secrets card of a conversation adds a line for each secret that was opened to the agent or its project after the mission started ("API_KEY: opened at 14:02, after the launch"), and says when `timon secret exec` was used on it since. Secrets that existed before the vault recorded dates are dated by their last change, so a mission may be shown an older opening as late, never the other way round.
+
 A mission's environment is fixed when it starts. When you open a secret to a mission that is already running, the mission gets a message saying so, once per secret. To use it right away, the agent runs `timon secret exec NAME -- <command>`: Timon checks the rights at that moment (an expired secret is refused), and the command runs with the secret as an environment variable. Every use is in the secret's journal as `exec`. A secret used by Timon on the agent's behalf (broker) is never handed to a command: the agent calls the service with `timon_http_call`.
 
 When a mission tries to manage the vault, the refusal says what to use instead: `secret_request` to ask you for a value, or `secret_create` to store a generated one.

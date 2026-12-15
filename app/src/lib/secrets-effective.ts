@@ -19,6 +19,8 @@ export type EffectiveEntry = {
   expired: boolean;
   expires_at: number | null;
   last_used_at: number | null;
+  /** When the grant that wins was opened (ms epoch); `null` when the vault has no date for it. */
+  granted_at: number | null;
 };
 
 export type NotReceivedReason = 'backend_condition' | 'expired' | 'shadowed' | 'no_recipient';
@@ -44,7 +46,7 @@ export type JournalLine = {
   mission_id: string | null;
   agent: string | null;
   at: number;
-  kind: 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill';
+  kind: 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec';
   outcome: 'ok' | 'denied';
   detail: string | null;
 };
@@ -107,8 +109,15 @@ export function fetchEffective(target: EffectiveTarget, signal?: AbortSignal): P
   return getJson<EffectiveSecrets>(effectiveUrl(target), signal);
 }
 
-export function fetchMissionJournal(missionId: string, signal?: AbortSignal): Promise<Read<{ access: JournalLine[] }>> {
-  return getJson<{ access: JournalLine[] }>(`/api/ui/secrets/missions/${encodeURIComponent(missionId)}/access`, signal);
+/** What `GET /api/secrets/missions/:id/access` serves: the journal, the launch time and the date each secret reached the mission. */
+export type MissionJournal = {
+  access: JournalLine[];
+  started_at?: number | null;
+  granted?: { secret_id: string; name: string; granted_at: number | null }[];
+};
+
+export function fetchMissionJournal(missionId: string, signal?: AbortSignal): Promise<Read<MissionJournal>> {
+  return getJson<MissionJournal>(`/api/ui/secrets/missions/${encodeURIComponent(missionId)}/access`, signal);
 }
 
 export function fetchAudiences(signal?: AbortSignal): Promise<Read<{ secrets: AudienceSecret[] }>> {
@@ -222,3 +231,44 @@ export function journalPhrase(line: JournalLine): Phrase {
   return { key: line.outcome === 'denied' ? `${base}Denied` : base };
 }
 
+
+export type OpenedAfterLaunch = {
+  secret_id: string;
+  name: string;
+  /** When the secret was opened to the mission's target (ms epoch). */
+  at: number;
+  /** A `secret exec` of this secret followed the opening. */
+  exec: boolean;
+};
+
+/**
+ * The secrets a mission's target received AFTER the mission began, from the
+ * dates the vault keeps. A secret with no date, or opened at or before the
+ * launch, is not listed: nothing is guessed. `exec` says whether the journal
+ * holds a successful `secret exec` of that secret since it was opened.
+ * Oldest opening first.
+ */
+export function openedAfterLaunch(
+  startedAt: number | null | undefined,
+  granted: readonly { secret_id: string; name: string; granted_at: number | null }[] | undefined,
+  access: readonly JournalLine[],
+): OpenedAfterLaunch[] {
+  if (typeof startedAt !== 'number') return [];
+  const out: OpenedAfterLaunch[] = [];
+  for (const g of granted ?? []) {
+    if (g.granted_at === null || g.granted_at <= startedAt) continue;
+    const opened = g.granted_at;
+    out.push({
+      secret_id: g.secret_id,
+      name: g.name,
+      at: opened,
+      exec: access.some((l) => l.kind === 'exec' && l.outcome === 'ok' && l.secret_id === g.secret_id && l.at >= opened),
+    });
+  }
+  return out.sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : 1));
+}
+
+/** The line of the card for one opening, as a message key with its variables. */
+export function openedPhrase(entry: OpenedAfterLaunch, time: string): Phrase {
+  return { key: entry.exec ? 'secretsViews.opened.lineExec' : 'secretsViews.opened.line', vars: { name: entry.name, time } };
+}
