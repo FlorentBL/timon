@@ -51,7 +51,7 @@ defaults:
 jobs:
   prepare:
     name: pick the nightly version
-    if: github.repository == 'ai-timon/timon' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/release-mac-intel-linux-arm')
+    if: github.repository == 'ai-timon/timon' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
