@@ -55,8 +55,12 @@ jobs:
       matrix:
         include:
           - { os: linux, arch: x64, runner: ubuntu-24.04 }
+          # Hosted ARM runner: the arm64 package starts on its own architecture.
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
           # Apple Silicon, as the packages.
           - { os: mac, arch: arm64, runner: macos-15 }
+          # Intel: the x64 package starts on an Intel CPU, not under Rosetta.
+          - { os: mac, arch: x64, runner: macos-15-intel }
           - { os: windows, arch: x64, runner: windows-latest }
     steps:
       - name: Check the request

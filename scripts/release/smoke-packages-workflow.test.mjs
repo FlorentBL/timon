@@ -29,7 +29,7 @@ test('no secret, no token, no environment, read-only', () => {
 test('hosted runners only, one per system, every system to the end', () => {
   const smoke = wf.job('smoke').join('\n');
   assert.equal(wf.keyOf('smoke', 'runs-on'), '${{ matrix.runner }}');
-  for (const [os, arch, runner] of [['linux', 'x64', 'ubuntu-24\\.04'], ['mac', 'arm64', 'macos-15'], ['windows', 'x64', 'windows-latest']]) {
+  for (const [os, arch, runner] of [['linux', 'x64', 'ubuntu-24\\.04'], ['linux', 'arm64', 'ubuntu-24\\.04-arm'], ['mac', 'arm64', 'macos-15'], ['mac', 'x64', 'macos-15-intel'], ['windows', 'x64', 'windows-latest']]) {
     assert.match(smoke, new RegExp(`\\{ os: ${os}, arch: ${arch}, runner: ${runner} \\}`));
   }
   assert.doesNotMatch(smoke, /self-hosted|timon-release/);
