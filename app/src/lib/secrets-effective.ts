@@ -147,7 +147,7 @@ export async function openSecretTo(secretId: string, scope: string): Promise<{ o
   return { ok: false, message: (await failure(res)).message };
 }
 
-/** Why the secret reaches the agent, in the sheet's words ("valeur du projet", "ouvert à cet agent"). */
+/** Why the secret reaches the agent, in the sheet's words ("the project's value", "opened to this agent"). */
 export function deliveredReason(entry: Pick<EffectiveEntry, 'via'>): Phrase {
   return { key: `secretsViews.sheet.via.${entry.via}` };
 }

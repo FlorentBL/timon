@@ -21,7 +21,7 @@ Request `secrets:read` and call `await ctx.secrets.get(name)`. Names are environ
 </TabItem>
 </Tabs>
 
-A vault lookup with no applicable grant returns `undefined`. A lookup without the declared permission throws a permission error. The API is asynchronous, so always await it.
+A vault lookup with no applicable grant returns `undefined`. A lookup without the declared permission throws a permission error. The API is asynchronous, so always await it. How an administrator opens a secret to your plugin, and the conditions that can narrow it, are on the [Secrets page](../usage/secrets.md#who-receives-a-secret).
 
 :::danger Keep plaintext on the host
 Never log secret values, even partially, or return them from a route. A broker-mode secret never leaves the daemon through a name lookup. Browser code should receive only the result of the authorised operation or a configured/not-configured status.
