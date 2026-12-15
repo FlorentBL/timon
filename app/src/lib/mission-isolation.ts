@@ -20,7 +20,7 @@ export type FenceExceptions = { agents: Record<string, FenceException>; projects
 
 export type MissionIsolationStatus = {
   configured: IsolationMode;
-  mechanism: 'landlock' | 'seatbelt' | 'none';
+  mechanism: 'landlock' | 'seatbelt' | 'namespaces' | 'none';
   abi: number;
   enforced: boolean;
   state: 'ready' | 'unsupported' | 'tampered' | 'off';
@@ -30,6 +30,15 @@ export type MissionIsolationStatus = {
   gaps: string[];
   unixSockets: UnixSockets;
   exceptions: { agents: string[]; projects: string[] };
+  /** Missions of accounts other than a superadmin; absent from a daemon older than the setting. */
+  accounts?: AccountsIsolation;
+};
+
+export type AccountsIsolation = {
+  policy: 'confined' | 'trusted';
+  launch: 'confined' | 'refused' | 'trusted';
+  reason: string | null;
+  limits: readonly string[];
 };
 
 export type IsolationSettingsState = {
@@ -91,10 +100,27 @@ export function isolationTone(status: MissionIsolationStatus): IsolationTone {
 export function isolationSummary(status: MissionIsolationStatus): string {
   if (status.enforced) {
     if (status.mechanism === 'seatbelt') return t('missionIsolation.summary.seatbelt');
+    if (status.mechanism === 'namespaces') return t('missionIsolation.summary.namespaces');
     return t('missionIsolation.summary.landlock', { abi: status.abi });
   }
   if (status.state === 'off') return t('missionIsolation.summary.off');
   return t('missionIsolation.summary.unfenced', { reason: status.reason ?? '' });
+}
+
+/**
+ * The chip of the other accounts' row: green only when their missions run
+ * confined. Refused here and trusted both leave the operator something to
+ * decide, so they read in amber, never as protection.
+ */
+export function accountsTone(accounts: AccountsIsolation): 'active' | 'inactive' {
+  return accounts.launch === 'confined' ? 'active' : 'inactive';
+}
+
+/** The status line of the other accounts' row; the daemon's reason stays in English, like the gaps. */
+export function accountsSummary(accounts: AccountsIsolation): string {
+  if (accounts.launch === 'confined') return t('missionIsolation.accounts.confined');
+  if (accounts.launch === 'trusted') return t('missionIsolation.accounts.trusted');
+  return t('missionIsolation.accounts.refused', { reason: accounts.reason ?? '' });
 }
 
 /** How many agents and projects carry an exception, for the Exceptions row. */
@@ -158,5 +184,7 @@ export function draftsProblem(drafts: readonly ExceptionDraft[]): string | null 
  * the reader's language (`apiErrors.mission_fence_refused`).
  */
 export function isFenceRefusal(body: unknown): boolean {
-  return parseApiError(body)?.code === 'mission_fence_refused';
+  const code = parseApiError(body)?.code;
+  // A confined account's mission refused for want of a guarantee (`apiErrors.mission_confinement_required`).
+  return code === 'mission_fence_refused' || code === 'mission_confinement_required';
 }

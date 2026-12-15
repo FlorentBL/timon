@@ -7,7 +7,7 @@ import type { PluginPermission } from './permissions.js';
  * `apiVersion` is `<=` its own. The minor of `@timon-ai/sdk`'s version is this
  * number.
  */
-export declare const PLUGIN_API_VERSION = 31;
+export declare const PLUGIN_API_VERSION = 32;
 /**
  * What a plugin is; spelled out from `PLUGIN_KINDS`. Not exported by the SDK:
  * `@inline` writes its values out where the reference uses it.
@@ -216,6 +216,13 @@ export type PluginManifest = {
     routes?: PluginRoutesDecl | undefined;
     license: {
         required: boolean;
+        /**
+         * API 32 — the licence features this plugin needs, each an exact name
+         * (lowercase letters, digits, `.`, `_`, `-`; no wildcard). The plugin
+         * loads only while the licence in force includes every one of them, and
+         * `ctx.license.entitled` answers only for a feature listed here.
+         */
+        features?: string[] | undefined;
     };
 };
 export {};

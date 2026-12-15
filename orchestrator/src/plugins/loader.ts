@@ -416,6 +416,16 @@ export function whiteLabelRefusal(id: string): string {
   return `plugin \`${id}\` replaces the whole interface, which needs a licence that includes White Label`;
 }
 
+/** The features of `license.features` the licence in force does not grant. */
+export function missingLicenseFeatures(manifest: Pick<PluginManifest, 'license'>, entitled: (feature: string) => boolean): string[] {
+  return (manifest.license.features ?? []).filter((feature) => !entitled(feature));
+}
+
+/** What the loader, the gallery and `timon plugin list` say of a plugin held back for want of a feature. */
+export function licenseFeaturesRefusal(id: string, missing: readonly string[]): string {
+  return `plugin \`${id}\` needs a licence that includes ${missing.map((f) => `\`${f}\``).join(', ')}`;
+}
+
 function settingOf(v: ModuleSetting | undefined, offByDefault = false): { enabled: boolean; config: Record<string, unknown> } {
   if (v === undefined || v === 'auto') return { enabled: !offByDefault, config: {} };
   if (typeof v === 'boolean') return { enabled: v, config: {} };
@@ -475,6 +485,13 @@ export type PluginLoaderOptions = {
    * default.
    */
   whiteLabelAllowed?: () => boolean;
+  /**
+   * Whether the licence in force grants one feature a manifest names in
+   * `license.features`, re-read on every update so a licence that gains or
+   * loses it mounts or unmounts the plugin. Absent means `false`: a plugin
+   * that asks for a feature never loads by default.
+   */
+  entitled?: (feature: string) => boolean;
   /**
    * Plugins shipped with the product, re-resolved on every update so a file
    * altered while the daemon runs loses its trust. The daemon passes
@@ -638,6 +655,14 @@ export class PluginLoader {
       if (!trusted && requestsRoot(d.manifest) && !(this.opts.whiteLabelAllowed?.() ?? false)) {
         await this.unmount(id);
         records.push({ ...base, state: 'skipped', reason: 'skipped:unlicensed', error: whiteLabelRefusal(id) });
+        continue;
+      }
+      // Built-ins included: shipping with the release vouches for the files,
+      // not for a right the licence sells.
+      const missing = missingLicenseFeatures(d.manifest, (feature) => this.opts.entitled?.(feature) ?? false);
+      if (missing.length > 0) {
+        await this.unmount(id);
+        records.push({ ...base, state: 'skipped', reason: 'skipped:unlicensed', error: licenseFeaturesRefusal(id, missing) });
         continue;
       }
       if (!trusted && d.manifest.license.required) {

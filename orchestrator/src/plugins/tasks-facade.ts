@@ -44,9 +44,11 @@ import { loadConfig } from '../agent-config.js';
 import { listAgents } from '../agent.js';
 import { agentRequeueDelayMs, agentRequeueRefusal, isCorrection } from '../crash-loop.js';
 import {
-  db, dbApi, isTaskType, normalizeTaskStatusInput, type DbViewer, type TaskExternalRefRow, type TaskRow,
+  db, dbApi, isTaskType, normalizeTaskStatusInput, taskProjectOf, type DbViewer, type TaskExternalRefRow, type TaskRow,
   type TaskType,
 } from '../db.js';
+import type { ProjectAction } from '../users/project-access.js';
+import { projectRoleDenial, taskLaunchSlugs } from '../plugins-bundled/kanban/project-role.js';
 import { validateScheduledAt } from '../task-guards.js';
 import { gitTaskRefusal } from '../task-git.js';
 import { taskWorkspaceRefusal } from '../task-workspace.js';
@@ -178,13 +180,30 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
   };
 
   /** A task the caller may WRITE: the one it owns or, in a request, the one its user sees. */
-  const writable = (id: unknown): TaskRow => {
+  const writable = (id: unknown, action: ProjectAction = 'edit'): TaskRow => {
     const row = readable(id);
     if (!row) throw new PluginTaskError('not_found', `task \`${String(id)}\` not found`);
     if (!scoped.getTask(row.id)) {
       throw new PluginTaskError('forbidden', `task \`${row.id}\` is readable by this plugin but was not created by it`);
     }
+    mustAct(taskProjectOf(row), action);
     return row;
+  };
+
+  /**
+   * The user's role on a project, once its board is shared: a card seen through
+   * the project is not the user's to write unless the role allows it, as on the
+   * routes (`plugins-bundled/kanban/project-role.ts`). A job has no user: unbounded.
+   */
+  const mustAct = (project: string | null, action: ProjectAction): void => {
+    const denial = projectRoleDenial(scope.viewer, project, action);
+    if (denial === 'not_found') throw new PluginTaskError('not_found', 'project not found');
+    if (denial) throw new PluginTaskError('forbidden', 'the user\'s role on this project does not allow this action');
+  };
+
+  /** Starting a card: `launch` on the project it names and on its agent's, where it runs. */
+  const mustLaunch = (project: string | null, agentName: string): void => {
+    for (const slug of taskLaunchSlugs(project, agentName)) mustAct(slug, 'launch');
   };
 
   /** Writes that only an account can answer for are refused to an anonymous request. */
@@ -258,7 +277,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
         throw new PluginTaskError('invalid', `a mirror task is never run: \`${String(refused[0])}\` has no meaning on it`);
       }
     } else {
-      const refusal = pipelineRefusal(input.pipeline) ?? backendRefusal(overrides) ?? projectRefusal(input.project)
+      const refusal = pipelineRefusal(input.pipeline) ?? backendRefusal(overrides) ?? projectRefusal(input.project, scope.viewer)
         ?? planGroupRefusal(input.planGroup);
       if (refusal) throw new PluginTaskError('invalid', refusal);
       if (input.model != null && !text(input.model)) throw new PluginTaskError('invalid', '`model` must be a string');
@@ -283,7 +302,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       if (git) throw new PluginTaskError('invalid', git);
     }
     if (mirror) {
-      const refusal = projectRefusal(input.project);
+      const refusal = projectRefusal(input.project, scope.viewer);
       if (refusal) throw new PluginTaskError('invalid', refusal);
     }
     let base: string | null = null;
@@ -299,11 +318,15 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
 
   const insert = (input: PluginTaskInput, via: string): string => {
     const f = checked(input);
+    // A card is work started on its project (`launch`), as on `POST /api/tasks`.
+    if (input.mirror !== true) mustLaunch(input.project || null, f.agent);
     if (input.todoId !== undefined) {
       // Same rule as a trigger's task after its idea: one account only, so a
       // task cannot close someone else's notebook entry.
       const idea = Number.isSafeInteger(input.todoId) && input.todoId > 0 ? dbApi.getProjectTodo(input.todoId, scope.viewer) : undefined;
       if (!idea || idea.owner_user_id !== (scope.viewer?.id ?? null)) throw new PluginTaskError('not_found', 'idea not found');
+      // The card closes the idea when it lands: an edit of it, as on `POST /api/tasks`.
+      mustAct(idea.project, 'edit');
     }
     if (input.mirror !== true) spawnGate(via);
     const id = randomUUID();
@@ -491,6 +514,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
         if (detail) throw new PluginTaskError('invalid', detail);
       }
       const requeue = status === 'PENDING' && task.status !== 'PENDING' && task.status !== 'IN_PROGRESS' && !mirror;
+      // Back in the queue or to another agent: a start, on the card's project
+      // and on the project of the agent that will run it.
+      if (requeue || (agent !== undefined && agent !== task.agent_name)) {
+        mustAct(taskProjectOf(task), 'launch');
+        mustLaunch(task.project, agent ?? task.agent_name);
+      }
       if (requeue) {
         // A plugin is no human: the rule that stops an agent from replaying a
         // task that keeps dying binds it too.
@@ -530,7 +559,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
 
     done(id, input) {
       requireOwner('done');
-      const task = writable(id);
+      const task = writable(id, input && typeof input === 'object' && input.mergedSha !== undefined ? 'approve' : 'edit');
       if (typeof input !== 'object' || input === null || !nonBlank(input.comment)) {
         throw new PluginTaskError('invalid', 'a comment is required to mark a task as done');
       }
@@ -572,7 +601,8 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       writable(id);
       const outcome = asPlugin(() => dbApi.deleteTask(String(id), {
         chain: opts.chain === true,
-        canDelete: (t) => scoped.getTask(t.id) !== undefined,
+        // A chain reaching a card the user only reads stops there, as on the route.
+        canDelete: (t) => scoped.getTask(t.id) !== undefined && projectRoleDenial(scope.viewer, taskProjectOf(t), 'edit') === null,
       }));
       if (outcome.result === 'deleted') return { deleted: outcome.chain };
       if (outcome.result === 'not_found') throw new PluginTaskError('not_found', `task \`${String(id)}\` not found`);

@@ -13,12 +13,26 @@
  *    sandbox), whatever the agent, the mission row or a person set;
  *  - no MCP server (Timon's own included: its tools write through the API), no
  *    account connector, no computer use, no pre-allowed tool;
- *  - a backend that can guarantee it, or a refusal. Never a writable fallback.
+ *  - a backend that can guarantee it, or a refusal. Never a writable fallback;
+ *  - a conversation of its own: never the agent's latest session, which may be
+ *    another person's, or another peer's under a plugin's shared owner;
+ *  - nothing the agent learned or the user wrote about it (memory rules,
+ *    pitfalls, digest, SOUL.md, identity docs, global instructions, vault), no
+ *    memory folder and no extra folder: only its trade, the role, directives,
+ *    system prompt and skills;
+ *  - no web tool, and no end-of-mission capture into memory.
  */
 import { getBackend } from './backends/index.js';
 import { isProductBackend } from './backends/registry.js';
 import { supportedPermissionModesOf } from './backends/catalog.js';
 import type { PermissionModel } from './backends/types.js';
+
+/**
+ * The web tools a read-only mission is refused, in the names `disallowed_tools` carries: Claude
+ * Code's own, which a provider that knows a web tool of its own reads as asking for it off too
+ * (Codex's `web_search`).
+ */
+export const READ_ONLY_WEB_TOOLS: readonly string[] = Object.freeze(['WebFetch', 'WebSearch']);
 
 /** Key of the mark in a mission's source meta. */
 export const READ_ONLY_META_KEY = 'timon_read_only';

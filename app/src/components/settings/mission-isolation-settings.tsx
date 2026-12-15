@@ -6,9 +6,11 @@
  *
  * One card of rows. The first says what a mission launched now gets, from
  * the daemon's verdict, never from the mode: `auto` on a machine without the
- * mechanism reads as unprotected, in amber. The others set the mode, the
- * Unix sockets and the per-agent or per-project exceptions; the paths of an
- * exception only show in its dialog.
+ * mechanism reads as unprotected, in amber. The second says what the missions
+ * of the other accounts get here: confined, refused, or trusted by the
+ * configuration file, the only place that trusts them. The others set the
+ * mode, the Unix sockets and the per-agent or per-project exceptions; the
+ * paths of an exception only show in its dialog.
  */
 import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
@@ -21,7 +23,7 @@ import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-contex
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import {
-  draftsProblem, exceptionsSummary, fetchMissionIsolation, fromDrafts, isolationSummary, isolationTone,
+  accountsSummary, accountsTone, draftsProblem, exceptionsSummary, fetchMissionIsolation, fromDrafts, isolationSummary, isolationTone,
   MissionIsolationError, saveMissionIsolation, toDrafts,
   type ExceptionDraft, type FenceExceptions, type IsolationMode, type IsolationPatch, type IsolationSettingsState, type IsolationTone,
 } from '@/lib/mission-isolation';
@@ -43,6 +45,7 @@ export function MissionIsolationSettings(): ReactElement {
   const [status, setStatus] = useState<'loading' | 'ready' | 'forbidden' | 'error'>('loading');
   const [saving, setSaving] = useState(false);
   const [details, setDetails] = useState(false);
+  const [accountDetails, setAccountDetails] = useState(false);
   const [editing, setEditing] = useState(false);
 
   const load = useCallback(async () => {
@@ -95,6 +98,7 @@ export function MissionIsolationSettings(): ReactElement {
   if (status === 'error' || !state) return <Note>{t('missionIsolation.loadError')}</Note>;
 
   const { status: verdict, settings } = state;
+  const accounts = verdict.accounts;
   const tone = isolationTone(verdict);
   const exposed = !verdict.enforced;
   const socketsAllowed = settings.unixSockets === 'allow';
@@ -132,6 +136,29 @@ export function MissionIsolationSettings(): ReactElement {
             </div>
           )}
         </Row>
+
+        {accounts && (
+          <Row
+            title={<>
+              <span>{t('missionIsolation.accounts.title')}</span>
+              <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px]', TONE[accountsTone(accounts)])} data-tone={accounts.launch}>
+                {t(`missionIsolation.accounts.tone.${accounts.launch}`)}
+              </span>
+            </>}
+            status={<span className={accounts.launch === 'confined' ? undefined : 'text-amber-700 dark:text-amber-400'}>{accountsSummary(accounts)}</span>}
+            action={accounts.limits.length > 0 ? (
+              <Button type="button" size="sm" variant="ghost" className="h-8" aria-expanded={accountDetails} onClick={() => setAccountDetails((open) => !open)}>
+                {t(accountDetails ? 'missionIsolation.hideDetails' : 'missionIsolation.showDetails')}
+              </Button>
+            ) : null}
+          >
+            {accountDetails && accounts.limits.length > 0 && (
+              <ul className="m-0 list-disc space-y-1 rounded-md bg-background/60 p-3 pl-7 text-[12px] leading-snug" lang="en">
+                {accounts.limits.map((limit) => <li key={limit}>{limit}</li>)}
+              </ul>
+            )}
+          </Row>
+        )}
 
         <Row
           title={<label id="mission-isolation-mode-label">{t('missionIsolation.mode.title')}</label>}

@@ -41,6 +41,7 @@
  */
 import { createAccountProviderFacade } from './account-provider-facade.js';
 import { createPermissionSourceFacade } from './permission-source-facade.js';
+import { createProjectMembershipFacade } from './project-membership-facade.js';
 import { publishPluginRealtime } from './realtime.js';
 import express, { type Router } from 'express';
 import { z } from 'zod';
@@ -152,7 +153,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertMayLaunchOn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -472,7 +473,8 @@ export { PLUGIN_TASK_EVENT_KINDS } from './task-events.js';
 export type PluginAdminHost = {
   system(scope: AdminCallerScope): ScopedSystem;
   modules(scope: AdminCallerScope): ScopedModules;
-  license(scope: AdminCallerScope): ScopedLicense;
+  /** `declared`: the manifest's `license.features`, the only names `entitled` answers for. */
+  license(scope: AdminCallerScope, declared?: readonly string[]): ScopedLicense;
   docs(scope: AdminCallerScope): ScopedDocs;
   backup(scope: AdminCallerScope): ScopedBackup;
   browser(scope: AdminCallerScope): ScopedBrowser;
@@ -974,7 +976,10 @@ export function createPluginContext(
     const mayManage = can('projects:manage') && (job || pluginCallerAllows(viewer, 'projects:manage'));
     if (write && !mayManage) throw new PluginCallerError(id, wanted);
     if (!host.projects) throw new Error('Project host unavailable');
-    return host.projects.open({ pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage });
+    return host.projects.open({
+      pluginId: id, job, superadmin: !job && viewer?.isSuperadmin === true, manage: mayManage, ownerUserId: job ? null : owner,
+      viewer: job ? null : viewer,
+    });
   };
 
   // An anonymous first-run request has a null viewer, which the scoped reads treat as "unscoped": refused here.
@@ -1103,6 +1108,8 @@ export function createPluginContext(
     account?: readonly string[];
     superadmin?: boolean;
     job?: boolean;
+    /** Only a person at a screen (session, paired device): never a mission's token nor the daemon token. */
+    person?: boolean;
   }): AdminCallerScope => {
     composition();
     const wanted = rule.manifest[0]!;
@@ -1117,6 +1124,7 @@ export function createPluginContext(
       return { pluginId: id, job: true, viewer, userId: null, superadmin: false };
     }
     if (!viewer) throw new PluginCallerError(id, wanted);
+    if (rule.person && !pluginCallByPerson()) throw new PluginCallerError(id, 'person');
     if (rule.superadmin && viewer.isSuperadmin !== true) throw new PluginCallerError(id, 'superadmin');
     if (rule.account && !rule.account.some((r) => pluginCallerAllows(viewer, r))) throw new PluginCallerError(id, rule.account[0]!);
     return { pluginId: id, job: false, viewer, userId: owner, superadmin: viewer.isSuperadmin === true };
@@ -1126,12 +1134,15 @@ export function createPluginContext(
     return host.admin;
   };
   // Accounts, roles, groups and subscription accounts are one family: a
-  // superadmin's request, never the plugin acting alone.
+  // superadmin at a screen, never the plugin acting alone, and never a
+  // delegated identity — a mission or the daemon token acting for a
+  // superadmin is not that superadmin administering the install.
   const accountsScope = (level: 'read' | 'write'): AdminCallerScope =>
     adminScope({
       manifest: level === 'read' ? ['accounts:read', 'accounts:manage'] : ['accounts:manage'],
       superadmin: true,
       job: false,
+      person: true,
     });
 
   let integrationSession: PluginIntegrationSession | undefined;
@@ -1315,6 +1326,13 @@ export function createPluginContext(
             res.status(404).json(apiError('plugin_unknown', 'unknown plugin'));
             return;
           }
+          // The account provider administers people: its routes answer a
+          // person at a screen or an anonymous visitor (an invitation link),
+          // never a mission or the daemon token acting on someone's behalf.
+          if (granted.has('accounts:provision') && identity.caller && identity.caller.kind !== 'person') {
+            res.status(403).json(apiError('person_required', 'only a signed-in person may call this plugin'));
+            return;
+          }
           next();
         });
       });
@@ -1359,10 +1377,20 @@ export function createPluginContext(
         const owner = currentPluginOwnerUserId(id);
         return owner && owner !== `plugin:${id}` ? owner : null;
       },
+      delegatedCaller: () => {
+        const caller = currentPluginCaller();
+        return caller !== undefined && caller.kind !== 'person';
+      },
     }),
     permissionSource: createPermissionSourceFacade({
       pluginId: id,
       assertPermission: () => assert('accounts:permissions-source'),
+      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+      onUnload: (fn) => { ctx.effect(() => fn); },
+    }),
+    projectMembership: createProjectMembershipFacade({
+      pluginId: id,
+      assertPermission: () => assert('projects:membership-source'),
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
     }),
@@ -1484,6 +1512,9 @@ export function createPluginContext(
     },
     license: {
       async edition() { return admin().license(adminScope({ manifest: ['license:read'] })).edition(); },
+      async entitled(feature) {
+        return admin().license(adminScope({ manifest: ['license:read'] }), spec.manifest.license.features ?? []).entitled(feature);
+      },
     },
     missions: {
       async spawn(input: PluginMissionInput): Promise<string> {
@@ -1493,6 +1524,7 @@ export function createPluginContext(
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
         await assertReadOnlySpawn(input.agent, input);
+        assertMayLaunchOn(input.agent, currentPluginViewer(id));
         assertSpawnOverrides(input.agent, input, currentPluginViewer(id));
         assertSpawnAllowed(id);
         // `channel` is ENFORCED and never taken from the caller: this makes a
@@ -2253,7 +2285,8 @@ export function daemonHost(ctx: Context): PluginHost {
         const meta = input.readOnly === true ? readOnlySourceMeta(input.meta) : input.meta;
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
-          ...(input.readOnly === true ? { permissionModeOverride: 'plan' } : {}),
+          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
+          ...(input.readOnly === true ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,
