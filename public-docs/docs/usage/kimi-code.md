@@ -63,7 +63,21 @@ What Kimi Code asks about appears as an **Allow / Deny** card, or is settled by 
 
 Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation; after a restart, the mission reopens its Kimi Code session. Timon's own tools (Kanban, questions, missions, memory) and the MCP servers configured for the agent reach Kimi Code.
 
+## Plan usage
+
+The LLM quotas widget and the strip under the chat composer show your Kimi Code plan: the share already used of its **5 h**, **weekly** and **monthly** limits, each with when it resets. A limit Kimi does not report for your plan is left out; one it reports without readable figures shows as unavailable.
+
+To read it, Timon asks Kimi's usage service once, with the sign-in `kimi login` stored in `~/.kimi-code` (or the folder `KIMI_CODE_HOME` names), the same figures Kimi Code itself shows. Timon only reads that sign-in and never renews it: Kimi Code does, the next time it runs. Once the stored sign-in has expired, Kimi Code shows as not signed in until a mission or `kimi` runs again; run `kimi login` if it stays so. Both regions are supported: a sign-in to the global service (`kimi.ai`) is read from its own slot, as Kimi Code keeps it. A reading is reused for a minute; the widget's ↻ button asks again. An account the service has no plan figures for shows no gauge.
+
+What the gauge does not show:
+
+- **The end of your subscription.** Kimi's service does not give it; the monthly limit's reset is the closest date it reports.
+- **Booster credits.** The prepaid balance Kimi spends once a limit is reached is not shown, and a limit at 100 % counts as reached even when credits are left.
+- **The Kimi Code share of the monthly limit.** Only the monthly total is shown.
+
+The context window of the current conversation is a separate gauge, filled from what Kimi Code reports during the session.
+
 ## Limitations
 
 - **No live model switch.** A model change applies from the next session.
-- **No quota gauge.** Timon does not display your remaining usage.
+- **Plan usage not yet checked on a real account.** The gauge follows the answer the published Kimi Code 2.10.0 reads; an account whose service answers differently shows no figures until Timon is updated.
