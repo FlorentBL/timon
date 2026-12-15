@@ -92,6 +92,15 @@ test('confined: Landlock ABI 2 is refused, ABI 3 and Seatbelt are fenced with th
   assert.equal(fenceMissionCommand('/usr/bin/claude', [], 'u', OPERATOR, { mode: 'auto', fence: fakeFence({ available: true, abi: 2 }), warn: () => {} }).fence?.state, 'fenced');
 });
 
+test('confined: the namespace fence of a kernel without Landlock refuses the mission; the operator\'s is fenced', () => {
+  const namespaces = () => fakeFence({ available: true, abi: 0, fallback: 'namespaces' });
+  assert.throws(
+    () => fenceMissionCommand('/usr/bin/claude', [], 'u', CONFINED, { mode: 'auto', fence: namespaces(), warn: () => {} }),
+    refusedFor(/no Landlock, and the namespace fence .* not qualified/, 'partial_fence'),
+  );
+  assert.equal(fenceMissionCommand('/usr/bin/claude', [], 'u', OPERATOR, { mode: 'auto', fence: namespaces(), warn: () => {} }).fence?.state, 'fenced');
+});
+
 test('confined: the host CLI\'s own sign-in is refused, a subscription account is not', () => {
   const fence = fakeFence({ available: true, abi: 6 });
   assert.throws(

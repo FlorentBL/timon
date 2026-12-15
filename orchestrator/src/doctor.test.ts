@@ -167,6 +167,9 @@ test('the diagnostic says whether other accounts\' missions are confined, refuse
 
   // Refused: a partial fence, no fence, the fence turned off, an altered launcher — whatever the mode.
   assert.deepEqual(accountsOf({ status: { ...ready, abi: 2 } }), { policy: 'confined', launch: 'refused', reason: confinedReason(/ABI 2/), limits: [] });
+  const namespaces = accountsOf({ status: { ...ready, abi: 0, fallback: 'namespaces' } });
+  assert.equal(namespaces?.launch, 'refused');
+  assert.match(namespaces?.reason ?? '', /no Landlock, and the namespace fence .* not qualified/);
   assert.equal(accountsOf({ status: { state: 'unsupported', reason: 'no mission fence on this OS', abi: 0 }, mechanism: null, platform: 'win32' })?.reason, 'no mission fence on Windows yet');
   assert.equal(accountsOf({ configured: 'off', status: null })?.reason, 'host.isolation.filesystem is "off"');
   assert.match(accountsOf({ status: { state: 'tampered', reason: 'the launcher is missing', abi: 0 } })?.reason ?? '', /altered/);

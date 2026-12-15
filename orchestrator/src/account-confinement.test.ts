@@ -59,6 +59,12 @@ test('Landlock must keep a read-only file from being emptied; Seatbelt holds', (
   assert.equal(confinementGuaranteeProblem('seatbelt', 0), null);
 });
 
+test('the namespace fence of a kernel without Landlock is refused with its own cause, not as Landlock ABI 0', () => {
+  const problem = confinementGuaranteeProblem('landlock', 0, 'namespaces') ?? '';
+  assert.match(problem, /no Landlock.*namespace fence.*not qualified/);
+  assert.doesNotMatch(problem, /ABI 0/);
+});
+
 test('the limits name the network and temporary folders everywhere, signals where they stay open', () => {
   const recent = confinementLimits('linux', 'landlock', 6);
   assert.ok(recent.some((line) => line.startsWith('network:')));

@@ -87,8 +87,15 @@ export const LANDLOCK_SIGNAL_SCOPE_ABI = 6;
  * `null` when it does. What it requires: no file outside the policy can be
  * read, written or emptied. What it does not require, and the documentation
  * says: signals (Landlock before ABI 6, Seatbelt) and the network.
+ *
+ * The namespace fence of a Linux kernel without Landlock reports ABI 0 under
+ * the `landlock` mechanism: it is refused with its own cause, not as a Landlock
+ * ABI 0, until it has been qualified on a real kernel for other accounts.
  */
-export function confinementGuaranteeProblem(mechanism: FenceMechanism, abi: number): string | null {
+export function confinementGuaranteeProblem(mechanism: FenceMechanism, abi: number, fallback?: 'namespaces'): string | null {
+  if (fallback === 'namespaces') {
+    return 'this kernel has no Landlock, and the namespace fence Timon uses instead is not qualified for other accounts\' missions yet';
+  }
   if (mechanism === 'landlock' && abi < CONFINED_LANDLOCK_MIN_ABI) {
     return `the kernel's Landlock ABI ${abi} lets a mission empty files it may only read (ABI ${CONFINED_LANDLOCK_MIN_ABI}, Linux 6.2, is required)`;
   }

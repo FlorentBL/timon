@@ -415,7 +415,7 @@ function accountsReport(input: MissionIsolationInput): AccountsReport {
     const reason = input.mechanism === null || status.state === 'ready' ? noFenceReason(input.platform, status) : status.reason;
     return refused(status.state === 'tampered' ? `${reason}; the Timon package may have been altered` : reason);
   }
-  const problem = confinementGuaranteeProblem(input.mechanism, status.abi);
+  const problem = confinementGuaranteeProblem(input.mechanism, status.abi, status.fallback);
   if (problem) return refused(problem);
   return { policy, launch: 'confined', reason: null, limits: confinementLimits(input.platform, input.mechanism, status.abi) };
 }

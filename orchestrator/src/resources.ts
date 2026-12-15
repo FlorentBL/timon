@@ -749,8 +749,9 @@ export function confinedLaunchProblem(
   mechanism: FenceMechanism,
   abi: number,
   target: Pick<FenceTarget, 'account' | 'backend' | 'cwd' | 'home'>,
+  fallback?: 'namespaces',
 ): { missing: ConfinementMissing; detail: string } | null {
-  const guarantee = confinementGuaranteeProblem(mechanism, abi);
+  const guarantee = confinementGuaranteeProblem(mechanism, abi, fallback);
   if (guarantee) return { missing: 'partial_fence', detail: `${guarantee}.` };
   const home = resolvePath(target.home ?? homedir());
   if (!target.account && backendHomeStateDirs(target.backend, home).length > 0) {
@@ -815,7 +816,7 @@ export function fenceMissionCommand(
     return unfenced(status);
   }
   if (confined) {
-    const problem = confinedLaunchProblem(fence.mechanism, status.abi, target);
+    const problem = confinedLaunchProblem(fence.mechanism, status.abi, target, status.fallback);
     if (problem) throw new MissionConfinementRequiredError(problem.missing, problem.detail);
   }
 
