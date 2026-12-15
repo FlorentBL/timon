@@ -71,6 +71,9 @@ export const MISSION_REFERENCES: readonly MissionReference[] = [
   { table: 'secret_access', column: 'mission_id', fate: 'detach', why: 'security audit trail' },
   { table: 'computer_journal', column: 'mission_id', fate: 'detach', why: 'computer-use audit trail' },
   { table: 'egress_known_hosts', column: 'first_mission_id', fate: 'blank', why: 'the project keeps knowing the host' },
+  // The series and its tasks outlive the pilot: a later round's number and the
+  // tasks its finishing task waits for are read from the earlier rounds.
+  { table: 'series_plan_rounds', column: 'mission_id', fate: 'blank', why: 'the series keeps counting its planner rounds' },
 ];
 
 /**
