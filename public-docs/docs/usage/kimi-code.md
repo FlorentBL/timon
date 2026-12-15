@@ -65,6 +65,5 @@ Replies stream into the chat and tool calls appear with their results. **Stop** 
 
 ## Limitations
 
-- **Not yet tried on a tester's own account.** Timon was checked against Kimi Code 0.27.0, the published 2.10.0 package and a scripted stand-in, not a full session on a Kimi account, so a first mission may still fail. Report what you see.
 - **No live model switch.** A model change applies from the next session.
 - **No quota gauge.** Timon does not display your remaining usage.
