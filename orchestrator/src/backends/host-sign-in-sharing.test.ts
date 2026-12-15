@@ -24,7 +24,7 @@ const accounts = await import('./accounts.js');
 const { BackendAccountError, launchForMission, ownConnections, resolveLaunchBackend } = await import('./account-launch.js');
 const { HOST_SIGNIN_STAMP_KEY, MEMBERS_USE_HOST_SIGNIN_SETTING, hostSignInKeptFromMembers, stampHostSignInSharing } =
   await import('./host-sign-in-sharing.js');
-const { activeProfiles, backendTakesAccounts } = await import('./registry.js');
+const { activeProfiles, backendTakesAccounts, registerTrustedProfile } = await import('./registry.js');
 const { resolve, setSetting } = await import('../settings.js');
 const { createRoutine, tickRoutines } = await import('../routines.js');
 const { config, setConfig } = await import('../config/load.js');
@@ -71,10 +71,21 @@ test('a member with no account is refused instead of being billed to the compute
 
 test('a provider that takes no account stays everyone\'s', () => {
   // An API key or a local model the administrator configured: no other connection to give a member.
-  assert.ok(activeProfiles().some((entry) => entry.profile.id === 'grok'), 'a registered provider');
-  assert.equal(backendTakesAccounts('grok'), false);
-  assert.equal(hostSignInKeptFromMembers('grok'), false);
-  assert.deepEqual(resolveLaunchBackend('grok', ada.id), { backend: 'grok', account: null, foreign: false });
+  // Registered here: a shipped provider is active only where its CLI is installed, which a CI runner lacks.
+  process.env.KEYED_PROBE_KEY = 'k';
+  const off = registerTrustedProfile('test', {
+    id: 'keyed-probe', dialect: 'claude', label: 'Keyed probe', models: [], defaultModel: null,
+    requiredEnv: ['KEYED_PROBE_KEY'], envFrom: { ANTHROPIC_API_KEY: 'KEYED_PROBE_KEY' },
+  });
+  try {
+    assert.ok(activeProfiles().some((entry) => entry.profile.id === 'keyed-probe'), 'a registered provider');
+    assert.equal(backendTakesAccounts('keyed-probe'), false);
+    assert.equal(hostSignInKeptFromMembers('keyed-probe'), false);
+    assert.deepEqual(resolveLaunchBackend('keyed-probe', ada.id), { backend: 'keyed-probe', account: null, foreign: false });
+  } finally {
+    off();
+    delete process.env.KEYED_PROBE_KEY;
+  }
 });
 
 test('an administrator\'s decision opens it, and taking it back stops a conversation at its next turn', () => {
