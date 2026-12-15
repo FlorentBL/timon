@@ -687,6 +687,27 @@ export type AgentsViewOptions = {
   order?: number;
 };
 
+/**
+ * The section of a project's panel a `project.settings` row goes in (client
+ * API 25). Without one, the row sits under "Integrations"; a Timon older than
+ * API 25 ignores it the same way.
+ */
+export type ProjectSettingsSectionOptions = {
+  /**
+   * The section's id (lowercase letters, digits, `.`, `_`, `-`; 40
+   * characters at most). Rows of several plugins naming the same id share
+   * one section; the first row's `label` titles it.
+   */
+  id: string;
+  /** The section's title; pass your own translated text. */
+  label: string;
+  /**
+   * The product section it follows: `project`, `agents`, `work`, `usage`,
+   * `git`, `services` or `integrations`. Absent or unknown: after them all.
+   */
+  after?: string;
+};
+
 import type { DictationEngine } from './dictation.js';
 import type { MascotPart } from './contract/mascot.js';
 
@@ -779,11 +800,16 @@ export type ClientContext = {
      * it, the entry shows at the end of the main list and cannot be moved or
      * hidden. The host owns the editing row (grip, eye) and makes the entry's
      * own content inert meanwhile: paint a plain link, nothing more.
+     *
+     * In `project.settings`, `section` (API 25) puts the row in a section of
+     * its own in the project's panel, placed after the product section it
+     * names; it throws on any other slot. An older host ignores it and paints
+     * the row under "Integrations".
      */
     register(
       options: {
         slot: string; key?: string; widget?: WidgetOptions; island?: IslandContentOptions; view?: AgentsViewOptions;
-        dictation?: DictationEngine; mascotPart?: MascotPart; children?: SlotChildren;
+        dictation?: DictationEngine; mascotPart?: MascotPart; section?: ProjectSettingsSectionOptions; children?: SlotChildren;
       },
       Component?: ClientComponent,
     ): () => void;
