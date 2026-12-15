@@ -15,8 +15,19 @@
  *    `~/.kimi-code` (or `KIMI_CODE_HOME`): binary, `config.toml`, credentials, sessions, logs;
  *  - `session/new` announces no `modes` nor `models`: everything is a config option. `model` lists the
  *    account's models (`kimi-code/…`), hence the probe; `thinking` is a thought level with the one value
- *    `on`; `mode` offers `default` (asks before every edit and command), `plan` (read-only), `auto` and
- *    `yolo`. `session/set_config_option` switches both the mode and the model.
+ *    `on`; `mode` offers `default`, `plan`, `auto` and `yolo`. `session/set_config_option` switches both
+ *    the mode and the model.
+ *
+ * Kimi Code 2.x (the npm package 2.10.0, read without running it) keeps the command, the identity line,
+ * `acp --login`, "Authentication required", `~/.kimi-code` and `KIMI_CODE_NO_AUTO_UPDATE`, and the same four
+ * mode ids, but two of them changed meaning:
+ *
+ * | id        | 0.27.0                        | 2.10.0                                                                                  |
+ * |-----------|-------------------------------|-----------------------------------------------------------------------------------------|
+ * | `default` | asks before edits, commands   | "Manual approvals; tools execute normally."                                             |
+ * | `plan`    | read-only                     | "Read-only planning; no tool execution."                                                |
+ * | `auto`    | "Auto-approve safe operations"| "Run unattended, including sensitive operations, while honoring explicit deny rules."   |
+ * | `yolo`    | "Auto-approve everything"     | "Approve routine operations automatically. Sensitive actions can still require confirmation." |
  *
  * @typedef {import('@timon-ai/sdk/provider').AcpAgentSpec} AcpAgentSpec
  * @typedef {import('@timon-ai/sdk/provider').PermissionMode} PermissionMode
@@ -41,12 +52,15 @@ export const KIMI_SIGN_IN = 'run `kimi login` in a terminal on this machine, und
  * sends the rest to the card, in `dontAsk` it refuses what the mode does not pre-allow; an agent mode would
  * only approve more.
  *
- * `bypassPermissions` is `yolo`: Kimi approves routine edits and commands by itself and still asks before
- * sensitive actions, which the gate then allows.
+ * `bypassPermissions` is `yolo`, in both generations. On 0.x it approves everything, which is what the
+ * mode asks. On 2.x it approves routine operations and still asks before sensitive ones, which the gate
+ * then allows: never more permissive than the mode, where 2.x `auto` would run sensitive operations
+ * without asking at all, so not even what Timon refuses would reach the gate.
  *
- * No `auto`. Kimi's `auto` (its documentation's "Never Ask", formerly Auto) is the fully unattended mode:
- * everything runs, sensitive files and dangerous commands included, and the documentation describes no
- * judge that blocks or asks when in doubt. Timon's Auto stands for such a judge, so it is not offered.
+ * No `auto`. On 2.x Kimi's `auto` (its documentation's "Never Ask") is the fully unattended mode: everything
+ * runs, sensitive operations included, with only the user's explicit deny rules in the way, and no judge
+ * that blocks or asks when in doubt. On 0.x the same id meant "safe operations", a line Kimi drew and
+ * Timon cannot read. Timon's Auto stands for a judge of its own kind, so it is not offered.
  */
 export const KIMI_SESSION_MODES = Object.freeze({
   plan: 'plan',

@@ -164,7 +164,8 @@ test('the manifest is the one place the program, its identity and the sign-in fo
   assert.match(product.binary?.standaloneInstaller?.posix ?? '', /^curl -fsSL https:\/\/code\.kimi\.ai\/kimi-code\/install\.sh \| bash$/);
   assert.match(product.binary?.standaloneInstaller?.windows ?? '', /^irm https:\/\/code\.kimi\.ai\/kimi-code\/install\.ps1 \| iex$/);
   assert.deepEqual(product.binary?.searchDirs, { any: ['~/.kimi-code/bin'] }, 'where the installers write kimi');
-  assert.deepEqual(product.updateCheck, { latest: { npm: '@moonshot-ai/kimi-code' }, supportedMajor: 0 });
+  // npm `latest` is a 2.x: a 0.x is offered the update, a 2.x is not flagged as unsupported.
+  assert.deepEqual(product.updateCheck, { latest: { npm: '@moonshot-ai/kimi-code' }, supportedMajor: 2 });
   assert.equal(product.installDocs, 'https://moonshotai.github.io/kimi-code/');
 });
 
@@ -305,7 +306,7 @@ test('a Kimi Code older than the verified version is refused with the command th
 });
 
 test('the verified version and a newer one start, and the version is asked once', async () => {
-  for (const version of ['0.27.0', 'kimi 0.28.0', '1.0.0']) {
+  for (const version of ['0.27.0', 'kimi 0.28.0', '1.0.0', '2.10.0']) {
     const ok = floored(version);
     await ok.definition.launch(opts(), PROFILE);
     await ok.definition.launch(opts(), PROFILE);

@@ -87,7 +87,7 @@
             "latest": {
               "npm": "@moonshot-ai/kimi-code"
             },
-            "supportedMajor": 0
+            "supportedMajor": 2
           }
         }
       ]

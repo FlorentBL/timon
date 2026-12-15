@@ -8,13 +8,15 @@
  * `timon.provider.backends` of the manifest: the vendor's own installers (getting-started guide of
  * moonshotai.github.io/kimi-code, read 15/12/2026), `install.sh` and `install.ps1`, which need no
  * Node.js and write `~/.kimi-code/bin/kimi` (`kimi.exe` on Windows), hence `searchDirs`. Kimi Code is
- * also published on npm as `@moonshot-ai/kimi-code` (Node.js 22.19 or newer): `install`, and where the
- * newest version is read. The program's identity is read from `kimi acp --help`, which names
- * `kimi-code`: the older Python kimi-cli installs a `kimi` too, often in `~/.local/bin`.
+ * also published on npm as `@moonshot-ai/kimi-code` (the Node.js its `engines` asks, `>=24.15.0` for
+ * 2.10.0): `install`, and where the newest version is read. The program's identity is read from
+ * `kimi acp --help`, which names `kimi-code`: the older Python kimi-cli installs a `kimi` too, often in
+ * `~/.local/bin`.
  *
  * What this plugin relies on was read on 0.27.0 (`agent.js`), the oldest version it accepts
- * (`minCliVersion`); `updateCheck.supportedMajor: 0` keeps Install and Update off a 1.x nobody has
- * driven yet.
+ * (`minCliVersion`), and checked in the 2.10.0 package. The npm line went from 0.43.1 to 2.0.0 (no 1.x),
+ * and `latest` is a 2.x: `updateCheck.supportedMajor: 2` offers the update from a 0.x and does not flag
+ * a 2.x as unsupported, while a 3.x nobody has driven yet stays held back.
  */
 import { manifestBackend } from './manifest.js';
 
