@@ -153,7 +153,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -1515,6 +1515,7 @@ export function createPluginContext(
     missions: {
       async spawn(input: PluginMissionInput): Promise<string> {
         assert('missions:spawn');
+        assertMaySpawn(id, currentPluginViewer(id));
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade

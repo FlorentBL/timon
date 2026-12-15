@@ -151,6 +151,21 @@ export function assertMayLaunchOn(agent: string, viewer: DbViewer | null): void 
   }
 }
 
+/**
+ * In a request, `ctx.missions.spawn` needs `missions:spawn` on the caller's
+ * account, as `POST /api/missions` does: the manifest says the plugin MAY spawn,
+ * never that its caller may. A mission's token lacks it by design (its cap),
+ * and an anonymous request has no account to answer for. A job acts as the
+ * plugin (`plugin:<id>`) and stays bounded by the spawn policy.
+ */
+export function assertMaySpawn(pluginId: string, viewer: DbViewer | null): void {
+  if (viewer?.id === `${PLUGIN_OWNER_PREFIX}${pluginId}`) return;
+  if (!viewer) throw new PluginMissionError('forbidden', 'an authenticated caller is required');
+  if (!pluginCallerAllows(viewer, 'missions:spawn')) {
+    throw new PluginMissionError('forbidden', 'the caller lacks `missions:spawn`');
+  }
+}
+
 function asPositiveLimit(raw: number | undefined, fallback: number, max: number): number {
   if (raw === undefined) return fallback;
   if (!Number.isFinite(raw) || raw < 1) throw new PluginMissionError('invalid', '`limit` must be a positive number');
