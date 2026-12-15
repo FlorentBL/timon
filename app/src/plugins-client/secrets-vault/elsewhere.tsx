@@ -75,14 +75,14 @@ export function ElsewhereLink(): React.ReactElement | null {
   }
 
   return (
-    <div className="mt-8 flex flex-col gap-4 text-[13px]">
+    <div className="flex flex-col gap-4 text-[13px]">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="self-start text-left text-muted-foreground hover:text-foreground"
       >
-        {t('secretsElsewhere.link', { count: total })} {open ? '⌃' : '›'}
+        {total > 0 ? t('secretsElsewhere.link', { count: total }) : t('secretsElsewhere.title')} {open ? '⌃' : '›'}
       </button>
 
       {open ? (

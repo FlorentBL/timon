@@ -2758,8 +2758,9 @@
     "title": "Segredos",
     "subtitle": "O que seus agentes recebem e o que o Timon guarda para si.",
     "new": "Novo",
-    "search": "Buscar ou filtrar: projeto acme, agente acme.coder…",
+    "search": "Buscar um segredo, um projeto, um agente…",
     "all": "Todos",
+    "others": "Outros",
     "more": "Mais {count}",
     "empty": "Nenhum segredo ainda. Crie um e abra-o aos agentes que precisam dele.",
     "noMatch": "Nenhum segredo encontrado.",
@@ -2798,9 +2799,9 @@
       "value": "Valor",
       "valuePlaceholder": "Cole o valor",
       "note": "Nota",
-      "brokerPreset": "Como o daemon usa este segredo",
+      "brokerPreset": "Como o Timon usa este segredo",
       "brokerHosts": "Hosts permitidos",
-      "brokerHostsHint": "Um nome de host por linha. Obrigatório: sem uma lista de permissões, qualquer agente poderia fazer o daemon enviar a chave a qualquer lugar. Nome de host exato ou sufixo .domínio, sem esquema e sem caminho.",
+      "brokerHostsHint": "Um nome de host por linha. Obrigatório: sem uma lista de permissões, qualquer agente poderia fazer o Timon enviar a chave a qualquer lugar. Nome de host exato ou sufixo .domínio, sem esquema e sem caminho.",
       "brokerHeader": "Nome do cabeçalho",
       "brokerQuery": "Nome do parâmetro de consulta",
       "brokerJson": "Especificação (JSON)"
@@ -2818,7 +2819,7 @@
       "bearer": "Enviado como cabeçalho Authorization: Bearer mais o valor armazenado.",
       "header": "Enviado como um cabeçalho com o nome que você definir, tendo o valor armazenado como único conteúdo.",
       "query": "Enviado como um parâmetro de consulta com o nome que você definir. O agente continua sem ver o valor.",
-      "git": "O daemon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
+      "git": "O Timon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
       "advanced": "Edite a especificação diretamente: tipo, hosts e como o valor é injetado."
     },
     "error": {

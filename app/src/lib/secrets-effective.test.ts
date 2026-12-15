@@ -10,6 +10,7 @@ import {
   notReceivedReason,
   recipientsPhrase,
   splitMissionJournal,
+  withoutShadowedByProject,
   type AudienceSecret,
   type JournalLine,
 } from './secrets-effective';
@@ -50,6 +51,18 @@ test('a secret concerns a project through the project, everyone or one of its ag
   assert.equal(concernsProject(secret({ grants: [{ scope_kind: 'everyone', scope_ref: null }] }), 'p', agents), true);
   assert.equal(concernsProject(secret({ grants: [{ scope_kind: 'agent', scope_ref: 't.x' }] }), 'p', agents), true);
   assert.equal(concernsProject(secret({ grants: [{ scope_kind: 'agent', scope_ref: 'z.y' }] }), 'p', agents), false);
+});
+
+test('a project value hides the general value of the same name on the project sheet', () => {
+  const everyone = [{ scope_kind: 'everyone', scope_ref: null }];
+  const mine = secret({ id: '1', name: 'GITHUB_TOKEN', grants: [{ scope_kind: 'project', scope_ref: 'p' }] });
+  const general = secret({ id: '2', name: 'GITHUB_TOKEN', grants: everyone });
+  const agentOnly = secret({ id: '3', name: 'GITHUB_TOKEN', grants: [{ scope_kind: 'agent', scope_ref: 't.x' }] });
+  const other = secret({ id: '4', name: 'SENTRY_DSN', grants: everyone });
+  assert.deepEqual(withoutShadowedByProject([mine, general, agentOnly, other], 'p').map((s) => s.id), ['1', '3', '4']);
+  assert.deepEqual(withoutShadowedByProject([general, other], 'p').map((s) => s.id), ['2', '4']);
+  // Another project's value shadows nothing here.
+  assert.deepEqual(withoutShadowedByProject([mine, general], 'q').map((s) => s.id), ['1', '2']);
 });
 
 test('a secret with no audience and no backend reservation has no recipient', () => {

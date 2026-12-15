@@ -3,8 +3,8 @@
 /**
  * The "Secrets" card of the conversation: the vault's own card
  * (`secrets-vault/sheets/mission-secrets-widget`) with, above it, one quiet
- * line per secret that was opened to the mission's agent or project AFTER the
- * mission began ("API_KEY: opened at 14:02, after the launch"), and whether a
+ * row per secret that was opened to the mission's agent or project AFTER the
+ * mission began ("opened at 14:02, after the launch" under its name), and whether a
  * `secret exec` followed. Nothing is shown when nothing was opened late, or
  * when the vault holds no date for the opening. Theme colours only.
  */
@@ -15,6 +15,7 @@ import { useChatRail } from '@/components/chat/chat-rails';
 import type { WidgetProps } from '@/components/widget-host/widget-props';
 import { formatTime } from '@/lib/intl';
 import { t } from '@/lib/i18n';
+import { SecretList, SecretRow, SheetLabel } from '../secrets-vault/sheets/sheet-parts';
 import { fetchMissionJournal, openedAfterLaunch, openedPhrase, type OpenedAfterLaunch } from '@/lib/secrets-effective';
 
 const VaultMissionSecrets = dynamic<WidgetProps>(
@@ -54,13 +55,14 @@ export function MissionSecretsCard(props: WidgetProps): ReactElement | null {
   return (
     <div className="flex flex-col">
       {opened.length > 0 ? (
-        <section className="px-3 pt-3" aria-label={t('secretsViews.opened.title')} data-secrets-opened-after-launch="">
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[12px] text-muted-foreground">
+        <section className="px-3 pt-3" data-secrets-opened-after-launch="">
+          <SheetLabel>{t('secretsViews.opened.title')}</SheetLabel>
+          <SecretList label={t('secretsViews.opened.title')}>
             {opened.map((entry) => {
               const phrase = openedPhrase(entry, formatTime(entry.at));
-              return <li key={entry.secret_id}>{t(phrase.key, phrase.vars)}</li>;
+              return <SecretRow key={entry.secret_id} name={entry.name} line={t(phrase.key, phrase.vars)} />;
             })}
-          </ul>
+          </SecretList>
         </section>
       ) : null}
       <VaultMissionSecrets {...props} />

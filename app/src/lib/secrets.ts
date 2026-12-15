@@ -448,6 +448,13 @@ export function attentionItems(groups: readonly SecretGroup[], now: number = Dat
   return items.sort((a, b) => rank[a.reason] - rank[b.reason] || compareText(a.group.name, b.group.name));
 }
 
+/** The names the "to handle" section already shows: the list below it leaves
+ *  them out, so a secret is never on the page twice. */
+export function withoutAttention(groups: readonly SecretGroup[], items: readonly AttentionItem[]): SecretGroup[] {
+  const handled = new Set(items.map((i) => i.group.name));
+  return groups.filter((g) => !handled.has(g.name));
+}
+
 /** Search box of the list: case-insensitive, over the name, the note, the
  *  sentence and the recipients (`project timon`); every word must match. */
 export function filterGroups(

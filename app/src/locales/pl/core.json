@@ -2758,8 +2758,9 @@
     "title": "Sekrety",
     "subtitle": "Co dostają Twoi agenci, a co Timon zatrzymuje dla siebie.",
     "new": "Nowy",
-    "search": "Szukaj lub filtruj: projekt acme, agent acme.coder…",
+    "search": "Szukaj sekretu, projektu, agenta…",
     "all": "Wszystkie",
+    "others": "Pozostałe",
     "more": "Jeszcze {count}",
     "empty": "Brak sekretów. Utwórz jeden i udostępnij agentom, którzy go potrzebują.",
     "noMatch": "Żaden sekret nie pasuje.",
@@ -2798,9 +2799,9 @@
       "value": "Wartość",
       "valuePlaceholder": "Wklej wartość",
       "note": "Notatka",
-      "brokerPreset": "Jak demon używa tego sekretu",
+      "brokerPreset": "Jak Timon używa tego sekretu",
       "brokerHosts": "Dozwolone hosty",
-      "brokerHostsHint": "Jedna nazwa hosta w wierszu. Wymagane: bez listy dozwolonych każdy agent mógłby kazać demonowi wysłać klucz dokądkolwiek. Dokładna nazwa hosta lub sufiks .domena, bez schematu i ścieżki.",
+      "brokerHostsHint": "Jedna nazwa hosta w wierszu. Wymagane: bez listy dozwolonych każdy agent mógłby kazać Timonowi wysłać klucz dokądkolwiek. Dokładna nazwa hosta lub sufiks .domena, bez schematu i ścieżki.",
       "brokerHeader": "Nazwa nagłówka",
       "brokerQuery": "Nazwa parametru zapytania",
       "brokerJson": "Specyfikacja (JSON)"
@@ -2818,7 +2819,7 @@
       "bearer": "Wysyłany jako nagłówek Authorization: Bearer i zapisana wartość.",
       "header": "Wysyłany jako nagłówek o podanej przez ciebie nazwie, z zapisaną wartością jako jedyną treścią.",
       "query": "Wysyłany jako parametr zapytania o podanej przez ciebie nazwie. Agent nadal nigdy nie widzi wartości.",
-      "git": "Demon odpowiada na protokół poświadczeń git wewnątrz worktree misji.",
+      "git": "Timon odpowiada na protokół poświadczeń git wewnątrz worktree misji.",
       "advanced": "Edytuj specyfikację bezpośrednio: typ, hosty i sposób wstrzykiwania wartości."
     },
     "error": {

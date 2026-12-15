@@ -2758,8 +2758,9 @@
     "title": "Geheimnisse",
     "subtitle": "Was Ihre Agenten erhalten und was Timon für sich behält.",
     "new": "Neu",
-    "search": "Suchen oder filtern: Projekt acme, Agent acme.coder …",
+    "search": "Ein Geheimnis, ein Projekt, einen Agenten suchen …",
     "all": "Alle",
+    "others": "Weitere",
     "more": "{count} weitere",
     "empty": "Noch kein Geheimnis. Legen Sie eines an und öffnen Sie es für die Agenten, die es brauchen.",
     "noMatch": "Kein passendes Geheimnis.",
@@ -2798,9 +2799,9 @@
       "value": "Wert",
       "valuePlaceholder": "Wert einfügen",
       "note": "Notiz",
-      "brokerPreset": "Wie der Daemon dieses Geheimnis nutzt",
+      "brokerPreset": "Wie Timon dieses Geheimnis nutzt",
       "brokerHosts": "Erlaubte Hosts",
-      "brokerHostsHint": "Ein Hostname pro Zeile. Pflicht: Ohne Positivliste könnte jeder Agent den Daemon den Schlüssel überallhin senden lassen. Exakter Hostname oder Suffix .domain, ohne Schema und ohne Pfad.",
+      "brokerHostsHint": "Ein Hostname pro Zeile. Pflicht: Ohne Positivliste könnte jeder Agent Timon den Schlüssel überallhin senden lassen. Exakter Hostname oder Suffix .domain, ohne Schema und ohne Pfad.",
       "brokerHeader": "Header-Name",
       "brokerQuery": "Name des Query-Parameters",
       "brokerJson": "Spezifikation (JSON)"
@@ -2818,7 +2819,7 @@
       "bearer": "Als Authorization-Header gesendet: Bearer plus gespeicherter Wert.",
       "header": "Als von dir benannter Header gesendet, mit dem gespeicherten Wert als einzigem Inhalt.",
       "query": "Als von dir benannter Query-Parameter gesendet. Der Agent sieht den Wert trotzdem nie.",
-      "git": "Der Daemon beantwortet das Credential-Protokoll von git in den Worktrees der Missionen.",
+      "git": "Timon beantwortet das Credential-Protokoll von git in den Worktrees der Missionen.",
       "advanced": "Bearbeiten Sie die Spezifikation direkt: Typ, Hosts und wie der Wert eingefügt wird."
     },
     "error": {

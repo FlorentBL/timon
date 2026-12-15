@@ -182,6 +182,18 @@ export function concernsProject(secret: AudienceSecret, slug: string, agents: re
   return agentRecipients(secret, agents).length > 0;
 }
 
+/**
+ * One line per name on a project's sheet: a value given to the project wins over
+ * the general one for that project's agents, so the general value of the same
+ * name is not listed beside it. Values for single agents stay, they are a
+ * different audience.
+ */
+export function withoutShadowedByProject(secrets: readonly AudienceSecret[], slug: string): AudienceSecret[] {
+  const onProject = (s: AudienceSecret): boolean => s.grants.some((g) => g.scope_kind === 'project' && g.scope_ref === slug);
+  const owned = new Set(secrets.filter(onProject).map((s) => s.name));
+  return secrets.filter((s) => onProject(s) || !owned.has(s.name) || !s.grants.some((g) => g.scope_kind === 'everyone'));
+}
+
 /** A secret with no audience and no backend condition: nobody receives it. */
 export function hasNoRecipient(secret: AudienceSecret): boolean {
   return secret.grants.length === 0 && !secret.conditions.some((c) => c.kind === 'backend');

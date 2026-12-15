@@ -2658,8 +2658,9 @@
     "title": "Secrets",
     "subtitle": "What your agents receive, and what Timon keeps for itself.",
     "new": "New",
-    "search": "Search, or filter: project acme, agent acme.coder…",
+    "search": "Search a secret, a project, an agent…",
     "all": "All",
+    "others": "Others",
     "more": "{count} more",
     "empty": "No secret yet. Create one, then open it to the agents that need it.",
     "noMatch": "No secret matches.",
@@ -2698,9 +2699,9 @@
       "value": "Value",
       "valuePlaceholder": "Paste the value",
       "note": "Note",
-      "brokerPreset": "How the daemon uses this secret",
+      "brokerPreset": "How Timon uses this secret",
       "brokerHosts": "Allowed hosts",
-      "brokerHostsHint": "One hostname per line. Required: without an allowlist any agent could have the daemon send the key anywhere. Exact hostname or .domain suffix, no scheme and no path.",
+      "brokerHostsHint": "One hostname per line. Required: without an allowlist any agent could have Timon send the key anywhere. Exact hostname or .domain suffix, no scheme and no path.",
       "brokerHeader": "Header name",
       "brokerQuery": "Query parameter name",
       "brokerJson": "Specification (JSON)"
@@ -2718,7 +2719,7 @@
       "bearer": "Sent as an Authorization header: Bearer plus the stored value.",
       "header": "Sent as a header you name, with the stored value as its only content.",
       "query": "Sent as a query parameter you name. The agent still never sees the value.",
-      "git": "The daemon answers git's credential protocol inside mission worktrees.",
+      "git": "Timon answers git's credential protocol inside mission worktrees.",
       "advanced": "Edit the specification directly: type, hosts, and how the value is injected."
     },
     "error": {

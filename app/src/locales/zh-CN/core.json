@@ -2820,8 +2820,9 @@
     "title": "机密",
     "subtitle": "智能体能收到什么，以及 Timon 自己保管什么。",
     "new": "新建",
-    "search": "搜索，或筛选：项目 acme，智能体 acme.coder…",
+    "search": "搜索机密、项目、智能体…",
     "all": "全部",
+    "others": "其他",
     "more": "还有 {count} 个",
     "empty": "还没有密钥。创建一个，再开放给需要它的智能体。",
     "noMatch": "没有匹配的机密。",
@@ -2860,9 +2861,9 @@
       "value": "值",
       "valuePlaceholder": "粘贴机密值",
       "note": "备注",
-      "brokerPreset": "守护进程如何使用此机密",
+      "brokerPreset": "Timon 如何使用此机密",
       "brokerHosts": "允许的主机",
-      "brokerHostsHint": "每行一个主机名。必须设置允许列表，否则任何智能体都能让守护进程将密钥发送到任意地址。请填写完整主机名或 .domain 后缀，不要包含协议或路径。",
+      "brokerHostsHint": "每行一个主机名。必须设置允许列表，否则任何智能体都能让 Timon 将密钥发送到任意地址。请填写完整主机名或 .domain 后缀，不要包含协议或路径。",
       "brokerHeader": "请求头名称",
       "brokerQuery": "查询参数名称",
       "brokerJson": "规范 (JSON)"
@@ -2880,7 +2881,7 @@
       "bearer": "通过 Authorization 请求头发送：Bearer 后接已存储的值。",
       "header": "通过你指定名称的请求头发送，该请求头只包含已存储的值。",
       "query": "通过你指定名称的查询参数发送。智能体仍无法看到该值。",
-      "git": "守护进程在任务会话的工作树中响应 Git 凭据协议请求。",
+      "git": "Timon 在任务会话的工作树中响应 Git 凭据协议请求。",
       "advanced": "直接编辑规范：类型、主机以及值的注入方式。"
     },
     "error": {
