@@ -39,6 +39,9 @@ const PipelineAdjustmentsSetting = dynamic(() => import('./kanban/pipeline-adjus
 /** The Pipelines page: its address predates its nav entry, and links already published keep it. */
 const PIPELINES_PAGE = '/kanban/pipelines';
 
+/** The project panel's section of the pipeline rows, right after its agents; its label is a locale key. */
+export const PIPELINES_SECTION = { id: 'pipelines', label: 'kanbanPipelines.projectSection', after: 'agents' } as const;
+
 const ContributorConflictsSetting = dynamic(() => import('./kanban/contributor-conflicts-setting').then((m) => m.ContributorConflictsSetting), { ssr: false });
 
 /**
@@ -110,12 +113,14 @@ export const kanbanClient: BundledClientPlugin = {
     // resolve a conflict of their pull request, or may resolve it itself.
     // It paints nothing for a project that does not open pull requests on GitHub.
     ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'contributor-conflicts', order: 20 }, ContributorConflictsSetting);
-    // A row of a project's window: the pipeline the project's new tasks and
-    // series start in when nobody names one.
-    ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'default-pipeline', order: 25 }, ProjectDefaultPipelineSetting);
-    // A row of a project's window: the project's own adjustments of the
-    // account's pipelines (each step field, the arrows and runners excepted).
-    ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'pipeline-adjustments', order: 30 }, PipelineAdjustmentsSetting);
+    // The project's pipelines get a section of their own, right after its
+    // agents (who run the steps), rather than a place among the integrations.
+    // First row: the pipeline the project's new tasks and series start in
+    // when nobody names one.
+    ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'default-pipeline', order: 25, section: PIPELINES_SECTION }, ProjectDefaultPipelineSetting);
+    // Then the project's own adjustments of the account's pipelines (each
+    // step field, the arrows and runners excepted).
+    ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'pipeline-adjustments', order: 30, section: PIPELINES_SECTION }, PipelineAdjustmentsSetting);
     registerPage(ctx, { route: '/kanban', Component: KanbanPage });
     // How a job goes through the Kanban: the pipelines a code task can follow.
     registerPage(ctx, { route: '/kanban/pipelines', Component: KanbanPipelinesPage });

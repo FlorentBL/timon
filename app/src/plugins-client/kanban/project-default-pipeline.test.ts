@@ -70,15 +70,20 @@ test('the project\'s row: the default with its steps and crew, a menu of the usa
     ...careful, id: 'far', name: 'Far', default_for: [], crew: [],
     unavailable: { step: 'review', kind: 'review', reason: 'no_agent_type', agentType: 'tester' },
   };
+  const plain: KanbanPipelineView = { ...careful, id: 'plain', name: 'Plain', default_for: [] };
   let stored: string | null = 'careful';
   const puts: unknown[] = [];
   install('fetch', async (input: string, init: RequestInit = {}) => {
     const url = String(input);
     const method = init.method ?? 'GET';
     if (url === '/api/ui/auth/me') return Response.json({ user: null, needsSetup: false, can: { 'projects:manage': true } });
+    if (url === '/api/ui/kanban/pipelines') return Response.json({ pipelines: [careful, far, plain] });
+    if (url === '/api/ui/kanban/projects/acme/pipeline-adjustments') {
+      return Response.json({ adjustments: [{ pipeline_id: 'careful', steps: { code: { instructions: 'Go slow' } } }] });
+    }
     if (url === '/api/ui/kanban/pipelines?project=acme') {
       return Response.json({
-        pipelines: [careful, far].map((p) => ({ ...p, default_for: p.id === stored ? ['acme'] : [] })),
+        pipelines: [careful, far, plain].map((p) => ({ ...p, default_for: p.id === stored ? ['acme'] : [] })),
         ...(stored ? { project_default: { pipeline: stored, refusal: null } } : {}),
       });
     }
@@ -101,8 +106,11 @@ test('the project\'s row: the default with its steps and crew, a menu of the usa
   const slots = await import('@/lib/plugin-host/slots');
   slots.resetSlotsForTests();
   const { ProjectDefaultPipelineSetting } = await import('./project-default-pipeline-setting');
+  const { PipelineAdjustmentsSetting } = await import('./pipeline-adjustments-setting');
   const { ProjectSettingsSlot } = await import('@/components/project-settings-slot');
   slots.register({ slot: 'project.settings', pluginId: '@timon/kanban', key: 'default-pipeline' }, ProjectDefaultPipelineSetting);
+  slots.register({ slot: 'project.settings', pluginId: '@timon/kanban', key: 'pipeline-adjustments' }, PipelineAdjustmentsSetting);
+  const adjustLine = () => document.querySelector('[data-pipeline-adjustments-status]')?.textContent ?? '';
   const root = createRoot(document.getElementById('root')!);
   const until = (condition: () => boolean, what: string) => waitUntil(React.act, condition, what);
   const openMenu = async () => {
@@ -123,16 +131,27 @@ test('the project\'s row: the default with its steps and crew, a menu of the usa
     assert.deepEqual(Array.from(row.querySelectorAll('[data-crew-member]')).map((m) => m.getAttribute('data-crew-member')),
       ['agent:acme.coder', 'agent:acme.reviewer']);
 
+    await until(() => adjustLine() === 'The default pipeline, Careful, is adjusted here', 'the adjustments row on the default');
+
     await openMenu();
     const far = document.querySelector('[data-project-default-choice="far"]')!;
     assert.equal(far.getAttribute('aria-disabled'), 'true', 'one that cannot run here is listed disabled');
     assert.match(far.textContent ?? '', /tester/);
     assert.equal(document.querySelector('[data-project-default-page]')?.getAttribute('href'), '/kanban/pipelines?project=acme');
-    await React.act(async () => { (document.querySelector('[data-project-default-choice=""]') as HTMLElement).click(); });
+    // Another default: the adjustments row below follows without the panel being reopened.
+    await React.act(async () => { (document.querySelector('[data-project-default-choice="plain"]') as HTMLElement).click(); });
     await until(() => puts.length === 1, 'the write');
-    assert.deepEqual(puts[0], { default_pipeline: null });
+    assert.deepEqual(puts[0], { default_pipeline: 'plain' });
+    await until(() => adjustLine() === 'The default pipeline, Plain, runs as written here · 1 pipeline adjusted for this project',
+      'the adjustments row on the new default');
+
+    await openMenu();
+    await React.act(async () => { (document.querySelector('[data-project-default-choice=""]') as HTMLElement).click(); });
+    await until(() => puts.length === 2, 'the second write');
+    assert.deepEqual(puts[1], { default_pipeline: null });
     await until(() => document.querySelector('[data-project-default-name]')?.textContent === 'None', 'cleared');
     assert.equal(row.querySelectorAll('[data-crew-member]').length, 0);
+    await until(() => adjustLine() === '1 pipeline adjusted for this project', 'the adjustments row without a default');
   } finally {
     await React.act(async () => { root.unmount(); });
     slots.resetSlotsForTests();

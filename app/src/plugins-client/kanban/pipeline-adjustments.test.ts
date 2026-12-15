@@ -136,6 +136,7 @@ test('the project settings row opens the adjustments screen: structure read-only
     const method = init.method ?? 'GET';
     if (url === '/api/ui/auth/me') return Response.json({ user: null, needsSetup: false, can: { 'kanban-pipelines:manage': true, 'projects:manage': true } });
     if (url === '/api/ui/kanban/pipelines') return Response.json({ pipelines: [pipeline] });
+    if (url === '/api/ui/kanban/pipelines?project=acme') return Response.json({ pipelines: [pipeline], project_default: { pipeline: 'careful', refusal: null } });
     if (url === '/api/ui/kanban/projects/acme/pipeline-adjustments') return Response.json({ adjustments: [] });
     if (url === '/api/ui/kanban/projects/acme/pipeline-adjustments/careful' && method === 'PUT') {
       const body = JSON.parse(String(init.body)) as { steps: unknown };
@@ -173,7 +174,10 @@ test('the project settings row opens the adjustments screen: structure read-only
   try {
     await React.act(async () => { root.render(React.createElement(ProjectSettingsSlot, { project: 'acme' })); });
     await until(() => !!document.querySelector('[data-pipeline-adjustments="acme"]'), 'the row');
-    assert.match(document.querySelector('[data-pipeline-adjustments-status]')!.textContent ?? '', /Each pipeline runs as written/);
+    assert.match(document.querySelector('[data-pipeline-adjustments="acme"]')!.textContent ?? '', /Adjustments for this project/);
+    // The project has a default pipeline: the line says whether it runs adjusted here.
+    await until(() => !!document.querySelector('[data-pipeline-adjustments-default]'), 'the default pipeline');
+    assert.equal(document.querySelector('[data-pipeline-adjustments-status]')!.textContent, 'The default pipeline, Careful, runs as written here');
     // The pipelines themselves are written on their page, in this project.
     const page = document.querySelector('[data-pipeline-adjustments-page]');
     assert.equal(page?.getAttribute('href'), '/kanban/pipelines?project=acme');
@@ -199,6 +203,8 @@ test('the project settings row opens the adjustments screen: structure read-only
     await click(document.querySelector('[data-adjust-save]'));
     await until(() => puts.length === 1, 'the save');
     assert.deepEqual(puts[0], { steps: { review: { repository: 'none' } } });
+    await until(() => document.querySelector('[data-pipeline-adjustments-default]')?.getAttribute('data-pipeline-adjustments-default') === 'true', 'adjusted');
+    assert.equal(document.querySelector('[data-pipeline-adjustments-status]')!.textContent, 'The default pipeline, Careful, is adjusted here');
   } finally {
     await React.act(async () => { root.unmount(); });
     slots.resetSlotsForTests();
