@@ -5,7 +5,7 @@
  * owner of an idea and the plugin of a link come from the context, never from
  * the arguments.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +28,8 @@ const PLUGIN_ID = 'acme-tickets';
 
 const ada = createTestAccount(dbApi, { email: 'ada@example.com', name: 'Ada', passwordHash: await hashPassword('ada-secret'), isSuperadmin: false });
 const bob = createTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', passwordHash: await hashPassword('bob-secret'), isSuperadmin: false });
+// A promotion opens a task: the account holds `kanban:write`, as on the route.
+for (const user of [ada, bob]) grantTestPermissions(dbApi, user.id, ['kanban:write']);
 
 function identityOf(user: { id: string; email: string; name: string }) {
   return {
@@ -286,6 +288,26 @@ test('promote of an idea the caller cannot see or own answers like a missing one
 
   assert.equal(dbApi.getProjectTodo(adas.item.id)?.status, 'open');
   assert.equal(dbApi.listTasks().length, tasksBefore);
+  await dispose();
+});
+
+test('promote in a request needs kanban:write on the calling account, as the promote route does (TODO #1379)', async () => {
+  const { plugin, dispose } = await pluginWith(['todos:read', 'todos:write', 'kanban:write']);
+  const dora = createTestAccount(dbApi, { email: 'dora@example.com', name: 'Dora', passwordHash: 'unused', isSuperadmin: false });
+  grantTestPermissions(dbApi, dora.id, ['kanban:read']);
+  const asDora = <T>(fn: () => Promise<T>) => runPluginRequest(identityOf(dora), fn);
+  const { item } = await asDora(() => plugin.kanban.todos.create({ text: 'Dora idea' }));
+  const tasksBefore = dbApi.listTasks().length;
+
+  assert.equal((await codeOf(() => asDora(() => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher' }))))?.code, 'forbidden');
+  const anonymous = { viewer: null, user: undefined, ownerUserId: null };
+  assert.equal((await codeOf(() => runPluginRequest(anonymous, () => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher' }))))?.code, 'forbidden');
+  assert.equal(dbApi.getProjectTodo(item.id)?.status, 'open');
+  assert.equal(dbApi.listTasks().length, tasksBefore);
+
+  grantTestPermissions(dbApi, dora.id, ['kanban:read', 'kanban:write']);
+  const done = await asDora(() => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher', type: 'research' }));
+  assert.equal(dbApi.getTask((done.task as { id: string }).id)?.owner_user_id, dora.id);
   await dispose();
 });
 

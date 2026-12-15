@@ -1626,6 +1626,10 @@ export function createPluginContext(
           // promotion is a task, and a task is `kanban:write`.
           const scope = todoScope('todos:write');
           assert('kanban:write');
+          // In a request the caller's account holds it too, as on the promote route.
+          if (scope.ownerUserId !== `plugin:${id}` && (!scope.viewer || !pluginCallerAllows(scope.viewer, 'kanban:write'))) {
+            throw new TodoLinkError('promoting an idea needs `kanban:write` on the caller\'s account', 'forbidden');
+          }
           // The promoted task runs: with nobody in front, it is a spawn (TODO #562).
           const gate = pluginCallUnattended() ? () => {
             try { assertSpawnAllowed(id, Date.now(), 'ctx.kanban.todos.promote'); } catch (err) {
