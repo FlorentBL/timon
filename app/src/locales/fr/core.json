@@ -4704,9 +4704,21 @@
     },
     "summary": {
       "landlock": "Les missions tournent dans une clôture Landlock (ABI noyau {abi}).",
+      "namespaces": "Les missions tournent dans une clôture par namespaces (pas de Landlock sur ce noyau).",
       "seatbelt": "Les missions tournent dans une clôture Seatbelt.",
       "off": "Désactivée.",
       "unfenced": "Aucune clôture sur cette machine : {reason}."
+    },
+    "accounts": {
+      "title": "Missions des autres comptes",
+      "tone": {
+        "confined": "Confinées",
+        "refused": "Refusées ici",
+        "trusted": "De confiance"
+      },
+      "confined": "Elles tournent dans une clôture stricte : leur dossier personnel est fermé hors de leur projet, sans socket Unix ni accès complet.",
+      "refused": "Seul un superadmin peut lancer des missions sur cet ordinateur : {reason}.",
+      "trusted": "Elles tournent comme les vôtres (host.isolation.accounts vaut « trusted ») : leurs permissions ne tiennent pas face à leurs missions."
     },
     "mode": {
       "title": "Mode",

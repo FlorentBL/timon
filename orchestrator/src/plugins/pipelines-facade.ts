@@ -45,9 +45,11 @@ import { canonicalAgentName } from '../agent-config.js';
 import { dbApi, TASK_TYPES } from '../db.js';
 import { agentDir } from '../paths.js';
 import {
-  createPipeline, deletePipeline, getPipeline, getRunStatus, listPipelines, pipelineVisibleTo, runPipeline,
+  createPipeline, deletePipeline, getPipeline, getRunStatus, listPipelines, pipelineProjects, pipelineVisibleTo, runPipeline,
   type Pipeline, type PipelineDefinition,
 } from '../pipelines.js';
+import { projectRoleDenial } from '../plugins-bundled/kanban/project-role.js';
+import type { ProjectAction } from '../users/project-access.js';
 import {
   ownedByPlugin, PluginAutomationError, pluginOwnerOf, visibleTo, type AutomationCaller,
 } from './automation-scope.js';
@@ -151,12 +153,26 @@ export function pipelineView(p: Pipeline, pluginId: string, held = createdBy(plu
  * a system row from anyone but a superadmin: routines, triggers and workflows
  * keep that rule.
  */
-function pipelineInView(caller: AutomationCaller, p: Pick<Pipeline, 'owner_user_id' | 'plugin_id'>): boolean {
+function pipelineInView(caller: AutomationCaller, p: Pick<Pipeline, 'owner_user_id' | 'plugin_id' | 'definition'>): boolean {
   if (heldBy(caller, p)) return true;
   if (caller.job) return false;
   // A request always carries an account; without one, `pipelineVisibleTo` would read unscoped.
   if (!caller.viewer) return caller.superadmin;
   return pipelineVisibleTo(p, caller.viewer);
+}
+
+/**
+ * The user's role on every project a definition works on, as on the routes
+ * (`edit` to write it, `launch` to run it). A job has no user: unbounded, as
+ * `ctx.kanban` is.
+ */
+function mustActOnProjects(caller: AutomationCaller, definition: PipelineDefinition, action: ProjectAction): void {
+  if (caller.job) return;
+  for (const slug of pipelineProjects({ definition }).projects) {
+    const denial = projectRoleDenial(caller.viewer, slug, action);
+    if (denial === 'not_found') throw new PluginAutomationError('not_found', 'project not found');
+    if (denial) throw new PluginAutomationError('forbidden', 'the user\'s role on this project does not allow this action');
+  }
 }
 
 export function pipelinesFor(caller: PipelineCallerScope): ScopedPipelines {
@@ -193,6 +209,7 @@ export function pipelinesFor(caller: PipelineCallerScope): ScopedPipelines {
           throw new PluginAutomationError('invalid', `step ${step.id}: unknown agent: ${step.agent}`);
         }
       }
+      mustActOnProjects(caller, { steps: parsed.data.steps }, 'edit');
       // A person's request: theirs, as on the Pipelines page. Anything else: the plugin's.
       const person = !caller.job && caller.viewer !== null && pluginCallByPerson() ? caller.viewer.id : null;
       const owner = person ?? pluginOwnerOf(caller.pluginId);
@@ -240,6 +257,7 @@ export function pipelinesFor(caller: PipelineCallerScope): ScopedPipelines {
           throw new PluginAutomationError('invalid', `step ${step.id}: unknown agent: ${step.agent}`);
         }
       }
+      mustActOnProjects(caller, p.definition, 'launch');
       // Before the spawn quota, which a refused run must not spend.
       const open = dbApi.countOpenPluginPipelineRuns(caller.pluginId);
       if (open >= MAX_PLUGIN_OPEN_RUNS) {
@@ -270,7 +288,7 @@ export function pipelinesFor(caller: PipelineCallerScope): ScopedPipelines {
     runStatus(runId) {
       const run = typeof runId === 'string' ? dbApi.getPipelineRun(runId) : undefined;
       if (!run || !visibleTo(caller, run.owner_user_id ?? null)) return undefined;
-      const status = getRunStatus(run.id);
+      const status = getRunStatus(run.id, caller.job ? null : caller.viewer);
       if (!status) return undefined;
       return {
         runId: status.run.run_id, pipelineId: status.run.pipeline_id, pipelineName: status.run.pipeline_name,

@@ -65,7 +65,8 @@
   },
   "permissionRefusal": {
     "accountLacks": "Your account does not hold {permission}. Ask an administrator to add it to your role.",
-    "generic": "Your account is not allowed to do this."
+    "generic": "Your account is not allowed to do this.",
+    "projectRole": "Your role on this project does not allow this. Ask a manager of the project."
   },
   "videoFactoryPanel": {
     "remaining": "~{duration} left",

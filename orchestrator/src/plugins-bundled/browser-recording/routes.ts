@@ -22,6 +22,7 @@ import {
 } from '../../browser-recordings.js';
 import { listAgents, spawnAgent } from '../../agent.js';
 import { conversionAgentRefusal } from '../../users/conversion-mission.js';
+import { agentProjectAccess } from '../../users/agent-access.js';
 import { canonicalAgentName } from '../../agent-config.js';
 import { isValidAgentName, normalizeAgentName } from '../../agent-name.js';
 import { agentDir } from '../../paths.js';
@@ -166,7 +167,10 @@ export function registerBrowserRecordingRoutes(app: Router, deps: BrowserRecordi
   app.get('/api/native-browser/recordings/:id/learn-agents', handle((req) => {
     ownedRecording(req);
     const main = mainAgentName();
-    const agents = agentNames().filter((name) => existsSync(agentDir(name)) && conversionRefusal(name) === null)
+    // Project sharing: only agents of projects the person may launch in.
+    const viewer = viewerFromRequest(req);
+    const launchable = (name: string) => agentProjectAccess(viewer, name)?.access.actions.includes('launch') ?? true;
+    const agents = agentNames().filter((name) => existsSync(agentDir(name)) && launchable(name) && conversionRefusal(name) === null)
       .sort((a, b) => Number(b === main) - Number(a === main) || a.localeCompare(b))
       .map((name) => ({ name, main: name === main }));
     return { agents };
@@ -179,7 +183,11 @@ export function registerBrowserRecordingRoutes(app: Router, deps: BrowserRecordi
     const refusal = learnRefusal(meta);
     if (refusal) throw new NativeBrowserError(refusal, 409);
     const agent = body.agent ? canonicalAgentName(body.agent) : mainAgentName();
-    if (!agent || !existsSync(agentDir(agent))) throw new NativeBrowserError(apiError('browser_conversion_no_agent', 'No agent can run the conversion.'), 404);
+    const reach = agent ? agentProjectAccess(viewerFromRequest(req), agent) : null;
+    // An agent of a project the person may not launch in answers like a missing one.
+    if (!agent || !existsSync(agentDir(agent)) || (reach && !reach.access.actions.includes('launch'))) {
+      throw new NativeBrowserError(apiError('browser_conversion_no_agent', 'No agent can run the conversion.'), 404);
+    }
     // Checked again at every turn of the mission (`spawnTurn`): this answer only spares a spawn bound to fail.
     const unsafe = conversionRefusal(agent);
     if (unsafe) throw new NativeBrowserError(apiError('browser_conversion_backend_unsafe', unsafe), 400);

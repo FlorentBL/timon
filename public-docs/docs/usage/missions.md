@@ -125,6 +125,21 @@ A forked mission shows a small fork mark in the list; hover it to read which con
 
 Through the API, `POST /api/missions/<id>/fork` forks a mission you can see. Its JSON body may name another `agent`, a first `message`, a `backend`, `model` or `reasoning_effort`, and a `title`; without them, the fork keeps the source's agent and is named after it. An anonymous request is refused (401), and a mission you cannot see answers 404. Agents use `mission_fork` and the command line `timon mission fork`.
 
+### Sharing a conversation
+
+On an installation with several accounts, a conversation is private to the person who started it: other members do not read it, even when they share its project, its Kanban card or its trace. Reading a card shows the card, its attachments and its state, never the conversation of the mission working on it, nor the approval card that mission waits on. An administrator whose permissions read every mission still does.
+
+Its owner can open one conversation to one other account, read-only. That person reads its messages, its pictures and its timeline, and follows it live; they cannot write in it, steer or stop it, rename, archive or fork it, answer its approval cards or its questions, or resume its session with the agent, and they do not see the missions it launched. On an installation where projects are shared with their members only, a conversation can only be shared with a member of its project, and a member removed from the project stops reading its conversations at once. Withdrawing the share closes it again, an open view included.
+
+Through the API:
+
+- `PUT /api/missions/<id>/shares/<account id>` shares the mission, and `DELETE` on the same address withdraws it. Only the owner, signed in, may do it: an agent, the command line and an administrator who reads the mission are refused (403).
+- `GET /api/missions/<id>/share-candidates` lists the accounts the owner may share it with, and `GET /api/missions/<id>/shares` the accounts it is shared with.
+- `GET /api/missions/shared` lists the conversations shared with you. `DELETE /api/missions/<id>/shares/<your account id>` lets you leave one.
+- `GET /api/missions/<id>` says how you reach a mission in `access`: `control` for your own, `read` for one shared with you.
+
+An anonymous request is refused (401), and a mission you cannot read answers 404.
+
 ## The name of a mission
 
 The lists name a mission by its title, in this order of precedence:

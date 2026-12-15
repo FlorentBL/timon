@@ -97,6 +97,18 @@ export function notificationsEnabled(): boolean {
   return moduleActive(NOTIFICATIONS_MODULE_ID);
 }
 
+/**
+ * Whether the owner may read the notification it is about to be pushed: on a
+ * members-only install, one about a task or a mission of a project the owner
+ * left stays in the database, out of its centre and off its devices.
+ */
+function reachesItsOwner(row: NotificationRow): boolean {
+  if (!row.owner_user_id) return true;
+  const owner = dbApi.getUserById(row.owner_user_id);
+  if (!owner) return true;
+  return dbApi.getNotification(row.id, { id: owner.id, isSuperadmin: Boolean(owner.is_superadmin) }) !== undefined;
+}
+
 export function createNotification(opts: {
   type: NotificationType;
   urgent?: boolean;
@@ -140,7 +152,7 @@ export function createNotification(opts: {
   // notification goes through, so the only one to hook. Fire-and-forget — a push that fails
   // must never make the creation of the notification fail, which stays
   // visible in the UI anyway. The filtering by type lives in push.ts.
-  const fanout = sink
+  const fanout = sink && reachesItsOwner(row)
     ? sink.notify(row, { permissionId: pushPermissionId ?? null })
     : Promise.resolve({ ...NO_PUSH });
   void fanout
