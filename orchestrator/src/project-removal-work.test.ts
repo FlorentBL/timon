@@ -18,7 +18,7 @@ process.env.TIMON_LOAD_THRESHOLD = '1000';
 await import('../tests/helpers/paid-license.js');
 const { db, dbApi, setMissionProjectResolver, setTaskProjectResolver } = await import('./db.js');
 const { decodeDaemonMessage } = await import('./daemon-message.js');
-const { ownerHold } = await import('./dispatcher.js');
+const { blockIfAgentOutsideProject, ownerHold } = await import('./dispatcher.js');
 const { assertRoutineOwnerMayRun, createRoutine, tickRoutines } = await import('./routines.js');
 const { runActions } = await import('./triggers/actions.js');
 const { createProject } = await import('./projects.js');
@@ -110,6 +110,19 @@ test('removed from X: his queued tasks of X are blocked with the reason, Y\'s an
   assert.equal(ownerHold(dbApi.getTask(bobTaskY)!), false, 'his own project Y');
   assert.equal(ownerHold(dbApi.getTask(aliceTaskX)!), false, 'Alice still works on X');
   assert.equal(ownerHold(dbApi.getTask(task(root.id, 'x.dev'))!), false, 'a superadmin is never held');
+});
+
+test('removed from X: a task of Y handed to an agent that works in X is blocked right before its spawn', () => {
+  // TODO #1383: `ownerHold` reads the task's project; the last guard reads
+  // the project of the agent that will really run it.
+  const onY = task(bob.id, 'x.dev', 'y');
+  assert.equal(ownerHold(dbApi.getTask(onY)!), false, 'Y is his');
+  assert.equal(blockIfAgentOutsideProject(dbApi.getTask(onY)!, 'x.dev'), true);
+  const row = dbApi.getTask(onY)!;
+  assert.equal(row.status, 'BLOCKED');
+  assert.equal(decodeDaemonMessage(row.blocked_reason_code)?.code, 'task_owner_left_project');
+  assert.equal(blockIfAgentOutsideProject(dbApi.getTask(task(bob.id, 'y.dev', 'y'))!, 'y.dev'), false);
+  assert.equal(blockIfAgentOutsideProject(dbApi.getTask(task(alice.id, 'x.dev', 'y'))!, 'x.dev'), false, 'Alice still works on X');
 });
 
 test('removed from X: a routine and a trigger of his stop opening work on X', async () => {

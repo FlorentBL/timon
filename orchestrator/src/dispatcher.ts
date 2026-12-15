@@ -1671,11 +1671,27 @@ export function blockIfAgentOutsideProject(task: TaskRow, agentName: string): bo
   const slug = taskProjectSlug(task, loadConfig(task.agent_name));
   if (!slug) return false;
   const agentProject = (() => { try { return loadConfig(agentName).project ?? null; } catch { return null; } })();
-  if (!agentProject || agentProject.toLowerCase() === slug.toLowerCase()) return false;
-  const reason = `Agent "${agentName}", which would run this task, belongs to project "${agentProject}", not to the task's project "${slug}": `
-    + `the mission was not started. Assign the task to an agent of "${slug}", then retry the task.`;
-  blockTask(task, reason, daemonMessage('task_agent_outside_project', { agent: agentName, agentProject, project: slug }));
-  return true;
+  if (agentProject && agentProject.toLowerCase() !== slug.toLowerCase()) {
+    const reason = `Agent "${agentName}", which would run this task, belongs to project "${agentProject}", not to the task's project "${slug}": `
+      + `the mission was not started. Assign the task to an agent of "${slug}", then retry the task.`;
+    blockTask(task, reason, daemonMessage('task_agent_outside_project', { agent: agentName, agentProject, project: slug }));
+    return true;
+  }
+  // `ownerHold` asked about the task's project; an install-wide agent placed by
+  // its folder works in the project that folder belongs to, which the task's
+  // account must be allowed to launch work on too.
+  const effectiveProject = taskProjectOf({ project: null, agent_name: agentName });
+  if (!effectiveProject || effectiveProject.toLowerCase() === slug.toLowerCase()) return false;
+  const refusal = projectWorkRefusal(task.owner_user_id, effectiveProject);
+  if (refusal === 'wait') return ownerWait(task, 'no plugin names the project members right now');
+  if (refusal === 'left') {
+    blockTask(task,
+      `Agent "${agentName}", which would run this task, works in project "${effectiveProject}", where the account this task runs for may not launch work: `
+        + 'it was not started. Give the task to an agent of its own project, or the account its access back, then retry the task.',
+      daemonMessage('task_owner_left_project'));
+    return true;
+  }
+  return false;
 }
 
 /**
