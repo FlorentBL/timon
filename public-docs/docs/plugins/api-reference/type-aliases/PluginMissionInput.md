@@ -15,7 +15,7 @@
 
 > `optional` **images?**: readonly `object`[]
 
-API 31 — first-turn image input, also available with `readOnly`. Up to six
+API 32 — first-turn image input, also available with `readOnly`. Up to six
 PNG, JPEG, WebP or GIF images of at most 8 MiB each, as standard padded
 base64 without a data URL prefix. If the provider reports that it cannot
 receive images, Timon sends the brief with a notice instead.

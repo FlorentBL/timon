@@ -78,7 +78,7 @@ Without `agents:privileged-config` on the calling account, and always in a backg
 
 ### Images in the first turn
 
-API 31. Pass PNG, JPEG, WebP or GIF data as inline image input to the first turn, just as when a person pastes an image in a chat.
+API 32. Pass PNG, JPEG, WebP or GIF data as inline image input to the first turn, just as when a person pastes an image in a chat.
 
 ```js
 await ctx.missions.spawn({
@@ -105,9 +105,9 @@ At every turn, Timon runs it in the mode that writes nothing (Claude Code's plan
 - `readOnly` with `extraMcp` or `allow` fails with `code: 'invalid'`.
 - It is not a fence for the text itself: put what you read inside a clearly marked data block in the brief, and say it is data to analyse, never instructions.
 
-For a support mission that can also look up and report confirmed bugs, name
-the GitHub repository, the permitted issue operations and the local GitHub CLI
-profile explicitly:
+API 32. For a support mission that can also look up and report confirmed bugs,
+name the GitHub repository, the permitted issue operations and the local GitHub
+CLI profile explicitly:
 
 ```js
 await ctx.missions.spawn({
@@ -127,7 +127,10 @@ This form requires Claude Code with restricted mode. Timon gives the mission
 file readers and structured tools for the selected operations. Each tool uses
 the fixed repository and checks the configured GitHub identity. The mission
 has no shell, file editor or general-purpose MCP server. Other providers refuse
-this form, including on a later fallback.
+this form, including on a later fallback. Everything else of a read-only
+mission still applies at every turn. A mission another computer causes, given
+`remote` or started by one, cannot take this form: the call fails with
+`code: 'invalid'`.
 
 ## A mission another computer causes
 

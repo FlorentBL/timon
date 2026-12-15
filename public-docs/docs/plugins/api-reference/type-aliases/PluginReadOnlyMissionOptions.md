@@ -5,7 +5,7 @@
 
 > **PluginReadOnlyMissionOptions** = `object`
 
-A read-only mission's explicit exception for GitHub CLI issue operations.
+API 32 — a read-only mission's explicit exception for GitHub CLI issue operations.
 
 ## Properties
 

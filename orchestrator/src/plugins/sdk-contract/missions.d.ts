@@ -26,7 +26,7 @@ export type PluginMissionInput = {
     /** Display name of the mission (`title_source = 'preset'`, ≤ 200 characters); absent, Timon generates one for a user conversation. */
     title?: string;
     /**
-     * API 31 — first-turn image input, also available with `readOnly`. Up to six
+     * API 32 — first-turn image input, also available with `readOnly`. Up to six
      * PNG, JPEG, WebP or GIF images of at most 8 MiB each, as standard padded
      * base64 without a data URL prefix. If the provider reports that it cannot
      * receive images, Timon sends the brief with a notice instead.
@@ -117,7 +117,7 @@ export type PluginTraceOptions = {
     /** Span payloads (tool inputs and outputs); only honoured with `missions:transcript`. */
     payload?: boolean;
 };
-/** A read-only mission's explicit exception for GitHub CLI issue operations. */
+/** API 32 — a read-only mission's explicit exception for GitHub CLI issue operations. */
 export type PluginReadOnlyMissionOptions = {
     githubIssues: {
         /** A GitHub.com repository in owner/name form. The model cannot change it. */
@@ -145,10 +145,11 @@ export type PluginMissionSpawnOverrides = {
      * unguarded, a remote agent, a third-party dialect) is refused with
      * `override_denied`, never run writable instead. Not combinable with
      * `extraMcp` or `allow` (`invalid`). Meant for a mission that reads text
-     * nobody vouches for. The object form exposes only the listed GitHub issue
-     * operations as structured tools. Other commands and file writes remain
-     * unavailable. A backend without support for this exception refuses the
-     * spawn.
+     * nobody vouches for. From API 32, the object form exposes only the listed
+     * GitHub issue operations as structured tools. Other commands and file
+     * writes remain unavailable. A backend without support for this exception
+     * refuses the spawn, and so does a mission another machine causes
+     * (`invalid`).
      */
     readOnly?: boolean | PluginReadOnlyMissionOptions;
 };
