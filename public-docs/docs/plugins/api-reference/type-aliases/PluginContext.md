@@ -1143,7 +1143,7 @@ only for the accounts granted to this plugin. They run as the plugin itself.
 
 ###### kind
 
-`"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
+`"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
 
 ###### handler
 
@@ -2894,6 +2894,19 @@ vault values masked, newest first.
 ##### Returns
 
 `Promise`\<`string`[]\>
+
+#### remoteExecution()
+
+> **remoteExecution**(): `Promise`\<[`PluginRemoteExecution`](PluginRemoteExecution.md)\>
+
+API 32 — the `remote-execution` capability of this machine, read live:
+the light part of `doctor` a fleet publishes to its peers. `system:read`;
+a job or an authenticated request, never an anonymous one: publish it
+from a job rather than from a peer's public route.
+
+##### Returns
+
+`Promise`\<[`PluginRemoteExecution`](PluginRemoteExecution.md)\>
 
 ***
 

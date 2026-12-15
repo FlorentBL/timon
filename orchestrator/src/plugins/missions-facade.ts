@@ -30,6 +30,7 @@ import { projectAllows } from '../users/project-access.js';
 import { buildTraceView } from '../trace-view.js';
 import { parseTimeBound } from '../mission-search.js';
 import { pluginCallerAllows } from './als.js';
+import { parseRemoteOrigin, REMOTE_MACHINE_MAX_CHARS, type RemoteOrigin } from '../remote-origin.js';
 import { assertSpawnAllowed } from './policy.js';
 
 import type {
@@ -133,6 +134,27 @@ export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOv
   try { resolved = backend ?? defaultBackendName(); } catch { throw new PluginMissionError('override_denied', 'no backend is available to run a read-only mission'); }
   const refusal = readOnlyBackendRefusal(resolved);
   if (refusal) throw new PluginMissionError('override_denied', refusal);
+}
+
+/**
+ * `remote` (API 32): the origin, checked, or null when the caller gave none.
+ * Refused before the spawn when this machine runs no remote mission at all, so
+ * the plugin hears why without a mission row; the launch decides again, with
+ * what depends on the agent (`fenceMissionCommand`).
+ */
+export async function assertRemoteSpawn(o: { remote?: unknown }): Promise<RemoteOrigin | null> {
+  if (o.remote === undefined) return null;
+  const origin = parseRemoteOrigin(o.remote);
+  if (!origin) {
+    throw new PluginMissionError('invalid', `\`remote\` must be { machine } with a printable machine name of at most ${REMOTE_MACHINE_MAX_CHARS} characters`);
+  }
+  // On demand, like `daemonHost()`: loading a plugin must not pull the launch graph.
+  const { remoteExecutionNow } = await import('../resources.js');
+  const capability = remoteExecutionNow();
+  if (capability.state === 'refused') {
+    throw new PluginMissionError('remote_execution_refused', `this machine runs no mission another machine causes (${capability.reason}): ${capability.detail}`);
+  }
+  return origin;
 }
 
 /**

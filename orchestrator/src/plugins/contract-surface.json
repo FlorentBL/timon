@@ -2034,6 +2034,11 @@
       "arity": 1,
       "since": 10
     },
+    "system.remoteExecution": {
+      "type": "function",
+      "arity": 0,
+      "since": 32
+    },
     "traces": {
       "type": "object",
       "since": 10

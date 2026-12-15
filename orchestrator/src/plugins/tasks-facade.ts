@@ -58,6 +58,7 @@ import { isMirrorTask } from '../task-mirror.js';
 import { countTaskAttachments } from '../attachments.js';
 import { pluginCallerAllows } from './als.js';
 import { assertSpawnAllowed, PluginPolicyError } from './policy.js';
+import { parseRemoteOrigin, REMOTE_MACHINE_MAX_CHARS, type RemoteOrigin } from '../remote-origin.js';
 import { withTaskOrigin } from '../task-origin.js';
 import { taskProjectSlug } from '../task-project.js';
 import {
@@ -244,7 +245,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
   /** Every refusal of an input's fields, thrown before any write. */
   const checked = (input: PluginTaskInput): {
     title: string; agent: string; type: TaskType | undefined; scheduledAt: number | null; base: string | null;
-    overrides: Record<string, string | null | undefined>;
+    overrides: Record<string, string | null | undefined>; remote: RemoteOrigin | null;
   } => {
     if (typeof input !== 'object' || input === null) throw new PluginTaskError('invalid', '`title` and `agent` are required');
     const mirror = input.mirror === true;
@@ -285,7 +286,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     if (mirror) {
       const refused = [
         ['groupId', input.groupId], ['planGroup', input.planGroup], ['todoId', input.todoId], ['pipeline', input.pipeline], ['base', input.base],
-        ['silentReturn', input.silentReturn], ['fallbackBackend', input.fallbackBackend],
+        ['silentReturn', input.silentReturn], ['fallbackBackend', input.fallbackBackend], ['remote', input.remote],
         ['fallbackModel', input.fallbackModel], ['extraSkills', input.extraSkills?.length],
       ].find(([, v]) => v != null && v !== false && v !== 0)
         ?? (powerful ? ['model, backend, permissionMode, extraMcp or extraAllowedTools', true] : undefined);
@@ -326,10 +327,15 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       base = String(input.base).trim();
       if (!isPlausibleGitRef(base)) throw new PluginTaskError('invalid', `base "${input.base}" is not a plausible git ref`);
     }
+    // Only tightens: its missions run as remote ones, refused where this machine cannot fence them fully.
+    const remote = input.remote === undefined ? null : parseRemoteOrigin(input.remote);
+    if (input.remote !== undefined && !remote) {
+      throw new PluginTaskError('invalid', `\`remote\` must be { machine } with a printable machine name of at most ${REMOTE_MACHINE_MAX_CHARS} characters`);
+    }
     // The dispatcher hands this value to whichever dialect runs the task: store
     // the name they all understand.
     canonicalizePermissionMode(overrides as Record<string, unknown>, 'permission_mode_override');
-    return { title: input.title.trim(), agent, type, scheduledAt: sched.value ?? null, base, overrides };
+    return { title: input.title.trim(), agent, type, scheduledAt: sched.value ?? null, base, overrides, remote };
   };
 
   const insert = (input: PluginTaskInput, via: string): string => {
@@ -370,6 +376,8 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       pipeline: input.pipeline ?? null,
       mirror: input.mirror === true,
     });
+    // Same tick as the insert: the dispatcher never sees the task without its mark.
+    if (f.remote) dbApi.setTaskRemoteOrigin(id, f.remote);
     if (f.base) dbApi.setTaskBaseBranch(id, f.base);
     if (input.todoId !== undefined) dbApi.setTaskTodoId(id, input.todoId);
     return id;

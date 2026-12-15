@@ -81,6 +81,30 @@ Still open to a confined mission, as to any program on your computer: the networ
 
 Superadmins, and the jobs of a plugin, are not confined: their missions get the fence above. An installation with one account is unchanged, since its account is a superadmin. To trust every account like a superadmin, set `host.isolation.accounts` to `trusted` in `timon.config.json` (see the [configuration reference](../installation/config-reference.md)); there is no switch for it in the app, and a mission can neither read nor change that file. Account permissions then no longer hold against their missions.
 
+## Missions another computer causes
+
+A plugin that links several computers can place a Kanban task or start a mission on this one for another computer. Its brief then comes from a computer whose owner is not you: a prompt injection that reached that computer is enough to turn the mission against yours, even if the other person means no harm. So such a mission always runs [confined](#missions-of-other-accounts), with the same strict fence as a mission of another account, whoever it runs for, a superadmin included. On top of that:
+
+- what it does inside Timon is limited to reading tasks, missions and traces and sending notifications, whatever its account may do;
+- what it starts in turn (a mission it delegates, a fork, a task it creates) is marked the same way and gets the same fence.
+
+Timon never runs it without that guarantee, and never falls back to an unfenced launch. It refuses it, and a Kanban task is blocked with the reason, when:
+
+| Cause | What to do |
+| --- | --- |
+| Windows | Nothing: no mission another computer causes runs on Windows, read-only ones included. People can still take part, send messages and publish by hand. |
+| The **Mode** is **Off** | Choose **Automatic** or **Required**. |
+| No fence on this computer (a Linux kernel with neither Landlock nor unprivileged user namespaces, a Timon package that has been altered) | Update the kernel, or reinstall Timon. |
+| Linux without Landlock | The fence Timon uses there instead is not qualified yet: use a kernel with Landlock. |
+| Linux older than 6.2 | A mission could empty a file it may only read: update the kernel. |
+| Its agent runs in **Bypass** | Give the agent a guarded permission mode. |
+| A Unix socket exception applies to it, for every mission, its agent, its project or its AI tool | Remove the exception, or use another agent. |
+| It would use this computer's own sign-in of its AI tool, or its agent works in your whole home folder | Give the agent a [subscription account](subscription-accounts.md) and a project folder. |
+
+macOS and Linux 6.2 or later with Landlock qualify, with the limits listed for [missions of other accounts](#missions-of-other-accounts). **Settings › System › Security**, row **Missions from other computers**, and `timon doctor`, line `remote execution`, say whether this computer accepts them, and why not. Plugins read the same answer, so the computers that would send work can tell before they send it.
+
+To run such missions without that guarantee anyway, set `host.isolation.remoteExecution` to `unisolated` in `timon.config.json` (see the [configuration reference](../installation/config-reference.md)). The app and `timon doctor` then show **unisolated execution**: those missions run like your own, with the fence of the **Mode** above. There is no switch for it in the app, no request can set it, and a mission can neither read nor change that file. Windows stays refused even then.
+
 ## What it does not cover
 
 The fence protects Timon and your computer from a mission. It does not make what the mission writes safe to run:

@@ -32,6 +32,20 @@ export type MissionIsolationStatus = {
   exceptions: { agents: string[]; projects: string[] };
   /** Missions of accounts other than a superadmin; absent from a daemon older than the setting. */
   accounts?: AccountsIsolation;
+  /** Missions another computer causes; absent from a daemon older than the setting. */
+  remoteExecution?: RemoteExecutionIsolation;
+};
+
+/** Why this computer refuses missions another computer causes (`host.isolation.remoteExecution`). */
+export type RemoteExecutionRefusal =
+  | 'windows' | 'off' | 'no_fence' | 'landlock_abi' | 'partial_fence'
+  | 'bypass' | 'unix_sockets' | 'host_sign_in' | 'home_folder';
+
+export type RemoteExecutionIsolation = {
+  state: 'qualified' | 'refused' | 'unisolated';
+  policy: 'isolated' | 'unisolated';
+  reason: RemoteExecutionRefusal | null;
+  detail: string | null;
 };
 
 export type AccountsIsolation = {
@@ -121,6 +135,18 @@ export function accountsSummary(accounts: AccountsIsolation): string {
   if (accounts.launch === 'confined') return t('missionIsolation.accounts.confined');
   if (accounts.launch === 'trusted') return t('missionIsolation.accounts.trusted');
   return t('missionIsolation.accounts.refused', { reason: accounts.reason ?? '' });
+}
+
+/** The chip of the remote missions' row: green only when they run under the strict fence. */
+export function remoteExecutionTone(remote: RemoteExecutionIsolation): 'active' | 'inactive' {
+  return remote.state === 'qualified' ? 'active' : 'inactive';
+}
+
+/** The status line of the remote missions' row, the cause translated from its code. */
+export function remoteExecutionSummary(remote: RemoteExecutionIsolation): string {
+  if (remote.state === 'qualified') return t('missionIsolation.remote.qualified');
+  if (remote.state === 'unisolated') return t('missionIsolation.remote.unisolated');
+  return t('missionIsolation.remote.refused', { reason: remote.reason ?? 'other' });
 }
 
 /** How many agents and projects carry an exception, for the Exceptions row. */

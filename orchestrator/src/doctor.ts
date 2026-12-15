@@ -34,7 +34,8 @@ import { windowsServiceFiles } from './host/service-install.js';
 import { resolveIsolation } from './host/isolation.js';
 import { fenceLaunchDecision, NO_MECHANISM_REMEDY, type FenceStatus } from './host/fence.js';
 import type { FenceMechanism } from './host/types.js';
-import { hostFenceStatus } from './resources.js';
+import { hostFenceStatus, remoteExecutionNow } from './resources.js';
+import type { RemoteExecutionCapability } from './remote-execution.js';
 import { confinementGuaranteeProblem, confinementLimits } from './account-confinement.js';
 import type { TimonConfig } from './config/schema.js';
 import { TIMON_HOME } from './paths.js';
@@ -361,6 +362,7 @@ export function missionIsolationNow(cfg: TimonConfig = config()): ReturnType<typ
     isolation: cfg.host.isolation,
     launcher: host.isolation?.launcher ?? null,
     maskedPaths: configured === 'off' ? 0 : resolveIsolation(cfg, { timonHome: TIMON_HOME }).deny.length,
+    remoteExecution: remoteExecutionNow({ cfg, fence: host.fence, platform: host.platform }),
   });
 }
 
@@ -394,6 +396,8 @@ export type MissionIsolationInput = {
     & Partial<Pick<TimonConfig['host']['isolation'], 'accounts'>>;
   launcher: string | null;
   maskedPaths: number;
+  /** What `remoteExecutionNow` says; absent, the report says nothing of remote missions. */
+  remoteExecution?: RemoteExecutionCapability;
 };
 
 type AccountsReport = NonNullable<DoctorReport['missionIsolation']['accounts']>;
@@ -429,6 +433,15 @@ function accountsLine(accounts: AccountsReport): string {
     return `REFUSED — ${accounts.reason ?? 'this machine cannot confine them'}: only a superadmin can start missions here (host.isolation.accounts: "confined").`;
   }
   return 'confined — strict fence: their home folder is closed outside their project, no Unix socket, no full access.';
+}
+
+type RemoteExecutionReport = NonNullable<DoctorReport['missionIsolation']['remoteExecution']>;
+
+/** The doctor's line for missions another machine causes: the capability a fleet publishes. */
+function remoteExecutionLine(remote: RemoteExecutionReport): string {
+  if (remote.state === 'qualified') return 'qualified — a mission another machine causes runs inside the strict fence.';
+  if (remote.state === 'unisolated') return `UNISOLATED — ${remote.detail ?? 'host.isolation.remoteExecution is "unisolated"'}`;
+  return `REFUSED (${remote.reason ?? 'unknown'}) — ${remote.detail ?? 'this machine cannot fence it'} No mission another machine causes runs here.`;
 }
 
 /** What every unfenced mission can reach, said the same way wherever it applies. */
@@ -494,6 +507,7 @@ export function missionIsolationReport(input: MissionIsolationInput): {
     launcher: input.launcher,
     maskedPaths: input.maskedPaths,
     accounts: accountsReport(input),
+    ...(input.remoteExecution ? { remoteExecution: { ...input.remoteExecution } } : {}),
   };
   if (configured === 'off' || status === null) {
     return {
@@ -594,6 +608,7 @@ export function formatDoctor(r: DoctorReport): string {
       `other accounts   ${accountsLine(r.missionIsolation.accounts)}`,
       ...r.missionIsolation.accounts.limits.map((limit) => `  ${limit}`),
     ] : []),
+    ...(r.missionIsolation.remoteExecution ? [`remote execution ${remoteExecutionLine(r.missionIsolation.remoteExecution)}`] : []),
   );
   const masking = maskingLine(r.missionIsolation);
   if (masking) lines.push(`mission FS masking ${masking}`);

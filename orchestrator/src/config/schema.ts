@@ -185,6 +185,14 @@ export const IsolationSchema = z.object({
    * account as the operator, as single-account installs always are.
    */
   accounts: z.enum(['confined', 'trusted']).default('confined').describe("Missions of accounts other than a superadmin: `confined` always runs them inside the strict fence and refuses them where this machine cannot apply it; `trusted` treats them like the operator's own missions."),
+  /**
+   * Missions another machine causes (`remote-execution.ts`). `isolated` runs
+   * them inside the strict fence and refuses them where it does not fully
+   * hold; `unisolated` is the operator's written acceptance of unisolated
+   * execution. Only in this file: no route writes it. Windows refuses them
+   * whatever it says.
+   */
+  remoteExecution: z.enum(['isolated', 'unisolated']).default('isolated').describe("Missions another machine causes: `isolated` runs them only inside the strict fence and refuses them where this machine cannot fully apply it; `unisolated` accepts unisolated execution, where they run like local missions. Windows always refuses them."),
   /** Paths of the user's home a mission may write, besides its own folders. */
   writable: z.array(FencePathSchema).default([]).describe("Extra paths missions may write; the rest of the user's home is read-only to them."),
   /** Unix sockets (Docker, ssh-agent, D-Bus, the session bus) from inside a mission. */

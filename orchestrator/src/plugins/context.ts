@@ -153,7 +153,8 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, PluginMissionError,
+  type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -1477,6 +1478,13 @@ export function createPluginContext(
       async logs(options) {
         return admin().system(adminScope({ manifest: ['system:logs'], superadmin: true, job: false })).logs(options);
       },
+      // A job or an authenticated request: `adminScope` refuses an anonymous caller.
+      async remoteExecution() {
+        adminScope({ manifest: ['system:read'] });
+        const { remoteExecutionNow } = await import('../resources.js');
+        const { state, policy, reason, detail } = remoteExecutionNow();
+        return { state, policy, reason, detail };
+      },
     },
     backup: {
       async status() { return admin().backup(adminScope({ manifest: ['backup:read', 'backup:manage'], superadmin: true })).status(); },
@@ -1527,6 +1535,7 @@ export function createPluginContext(
         await assertReadOnlySpawn(input.agent, input);
         assertMayLaunchOn(input.agent, currentPluginViewer(id));
         assertSpawnOverrides(input.agent, input, currentPluginViewer(id));
+        const remote = await assertRemoteSpawn(input);
         assertSpawnAllowed(id);
         // `channel` is ENFORCED and never taken from the caller: this makes a
         // mission triggered by a plugin traceable back to it. Owner follows
@@ -1534,12 +1543,21 @@ export function createPluginContext(
         // The parent comes from the authenticated caller and is always written
         // after `input`: a plugin cannot file its mission under a mission that
         // did not call it.
-        return host.missions.spawn({
-          ...input,
-          channel: `plugin:${id}`,
-          ownerUserId: currentPluginOwnerUserId(id),
-          parentMissionId: currentPluginCallerMission(),
-        });
+        // `remote` is the parsed origin or nothing: never the caller's object as given.
+        const { remote: _given, ...rest } = input;
+        try {
+          return await host.missions.spawn({
+            ...rest,
+            ...(remote ? { remote } : {}),
+            channel: `plugin:${id}`,
+            ownerUserId: currentPluginOwnerUserId(id),
+            parentMissionId: currentPluginCallerMission(),
+          });
+        } catch (err) {
+          const { MissionRemoteExecutionRefusedError } = await import('../resources.js');
+          if (err instanceof MissionRemoteExecutionRefusedError) throw new PluginMissionError('remote_execution_refused', err.message);
+          throw err;
+        }
       },
       async get(missionId: string): Promise<unknown> {
         assert('missions:read');
@@ -2290,6 +2308,9 @@ export function daemonHost(ctx: Context): PluginHost {
         const meta = input.readOnly === true ? readOnlySourceMeta(input.meta) : input.meta;
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
+          // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
+          // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
+          remoteOrigin: input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null),
           // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
           ...(input.readOnly === true ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
           modelOverride: input.model ?? null,

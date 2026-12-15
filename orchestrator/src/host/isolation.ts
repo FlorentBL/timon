@@ -423,6 +423,12 @@ export type FenceTarget = {
   /** Under `confined`: the folders of the projects the mission does not work for, closed. Ignored otherwise. */
   otherProjects?: readonly string[] | undefined;
   /**
+   * Another machine caused the mission (`remote-execution.ts`). Read by the
+   * launch decision (`fenceMissionCommand`), which refuses it or makes it
+   * `confined`; the policy itself never reads it.
+   */
+  remote?: { readonly machine: string } | undefined;
+  /**
    * The provider of the mission's backend asked for Unix sockets on this launch
    * (`PermissionStrategy.fenceUnixSockets`, heard from a provider the release
    * ships only), after a person allowed it on the provider's page: they are

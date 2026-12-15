@@ -132,6 +132,8 @@ import { parseResumeState, serializeResumeState } from './backends/remote-sessio
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
 import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal } from './read-only-mission.js';
+import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
+import { remoteRunsConfined } from './remote-execution.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -1867,6 +1869,12 @@ function appendAgentLog(agentName: string, entry: unknown): void {
 }
 
 export type SpawnOptions = {
+  /**
+   * Another machine causes the mission (`remote-origin.ts`): set by the call
+   * path alone (a plugin's `remote`), never from a request body. The mark goes
+   * into the source meta, and any mark the caller's meta carried is dropped.
+   */
+  remoteOrigin?: RemoteOrigin | null;
   /** Causal root supplied by the caller, otherwise the mission is its own root. */
   traceId?: string | null;
   /** Workflow ownership is persisted on the mission for event routing. */
@@ -2104,11 +2112,18 @@ export async function spawnAgent(
       cwdOverride: opts.cwdOverride, agentCwd: browserCfg.cwd }),
     workflowSlug: workflow?.slug, selection });
   const missionId = opts.missionId ?? randomUUID();
+  // The remote mark is the daemon's: one a caller's meta carried is dropped, one the call path gave
+  // is written, and a child of a remote mission inherits it before its first launch (its lineage
+  // columns are only written after it).
+  const remoteOrigin = opts.remoteOrigin ?? (opts.parentMissionId ? dbApi.missionRemoteOrigin(opts.parentMissionId) : null);
+  const markedSource = source && (remoteOrigin || metaCarriesRemoteOrigin(source.meta))
+    ? { ...source, meta: sourceMetaWithRemoteOrigin(source.meta, remoteOrigin) }
+    : !source && remoteOrigin ? { channel: 'remote', meta: sourceMetaWithRemoteOrigin(undefined, remoteOrigin) } : source;
   dbApi.createMission(
     missionId,
     agentName,
     opts.logMessage || opts.missionLabel || (opts.logMessage ?? mission),
-    source,
+    markedSource,
     ownerUserId,
     opts.traceId ?? null,
     opts.workflow ?? null,
@@ -2403,7 +2418,9 @@ async function launchMissionProcess(
   const unguarded = runsUnguarded(cfg.permission_mode);
   // Asked once, so that what the provider is told and the fence it gets agree.
   const confinement = missionConfinement(missionId);
-  const confined = confinement.confined;
+  // Another machine caused it: confined whoever owns it, unless the operator wrote the lift.
+  const remote = dbApi.missionRemoteOrigin(missionId);
+  const confined = confinement.confined || (remote !== null && remoteRunsConfined(timonConfig().host.isolation));
   // A CLI that a THIRD-PARTY provider plugin drives is not Timon's: it never sees
   // the mission's credentials (SECURITY.md, "Provider plugins"). One a plugin
   // shipped in the release drives is: it gets what a core dialect gets.
@@ -2428,7 +2445,7 @@ async function launchMissionProcess(
   });
   const prepared = prepareMissionLaunch(missionId, { account, fenced });
   try {
-    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets, confinement);
+    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets, { confined, remote });
   } catch (err) {
     // Whatever failed — the plugin's `buildSpawn`, the launcher, the spawn itself — the
     // references of a launch that never reached a process must not outlive it.
@@ -2456,7 +2473,7 @@ async function spawnMissionProcess(
   trust: BackendTrust,
   confirmSpawn: boolean,
   providerUnixSockets: boolean,
-  confinement: AccountConfinement,
+  confinement: { confined: boolean; remote: RemoteOrigin | null },
 ): Promise<MissionLaunch> {
   const untrusted = trust === 'third-party';
   const readOnly = isReadOnlySource(dbApi.getMission(missionId)?.source_meta);
@@ -2521,8 +2538,10 @@ async function spawnMissionProcess(
     providerUnixSockets,
     interpreter,
     ...missionFenceTarget({ missionId, agentName, project, backend: backend.name, cwd: cwd ?? null, mcpServers: cfg.mcp_servers ?? [] }),
-    // An account Timon confines reads, of the home, only its own folders and where the
-    // programs it is started with are installed; the other projects stay closed.
+    // The launch decision refuses it, or confines it (`remote-execution.ts`).
+    ...(confinement.remote ? { remote: confinement.remote } : {}),
+    // An account Timon confines, or a mission another machine caused, reads, of the home, only
+    // its own folders and where the programs it is started with are installed; the other projects stay closed.
     ...(confinement.confined ? {
       confined: true,
       // The host's sign-in kept by Timon is the operator's, with their conversations, like

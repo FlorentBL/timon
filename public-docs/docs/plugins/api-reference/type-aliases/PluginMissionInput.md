@@ -21,6 +21,20 @@ Free metadata attached to the source. `channel` is enforced by the facade.
 
 > **mission**: `string`
 
+### remote?
+
+> `optional` **remote?**: [`PluginRemoteOrigin`](PluginRemoteOrigin.md)
+
+API 32 — the mission is caused by another machine. Timon marks it remote
+for its whole life, and for whatever it starts in turn: it runs only
+inside the strict fence, whoever owns it, and its Timon token only reads
+and notifies. Where this machine cannot apply that fence fully (Windows,
+no fence, Landlock below ABI 3, isolation off, an agent in
+`bypassPermissions`, a Unix socket exception), the spawn is refused with
+`remote_execution_refused`, never run unfenced. Check
+`ctx.system.remoteExecution()` before offering the machine to a peer. The
+mark only tightens: nothing in `meta` can set or lift it.
+
 ### title?
 
 > `optional` **title?**: `string`

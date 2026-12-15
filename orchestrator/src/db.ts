@@ -16,6 +16,9 @@ import {
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
 import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
+import {
+  capRemoteMissionPermissions, readStoredRemoteOrigin, remoteOriginOfSourceMeta, type RemoteOrigin,
+} from './remote-origin.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
 import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
@@ -2482,6 +2485,11 @@ if (!taskCols.includes('base_ref')) db.exec(`ALTER TABLE tasks ADD COLUMN base_r
 // of merging a task branch into it (`docs/KANBAN-PR-PIPELINE.md` §2.4). Set at
 // creation, never inherited by another task. NULL = an ordinary task.
 if (!taskCols.includes('landing')) db.exec(`ALTER TABLE tasks ADD COLUMN landing TEXT`);
+// JSON `{ machine }` when another machine placed the task (`remote-origin.ts`):
+// its missions, and the chain's after it through `parent_task_id`, run as
+// remote missions. Written by the plugin facade alone, at creation; no route
+// maps it. NULL = local work.
+if (!taskCols.includes('remote_origin')) db.exec(`ALTER TABLE tasks ADD COLUMN remote_origin TEXT`);
 // One row per integration branch of a repository. The branch is created here
 // (state 'branch'); the later steps of the pull request pipeline fill the PR
 // columns and move the state to 'open', 'merged' or 'closed'. Keyed by the
@@ -3029,6 +3037,8 @@ export type TaskRow = {
   base_ref?: string | null;
   /** see migration: 'pr' = the `merge` task that opens the job's pull request. */
   landing?: string | null;
+  /** see migration: JSON `{ machine }` when another machine placed the task. */
+  remote_origin?: string | null;
 };
 
 /** What a job's pilot is told of its integration: its pull request opened,
@@ -3823,6 +3833,10 @@ const setTaskStatusOnlyStmt = db.prepare(
 );
 const setTaskBaseBranchStmt = db.prepare(
   `UPDATE tasks SET base_branch = ?, updated_at = ? WHERE id = ?`,
+);
+// Only once: a remote task never goes back to local.
+const setTaskRemoteOriginStmt = db.prepare(
+  `UPDATE tasks SET remote_origin = ?, updated_at = ? WHERE id = ? AND remote_origin IS NULL`,
 );
 const setTaskIntegrationStmt = db.prepare(
   `UPDATE tasks SET integration_mode = ?, base_ref = ?, updated_at = ? WHERE id = ?`,
@@ -5566,6 +5580,64 @@ function resolveNotificationOwner(n: {
   return null;
 }
 
+/** Ids a mission's source meta names as its lineage, before the row's columns are set. */
+function lineageOfSourceMeta(sourceMeta: string | null): { parent: string | null; task: string | null } {
+  if (!sourceMeta) return { parent: null, task: null };
+  try {
+    const meta = JSON.parse(sourceMeta) as Record<string, unknown> | null;
+    if (meta === null || typeof meta !== 'object') return { parent: null, task: null };
+    return {
+      parent: typeof meta.parent_mission_id === 'string' ? meta.parent_mission_id : null,
+      task: typeof meta.task_id === 'string' ? meta.task_id : null,
+    };
+  } catch {
+    return { parent: null, task: null };
+  }
+}
+
+/** Longest lineage walked; past it, the mission reads as remote (fail closed). */
+const REMOTE_LINEAGE_MAX_STEPS = 256;
+
+/**
+ * Whether another machine caused this mission (`remote-origin.ts`): its own
+ * mark, else anything of its lineage that carries one — the mission it was
+ * forked from, its parent, its task, and for a task the task it follows and
+ * the mission that created it. Read from the source meta too: a task's mission
+ * launches before the dispatcher links it on the row.
+ */
+function resolveMissionRemoteOrigin(missionId: string): RemoteOrigin | null {
+  const missions: string[] = [missionId];
+  const tasks: string[] = [];
+  const seen = new Set<string>();
+  let steps = 0;
+  while (missions.length > 0 || tasks.length > 0) {
+    if (++steps > REMOTE_LINEAGE_MAX_STEPS) return { machine: 'unknown machine' };
+    const m = missions.pop();
+    if (m !== undefined) {
+      if (seen.has(`m:${m}`)) continue;
+      seen.add(`m:${m}`);
+      const mission = getMissionStmt.get(m) as MissionRow | undefined;
+      if (!mission) continue;
+      const own = remoteOriginOfSourceMeta(mission.source_meta);
+      if (own) return own;
+      const meta = lineageOfSourceMeta(mission.source_meta);
+      for (const next of [mission.forked_from, mission.parent_mission_id, meta.parent]) if (next) missions.push(next);
+      for (const next of [mission.task_id, meta.task]) if (next) tasks.push(next);
+      continue;
+    }
+    const t = tasks.pop()!;
+    if (seen.has(`t:${t}`)) continue;
+    seen.add(`t:${t}`);
+    const task = getTaskStmt.get(t) as TaskRow | undefined;
+    if (!task) continue;
+    const own = readStoredRemoteOrigin(task.remote_origin);
+    if (own) return own;
+    if (task.parent_task_id) tasks.push(task.parent_task_id);
+    if (task.creator_mission_id) missions.push(task.creator_mission_id);
+  }
+  return null;
+}
+
 /**
  * Owner of a mission by lineage, for a token minted while the mission had no
  * active owner (`system` scope) — a fork, a delegated child or a task spawn can
@@ -6774,6 +6846,14 @@ export const dbApi = {
    *  and a `code-self` merge land there (evening of 2026-09-05). */
   setTaskBaseBranch(id: string, base: string): void {
     setTaskBaseBranchStmt.run(base, Date.now(), id);
+  },
+  /** Marks a task placed by another machine (`remote-origin.ts`). Never cleared. */
+  setTaskRemoteOrigin(id: string, origin: RemoteOrigin): void {
+    setTaskRemoteOriginStmt.run(JSON.stringify(origin), Date.now(), id);
+  },
+  /** Whether a mission, by its own mark or its lineage, is caused by another machine. */
+  missionRemoteOrigin(missionId: string): RemoteOrigin | null {
+    return resolveMissionRemoteOrigin(missionId);
   },
   /** Freezes how the task's chain lands (see the `integration_mode` migration). */
   setTaskIntegration(id: string, mode: string | null, baseRef: string | null): void {
@@ -11769,15 +11849,21 @@ export const dbApi = {
       const mission = getMissionStmt.get(token.mission_id) as { status: string } | undefined;
       if (!mission || mission.status !== 'running') return undefined;
     }
+    // A mission another machine caused reads and notifies, whoever owns it: any
+    // work it could create would run later, here, outside its remote mark.
+    const remote = token.mission_id ? resolveMissionRemoteOrigin(token.mission_id) !== null : false;
+    const capped = (live: LiveApiToken): LiveApiToken => (remote
+      ? { ...live, isSuperadmin: false, permissions: capRemoteMissionPermissions(live.permissions) }
+      : live);
     const asMissionActor = (user: UserRow): LiveApiToken => {
       const developer = isDeveloperAccount(user);
-      return {
+      return capped({
         token,
         user,
         actorId: user.id,
         isSuperadmin: developer,
         permissions: developer ? ['*'] : intersectMissionTokenPermissions(user, this.listPermissionsForUser(user.id)),
-      };
+      });
     };
     if (token.user_id) {
       const user = this.getUserById(token.user_id);
@@ -11815,8 +11901,8 @@ export const dbApi = {
       // every request, but as an agent's token — never a person (no Allow on a
       // card) nor the operator (no first-account setup). The first account
       // closes it: an unattributed mission falls back to no grant.
-      if (this.countUsers() === 0) return { token, user: null, actorId, isSuperadmin: true, permissions: ['*'] };
-      return { token, user: null, actorId, isSuperadmin: false, permissions: [] };
+      if (this.countUsers() === 0) return capped({ token, user: null, actorId, isSuperadmin: true, permissions: ['*'] });
+      return capped({ token, user: null, actorId, isSuperadmin: false, permissions: [] });
     }
     return { token, user: null, actorId, isSuperadmin: false };
   },
