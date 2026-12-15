@@ -9,11 +9,13 @@ Kimi Code is not the **Kimi** backend. Kimi runs Claude Code on Moonshot's API w
 
 ## Set it up
 
-1. Install Kimi Code, version **0.27.0 or later**, with its installer (`curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash`, or on Windows `irm https://code.kimi.ai/kimi-code/install.ps1 | iex` in PowerShell), or with npm (Node.js 22.19 or later):
+1. Install Kimi Code with its installer (`curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash`, or on Windows `irm https://code.kimi.ai/kimi-code/install.ps1 | iex` in PowerShell). Timon drives version **0.27.0 or later**; take the latest one (2.x). The installer is the recommended way: it needs no Node.js. Kimi Code is also on npm, with the Node.js version its package asks for (24.15 or later for 2.10.0):
 
    ```bash
    npm install -g @moonshot-ai/kimi-code
    ```
+
+   An older Kimi Code updates itself with `kimi upgrade`.
 
    The **Install** button of the Kimi Code card, in the onboarding and in **Settings › AI models › Providers**, runs the installer for you. The older Python `kimi-cli` also installs a `kimi` command: Timon does not drive it. If you still have it, `kimi migrate` moves its settings to Kimi Code.
 
@@ -48,12 +50,14 @@ Kimi Code is started with `kimi acp`, then set to the session mode of its own th
 | Permission mode | Kimi Code mode | What reaches Timon |
 |---|---|---|
 | **Plan** | `plan` | Nothing changes: Kimi Code analyses without editing files or running commands |
-| **Default** | `default` (Always Ask) | Every file edit and every command |
-| **Accept edits** | `default` (Always Ask) | Commands, and edits outside the project; edits inside the project go through |
-| **Don't ask** | `default` (Always Ask) | Nothing: what the mode does not allow is refused |
-| **Bypass permissions** | `yolo` (Ask When Needed) | Nothing |
+| **Default** | `default` (manual approvals) | Every file edit and every command |
+| **Accept edits** | `default` (manual approvals) | Commands, and edits outside the project; edits inside the project go through |
+| **Don't ask** | `default` (manual approvals) | Nothing: what the mode does not allow is refused |
+| **Bypass permissions** | `yolo` | Nothing |
 
-**Auto** is not offered. Kimi Code's own `auto` (Never Ask in its documentation) runs everything, sensitive files and dangerous commands included, without a judge that blocks when in doubt. An agent set to Auto, or with no permission mode, runs in **Accept edits** ([Auto mode needs the CLI's own judge](agents.md#auto-mode-needs-the-clis-own-judge)).
+The meaning of `yolo` changed in Kimi Code 2. Before 2, it approves everything. From 2, it approves routine operations by itself and still asks before sensitive ones; in **Bypass permissions**, Timon allows them without a card. Kimi Code is never more permissive than the mode you chose.
+
+**Auto** is not offered. Kimi Code 2's own `auto` (Never Ask in its documentation) runs everything, sensitive operations included, without a judge that blocks when in doubt. An agent set to Auto, or with no permission mode, runs in **Accept edits** ([Auto mode needs the CLI's own judge](agents.md#auto-mode-needs-the-clis-own-judge)).
 
 What Kimi Code asks about appears as an **Allow / Deny** card, or is settled by Timon's permission mode without one, like on the other backends.
 
@@ -61,6 +65,6 @@ Replies stream into the chat and tool calls appear with their results. **Stop** 
 
 ## Limitations
 
-- **Not yet tried on a tester's own account.** Timon was checked against Kimi Code 0.27.0 and a scripted stand-in, not a full session on a Kimi account, so a first mission may still fail. Report what you see.
+- **Not yet tried on a tester's own account.** Timon was checked against Kimi Code 0.27.0, the published 2.10.0 package and a scripted stand-in, not a full session on a Kimi account, so a first mission may still fail. Report what you see.
 - **No live model switch.** A model change applies from the next session.
 - **No quota gauge.** Timon does not display your remaining usage.
