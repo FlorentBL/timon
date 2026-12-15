@@ -417,8 +417,8 @@ Secrets vault (write-only: no command ever prints a stored value):
       resolved now. A secret opened after the mission started works; an expired
       one, or one not open to the mission, is refused and nothing runs. A secret
       used by Timon on the agent's behalf (broker) is refused: use timon_http_call.
-      The command's exit code is returned. On Windows, `npm`, `npx` and other
-      `.cmd` / `.bat` commands are found on PATH and run through cmd.exe with each
+      The command's exit code is returned. On Windows, npm, npx and other
+      .cmd / .bat commands are found on PATH and run through cmd.exe with each
       argument quoted, never through a shell string.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
@@ -1333,6 +1333,12 @@ usage: timon auth claude-token set|clear|status
 usage: timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>] [--only-backend <id>] [--expires <date>] [--mode inject|broker] --stdin
 ```
 
+### timon secret exec NAME [NAME…] -- command [args…]
+
+```text
+usage: timon secret exec NAME [NAME…] -- <command> [args…]
+```
+
 ### timon secret rm NAME
 
 ```text
@@ -1357,10 +1363,10 @@ usage: timon backend-account list|grant|revoke …
 usage: timon user list|reset-password|create-admin …
 ```
 
-### timon secret list|set|grant|revoke|effective|rm|rekey|import-env …
+### timon secret list|set|grant|revoke|effective|exec|rm|rekey|import-env …
 
 ```text
-usage: timon secret <list|set|grant|revoke|effective|rm|rekey|import-env> …
+usage: timon secret <list|set|grant|revoke|effective|exec|rm|rekey|import-env> …
 ```
 
 ### timon license install file
