@@ -153,7 +153,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -1519,6 +1519,7 @@ export function createPluginContext(
     missions: {
       async spawn(input: PluginMissionInput): Promise<string> {
         assert('missions:spawn');
+        assertMaySpawn(id, currentPluginViewer(id));
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
@@ -1629,6 +1630,10 @@ export function createPluginContext(
           // promotion is a task, and a task is `kanban:write`.
           const scope = todoScope('todos:write');
           assert('kanban:write');
+          // In a request the caller's account holds it too, as on the promote route.
+          if (scope.ownerUserId !== `plugin:${id}` && (!scope.viewer || !pluginCallerAllows(scope.viewer, 'kanban:write'))) {
+            throw new TodoLinkError('promoting an idea needs `kanban:write` on the caller\'s account', 'forbidden');
+          }
           // The promoted task runs: with nobody in front, it is a spawn (TODO #562).
           const gate = pluginCallUnattended() ? () => {
             try { assertSpawnAllowed(id, Date.now(), 'ctx.kanban.todos.promote'); } catch (err) {

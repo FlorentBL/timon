@@ -7,8 +7,10 @@
  * it receives bounds everything:
  *
  *  - a REQUEST sees and writes what its user sees (`scopedDb`), like the
- *    routes; an anonymous request (no owner) may not write what only an owner
- *    can answer for — delete, close, link;
+ *    routes; every write also needs `kanban:write` on the caller's account,
+ *    as the routes ask (TODO #1379), and an anonymous request writes nothing;
+ *    without an owner it may not write what only an owner can answer for —
+ *    delete, close, link;
  *  - a JOB acts as `plugin:<id>`: it writes only the tasks it created. It may
  *    additionally READ the tasks of the projects the operator granted it
  *    (`pluginPolicy.kanban.projects`, `grantedKanbanProjects`) — read, never
@@ -54,6 +56,7 @@ import { gitTaskRefusal } from '../task-git.js';
 import { taskWorkspaceRefusal } from '../task-workspace.js';
 import { isMirrorTask } from '../task-mirror.js';
 import { countTaskAttachments } from '../attachments.js';
+import { pluginCallerAllows } from './als.js';
 import { assertSpawnAllowed, PluginPolicyError } from './policy.js';
 import { withTaskOrigin } from '../task-origin.js';
 import { taskProjectSlug } from '../task-project.js';
@@ -206,10 +209,23 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     for (const slug of taskLaunchSlugs(project, agentName)) mustAct(slug, 'launch');
   };
 
-  /** Writes that only an account can answer for are refused to an anonymous request. */
+  /**
+   * Every write of a request needs `kanban:write` on the caller's account, the
+   * right `POST`/`PUT`/`DELETE /api/tasks` check: the manifest says the plugin
+   * may write, never that its caller may. A job acts as the plugin.
+   */
+  const requireWriter = (what: string): void => {
+    if (scope.job) return;
+    if (!scope.viewer) throw new PluginTaskError('forbidden', `${what} needs an authenticated account`);
+    if (!pluginCallerAllows(scope.viewer, 'kanban:write')) {
+      throw new PluginTaskError('forbidden', `${what} needs \`kanban:write\` on the caller's account`);
+    }
+  };
+
+  /** Writes that only an account can answer for are refused to a request without one. */
   const requireOwner = (what: string): void => {
-    if (scope.job || scope.ownerUserId) return;
-    throw new PluginTaskError('forbidden', `${what} needs an authenticated account`);
+    if (!scope.job && !scope.ownerUserId) throw new PluginTaskError('forbidden', `${what} needs an authenticated account`);
+    requireWriter(what);
   };
 
   const agentConfig = (name: string) => { try { return loadConfig(name); } catch { return null; } };
@@ -423,7 +439,10 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       }) as PluginTask);
     },
 
-    create: (input) => asPlugin(() => view(scoped.getTask(insert(input, 'ctx.kanban.add'))!)),
+    create: (input) => {
+      requireWriter('add');
+      return asPlugin(() => view(scoped.getTask(insert(input, 'ctx.kanban.add'))!));
+    },
 
     ensure(input, links) {
       requireOwner('ensure');
@@ -448,6 +467,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     },
 
     update(id, patch) {
+      requireWriter('update');
       const task = writable(id);
       if (typeof patch !== 'object' || patch === null) throw new PluginTaskError('invalid', 'a patch object is expected');
       const mirror = isMirrorTask(task);

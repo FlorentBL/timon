@@ -64,7 +64,7 @@ The casing is part of the current contract and does not vary between SDK version
 
 ## What you see and what you may write
 
-- In a **request** you see and write what the signed-in user sees, as the board does. A request without an account cannot delete, close or link.
+- In a **request** you see and write what the signed-in user sees, as the board does. Every write (`add`, `update`, `ensure`, `done`, `block`, `delete`, `refs.set`, `refs.remove`) needs `kanban:write` on that account, as the board's own routes do, and a request without an account writes nothing (`code: 'forbidden'`).
 - In a **background job** you write only the tasks your plugin created. You also read, never write, the tasks of the projects you list in `timon.config.json`, and only if the manifest declares `kanban:read:project`:
 
 ```json
