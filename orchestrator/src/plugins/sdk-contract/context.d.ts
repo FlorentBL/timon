@@ -677,9 +677,20 @@ export type PluginContext = {
         }): Promise<PluginDocHit[]>;
         read(route: string, heading?: string): Promise<string>;
     };
-    /** `license:read`. The edition and nothing else: licences are managed elsewhere. */
+    /**
+     * `license:read`. What the licence in force allows, and nothing of the
+     * licence itself: licences are managed elsewhere.
+     *
+     * `entitled` (API 32) is `true` only when a paid licence is in force and
+     * includes exactly this feature. It is `false` without a licence, on Free,
+     * and once a licence has expired or been revoked. It is read live at every
+     * call: ask it again rather than keep an earlier answer. A feature missing
+     * from the manifest's `license.features` is refused: the promise rejects
+     * with an error whose `code` is `invalid` (`PluginAdminErrorCode`).
+     */
     license: {
         edition(): Promise<PluginEdition>;
+        entitled(feature: string): Promise<boolean>;
     };
     /**
      * Timon's MCP tools for an agent that runs elsewhere, `mcp:issue` (API 7).

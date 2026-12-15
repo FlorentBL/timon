@@ -109,7 +109,7 @@ import { applyLicensedSurfaces } from './kernel/routes/license.js';
 import { effectiveEdition } from './license/license.js';
 import { bootLicenseState, startLicenseRefresh } from './license/refresh.js';
 import { licenseState, setLicenseState } from './license/runtime.js';
-import { whiteLabelAllowed } from './license/capabilities.js';
+import { entitledTo, whiteLabelAllowed } from './license/capabilities.js';
 import { createBetaGate } from './license/beta-gate.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
 import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './kernel/boot-report.js';
@@ -249,6 +249,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
       // Live as well: a renewal that adds or withdraws the right recomposes
       // the tree, and the layout follows without a restart.
       whiteLabelAllowed: () => whiteLabelAllowed(licenseState()),
+      entitled: (feature) => entitledTo(licenseState(), feature),
       // Shipped with the product: re-resolved (and, packaged, re-checked
       // against the verified release manifest) on every recomposition.
       builtins: () => resolveBuiltins(),
