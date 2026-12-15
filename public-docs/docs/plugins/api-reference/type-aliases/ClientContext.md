@@ -189,6 +189,11 @@ it, the entry shows at the end of the main list and cannot be moved or
 hidden. The host owns the editing row (grip, eye) and makes the entry's
 own content inert meanwhile: paint a plain link, nothing more.
 
+In `project.settings`, `section` (API 25) puts the row in a section of
+its own in the project's panel, placed after the product section it
+names; it throws on any other slot. An older host ignores it and paints
+the row under "Integrations".
+
 ##### Parameters
 
 ###### options
@@ -212,6 +217,10 @@ own content inert meanwhile: paint a plain link, nothing more.
 ###### mascotPart?
 
 [`MascotPart`](MascotPart.md)
+
+###### section?
+
+[`ProjectSettingsSectionOptions`](ProjectSettingsSectionOptions.md)
 
 ###### slot
 
