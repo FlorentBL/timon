@@ -1182,15 +1182,23 @@ Backends you add yourself (a person's gesture: a mission's token is refused with
 
 Secrets vault (write-only: no command ever prints a stored value):
   timon secret list [--project SLUG] [--agent NAME] [--json]
-  timon secret set <NAME> [--scope global|project:<slug>|agent:<name>]
+  timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>]
+                          [--only-backend <id>] [--expires <ISO date>]
                           [--mode inject|broker] [--note TEXT] --stdin
       the value is ALWAYS piped on stdin, never an argument:
-        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope global --stdin
+        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
       no --scope at all = the daemon alone, which no agent ever receives.
-  timon secret grant <NAME> --scope …        opens it to one more scope
-      backend:<id> is a reservation, not an audience: the entry then reaches
-      only that backend's own process, for the missions its other grants admit.
-  timon secret revoke <NAME> --scope …       closes that scope again
+      the old spellings still work: global = everyone, agent:plugin:<id> = plugin:<id>.
+  timon secret grant <NAME> --scope …        opens it to one more recipient
+  timon secret grant <NAME> --only-backend <id> | --expires <ISO date>
+      a condition, not a recipient: the entry then reaches only that backend's
+      own process, for the missions its other recipients admit; or nobody after
+      that date. Setting or lifting a condition is a superadmin's.
+  timon secret revoke <NAME> --scope …       closes that recipient again
+  timon secret revoke <NAME> --only-backend <id> | --expires   lifts a condition
+  timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
+      who receives what: the secrets this target gets, which one wins on a name,
+      and the project's secrets that do not reach it, with the reason. No value.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant
@@ -5564,7 +5572,47 @@ async function secretsList(target) {
 }
 
 function scopeLabel(grant) {
-  return grant.scope_kind === 'global' ? 'global' : `${grant.scope_kind}:${grant.scope_ref}`;
+  return grant.scope_kind === 'everyone' || grant.scope_kind === 'global' ? 'everyone' : `${grant.scope_kind}:${grant.scope_ref}`;
+}
+
+/** The current spelling of a scope typed with a legacy one (`global`, `agent:plugin:<id>`). */
+function canonicalScopeText(scope) {
+  if (scope === undefined) return undefined;
+  const text = String(scope).trim();
+  if (text === 'global') return 'everyone';
+  if (text.startsWith('agent:plugin:')) return `plugin:${text.slice('agent:plugin:'.length)}`;
+  return text;
+}
+
+/** `--expires` takes an ISO date (or a date-time); the daemon wants a millisecond epoch. */
+function expiryFlagToMs(value, verb) {
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) {
+    process.stderr.write(`timon secret ${verb}: --expires takes an ISO date, e.g. 2027-01-31 or 2027-01-31T12:00:00Z\n`);
+    process.exit(64);
+  }
+  return at;
+}
+
+/** The conditions a command line asks for, as the API reads them. */
+function conditionFlags(argv, verb) {
+  const out = [];
+  const backend = takeFlag(argv, 'only-backend');
+  if (backend) out.push({ kind: 'backend', ref: backend });
+  const expires = takeFlag(argv, 'expires');
+  if (expires !== undefined) out.push({ kind: 'expires_at', ref: String(expiryFlagToMs(expires, verb)) });
+  return out;
+}
+
+/** `everyone, project:x`, then the conditions: `only on claude`, `expires 2027-01-31`. */
+function secretSummary(secret) {
+  const recipients = (secret.grants || []).map(scopeLabel).join(', ');
+  const parts = [recipients || ((secret.conditions || []).some((c) => c.kind === 'backend') ? '' : 'daemon only')].filter(Boolean);
+  for (const c of secret.conditions || []) {
+    if (c.kind === 'backend') parts.push(`only on ${c.ref}`);
+    if (c.kind === 'expires_at') parts.push(`${secret.expired ? 'expired' : 'expires'} ${new Date(Number(c.ref)).toISOString()}`);
+  }
+  return parts.join(' · ');
 }
 
 /** The rows carrying this name, most specific listing first. */
@@ -5595,9 +5643,8 @@ async function cmdSecretList(argv) {
     return;
   }
   for (const s of secrets) {
-    const scopes = (s.grants || []).map(scopeLabel).join(', ') || 'daemon only';
     process.stdout.write(
-      `${s.name.padEnd(32)} ${s.mode.padEnd(7)} ${s.configured ? 'set    ' : 'not set'} ${scopes}\n`,
+      `${s.name.padEnd(32)} ${s.mode.padEnd(7)} ${s.configured ? 'set    ' : 'not set'} ${secretSummary(s)}\n`,
     );
   }
 }
@@ -5605,6 +5652,7 @@ async function cmdSecretList(argv) {
 async function cmdSecretSet(argv) {
   const name = argv.shift();
   const scope = takeFlag(argv, 'scope');
+  const conditions = conditionFlags(argv, 'set');
   const mode = takeFlag(argv, 'mode');
   const note = takeFlag(argv, 'note');
   const brokerSpec = takeFlag(argv, 'broker-spec');
@@ -5612,7 +5660,7 @@ async function cmdSecretSet(argv) {
   const stdin = stdinIdx >= 0;
   if (stdin) argv.splice(stdinIdx, 1);
   if (!name) {
-    process.stderr.write('usage: timon secret set <NAME> [--scope global|project:<slug>|agent:<name>] [--mode inject|broker] --stdin\n');
+    process.stderr.write('usage: timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>] [--only-backend <id>] [--expires <date>] [--mode inject|broker] --stdin\n');
     process.exit(64);
   }
   // Anything left is a value someone tried to pass on the command line — or a
@@ -5637,9 +5685,10 @@ async function cmdSecretSet(argv) {
     process.stderr.write('timon secret set: empty value\n');
     process.exit(64);
   }
-  const existing = matchScope(await secretsByName(name), scope);
+  const existing = matchScope(await secretsByName(name), canonicalScopeText(scope));
   const payload = {
     value,
+    ...(conditions.length ? { conditions } : {}),
     ...(mode ? { mode } : {}),
     ...(note ? { note } : {}),
     ...(brokerSpec ? { broker_spec: JSON.parse(brokerSpec) } : {}),
@@ -5647,8 +5696,7 @@ async function cmdSecretSet(argv) {
   const j = existing
     ? await http('PUT', `/api/secrets/${encodeURIComponent(existing.id)}`, payload)
     : await http('POST', '/api/secrets', { name, ...payload, grants: scope ? [scope] : [] });
-  const scopes = (j.grants || []).map(scopeLabel).join(', ') || 'daemon only';
-  process.stdout.write(`${existing ? 'replaced' : 'created'} ${j.name} (${j.mode}) — ${scopes}\n`);
+  process.stdout.write(`${existing ? 'replaced' : 'created'} ${j.name} (${j.mode}) — ${secretSummary(j)}\n`);
 }
 
 /** `grant` and `revoke` act on a name; an ambiguous name must be resolved by
@@ -5673,16 +5721,73 @@ async function cmdSecretGrant(argv, revoke) {
   const verb = revoke ? 'revoke' : 'grant';
   const name = argv.shift();
   const scope = takeFlag(argv, 'scope');
-  if (!name || !scope) {
-    process.stderr.write(`usage: timon secret ${verb} <NAME> --scope global|project:<slug>|agent:<name>|backend:<id>\n`);
+  // `revoke --expires` carries no date: it lifts the expiry, whatever it was.
+  const liftsExpiry = revoke && argv.some((a) => a === '--expires' || a.startsWith('--expires='));
+  let conditions = [];
+  if (liftsExpiry) {
+    const i = argv.findIndex((a) => a === '--expires' || a.startsWith('--expires='));
+    const [flag] = argv.splice(i, 1);
+    if (flag === '--expires' && argv[i] && !argv[i].startsWith('--')) argv.splice(i, 1);
+    conditions.push({ kind: 'expires_at', ref: '' });
+    const backend = takeFlag(argv, 'only-backend');
+    if (backend) conditions.push({ kind: 'backend', ref: backend });
+  } else {
+    conditions = conditionFlags(argv, verb);
+  }
+  if (!name || (!scope && conditions.length === 0)) {
+    process.stderr.write(`usage: timon secret ${verb} <NAME> --scope everyone|project:<slug>|agent:<name>|plugin:<id> | --only-backend <id> | --expires${revoke ? '' : ' <ISO date>'}\n`);
     process.exit(64);
   }
   const secret = await resolveSingleSecret(verb, name);
-  const path = `/api/secrets/${encodeURIComponent(secret.id)}/grants`;
-  const j = revoke
-    ? await http('DELETE', `${path}?scope=${encodeURIComponent(scope)}`)
-    : await http('POST', path, { scope });
-  process.stdout.write(`${j.name}: ${(j.grants || []).map(scopeLabel).join(', ') || 'daemon only'}\n`);
+  const base = `/api/secrets/${encodeURIComponent(secret.id)}`;
+  let j = secret;
+  if (scope) {
+    j = revoke
+      ? await http('DELETE', `${base}/grants?scope=${encodeURIComponent(scope)}`)
+      : await http('POST', `${base}/grants`, { scope });
+  }
+  for (const c of conditions) {
+    j = revoke
+      ? await http('DELETE', `${base}/conditions?kind=${encodeURIComponent(c.kind)}${c.ref ? `&ref=${encodeURIComponent(c.ref)}` : ''}`)
+      : await http('POST', `${base}/conditions`, c);
+  }
+  process.stdout.write(`${j.name}: ${secretSummary(j)}\n`);
+}
+
+/** `timon secret effective`: the answer of `GET /api/secrets/effective`, never a value. */
+async function cmdSecretEffective(argv) {
+  const agent = takeFlag(argv, 'agent');
+  const project = takeFlag(argv, 'project');
+  const backend = takeFlag(argv, 'backend');
+  const plugin = takeFlag(argv, 'plugin');
+  const json = argv.includes('--json');
+  const query = Object.entries({ agent, project, backend, plugin })
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  const j = await http('GET', `/api/secrets/effective${query.length ? `?${query.join('&')}` : ''}`);
+  if (json) {
+    process.stdout.write(JSON.stringify(j, null, 2) + '\n');
+    return;
+  }
+  const effective = j.effective || [];
+  if (!effective.length) process.stdout.write('no secret reaches this target\n');
+  for (const e of effective) {
+    const flags = [e.usage === 'broker' ? 'used by Timon' : 'variable', `via ${e.via}`];
+    if (!e.configured) flags.push('no value');
+    if (e.shadowed?.length) flags.push(`overrides ${e.shadowed.map((x) => x.via).join(', ')}`);
+    process.stdout.write(`${e.name.padEnd(32)} ${flags.join(' · ')}\n`);
+  }
+  const REASONS = {
+    backend_condition: 'only on another backend',
+    expired: 'expired',
+    shadowed: 'another value of the same name wins',
+    no_recipient: 'no recipient reaches it',
+  };
+  const missing = j.not_received || [];
+  if (missing.length) process.stdout.write('\nnot received:\n');
+  for (const m of missing) {
+    process.stdout.write(`${m.name.padEnd(32)} ${REASONS[m.reason] || m.reason}${m.backends?.length ? ` (${m.backends.join(', ')})` : ''}\n`);
+  }
 }
 
 async function cmdSecretRm(argv) {
@@ -5944,6 +6049,8 @@ async function cmdSecret(argv) {
       return cmdSecretGrant(rest, false);
     case 'revoke':
       return cmdSecretGrant(rest, true);
+    case 'effective':
+      return cmdSecretEffective(rest);
     case 'rm':
     case 'delete':
       return cmdSecretRm(rest);
@@ -5952,7 +6059,7 @@ async function cmdSecret(argv) {
     case 'import-env':
       return cmdSecretImportEnv(rest);
     default:
-      process.stderr.write('usage: timon secret <list|set|grant|revoke|rm|rekey|import-env> …\n');
+      process.stderr.write('usage: timon secret <list|set|grant|revoke|effective|rm|rekey|import-env> …\n');
       process.exit(64);
   }
 }
