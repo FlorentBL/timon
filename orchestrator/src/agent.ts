@@ -2934,6 +2934,11 @@ async function spawnTurn(args: {
   // Same for a read-only mission: a backend that cannot keep it read-only does not run it at all.
   const readOnlyRefusal = readOnlyMission ? readOnlyBackendRefusal(backend.name, Boolean(readOnlyCommands)) : null;
   if (readOnlyRefusal) throw new Error(readOnlyRefusal);
+  // Checked at every turn, like the backend: remote work only reads and notifies, so it never gets
+  // the server that writes issues with the operator's GitHub account.
+  if (readOnlyCommands && dbApi.missionRemoteOrigin(missionId)) {
+    throw new Error('a mission another machine causes cannot run GitHub issue operations');
+  }
   // A pre-allow the CLI will drop must not fail in silence: an autonomous
   // mission would only show it as a denied card in the daemon log.
   reportInertShellPreallow({

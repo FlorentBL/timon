@@ -2313,11 +2313,16 @@ export function daemonHost(ctx: Context): PluginHost {
         if (!input.readOnly && meta && typeof meta === 'object' && Object.hasOwn(meta, READ_ONLY_META_KEY)) {
           throw new PluginMissionError('invalid', 'Use the readOnly spawn option to set read-only permissions');
         }
+        // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
+        // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
+        const remoteOrigin = input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null);
+        // Remote work may only read and notify: it never holds the operator's GitHub account to write issues.
+        if (remoteOrigin && typeof input.readOnly === 'object') {
+          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations');
+        }
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
-          // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
-          // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
-          remoteOrigin: input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null),
+          remoteOrigin,
           // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
           // Either form of `readOnly`: a scoped one is no less read-only.
           ...(input.readOnly ? { permissionModeOverride: 'plan', explicitResume: null } : {}),

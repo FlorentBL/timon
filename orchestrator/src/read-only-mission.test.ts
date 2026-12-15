@@ -517,6 +517,47 @@ test('a read-only mission with GitHub issue operations keeps every confinement a
     dbApi.insertEvent(run.missionId, 'user', { type: 'user', message: { role: 'user', content: text } });
   }
   assert.equal(missionWorthCapturing(run.missionId), false);
+
+  // The next turn is launched just as narrowly.
+  dbApi.setMissionSession(run.missionId, 'its-scoped-session');
+  const next = await recording(run.missionId, () => respawnWithResume(run.missionId, 'and then?'));
+  assert.equal(next.error, undefined);
+  assert.ok(next.spawned, 'the turn was relaunched');
+  assert.equal(valueOf(next.args, '--resume'), 'its-scoped-session');
+  assert.equal(valueOf(next.args, '--permission-mode'), 'plan');
+  assert.deepEqual(next.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
+  assert.ok(next.args.includes('--restricted'));
+  assert.deepEqual(listArg(next.args, '--allowedTools'), ['mcp__read_only_github__issue_view']);
+  assert.equal(addedDirs(next.args).includes(EXTRA), false);
+  assert.equal(Object.keys(next.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+});
+
+test('a mission another machine causes never holds GitHub issue operations', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { daemonHost } = await import('./plugins/context.js');
+  const { PluginMissionError } = await import('./plugins/missions-facade.js');
+  const { sourceMetaWithRemoteOrigin } = await import('./remote-origin.js');
+  const peer = { machine: 'peer-machine' };
+  const parent = randomUUID();
+  dbApi.createMission(parent, KEEPER, 'remote work', { channel: 'remote', meta: sourceMetaWithRemoteOrigin(undefined, peer) });
+  assert.deepEqual(dbApi.missionRemoteOrigin(parent), peer);
+  const root = new Context();
+  try {
+    for (const placement of [{ remote: peer }, { parentMissionId: parent }]) {
+      const run = await recording('', () => daemonHost(root).missions.spawn({
+        agent: KEEPER, mission: 'read', channel: 'plugin:acme-support', readOnly: GITHUB_SCOPE, ...placement,
+      }));
+      assert.ok(run.error instanceof PluginMissionError, String(run.error));
+      assert.equal(run.error.code, 'invalid');
+      assert.equal(run.spawned, false);
+    }
+  } finally {
+    await root.fiber.dispose();
+  }
+  // Below the plugin host too: the turn itself refuses it.
+  const run = await launch(KEEPER, SCOPED, { remoteOrigin: peer });
+  assert.equal(run.spawned, false);
+  assert.match(run.error?.message ?? '', /another machine causes cannot run GitHub issue operations/);
 });
 
 test('a plugin\'s free metadata cannot carry a read-only exception without the readOnly option', async () => {
