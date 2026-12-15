@@ -8819,9 +8819,13 @@ export const dbApi = {
   getLatestInitPayload(): unknown {
     const row = db
       .prepare(
-        `SELECT payload FROM events
-         WHERE type = 'system' AND payload LIKE '%"subtype":"init"%'
-         ORDER BY id DESC LIMIT 1`,
+        // A scoped read-only mission's init lists only the server Timon wrote for it
+        // (`scopedReadOnlyLaunch`): it says nothing about the user's own servers.
+        `SELECT e.payload FROM events e LEFT JOIN missions m ON m.id = e.mission_id
+         WHERE e.type = 'system' AND e.payload LIKE '%"subtype":"init"%'
+           AND NOT (CASE WHEN COALESCE(m.source_channel, '') LIKE 'plugin:%' AND COALESCE(json_valid(m.source_meta), 0)
+             THEN COALESCE(json_type(m.source_meta, '$.timon_read_only') = 'object', 0) ELSE 0 END)
+         ORDER BY e.id DESC LIMIT 1`,
       )
       .get() as { payload: string } | undefined;
     if (!row) return null;

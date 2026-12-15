@@ -133,7 +133,7 @@ import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
 import {
   isReadOnlySource, readOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal,
-  scopedReadOnlySpawn, READ_ONLY_COMMAND_PROMPT, type ReadOnlyMission,
+  scopedReadOnlySpawn, scopedReadOnlyLaunch, READ_ONLY_COMMAND_PROMPT, type ReadOnlyMission,
 } from './read-only-mission.js';
 import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { remoteRunsConfined } from './remote-execution.js';
@@ -2798,8 +2798,7 @@ async function spawnTurn(args: {
   // Enforce the plugin's read-only scope at every turn, including after a
   // permission override or backend switch.
   const readOnlyMission = readOnlySource(missionRow?.source_meta);
-  const readOnlyCommands = typeof readOnlyMission === 'object' && missionRow?.source_channel?.startsWith('plugin:')
-    ? readOnlyMission : undefined;
+  const readOnlyCommands = scopedReadOnlyLaunch(missionRow);
   if (readOnlyMission) cfg.permission_mode = READ_ONLY_PERMISSION_MODE;
   // Its conversation is its own: the agent's latest session belongs to another person, or, under
   // a plugin's shared owner (`plugin:<id>`), to another peer's job. Only the session this mission
@@ -7826,7 +7825,9 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // Codex emits a synthetic system:init with empty arrays, so this is a
   // no-op there.
   if (type === 'system' && (payload as { subtype?: string }).subtype === 'init') {
-    try { refreshToolsCacheFromInit(payload); } catch {}
+    // A scoped read-only launch lists only the server Timon wrote for it: recorded as discovered,
+    // it would be cut as an external connector from every later launch, its own included.
+    try { if (!scopedReadOnlyLaunch(dbApi.getMission(agent.missionId))) refreshToolsCacheFromInit(payload); } catch {}
     void captureCliBaseline(agent);
   }
   const sid = agent.backend.extractSessionId(ev);
