@@ -2758,8 +2758,9 @@
     "title": "Secretos",
     "subtitle": "Lo que reciben tus agentes y lo que Timon se guarda para sí.",
     "new": "Nuevo",
-    "search": "Buscar, o filtrar: proyecto acme, agente acme.coder…",
+    "search": "Buscar un secreto, un proyecto, un agente…",
     "all": "Todos",
+    "others": "Otros",
     "more": "{count} más",
     "empty": "Aún no hay ningún secreto. Crea uno y ábrelo a los agentes que lo necesiten.",
     "noMatch": "Ningún secreto coincide.",
@@ -2798,9 +2799,9 @@
       "value": "Valor",
       "valuePlaceholder": "Pega el valor",
       "note": "Nota",
-      "brokerPreset": "Cómo usa el daemon este secreto",
+      "brokerPreset": "Cómo usa Timon este secreto",
       "brokerHosts": "Hosts permitidos",
-      "brokerHostsHint": "Un nombre de host por línea. Obligatorio: sin lista de permitidos, cualquier agente podría hacer que el daemon envíe la clave a cualquier sitio. Nombre de host exacto o sufijo .dominio, sin esquema ni ruta.",
+      "brokerHostsHint": "Un nombre de host por línea. Obligatorio: sin lista de permitidos, cualquier agente podría hacer que Timon envíe la clave a cualquier sitio. Nombre de host exacto o sufijo .dominio, sin esquema ni ruta.",
       "brokerHeader": "Nombre del encabezado",
       "brokerQuery": "Nombre del parámetro de consulta",
       "brokerJson": "Especificación (JSON)"
@@ -2818,7 +2819,7 @@
       "bearer": "Se envía como encabezado Authorization: Bearer más el valor guardado.",
       "header": "Se envía como un encabezado al que pones nombre, con el valor guardado como único contenido.",
       "query": "Se envía como un parámetro de consulta al que pones nombre. El agente sigue sin ver nunca el valor.",
-      "git": "El daemon responde al protocolo de credenciales de git dentro de los worktrees de las misiones.",
+      "git": "Timon responde al protocolo de credenciales de git dentro de los worktrees de las misiones.",
       "advanced": "Edita la especificación directamente: tipo, hosts y cómo se inyecta el valor."
     },
     "error": {

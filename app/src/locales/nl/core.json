@@ -2758,8 +2758,9 @@
     "title": "Geheimen",
     "subtitle": "Wat uw agents ontvangen en wat Timon voor zichzelf houdt.",
     "new": "Nieuw",
-    "search": "Zoeken, of filteren: project acme, agent acme.coder…",
+    "search": "Zoek een geheim, een project, een agent…",
     "all": "Alle",
+    "others": "Overige",
     "more": "{count} meer",
     "empty": "Nog geen geheim. Maak er een en open het voor de agents die het nodig hebben.",
     "noMatch": "Geen geheim gevonden.",
@@ -2798,9 +2799,9 @@
       "value": "Waarde",
       "valuePlaceholder": "Plak de waarde",
       "note": "Notitie",
-      "brokerPreset": "Hoe de daemon dit geheim gebruikt",
+      "brokerPreset": "Hoe Timon dit geheim gebruikt",
       "brokerHosts": "Toegestane hosts",
-      "brokerHostsHint": "Eén hostnaam per regel. Verplicht: zonder toelatingslijst kan elke agent de daemon de sleutel overal heen laten sturen. Exacte hostnaam of achtervoegsel .domein, zonder schema en zonder pad.",
+      "brokerHostsHint": "Eén hostnaam per regel. Verplicht: zonder toelatingslijst kan elke agent Timon de sleutel overal heen laten sturen. Exacte hostnaam of achtervoegsel .domein, zonder schema en zonder pad.",
       "brokerHeader": "Headernaam",
       "brokerQuery": "Naam van de queryparameter",
       "brokerJson": "Specificatie (JSON)"
@@ -2818,7 +2819,7 @@
       "bearer": "Verstuurd als Authorization-header: Bearer plus de opgeslagen waarde.",
       "header": "Verstuurd als een header die jij een naam geeft, met de opgeslagen waarde als enige inhoud.",
       "query": "Verstuurd als een queryparameter die jij een naam geeft. De agent ziet de waarde nog steeds nooit.",
-      "git": "De daemon beantwoordt het credentialprotocol van git in de worktrees van missies.",
+      "git": "Timon beantwoordt het credentialprotocol van git in de worktrees van missies.",
       "advanced": "Bewerk de specificatie rechtstreeks: type, hosts en hoe de waarde wordt ingevoegd."
     },
     "error": {

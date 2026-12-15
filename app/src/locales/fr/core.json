@@ -2658,8 +2658,9 @@
     "title": "Secrets",
     "subtitle": "Ce que vos agents reçoivent, et ce que Timon garde pour lui.",
     "new": "Nouveau",
-    "search": "Rechercher, ou filtrer : projet timonteam, agent timonteam.x…",
+    "search": "Rechercher un secret, un projet, un agent…",
     "all": "Tous",
+    "others": "Les autres",
     "more": "{count} autres",
     "empty": "Aucun secret pour l’instant. Créez-en un, puis ouvrez-le aux agents qui en ont besoin.",
     "noMatch": "Aucun secret ne correspond.",
@@ -2698,9 +2699,9 @@
       "value": "Valeur",
       "valuePlaceholder": "Collez la valeur",
       "note": "Note",
-      "brokerPreset": "Comment le daemon utilise ce secret",
+      "brokerPreset": "Comment Timon utilise ce secret",
       "brokerHosts": "Hôtes autorisés",
-      "brokerHostsHint": "Un nom d'hôte par ligne. Obligatoire : sans liste blanche, n'importe quel agent pourrait faire expédier la clé n'importe où par le daemon. Nom d'hôte exact ou suffixe .domaine, sans schéma ni chemin.",
+      "brokerHostsHint": "Un nom d'hôte par ligne. Obligatoire : sans liste blanche, n'importe quel agent pourrait faire expédier la clé n'importe où par Timon. Nom d'hôte exact ou suffixe .domaine, sans schéma ni chemin.",
       "brokerHeader": "Nom de l'en-tête",
       "brokerQuery": "Nom du paramètre de requête",
       "brokerJson": "Spécification (JSON)"
@@ -2718,7 +2719,7 @@
       "bearer": "Envoyé dans l'en-tête Authorization : Bearer plus la valeur stockée.",
       "header": "Envoyé dans un en-tête que vous nommez, dont le seul contenu est la valeur stockée.",
       "query": "Envoyé en paramètre de requête que vous nommez. L'agent ne voit toujours pas la valeur.",
-      "git": "Le daemon répond au protocole de credentials de git dans les worktrees de missions.",
+      "git": "Timon répond au protocole de credentials de git dans les worktrees de missions.",
       "advanced": "Modifiez directement la spécification : type, hôtes et façon d’injecter la valeur."
     },
     "error": {
