@@ -32,6 +32,9 @@ export type NotReceivedEntry = {
   reason: NotReceivedReason;
   backends?: string[];
   shadowed_by?: string;
+  /** Brokered and reserved to a backend: nothing can use it (`broker_with_backend_condition`). */
+  unusable?: boolean;
+  unusable_reason?: string;
   configured: boolean;
   expires_at: number | null;
 };
@@ -154,6 +157,7 @@ export function deliveredReason(entry: Pick<EffectiveEntry, 'via'>): Phrase {
 
 /** Why a secret of the project does not reach the agent. */
 export function notReceivedReason(entry: NotReceivedEntry): Phrase {
+  if (entry.unusable) return { key: 'secretsViews.sheet.not.unusable', vars: { backends: (entry.backends ?? []).join(', ') } };
   switch (entry.reason) {
     case 'backend_condition': return { key: 'secretsViews.sheet.not.backend', vars: { backends: (entry.backends ?? []).join(', ') } };
     case 'expired': return { key: 'secretsViews.sheet.not.expired' };

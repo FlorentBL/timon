@@ -31,6 +31,7 @@ test('a delivered secret and a missed one each get their reason', () => {
   assert.equal(notReceivedReason({ ...missed, reason: 'shadowed' }).key, 'secretsViews.sheet.not.shadowed');
   assert.equal(notReceivedReason({ ...missed, reason: 'expired' }).key, 'secretsViews.sheet.not.expired');
   assert.equal(notReceivedReason({ ...missed, reason: 'no_recipient' }).key, 'secretsViews.sheet.not.noRecipient');
+  assert.deepEqual(notReceivedReason({ ...missed, reason: 'backend_condition', backends: ['codex'], unusable: true }), { key: 'secretsViews.sheet.not.unusable', vars: { backends: 'codex' } });
 });
 
 test('the project sheet says who receives a secret in one sentence', () => {

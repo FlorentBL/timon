@@ -2850,6 +2850,8 @@
       "unopened": "Creato da {agent} {when}. Nessun agente lo riceve.",
       "expiring": "{count, plural, one {Scade tra # giorno.} other {Scade tra # giorni.}}",
       "expired": "Scaduto il {date}.",
+      "unusable": "Inutilizzabile: passa dal broker, che non serve mai un segreto riservato a {backend}. Rimuovi la condizione o passa a una variabile d’ambiente.",
+      "fix": "Correggi",
       "open": "Apri a…",
       "extend": "Prolunga"
     },
@@ -2859,10 +2861,9 @@
       "theAgents": "gli agenti",
       "withOwnValue": "{base} · un valore a parte per {who}",
       "withOwnValues": "{base} · {count} valori a parte",
-      "allOnBackend": "Tutte le missioni su {backend}",
-      "onlyOn": "Solo su {backend}",
       "usedByTimonFor": "Usato da Timon per {who}",
-      "usedByTimonForOn": "Usato da Timon per {who} su {backend}",
+      "reservedFor": "Riservato alle credenziali del backend {backend} (non entra nell’ambiente degli agenti)",
+      "unusable": "Inutilizzabile: passa dal broker, ma è riservato alle credenziali del backend {backend}",
       "neverShown": "mai mostrato",
       "until": "Fino al {date}",
       "expiredOn": "Scaduto il {date}"
@@ -2872,7 +2873,8 @@
       "apartAndGeneral": "Un valore proprio per {who}. Tutti gli altri agenti ricevono il valore generale.",
       "apartOnly": "Ricevuto da {who}. Nessun altro agente lo riceve.",
       "nobody": "Nessuno lo riceve: solo Timon lo custodisce.",
-      "onBackend": "Solo su {backend}.",
+      "onBackend": "Riservato alle credenziali del backend {backend}. Non entra nell’ambiente degli agenti.",
+      "unusable": "Inutilizzabile: Timon chiama tramite il broker, che non serve mai un segreto riservato a un backend ({backend}). Rimuovi la condizione di backend o usalo come variabile d’ambiente.",
       "until": "Fino al {date}.",
       "expired": "Non più distribuito dal {date}."
     },
@@ -2923,14 +2925,14 @@
     "condition": {
       "addTitle": "Aggiungi una condizione",
       "extendTitle": "Prolunga",
-      "backendKind": "Solo su un backend",
+      "backendKind": "Riservato alle credenziali di un backend",
       "expiryKind": "Fino a una data",
-      "backendHint": "Il segreto raggiunge solo i processi di questo backend.",
+      "backendHint": "Solo il processo di questo backend lo riceve, tramite le credenziali di un profilo. Non entra nell’ambiente degli agenti e il broker non lo serve mai.",
       "expiryHint": "Dopo questo giorno nessuno lo riceve.",
       "forValue": "Per quale valore",
       "add": "Aggiungi",
       "extend": "Prolunga",
-      "onlyOn": "Solo su {backend}",
+      "onlyOn": "Solo credenziali di {backend}",
       "until": "Fino al {date}"
     },
     "history": {

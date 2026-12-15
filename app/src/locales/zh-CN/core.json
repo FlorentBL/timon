@@ -2912,6 +2912,8 @@
       "unopened": "由 {agent} 于{when}创建。没有智能体能收到它。",
       "expiring": "{count, plural, other {# 天后到期。}}",
       "expired": "已于 {date} 到期。",
+      "unusable": "无法使用：它经由代理调用，而代理从不提供限定到 {backend} 的密钥。请移除该条件，或改为环境变量。",
+      "fix": "修复",
       "open": "开放给…",
       "extend": "延期"
     },
@@ -2921,10 +2923,9 @@
       "theAgents": "智能体",
       "withOwnValue": "{base} · {who} 使用单独的值",
       "withOwnValues": "{base} · {count} 个单独的值",
-      "allOnBackend": "{backend} 上的所有任务",
-      "onlyOn": "仅限 {backend}",
       "usedByTimonFor": "Timon 为{who}使用",
-      "usedByTimonForOn": "Timon 为 {backend} 上的{who}使用",
+      "reservedFor": "仅限 {backend} 后端的凭据使用（不会进入智能体的环境）",
+      "unusable": "无法使用：经由代理调用，但仅限 {backend} 后端的凭据使用",
       "neverShown": "从不显示",
       "until": "直到 {date}",
       "expiredOn": "{date} 已到期"
@@ -2934,7 +2935,8 @@
       "apartAndGeneral": "{who} 使用自己的值，其他智能体都收到通用值。",
       "apartOnly": "收到者：{who}。其他智能体收不到。",
       "nobody": "没有人收到：只有 Timon 保管。",
-      "onBackend": "仅限 {backend}。",
+      "onBackend": "仅限 {backend} 后端的凭据使用，不会进入智能体的环境。",
+      "unusable": "无法使用：Timon 通过代理调用，而代理从不提供限定到某个后端（{backend}）的密钥。请移除后端条件，或将其作为环境变量使用。",
       "until": "直到 {date}。",
       "expired": "自 {date} 起不再分发。"
     },
@@ -2985,14 +2987,14 @@
     "condition": {
       "addTitle": "添加条件",
       "extendTitle": "延期",
-      "backendKind": "仅限某个后端",
+      "backendKind": "仅限某个后端的凭据",
       "expiryKind": "直到某天",
-      "backendHint": "密钥只会到达该后端的进程。",
+      "backendHint": "只有该后端自己的进程会通过配置档案的凭据收到它。它不会进入智能体的环境，代理也不会提供它。",
       "expiryHint": "过了这一天，没有人再能收到。",
       "forValue": "针对哪个值",
       "add": "添加",
       "extend": "延期",
-      "onlyOn": "仅限 {backend}",
+      "onlyOn": "仅限 {backend} 的凭据",
       "until": "直到 {date}"
     },
     "history": {

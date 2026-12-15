@@ -2750,6 +2750,8 @@
       "unopened": "Created by {agent} {when}. No agent receives it.",
       "expiring": "{count, plural, one {Expires in # day.} other {Expires in # days.}}",
       "expired": "Ended on {date}.",
+      "unusable": "Cannot be used: it goes through the broker, which never serves a secret reserved to {backend}. Remove the condition or switch to an environment variable.",
+      "fix": "Fix",
       "open": "Open to…",
       "extend": "Extend"
     },
@@ -2759,10 +2761,9 @@
       "theAgents": "the agents",
       "withOwnValue": "{base} · a separate value for {who}",
       "withOwnValues": "{base} · {count} separate values",
-      "allOnBackend": "Every mission on {backend}",
-      "onlyOn": "Only on {backend}",
       "usedByTimonFor": "Used by Timon for {who}",
-      "usedByTimonForOn": "Used by Timon for {who} on {backend}",
+      "reservedFor": "Reserved for the {backend} backend’s credentials (not in the agents’ environment)",
+      "unusable": "Cannot be used: brokered, but reserved for the {backend} backend’s credentials",
       "neverShown": "never shown",
       "until": "Until {date}",
       "expiredOn": "Ended on {date}"
@@ -2772,7 +2773,8 @@
       "apartAndGeneral": "Their own value goes to {who}. Every other agent receives the general value.",
       "apartOnly": "Received by {who}. No other agent receives it.",
       "nobody": "Nobody receives it: only Timon holds it.",
-      "onBackend": "Only on {backend}.",
+      "onBackend": "Reserved for the {backend} backend’s credentials. It does not enter the agents’ environment.",
+      "unusable": "Cannot be used: Timon calls through the broker, which never serves a secret reserved to a backend ({backend}). Remove the backend condition, or use it as an environment variable.",
       "until": "Until {date}.",
       "expired": "No longer delivered since {date}."
     },
@@ -2823,14 +2825,14 @@
     "condition": {
       "addTitle": "Add a condition",
       "extendTitle": "Extend",
-      "backendKind": "Only on a backend",
+      "backendKind": "Reserved for a backend’s credentials",
       "expiryKind": "Until a date",
-      "backendHint": "The secret reaches only the processes of this backend.",
+      "backendHint": "Only this backend’s own process receives it, through the credentials of a profile. It does not enter the agents’ environment, and the broker never serves it.",
       "expiryHint": "After this day nobody receives it.",
       "forValue": "For which value",
       "add": "Add",
       "extend": "Extend",
-      "onlyOn": "Only on {backend}",
+      "onlyOn": "{backend} credentials only",
       "until": "Until {date}"
     },
     "history": {

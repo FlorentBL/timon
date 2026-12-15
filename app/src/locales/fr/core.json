@@ -2750,6 +2750,8 @@
       "unopened": "Créé par {agent} {when}. Aucun agent ne le reçoit.",
       "expiring": "{count, plural, one {Expire dans # jour.} other {Expire dans # jours.}}",
       "expired": "Expiré depuis le {date}.",
+      "unusable": "Inutilisable : il passe par le relais, qui ne sert jamais un secret réservé à {backend}. Retirez la condition ou passez en variable d’environnement.",
+      "fix": "Corriger",
       "open": "Ouvrir à…",
       "extend": "Prolonger"
     },
@@ -2759,10 +2761,9 @@
       "theAgents": "les agents",
       "withOwnValue": "{base} · une valeur à part pour {who}",
       "withOwnValues": "{base} · {count} valeurs à part",
-      "allOnBackend": "Toutes les missions sur {backend}",
-      "onlyOn": "Seulement sur {backend}",
       "usedByTimonFor": "Utilisé par Timon pour {who}",
-      "usedByTimonForOn": "Utilisé par Timon pour {who} sur {backend}",
+      "reservedFor": "Réservé aux identifiants du backend {backend} (n’entre pas dans l’environnement des agents)",
+      "unusable": "Inutilisable : relayé, mais réservé aux identifiants du backend {backend}",
       "neverShown": "jamais montré",
       "until": "Jusqu’au {date}",
       "expiredOn": "Expiré le {date}"
@@ -2772,7 +2773,8 @@
       "apartAndGeneral": "Une valeur propre pour {who}. Tous les autres agents reçoivent la valeur générale.",
       "apartOnly": "Reçu par {who}. Aucun autre agent ne le reçoit.",
       "nobody": "Personne ne le reçoit : seul Timon le détient.",
-      "onBackend": "Seulement sur {backend}.",
+      "onBackend": "Réservé aux identifiants du backend {backend}. Il n’entre pas dans l’environnement des agents.",
+      "unusable": "Inutilisable : Timon l’emploie par le relais, qui ne sert jamais un secret réservé à un backend ({backend}). Retirez la condition de backend, ou passez-le en variable d’environnement.",
       "until": "Jusqu’au {date}.",
       "expired": "Plus distribué depuis le {date}."
     },
@@ -2823,14 +2825,14 @@
     "condition": {
       "addTitle": "Ajouter une condition",
       "extendTitle": "Prolonger",
-      "backendKind": "Seulement sur un backend",
+      "backendKind": "Réservé aux identifiants d’un backend",
       "expiryKind": "Jusqu’à une date",
-      "backendHint": "Le secret n’atteint que les processus de ce backend.",
+      "backendHint": "Seul le processus de ce backend le reçoit, par les identifiants d’un profil. Il n’entre pas dans l’environnement des agents et le relais ne le sert jamais.",
       "expiryHint": "Après ce jour, plus personne ne le reçoit.",
       "forValue": "Pour quelle valeur",
       "add": "Ajouter",
       "extend": "Prolonger",
-      "onlyOn": "Seulement sur {backend}",
+      "onlyOn": "Identifiants {backend} seulement",
       "until": "Jusqu’au {date}"
     },
     "history": {

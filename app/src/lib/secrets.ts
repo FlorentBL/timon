@@ -57,6 +57,9 @@ export type SecretSummary = {
   /** Last injection or brokered call that went through (ms epoch), or null. */
   last_used_at?: number | null;
   note?: string | null;
+  /** Set by the daemon on a row nothing can use as it is stored (`broker_with_backend_condition`). */
+  unusable?: boolean;
+  unusable_reason?: string;
   /** S.5 stores the spec as opaque JSON text and hands it back as such
    *  (`toPublicSecret`, `store.ts`), so the front parses it. `value` is the one
    *  field that never comes back; the spec is not a secret. */
@@ -320,6 +323,17 @@ export function createdByAgent(note: string | null | undefined): string | null {
   return m ? m[1]! : null;
 }
 
+/**
+ * A secret in broker mode that is also reserved to a backend: the backend's own
+ * process is the only place a reserved secret enters, and the broker never
+ * serves it, so nothing can use it. The daemon refuses to write the pair now;
+ * rows saved before that carry `unusable`, and the mode and conditions say the
+ * same for a daemon that does not send it yet.
+ */
+export function isUnusable(row: Pick<SecretSummary, 'mode' | 'conditions' | 'expires_at' | 'unusable'>): boolean {
+  return row.unusable === true || (row.mode === 'broker' && backendConditions(row).length > 0);
+}
+
 /** The sentence under a name in the list: who receives it, and on what terms. */
 export function describeGroup(
   group: SecretGroup,
@@ -333,14 +347,12 @@ export function describeGroup(
   const reservedOnly = !group.general && apartLabels.length === 0 && backends !== '';
 
   const parts: string[] = [];
-  if (brokered && (group.general || apartLabels.length > 0 || reservedOnly)) {
-    const who = group.general || reservedOnly ? translate('secretsPage.phrase.theAgents') : apartLabels.join(', ');
-    parts.push(
-      backends
-        ? translate('secretsPage.phrase.usedByTimonForOn', { who, backend: backends })
-        : translate('secretsPage.phrase.usedByTimonFor', { who }),
-      translate('secretsPage.phrase.neverShown'),
-    );
+  if (group.rows.some(isUnusable)) {
+    // Broker mode and a backend reservation together: nothing can use it, whoever it is open to.
+    parts.push(translate('secretsPage.phrase.unusable', { backend: backends }));
+  } else if (brokered && (group.general || apartLabels.length > 0)) {
+    const who = group.general ? translate('secretsPage.phrase.theAgents') : apartLabels.join(', ');
+    parts.push(translate('secretsPage.phrase.usedByTimonFor', { who }), translate('secretsPage.phrase.neverShown'));
   } else {
     if (group.general) {
       const base = translate('secretsPage.phrase.everyone');
@@ -353,13 +365,12 @@ export function describeGroup(
       );
     } else if (apartLabels.length > 0) {
       parts.push(group.apart.flatMap((r) => recipientsOf(r).map((g) => recipientLabel(g, translate))).join(', '));
-    } else if (reservedOnly) {
-      // A reservation with no recipient: every mission on that backend (§5.1).
-      parts.push(translate('secretsPage.phrase.allOnBackend', { backend: backends }));
-    } else {
+    } else if (!reservedOnly) {
       parts.push(translate('secretsPage.phrase.daemonOnly'));
     }
-    if (backends && !reservedOnly) parts.push(translate('secretsPage.phrase.onlyOn', { backend: backends }));
+    // A reserved secret enters the backend's own process, through the credentials
+    // of a profile: it is not in the environment the agents receive.
+    if (backends) parts.push(translate('secretsPage.phrase.reservedFor', { backend: backends }));
   }
   const ends = group.rows.map(expiryOf).filter((e): e is number => e !== null);
   if (ends.length > 0 && opts.formatDay) {
@@ -389,7 +400,9 @@ export function summarizeGroup(
     sentences.push(translate('secretsPage.summary.nobody'));
   }
   const backends = [...new Set(group.rows.flatMap(backendConditions))].map(backendName);
-  if (backends.length > 0) {
+  if (group.rows.some(isUnusable)) {
+    sentences.push(translate('secretsPage.summary.unusable', { backend: backends.join(', ') }));
+  } else if (backends.length > 0) {
     sentences.push(translate('secretsPage.summary.onBackend', { backend: backends.join(', ') }));
   }
   const ends = group.rows.map(expiryOf).filter((e): e is number => e !== null);
@@ -411,13 +424,15 @@ export function lastUsedOf(group: SecretGroup): number | null {
 export const EXPIRY_WARNING_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type AttentionReason = 'unopened' | 'expiring' | 'expired';
+export type AttentionReason = 'unusable' | 'unopened' | 'expiring' | 'expired';
 
 export type AttentionItem = {
   group: SecretGroup;
   reason: AttentionReason;
   /** The agent that made it (`unopened`). */
   agent?: string | null;
+  /** The backends it is reserved to (`unusable`), as ids. */
+  backends?: string[];
   /** Whole days left (`expiring`), at least 1. */
   days?: number;
   at?: number | null;
@@ -430,6 +445,8 @@ export type AttentionItem = {
 export function attentionItems(groups: readonly SecretGroup[], now: number = Date.now()): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const group of groups) {
+    const dead = group.rows.find(isUnusable);
+    if (dead) items.push({ group, reason: 'unusable', backends: backendConditions(dead), row: dead });
     const expiring = group.rows
       .map((row) => ({ row, at: expiryOf(row) }))
       .filter((e): e is { row: SecretSummary; at: number } => e.at !== null)
@@ -446,7 +463,7 @@ export function attentionItems(groups: readonly SecretGroup[], now: number = Dat
       items.push({ group, reason: 'unopened', agent: createdByAgent(orphan.note), at: orphan.created_at ?? null, row: orphan });
     }
   }
-  const rank: Record<AttentionReason, number> = { unopened: 0, expired: 1, expiring: 2 };
+  const rank: Record<AttentionReason, number> = { unusable: 0, unopened: 1, expired: 2, expiring: 3 };
   return items.sort((a, b) => rank[a.reason] - rank[b.reason] || compareText(a.group.name, b.group.name));
 }
 

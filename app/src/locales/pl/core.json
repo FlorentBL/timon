@@ -2850,6 +2850,8 @@
       "unopened": "Utworzony przez {agent} {when}. Żaden agent go nie dostaje.",
       "expiring": "{count, plural, one {Wygasa za # dzień.} few {Wygasa za # dni.} many {Wygasa za # dni.} other {Wygasa za # dnia.}}",
       "expired": "Wygasł {date}.",
+      "unusable": "Nie można go użyć: idzie przez brokera, który nigdy nie udostępnia sekretu zarezerwowanego dla {backend}. Usuń warunek albo przełącz na zmienną środowiskową.",
+      "fix": "Napraw",
       "open": "Udostępnij…",
       "extend": "Przedłuż"
     },
@@ -2859,10 +2861,9 @@
       "theAgents": "agentów",
       "withOwnValue": "{base} · osobna wartość dla: {who}",
       "withOwnValues": "{base} · osobne wartości: {count}",
-      "allOnBackend": "Wszystkie misje na {backend}",
-      "onlyOn": "Tylko na {backend}",
       "usedByTimonFor": "Używany przez Timon dla: {who}",
-      "usedByTimonForOn": "Używany przez Timon dla: {who} na {backend}",
+      "reservedFor": "Zarezerwowany dla danych uwierzytelniających backendu {backend} (nie trafia do środowiska agentów)",
+      "unusable": "Nie można go użyć: idzie przez brokera, ale jest zarezerwowany dla danych uwierzytelniających backendu {backend}",
       "neverShown": "nigdy nie pokazywany",
       "until": "Do {date}",
       "expiredOn": "Wygasł {date}"
@@ -2872,7 +2873,8 @@
       "apartAndGeneral": "Własną wartość dostaje: {who}. Wszyscy pozostali agenci dostają wartość ogólną.",
       "apartOnly": "Dostaje: {who}. Żaden inny agent go nie dostaje.",
       "nobody": "Nikt go nie dostaje: trzyma go tylko Timon.",
-      "onBackend": "Tylko na {backend}.",
+      "onBackend": "Zarezerwowany dla danych uwierzytelniających backendu {backend}. Nie trafia do środowiska agentów.",
+      "unusable": "Nie można go użyć: Timon wywołuje przez brokera, który nigdy nie udostępnia sekretu zarezerwowanego dla backendu ({backend}). Usuń warunek backendu albo użyj go jako zmiennej środowiskowej.",
       "until": "Do {date}.",
       "expired": "Nie jest już dostarczany od {date}."
     },
@@ -2923,14 +2925,14 @@
     "condition": {
       "addTitle": "Dodaj warunek",
       "extendTitle": "Przedłuż",
-      "backendKind": "Tylko na backendzie",
+      "backendKind": "Zarezerwowany dla danych uwierzytelniających backendu",
       "expiryKind": "Do daty",
-      "backendHint": "Sekret trafia tylko do procesów tego backendu.",
+      "backendHint": "Otrzymuje go tylko własny proces tego backendu, przez dane uwierzytelniające profilu. Nie trafia do środowiska agentów, a broker nigdy go nie udostępnia.",
       "expiryHint": "Po tym dniu nikt go nie dostaje.",
       "forValue": "Dla której wartości",
       "add": "Dodaj",
       "extend": "Przedłuż",
-      "onlyOn": "Tylko na {backend}",
+      "onlyOn": "Tylko dane uwierzytelniające {backend}",
       "until": "Do {date}"
     },
     "history": {

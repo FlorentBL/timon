@@ -2850,6 +2850,8 @@
       "unopened": "{agent}이(가) {when} 만들었습니다. 받는 에이전트가 없습니다.",
       "expiring": "{count, plural, other {# 일 후 만료됩니다.}}",
       "expired": "{date}에 만료되었습니다.",
+      "unusable": "사용할 수 없음: 브로커를 거치지만 브로커는 {backend} 전용 시크릿을 제공하지 않습니다. 조건을 제거하거나 환경 변수로 전환하세요.",
+      "fix": "수정",
       "open": "열기…",
       "extend": "연장"
     },
@@ -2859,10 +2861,9 @@
       "theAgents": "에이전트",
       "withOwnValue": "{base} · {who}에는 별도 값",
       "withOwnValues": "{base} · 별도 값 {count}개",
-      "allOnBackend": "{backend}의 모든 미션",
-      "onlyOn": "{backend}에서만",
       "usedByTimonFor": "Timon이 {who}을(를) 위해 사용",
-      "usedByTimonForOn": "Timon이 {backend}의 {who}을(를) 위해 사용",
+      "reservedFor": "{backend} 백엔드의 자격 증명 전용(에이전트 환경에는 들어가지 않음)",
+      "unusable": "사용할 수 없음: 브로커를 거치지만 {backend} 백엔드의 자격 증명 전용입니다",
       "neverShown": "표시되지 않음",
       "until": "{date}까지",
       "expiredOn": "{date}에 만료"
@@ -2872,7 +2873,8 @@
       "apartAndGeneral": "{who}에는 전용 값이 전달됩니다. 나머지 에이전트는 일반 값을 받습니다.",
       "apartOnly": "받는 대상: {who}. 다른 에이전트는 받지 않습니다.",
       "nobody": "아무도 받지 않습니다. Timon만 보관합니다.",
-      "onBackend": "{backend}에서만.",
+      "onBackend": "{backend} 백엔드의 자격 증명 전용입니다. 에이전트 환경에는 들어가지 않습니다.",
+      "unusable": "사용할 수 없음: Timon은 브로커를 통해 호출하지만, 브로커는 백엔드 전용 시크릿({backend})을 제공하지 않습니다. 백엔드 조건을 제거하거나 환경 변수로 사용하세요.",
       "until": "{date}까지.",
       "expired": "{date}부터 더 이상 전달되지 않습니다."
     },
@@ -2923,14 +2925,14 @@
     "condition": {
       "addTitle": "조건 추가",
       "extendTitle": "연장",
-      "backendKind": "특정 백엔드에서만",
+      "backendKind": "백엔드의 자격 증명 전용",
       "expiryKind": "날짜까지",
-      "backendHint": "시크릿은 이 백엔드의 프로세스에만 전달됩니다.",
+      "backendHint": "이 백엔드의 프로세스만 프로필의 자격 증명을 통해 받습니다. 에이전트 환경에는 들어가지 않으며 브로커도 제공하지 않습니다.",
       "expiryHint": "이 날 이후에는 아무도 받지 않습니다.",
       "forValue": "대상 값",
       "add": "추가",
       "extend": "연장",
-      "onlyOn": "{backend}에서만",
+      "onlyOn": "{backend} 자격 증명만",
       "until": "{date}까지"
     },
     "history": {

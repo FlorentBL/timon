@@ -2850,6 +2850,8 @@
       "unopened": "Angelegt von {agent} {when}. Kein Agent erhält es.",
       "expiring": "{count, plural, one {Läuft in # Tag ab.} other {Läuft in # Tagen ab.}}",
       "expired": "Abgelaufen am {date}.",
+      "unusable": "Nicht nutzbar: Es läuft über den Broker, der ein für {backend} reserviertes Secret nie ausliefert. Entferne die Bedingung oder wechsle zu einer Umgebungsvariable.",
+      "fix": "Beheben",
       "open": "Öffnen für …",
       "extend": "Verlängern"
     },
@@ -2859,10 +2861,9 @@
       "theAgents": "die Agenten",
       "withOwnValue": "{base} · ein eigener Wert für {who}",
       "withOwnValues": "{base} · {count} eigene Werte",
-      "allOnBackend": "Alle Missionen auf {backend}",
-      "onlyOn": "Nur auf {backend}",
       "usedByTimonFor": "Von Timon verwendet für {who}",
-      "usedByTimonForOn": "Von Timon verwendet für {who} auf {backend}",
+      "reservedFor": "Für die Zugangsdaten des Backends {backend} reserviert (nicht in der Umgebung der Agenten)",
+      "unusable": "Nicht nutzbar: über den Broker, aber für die Zugangsdaten des Backends {backend} reserviert",
       "neverShown": "wird nie angezeigt",
       "until": "Bis {date}",
       "expiredOn": "Abgelaufen am {date}"
@@ -2872,7 +2873,8 @@
       "apartAndGeneral": "Einen eigenen Wert erhalten: {who}. Alle anderen Agenten erhalten den allgemeinen Wert.",
       "apartOnly": "Erhalten von: {who}. Kein anderer Agent erhält es.",
       "nobody": "Niemand erhält es: Nur Timon hält es.",
-      "onBackend": "Nur auf {backend}.",
+      "onBackend": "Für die Zugangsdaten des Backends {backend} reserviert. Es gelangt nicht in die Umgebung der Agenten.",
+      "unusable": "Nicht nutzbar: Timon ruft über den Broker auf, der ein für ein Backend reserviertes Secret nie ausliefert ({backend}). Entferne die Backend-Bedingung oder nutze es als Umgebungsvariable.",
       "until": "Bis {date}.",
       "expired": "Seit {date} nicht mehr ausgeliefert."
     },
@@ -2923,14 +2925,14 @@
     "condition": {
       "addTitle": "Bedingung hinzufügen",
       "extendTitle": "Verlängern",
-      "backendKind": "Nur auf einem Backend",
+      "backendKind": "Für die Zugangsdaten eines Backends reserviert",
       "expiryKind": "Bis zu einem Datum",
-      "backendHint": "Das Geheimnis erreicht nur die Prozesse dieses Backends.",
+      "backendHint": "Nur der eigene Prozess dieses Backends erhält es, über die Zugangsdaten eines Profils. Es gelangt nicht in die Umgebung der Agenten, und der Broker liefert es nie aus.",
       "expiryHint": "Nach diesem Tag erhält es niemand mehr.",
       "forValue": "Für welchen Wert",
       "add": "Hinzufügen",
       "extend": "Verlängern",
-      "onlyOn": "Nur auf {backend}",
+      "onlyOn": "Nur Zugangsdaten von {backend}",
       "until": "Bis {date}"
     },
     "history": {
