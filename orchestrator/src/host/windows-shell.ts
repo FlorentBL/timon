@@ -219,3 +219,42 @@ export function windowsDirectLaunch(
   if (!runtime || needsCmdShell(runtime)) return null;
   return { file: runtime, args: [target.script, ...args] };
 }
+
+export type WindowsCommandOptions = {
+  /** The environment the command is looked up in; `Path` and `PATH` are the same variable on Windows. */
+  env?: Record<string, string | undefined>;
+  isFile?: (file: string) => boolean;
+  platform?: NodeJS.Platform;
+};
+
+function envValue(env: Record<string, string | undefined>, name: string): string | undefined {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+  return key ? env[key] : undefined;
+}
+
+/**
+ * The file a bare command name stands for, looked up the way cmd.exe does: the
+ * current directory is NOT searched (a planted `npm.cmd` in a work folder must
+ * not win), each PATH folder is tried with the extensions of PATHEXT (a name that
+ * already ends in one of them is tried as it is). Anything off Windows, any name
+ * with a folder part, or an unknown name comes back unchanged, so the caller's
+ * own spawn reports the error. Pure: the file system is a parameter.
+ */
+export function resolveWindowsCommand(command: string, options: WindowsCommandOptions = {}): string {
+  if ((options.platform ?? process.platform) !== 'win32') return command;
+  if (/[\\/:]/.test(command)) return command;
+  const env = options.env ?? process.env;
+  const isFile = options.isFile ?? ((file: string) => {
+    try { return statSync(file).isFile(); } catch { return false; }
+  });
+  const extensions = (envValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e) => e.toLowerCase());
+  const known = extensions.some((e) => e.toLowerCase() === win32.extname(command).toLowerCase());
+  const names = known ? [command] : extensions.map((e) => command + e);
+  for (const dir of (envValue(env, 'PATH') ?? '').split(';').filter(Boolean)) {
+    for (const name of names) {
+      const candidate = win32.join(dir.replace(/^"(.*)"$/, '$1'), name);
+      if (isFile(candidate)) return candidate;
+    }
+  }
+  return command;
+}

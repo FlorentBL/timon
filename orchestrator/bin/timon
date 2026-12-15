@@ -38,6 +38,7 @@ import { installConsoleAscii } from './console-ascii.mjs';
 import { PRESERVED_ON_REWRITE } from './mcp-tools-agents.mjs';
 import { cmdDevice } from './cli-device.mjs';
 import { cmdUpgrade } from './cli-upgrade.mjs';
+import { secretExecLaunch } from './cli-secret-exec.mjs';
 import { cmdAgentExport, cmdAgentExportSkill, cmdAgentImport, cmdTeam } from './cli-agent-transfer.mjs';
 import { backendProfilesReport, cmdBackend, formatBackendProfiles } from './cli-backend.mjs';
 import { PROMPT_CANCELLED, readHiddenLine } from './cli-prompt.mjs';
@@ -5827,7 +5828,11 @@ async function cmdSecretExec(argv) {
     process.exit(2);
   }
   const env = { ...process.env, ...(r.body && typeof r.body === 'object' && r.body.env ? r.body.env : {}) };
-  const child = spawn(command[0], command.slice(1), { stdio: 'inherit', env });
+  // Windows: npm, npx and the other .cmd/.bat shims need a lookup and cmd.exe, never a shell string.
+  // Nothing to resolve elsewhere, so the compiled module is loaded on Windows only.
+  const host = process.platform === 'win32' ? await loadDist('host/windows-shell') : null;
+  const launch = secretExecLaunch(command, host, { env });
+  const child = spawn(launch.file, launch.args, { stdio: 'inherit', env, windowsVerbatimArguments: launch.windowsVerbatimArguments });
   child.on('error', (err) => {
     process.stderr.write(`timon secret exec: cannot run ${command[0]}: ${err.code === 'ENOENT' ? 'command not found' : err.code || 'failed'}\n`);
     process.exit(127);
