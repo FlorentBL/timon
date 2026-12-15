@@ -141,7 +141,7 @@ test('the form stores the key reserved to its backend, never global, and the bac
   assert.match(file, /"secret": "BACKEND_WITNESS_LLM_API_KEY"/);
 
   const secret = dbApi.listSecrets().find((row) => row.name === 'BACKEND_WITNESS_LLM_API_KEY');
-  assert.deepEqual(secret?.grants, [{ scope_kind: 'backend', scope_ref: 'witness-llm' }]);
+  assert.deepEqual(secret?.conditions, [{ kind: 'backend', ref: 'witness-llm' }]);
   assert.equal(isBackendName('witness-llm'), true);
   // Nothing but the backend's own process: not the vault slice of a mission
   // on another backend, not a plugin.
@@ -223,7 +223,7 @@ test('an edit rotates the key in place, and never sends one back', async () => {
   assert.equal(named.length, 1, 'rotated in place, not duplicated');
   const resolved = await activeProfiles().find((p) => p.profile.id === 'witness-llm')!.runtimeFor({});
   assert.equal(resolved.runtime.env['BACKEND_WITNESS_LLM_API_KEY'], 'sk-witness-rotated');
-  assert.deepEqual(named[0]!.grants, [{ scope_kind: 'backend', scope_ref: 'witness-llm' }], 'still reserved after rotation');
+  assert.deepEqual(named[0]!.conditions, [{ kind: 'backend', ref: 'witness-llm' }], 'still reserved after rotation');
 });
 
 test('rotating a key stored before 5-B (global) reserves it; one shared by hand keeps its grants', async () => {
@@ -232,7 +232,7 @@ test('rotating a key stored before 5-B (global) reserves it; one shared by hand 
   dbApi.removeSecretGrant(row.id, 'backend', 'witness-llm');
   dbApi.addSecretGrant(row.id, 'global', null);
   assert.equal((await call('PATCH', '/api/backends/custom/witness-llm', { cookie: adminCookie, body: { key: KEY } })).status, 200);
-  assert.deepEqual(dbApi.getSecret(row.id)!.grants, [{ scope_kind: 'backend', scope_ref: 'witness-llm' }]);
+  assert.deepEqual(dbApi.getSecret(row.id)!.conditions, [{ kind: 'backend', ref: 'witness-llm' }]);
 
   // Shared on purpose with a project: the rotation changes the value only.
   dbApi.removeSecretGrant(row.id, 'backend', 'witness-llm');
@@ -307,7 +307,7 @@ test('removing a backend answers what left the vault: neither a shared secret no
     env: { ANTHROPIC_BASE_URL: 'https://hand.example.com', ANTHROPIC_AUTH_TOKEN: { secret } }, defaultModel: null, models: [],
   });
   for (const name of ['TEAM_SHARED_KEY', 'BACKEND_HAND_SHARED_API_KEY']) {
-    const shared = createSecret({ name, value: KEY, grants: [{ scope_kind: 'global', scope_ref: null }] });
+    const shared = createSecret({ name, value: KEY, grants: [{ scope_kind: 'everyone', scope_ref: null }] });
     writeFileSync(join(HOME, 'backends', 'hand-shared.json'), profile(name));
     const out = await call('DELETE', '/api/backends/custom/hand-shared', { cookie: adminCookie });
     assert.equal(out.status, 200, out.text);

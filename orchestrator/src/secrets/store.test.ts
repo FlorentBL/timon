@@ -53,7 +53,7 @@ test('the public projection never carries the value, sealed or clear', () => {
   assert.ok(!serialized.includes('super-secret-value'), 'a plaintext value leaked out of the projection');
   assert.ok(!serialized.includes('enc:1:'), 'the sealed envelope leaked out of the projection');
   assert.equal(created.configured, true);
-  assert.deepEqual(created.grants, [{ scope_kind: 'global', scope_ref: null }]);
+  assert.deepEqual(created.grants, [{ scope_kind: 'everyone', scope_ref: null }]);
 });
 
 test('the stored row is sealed, and only the daemon reads it back', () => {
@@ -113,15 +113,15 @@ test('granting a scope that another secret of the same name already holds is ref
 });
 
 test('updating a secret does not collide with itself', () => {
-  const first = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'global'))!;
+  const first = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'everyone'))!;
   const updated = updateSecret(first.id, { note: 'still me', grants: ['global'] });
   assert.equal(updated.id, first.id);
   assert.equal(updated.note, 'still me');
-  assert.deepEqual(updated.grants, [{ scope_kind: 'global', scope_ref: null }]);
+  assert.deepEqual(updated.grants, [{ scope_kind: 'everyone', scope_ref: null }]);
 });
 
 test('renaming or expanding grants into an occupied name+scope is refused', () => {
-  const occupied = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'global'))!;
+  const occupied = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'everyone'))!;
   const other = createSecret({ name: 'OTHER_DUP', value: 'v', grants: ['project:umbrella'] });
   assert.throws(
     () => updateSecret(other.id, { name: 'DUP_TOKEN', grants: ['global'] }),

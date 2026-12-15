@@ -48,7 +48,7 @@ function startMock(): Promise<{ url: string; seen: Seen[]; close: () => Promise<
   const seen: Seen[] = [];
   const secrets = [
     { id: 'id-global', name: 'GITHUB_TOKEN', mode: 'inject', configured: true, note: null, broker_spec: null,
-      grants: [{ scope_kind: 'global', scope_ref: null }], created_at: 1, updated_at: 1 },
+      grants: [{ scope_kind: 'everyone', scope_ref: null }], created_at: 1, updated_at: 1 },
     { id: 'id-daemon', name: 'VAPID_PRIVATE_KEY', mode: 'inject', configured: true, note: null, broker_spec: null,
       grants: [], created_at: 1, updated_at: 1 },
   ];
@@ -63,6 +63,15 @@ function startMock(): Promise<{ url: string; seen: Seen[]; close: () => Promise<
         if (url.startsWith('/api/secrets?') || url === '/api/secrets') {
           if (req.method === 'GET') return void res.end(JSON.stringify({ secrets }));
           return void res.end(JSON.stringify({ ...secrets[0], name: JSON.parse(body || '{}').name }));
+        }
+        if (url.startsWith('/api/secrets/effective')) {
+          return void res.end(JSON.stringify({
+            effective: [{ name: 'GITHUB_TOKEN', secret_id: 'id-global', usage: 'inject', via: 'everyone', shadowed: [], configured: true, expired: false, expires_at: null, last_used_at: null }],
+            not_received: [{ name: 'RESERVED_KEY', secret_id: 'id-r', usage: 'inject', reason: 'backend_condition', backends: ['claude'], configured: true, expires_at: null }],
+          }));
+        }
+        if (url.includes('/conditions')) {
+          return void res.end(JSON.stringify({ name: 'GITHUB_TOKEN', mode: 'inject', grants: [{ scope_kind: 'everyone', scope_ref: null }], conditions: [{ kind: 'backend', ref: 'claude' }], expired: false }));
         }
         if (url.includes('/grants')) {
           return void res.end(JSON.stringify({ name: 'GITHUB_TOKEN', grants: [{ scope_kind: 'agent', scope_ref: 'a.coder' }] }));
@@ -145,7 +154,7 @@ test('list prints scopes and never a value', async () => {
   try {
     const r = await runTimon(['secret', 'list'], env(mock.url));
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /GITHUB_TOKEN\s+inject\s+set\s+global/);
+    assert.match(r.stdout, /GITHUB_TOKEN\s+inject\s+set\s+everyone/);
     assert.match(r.stdout, /VAPID_PRIVATE_KEY.*daemon only/);
     assert.ok(!r.stdout.includes(VALUE));
   } finally { await mock.close(); }
@@ -182,5 +191,59 @@ test('rekey reports the rotation', async () => {
     const r = await runTimon(['secret', 'rekey'], env(mock.url));
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /rekeyed 2 secret\(s\)/);
+  } finally { await mock.close(); }
+});
+
+test('the new syntax: everyone, plugin:, --only-backend and --expires reach the daemon as conditions', async () => {
+  const mock = await startMock();
+  try {
+    const set = await runTimon(
+      ['secret', 'set', 'NEW_TOKEN', '--scope', 'everyone', '--only-backend', 'claude', '--expires', '2031-01-31T00:00:00Z', '--stdin'],
+      env(mock.url), `${VALUE}\n`,
+    );
+    assert.equal(set.code, 0, set.stderr);
+    const post = mock.seen.find((s) => s.method === 'POST' && s.url === '/api/secrets')!;
+    const sent = JSON.parse(post.body) as { grants: string[]; conditions: { kind: string; ref: string }[] };
+    assert.deepEqual(sent.grants, ['everyone']);
+    assert.deepEqual(sent.conditions, [
+      { kind: 'backend', ref: 'claude' },
+      { kind: 'expires_at', ref: String(Date.parse('2031-01-31T00:00:00Z')) },
+    ]);
+
+    // The old spelling still matches the row that holds `everyone`: it is replaced, not duplicated.
+    const again = await runTimon(['secret', 'set', 'GITHUB_TOKEN', '--scope', 'global', '--stdin'], env(mock.url), VALUE);
+    assert.equal(again.code, 0, again.stderr);
+    assert.match(again.stdout, /replaced GITHUB_TOKEN/);
+
+    const bad = await runTimon(['secret', 'set', 'BAD_DATE', '--expires', 'next week', '--stdin'], env(mock.url), VALUE);
+    assert.equal(bad.code, 64);
+    assert.match(bad.stderr, /ISO date/);
+
+    const cond = await runTimon(['secret', 'grant', 'GITHUB_TOKEN', '--only-backend', 'claude'], env(mock.url));
+    assert.equal(cond.code, 0, cond.stderr);
+    const addCondition = mock.seen.find((s) => s.method === 'POST' && s.url === '/api/secrets/id-global/conditions')!;
+    assert.deepEqual(JSON.parse(addCondition.body), { kind: 'backend', ref: 'claude' });
+    assert.match(cond.stdout, /only on claude/);
+
+    const lift = await runTimon(['secret', 'revoke', 'GITHUB_TOKEN', '--expires'], env(mock.url));
+    assert.equal(lift.code, 0, lift.stderr);
+    assert.ok(mock.seen.some((s) => s.method === 'DELETE' && s.url === '/api/secrets/id-global/conditions?kind=expires_at'));
+  } finally { await mock.close(); }
+});
+
+test('effective asks the route for the target and prints names and reasons, nothing else', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runTimon(['secret', 'effective', '--agent', 'acme.coder', '--project', 'acme', '--backend', 'codex'], env(mock.url));
+    assert.equal(r.code, 0, r.stderr);
+    const get = mock.seen.find((s) => s.url.startsWith('/api/secrets/effective'))!;
+    assert.equal(get.method, 'GET');
+    assert.equal(get.url, '/api/secrets/effective?agent=acme.coder&project=acme&backend=codex');
+    assert.match(r.stdout, /GITHUB_TOKEN\s+variable · via everyone/);
+    assert.match(r.stdout, /RESERVED_KEY\s+only on another backend \(claude\)/);
+    const json = await runTimon(['secret', 'effective', '--plugin', 'acme', '--json'], env(mock.url));
+    assert.equal(json.code, 0, json.stderr);
+    assert.equal((JSON.parse(json.stdout) as { effective: unknown[] }).effective.length, 1);
+    assert.ok(mock.seen.some((s) => s.url === '/api/secrets/effective?plugin=acme'));
   } finally { await mock.close(); }
 });

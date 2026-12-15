@@ -842,7 +842,7 @@ export type RemoveResult = {
   webhooks: string[];
   /** `<plugin id>/<host>` of every host its `pluginPolicy.http.byPlugin` entry opened, now closed. */
   httpHosts: string[];
-  /** `<plugin id>/<secret name>` of every vault entry granted to it (`agent:plugin:<id>`), grant now withdrawn. */
+  /** `<plugin id>/<secret name>` of every vault entry granted to it (`plugin:<id>`), grant now withdrawn. */
   secretGrants: string[];
   /** Ids whose `pluginPolicy.spawn.approved` entry was withdrawn: the plugin and the children it took. */
   spawnApprovals: string[];
@@ -863,7 +863,7 @@ export type RemoveResult = {
  *  Except its webhooks' secrets (TODO #529): a package republished under the
  *  same id, by another author included, would otherwise receive the calls signed for
  *  the old one, on behalf of the account that had generated the secret. Nor the vault's
- *  `agent:plugin:<id>` grants (TODO #659): they name the id, not the package,
+ *  `plugin:<id>` grants (TODO #659): they name the id, not the package,
  *  and would otherwise read those secrets for the first comer who republishes that id. Nor its
  *  "global secret only" cards (TODO #661): their Grant button would grant the
  *  secret to the id, hence to the next package published under that id. Nor its per-id

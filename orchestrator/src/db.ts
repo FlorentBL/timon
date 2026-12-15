@@ -60,12 +60,14 @@ import { extractSearchFragments, toMissionFtsQuery } from './mission-search.js';
 import { missionOriginSql, type MissionOrigin, type MissionOriginFilter } from './mission-origin.js';
 import type { MissionTitleOrigin, MissionTitleSource } from './mission-title-source.js';
 import {
+  canonicalScope,
+  isSecretConditionKind,
   isSecretMode,
-  isSecretScopeKind,
   isValidSecretName,
+  type SecretCondition,
+  type SecretConditionKind,
   type SecretGrant,
   type SecretMode,
-  type SecretScopeKind,
 } from './secrets/resolve.js';
 import { parseBrokerSpec } from './secrets/broker-spec.js';
 import { renameAgentInEventFilter } from './triggers/filter.js';
@@ -823,11 +825,11 @@ CREATE INDEX IF NOT EXISTS idx_secrets_name ON secrets(name);
 -- Who may receive a secret. NO row at all = the daemon alone, which is the
 -- default and the correct state for the VAPID key or the remote master (§5.2).
 -- Grants add up: project:x AND agent:y on the same secret both open access.
--- Except 'backend': a reservation, intersected with the others (secrets/resolve.ts).
+-- Grants are the audience only; the conditions on it live in secret_restrictions.
 CREATE TABLE IF NOT EXISTS secret_grants (
   secret_id   TEXT NOT NULL,
-  scope_kind  TEXT NOT NULL,              -- 'global' | 'project' | 'agent' | 'backend'
-  scope_ref   TEXT,                       -- project slug, agent name, backend id, NULL if global
+  scope_kind  TEXT NOT NULL,              -- 'everyone' | 'project' | 'agent' | 'plugin' ('global' and 'backend' are legacy, migrated below)
+  scope_ref   TEXT,                       -- project slug, agent name, plugin id, NULL if everyone
   PRIMARY KEY (secret_id, scope_kind, scope_ref),
   FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
 );
@@ -836,6 +838,20 @@ CREATE TABLE IF NOT EXISTS secret_grants (
 -- per click on the UI. COALESCE gives NULL a comparable value.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_secret_grants
   ON secret_grants(secret_id, scope_kind, COALESCE(scope_ref, ''));
+
+-- Conditions on a secret's audience, a separate axis from who it is for
+-- (secrets/resolve.ts). 'backend': the key reaches only that backend's process,
+-- ref = backend id. 'expires_at': ref = ms epoch after which nobody receives it.
+-- The date lives in the ref column rather than a column of secrets so that every
+-- condition is one row of one table, added and withdrawn the same way, and a
+-- later kind needs no schema change.
+CREATE TABLE IF NOT EXISTS secret_restrictions (
+  secret_id TEXT NOT NULL,
+  kind      TEXT NOT NULL,                -- 'backend' | 'expires_at'
+  ref       TEXT NOT NULL,
+  PRIMARY KEY (secret_id, kind, ref),
+  FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
+);
 
 -- Access journal (SECRETS-VAULT.md §8). One row per injection resolution and
 -- per broker call, answering the two questions the vault exists for: who read
@@ -858,6 +874,32 @@ CREATE TABLE IF NOT EXISTS secret_access (
 CREATE INDEX IF NOT EXISTS idx_secret_access_secret ON secret_access(secret_id, at DESC);
 CREATE INDEX IF NOT EXISTS idx_secret_access_at ON secret_access(at);
 `);
+
+// Secrets refonte, model with two axes: `global` becomes `everyone`,
+// `agent:plugin:<id>` becomes `plugin:<id>`, and a `backend:<id>` grant becomes
+// a `backend` condition. Idempotent (a second run finds nothing to move), and
+// the old spellings stay accepted on every write path, which migrates them on
+// the way in. UPDATE OR IGNORE then DELETE: a row whose converted form already
+// exists is simply dropped, the access it gave is already given.
+/**
+ * Run at boot, below, and again by the migration's own test on rows written in
+ * the old spelling.
+ */
+export function migrateSecretScopes(): void {
+  db.transaction(() => {
+    db.exec(`
+      INSERT OR IGNORE INTO secret_restrictions (secret_id, kind, ref)
+        SELECT secret_id, 'backend', scope_ref FROM secret_grants WHERE scope_kind = 'backend' AND scope_ref IS NOT NULL AND scope_ref <> '';
+      DELETE FROM secret_grants WHERE scope_kind = 'backend';
+      UPDATE OR IGNORE secret_grants SET scope_kind = 'everyone', scope_ref = NULL WHERE scope_kind = 'global';
+      DELETE FROM secret_grants WHERE scope_kind = 'global';
+      UPDATE OR IGNORE secret_grants SET scope_kind = 'plugin', scope_ref = substr(scope_ref, 8)
+        WHERE scope_kind = 'agent' AND scope_ref LIKE 'plugin:_%';
+      DELETE FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref LIKE 'plugin:%';
+    `);
+  })();
+}
+migrateSecretScopes();
 
 // T.1 — ui_layout PK (owner, scope). SQLite cannot widen a PRIMARY KEY, so
 // existing installs rebuild the table once. Rows already stored become the
@@ -5398,7 +5440,7 @@ export type SecretAccessInput = {
 };
 
 /** What the resolver consumes: a row plus the grants attached to it. */
-export type SecretWithGrants = SecretRow & { grants: SecretGrantRow[] };
+export type SecretWithGrants = SecretRow & { grants: SecretGrantRow[]; conditions: SecretCondition[] };
 
 export const USER_STATUSES = ['invited', 'active', 'disabled'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
@@ -10661,7 +10703,7 @@ export const dbApi = {
   // No accessor here ever decrypts: `value_enc` goes in and out sealed. The
   // callers that need the plaintext open it themselves, at the last moment.
 
-  /** Every secret, grants attached — the input shape of `resolveSecretsFor`. */
+  /** Every secret, grants and conditions attached — the input shape of `resolveSecretsFor`. */
   listSecrets(): SecretWithGrants[] {
     const rows = db.prepare(
       `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets ORDER BY name, id`,
@@ -10674,7 +10716,19 @@ export const dbApi = {
       list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref });
       bySecret.set(g.secret_id, list);
     }
-    return rows.map((row) => ({ ...row, grants: bySecret.get(row.id) ?? [] }));
+    const conditions = db.prepare(`SELECT secret_id, kind, ref FROM secret_restrictions ORDER BY kind, ref`)
+      .all() as (SecretCondition & { secret_id: string })[];
+    const conditionsBySecret = new Map<string, SecretCondition[]>();
+    for (const c of conditions) {
+      const list = conditionsBySecret.get(c.secret_id) ?? [];
+      list.push({ kind: c.kind, ref: c.ref });
+      conditionsBySecret.set(c.secret_id, list);
+    }
+    return rows.map((row) => ({
+      ...row,
+      grants: bySecret.get(row.id) ?? [],
+      conditions: conditionsBySecret.get(row.id) ?? [],
+    }));
   },
 
   getSecret(id: string): SecretWithGrants | undefined {
@@ -10682,7 +10736,15 @@ export const dbApi = {
       `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets WHERE id=?`,
     ).get(id) as SecretRow | undefined;
     if (!row) return undefined;
-    return { ...row, grants: this.listSecretGrants(id) };
+    return { ...row, grants: this.listSecretGrants(id), conditions: this.listSecretConditions(id) };
+  },
+
+  /** When each secret last served a mission or the broker (ms epoch), from the journal. Never a value. */
+  secretLastUsed(): Map<string, number> {
+    const rows = db.prepare(
+      `SELECT secret_id, MAX(at) AS at FROM secret_access WHERE outcome = 'ok' AND kind IN ('inject', 'broker') GROUP BY secret_id`,
+    ).all() as { secret_id: string; at: number }[];
+    return new Map(rows.map((r) => [r.secret_id, r.at]));
   },
 
   /** `plugin:<id>` when a plugin deposited this secret, `null` for any other. Never part of `SecretRow`. */
@@ -10766,6 +10828,7 @@ export const dbApi = {
   deleteSecret(id: string): boolean {
     const tx = db.transaction((secretId: string) => {
       db.prepare(`DELETE FROM secret_grants WHERE secret_id=?`).run(secretId);
+      db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=?`).run(secretId);
       return db.prepare(`DELETE FROM secrets WHERE id=?`).run(secretId).changes;
     });
     const deleted = tx(id) > 0;
@@ -10779,18 +10842,60 @@ export const dbApi = {
     ).all(secretId) as SecretGrantRow[];
   },
 
-  /** Idempotent: re-granting an existing scope is a no-op, not a duplicate row. */
-  addSecretGrant(secretId: string, scopeKind: SecretScopeKind, scopeRef: string | null = null): void {
-    if (!isSecretScopeKind(scopeKind)) throw new Error(`invalid secret scope: ${scopeKind}`);
+  /**
+   * Idempotent: re-granting an existing scope is a no-op, not a duplicate row.
+   * The legacy spellings are understood here, so no caller can store one:
+   * `global` is `everyone`, `agent:plugin:<id>` is `plugin:<id>`, and
+   * `backend:<id>` becomes a backend condition instead of a grant.
+   */
+  addSecretGrant(secretId: string, scopeKind: string, scopeRef: string | null = null): void {
     // A `project`/`agent` grant without a reference would name nobody, and
     // `secretScopeFor` ignores it — so refuse it here rather than store a row
     // that can never match.
-    const ref = scopeKind === 'global' ? null : (scopeRef ?? '').trim();
-    if (scopeKind !== 'global' && !ref) throw new Error(`scope ${scopeKind} requires a reference`);
+    const scope = canonicalScope(String(scopeKind), scopeRef);
+    if (!scope) {
+      const known = ['project', 'agent', 'plugin', 'backend'].includes(String(scopeKind).trim());
+      throw new Error(known ? `scope ${String(scopeKind)} requires a reference` : `invalid secret scope: ${String(scopeKind)}`);
+    }
+    if ('condition' in scope) {
+      this.addSecretCondition(secretId, scope.condition.kind, scope.condition.ref);
+      return;
+    }
     db.prepare(
       `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref) VALUES (?, ?, ?)
        ON CONFLICT DO NOTHING`,
-    ).run(secretId, scopeKind, ref);
+    ).run(secretId, scope.grant.scope_kind, scope.grant.scope_ref);
+  },
+
+  listSecretConditions(secretId: string): SecretCondition[] {
+    return db.prepare(`SELECT kind, ref FROM secret_restrictions WHERE secret_id=? ORDER BY kind, ref`)
+      .all(secretId) as SecretCondition[];
+  },
+
+  /** Idempotent. `expires_at` is single-valued: use `setSecretExpiry` to move it. */
+  addSecretCondition(secretId: string, kind: SecretConditionKind, ref: string): void {
+    if (!isSecretConditionKind(kind)) throw new Error(`invalid secret condition: ${String(kind)}`);
+    const value = String(ref ?? '').trim();
+    if (!value) throw new Error(`condition ${kind} requires a reference`);
+    if (kind === 'expires_at' && !/^\d+$/.test(value)) throw new Error('condition expires_at requires a millisecond timestamp');
+    db.prepare(`INSERT INTO secret_restrictions (secret_id, kind, ref) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`)
+      .run(secretId, kind, value);
+  },
+
+  /** With no `ref`, every condition of that kind. */
+  removeSecretCondition(secretId: string, kind: SecretConditionKind, ref: string | null = null): boolean {
+    const sql = ref === null
+      ? `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=?`
+      : `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=? AND ref=?`;
+    return db.prepare(sql).run(...(ref === null ? [secretId, kind] : [secretId, kind, ref])).changes > 0;
+  },
+
+  /** Replace the expiry of a secret (ms epoch), or lift it with `null`. */
+  setSecretExpiry(secretId: string, at: number | null): void {
+    db.transaction(() => {
+      db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).run(secretId);
+      if (at !== null) this.addSecretCondition(secretId, 'expires_at', String(Math.trunc(at)));
+    })();
   },
 
   /**
@@ -10822,12 +10927,15 @@ export const dbApi = {
     return replaced;
   },
 
-  removeSecretGrant(secretId: string, scopeKind: SecretScopeKind, scopeRef: string | null = null): boolean {
-    const ref = scopeKind === 'global' ? null : scopeRef;
+  removeSecretGrant(secretId: string, scopeKind: string, scopeRef: string | null = null): boolean {
+    const scope = canonicalScope(String(scopeKind), scopeRef);
+    if (!scope) return false;
+    if ('condition' in scope) return this.removeSecretCondition(secretId, scope.condition.kind, scope.condition.ref);
+    const ref = scope.grant.scope_ref;
     const sql = ref === null
       ? `DELETE FROM secret_grants WHERE secret_id=? AND scope_kind=? AND scope_ref IS NULL`
       : `DELETE FROM secret_grants WHERE secret_id=? AND scope_kind=? AND scope_ref=?`;
-    const args = ref === null ? [secretId, scopeKind] : [secretId, scopeKind, ref];
+    const args = ref === null ? [secretId, scope.grant.scope_kind] : [secretId, scope.grant.scope_kind, ref];
     return db.prepare(sql).run(...args).changes > 0;
   },
 
@@ -10840,7 +10948,7 @@ export const dbApi = {
     return db.prepare(`DELETE FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref = ?`).run(agent).changes;
   },
 
-  /** The distinct names agent-scope grants point at, plugin addresses included. */
+  /** The distinct names agent-scope grants point at. */
   listSecretGrantAgents(): string[] {
     return (db.prepare(`SELECT DISTINCT scope_ref FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref IS NOT NULL`)
       .all() as Array<{ scope_ref: string }>).map((r) => r.scope_ref);
