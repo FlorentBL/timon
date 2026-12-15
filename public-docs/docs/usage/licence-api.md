@@ -18,7 +18,9 @@ the list, and find the **License key** block. It shows what this installation
 runs on: **Free**, or your plan with its end date. Paste the activation key you
 received and click **Activate**; once a licence is installed, the same field
 replaces it. Entering another key forgets what belonged to the previous one on
-this machine, including its machine name.
+this machine, including its machine name. If the new key grants less than the
+installed licence (fewer accounts, fewer modules or plugins, no White Label),
+Timon asks you to confirm before replacing it.
 
 Only an administrator account gets the field; other accounts see the state.
 **License details** opens the **License** screen, next to **Profile**, where

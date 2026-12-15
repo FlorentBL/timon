@@ -52,6 +52,35 @@ Full access widens what an agent misled by what it reads (a web page, an issue, 
 
 When the fence refuses a path to such a mission, the chat names **the protection of Timon's files**, the path, and the one setting that lifts it: setting the **Mode** to **Off**, which removes the protection for every mission.
 
+## Missions of other accounts
+
+On an installation with [several accounts](multi-user.md), a mission started by an account that is not a superadmin runs **confined**. Its fence is stricter than the one above, whatever its permission mode:
+
+- your home folder is closed, for reading too, except the mission's working folder and repository, its agent's and project's extra folders, the folders where its AI CLI and Node.js are installed (read-only), and your git settings (read-only);
+- the folders of the other projects Timon knows are closed, even inside a folder the mission may read;
+- Unix sockets stay closed, even with an exception that allows them: Docker, `ssh-agent` and the session bus would run what the mission asks for outside the fence;
+- **Bypass** gives no full access: the mission keeps this fence;
+- it never uses the sign-in of the AI CLI on this computer (`~/.claude`, `~/.codex`… or the sign-in made in Timon on the provider's **This computer** row), which belongs to you and holds your conversations: it runs on a [subscription account](subscription-accounts.md), and its working folder cannot be your whole home folder.
+
+The confinement follows the account, not the screen it started from: a mission that account delegates to another agent, its Kanban tasks, its routines and a resumed conversation are confined too.
+
+Timon never starts such a mission without that guarantee. It refuses it, and the chat says what is missing, when:
+
+| System | Missions of other accounts |
+| --- | --- |
+| Linux 6.12 or later, with Landlock | Confined. |
+| Linux 6.2 to 6.11, with Landlock | Confined, except that a mission can send signals to your other programs (stop them, for example). |
+| Linux 5.19 to 6.1 | Refused: there a mission could empty a file it cannot read. |
+| macOS | Confined, except that a mission can send signals to your other programs and ask your login keychain for an item it holds. |
+| Linux without Landlock, Windows | Refused. |
+| Any system, with the **Mode** set to **Off** | Refused. |
+
+It is also refused when the mission would run on this computer's own sign-in of its AI CLI, or when its agent's working folder is your whole home folder: give the account a subscription account, and its agent a project folder. A refused Kanban task is blocked with the same reason.
+
+Still open to a confined mission, as to any program on your computer: the network (the internet, your local network, and Timon's interface, where it acts with its account's permissions), the shared temporary folders (`/tmp`), and the system files every account of the computer may read. The extra folders and exceptions a person allowed to change them has given its agent or project still apply: review them before you let other accounts use that agent. **Settings › System › Security**, row **Other accounts' missions**, and `timon doctor`, line `other accounts`, say what this computer gives them, and list these limits.
+
+Superadmins, and the jobs of a plugin, are not confined: their missions get the fence above. An installation with one account is unchanged, since its account is a superadmin. To trust every account like a superadmin, set `host.isolation.accounts` to `trusted` in `timon.config.json` (see the [configuration reference](../installation/config-reference.md)); there is no switch for it in the app, and a mission can neither read nor change that file. Account permissions then no longer hold against their missions.
+
 ## What it does not cover
 
 The fence protects Timon and your computer from a mission. It does not make what the mission writes safe to run:
@@ -70,7 +99,7 @@ The fence protects Timon and your computer from a mission. It does not make what
 - **Required**: Timon refuses to start a mission it cannot fence. The chat says why, and a Kanban task is blocked with the same reason.
 - **Off**: missions are never fenced. Timon asks you to confirm.
 
-The same setting is `host.isolation.filesystem` in `timon.config.json` (`auto`, `enforce` or `off`, see the [configuration reference](../installation/config-reference.md)). On an installation with [several accounts](multi-user.md), choose **Required**: in Automatic mode, a computer that cannot fence missions still runs them, and account permissions then do not hold against a mission.
+The same setting is `host.isolation.filesystem` in `timon.config.json` (`auto`, `enforce` or `off`, see the [configuration reference](../installation/config-reference.md)). On an installation with [several accounts](multi-user.md), the missions of accounts that are not superadmins never depend on this mode: they are [confined](#missions-of-other-accounts), or refused where they cannot be. The mode decides for the superadmins' own missions.
 
 ## Exceptions
 
@@ -176,4 +205,4 @@ Covered: `npx`, `pnpm dlx` and `uvx`. Not covered: `yarn dlx`, `bunx`, Deno's `n
 
 ## Windows
 
-There, missions run with your full account, as before: a mission can read Timon's private files, including the operator token and the vault key. What keeps a mission in its project in **auto** mode is then only the AI CLI's own options: Claude Code asks before it writes outside the project, Codex runs its own sandbox, GitHub Copilot refuses paths outside the project folders unless its safety review judges them safe, and Grok refuses only a short list of dangerous commands (see [Permission modes on Codex, GitHub Copilot and Grok](agents.md#permission-modes-on-codex-github-copilot-and-grok)). On a computer only you use, that matches what a CLI started in your own terminal can do. On an installation with several accounts, it means anyone who may start missions can reach more than their permissions allow: set the mode to **Required**, so that such a computer refuses missions, or give the **Spawn missions** permission only to people you would trust with the whole installation. Separating people for real then takes separate operating-system accounts, or separate computers.
+There, missions run with your full account, as before: a mission can read Timon's private files, including the operator token and the vault key. What keeps a mission in its project in **auto** mode is then only the AI CLI's own options: Claude Code asks before it writes outside the project, Codex runs its own sandbox, GitHub Copilot refuses paths outside the project folders unless its safety review judges them safe, and Grok refuses only a short list of dangerous commands (see [Permission modes on Codex, GitHub Copilot and Grok](agents.md#permission-modes-on-codex-github-copilot-and-grok)). On a computer only you use, that matches what a CLI started in your own terminal can do. On an installation with several accounts, such a computer refuses the missions of accounts that are not superadmins ([Missions of other accounts](#missions-of-other-accounts)): only superadmins can start missions there. Letting other people run missions then takes a computer that can confine them (Linux 6.2 or later with Landlock, or macOS), or separate operating-system accounts.

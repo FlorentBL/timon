@@ -291,6 +291,8 @@ export type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProjectInput, PluginProjectOrigin,
   PluginProjectPatch, PluginProjectRoles, PluginProjectUpdatedEvent, PluginProjectWarning,
   PluginProjectWrite, PluginRoleInput, PluginRoleSpec, PluginWorkspace,
+  PluginProjectRole, PluginProjectAction, PluginProjectGrant, PluginProjectAccess, PluginProjectAccessVia,
+  PluginProjectMembershipHandle, PluginProjectMembershipSource,
 } from './contract/projects.js';
 export type {
   PluginSeriesErrorCode, PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput,
@@ -369,9 +371,13 @@ export type {
  */
 export type {
   PluginAccountChange,
+  PluginAccountOperation,
   PluginAccountProvider,
   PluginAccountUser,
+  PluginAuditDetail,
   PluginAuditEntry,
+  PluginAuditQuery,
+  PluginAuditValue,
   PluginBackendAccount,
   PluginDirectoryEntry,
   PluginDirectoryViewer,
@@ -379,6 +385,7 @@ export type {
   PluginPermissionAction,
   PluginPermissionCatalog,
   PluginPermissionChoice,
+  PluginPermissionExplanation,
   PluginPermissionSource,
   PluginPermissionSourceHandle,
   PluginProviderAccount,
