@@ -15,7 +15,14 @@
  *    account connector, no computer use, no pre-allowed tool;
  *  - an optional set of structured GitHub issue tools, with the repository
  *    and account fixed at spawn and no model access to a shell;
- *  - a backend that can guarantee it, or a refusal. Never a writable fallback.
+ *  - a backend that can guarantee it, or a refusal. Never a writable fallback;
+ *  - a conversation of its own: never the agent's latest session, which may be
+ *    another person's, or another peer's under a plugin's shared owner;
+ *  - nothing the agent learned or the user wrote about it (memory rules,
+ *    pitfalls, digest, SOUL.md, identity docs, global instructions, vault), no
+ *    memory folder and no extra folder: only its trade, the role, directives,
+ *    system prompt and skills;
+ *  - no web tool, and no end-of-mission capture into memory.
  */
 import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
@@ -31,6 +38,13 @@ import { config } from './config/load.js';
 import { getHost } from './host/index.js';
 import { nodeRuntime } from './host/node-runtime.js';
 import type { PluginReadOnlyMissionOptions } from './plugins/sdk-contract/missions.js';
+
+/**
+ * The web tools a read-only mission is refused, in the names `disallowed_tools` carries: Claude
+ * Code's own, which a provider that knows a web tool of its own reads as asking for it off too
+ * (Codex's `web_search`).
+ */
+export const READ_ONLY_WEB_TOOLS: readonly string[] = Object.freeze(['WebFetch', 'WebSearch']);
 
 /** Key of the mark in a mission's source meta. */
 export const READ_ONLY_META_KEY = 'timon_read_only';
@@ -76,6 +90,14 @@ export function readOnlySource(sourceMeta: string | null | undefined): ReadOnlyM
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a mission's source meta carries the read-only mark, in either form: a scoped
+ * mark guards a mission exactly like a plain one. Malformed JSON carries none.
+ */
+export function isReadOnlySource(sourceMeta: string | null | undefined): boolean {
+  return readOnlySource(sourceMeta) !== false;
 }
 
 /**

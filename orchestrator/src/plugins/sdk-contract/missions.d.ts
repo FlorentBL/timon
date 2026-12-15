@@ -9,6 +9,15 @@ export type MissionTitleOrigin = Readonly<{
 }>;
 /** Where a mission's title comes from, by decreasing authority. */
 export type MissionTitleSource = 'manual' | 'preset' | 'native' | 'generated';
+/**
+ * API 32 — the work comes from another machine (a paired peer, a Room): its
+ * brief was written where this machine's operator cannot read it. `machine`
+ * names that machine for the audit and the refusals (printable, one line,
+ * at most 200 characters).
+ */
+export type PluginRemoteOrigin = {
+    machine: string;
+};
 export type PluginMissionInput = {
     agent: string;
     mission: string;
@@ -26,6 +35,18 @@ export type PluginMissionInput = {
         media_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
         data: string;
     }[];
+    /**
+     * API 32 — the mission is caused by another machine. Timon marks it remote
+     * for its whole life, and for whatever it starts in turn: it runs only
+     * inside the strict fence, whoever owns it, and its Timon token only reads
+     * and notifies. Where this machine cannot apply that fence fully (Windows,
+     * no fence, Landlock below ABI 3, isolation off, an agent in
+     * `bypassPermissions`, a Unix socket exception), the spawn is refused with
+     * `remote_execution_refused`, never run unfenced. Check
+     * `ctx.system.remoteExecution()` before offering the machine to a peer. The
+     * mark only tightens: nothing in `meta` can set or lift it.
+     */
+    remote?: PluginRemoteOrigin;
 } & PluginMissionSpawnOverrides;
 /** `ctx.mcp.issueToken` input. `ttl` in milliseconds, 60 s to 24 h, default 1 h. */
 export type PluginMcpTokenInput = {
@@ -46,7 +67,9 @@ export type PluginMcpToken = {
     scopes: string[];
     path: string;
 };
-export type PluginMissionErrorCode = 'invalid' | 'not_found' | 'forbidden' | 'not_running' | 'turn_in_progress' | 'backend_exhausted' | 'override_denied' | 'failed';
+export type PluginMissionErrorCode = 'invalid' | 'not_found' | 'forbidden' | 'not_running' | 'turn_in_progress' | 'backend_exhausted' | 'override_denied' | 'failed'
+/** API 32 — a `remote` spawn this machine cannot run under the strict fence. */
+ | 'remote_execution_refused';
 export type PluginMissionSendResult = {
     /** `true` when the process had died and the mission was resumed in place (same id, same session). */
     resumed: boolean;

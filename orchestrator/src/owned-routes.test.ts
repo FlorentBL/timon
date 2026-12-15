@@ -88,7 +88,9 @@ test('HTTP mutations on missions / workflows / cards are viewer-scoped', () => {
       // Mission-token routes (`/done`, `/proposals`) authenticate by the
       // mission that owns the node instead — explicit 401/403 on missionId.
       if (/req\.auth\?\.missionId/.test(body)) continue;
-      if (/\bscopedDb\(|\bownedMissionOr404\(/.test(body)) continue;
+      // `reachable` (share-routes.ts) reads the mission through `missionAccess`,
+      // the owner rule of `getMission` plus a share that still holds.
+      if (/\bscopedDb\(|\bownedMissionOr404\(|\bmissionAccess\(|\breachable\(/.test(body)) continue;
       misses.push(`${relative(process.cwd(), file)}: ${verb.toUpperCase()} ${path}`);
     }
   }

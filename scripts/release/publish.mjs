@@ -61,7 +61,7 @@ import { CHANGELOG_URL, HIGHLIGHTS_HEADING, createReleaseNotes, highlightsOf } f
 import { readFragmentsAt, withUnreleased } from '../changelog-fragments.mjs';
 import {
   DEFAULT_VALID_DAYS, INSTALL_RELEASES_URL, RELEASES_URL, addInstallSignature, boundNotes, channelsFor, composeReleasesPayload,
-  isPrerelease, isVersion, p256KeyPair, releaseKeyPair, serializeEnvelope, signReleasesPayload, verifyInstallManifest, verifyReleaseManifest,
+  isPrerelease, isVersion, missingArtifactKeys, p256KeyPair, releaseKeyPair, serializeEnvelope, signReleasesPayload, verifyInstallManifest, verifyReleaseManifest,
 } from '../release-manifest.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -69,15 +69,21 @@ export const RELEASES_FILE = 'releases.json';
 export const INSTALL_RELEASES_FILE = 'releases-install.json';
 export const SUMMARY_FILE = 'build-summary.json';
 export const CHECKSUM_FILES = ['SHA256SUMS', 'SHA256SUMS.txt'];
-export const REQUIRED_OS = ['linux', 'mac', 'windows'];
+// One folder per build leg under <input>/<version>/. The three legs a release
+// has always carried keep their plain OS folder; the others are <os>-<arch>.
+// The summary inside must name the same OS and architecture, so a Mac Intel
+// build can never be filed (and keyed) as the Apple Silicon one.
+export const REQUIRED_BUILDS = [
+  { dir: 'linux', os: 'linux', arch: 'x64' },
+  { dir: 'linux-arm64', os: 'linux', arch: 'arm64' },
+  { dir: 'mac', os: 'mac', arch: 'arm64' },
+  { dir: 'mac-x64', os: 'mac', arch: 'x64' },
+  { dir: 'windows', os: 'windows', arch: 'x64' },
+];
 export const ED25519_KEY_ENV = 'TIMON_RELEASE_ED25519_KEY';
 export const P256_KEY_ENV = 'TIMON_RELEASE_P256_KEY';
 export const REPO_ENV = 'GITHUB_REPOSITORY';
 export const TOKEN_ENVS = ['GH_TOKEN', 'GITHUB_TOKEN'];
-// The clients fetch these keys by name: install.sh takes the deb, the AppImage
-// or the pkg, install.ps1 the NSIS installer. A release without one of them
-// would break that installer for everyone, so it is refused up front.
-export const REQUIRED_FORMATS = { linux: ['appimage', 'deb'], mac: ['pkg'], windows: ['nsis'] };
 // Pinned endpoints: an enterprise host set on the runner never sees the token.
 export const API_URL = 'https://api.github.com';
 export const UPLOADS_URL = 'https://uploads.github.com';
@@ -186,74 +192,76 @@ export function parseChecksums(text, where) {
 }
 
 /** The build summary of one OS folder, shape-checked. */
-export function readSummary(dir, os) {
+export function readSummary(dir, os, label = os) {
   const file = join(dir, SUMMARY_FILE);
-  if (!existsSync(file)) throw new Error(`${os}: ${SUMMARY_FILE} not found in ${dir}`);
+  if (!existsSync(file)) throw new Error(`${label}: ${SUMMARY_FILE} not found in ${dir}`);
   let summary;
-  try { summary = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error(`${os}: ${SUMMARY_FILE} is not JSON`); }
-  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) throw new Error(`${os}: ${SUMMARY_FILE} is not an object`);
+  try { summary = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error(`${label}: ${SUMMARY_FILE} is not JSON`); }
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) throw new Error(`${label}: ${SUMMARY_FILE} is not an object`);
   const summaryOs = summary.os ?? summary.platform;
-  if (summaryOs !== os) throw new Error(`${os}: ${SUMMARY_FILE} describes ${JSON.stringify(summaryOs)}, not ${os}`);
-  if (!isVersion(summary.version)) throw new Error(`${os}: ${SUMMARY_FILE} has no valid version`);
-  if (typeof summary.commit !== 'string' || !COMMIT.test(summary.commit)) throw new Error(`${os}: ${SUMMARY_FILE} has no full commit sha`);
+  if (summaryOs !== os) throw new Error(`${label}: ${SUMMARY_FILE} describes ${JSON.stringify(summaryOs)}, not ${os}`);
+  if (!isVersion(summary.version)) throw new Error(`${label}: ${SUMMARY_FILE} has no valid version`);
+  if (typeof summary.commit !== 'string' || !COMMIT.test(summary.commit)) throw new Error(`${label}: ${SUMMARY_FILE} has no full commit sha`);
   const files = summary.files ?? summary.artifacts;
-  if (!Array.isArray(files) || !files.length) throw new Error(`${os}: ${SUMMARY_FILE} lists no file`);
+  if (!Array.isArray(files) || !files.length) throw new Error(`${label}: ${SUMMARY_FILE} lists no file`);
   const names = new Set();
   const listed = files.map((entry) => {
     const { name, size, sha256 } = entry ?? {};
-    if (typeof name !== 'string' || !FILE_NAME.test(name) || name.includes('..')) throw new Error(`${os}: ${SUMMARY_FILE} lists an invalid file name`);
-    if (names.has(name)) throw new Error(`${os}: ${name} is listed twice`);
+    if (typeof name !== 'string' || !FILE_NAME.test(name) || name.includes('..')) throw new Error(`${label}: ${SUMMARY_FILE} lists an invalid file name`);
+    if (names.has(name)) throw new Error(`${label}: ${name} is listed twice`);
     names.add(name);
-    if (!Number.isSafeInteger(size) || size < 1) throw new Error(`${os}/${name}: invalid size in ${SUMMARY_FILE}`);
-    if (typeof sha256 !== 'string' || !SHA256.test(sha256)) throw new Error(`${os}/${name}: invalid sha256 in ${SUMMARY_FILE}`);
+    if (!Number.isSafeInteger(size) || size < 1) throw new Error(`${label}/${name}: invalid size in ${SUMMARY_FILE}`);
+    if (typeof sha256 !== 'string' || !SHA256.test(sha256)) throw new Error(`${label}/${name}: invalid sha256 in ${SUMMARY_FILE}`);
     return { name, size, sha256 };
   });
   return { os, version: summary.version, commit: summary.commit, arch: normalizeArch(summary.arch ?? summary.architecture), files: listed };
 }
 
 /**
- * One OS folder: every file the summary lists is a regular file of that size
+ * One build folder: every file the summary lists is a regular file of that size
  * and digest, SHA256SUMS (when present) agrees with both, and no installer
- * lies there unlisted (a summary older than its folder).
+ * lies there unlisted (a summary older than its folder). `arch`, when given, is
+ * the architecture the folder stands for: the summary must say the same.
  */
-export async function verifyOsFolder(dir, os) {
-  const summary = readSummary(dir, os);
+export async function verifyOsFolder(dir, os, { label = os, arch = null } = {}) {
+  const summary = readSummary(dir, os, label);
+  if (arch && summary.arch !== arch) throw new Error(`${label}: ${SUMMARY_FILE} describes ${summary.arch ?? 'no architecture'}, not ${arch}`);
   for (const file of summary.files) {
     const path = join(dir, file.name);
     let stat;
-    try { stat = lstatSync(path); } catch { throw new Error(`${os}/${file.name}: listed in ${SUMMARY_FILE} but missing`); }
-    if (!stat.isFile()) throw new Error(`${os}/${file.name}: not a regular file`);
-    if (stat.size !== file.size) throw new Error(`${os}/${file.name}: ${stat.size} bytes on disk, ${file.size} in ${SUMMARY_FILE}`);
-    if (await sha256File(path) !== file.sha256) throw new Error(`${os}/${file.name}: its sha256 does not match ${SUMMARY_FILE}`);
+    try { stat = lstatSync(path); } catch { throw new Error(`${label}/${file.name}: listed in ${SUMMARY_FILE} but missing`); }
+    if (!stat.isFile()) throw new Error(`${label}/${file.name}: not a regular file`);
+    if (stat.size !== file.size) throw new Error(`${label}/${file.name}: ${stat.size} bytes on disk, ${file.size} in ${SUMMARY_FILE}`);
+    if (await sha256File(path) !== file.sha256) throw new Error(`${label}/${file.name}: its sha256 does not match ${SUMMARY_FILE}`);
   }
   const checksumName = CHECKSUM_FILES.find((name) => existsSync(join(dir, name)));
   if (checksumName) {
-    const sums = parseChecksums(readFileSync(join(dir, checksumName), 'utf8'), `${os}: ${checksumName}`);
+    const sums = parseChecksums(readFileSync(join(dir, checksumName), 'utf8'), `${label}: ${checksumName}`);
     const byName = new Map(summary.files.map((file) => [file.name, file]));
     for (const [name, sha256] of sums) {
-      if (!byName.has(name)) throw new Error(`${os}: ${name} is in the checksum file but not in ${SUMMARY_FILE}`);
-      if (byName.get(name).sha256 !== sha256) throw new Error(`${os}/${name}: the checksum file and ${SUMMARY_FILE} disagree`);
+      if (!byName.has(name)) throw new Error(`${label}: ${name} is in the checksum file but not in ${SUMMARY_FILE}`);
+      if (byName.get(name).sha256 !== sha256) throw new Error(`${label}/${name}: the checksum file and ${SUMMARY_FILE} disagree`);
     }
-    for (const file of summary.files) if (isInstaller(os, file.name) && !sums.has(file.name)) throw new Error(`${os}/${file.name}: missing from the checksum file`);
+    for (const file of summary.files) if (isInstaller(os, file.name) && !sums.has(file.name)) throw new Error(`${label}/${file.name}: missing from the checksum file`);
   }
   const listed = new Set(summary.files.map((file) => file.name));
-  for (const name of readdirSync(dir)) if (isInstaller(os, name) && !listed.has(name)) throw new Error(`${os}: the installer ${name} is not listed in ${SUMMARY_FILE}`);
-  return { ...summary, dir };
+  for (const name of readdirSync(dir)) if (isInstaller(os, name) && !listed.has(name)) throw new Error(`${label}: the installer ${name} is not listed in ${SUMMARY_FILE}`);
+  return { ...summary, dir, label };
 }
 
-/** The three OS folders of `<input>/<version>`, checked against each other. */
+/** The build folders of `<input>/<version>` (REQUIRED_BUILDS), checked against each other. */
 export async function verifyBuilds(input, version) {
   const base = join(input, version);
-  if (!existsSync(base)) throw new Error(`${base} not found: download the build of every OS there first`);
-  const missing = REQUIRED_OS.filter((os) => !existsSync(join(base, os, SUMMARY_FILE)));
-  if (missing.length) throw new Error(`the release lacks ${missing.join(', ')} (no ${SUMMARY_FILE} in ${missing.map((os) => join(base, os)).join(', ')}): a channel names one version for every OS, so publishing it would withdraw the offer from those users`);
+  if (!existsSync(base)) throw new Error(`${base} not found: download the build of every OS and architecture there first`);
+  const missing = REQUIRED_BUILDS.filter((leg) => !existsSync(join(base, leg.dir, SUMMARY_FILE)));
+  if (missing.length) throw new Error(`the release lacks ${missing.map((leg) => leg.dir).join(', ')} (no ${SUMMARY_FILE} in ${missing.map((leg) => join(base, leg.dir)).join(', ')}): a channel names one version for every OS and architecture, so publishing it would withdraw the offer from those users`);
   const builds = [];
-  for (const os of REQUIRED_OS) builds.push(await verifyOsFolder(join(base, os), os));
+  for (const leg of REQUIRED_BUILDS) builds.push(await verifyOsFolder(join(base, leg.dir), leg.os, { label: leg.dir, arch: leg.arch }));
   const versions = builds.filter((build) => build.version !== version);
-  if (versions.length) throw new Error(`versions differ: expected ${version}, found ${versions.map((build) => `${build.os} ${build.version}`).join(', ')}`);
+  if (versions.length) throw new Error(`versions differ: expected ${version}, found ${versions.map((build) => `${build.label} ${build.version}`).join(', ')}`);
   // The tag, the notes and the manifests name one commit.
   const commits = new Set(builds.map((build) => build.commit));
-  if (commits.size > 1) throw new Error(`the builds come from different commits: ${builds.map((build) => `${build.os} ${build.commit.slice(0, 12)}`).join(', ')}`);
+  if (commits.size > 1) throw new Error(`the builds come from different commits: ${builds.map((build) => `${build.label} ${build.commit.slice(0, 12)}`).join(', ')}`);
   return builds;
 }
 
@@ -273,11 +281,12 @@ export function planAssets(builds, { repo, tag }) {
       assets.push({ key, os: build.os, name: file.name, asset, size: file.size, sha256: file.sha256, file: join(build.dir, file.name), url: assetUrl(repo, tag, asset) });
     }
   }
-  for (const [os, formats] of Object.entries(REQUIRED_FORMATS)) {
-    for (const format of formats) {
-      if (!assets.some((asset) => asset.os === os && asset.key.endsWith(`-${format}`))) throw new Error(`${os}: no ${format} installer; the one-line installers need it`);
-    }
-  }
+  // The updater looks its own system, architecture and format up by key, and
+  // the one-line installers fetch theirs the same way (install.sh the deb, the
+  // AppImage or the pkg of its architecture, install.ps1 the NSIS installer):
+  // a release without one of these would leave those machines with no offer.
+  const missing = missingArtifactKeys(Object.fromEntries(assets.map((asset) => [asset.key, asset])));
+  if (missing.length) throw new Error(`the release lacks the installers ${missing.join(', ')}; the updater and the one-line installers need them`);
   return assets;
 }
 

@@ -129,6 +129,26 @@ the fixed repository and checks the configured GitHub identity. The mission
 has no shell, file editor or general-purpose MCP server. Other providers refuse
 this form, including on a later fallback.
 
+## A mission another computer causes
+
+API 32. When your plugin starts a mission for another computer (a peer that sent the work), say so with `remote`:
+
+```js
+const here = await ctx.system.remoteExecution();
+if (here.state !== 'refused') {
+  await ctx.missions.spawn({ agent: 'acme.worker', mission: brief, remote: { machine: peer.name } });
+}
+```
+
+Timon then runs it in the strict fence of a mission of another account, whoever it runs for, limits what it does inside Timon to reading tasks, missions and traces and sending notifications, and marks the same way what it starts in turn (a delegated mission, a fork, a task). See [Missions another computer causes](../usage/mission-isolation.md#missions-another-computer-causes).
+
+- `machine` is a printable name of at most 200 characters, shown to the person. Anything else fails with `code: 'invalid'`.
+- Where this computer cannot fence it fully (Windows, the isolation turned off, a partial fence, an agent in **Bypass**, a Unix socket exception…), the call fails with `code: 'remote_execution_refused'`. It never runs unfenced instead.
+- Only your plugin can say it: no request, route or argument of a person sets it. Leave it out for a mission a person of this computer asked for.
+- `ctx.system.remoteExecution()` (`system:read`, a job or a signed-in request) returns `{ state, policy, reason, detail }`: `state` is `qualified`, `refused` (with `reason`) or `unisolated` (the operator accepted unfenced remote execution in `timon.config.json`). Publish it to the computers that could send work, so they can tell before they send.
+
+`ctx.kanban.add` takes the same `remote` ([Kanban sync](kanban-sync.md)).
+
 ## Traces
 
 ```js
@@ -152,4 +172,4 @@ In the browser half, `ctx.events.subscribe` accepts `mission_started` and `turn_
 
 ## Errors
 
-Failures throw `PluginMissionError` with a `code`: `invalid`, `not_found`, `forbidden`, `not_running`, `turn_in_progress`, `backend_exhausted`, `override_denied` or `failed`. A missing permission throws `PluginPermissionError`; the operator's approval or quota throws `PluginPolicyError`.
+Failures throw `PluginMissionError` with a `code`: `invalid`, `not_found`, `forbidden`, `not_running`, `turn_in_progress`, `backend_exhausted`, `override_denied`, `remote_execution_refused` (API 32) or `failed`. A missing permission throws `PluginPermissionError`; the operator's approval or quota throws `PluginPolicyError`.

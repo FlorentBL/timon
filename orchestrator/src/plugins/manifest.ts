@@ -232,9 +232,21 @@ import { classifyAddress } from './net-guard.js';
  * 31 — a read-only mission (`missions.spawn({ readOnly: true })`: the `plan`
  * mode at every turn, no MCP server, no pre-allow, a backend that cannot
  * guarantee it refused) and a plugin's own sealed secrets
- * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165.
+ * (`ctx.storage.secrets`), docs/SDK-COMPAT.md §165. Also
+ * `ctx.permissionSource.explain` / `explainAll`, the core's evaluator applied
+ * to a list of rights the plugin passes (§168).
+ * Same unpublished wave: the source of project memberships (`ctx.projectMembership`, sensitive
+ * `projects:membership-source`) and `PluginProject.ownerUserId`, §167.
+ *
+ * 32 — `license.features` and `ctx.license.entitled(feature)`: a plugin names
+ * the licence features it needs, loads only while the licence includes them,
+ * and can check one at any time (docs/SDK-COMPAT.md §171). A daemon before it
+ * would drop the block and load the plugin ungated, hence the floor.
  */
-export const PLUGIN_API_VERSION = 31;
+export const PLUGIN_API_VERSION = 32;
+
+/** First contract that knows `license.features` and `ctx.license.entitled`. */
+export const LICENSE_FEATURES_API_VERSION = 32;
 
 /** First contract that knows the `standalone` block of a `page` plugin. */
 export const STANDALONE_API_VERSION = 30;
@@ -316,6 +328,9 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */
 export const PLUGIN_PUBLIC_PATH_RE = /^(\/([a-z0-9][a-z0-9-]{0,62}|:[a-zA-Z][a-zA-Z0-9]{0,30})){1,6}\/?$/;
 
+/** A licence feature a manifest may name (`license.features`): never a wildcard. */
+export const LICENSE_FEATURE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
 /**
  * Cordis services a third-party plugin has the right to name in its `inject`
  * (§10.2). Everything else — `db`, `bus`, `dispatcher`… — would give direct
@@ -370,6 +385,8 @@ export const PLUGIN_PERMISSIONS = [
   'accounts:provision',
   // API 15 — the source of the accounts' rights (`ctx.permissionSource`), sensitive, signed plugins only.
   'accounts:permissions-source',
+  // API 31 — the source of project memberships (`ctx.projectMembership`), sensitive, signed plugins only.
+  'projects:membership-source',
   // API 15 — anonymous routes under the plugin's own prefix (manifest `routes.publicPaths`), sensitive.
   'http:public',
   'plugins:read',
@@ -478,6 +495,7 @@ export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'accounts:provision', // adds accounts to the install and opens their sessions: who holds it decides who gets in
   'accounts:permissions-source', // answers which rights every account holds
+  'projects:membership-source', // decides who reaches each project, and switches the install to members-only
   'http:public', // opens routes to anyone, without a session
   // Work of other people
   'missions:control', // kills, forks and sends into running missions
@@ -1127,7 +1145,18 @@ export const PluginManifestSchema = z.object({
       path: z.string().regex(PLUGIN_PUBLIC_PATH_RE, 'a path under the plugin prefix: `/segment` or `/:param`, no wildcard'),
     })).max(10).default([]),
   }).optional(),
-  license: z.object({ required: z.boolean().default(false) }).prefault({}),
+  license: z.object({
+    required: z.boolean().default(false),
+    /**
+     * API 32 — licence features the plugin needs, exact names. No wildcard
+     * by construction: the charset has no `*`, and a feature is matched
+     * against the signed claim by equality only.
+     */
+    features: z.array(z.string().regex(LICENSE_FEATURE_RE, 'a licence feature: lowercase letters, digits, `.`, `_` or `-`, at most 64 characters'))
+      .max(16)
+      .refine((list) => new Set(list).size === list.length, 'licence features must be unique')
+      .optional(),
+  }).prefault({}),
 });
 /**
  * `kind` is always a list here, never `undefined`: `readManifest` infers it
@@ -1487,6 +1516,9 @@ export function readManifest(
   }
   if ((manifest.permissions.includes('mcp:attach') || manifest.mcpServers) && manifest.apiVersion < MCP_ATTACH_API_VERSION) {
     return fail('manifest', `\`mcpServers\` and permission \`mcp:attach\` need \`apiVersion: ${MCP_ATTACH_API_VERSION}\` or later`);
+  }
+  if (manifest.license.features !== undefined && manifest.apiVersion < LICENSE_FEATURES_API_VERSION) {
+    return fail('manifest', `\`license.features\` needs \`apiVersion: ${LICENSE_FEATURES_API_VERSION}\` or later`);
   }
   // `ctx.fetchPublicImage` is contract 20: a manifest written for an older one cannot know it.
   if (manifest.permissions.includes('http:public-images') && manifest.apiVersion < PUBLIC_IMAGES_API_VERSION) {

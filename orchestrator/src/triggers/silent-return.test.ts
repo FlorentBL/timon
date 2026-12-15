@@ -8,7 +8,7 @@
  * `return_notified`: a value posted only at creation would be wiped by the
  * first `assignTaskMission`.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import '../test-home.js';
 import '../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
@@ -25,6 +25,8 @@ const { enqueueMissionReturn } = await import('../mission-return.js');
 const { applyTodoClosure } = await import('../todo-closure.js');
 
 const owner = createTestAccount(dbApi, { email: 'silent-return@example.com', name: 'Owner', passwordHash: 'x', isSuperadmin: false });
+// A trigger re-checks its owner's rights at every run.
+grantTestPermissions(dbApi, owner.id, ['kanban:write', 'notify']);
 
 function trigger(actions: TriggerAction[]): Trigger {
   return {

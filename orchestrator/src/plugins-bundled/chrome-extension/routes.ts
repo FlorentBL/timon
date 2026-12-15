@@ -14,7 +14,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { canonicalAgentName, listAgents, loadConfig, spawnAgent, teamVisibleAgents, BackendExhaustedError } from '../../agent.js';
-import { extensionGrant } from '../../chrome-extension/auth.js';
+import { extensionGrant, trackExtensionStream } from '../../chrome-extension/auth.js';
 import { daemonReachableUrl } from '../../chrome-extension/daemon-url.js';
 import { chromeOrigin } from '../../chrome-extension/origin.js';
 import { pageContextsSchema } from '../../chrome-extension/page-context.js';
@@ -46,6 +46,9 @@ import { isAppRelayRequest } from '../../http-peer.js';
 import { auditIp } from '../../users/audit-actor.js';
 import { rejectIfDenied, requestHasPermission, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { filterVisibleAgents } from '../../users/agent-access.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { checkThrottle } from '../../users/login-throttle.js';
 import { noteAuthFailure, sendThrottled, throttleKeys } from '../../users/throttle-http.js';
 import { sendMissionTurn } from '../missions/routes.js';
@@ -55,6 +58,11 @@ import { publishTodoChanged } from '../kanban/todo-api.js';
 import { previewRoleAgent, roleForTaskType } from '../../agent-seed.js';
 import { readRoles, type RoleSpec, type TaskRole } from '../../projects.js';
 import { saveTaskAttachment, saveTodoAttachment, AttachmentError } from '../../attachments.js';
+
+/** The agents the panel offers the person: those Timon shows them, project sharing included. */
+function panelAgents(req: Request) {
+  return filterVisibleAgents(viewerFromRequest(req), teamVisibleAgents(listAgents(), null));
+}
 
 /** Most characters of the person's own message. */
 const MESSAGE_MAX = 20_000;
@@ -268,9 +276,11 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
     res.json({ user: { id: grant.user.id, name: grant.user.name }, appearance: { scheme, theme }, extension_id: grant.token.extension_id, token_id: grant.token.id });
   });
 
-  app.get('/api/chrome-extension/projects', (_req, res) => {
+  app.get('/api/chrome-extension/projects', (req, res) => {
     const workspaces = new Map(dbApi.listWorkspaceRows().map((w) => [w.slug.toLowerCase(), w]));
-    const projects = listProjects().map((slug) => {
+    // Project sharing: the panel lists the projects the person reaches in Timon.
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    const projects = listProjects().filter((slug) => visible === null || visible.has(slug)).map((slug) => {
       const meta = readMeta(slug);
       const pole = meta.workspace ? workspaces.get(meta.workspace.toLowerCase()) : undefined;
       // The pole a project points to by its slug (compared case-insensitively); a tag without a row still groups, by its name.
@@ -284,7 +294,7 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
 
   app.get('/api/chrome-extension/agents', (req, res) => {
     const project = typeof req.query.project === 'string' ? req.query.project : null;
-    const agents = teamVisibleAgents(listAgents(), null)
+    const agents = panelAgents(req)
       .filter((a) => !a.ephemeral && (project === null || a.project === project))
       // Identity only: no working directory, tools or directives leave the daemon for a browser add-on.
       // `look` (skull, fur, eyes, accessory) and `avatar` (which head the agent shows) let the panel draw the same mascot as the app.
@@ -298,14 +308,14 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
     let agents: string[];
     if (query.data.agent) {
       const agent = canonicalAgentName(query.data.agent);
-      if (!listAgents().some((a) => a.name === agent)) {
+      if (!panelAgents(req).some((a) => a.name === agent)) {
         res.status(404).json(apiError('agent_not_found', 'agent not found'));
         return;
       }
       agents = [agent];
     } else {
       // Same visibility as the agents list: no hidden agent's conversation leaks through the recent ones.
-      agents = teamVisibleAgents(listAgents(), null).filter((a) => !a.ephemeral).map((a) => a.name);
+      agents = panelAgents(req).filter((a) => !a.ephemeral).map((a) => a.name);
     }
     // `user`: the conversations a person started, not the ones a routine or another agent did.
     const rows = scopedDb(viewerFromRequest(req)).listMissions(query.data.limit ?? 15, agents, undefined, 'user');
@@ -335,10 +345,12 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
     if (!body.success) return invalid(res, body.error.issues);
     const { message, page_context: page } = body.data;
     const agent = canonicalAgentName(body.data.agent);
-    if (!teamVisibleAgents(listAgents(), null).some((a) => a.name === agent)) {
+    if (!panelAgents(req).some((a) => a.name === agent)) {
       res.status(404).json(apiError('agent_not_found', 'agent not found'));
       return;
     }
+    // A reader of the agent's project sees it, a turn needs `launch` there.
+    if (rejectIfAgentDenied(req, res, agent, 'launch')) return;
     const plan = planTurn(message, page, body.data.image, body.data.annotations ? formatAnnotations(body.data.annotations) : null);
     if (!plan.ok) {
       res.status(plan.status).json(plan.body);
@@ -505,7 +517,8 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
     };
     bus.on('event', changed);
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
-    res.on('close', () => { bus.off('event', changed); clearInterval(ping); if (timer) clearTimeout(timer); });
+    const untrackAccess = trackExtensionStream(req, res);
+    res.on('close', () => { bus.off('event', changed); clearInterval(ping); if (timer) clearTimeout(timer); untrackAccess(); });
   });
 
   // ── Tasks: a task or an idea from the page the person is on ────────────

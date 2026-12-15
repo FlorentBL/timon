@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -31,13 +31,19 @@ process.on('exit', () => {
   for (const dir of [BIN, AUTH, PROJECT]) rmSync(dir, { recursive: true, force: true });
 });
 
+const EXTRA = mkdtempSync(join(tmpdir(), 'timon-read-only-extra-'));
+process.on('exit', () => rmSync(EXTRA, { recursive: true, force: true }));
+
 const { mountOfficialProviders } = await import('../tests/helpers/official-providers.js');
 const { getHost } = await import('./host/index.js');
-const { spawnAgent, upsertAgent } = await import('./agent.js');
+const { spawnAgent, upsertAgent, respawnWithResume } = await import('./agent.js');
+const { setAgentExtraDirs } = await import('./agent-extra-dirs.js');
+const { agentDir, agentMemoryDir } = await import('./paths.js');
+const { missionWorthCapturing } = await import('./memory-capture.js');
 const { dbApi } = await import('./db.js');
 const { refreshToolsCacheFromInit } = await import('./mcp.js');
 const {
-  readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
+  isReadOnlySource, readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
 } = await import('./read-only-mission.js');
 const { githubIssueTools } = await import('../bin/read-only-github-mcp.mjs');
 
@@ -80,20 +86,28 @@ const GITHUB_SCOPE = { githubIssues: {
 const SCOPED = { ...READ_ONLY, meta: readOnlySourceMeta({ job: 'j1' }, GITHUB_SCOPE) };
 const IMAGE = { media_type: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
-async function launch(agent: string, source?: { channel: string; meta?: unknown }, opts: Parameters<typeof spawnAgent>[3] = {}): Promise<{ spawned: boolean; args: string[]; missionId: string; stdin: string; error?: Error }> {
+type Launched = {
+  spawned: boolean; args: string[]; env: NodeJS.ProcessEnv; prompt: string; missionId: string; stdin: string; error?: Error;
+};
+
+/** Runs `start` with a recording host: the launch's arguments, environment, system prompt file and stdin. */
+async function recording(missionId: string, start: () => Promise<unknown>): Promise<Launched> {
   const host = getHost();
   const original = host.spawn;
   const originalBin = host.bin;
   const child = fakeChild();
-  const seen = { spawned: false, args: [] as string[], missionId: randomUUID(), stdin: '' };
+  const seen: Launched = { spawned: false, args: [], env: {}, prompt: '', missionId, stdin: '' };
   child.stdin.on('data', (chunk: Buffer) => { seen.stdin += chunk.toString('utf8'); });
-  host.spawn = ((_cmd: string, args: string[]) => {
-    seen.spawned = true; seen.args = args;
+  host.spawn = ((_cmd: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
+    seen.spawned = true; seen.args = args; seen.env = options?.env ?? {};
+    // Read now: the provider's scratch folder may go with the process.
+    const file = valueOf(args, '--append-system-prompt-file');
+    if (file && existsSync(file)) seen.prompt = readFileSync(file, 'utf8');
     return child;
   }) as typeof host.spawn;
   host.bin = (name) => name === 'gh' ? join(BIN, process.platform === 'win32' ? 'gh.exe' : 'gh') : originalBin(name);
   try {
-    await spawnAgent(agent, 'ping', source, { missionId: seen.missionId, ...opts });
+    await start();
     return seen;
   } catch (error) {
     return { ...seen, error: error as Error };
@@ -102,6 +116,11 @@ async function launch(agent: string, source?: { channel: string; meta?: unknown 
     host.bin = originalBin;
     if (!child.killed) child.kill();
   }
+}
+
+async function launch(agent: string, source?: { channel: string; meta?: unknown }, opts: Parameters<typeof spawnAgent>[3] = {}): Promise<Launched> {
+  const missionId = randomUUID();
+  return recording(missionId, () => spawnAgent(agent, 'ping', source, { missionId, ...opts }));
 }
 
 /** The value of an option (`--permission-mode plan`). */
@@ -321,4 +340,132 @@ test('the plugin facade checks `readOnly` before the spawn and hands it to the h
     resetConfig();
     resetPluginPolicyState();
   }
+});
+
+// ── What a read-only mission must not carry in: sessions, memory, folders, the web, the API token.
+
+const KEEPER = 'claude.keeper';
+const PERSON = createTestAccount(dbApi, { email: 'someone-else@example.test', name: 'Someone', passwordHash: 'unused' }).id;
+upsertAgent({
+  name: KEEPER,
+  system_prompt: 'keeper — answers questions.',
+  config: {
+    backend: 'claude', cwd: PROJECT, skills: [], memory_scope: 'AGENT', permission_mode: 'auto', global_context: true,
+  },
+});
+setAgentExtraDirs(KEEPER, [{ path: EXTRA, mode: 'read' }]);
+mkdirSync(agentDir(KEEPER), { recursive: true });
+writeFileSync(join(agentDir(KEEPER), 'SOUL.md'), 'SOUL-OF-THE-KEEPER');
+dbApi.insertRule({ scope: 'agent', agent: KEEPER, kind: 'pitfall', text: 'RULE-THE-KEEPER-LEARNED', tier: 'core' });
+dbApi.insertRule({ scope: 'global', kind: 'preference', text: 'RULE-FOR-EVERY-AGENT', tier: 'core' });
+
+/** A finished mission of the keeper that left a session behind, for `owner`. */
+function pastSession(owner: string, session: string): void {
+  const id = randomUUID();
+  dbApi.createMission(id, KEEPER, 'an earlier conversation', owner.startsWith('plugin:') ? { channel: owner } : undefined, owner);
+  dbApi.setMissionSession(id, session);
+}
+pastSession('plugin:acme-support', 'session-of-peer-a');
+pastSession(PERSON, 'session-of-someone-else');
+
+/** Every `--add-dir` of a launch. */
+const addedDirs = (args: string[]): string[] => args.flatMap((arg, i) => (arg === '--add-dir' ? [args[i + 1] ?? ''] : []));
+
+test('an ordinary mission of the same plugin resumes the agent\'s latest session: the leak the read-only mission must not have', async () => {
+  const run = await launch(KEEPER, { channel: 'plugin:acme-support' });
+  assert.equal(run.error, undefined);
+  assert.equal(valueOf(run.args, '--resume'), 'session-of-peer-a');
+});
+
+test('a read-only mission never resumes a session of the agent, the same plugin owner\'s or another person\'s', async () => {
+  for (const explicitResume of [undefined, 'session-of-peer-a', 'session-of-someone-else']) {
+    const run = await launch(KEEPER, READ_ONLY, explicitResume === undefined ? {} : { explicitResume });
+    assert.equal(run.error, undefined, String(explicitResume));
+    assert.equal(run.args.includes('--resume'), false, `resumed ${valueOf(run.args, '--resume')} (asked: ${explicitResume})`);
+  }
+});
+
+test('the plugin host starts a read-only mission on a fresh conversation', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { daemonHost } = await import('./plugins/context.js');
+  const root = new Context();
+  let missionId = '';
+  try {
+    const run = await recording('', async () => {
+      missionId = await daemonHost(root).missions.spawn({ agent: KEEPER, mission: 'read', channel: 'plugin:acme-support', readOnly: true });
+    });
+    assert.equal(run.error, undefined);
+    assert.ok(run.spawned);
+    assert.equal(run.args.includes('--resume'), false);
+    assert.equal(isReadOnlySource(dbApi.getMission(missionId)?.source_meta), true);
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
+test('a read-only mission is told nothing the agent learned or the user wrote about it, and handed no memory or extra folder', async () => {
+  const ordinary = await launch(KEEPER, { channel: 'plugin:acme-support' }, { explicitResume: null });
+  assert.equal(ordinary.error, undefined);
+  // The control: the same agent outside read-only gets all of it.
+  assert.match(ordinary.prompt, /SOUL-OF-THE-KEEPER/);
+  assert.match(ordinary.prompt, /RULE-THE-KEEPER-LEARNED/);
+  assert.ok(addedDirs(ordinary.args).includes(agentMemoryDir(KEEPER)), addedDirs(ordinary.args).join(','));
+  assert.ok(addedDirs(ordinary.args).includes(EXTRA), addedDirs(ordinary.args).join(','));
+
+  const run = await launch(KEEPER, READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.ok(run.prompt.length > 0, 'the prompt file was read');
+  assert.match(run.prompt, /keeper — answers questions\./, 'its own system prompt stays: it is its trade');
+  for (const text of ['SOUL-OF-THE-KEEPER', 'RULE-THE-KEEPER-LEARNED', 'RULE-FOR-EVERY-AGENT', 'Memory (learned from past missions)']) {
+    assert.equal(run.prompt.includes(text), false, text);
+  }
+  const dirs = addedDirs(run.args);
+  assert.equal(dirs.includes(agentMemoryDir(KEEPER)), false, dirs.join(','));
+  assert.equal(dirs.includes(EXTRA), false, dirs.join(','));
+});
+
+test('a read-only mission is refused the web, on claude and on codex', async () => {
+  const claude = await launch(KEEPER, READ_ONLY);
+  const disallowed = listArg(claude.args, '--disallowedTools');
+  assert.ok(disallowed.includes('WebFetch') && disallowed.includes('WebSearch'), disallowed.join(','));
+  const codex = await launch('codex.reader', READ_ONLY);
+  assert.equal(codex.error, undefined);
+  assert.ok(codex.args.includes('web_search=disabled'), codex.args.join(' '));
+  // The control: an ordinary codex mission keeps its web tool.
+  const ordinary = await launch('codex.reader');
+  assert.equal(ordinary.args.includes('web_search=disabled'), false);
+});
+
+test('a read-only mission gets no API token in its environment', async () => {
+  const ordinary = await launch(KEEPER, undefined, { explicitResume: null });
+  assert.ok(ordinary.env.TIMON_API_TOKEN, 'the control: an ordinary mission has its token');
+  const run = await launch(KEEPER, READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.equal(Object.keys(run.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+  assert.ok(run.env.TIMON_MISSION_ID, 'the rest of its identity stays');
+});
+
+test('a read-only mission is never captured into memory', async () => {
+  const say = (id: string, text: string) => dbApi.insertEvent(id, 'user', { type: 'user', message: { role: 'user', content: text } });
+  const ordinary = await launch(KEEPER, undefined, { explicitResume: null });
+  const run = await launch(KEEPER, READ_ONLY);
+  for (const id of [ordinary.missionId, run.missionId]) for (const text of ['one', 'two', 'three']) say(id, text);
+  assert.equal(missionWorthCapturing(ordinary.missionId), true, 'the control');
+  assert.equal(missionWorthCapturing(run.missionId), false);
+});
+
+test('the next turn of a read-only mission resumes its own session only, still confined', async () => {
+  const first = await launch(KEEPER, READ_ONLY);
+  assert.equal(first.error, undefined);
+  dbApi.setMissionSession(first.missionId, 'its-own-session');
+  const next = await recording(first.missionId, () => respawnWithResume(first.missionId, 'and then?'));
+  assert.equal(next.error, undefined);
+  assert.ok(next.spawned, 'the turn was relaunched');
+  assert.equal(valueOf(next.args, '--resume'), 'its-own-session');
+  assert.equal(valueOf(next.args, '--permission-mode'), 'plan');
+  assert.ok(listArg(next.args, '--disallowedTools').includes('WebFetch'));
+  assert.equal(addedDirs(next.args).includes(agentMemoryDir(KEEPER)), false);
+  assert.equal(addedDirs(next.args).includes(EXTRA), false);
+  assert.equal(next.prompt.includes('RULE-THE-KEEPER-LEARNED'), false);
+  assert.equal(Object.keys(next.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
 });
