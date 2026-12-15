@@ -779,7 +779,24 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     const missionId = String(req.params['missionId'] ?? '');
     const limit = Number.parseInt(String(req.query['limit'] ?? ''), 10);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ mission_id: missionId, access: dbApi.listSecretAccessForMission(missionId, Number.isFinite(limit) ? limit : 500) });
+    // `started_at` and `granted` let the card say "opened after the launch":
+    // the date each secret reached this mission's target (agent, project), as
+    // `GET /api/secrets/effective` would answer it for the mission. Names and
+    // dates only; a mission that is gone has neither.
+    const mission = dbApi.getMission(missionId);
+    let granted: { secret_id: string; name: string; granted_at: number | null }[] = [];
+    if (mission && vaultEnabled()) {
+      const caller = callerFromMissionRow(mission);
+      const target = { agent: caller.agent ?? null, project: caller.project ?? null, backend: null };
+      granted = computeEffective({ secrets: dbApi.listSecrets(), target, lastUsed: new Map() }).effective
+        .map((e) => ({ secret_id: e.secret_id, name: e.name, granted_at: e.granted_at }));
+    }
+    res.json({
+      mission_id: missionId,
+      started_at: mission?.started_at ?? null,
+      granted,
+      access: dbApi.listSecretAccessForMission(missionId, Number.isFinite(limit) ? limit : 500),
+    });
   });
 
   router.get('/api/secrets/:id/access', (req, res) => {

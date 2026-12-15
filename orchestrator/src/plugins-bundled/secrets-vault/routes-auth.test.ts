@@ -578,7 +578,9 @@ test('effective: a human with secrets:manage reads any target, a mission only it
   assert.ok(names(onBackend.json as Answer).includes('EFF_RESERVED'));
   const entry = (alpha.json as Answer).effective.find((e) => e.name === 'EFF_ALPHA')!;
   assert.deepEqual([entry.usage, entry.via, entry.configured, entry.expired, entry.shadowed], ['inject', 'project', true, false, []]);
-  assert.deepEqual(Object.keys(entry).sort(), ['configured', 'expired', 'expires_at', 'last_used_at', 'name', 'secret_id', 'shadowed', 'usage', 'via']);
+  assert.deepEqual(Object.keys(entry).sort(), ['configured', 'expired', 'expires_at', 'granted_at', 'last_used_at', 'name', 'secret_id', 'shadowed', 'usage', 'via']);
+
+  assert.equal(typeof (entry as { granted_at?: unknown }).granted_at, 'number', 'the date the winning grant was opened');
 
   // A plugin target.
   await seed('EFF_PLUGIN', { grants: ['agent:plugin:acme'] });
@@ -627,6 +629,9 @@ test('mission journal: secrets:manage reads one mission\'s lines, a mission toke
   const body = read.json as { mission_id: string; access: { mission_id: string; kind: string }[] };
   assert.equal(body.mission_id, 'm-journal');
   assert.deepEqual(body.access.map((r) => r.kind), ['inject', 'broker'], 'oldest first, this mission only');
+  const dated = read.json as { started_at: number | null; granted: { name: string; granted_at: number | null }[] };
+  assert.equal(typeof dated.started_at, 'number', 'the card needs the launch time');
+  assert.equal(typeof dated.granted.find((g) => g.name === 'JOURNAL_TOKEN')?.granted_at, 'number', 'and the date each secret reached the mission');
   assert.ok(body.access.every((r) => r.mission_id === 'm-journal'));
   assert.ok(!read.text.includes(VALUE) && !/value_enc|"value"/.test(read.text), 'a value came back');
 

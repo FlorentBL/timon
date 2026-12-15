@@ -41,6 +41,8 @@ export const SECRET_CONDITION_KINDS: readonly SecretConditionKind[] = Object.fre
 export interface SecretCondition {
   kind: SecretConditionKind;
   ref: string;
+  /** When the condition was set (ms epoch). Absent on a value that has not been stored. */
+  created_at?: number | null;
 }
 
 export function isSecretConditionKind(value: string): value is SecretConditionKind {
@@ -70,6 +72,8 @@ export interface SecretGrant {
   scope_kind: SecretScopeKind;
   /** Project slug, agent name or plugin id; `null` for `everyone`. */
   scope_ref: string | null;
+  /** When the audience was opened (ms epoch); moved to now when a condition is lifted. Absent on a value not stored yet. */
+  created_at?: number | null;
 }
 
 /**
@@ -241,7 +245,7 @@ function isPluginTarget(target: SecretTarget): boolean {
   return !!target.agent && target.agent.startsWith(PLUGIN_AGENT_PREFIX);
 }
 
-function grantMatches(grant: SecretGrant, target: SecretTarget): boolean {
+export function grantMatches(grant: SecretGrant, target: SecretTarget): boolean {
   // `everyone` means "every agent", and was written for missions. A plugin is
   // reached only by a grant that names it (TODO #531, decision 1-B): otherwise
   // installing any plugin holding `secrets:read` would hand it every key

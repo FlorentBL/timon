@@ -30,7 +30,8 @@ const DelegationsWidget = dynamic(() => import('./missions/delegations-widget').
 // Framed by the host (`frame` left to `tile`): the props it is typed with never reach it.
 const EgressWidget = dynamic<WidgetProps>(() => import('./missions/egress-view').then((m) => m.EgressWidget), { ssr: false });
 const EgressIsland = dynamic(() => import('./missions/egress-view').then((m) => m.EgressIsland), { ssr: false });
-const MissionSecretsWidget = dynamic<WidgetProps>(() => import('./secrets-vault/sheets/mission-secrets-widget').then((m) => m.MissionSecretsWidget), { ssr: false });
+// The vault's card plus the "opened after the launch" lines (its own dates come from the vault).
+const MissionSecretsWidget = dynamic<WidgetProps>(() => import('./missions/mission-secrets-opened').then((m) => m.MissionSecretsCard), { ssr: false });
 const SeriesPlanDefaultSettings = dynamic(() => import('./missions/series-plan-default-settings').then((m) => m.SeriesPlanDefaultSettings), { ssr: false });
 const MissionTitleModelSettings = dynamic(() => import('./missions/title-model-settings').then((m) => m.MissionTitleModelSettings), { ssr: false });
 

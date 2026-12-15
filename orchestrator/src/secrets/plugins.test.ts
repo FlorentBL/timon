@@ -75,9 +75,9 @@ test('revoking a plugin withdraws its grants on every row and nothing else', () 
   for (const name of ['UNINSTALL_SHARED', 'UNINSTALL_TWIN']) assert.equal(readPluginSecret('gone-plugin', name), undefined);
   assert.equal(readPluginSecret('kept-plugin', 'UNINSTALL_SHARED'), 'v-shared', 'another plugin keeps its grant');
   assert.equal(readPluginSecret('gone-plugin-2', 'UNINSTALL_PREFIX'), 'v-prefix', 'an id sharing the prefix is someone else');
-  assert.deepEqual(dbApi.getSecret(both.id)!.grants, [{ scope_kind: 'plugin', scope_ref: 'kept-plugin' }, { scope_kind: 'project', scope_ref: 'demo' }]);
+  assert.deepEqual(dbApi.getSecret(both.id)!.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref })), [{ scope_kind: 'plugin', scope_ref: 'kept-plugin' }, { scope_kind: 'project', scope_ref: 'demo' }]);
   assert.ok(dbApi.getSecret(twin.id), 'the row itself stays');
-  assert.deepEqual(dbApi.getSecretsByName('UNINSTALL_TWIN').map((r) => r.grants).sort((a, b) => a.length - b.length), [[], [{ scope_kind: 'agent', scope_ref: 'coder' }]]);
+  assert.deepEqual(dbApi.getSecretsByName('UNINSTALL_TWIN').map((r) => r.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref }))).sort((a, b) => a.length - b.length), [[], [{ scope_kind: 'agent', scope_ref: 'coder' }]]);
   assert.deepEqual(revokePluginSecretGrants('gone-plugin'), [], 'idempotent');
 });
 

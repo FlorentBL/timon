@@ -417,7 +417,9 @@ Secrets vault (write-only: no command ever prints a stored value):
       resolved now. A secret opened after the mission started works; an expired
       one, or one not open to the mission, is refused and nothing runs. A secret
       used by Timon on the agent's behalf (broker) is refused: use timon_http_call.
-      The command's exit code is returned.
+      The command's exit code is returned. On Windows, `npm`, `npx` and other
+      `.cmd` / `.bat` commands are found on PATH and run through cmd.exe with each
+      argument quoted, never through a shell string.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant
