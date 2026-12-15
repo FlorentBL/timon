@@ -31,6 +31,7 @@ import { settingInt } from './settings.js';
 import { scheduleCadenceProblem } from './triggers/schema.js';
 import { recordDelivery } from './triggers/store.js';
 import { assertSpawnAllowed } from './plugins/policy.js';
+import { pluginActivity } from './plugins/plugin-activity.js';
 import { PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { accountBlock, accountHolds, AccountInactiveError } from './users/account-access.js';
 import { projectWorkRefusal } from './users/project-work.js';
@@ -551,6 +552,11 @@ export async function tickRoutines(): Promise<void> {
       return;
     }
     const now = Date.now();
+    // The first tick runs before the plugins mount: a plugin's routine due at
+    // boot waits for the next tick, still due, rather than losing this
+    // occurrence to a refusal.
+    if (r.owner_user_id?.startsWith(PLUGIN_OWNER_PREFIX)
+      && pluginActivity(r.owner_user_id.slice(PLUGIN_OWNER_PREFIX.length)) === 'loading') return;
     try {
       // A plugin's routine ticks with nobody in front: each task it opens is
       // a spawn of that plugin, held to its approval and quota (TODO #591).
