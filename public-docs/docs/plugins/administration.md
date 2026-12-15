@@ -14,7 +14,7 @@ All calls run with the rights of the account that makes the request, never more.
 | `secrets:broker` + `http:outbound` | `ctx.secrets.httpCall()` — an HTTP call under a brokered identity |
 | `accounts:read`, `accounts:manage` | `ctx.users`, `ctx.backendAccounts` |
 | `plugins:read`, `plugins:manage` | `ctx.plugins.list / setEnabled`, `ctx.modules.list` |
-| `system:read`, `system:logs` | `ctx.system.health / doctor`, `ctx.system.logs` |
+| `system:read`, `system:logs` | `ctx.system.health / doctor / remoteExecution`, `ctx.system.logs` |
 | `backup:read`, `backup:manage` | `ctx.backup.status / enable` |
 | `browser:read`, `browser:manage` | `ctx.browser.list / status / start / stop` |
 | `docs:read` | `ctx.docs.search / read` |
@@ -174,7 +174,7 @@ await ctx.plugins.setEnabled('@timon/telegram', false);
 
 ## System, backup, browser, docs, license
 
-- `ctx.system.health()` — liveness, live missions, resource and memory figures. `doctor()` — the machine report (binaries, capabilities); a superadmin's request, or a job. From API 20 it also carries `terminal` (`available`, `reason`): whether the built-in terminal can start on this machine, and the loader's error when it cannot; an older daemon's report has no such field. `logs({ kind: 'daemon' | 'desktop', lines })` — the last lines, newest first, vault values masked, never the prompts log; a superadmin's request only, never a job.
+- `ctx.system.health()` — liveness, live missions, resource and memory figures. `doctor()` — the machine report (binaries, capabilities); a superadmin's request, or a job. From API 20 it also carries `terminal` (`available`, `reason`): whether the built-in terminal can start on this machine, and the loader's error when it cannot; an older daemon's report has no such field. From API 32, `doctor().missionIsolation.remoteExecution`, and `remoteExecution()` on its own (a job or a signed-in request, never an anonymous one), say whether this machine runs a mission another computer causes: `state` is `qualified`, `refused` with a `reason`, or `unisolated` ([A mission another computer causes](missions-control.md#a-mission-another-computer-causes)). `logs({ kind: 'daemon' | 'desktop', lines })` — the last lines, newest first, vault values masked, never the prompts log; a superadmin's request only, never a job.
 - `ctx.backup.status()` and `enable()` (idempotent; there is no `disable`). Both are a superadmin's request, or a job: the status names where the archives of every account lie.
 - `ctx.browser.list / status / start / stop(project)` — **deprecated.** It drove the per-project container browsers, which were removed: `list` returns an empty list, `status` and `stop` return `undefined`, and `start` is refused with `unavailable`. It stays so a plugin built against it keeps loading.
 - `ctx.docs.search(query)` and `ctx.docs.read(route, heading?)` — this version's documentation, offline.
