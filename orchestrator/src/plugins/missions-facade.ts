@@ -108,15 +108,17 @@ export function assertSpawnOverrides(agent: string, o: PluginMissionSpawnOverrid
 }
 
 /**
- * `readOnly` (API 31): a boolean, never combined with what widens a mission
+ * `readOnly` (API 31): never combined with what widens a mission
  * (`extraMcp`, `allow`), on a backend that can keep it read-only. Checked before
  * the spawn so the plugin hears why; `spawnTurn` checks the backend again at
  * every turn, a quota fallback included.
  */
 export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOverrides): Promise<void> {
-  if (o.readOnly === undefined) return;
-  if (typeof o.readOnly !== 'boolean') throw new PluginMissionError('invalid', '`readOnly` must be a boolean');
-  if (!o.readOnly) return;
+  if (o.readOnly === undefined || o.readOnly === false) return;
+  const { ReadOnlyOptions, readOnlyBackendRefusal } = await import('../read-only-mission.js');
+  if (o.readOnly !== true && !ReadOnlyOptions.safeParse(o.readOnly).success) {
+    throw new PluginMissionError('invalid', '`readOnly` must be a boolean or a valid GitHub issue tool scope');
+  }
   if (o.extraMcp?.length || o.allow?.length) {
     throw new PluginMissionError('invalid', 'a read-only mission takes no `extraMcp` and no `allow`');
   }
@@ -126,10 +128,9 @@ export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOv
   }
   // On demand, like `daemonHost()`: loading a plugin must not pull the backends' graph.
   const { defaultBackendName } = await import('../backends/index.js');
-  const { readOnlyBackendRefusal } = await import('../read-only-mission.js');
   let resolved: string;
   try { resolved = backend ?? defaultBackendName(); } catch { throw new PluginMissionError('override_denied', 'no backend is available to run a read-only mission'); }
-  const refusal = readOnlyBackendRefusal(resolved);
+  const refusal = readOnlyBackendRefusal(resolved, o.readOnly !== true);
   if (refusal) throw new PluginMissionError('override_denied', refusal);
 }
 

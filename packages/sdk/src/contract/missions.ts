@@ -87,6 +87,19 @@ export type PluginTraceOptions = {
   payload?: boolean;
 };
 
+/** A read-only mission's explicit exception for GitHub CLI issue operations. */
+export type PluginReadOnlyMissionOptions = {
+  githubIssues: {
+    /** A GitHub.com repository in owner/name form. The model cannot change it. */
+    repository: string;
+    operations: readonly ('list' | 'view' | 'create' | 'comment')[];
+    /** Absolute path of the operator's GitHub CLI configuration directory. */
+    configDir: string;
+    /** Only this GitHub account may run the commands. */
+    login: string;
+  };
+};
+
 /** Overrides a plugin may ask `missions.spawn` for, beyond agent and brief. */
 export type PluginMissionSpawnOverrides = {
   model?: string;
@@ -103,9 +116,12 @@ export type PluginMissionSpawnOverrides = {
    * unguarded, a remote agent, a third-party dialect) is refused with
    * `override_denied`, never run writable instead. Not combinable with
    * `extraMcp` or `allow` (`invalid`). Meant for a mission that reads text
-   * nobody vouches for.
+   * nobody vouches for. The object form exposes only the listed GitHub issue
+   * operations as structured tools. Other commands and file writes remain
+   * unavailable. A backend without support for this exception refuses the
+   * spawn.
    */
-  readOnly?: boolean;
+  readOnly?: boolean | PluginReadOnlyMissionOptions;
 };
 
 export type PluginMissionEventKind =

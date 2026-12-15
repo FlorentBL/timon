@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -37,8 +37,9 @@ const { spawnAgent, upsertAgent } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
 const { refreshToolsCacheFromInit } = await import('./mcp.js');
 const {
-  isReadOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
+  readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
 } = await import('./read-only-mission.js');
+const { githubIssueTools } = await import('../bin/read-only-github-mcp.mjs');
 
 refreshToolsCacheFromInit({ tools: [], mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }] });
 createTestAccount(dbApi, { email: 'read-only@example.test', name: 'Owner', passwordHash: 'unused' });
@@ -72,16 +73,23 @@ function fakeChild(): FakeChild {
 }
 
 const READ_ONLY = { channel: 'plugin:acme-support', meta: readOnlySourceMeta({ job: 'j1' }) };
+const GITHUB_SCOPE = { githubIssues: {
+  configDir: PROJECT, repository: 'acme/widgets', login: 'acme-triage',
+  operations: ['list', 'view', 'create', 'comment'] as const,
+} };
+const SCOPED = { ...READ_ONLY, meta: readOnlySourceMeta({ job: 'j1' }, GITHUB_SCOPE) };
 
 async function launch(agent: string, source?: { channel: string; meta?: unknown }, opts: Parameters<typeof spawnAgent>[3] = {}): Promise<{ spawned: boolean; args: string[]; missionId: string; error?: Error }> {
   const host = getHost();
   const original = host.spawn;
+  const originalBin = host.bin;
   const child = fakeChild();
   const seen = { spawned: false, args: [] as string[], missionId: randomUUID() };
   host.spawn = ((_cmd: string, args: string[]) => {
     seen.spawned = true; seen.args = args;
     return child;
   }) as typeof host.spawn;
+  host.bin = (name) => name === 'gh' ? join(BIN, process.platform === 'win32' ? 'gh.exe' : 'gh') : originalBin(name);
   try {
     await spawnAgent(agent, 'ping', source, { missionId: seen.missionId, ...opts });
     return seen;
@@ -89,6 +97,7 @@ async function launch(agent: string, source?: { channel: string; meta?: unknown 
     return { ...seen, error: error as Error };
   } finally {
     host.spawn = original;
+    host.bin = originalBin;
     if (!child.killed) child.kill();
   }
 }
@@ -104,10 +113,12 @@ test('the mark rides in the source meta, the caller\'s fields kept', () => {
   assert.deepEqual(readOnlySourceMeta({ job: 'j1' }), { job: 'j1', [READ_ONLY_META_KEY]: true });
   assert.deepEqual(readOnlySourceMeta(undefined), { [READ_ONLY_META_KEY]: true });
   assert.deepEqual(readOnlySourceMeta('x'), { value: 'x', [READ_ONLY_META_KEY]: true });
-  assert.equal(isReadOnlySource(JSON.stringify(readOnlySourceMeta(null))), true);
-  assert.equal(isReadOnlySource(JSON.stringify({ [READ_ONLY_META_KEY]: 'yes' })), false, 'only `true` marks it');
-  assert.equal(isReadOnlySource('{not json'), false);
-  assert.equal(isReadOnlySource(null), false);
+  assert.equal(readOnlySource(JSON.stringify(readOnlySourceMeta(null))), true);
+  assert.equal(readOnlySource(JSON.stringify({ [READ_ONLY_META_KEY]: 'yes' })), false);
+  assert.deepEqual(readOnlySource(JSON.stringify(SCOPED.meta)), GITHUB_SCOPE);
+  assert.equal(readOnlySource(JSON.stringify({ [READ_ONLY_META_KEY]: { allow: ['Bash'] } })), true);
+  assert.equal(readOnlySource('{not json'), false);
+  assert.equal(readOnlySource(null), false);
 });
 
 test('only the product\'s backends that freeze a read-only mode at launch can run it', () => {
@@ -140,6 +151,92 @@ test('a mode set on the mission row does not lift it', async () => {
   const run = await launch('claude.reader', READ_ONLY, { permissionModeOverride: 'bypassPermissions' });
   assert.equal(run.error, undefined);
   assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+});
+
+test('scoped read-only launch opens only native readers and the requested GitHub issue tools', async () => {
+  const run = await launch('claude.reader', SCOPED, { permissionModeOverride: 'bypassPermissions' });
+  assert.equal(run.error, undefined);
+  assert.ok(run.spawned);
+  assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+  assert.ok(run.args.includes('--strict-mcp-config'));
+  assert.deepEqual(run.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
+  assert.ok(run.args.includes('--restricted'));
+  const config = JSON.parse(readFileSync(valueOf(run.args, '--mcp-config')!, 'utf8'));
+  assert.deepEqual(Object.keys(config.mcpServers), ['read_only_github']);
+  assert.deepEqual(listArg(run.args, '--allowedTools'), GITHUB_SCOPE.githubIssues.operations.map((op) => `mcp__read_only_github__issue_${op}`));
+  assert.ok(listArg(run.args, '--disallowedTools').includes('ExitPlanMode'));
+  assert.ok(!run.args.includes('--permission-prompt-tool'));
+});
+
+test('a backend without the scoped command lane refuses even a read-only fallback', async () => {
+  const run = await launch('claude.reader', SCOPED, { backendOverride: 'codex' });
+  assert.equal(run.spawned, false);
+  assert.match(run.error?.message ?? '', /cannot restrict read-only missions to the requested commands/);
+});
+
+test('GitHub tools fix the repository, verify the account and pass text as literal arguments', async () => {
+  const binary = join(BIN, 'gh');
+  const token = 'ghp_fake_only_00000000000000000000';
+  const calls: string[][] = [];
+  const server = githubIssueTools({ ...GITHUB_SCOPE.githubIssues, gh: binary }, async (program: string, args: string[], env: NodeJS.ProcessEnv, cwd: string) => {
+    assert.equal(program, binary);
+    assert.equal(cwd, PROJECT);
+    assert.equal(env.GH_CONFIG_DIR, PROJECT);
+    assert.equal(env.GH_HOST, 'github.com');
+    assert.equal(env.GITHUB_TOKEN, undefined);
+    if (args[0] === 'auth') {
+      assert.equal(env.GH_TOKEN, undefined);
+      assert.deepEqual(args, ['auth', 'token', '--hostname=github.com', '--user=acme-triage', '--no-refresh']);
+      return token;
+    }
+    assert.equal(env.GH_TOKEN, token);
+    if (args[0] === 'api') return 'acme-triage';
+    calls.push(args);
+    return 'https://github.com/acme/widgets/issues/42\n';
+  }, { GH_TOKEN: 'wrong-token', GITHUB_TOKEN: 'another-wrong-token' });
+  assert.deepEqual(server.list().map((tool: { name: string }) => tool.name), ['issue_list', 'issue_view', 'issue_create', 'issue_comment']);
+  const body = 'Markdown with $() and --body-file=private.txt';
+  const operations = [
+    ['issue_list', { search: 'canvas freeze' }],
+    ['issue_view', { number: 42 }],
+    ['issue_create', { title: 'Canvas freeze', body }],
+    ['issue_comment', { number: 42, body }],
+  ] as const;
+  for (const [name, input] of operations) {
+    const result = await server.call(name, input);
+    assert.equal(result.isError, undefined);
+    assert.doesNotMatch(JSON.stringify(result), /ghp_fake/);
+  }
+  assert.deepEqual(calls, [
+    ['issue', 'list', '--repo=github.com/acme/widgets', '--state=all', '--search=canvas freeze'],
+    ['issue', 'view', '--repo=github.com/acme/widgets', '42'],
+    ['issue', 'create', '--repo=github.com/acme/widgets', '--title=Canvas freeze', `--body=${body}`],
+    ['issue', 'comment', '--repo=github.com/acme/widgets', '42', `--body=${body}`],
+  ]);
+});
+
+test('other commands and extra issue flags are refused before launching any process', async () => {
+  for (const [name, input] of [
+    ['gh pr create', {}], ['issue_close', { number: 42 }], ['rm', {}], ['Edit', {}],
+    ['issue_comment', { number: 42, body: 'A report', editLast: true }],
+    ['issue_create', { title: 'Bug', body: 'A report', repo: 'other/repository' }],
+    ['issue_list', { search: 'repo:other/repository' }],
+    ['issue_view', { number: 'https://github.com/other/repository/issues/1' }],
+  ] as const) {
+    const server = githubIssueTools({ ...GITHUB_SCOPE.githubIssues, gh: process.execPath },
+      async () => assert.fail('refused input must not run a process'));
+    assert.equal((await server.call(name, input)).isError, true);
+  }
+});
+
+test('a token belonging to another GitHub account never reaches an issue command', async () => {
+  const calls: string[] = [];
+  const server = githubIssueTools({ ...GITHUB_SCOPE.githubIssues, gh: process.execPath }, async (_program: string, args: string[]) => {
+    calls.push(args[0]!);
+    return args[0] === 'auth' ? 'wrong-account-placeholder' : 'other-maintainer';
+  });
+  assert.equal((await server.call('issue_create', { title: 'Bug', body: 'A report' })).isError, true);
+  assert.deepEqual(calls, ['auth', 'api']);
 });
 
 test('a codex read-only mission runs in a read-only sandbox', async () => {
@@ -200,7 +297,11 @@ test('the plugin facade checks `readOnly` before the spawn and hands it to the h
     assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'claude.reader', mission: 'read', readOnly: true, allow: ['Read'] })), 'invalid');
     assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'claude.reader', mission: 'read', readOnly: true, extraMcp: ['x'] })), 'invalid');
     assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'llmtr.reader', mission: 'read', readOnly: true })), 'override_denied');
-    assert.equal(seen.length, 1, 'a refused read-only spawn never reaches the host');
+    assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'codex.reader', mission: 'read', readOnly: GITHUB_SCOPE })), 'override_denied');
+    assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'claude.reader', mission: 'read', readOnly: { allow: ['Bash'] } as never })), 'invalid');
+    assert.equal(await plugin.missions.spawn({ agent: 'claude.reader', mission: 'read', readOnly: GITHUB_SCOPE }), 'm-ro');
+    assert.deepEqual(seen[1]?.readOnly, GITHUB_SCOPE);
+    assert.equal(seen.length, 2, 'a refused read-only spawn never reaches the host');
   } finally {
     await root.fiber.dispose();
     resetConfig();

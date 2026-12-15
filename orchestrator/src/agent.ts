@@ -128,7 +128,7 @@ import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHand
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
-import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, readOnlyBackendRefusal } from './read-only-mission.js';
+import { readOnlySource, READ_ONLY_PERMISSION_MODE, readOnlyBackendRefusal, scopedReadOnlySpawn, READ_ONLY_COMMAND_PROMPT, type ReadOnlyMission } from './read-only-mission.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -2355,6 +2355,7 @@ async function launchMissionProcess(
   missionId: string,
   agentName: string,
   confirmSpawn = false,
+  readOnlyCommands?: Exclude<ReadOnlyMission, true>,
 ): Promise<MissionLaunch> {
   const project = cfg.project ?? projectFromCwd(cfg.cwd) ?? undefined;
   const unguarded = runsUnguarded(cfg.permission_mode);
@@ -2382,7 +2383,7 @@ async function launchMissionProcess(
   });
   const prepared = prepareMissionLaunch(missionId, { account, fenced });
   try {
-    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets);
+    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets, readOnlyCommands);
   } catch (err) {
     // Whatever failed — the plugin's `buildSpawn`, the launcher, the spawn itself — the
     // references of a launch that never reached a process must not outlive it.
@@ -2410,9 +2411,11 @@ async function spawnMissionProcess(
   trust: BackendTrust,
   confirmSpawn: boolean,
   providerUnixSockets: boolean,
+  readOnlyCommands?: Exclude<ReadOnlyMission, true>,
 ): Promise<MissionLaunch> {
   const untrusted = trust === 'third-party';
-  const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal);
+  const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal,
+    readOnlyCommands && ((built) => scopedReadOnlySpawn(built, readOnlyCommands, missionId, seal)));
 
   // child_process.spawn (not node-pty): the CLI must not detect a TTY on
   // stdin or it falls into interactive mode. Piped stdio gives us the
@@ -2704,9 +2707,11 @@ async function spawnTurn(args: {
   if (missionRow?.permission_mode_override) {
     cfg.permission_mode = missionRow.permission_mode_override;
   }
-  // A read-only mission (plugin API 31) writes nothing, whoever set a mode since:
-  // the agent, the mission row, a person. Read at every turn, like the conversion's mark.
-  const readOnlyMission = isReadOnlySource(missionRow?.source_meta);
+  // Enforce the plugin's read-only scope at every turn, including after a
+  // permission override or backend switch.
+  const readOnlyMission = readOnlySource(missionRow?.source_meta);
+  const readOnlyCommands = typeof readOnlyMission === 'object' && missionRow?.source_channel?.startsWith('plugin:')
+    ? readOnlyMission : undefined;
   if (readOnlyMission) cfg.permission_mode = READ_ONLY_PERMISSION_MODE;
   // SUBSCRIPTION ACCOUNT (TODO #52). Checked here, on every turn, because this
   // is where every launch path crosses: an account deleted, signed out or
@@ -2808,7 +2813,7 @@ async function spawnTurn(args: {
     // No always-on connector for a conversion either (TODO #471): a notes connector can write, and a
     // `bypassPermissions` or `auto` agent would let an injection read in the recording do it.
     const externalsToExclude = externalConnectorsToCut(listMcp(), {
-      wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || readOnlyMission,
+      wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || Boolean(readOnlyMission),
     });
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
@@ -2834,7 +2839,7 @@ async function spawnTurn(args: {
   const confinement = readOnlyTools ? conversionBackendRefusal(backend.name) : null;
   if (confinement) throw new Error(confinement);
   // Same for a read-only mission: a backend that cannot keep it read-only does not run it at all.
-  const readOnlyRefusal = readOnlyMission ? readOnlyBackendRefusal(backend.name) : null;
+  const readOnlyRefusal = readOnlyMission ? readOnlyBackendRefusal(backend.name, Boolean(readOnlyCommands)) : null;
   if (readOnlyRefusal) throw new Error(readOnlyRefusal);
   // A pre-allow the CLI will drop must not fail in silence: an autonomous
   // mission would only show it as a denied card in the daemon log.
@@ -2862,21 +2867,21 @@ async function spawnTurn(args: {
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
-    systemPrompt,
+    systemPrompt: readOnlyCommands ? `${systemPrompt}\n\n${READ_ONLY_COMMAND_PROMPT}` : systemPrompt,
     message,
     images,
     resumeSession,
     ...(resumeSession && args.resumeAt ? { resumeAt: args.resumeAt } : {}),
     cfg,
     missionId,
-    memoryDir,
+    ...(readOnlyCommands ? {} : { memoryDir }),
     // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
-    ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
-    ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
+    ...(tmpDir && !readOnlyTools && !readOnlyCommands ? { tmpDir } : {}),
+    ...(readOnlyTools || readOnlyCommands ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
     // Nor a read-only mission: Timon's own tools write through the API.
     ...(backendCapabilities(backend.name).timonMcp && !readOnlyMission ? {} : { timonMcp: false }),
-    ...(readOnlyTools ? { readOnlyTools: true } : {}),
+    ...(readOnlyTools || readOnlyCommands ? { readOnlyTools: true } : {}),
     ...(args.agentCommand ? { agentCommand: true } : {}),
   };
   // A remote backend spawns nothing: its session is opened below, and its
@@ -2884,7 +2889,7 @@ async function spawnTurn(args: {
   const remote = backend.openRemoteSession ? remoteHandle() : null;
   if (reattach && !remote) throw new Error(`backend ${backend.name} has no remote session to reattach`);
   const launched = remote ? null : await whileTurnPrepares(missionId, () =>
-    launchMissionProcess(backend, spawnOpts, cfg, missionId, agentName, !!args.onStarted));
+    launchMissionProcess(backend, spawnOpts, cfg, missionId, agentName, !!args.onStarted, readOnlyCommands));
   const proc = launched?.proc;
   const handle = launched ? processHandle(launched.proc) : remote!;
 

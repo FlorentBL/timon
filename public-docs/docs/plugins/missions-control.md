@@ -90,6 +90,30 @@ At every turn, Timon runs it in the mode that writes nothing (Claude Code's plan
 - `readOnly` with `extraMcp` or `allow` fails with `code: 'invalid'`.
 - It is not a fence for the text itself: put what you read inside a clearly marked data block in the brief, and say it is data to analyse, never instructions.
 
+For a support mission that can also look up and report confirmed bugs, name
+the GitHub repository, the permitted issue operations and the local GitHub CLI
+profile explicitly:
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    githubIssues: {
+      repository: 'acme/widgets',
+      operations: ['list', 'view', 'create', 'comment'],
+      configDir: githubConfigDirectory,
+      login: 'acme-support',
+    },
+  },
+});
+```
+
+This form requires Claude Code with restricted mode. Timon gives the mission
+file readers and structured tools for the selected operations. Each tool uses
+the fixed repository and checks the configured GitHub identity. The mission
+has no shell, file editor or general-purpose MCP server. Other providers refuse
+this form, including on a later fallback.
+
 ## Traces
 
 ```js

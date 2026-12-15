@@ -152,7 +152,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -2249,11 +2249,15 @@ export function daemonHost(ctx: Context): PluginHost {
       async spawn(input) {
         const { spawnAgent } = await import('../agent.js');
         // The read-only mark rides in the source, read again at every turn (`read-only-mission.ts`).
-        const { readOnlySourceMeta } = await import('../read-only-mission.js');
-        const meta = input.readOnly === true ? readOnlySourceMeta(input.meta) : input.meta;
+        const { readOnlySourceMeta, READ_ONLY_META_KEY } = await import('../read-only-mission.js');
+        const meta = input.readOnly ? readOnlySourceMeta(input.meta, input.readOnly) : input.meta;
+        // A plugin's free metadata cannot grant a read-only exception on its own.
+        if (!input.readOnly && meta && typeof meta === 'object' && Object.hasOwn(meta, READ_ONLY_META_KEY)) {
+          throw new PluginMissionError('invalid', 'Use the readOnly spawn option to set read-only permissions');
+        }
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
-          ...(input.readOnly === true ? { permissionModeOverride: 'plan' } : {}),
+          ...(input.readOnly ? { permissionModeOverride: 'plan' } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,

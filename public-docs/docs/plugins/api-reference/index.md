@@ -345,6 +345,7 @@ contexts are distinct; import these contracts as types in plugin code.
 - [PluginQuestionResolution](type-aliases/PluginQuestionResolution.md)
 - [PluginQuestionResolvedEvent](type-aliases/PluginQuestionResolvedEvent.md)
 - [PluginQuestions](type-aliases/PluginQuestions.md)
+- [PluginReadOnlyMissionOptions](type-aliases/PluginReadOnlyMissionOptions.md)
 - [PluginRealtime](type-aliases/PluginRealtime.md)
 - [PluginRealtimeOptions](type-aliases/PluginRealtimeOptions.md)
 - [PluginReceivedBusinessEvent](type-aliases/PluginReceivedBusinessEvent.md)
