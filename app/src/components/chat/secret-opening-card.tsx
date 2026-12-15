@@ -21,6 +21,9 @@ import { t } from '@/lib/i18n';
 import { openSecretTo, type SecretOpeningTarget, type SecretOpeningView } from '@/lib/secret-openings';
 import { cn } from '@/lib/utils';
 
+/** Stands for the name while the sentence is translated, so the name can be set in its own face. */
+const NAME_MARK = '\uE000';
+
 export function SecretOpeningCard({ opening, highlighted = false }: { opening: SecretOpeningView; highlighted?: boolean }): ReactElement {
   const me = useMe();
   const [busy, setBusy] = useState(false);
@@ -50,7 +53,15 @@ export function SecretOpeningCard({ opening, highlighted = false }: { opening: S
       data-secret-opening={opening.status}
     >
       <p className="min-w-0 [overflow-wrap:anywhere]">
-        <span className="font-medium">{t('secretsAgent.title', { name: opening.name, agent: opening.agent })}</span>{' '}
+        <span className="font-medium">
+          {t('secretsAgent.title', { name: NAME_MARK, agent: opening.agent }).split(NAME_MARK).flatMap((part, i) => (
+            i === 0 ? [part] : [
+              // code-font: an environment variable name
+              <span key={i} className="font-mono">{opening.name}</span>,
+              part,
+            ]
+          ))}
+        </span>{' '}
         <span className="text-muted-foreground">{t('secretsAgent.nobody')}</span>
       </p>
       {pending && !later && canOpen && (
