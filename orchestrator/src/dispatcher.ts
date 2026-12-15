@@ -39,7 +39,7 @@ import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { orchestratorForProject } from './main-agent.js';
 import { messageTime } from './message-dates.js';
-import { CONVENTION_ROLES, inheritedLlm, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
+import { CONVENTION_ROLES, inheritedLlm, judgeNamedAgent, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
 import { evaluateDeps, repairWaitStall, type DepGate } from './merge-gate.js';
 import {
   describeInterruption,
@@ -191,6 +191,7 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
   const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
   const cfg = loadConfig(task.agent_name);
   const slug = taskProjectSlug(task, cfg);
+  if (task.strict_agent === 1) return strictRouting(task, slug);
   if (!slug) return asNamed;
   const role = roleFromTaskType(task.type);
   if (!CONVENTION_ROLES.has(role)) return asNamed;
@@ -229,6 +230,40 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
     role,
     ...(canonical.refusal ? { refusal: canonical.refusal } : {}),
     ...(canonical.heldRole ? { heldRole: canonical.heldRole } : {}),
+  };
+}
+
+/**
+ * A `strict_agent` task (TODO #1383): the agent it names, or nobody. No
+ * roles.json pinning, no role holder, no seeded agent: its author chose that
+ * agent and its tools were judged against it. The named agent must still be
+ * one the role system would honour (an agent of the task's project, neither an
+ * orchestrator nor the holder of another role); otherwise the task is
+ * unroutable and waits for a person to assign it to one.
+ */
+function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
+  const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
+  const fix = slug
+    ? `Assign it to an existing agent of project "${slug}" that can run a ${task.type} task, then retry the task.`
+    : 'Assign it to an existing agent, then retry the task.';
+  if (!existsSync(agentDir(task.agent_name))) {
+    return { ...asNamed, unroutable: `This task must run on ${task.agent_name} (strict agent), which does not exist: no agent is created for it. ${fix}` };
+  }
+  const role = roleFromTaskType(task.type);
+  if (!slug || !CONVENTION_ROLES.has(role)) return asNamed;
+  const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
+  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name]);
+  if ('agent' in verdict) return asNamed;
+  const why = verdict.refusal === 'other_project' ? `it does not belong to project "${slug}"`
+    : verdict.refusal === 'orchestrator' ? 'it is an orchestrator or the task\'s creator'
+    : verdict.refusal === 'other_role' ? `it holds the ${verdict.heldRole ?? 'another'} role`
+    : 'it does not exist';
+  return {
+    ...asNamed,
+    role,
+    refusal: verdict.refusal,
+    ...(verdict.heldRole ? { heldRole: verdict.heldRole } : {}),
+    unroutable: `This task must run on ${task.agent_name} (strict agent), but ${why}: it is not handed to another agent. ${fix}`,
   };
 }
 

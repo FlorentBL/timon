@@ -47,12 +47,14 @@ const LEGACY_LIBRARIAN = 'TIMON.librarian';
  * work is kept behind. With nobody on the project and no project-less
  * librarian, the task gets no doc, as for an install with no librarian.
  */
-export function librarianFor(slug: string | null): string | null {
+export function librarianFor(slug: string | null, opts: { strict?: boolean } = {}): string | null {
   const librarians = listAgents().filter((a) => a.role === 'librarian');
   const onProject = slug
     ? librarians.find((a) => a.project?.toLowerCase() === slug.toLowerCase())
     : undefined;
   if (onProject) return onProject.name;
+  // A `strict_agent` chain stays with the agents of its own project.
+  if (opts.strict) return null;
   const global = librarians.filter((a) => !a.project);
   if (global.length === 1) return global[0]!.name;
   if (!existsSync(agentDir(LEGACY_LIBRARIAN))) return null;
@@ -280,9 +282,11 @@ export async function maybeCreateDocTask(task: TaskRow): Promise<void> {
   const cfg = loadConfig(task.agent_name);
   const projectSlug = taskProjectSlug(task, cfg);
 
-  const librarian = librarianFor(projectSlug);
+  const librarian = librarianFor(projectSlug, { strict: task.strict_agent === 1 });
   if (!librarian) {
-    console.warn(`[doc-task] no agent holds the librarian role on project ${projectSlug ?? '(none)'} or across projects — skip`);
+    console.warn(task.strict_agent === 1
+      ? `[doc-task] strict agent task: no agent of project ${projectSlug ?? '(none)'} holds the librarian role — skip`
+      : `[doc-task] no agent holds the librarian role on project ${projectSlug ?? '(none)'} or across projects — skip`);
     return;
   }
 

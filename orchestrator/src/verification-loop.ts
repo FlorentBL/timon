@@ -52,7 +52,7 @@ import { dbApi, isCodeOnlyPipeline, type TaskRow } from './db.js';
 import { loadConfig } from './agent.js';
 import { taskProjectSlug } from './task-project.js';
 import { readRoles } from './projects.js';
-import { inheritedLlm, resolveRoleAgent } from './agent-seed.js';
+import { inheritedLlm, previewRoleAgent, resolveRoleAgent } from './agent-seed.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, decodeDaemonMessage, type DaemonMessage } from './daemon-message.js';
 import { warnSandboxCascadeAhead } from './sandbox-cascade.js';
@@ -160,6 +160,11 @@ export function roleAgentForProject(
   } catch {
     spec = undefined;
   }
+  // A `strict_agent` chain only goes to agents the project already has: the
+  // name is read without seeding anything, and a role nobody holds leaves the
+  // child named on an agent that does not exist, which the dispatcher blocks
+  // as unroutable until a person assigns it (TODO #1383).
+  if (root?.strict_agent === 1) return previewRoleAgent(slug, role, spec)?.agent ?? null;
   // A reviewer or merger seeded here runs for the pilot that ordered the job:
   // on its backend, not on Claude by default (TIM-0082).
   const inherit = root ? inheritedLlm(root.creator_mission_id) : null;
