@@ -41,8 +41,13 @@ const LEGACY_LIBRARIAN = 'TIMON.librarian';
  * It was hard-coded to `TIMON.librarian`. An install whose librarian was
  * called anything else simply got no doc task, with a warning naming an agent
  * the user had never heard of.
+ *
+ * Never another project's librarian (TODO #1383): a lone librarian used to
+ * document every project's tasks, crossing the project boundary an account's
+ * work is kept behind. With nobody on the project and no project-less
+ * librarian, the task gets no doc, as for an install with no librarian.
  */
-function librarianFor(slug: string | null): string | null {
+export function librarianFor(slug: string | null): string | null {
   const librarians = listAgents().filter((a) => a.role === 'librarian');
   const onProject = slug
     ? librarians.find((a) => a.project?.toLowerCase() === slug.toLowerCase())
@@ -50,8 +55,10 @@ function librarianFor(slug: string | null): string | null {
   if (onProject) return onProject.name;
   const global = librarians.filter((a) => !a.project);
   if (global.length === 1) return global[0]!.name;
-  if (librarians.length === 1) return librarians[0]!.name;
-  return existsSync(agentDir(LEGACY_LIBRARIAN)) ? LEGACY_LIBRARIAN : null;
+  if (!existsSync(agentDir(LEGACY_LIBRARIAN))) return null;
+  let legacyProject: string | null = null;
+  try { legacyProject = loadConfig(LEGACY_LIBRARIAN).project ?? null; } catch { return null; }
+  return !legacyProject || legacyProject.toLowerCase() === slug?.toLowerCase() ? LEGACY_LIBRARIAN : null;
 }
 
 /**
@@ -275,7 +282,7 @@ export async function maybeCreateDocTask(task: TaskRow): Promise<void> {
 
   const librarian = librarianFor(projectSlug);
   if (!librarian) {
-    console.warn('[doc-task] no agent holds the librarian role — skip');
+    console.warn(`[doc-task] no agent holds the librarian role on project ${projectSlug ?? '(none)'} or across projects — skip`);
     return;
   }
 
