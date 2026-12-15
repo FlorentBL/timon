@@ -366,7 +366,8 @@ export type {
  * `ctx.users`, `backendAccounts` (`accounts:*`, a superadmin's
  * request), `ctx.plugins` and `ctx.modules` (`plugins:*`), `ctx.system`
  * (`system:read` / `system:logs`), `ctx.backup`, `ctx.browser`,
- * `ctx.docs`, `ctx.license` (edition only). Refusals carry a
+ * `ctx.docs`, `ctx.license` (edition, and from API 32 the licence features
+ * the manifest declares). Refusals carry a
  * `PluginAdminErrorCode`.
  */
 export type {

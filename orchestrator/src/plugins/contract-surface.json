@@ -1,5 +1,5 @@
 {
-  "apiVersion": 31,
+  "apiVersion": 32,
   "members": {
     "accountProvider": {
       "type": "object",
@@ -780,6 +780,11 @@
       "type": "function",
       "arity": 0,
       "since": 10
+    },
+    "license.entitled": {
+      "type": "function",
+      "arity": 1,
+      "since": 32
     },
     "log": {
       "type": "object",

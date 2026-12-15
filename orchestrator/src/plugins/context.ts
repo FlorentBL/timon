@@ -473,7 +473,8 @@ export { PLUGIN_TASK_EVENT_KINDS } from './task-events.js';
 export type PluginAdminHost = {
   system(scope: AdminCallerScope): ScopedSystem;
   modules(scope: AdminCallerScope): ScopedModules;
-  license(scope: AdminCallerScope): ScopedLicense;
+  /** `declared`: the manifest's `license.features`, the only names `entitled` answers for. */
+  license(scope: AdminCallerScope, declared?: readonly string[]): ScopedLicense;
   docs(scope: AdminCallerScope): ScopedDocs;
   backup(scope: AdminCallerScope): ScopedBackup;
   browser(scope: AdminCallerScope): ScopedBrowser;
@@ -1511,6 +1512,9 @@ export function createPluginContext(
     },
     license: {
       async edition() { return admin().license(adminScope({ manifest: ['license:read'] })).edition(); },
+      async entitled(feature) {
+        return admin().license(adminScope({ manifest: ['license:read'] }), spec.manifest.license.features ?? []).entitled(feature);
+      },
     },
     missions: {
       async spawn(input: PluginMissionInput): Promise<string> {
