@@ -653,6 +653,8 @@
     "secret_request_session_required": "Une demande de secret se traite depuis votre navigateur connecté.",
     "secret_request_value_invalid": "La valeur doit compter de 1 à 16384 caractères.",
     "secret_reveal_session_required": "Afficher la valeur d'un secret demande votre navigateur connecté.",
+    "secret_source_session_required": "Supprimer secrets.env demande votre navigateur connecté.",
+    "secret_source_not_in_vault": "Le coffre ne contient pas encore toutes les clés de secrets.env : {missing}.",
     "password_required": "Saisissez votre mot de passe.",
     "terminal_session_required": "Le terminal s'ouvre depuis votre navigateur connecté.",
     "terminal_forbidden": "Ce compte ne peut pas ouvrir de terminal.",

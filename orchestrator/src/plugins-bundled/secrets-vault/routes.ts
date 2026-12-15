@@ -38,6 +38,8 @@ import {
   conditionsChangedBy,
   grantsAddedBy,
   importSecretsEnv,
+  deleteSourceFile,
+  sourceFileState,
   listSecrets,
   parseScopeSpec,
   removeSecretCondition,
@@ -52,6 +54,7 @@ import { isSecretConditionKind, type SecretCondition, type SecretGrant } from '.
 import { computeEffective } from '../../secrets/effective.js';
 import { pluginSecretTarget } from '../../secrets/plugins.js';
 import { vaultEnabled } from '../../secrets/availability.js';
+import { listHolders } from '../../secrets/holders.js';
 import { clearGlobalOnlySecret } from '../../secrets/plugins.js';
 import { rejectIfDenied, rejectUnlessAny, requireSuperadmin, isPersonAuth } from '../../users/identity.js';
 import { GENERATE_ALPHABETS, GENERATE_MAX_LENGTH, GENERATE_MIN_LENGTH } from '../../secrets/generate.js';
@@ -420,6 +423,33 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
       const deleteSource = body(req)['deleteSource'] === true;
       const result = importSecretsEnv({ deleteSource });
       res.json({ ok: true, ...result });
+    } catch (e) { fail(res, e); }
+  });
+
+  // The inventory of every place Timon keeps a sealed value: labels and counts,
+  // never a value. Before `/:id`, which would read `holders` as an id.
+  router.get('/api/secrets/holders', (_req, res) => {
+    try {
+      res.json({ holders: listHolders(), sourceFile: sourceFileState() });
+    } catch (e) { fail(res, e); }
+  });
+
+  // Deletes `secrets.env` once the vault holds every key of it. A person's
+  // gesture, from a session: an agent or the daemon token never removes it.
+  router.delete('/api/secrets/source-file', (req, res) => {
+    if (!isPersonAuth(req.auth) || !req.auth.user) {
+      res.status(403).json(apiError('secret_source_session_required', 'a signed-in session is required'));
+      return;
+    }
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      const result = deleteSourceFile();
+      if (!result.ok) {
+        res.status(409).json(apiError('secret_source_not_in_vault', 'the vault does not hold every key of the file', { missing: result.missing.join(', ') }));
+        return;
+      }
+      auditRequest(req, 'secret.source-file.delete', 'secrets.env');
+      res.json(result);
     } catch (e) { fail(res, e); }
   });
 
