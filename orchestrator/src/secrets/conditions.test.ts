@@ -18,6 +18,7 @@ import {
   removeSecretCondition,
   revokeSecret,
   SecretStoreError,
+  toPublicSecret,
   updateSecret,
 } from './store.js';
 import { expiredFor, resolveBrokerSecret, resolveSecretsFor, secretReachesBackend } from './resolve.js';
@@ -242,4 +243,47 @@ test('what counts as changing the conditions of a secret', () => {
   const kept = updateSecret(reserved.id, { grants: [] });
   assert.deepEqual(undated(kept.conditions), [{ kind: 'backend', ref: 'bk' }]);
   dbApi.deleteSecret(reserved.id);
+});
+
+// ── broker + backend condition ─────────────────────────────────────────────
+
+test('broker mode and a backend condition are refused on every road that writes them', () => {
+  const code = (fn: () => unknown) => {
+    try { fn(); } catch (e) { return e instanceof SecretStoreError ? e.code : String(e); }
+    return 'no error';
+  };
+  // Creation, through a condition or through the legacy `backend:<id>` grant.
+  assert.equal(code(() => createSecret({ name: 'BB_CREATE', value: 'v', mode: 'broker', broker_spec: brokerSpec, conditions: [{ kind: 'backend', ref: 'codex' }] })), 'broker-backend-condition');
+  assert.equal(code(() => createSecret({ name: 'BB_CREATE2', value: 'v', mode: 'broker', broker_spec: brokerSpec, grants: ['backend:codex'] })), 'broker-backend-condition');
+  assert.equal(dbApi.listSecrets().some((s) => s.name.startsWith('BB_CREATE')), false, 'nothing was stored');
+
+  // inject + backend condition stays allowed.
+  const inj = createSecret({ name: 'BB_INJECT', value: 'v', conditions: [{ kind: 'backend', ref: 'codex' }] });
+  // Switching it to broker is refused.
+  assert.equal(code(() => updateSecret(inj.id, { mode: 'broker', broker_spec: JSON.parse(brokerSpec) })), 'broker-backend-condition');
+  assert.equal(dbApi.getSecret(inj.id)!.mode, 'inject');
+
+  // A broker secret without a condition: adding one is refused, by condition or by legacy grant, and by PUT.
+  const br = createSecret({ name: 'BB_BROKER', value: 'v', mode: 'broker', broker_spec: brokerSpec, grants: ['everyone'] });
+  assert.equal(code(() => addSecretCondition(br.id, { kind: 'backend', ref: 'codex' })), 'broker-backend-condition');
+  assert.equal(code(() => grantSecret(br.id, 'backend:codex')), 'broker-backend-condition');
+  assert.equal(code(() => updateSecret(br.id, { conditions: [{ kind: 'backend', ref: 'codex' }] })), 'broker-backend-condition');
+  assert.equal(code(() => updateSecret(br.id, { grants: ['everyone', 'backend:codex'] })), 'broker-backend-condition');
+  assert.deepEqual(dbApi.getSecret(br.id)!.conditions, []);
+  // An expiry is not a backend condition.
+  assert.equal(code(() => addSecretCondition(br.id, { kind: 'expires_at', ref: String(Date.now() + HOUR) })), 'no error');
+});
+
+test('a row already in the unusable state is flagged, can be fixed, and can be edited for something else', () => {
+  const bad = createSecret({ name: 'BB_LEGACY', value: 'v', grants: ['everyone'], conditions: [{ kind: 'backend', ref: 'codex' }] });
+  // Simulates data written before the refusal existed.
+  db.prepare("UPDATE secrets SET mode = 'broker', broker_spec = ? WHERE id = ?").run(brokerSpec, bad.id);
+  const listed = dbApi.getSecret(bad.id)!;
+  assert.equal(toPublicSecret(listed).unusable, true);
+  assert.equal(toPublicSecret(listed).unusable_reason, 'broker_with_backend_condition');
+  assert.equal(toPublicSecret(dbApi.getSecret(createSecret({ name: 'BB_FINE', value: 'v' }).id)!).unusable, undefined);
+
+  assert.doesNotThrow(() => updateSecret(bad.id, { note: 'still unusable, but not my concern now' }));
+  const fixed = updateSecret(bad.id, { mode: 'inject' });
+  assert.equal(fixed.unusable, undefined);
 });

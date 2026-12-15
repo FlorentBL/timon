@@ -49,6 +49,8 @@ function startMock(): Promise<{ url: string; seen: Seen[]; close: () => Promise<
   const secrets = [
     { id: 'id-global', name: 'GITHUB_TOKEN', mode: 'inject', configured: true, note: null, broker_spec: null,
       grants: [{ scope_kind: 'everyone', scope_ref: null }], created_at: 1, updated_at: 1 },
+    { id: 'id-broker', name: 'BROKERED_KEY', mode: 'broker', configured: true, note: null, broker_spec: '{}',
+      grants: [{ scope_kind: 'everyone', scope_ref: null }], created_at: 1, updated_at: 1 },
     { id: 'id-daemon', name: 'VAPID_PRIVATE_KEY', mode: 'inject', configured: true, note: null, broker_spec: null,
       grants: [], created_at: 1, updated_at: 1 },
   ];
@@ -70,6 +72,13 @@ function startMock(): Promise<{ url: string; seen: Seen[]; close: () => Promise<
           }
           res.writeHead(200, { 'content-type': 'application/json' });
           return void res.end(JSON.stringify({ env: Object.fromEntries(names.map((n) => [n, `value-of-${n}`])) }));
+        }
+        if (url.includes('/conditions') && url.includes('id-broker') && req.method === 'POST') {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return void res.end(JSON.stringify({
+            error: 'A secret used through the broker cannot be reserved to a backend: nothing could use it. Remove the backend condition, or switch the secret to inject.',
+            code: 'secret_broker_backend_condition',
+          }));
         }
         res.writeHead(200, { 'content-type': 'application/json' });
         if (url.startsWith('/api/secrets?') || url === '/api/secrets') {
@@ -325,4 +334,14 @@ test('--expires: a date alone is the end of that day in local time, a date-time 
 test('the help says what a date alone means', async () => {
   const r = await runTimon(['help'], env('http://127.0.0.1:1'));
   assert.match(r.stdout + r.stderr, /end of that day/);
+});
+
+test('grant --only-backend on a brokered secret shows the daemon refusal and exits non-zero', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runTimon(['secret', 'grant', 'BROKERED_KEY', '--only-backend', 'codex'], env(mock.url));
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr, /cannot be reserved to a backend/);
+    assert.match(r.stderr, /switch the secret to inject/);
+  } finally { await mock.close(); }
 });

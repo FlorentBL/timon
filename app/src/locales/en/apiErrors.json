@@ -645,6 +645,7 @@
     "secret_mode_invalid": "A secret is injected or brokered.",
     "secret_scope_invalid": "This audience is not valid for a secret.",
     "secret_broker_spec_required": "A brokered secret needs the hosts and the header it may be sent to.",
+    "secret_broker_backend_condition": "A brokered secret cannot be reserved to a backend: nothing could use it. Remove the backend condition or switch the secret to injection.",
     "secret_value_required": "Give the secret's value.",
     "secret_refused": "The secret was refused: {detail}",
     "secret_request_not_found": "This secret request no longer exists.",

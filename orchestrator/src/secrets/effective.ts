@@ -18,10 +18,12 @@ import {
   resolveBrokerSecret,
   resolveSecretsFor,
   secretScopeFor,
+  unusableReason,
   type SecretIdentity,
   type SecretMode,
   type SecretTarget,
   type SecretVia,
+  type UnusableReason,
 } from './resolve.js';
 
 /** A secret row as the answer needs it: the resolver's identity plus the sealed flag. */
@@ -70,6 +72,9 @@ export interface NotReceivedEntry {
   /** For `backend_condition`: the backends it is reserved to. For `shadowed`: the row that wins. */
   backends?: string[];
   shadowed_by?: string;
+  /** Set when no target could ever receive it, whatever its audience (see `unusableReason`). */
+  unusable?: true;
+  unusable_reason?: UnusableReason;
   configured: boolean;
   expires_at: number | null;
 }
@@ -168,6 +173,11 @@ export function computeEffective(input: {
       } else if (winner && secretScopeFor(row, target) !== null) {
         entry.reason = 'shadowed';
         entry.shadowed_by = winner;
+      }
+      const unusable = unusableReason(row);
+      if (unusable) {
+        entry.unusable = true;
+        entry.unusable_reason = unusable;
       }
       not_received.push(entry);
     }

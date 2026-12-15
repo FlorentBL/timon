@@ -91,3 +91,20 @@ test('an expired secret is never delivered, and no answer carries a value or an 
     assert.ok(!('value' in (answer.effective[0] ?? {})) && !('value_enc' in (answer.effective[0] ?? {})));
   }
 });
+
+test('a broker secret reserved to a backend is reported unusable, in the answer and with the reason', () => {
+  const secrets = [
+    row({ id: 'dead', name: 'DEAD_KEY', mode: 'broker', grants: [g('project', 'p1')], conditions: [{ kind: 'backend', ref: 'bk' }] }),
+    row({ id: 'inj', name: 'RESERVED', mode: 'inject', grants: [g('project', 'p1')], conditions: [{ kind: 'backend', ref: 'bk' }] }),
+  ];
+  // Even for the backend it names: the broker never serves a reserved entry.
+  for (const backend of [undefined, 'bk']) {
+    const out = computeEffective({ secrets, target: { agent: 'a1', project: 'p1', backend, now: NOW }, lastUsed: new Map() });
+    assert.equal(out.effective.some((e) => e.name === 'DEAD_KEY'), false);
+    const dead = out.not_received.find((m) => m.name === 'DEAD_KEY')!;
+    assert.equal(dead.unusable, true);
+    assert.equal(dead.unusable_reason, 'broker_with_backend_condition');
+    // inject + backend condition stays a normal, usable reservation.
+    assert.equal(out.not_received.find((m) => m.name === 'RESERVED')?.unusable, undefined);
+  }
+});
