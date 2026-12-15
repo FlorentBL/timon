@@ -257,6 +257,8 @@ Two more govern an autonomous mission (a Kanban task, a routine, a sub-mission) 
 - **Idle time before reap** (10 min by default, `TIMON_REAP_IDLE_MS`): the mission is ended and frees its slot once its turn has ended and nothing has been heard from it for this long.
 - **Idle time before reap, background job running** (1 h by default, `TIMON_REAP_BG_MS`): a mission whose CLI still runs a process it started, such as a test suite launched in the background, is spared past the idle time, up to this ceiling measured from the end of its turn.
 
+Once you write in a routine or wake conversation, it counts as your conversation: it is no longer ended to make room for other missions, and it is freed only after an hour of quiet (`TIMON_REAP_CHAT_IDLE_MS`), like any conversation you open. You can pick it up again afterwards. A Kanban task mission keeps the rules above.
+
 The same tab holds **Worktree creation without progress** (2 min by default, `TIMON_WORKTREE_ADD_STALL_MS`): how long a Kanban task's worktree creation may go without git reporting any checkout progress before it is stopped and the task blocked. See [Kanban](kanban.md).
 
 ## Answer deadlines on autonomous missions (Permissions)

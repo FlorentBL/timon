@@ -3210,6 +3210,8 @@ export type MissionRow = {
   /** Workflow node that spawned the mission. NULL outside a workflow run. */
   workflow_run_id: string | null;
   workflow_node_id: string | null;
+  /** 1 once a person wrote in the mission or it carries on their conversation (see the column). Never cleared. */
+  user_engaged: number;
   /** 1 while the mission sits idle after ignoring every closure question, 2 once the idle reap took it (see the column). */
   closure_ignored: number;
   /** Retention in days that deleted the history; NULL while nothing was deleted (see the column). */

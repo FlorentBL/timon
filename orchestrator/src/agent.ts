@@ -712,7 +712,8 @@ function lastActivityAt(live: RunningAgent): number {
  * least `graceMs`, no pending permission, not already being stopped or switched.
  * Same exit as the reaper's idle path (`terminationIntent = 'idle'`): the
  * mission ends `terminated` and its session stays resumable. Never a human
- * chat — someone may be reading it. Returns the released mission id.
+ * chat, nor a conversation a person took part in (`heldByPerson`) — someone
+ * may be reading it. Returns the released mission id.
  */
 export function evictIdleMission(now = Date.now(), graceMs = EVICT_IDLE_GRACE_MS): string | null {
   let oldest: RunningAgent | null = null;
@@ -728,7 +729,7 @@ export function evictIdleMission(now = Date.now(), graceMs = EVICT_IDLE_GRACE_MS
     if ((live.backgroundCount ?? 0) > 0 && now - live.turnSince <= REAP_BG_MS()) continue;
     if (missionHasPendingPermission(live.missionId)) continue;
     const m = dbApi.getMission(live.missionId);
-    if (!m || m.status !== 'running' || !isAutonomousMission(m)) continue;
+    if (!m || m.status !== 'running' || !isAutonomousMission(m) || heldByPerson(m)) continue;
     if (!oldest || live.turnSince < oldest.turnSince) oldest = live;
   }
   if (!oldest) return null;
@@ -5421,6 +5422,17 @@ export function isAutonomousMission(m: { source_channel: string | null; task_id:
   return !!m.source_channel && AUTONOMOUS_CHANNELS.has(m.source_channel);
 }
 
+/** A wake, routine or sub-mission a person wrote in (`missions.user_engaged`):
+ *  their conversation now, so the idle paths treat it as a chat — the cap does
+ *  not evict it, the reaper frees it past the chat idle delay and applies the
+ *  chat turn budget, as for any chat (no slot leak). Narrower than
+ *  `isAutonomousMission`, which still means "launched by a machine" for
+ *  permissions and secrets. A Kanban task mission is never held: its chain
+ *  (review, merge, the task's close) waits for it to end. */
+function heldByPerson(m: { task_id: string | null; user_engaged: number }): boolean {
+  return m.user_engaged === 1 && !m.task_id;
+}
+
 /**
  * The run's own lifecycle decides when to close its missions. Workflow pilots
  * can also be used from the canvas chat, so they keep the regular chat rules
@@ -5660,7 +5672,7 @@ export function reapStaleMissions(processTable?: readonly ProcessEntry[], now = 
         // persistent path: `terminated` (normal completion, not a failure)
         // + `mission_complete` on the bus, so downstream chains
         // (verification-loop, doc-task, notifyParent) still run.
-        if (!isAutonomousMission(m)) continue;
+        if (!isAutonomousMission(m) || heldByPerson(m)) continue;
         const lastActivity = dbApi.lastEventAt(m.id) ?? m.started_at;
         if (now - lastActivity < REAP_IDLE_MS()) continue;
         dbApi.confirmClosureIgnoredReap(m.id);
@@ -5689,7 +5701,7 @@ export function reapStaleMissions(processTable?: readonly ProcessEntry[], now = 
       orphaned++;
       continue;
     }
-    const autonomous = isAutonomousMission(m);
+    const autonomous = isAutonomousMission(m) && !heldByPerson(m);
     const budgetMs = REAP_TURN_MAX_MS();
     // Someone is behind a chat: a loop they asked for is not a leak, each of its
     // turns answers for itself.
