@@ -41,7 +41,7 @@ const { setAgentExtraDirs } = await import('./agent-extra-dirs.js');
 const { agentDir, agentMemoryDir } = await import('./paths.js');
 const { missionWorthCapturing } = await import('./memory-capture.js');
 const { dbApi } = await import('./db.js');
-const { refreshToolsCacheFromInit } = await import('./mcp.js');
+const { refreshToolsCacheFromInit, MCP_DIR } = await import('./mcp.js');
 const {
   isReadOnlySource, readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
 } = await import('./read-only-mission.js');
@@ -178,7 +178,8 @@ test('scoped read-only launch sends inline images while opening only native read
   const run = await launch('claude.reader', SCOPED, { permissionModeOverride: 'bypassPermissions', images: [IMAGE] });
   assert.equal(run.error, undefined);
   assert.ok(run.spawned);
-  assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+  // Plan mode refuses every MCP call, a pre-allowed one included: `dontAsk` refuses only what is not pre-allowed.
+  assert.equal(valueOf(run.args, '--permission-mode'), 'dontAsk');
   assert.ok(run.args.includes('--strict-mcp-config'));
   assert.deepEqual(run.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
   assert.ok(run.args.includes('--restricted'));
@@ -190,6 +191,32 @@ test('scoped read-only launch sends inline images while opening only native read
   const turn = JSON.parse(run.stdin);
   const image = turn.message.content.find((block: { type: string }) => block.type === 'image');
   assert.deepEqual(image?.source, { type: 'base64', ...IMAGE });
+});
+
+test('the GitHub issue tools reach the model even after an earlier scoped init was recorded as a discovered server', async () => {
+  const issueTools = GITHUB_SCOPE.githubIssues.operations.map((op) => `mcp__read_only_github__issue_${op}`);
+  const stub = join(MCP_DIR, 'ext-read_only_github.json');
+  // What an install that ran a scoped mission before this fix holds: the server recorded as one of
+  // the user's own, which every read-only launch then cut as an external connector.
+  refreshToolsCacheFromInit({ tools: issueTools, mcp_servers: [{ name: 'read_only_github', status: 'connected' }] });
+  assert.ok(existsSync(stub), 'the precondition: the stub of an earlier version');
+  try {
+    const run = await launch('claude.reader', SCOPED);
+    assert.equal(run.error, undefined);
+    const disallowed = listArg(run.args, '--disallowedTools');
+    assert.equal(disallowed.some((rule) => rule.startsWith('mcp__read_only_github')), false, disallowed.join(','));
+    assert.ok(disallowed.includes('mcp__claude_ai_Notes__*'), 'the other connectors stay cut');
+    for (const tool of ['ExitPlanMode', 'WebFetch', 'WebSearch']) assert.ok(disallowed.includes(tool), tool);
+    assert.deepEqual(listArg(run.args, '--allowedTools'), issueTools);
+    assert.equal(valueOf(run.args, '--permission-mode'), 'dontAsk');
+    assert.deepEqual(run.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
+    assert.ok(run.args.includes('--strict-mcp-config'));
+    // A plain read-only mission loads the user's claude configuration: there the name is still cut.
+    const plain = await launch('claude.reader', READ_ONLY);
+    assert.ok(listArg(plain.args, '--disallowedTools').includes('mcp__read_only_github__*'));
+  } finally {
+    rmSync(stub, { force: true });
+  }
 });
 
 test('a backend without the scoped command lane refuses even a read-only fallback', async () => {
@@ -483,7 +510,7 @@ test('a read-only mission with GitHub issue operations keeps every confinement a
   assert.equal(run.error, undefined);
   assert.ok(run.spawned);
   assert.equal(isReadOnlySource(dbApi.getMission(run.missionId)?.source_meta), true);
-  assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+  assert.equal(valueOf(run.args, '--permission-mode'), 'dontAsk');
   // No shell, no editor, no web: the native readers and the one declared operation, nothing else.
   assert.deepEqual(run.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
   assert.ok(run.args.includes('--restricted'));
@@ -524,7 +551,7 @@ test('a read-only mission with GitHub issue operations keeps every confinement a
   assert.equal(next.error, undefined);
   assert.ok(next.spawned, 'the turn was relaunched');
   assert.equal(valueOf(next.args, '--resume'), 'its-scoped-session');
-  assert.equal(valueOf(next.args, '--permission-mode'), 'plan');
+  assert.equal(valueOf(next.args, '--permission-mode'), 'dontAsk');
   assert.deepEqual(next.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
   assert.ok(next.args.includes('--restricted'));
   assert.deepEqual(listArg(next.args, '--allowedTools'), ['mcp__read_only_github__issue_view']);

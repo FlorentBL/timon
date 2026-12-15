@@ -126,7 +126,10 @@ await ctx.missions.spawn({
 This form requires Claude Code with restricted mode. Timon gives the mission
 file readers and structured tools for the selected operations. Each tool uses
 the fixed repository and checks the configured GitHub identity. The mission
-has no shell, file editor or general-purpose MCP server. Other providers refuse
+has no shell, file editor or general-purpose MCP server. Claude Code's plan
+mode refuses every MCP call, so this form runs in its `dontAsk` mode instead:
+the readers and the selected tools are the only tools the mission has, and any
+other call is refused without asking anyone. Other providers refuse
 this form, including on a later fallback. Everything else of a read-only
 mission still applies at every turn. A mission another computer causes, given
 `remote` or started by one, cannot take this form: the call fails with
