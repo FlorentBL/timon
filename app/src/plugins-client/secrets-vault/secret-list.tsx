@@ -16,6 +16,7 @@ import {
   describeGroup,
   filterGroups,
   lastUsedOf,
+  withoutAttention,
   type AttentionItem,
   type SecretGroup,
 } from '@/lib/secrets';
@@ -35,6 +36,7 @@ export function SecretList({
   onOpen,
   onNew,
   onExtend,
+  footer,
 }: {
   groups: SecretGroup[];
   env: VaultEnv;
@@ -42,14 +44,18 @@ export function SecretList({
   onOpen: (name: string) => void;
   onNew: () => void;
   onExtend: (item: AttentionItem) => void;
+  /** Rendered at the foot of the list, in its column. */
+  footer?: React.ReactNode;
 }): React.ReactElement {
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
   const attention = useMemo(() => attentionItems(groups), [groups]);
   const visible = useMemo(() => filterGroups(groups, query, (g) => sentenceOf(g, env)), [groups, query, env]);
-  const shown = all || query ? visible : visible.slice(0, FIRST_SHOWN);
   // While searching, the list answers the search: the section above would repeat it.
   const todo = query ? [] : attention;
+  // A name shown under "to handle" is not repeated below it.
+  const rest = withoutAttention(visible, todo);
+  const shown = all || query ? rest : rest.slice(0, FIRST_SHOWN);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -91,32 +97,34 @@ export function SecretList({
             </section>
           ) : null}
 
-          <section className="mt-8" data-secrets-section="all">
-            <SectionTitle>{t('secretsPage.all')}</SectionTitle>
-            {visible.length === 0 ? (
-              <p className="px-1 text-[13px] text-muted-foreground">{t('secretsPage.noMatch')}</p>
-            ) : (
-              <ul className="m-0 flex list-none flex-col p-0">
-                {shown.map((group) => (
-                  <SecretLine key={group.name} group={group} env={env} onOpen={onOpen} />
-                ))}
-              </ul>
-            )}
-            {!all && !query && visible.length > FIRST_SHOWN ? (
-              <button
-                type="button"
-                className="mt-1 rounded-md px-1 py-3 text-left text-[13px] text-muted-foreground hover:text-foreground"
-                onClick={() => setAll(true)}
-              >
-                {t('secretsPage.more', { count: visible.length - FIRST_SHOWN })}
-              </button>
-            ) : null}
-          </section>
+          {rest.length > 0 || todo.length === 0 ? (
+            <section className="mt-8" data-secrets-section="all">
+              <SectionTitle>{todo.length > 0 ? t('secretsPage.others') : t('secretsPage.all')}</SectionTitle>
+              {rest.length === 0 ? (
+                <p className="px-1 text-[13px] text-muted-foreground">{t('secretsPage.noMatch')}</p>
+              ) : (
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {shown.map((group) => (
+                    <SecretLine key={group.name} group={group} env={env} onOpen={onOpen} />
+                  ))}
+                </ul>
+              )}
+              {!all && !query && rest.length > FIRST_SHOWN ? (
+                <button
+                  type="button"
+                  className="mt-1 rounded-md px-1 py-3 text-left text-[13px] text-muted-foreground hover:text-foreground"
+                  onClick={() => setAll(true)}
+                >
+                  {t('secretsPage.more', { count: rest.length - FIRST_SHOWN })}
+                </button>
+              ) : null}
+            </section>
+          ) : null}
         </>
       )}
 
       {/* The page ends on a plain container: what else Timon keeps is linked from here. */}
-      <div className="mt-10" data-secrets-footer />
+      {footer ? <div className="mt-10" data-secrets-footer>{footer}</div> : null}
     </div>
   );
 }

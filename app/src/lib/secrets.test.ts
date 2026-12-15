@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import en from '../locales/en/core.json';
 import {
   attentionItems,
+  withoutAttention,
   backendConditions,
   blankDraft,
   buildApartPayload,
@@ -195,6 +196,18 @@ test('"to handle": an agent\'s secret nobody receives, an end within 7 days, an 
   assert.equal(items[2]!.days, 4);
   assert.equal(createdByAgent('Deploy — requested by a.coder (mission m), lifetime persistent'), 'a.coder');
   assert.equal(createdByAgent('imported from secrets.env'), null);
+});
+
+test('a name listed under "to handle" is left out of the list below it', () => {
+  const groups = groupSecrets([
+    row({ id: 'a', name: 'ACME_DEPLOY_TOKEN', note: 'created by timonteam.coder (mission m1)', created_at: NOW - 60_000 }),
+    row({ id: 'b', name: 'SLACK_WEBHOOK', grants: [everyone], expires_at: NOW + 4 * DAY }),
+    row({ id: 'c', name: 'SENTRY_DSN', grants: [everyone] }),
+  ]);
+  const items = attentionItems(groups, NOW);
+  assert.deepEqual(items.map((i) => i.group.name).sort(), ['ACME_DEPLOY_TOKEN', 'SLACK_WEBHOOK']);
+  assert.deepEqual(withoutAttention(groups, items).map((g) => g.name), ['SENTRY_DSN']);
+  assert.deepEqual(withoutAttention(groups, []).map((g) => g.name), ['ACME_DEPLOY_TOKEN', 'SENTRY_DSN', 'SLACK_WEBHOOK']);
 });
 
 test('an expiry is read from the field or from the condition, and the date input round-trips', () => {

@@ -46,7 +46,8 @@ type Project = { slug: string; name?: string };
 type Agent = { name: string };
 type Plugin = { id: string; label: string | null };
 
-export function SecretsClient(): React.ReactElement {
+/** `footer` ends the list (not a secret's sheet), in the list's own column. */
+export function SecretsClient({ footer }: { footer?: React.ReactNode } = {}): React.ReactElement {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
   const [env, setEnv] = useState<VaultEnv>(EMPTY_ENV);
   const [loading, setLoading] = useState(true);
@@ -158,7 +159,7 @@ export function SecretsClient(): React.ReactElement {
           onDelete={() => void deleteGroup(group)}
         />
       ) : (
-        <SecretList groups={groups} env={env} loading={loading} onOpen={open} onNew={() => setCreating(true)} onExtend={extend} />
+        <SecretList groups={groups} env={env} loading={loading} onOpen={open} onNew={() => setCreating(true)} onExtend={extend} footer={footer} />
       )}
 
       <NewSecretDialog
