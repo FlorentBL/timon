@@ -152,7 +152,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
+  assertReadOnlySpawn, assertSpawnOverrides, missionControlFor, parseSpawnImages, PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -1488,12 +1488,14 @@ export function createPluginContext(
     missions: {
       async spawn(input: PluginMissionInput): Promise<string> {
         assert('missions:spawn');
+        const { images: rawImages, ...mission } = input;
+        const images = parseSpawnImages(rawImages);
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
-        await assertReadOnlySpawn(input.agent, input);
-        assertSpawnOverrides(input.agent, input, currentPluginViewer(id));
+        await assertReadOnlySpawn(mission.agent, mission);
+        assertSpawnOverrides(mission.agent, mission, currentPluginViewer(id));
         assertSpawnAllowed(id);
         // `channel` is ENFORCED and never taken from the caller: this makes a
         // mission triggered by a plugin traceable back to it. Owner follows
@@ -1502,7 +1504,8 @@ export function createPluginContext(
         // after `input`: a plugin cannot file its mission under a mission that
         // did not call it.
         return host.missions.spawn({
-          ...input,
+          ...mission,
+          ...(images ? { images } : {}),
           channel: `plugin:${id}`,
           ownerUserId: currentPluginOwnerUserId(id),
           parentMissionId: currentPluginCallerMission(),
@@ -2263,6 +2266,7 @@ export function daemonHost(ctx: Context): PluginHost {
           extraSkills: input.extraSkills,
           extraMcpServers: input.extraMcp,
           extraAllowedTools: input.allow,
+          images: input.images ? [...input.images] : undefined,
           traceId: typeof (input.meta as { trace_id?: unknown } | null)?.trace_id === 'string'
             ? (input.meta as { trace_id: string }).trace_id
             : null,

@@ -78,13 +78,15 @@ const GITHUB_SCOPE = { githubIssues: {
   operations: ['list', 'view', 'create', 'comment'] as const,
 } };
 const SCOPED = { ...READ_ONLY, meta: readOnlySourceMeta({ job: 'j1' }, GITHUB_SCOPE) };
+const IMAGE = { media_type: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
-async function launch(agent: string, source?: { channel: string; meta?: unknown }, opts: Parameters<typeof spawnAgent>[3] = {}): Promise<{ spawned: boolean; args: string[]; missionId: string; error?: Error }> {
+async function launch(agent: string, source?: { channel: string; meta?: unknown }, opts: Parameters<typeof spawnAgent>[3] = {}): Promise<{ spawned: boolean; args: string[]; missionId: string; stdin: string; error?: Error }> {
   const host = getHost();
   const original = host.spawn;
   const originalBin = host.bin;
   const child = fakeChild();
-  const seen = { spawned: false, args: [] as string[], missionId: randomUUID() };
+  const seen = { spawned: false, args: [] as string[], missionId: randomUUID(), stdin: '' };
+  child.stdin.on('data', (chunk: Buffer) => { seen.stdin += chunk.toString('utf8'); });
   host.spawn = ((_cmd: string, args: string[]) => {
     seen.spawned = true; seen.args = args;
     return child;
@@ -153,8 +155,8 @@ test('a mode set on the mission row does not lift it', async () => {
   assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
 });
 
-test('scoped read-only launch opens only native readers and the requested GitHub issue tools', async () => {
-  const run = await launch('claude.reader', SCOPED, { permissionModeOverride: 'bypassPermissions' });
+test('scoped read-only launch sends inline images while opening only native readers and the requested GitHub issue tools', async () => {
+  const run = await launch('claude.reader', SCOPED, { permissionModeOverride: 'bypassPermissions', images: [IMAGE] });
   assert.equal(run.error, undefined);
   assert.ok(run.spawned);
   assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
@@ -166,6 +168,9 @@ test('scoped read-only launch opens only native readers and the requested GitHub
   assert.deepEqual(listArg(run.args, '--allowedTools'), GITHUB_SCOPE.githubIssues.operations.map((op) => `mcp__read_only_github__issue_${op}`));
   assert.ok(listArg(run.args, '--disallowedTools').includes('ExitPlanMode'));
   assert.ok(!run.args.includes('--permission-prompt-tool'));
+  const turn = JSON.parse(run.stdin);
+  const image = turn.message.content.find((block: { type: string }) => block.type === 'image');
+  assert.deepEqual(image?.source, { type: 'base64', ...IMAGE });
 });
 
 test('a backend without the scoped command lane refuses even a read-only fallback', async () => {
@@ -299,8 +304,17 @@ test('the plugin facade checks `readOnly` before the spawn and hands it to the h
     assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'llmtr.reader', mission: 'read', readOnly: true })), 'override_denied');
     assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'codex.reader', mission: 'read', readOnly: GITHUB_SCOPE })), 'override_denied');
     assert.equal(await codeOf(() => plugin.missions.spawn({ agent: 'claude.reader', mission: 'read', readOnly: { allow: ['Bash'] } as never })), 'invalid');
-    assert.equal(await plugin.missions.spawn({ agent: 'claude.reader', mission: 'read', readOnly: GITHUB_SCOPE }), 'm-ro');
+    const request = { agent: 'claude.reader', mission: 'read', readOnly: GITHUB_SCOPE };
+    assert.equal(await plugin.missions.spawn({ ...request, images: [IMAGE] }), 'm-ro');
     assert.deepEqual(seen[1]?.readOnly, GITHUB_SCOPE);
+    assert.deepEqual(seen[1]?.images, [IMAGE]);
+    const oversized = Buffer.concat([Buffer.from(IMAGE.data, 'base64'), Buffer.alloc(8 * 1024 * 1024)]).toString('base64');
+    for (const images of [
+      null, [null], Array(7).fill(IMAGE), [{ ...IMAGE, media_type: 'image/svg+xml' }],
+      [{ ...IMAGE, media_type: 'image/png' }], [{ ...IMAGE, data: '????' }], [{ ...IMAGE, data: oversized }],
+    ]) {
+      assert.equal(await codeOf(() => plugin.missions.spawn({ ...request, images: images as never })), 'invalid');
+    }
     assert.equal(seen.length, 2, 'a refused read-only spawn never reaches the host');
   } finally {
     await root.fiber.dispose();

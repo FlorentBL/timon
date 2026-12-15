@@ -29,8 +29,10 @@ import { buildTraceView } from '../trace-view.js';
 import { parseTimeBound } from '../mission-search.js';
 import { pluginCallerAllows } from './als.js';
 import { assertSpawnAllowed } from './policy.js';
+import { sniffImageType } from './public-image.js';
 
 import type {
+  PluginMissionInput,
   PluginMissionErrorCode, PluginMissionSendResult, PluginMissionSummary, PluginMissionForkInput,
   PluginMissionFork, PluginMissionSearchFilter, PluginMissionSearchResult, PluginStopScope,
   PluginStopReport, PluginTraceOptions, PluginMissionSpawnOverrides,
@@ -51,6 +53,34 @@ export class PluginMissionError extends Error {
 /** Longest follow-up a plugin may send in one call (same ceiling as `/steer`). */
 export const PLUGIN_SEND_MAX_CHARS = 20_000;
 const SEARCH_QUERY_MAX_CHARS = 500;
+const MAX_SPAWN_IMAGES = 6;
+const MAX_SPAWN_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_SPAWN_IMAGE_BASE64 = 4 * Math.ceil(MAX_SPAWN_IMAGE_BYTES / 3);
+
+/** Snapshot validated data before the facade awaits a permission check. */
+export function parseSpawnImages(input: unknown): PluginMissionInput['images'] {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input) || input.length > MAX_SPAWN_IMAGES) {
+    throw new PluginMissionError('invalid', '`images` must be an array of at most six images');
+  }
+  return Array.from(input, (raw: unknown) => {
+    const { media_type, data } = (raw ?? {}) as { media_type?: unknown; data?: unknown };
+    if (media_type !== 'image/png' && media_type !== 'image/jpeg' && media_type !== 'image/webp' && media_type !== 'image/gif') {
+      throw new PluginMissionError('invalid', 'expected a PNG, JPEG, WebP or GIF image');
+    }
+    if (typeof data !== 'string' || !data.length || data.length > MAX_SPAWN_IMAGE_BASE64 || data.length % 4 !== 0
+      || /[^A-Za-z0-9+/]/.test(data.replace(/={1,2}$/, ''))) {
+      throw new PluginMissionError('invalid', 'expected base64 image data of at most 8 MiB');
+    }
+    const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+    // Only the signature needs decoding. Keep the bounded base64 for the provider.
+    if (data.length * 3 / 4 - padding > MAX_SPAWN_IMAGE_BYTES
+      || sniffImageType(Buffer.from(data.slice(0, 16), 'base64')) !== media_type) {
+      throw new PluginMissionError('invalid', 'image data must match its format and be at most 8 MiB');
+    }
+    return { media_type, data };
+  });
+}
 
 export type ScopedMissionControl = {
   send(missionId: string, text: string): Promise<PluginMissionSendResult>;

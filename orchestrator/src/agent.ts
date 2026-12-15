@@ -2135,6 +2135,7 @@ export async function spawnAgent(
     await spawnTurn({
       missionId, agentName, message: mission,
       images: opts.images, resumeSession, logUser: true, logMessage: opts.logMessage,
+      reportUnsupportedImages: source?.channel.startsWith('plugin:'),
       origin: opts.origin ?? originFromSpawnSource(source),
       presentation: opts.presentation,
     });
@@ -2634,6 +2635,7 @@ async function spawnTurn(args: {
   agentName: string;
   message: string;
   images?: ImageAttachment[];
+  reportUnsupportedImages?: boolean;
   resumeSession: string | null;
   /** A rewind's cut point in `resumeSession` (`BuildSpawnOpts.resumeAt`). */
   resumeAt?: string;
@@ -3020,7 +3022,7 @@ async function spawnTurn(args: {
   // line-oriented one carries it in `initialStdin`, which its driver writes (and,
   // for a one-shot CLI, closes stdin after: the CLI reads its prompt until EOF).
   if (reattach) agent.session!.reattach(reattach.turnActive);
-  else agent.session!.begin(message, images);
+  else agent.session!.begin(message, images, args.reportUnsupportedImages);
 
   // Spawn-time failures (ENOENT when the backend binary isn't in PATH,
   // EACCES, etc.) emit 'error' on the ChildProcess. Without a listener,

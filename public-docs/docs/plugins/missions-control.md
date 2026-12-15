@@ -63,6 +63,8 @@ await ctx.missions.stopScope({ agent: 'acme.coder' });
 
 ## Starting a mission with more options
 
+The `missions:spawn` permission is subject to [operator approval and quota](permissions.md#operator-policy). For an unsigned plugin, a superadmin can grant approval from the install sheet, the plugin's **Rights** section or the CLI. The approval is stored in `pluginPolicy.spawn.approved` in `timon.config.json`.
+
 `ctx.missions.spawn` also takes `model`, `backend`, `extraSkills`, `extraMcp` and `allow` (extra pre-approved tools):
 
 ```js
@@ -73,6 +75,19 @@ await ctx.missions.spawn({
 ```
 
 Without `agents:privileged-config` on the calling account, and always in a background job, these may only restate what the agent already declares, with a model from the backend's catalogue. Anything wider fails with `code: 'override_denied'` and a message naming the cause.
+
+### Images in the first turn
+
+API 31. Pass PNG, JPEG, WebP or GIF data as inline image input to the first turn, just as when a person pastes an image in a chat.
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief, readOnly: true,
+  images: [{ media_type: 'image/png', data: screenshotBase64 }],
+});
+```
+
+Each `data` string uses standard base64 with padding when needed, without a data URL prefix. The facade accepts up to six images of at most 8 MiB each after decoding, checks their signatures and reports malformed input with `code: 'invalid'`. If the provider reports that it cannot receive images, Timon sends the brief with an unavailable-image notice. Image input works with `readOnly` without granting access to tools, files or the network.
 
 ## A mission that only reads
 

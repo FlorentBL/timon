@@ -49,6 +49,8 @@ Import TypeScript contracts from `@timon-ai/sdk`. A provider author also imports
 
 API 31 also supports a [read-only mission with selected GitHub issue operations](missions-control.md#a-mission-that-only-reads).
 
+API 31 lets plugins supply [inline images on the first turn](missions-control.md#images-in-the-first-turn).
+
 :::danger Host code is trusted code
 `PluginContext` is an API façade, not a JavaScript sandbox. A host plugin runs in the daemon process with the OS account's privileges. Install only code you trust; permissions and signatures do not turn hostile Node code into isolated code.
 :::

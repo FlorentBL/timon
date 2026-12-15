@@ -16,6 +16,16 @@ export type PluginMissionInput = {
     meta?: unknown;
     /** Display name of the mission (`title_source = 'preset'`, ≤ 200 characters); absent, Timon generates one for a user conversation. */
     title?: string;
+    /**
+     * API 31 — first-turn image input, also available with `readOnly`. Up to six
+     * PNG, JPEG, WebP or GIF images of at most 8 MiB each, as standard padded
+     * base64 without a data URL prefix. If the provider reports that it cannot
+     * receive images, Timon sends the brief with a notice instead.
+     */
+    images?: readonly {
+        media_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+        data: string;
+    }[];
 } & PluginMissionSpawnOverrides;
 /** `ctx.mcp.issueToken` input. `ttl` in milliseconds, 60 s to 24 h, default 1 h. */
 export type PluginMcpTokenInput = {
