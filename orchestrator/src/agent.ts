@@ -223,6 +223,11 @@ export function missionEnv(opts: {
    * provider plugin) hands the same value here instead of asking for a second one.
    */
   token?: string;
+  /**
+   * The mission is issued no token at all (a read-only mission): none in its environment,
+   * whatever the daemon's or the spec's environment carried.
+   */
+  withoutToken?: boolean;
 }): NodeJS.ProcessEnv {
   const project = opts.project ?? projectFromCwd(opts.cwd) ?? '';
   if (opts.untrusted) return untrustedMissionEnv(opts, project);
@@ -231,8 +236,14 @@ export function missionEnv(opts: {
   const base = inheritEnvEnabled()
     ? { ...process.env }
     : { ...systemEnv(), ...(opts.secretsEnv ?? secretsEnvFor({ agent: opts.agentName, project: project || null })) };
-  const token = opts.token ?? missionApiToken(opts.missionId);
   const inherited = { ...base, ...(opts.specEnv ?? {}) };
+  if (opts.withoutToken) {
+    const env: NodeJS.ProcessEnv = { ...inherited, ...missionEgressEnv(opts.missionId, inherited), ...missionIdentityEnv(opts, project) };
+    // Any case: Windows reads environment names without it.
+    for (const key of Object.keys(env)) if (key.toUpperCase() === 'TIMON_API_TOKEN') delete env[key];
+    return env;
+  }
+  const token = opts.token ?? missionApiToken(opts.missionId);
   return {
     ...inherited,
     ...missionEgressEnv(opts.missionId, inherited),
@@ -2421,6 +2432,7 @@ async function spawnMissionProcess(
   providerUnixSockets: boolean,
 ): Promise<MissionLaunch> {
   const untrusted = trust === 'third-party';
+  const readOnly = isReadOnlySource(dbApi.getMission(missionId)?.source_meta);
   const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal);
 
   // child_process.spawn (not node-pty): the CLI must not detect a TTY on
@@ -2508,9 +2520,12 @@ async function spawnMissionProcess(
     project: cfg.project,
     secretsEnv: vault?.env,
     untrusted,
+    // A read-only mission has no use for the API: no MCP server of Timon's, no `timon` command to
+    // run. In its environment the token would only be one `env` away from its answer.
+    ...(readOnly ? { withoutToken: true } : {}),
     // One token per launch: an official plugin's references resolve to the one the
     // process gets, so neither is revoked by the other.
-    ...(seal && !untrusted ? { token: seal.token() } : {}),
+    ...(seal && !untrusted && !readOnly ? { token: seal.token() } : {}),
   }), {
     platform: host.platform,
     binary: backendBin,
@@ -2561,7 +2576,7 @@ async function spawnMissionProcess(
     }
   }
   // Issued once: a second call would revoke the row the first one handed out.
-  const missionToken = seal ? seal.token() : procEnv.TIMON_API_TOKEN ?? '';
+  const missionToken = readOnly ? '' : seal ? seal.token() : procEnv.TIMON_API_TOKEN ?? '';
   const uploadScope = spawnOpts.readOnlyTools ? null : missionUploadScope({
     cwd: cfg.cwd,
     extraDirs: (spawnOpts.extraDirs ?? []).map((dir) => dir.path),
