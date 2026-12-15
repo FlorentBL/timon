@@ -396,17 +396,21 @@ Backends you add yourself (a person's gesture: a mission's token is refused with
 Secrets vault (write-only: no command ever prints a stored value):
   timon secret list [--project SLUG] [--agent NAME] [--json]
   timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>]
-                          [--only-backend <id>] [--expires <ISO date>]
+                          [--only-backend <id>] [--expires <date>]
                           [--mode inject|broker] [--note TEXT] --stdin
       the value is ALWAYS piped on stdin, never an argument:
         printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
       no --scope at all = the daemon alone, which no agent ever receives.
       the old spellings still work: global = everyone, agent:plugin:<id> = plugin:<id>.
   timon secret grant <NAME> --scope …        opens it to one more recipient
-  timon secret grant <NAME> --only-backend <id> | --expires <ISO date>
+  timon secret grant <NAME> --only-backend <id> | --expires <date>
       a condition, not a recipient: the entry then reaches only that backend's
       own process, for the missions its other recipients admit; or nobody after
       that date. Setting or lifting a condition is a superadmin's.
+      --expires 2026-12-31 means valid through the end of that day, in this
+      machine's local time; a date-time (2026-12-31T12:00:00Z) is taken as is.
+      --only-backend is refused on a secret used through the broker (mode
+      broker): the broker never serves a reserved secret, nothing could use it.
   timon secret revoke <NAME> --scope …       closes that recipient again
   timon secret revoke <NAME> --only-backend <id> | --expires   lifts a condition
   timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]

@@ -60,8 +60,24 @@ For a target (agent, project, optionally a backend) a value is a candidate when:
    name; `plugin` matches the plugin's address only. A recipient with an empty
    reference matches nothing.
 
-A reserved value with no recipient is open to every mission of its backend. A
-value with no recipient and no reservation answers nobody.
+A reserved value with no recipient is open to the backend's own process, for
+every mission it runs. A value with no recipient and no reservation answers
+nobody. A reserved value is therefore never in the environment the agents
+receive (it answers no mission slice, no plugin, no broker call): the
+sentences of the interface say "reserved for the credentials of the
+backend", never "for the agents on the backend".
+
+**Broker and backend do not mix.** `resolveBrokerSecret` names no backend, so
+a `broker` value with a backend condition is a value nothing can use. The
+store refuses to write the pair (`assertBrokerBackendCompatible`): create,
+update, `addSecretCondition` and the legacy `backend:<id>` grant answer
+`broker-backend-condition`, which the routes map to
+`secret_broker_backend_condition` (400). `inject` with a backend condition
+stays allowed. A row already in that state is left as it is, can still be
+edited for something else, and is reported: `PublicSecret.unusable` and
+`unusable_reason: 'broker_with_backend_condition'` on the listing, the same on a
+`not_received` entry of `/api/secrets/effective`. The Secrets page puts it
+under "To handle".
 
 Name collisions: the most specific recipient wins (agent and plugin, then
 project, then a backend reservation, then `everyone`); then the value reserved
@@ -72,7 +88,11 @@ daemon to act, and a single call must never be able to do both.
 
 ## Expiry
 
-`expires_at` is a millisecond epoch. From that instant nobody receives the
+`expires_at` is a millisecond epoch; the daemon stores an instant and the
+clients convert. A date without a time (`--expires 2026-12-31`, the date field
+of the page) means the end of that day, 23:59:59.999 in the local time of the
+machine running the command or the browser; a date-time keeps its exact
+instant. From that instant nobody receives the
 value: no environment, no broker call, no plugin. The earliest date wins if
 there are several; an unreadable date counts as already passed, since a
 condition that cannot be understood must close a value, not open it. Callers
@@ -95,7 +115,8 @@ helper). Its specification is validated at the write, never at call time:
 
 - `http`: a **mandatory, non-empty** list of host names (exact name or a
   subdomain, never a substring), one header and a template containing
-  `{{value}}`;
+  `{{value}}`. Only `inject.kind = "header"` exists: a value in a query string
+  would end in access logs, so the interface offers no query-parameter template;
 - `git`: the host list and an optional user name.
 
 Redirects are not followed, the credential header cannot be overridden by the
