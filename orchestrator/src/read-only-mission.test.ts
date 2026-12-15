@@ -469,3 +469,71 @@ test('the next turn of a read-only mission resumes its own session only, still c
   assert.equal(next.prompt.includes('RULE-THE-KEEPER-LEARNED'), false);
   assert.equal(Object.keys(next.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
 });
+
+test('a read-only mission with GitHub issue operations keeps every confinement and opens nothing beyond the declared operations', async () => {
+  const narrow = { githubIssues: { ...GITHUB_SCOPE.githubIssues, operations: ['view'] as const } };
+  const source = { channel: 'plugin:acme-support', meta: readOnlySourceMeta({ job: 'j2' }, narrow) };
+  for (const explicitResume of [undefined, 'session-of-peer-a', 'session-of-someone-else']) {
+    const run = await launch(KEEPER, source, explicitResume === undefined ? {} : { explicitResume });
+    assert.equal(run.error, undefined, String(explicitResume));
+    assert.equal(run.args.includes('--resume'), false, `resumed ${valueOf(run.args, '--resume')} (asked: ${explicitResume})`);
+  }
+
+  const run = await launch(KEEPER, source, { permissionModeOverride: 'bypassPermissions' });
+  assert.equal(run.error, undefined);
+  assert.ok(run.spawned);
+  assert.equal(isReadOnlySource(dbApi.getMission(run.missionId)?.source_meta), true);
+  assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+  // No shell, no editor, no web: the native readers and the one declared operation, nothing else.
+  assert.deepEqual(run.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
+  assert.ok(run.args.includes('--restricted'));
+  assert.ok(run.args.includes('--strict-mcp-config'));
+  assert.equal(run.args.includes('--permission-prompt-tool'), false);
+  assert.deepEqual(listArg(run.args, '--allowedTools'), ['mcp__read_only_github__issue_view']);
+  const disallowed = listArg(run.args, '--disallowedTools');
+  for (const tool of ['ExitPlanMode', 'WebFetch', 'WebSearch']) assert.ok(disallowed.includes(tool), disallowed.join(','));
+  const config = JSON.parse(readFileSync(valueOf(run.args, '--mcp-config')!, 'utf8')) as {
+    mcpServers: Record<string, { env: Record<string, string> }>;
+  };
+  assert.deepEqual(Object.keys(config.mcpServers), ['read_only_github']);
+  const serverEnv = config.mcpServers.read_only_github!.env;
+  assert.deepEqual((JSON.parse(serverEnv.TIMON_READ_ONLY_GITHUB!) as { operations: string[] }).operations, ['view']);
+  assert.equal(Object.keys(serverEnv).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+  const server = githubIssueTools({ ...narrow.githubIssues, gh: process.execPath },
+    async () => assert.fail('an undeclared operation must not run a process'));
+  for (const name of ['issue_list', 'issue_create', 'issue_comment']) {
+    assert.equal((await server.call(name, { number: 1, title: 'x', body: 'x', search: 'x' })).isError, true, name);
+  }
+
+  // What main keeps from any read-only mission holds for this form too.
+  for (const text of ['SOUL-OF-THE-KEEPER', 'RULE-THE-KEEPER-LEARNED', 'RULE-FOR-EVERY-AGENT', 'Memory (learned from past missions)']) {
+    assert.equal(run.prompt.includes(text), false, text);
+  }
+  const dirs = addedDirs(run.args);
+  assert.equal(dirs.includes(agentMemoryDir(KEEPER)), false, dirs.join(','));
+  assert.equal(dirs.includes(EXTRA), false, dirs.join(','));
+  assert.equal(Object.keys(run.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+  for (const text of ['one', 'two', 'three']) {
+    dbApi.insertEvent(run.missionId, 'user', { type: 'user', message: { role: 'user', content: text } });
+  }
+  assert.equal(missionWorthCapturing(run.missionId), false);
+});
+
+test('a plugin\'s free metadata cannot carry a read-only exception without the readOnly option', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { daemonHost } = await import('./plugins/context.js');
+  const { PluginMissionError } = await import('./plugins/missions-facade.js');
+  const root = new Context();
+  try {
+    const run = await recording('', async () => {
+      await daemonHost(root).missions.spawn({
+        agent: KEEPER, mission: 'read', channel: 'plugin:acme-support', meta: { [READ_ONLY_META_KEY]: GITHUB_SCOPE },
+      });
+    });
+    assert.ok(run.error instanceof PluginMissionError, String(run.error));
+    assert.equal(run.error.code, 'invalid');
+    assert.equal(run.spawned, false);
+  } finally {
+    await root.fiber.dispose();
+  }
+});
