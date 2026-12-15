@@ -15,6 +15,8 @@ var IMPORT_ELEMENTS = ["soul", "memory", "skills", "mcp", "routines", "team"];
 var DEFAULT_IMPORT_ROLE = "research";
 var ADD_TEAM_EVENT = "timon:agent-import:add-team";
 var PICK_TEAM_EVENT = "timon:agent-import:pick-team";
+var PICK_FOLDER_EVENT = "timon:agent-import:pick-folder";
+var FOLDER_SOURCE_IDS = ["markdown-agents", "yaml-agents"];
 
 // src/display-name.ts
 var DISPLAY_NAME_MAX = 64;
@@ -97,8 +99,8 @@ function isPlainObject(o) {
   return true;
 }
 var propertyKeyTypes = /* @__PURE__ */ new Set(["string", "number", "symbol"]);
-function escapeRegex(str2) {
-  return str2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(str4) {
+  return str4.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -208,13 +210,13 @@ function finalizeIssue(iss, ctx, config2) {
   return full;
 }
 var highSurrogate = /[\uD800-\uDBFF]/;
-function codePointLength(str2) {
-  const units = str2.length;
-  if (!highSurrogate.test(str2))
+function codePointLength(str4) {
+  const units = str4.length;
+  if (!highSurrogate.test(str4))
     return units;
   let count = units;
   for (let i = 0; i < units - 1; i++) {
-    if ((str2.charCodeAt(i) & 64512) === 55296 && (str2.charCodeAt(i + 1) & 64512) === 56320) {
+    if ((str4.charCodeAt(i) & 64512) === 55296 && (str4.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
     }
@@ -1233,7 +1235,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject3 = isObject;
+  const isObject5 = isObject;
   const catchall = def.catchall;
   let value;
   const memo = globalConfig.memoizer;
@@ -1241,7 +1243,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input = payload.value;
-    if (!isObject3(input)) {
+    if (!isObject5(input)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -2537,6 +2539,7 @@ async function applyAgent(ctx, records, { sourceApp, provenance }, plan, teams, 
 var MANIFEST_FORMAT = "timon-agent-import";
 var MANIFEST_VERSION = 1;
 var MANIFEST_FILE = "timon-agent-import.json";
+var NO_AGENT_EXPORT = `The archive holds no ${MANIFEST_FILE} at its root, nor an agent export Timon recognises`;
 var SOURCE_KEY_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 var SKILL_ID_RE = /^[a-z0-9._-]{1,100}$/;
 var Key = string2().check(_regex(SOURCE_KEY_RE));
@@ -3546,17 +3549,17 @@ try {
   tds = 1;
 } catch (e) {
 }
-function strToU8(str2, latin1) {
+function strToU8(str4, latin1) {
   if (latin1) {
-    var ar_1 = new u8(str2.length);
-    for (var i = 0; i < str2.length; ++i)
-      ar_1[i] = str2.charCodeAt(i);
+    var ar_1 = new u8(str4.length);
+    for (var i = 0; i < str4.length; ++i)
+      ar_1[i] = str4.charCodeAt(i);
     return ar_1;
   }
   if (te)
-    return te.encode(str2);
-  var l = str2.length;
-  var ar = new u8(str2.length + (str2.length >> 1));
+    return te.encode(str4);
+  var l = str4.length;
+  var ar = new u8(str4.length + (str4.length >> 1));
   var ai = 0;
   var w = function(v) {
     ar[ai++] = v;
@@ -3567,13 +3570,13 @@ function strToU8(str2, latin1) {
       n.set(ar);
       ar = n;
     }
-    var c = str2.charCodeAt(i);
+    var c = str4.charCodeAt(i);
     if (c < 128 || latin1)
       w(c);
     else if (c < 2048)
       w(192 | c >> 6), w(128 | c & 63);
     else if (c > 55295 && c < 57344)
-      c = 65536 + (c & 1023 << 10) | str2.charCodeAt(++i) & 1023, w(240 | c >> 18), w(128 | c >> 12 & 63), w(128 | c >> 6 & 63), w(128 | c & 63);
+      c = 65536 + (c & 1023 << 10) | str4.charCodeAt(++i) & 1023, w(240 | c >> 18), w(128 | c >> 12 & 63), w(128 | c >> 6 & 63), w(128 | c & 63);
     else
       w(224 | c >> 12), w(128 | c >> 6 & 63), w(128 | c & 63);
   }
@@ -5644,829 +5647,11 @@ function sniffPicture(bytes) {
   if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
   return null;
 }
+function plainText(text) {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\p{Cf}/gu, "").replace(/ {2,}/g, " ").trim();
+}
 function listNames(names, max2 = 10) {
   return names.slice(0, max2).join(", ") + (names.length > max2 ? ", \u2026" : "");
-}
-
-// src/sources/openbot.ts
-var OPENBOT_SOURCE_ID = "openbot";
-var OPENBOT_MANIFEST_FILE = "openbot-import.json";
-var OPENBOT_FORMAT = "openbot-agent-import";
-var OPENBOT_VERSION = 1;
-var FALLBACK_APP = "import";
-var MAX = {
-  agents: 100,
-  displayName: 100,
-  title: 120,
-  soul: 2e5,
-  memories: 256,
-  memoryText: 4e3,
-  skills: 200,
-  skillContent: 1048576,
-  companionFiles: 200,
-  routines: 64,
-  routineName: 80,
-  instruction: 1e5,
-  timezone: 64,
-  groups: 100,
-  groupName: 160,
-  members: 100,
-  sourceApp: 64,
-  /** What `ctx.agents.setAvatar` takes once decoded. */
-  avatarBytes: 2 * 1024 * 1024
-};
-var CODE_FILE = /\.(py|sh|bash|zsh|fish|js|mjs|cjs|ts|tsx|rb|pl|php|ps1|psm1|bat|cmd|exe|dll|so|dylib|bin|jar|wasm)$/i;
-var CODE_DIR = /^(scripts|bin)$/i;
-var HHMM2 = /^([01]\d|2[0-3]):[0-5]\d$/;
-var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isInt = (value, min, max2) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max2;
-var clip2 = (text, max2) => text.length > max2 ? text.slice(0, max2) : text;
-function refuse(where, what) {
-  throw new ManifestError(`Not a valid agent export: ${where}: ${what}.`);
-}
-function agentPath(value, key, where) {
-  if (value === void 0 || value === null) return null;
-  if (typeof value !== "string") refuse(where, "not a path");
-  const path = value.normalize("NFC").replace(/\/+$/, "");
-  if (!path.startsWith(`agents/${key.normalize("NFC")}/`) || !isSafeRelativePath(path)) refuse(where, "path outside its agent folder");
-  return path;
-}
-var ok = (value, warnings = []) => ({ ok: true, value, warnings });
-var no = (reason) => ({ ok: false, reason });
-var list = (values) => [...new Set(values)].sort((a, b) => a - b).join(",");
-function advancedCron(schedule) {
-  const months = schedule.months;
-  if (!Array.isArray(months) || months.length === 0 || !months.every((m) => isInt(m, 1, 12))) return no("its months are not valid");
-  const monthField = new Set(months).size === 12 ? "*" : list(months);
-  const days = schedule.days;
-  if (!isObject2(days)) return no("its days are not valid");
-  let dom = "*";
-  let dow = "*";
-  if (days.kind === "days-of-week") {
-    if (!Array.isArray(days.days) || days.days.length === 0 || !days.days.every((d) => isInt(d, 0, 6))) return no("its days are not valid");
-    dow = new Set(days.days).size === 7 ? "*" : list(days.days);
-  } else if (days.kind === "days-of-month") {
-    if (!Array.isArray(days.days) || days.days.length === 0 || !days.days.every((d) => isInt(d, 1, 31))) return no("its days are not valid");
-    dom = list(days.days);
-  } else if (days.kind !== "every-day") {
-    return no("its days are not valid");
-  }
-  const time3 = schedule.time;
-  if (!isObject2(time3)) return no("its time is not valid");
-  let minuteHour;
-  if (time3.kind === "at-time") {
-    if (typeof time3.time !== "string" || !HHMM2.test(time3.time)) return no("its time is not valid");
-    const [h = "0", m = "0"] = time3.time.split(":");
-    minuteHour = `${Number(m)} ${Number(h)}`;
-  } else if (time3.kind === "every") {
-    if (!isInt(time3.amount, 1, 1e5) || time3.unit !== "minutes" && time3.unit !== "hours") return no("its rate is not valid");
-    const minutes = time3.unit === "hours" ? time3.amount * 60 : time3.amount;
-    if (minutes < 60 && 60 % minutes === 0) minuteHour = minutes === 1 ? "* *" : `*/${minutes} *`;
-    else if (minutes % 60 === 0 && minutes <= 1440 && 1440 % minutes === 0) {
-      const hours = minutes / 60;
-      minuteHour = hours === 24 ? "0 0" : hours === 1 ? "0 *" : `0 */${hours}`;
-    } else return no(`every ${minutes} minutes divides neither an hour nor a day evenly, which a cron cannot express`);
-  } else {
-    return no("its time is not valid");
-  }
-  return ok({ kind: "cron", expression: `${minuteHour} ${dom} ${monthField} ${dow}` });
-}
-function decodeSchedule(schedule) {
-  if (!isObject2(schedule) || typeof schedule.kind !== "string") return no("it has no schedule");
-  const time3 = typeof schedule.time === "string" && HHMM2.test(schedule.time) ? schedule.time : null;
-  switch (schedule.kind) {
-    case "hourly":
-      return isInt(schedule.minute, 0, 59) ? ok({ kind: "hourly", minute: schedule.minute }) : no("its minute is not valid");
-    case "daily":
-      return time3 ? ok({ kind: "daily", time: time3 }) : no("its time is not valid");
-    case "weekdays":
-      return time3 ? ok({ kind: "weekdays", time: time3 }) : no("its time is not valid");
-    case "weekly":
-      if (!isInt(schedule.weekday, 0, 6)) return no("its weekday is not valid");
-      return time3 ? ok({ kind: "weekly", days: [schedule.weekday], time: time3 }) : no("its time is not valid");
-    case "monthly":
-      if (!isInt(schedule.day, 1, 31)) return no("its day of the month is not valid");
-      return time3 ? ok({ kind: "monthly", day: schedule.day, time: time3 }) : no("its time is not valid");
-    case "interval": {
-      if (!isInt(schedule.amount, 1, 1e5)) return no("its interval is not valid");
-      const factor = schedule.unit === "minutes" ? 1 : schedule.unit === "hours" ? 60 : schedule.unit === "days" ? 1440 : 0;
-      if (factor === 0) return no("its interval unit is not valid");
-      const minutes = schedule.amount * factor;
-      if (minutes > 527040) return no("it runs less than once a year");
-      const warnings = schedule.anchorAt !== void 0 ? ["it now runs on the clock, not counted from its original start"] : [];
-      return ok({ kind: "interval", minutes }, warnings);
-    }
-    case "custom":
-      if (typeof schedule.expression !== "string" || !schedule.expression.trim()) return no("its cron expression is empty");
-      return ok({ kind: "cron", expression: clip2(schedule.expression.trim(), 200) });
-    case "advanced":
-      return advancedCron(schedule);
-    case "once":
-      return no("it runs only once, which Timon does not import");
-    default:
-      return no("its schedule kind is unknown");
-  }
-}
-function decodeRoutines(raw, owner, warnings) {
-  if (raw === void 0 || raw === null) return [];
-  if (!Array.isArray(raw)) {
-    warnings.push(`${owner}: the routines are not a list, none is imported.`);
-    return [];
-  }
-  const out = [];
-  raw.forEach((item, index) => {
-    const label = isObject2(item) && typeof item.name === "string" && item.name.trim() ? `"${clip2(item.name.trim(), MAX.routineName)}"` : `#${index + 1}`;
-    if (!isObject2(item) || typeof item.name !== "string" || !item.name.trim()) {
-      warnings.push(`${owner}: routine ${label} has no name, not imported.`);
-      return;
-    }
-    const instruction = typeof item.instruction === "string" ? normalizeNewlines(item.instruction).trim() : "";
-    if (!instruction) {
-      warnings.push(`${owner}: routine ${label} has no instruction, not imported.`);
-      return;
-    }
-    if (instruction.length > MAX.instruction) {
-      warnings.push(`${owner}: routine ${label} has an instruction longer than ${MAX.instruction} characters, not imported.`);
-      return;
-    }
-    const schedule = decodeSchedule(item.schedule);
-    if (!schedule.ok) {
-      warnings.push(`${owner}: routine ${label} is not imported: ${schedule.reason}.`);
-      return;
-    }
-    for (const note of schedule.warnings) warnings.push(`${owner}: routine ${label}: ${note}.`);
-    let timezone = null;
-    if (typeof item.timezone === "string" && item.timezone.trim()) {
-      if (item.timezone.trim().length <= MAX.timezone) timezone = item.timezone.trim();
-      else warnings.push(`${owner}: routine ${label}: its time zone is not valid, the daemon's is used.`);
-    }
-    if (out.length >= MAX.routines) {
-      warnings.push(`${owner}: routine ${label} is over the limit of ${MAX.routines} routines, not imported.`);
-      return;
-    }
-    out.push({
-      name: clip2(item.name.trim(), MAX.routineName),
-      instruction,
-      schedule: schedule.value,
-      timezone,
-      enabledInSource: item.active !== false
-    });
-  });
-  return out;
-}
-function decodeMemories(raw, owner, warnings) {
-  if (raw === void 0 || raw === null) return [];
-  if (!Array.isArray(raw)) {
-    warnings.push(`${owner}: the memories are not a list, none is imported.`);
-    return [];
-  }
-  const out = [];
-  let tooLong = 0;
-  let notText = 0;
-  for (const item of raw) {
-    if (typeof item !== "string") {
-      notText += 1;
-      continue;
-    }
-    const text = normalizeNewlines(item).trim();
-    if (!text) continue;
-    if (text.length > MAX.memoryText) {
-      tooLong += 1;
-      continue;
-    }
-    out.push(text);
-  }
-  if (notText > 0) warnings.push(`${owner}: ${notText} memories are not text, not imported.`);
-  if (tooLong > 0) warnings.push(`${owner}: ${tooLong} memories longer than ${MAX.memoryText} characters are not imported.`);
-  if (out.length > MAX.memories) {
-    warnings.push(`${owner}: ${out.length - MAX.memories} memories over the limit of ${MAX.memories} are not imported.`);
-    return out.slice(0, MAX.memories);
-  }
-  return out;
-}
-function skillIdOf(folder) {
-  return folder.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+/, "").slice(0, 100).replace(/[-.]+$/, "");
-}
-function decodeSkill(tree, path, owner, warnings) {
-  const folder = path.split("/").pop() ?? "";
-  const id = skillIdOf(folder);
-  if (!SKILL_ID_RE.test(id)) {
-    warnings.push(`${owner}: skill "${clip2(folder, 100)}" has no usable name, not imported.`);
-    return null;
-  }
-  const prefix = `${path}/`;
-  const inside = [...tree.files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
-  const main = inside.find((p) => p.toLowerCase() === "skill.md");
-  if (main === void 0) {
-    warnings.push(`${owner}: skill ${id} has no readable SKILL.md, not imported.`);
-    return null;
-  }
-  const content = decodeText(tree.files.get(prefix + main));
-  if (content === null || !content.trim()) {
-    warnings.push(`${owner}: skill ${id}: its SKILL.md is not UTF-8 text, not imported.`);
-    return null;
-  }
-  if (content.length > MAX.skillContent) {
-    warnings.push(`${owner}: skill ${id}: its SKILL.md is too large, not imported.`);
-    return null;
-  }
-  const companions = inside.filter((p) => p !== main);
-  const leftOut = tree.skipped.some((s) => s.path === path || s.path.startsWith(prefix));
-  const hasCode = companions.some((p) => CODE_FILE.test(p) || p.split("/").slice(0, -1).some((d) => CODE_DIR.test(d)));
-  const companionFiles = companions.filter(isSafeRelativePath).slice(0, MAX.companionFiles);
-  if (leftOut && companionFiles.length === 0 && !hasCode) {
-    warnings.push(`${owner}: skill ${id} comes with files that cannot be read, not imported.`);
-    return null;
-  }
-  const skill = { id, content };
-  if (companionFiles.length > 0) skill.companionFiles = companionFiles;
-  if (hasCode) skill.hasCode = true;
-  return skill;
-}
-function decodeAvatar(tree, path, owner, warnings) {
-  const bytes = tree.files.get(path);
-  if (!bytes) {
-    warnings.push(`${owner}: the picture is missing from the archive or too large, not imported.`);
-    return null;
-  }
-  const mime = sniffPicture(bytes);
-  if (!mime) {
-    warnings.push(`${owner}: the picture is not a PNG, JPEG or WebP image, not imported.`);
-    return null;
-  }
-  if (bytes.length > MAX.avatarBytes) {
-    warnings.push(`${owner}: the picture is larger than 2 MiB, not imported.`);
-    return null;
-  }
-  return { mime, dataBase64: toBase64(bytes) };
-}
-function readJson(tree) {
-  const bytes = tree.files.get(OPENBOT_MANIFEST_FILE);
-  if (!bytes) throw new ManifestError(`The archive holds no ${OPENBOT_MANIFEST_FILE} at its root, or it is too large.`);
-  const text = decodeText(bytes);
-  if (text === null) throw new ManifestError(`${OPENBOT_MANIFEST_FILE} is not UTF-8 text.`);
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw new ManifestError(`${OPENBOT_MANIFEST_FILE} is not valid JSON.`);
-  }
-  if (!isObject2(value)) refuse("manifest", "not an object");
-  if (value.format !== OPENBOT_FORMAT) refuse("format", `expected "${OPENBOT_FORMAT}"`);
-  if (value.version !== OPENBOT_VERSION) {
-    const which = isInt(value.version, 0, 1e6) ? `version ${value.version}` : "this version";
-    throw new ManifestError(`${OPENBOT_MANIFEST_FILE}: ${which} is not supported, Timon reads version ${OPENBOT_VERSION}. Export again with an up-to-date skill, or update Timon.`);
-  }
-  return value;
-}
-function sourceOf(raw) {
-  const source = isObject2(raw) ? raw : {};
-  const app = typeof source.app === "string" ? slugKey(source.app, MAX.sourceApp) : "";
-  let exportedAt = null;
-  if (typeof source.exportedAt === "string" && source.exportedAt.length <= 64) {
-    const at = new Date(source.exportedAt);
-    if (!Number.isNaN(at.getTime())) exportedAt = at.toISOString();
-  }
-  return { app: app && app !== "unknown" ? app : FALLBACK_APP, exportedAt };
-}
-function openbotToManifest(tree) {
-  const root = readJson(tree);
-  const warnings = [];
-  if (!Array.isArray(root.agents) || root.agents.length === 0) refuse("agents", "expected a non-empty list");
-  let rawAgents = root.agents;
-  if (rawAgents.length > MAX.agents) {
-    warnings.push(`${rawAgents.length - MAX.agents} agents over the limit of ${MAX.agents} per import are left out.`);
-    rawAgents = rawAgents.slice(0, MAX.agents);
-  }
-  const keys = /* @__PURE__ */ new Map();
-  const takenKeys = /* @__PURE__ */ new Set();
-  const agents = [];
-  rawAgents.forEach((item, index) => {
-    const where = `agents[${index}]`;
-    if (!isObject2(item)) refuse(where, "not an object");
-    if (typeof item.key !== "string" || !item.key.trim() || item.key.length > 200) refuse(`${where}.key`, "missing or invalid");
-    const sourceKey = item.key;
-    if (keys.has(sourceKey)) refuse(`${where}.key`, "two agents share this key");
-    if (typeof item.name !== "string" || !item.name.trim()) refuse(`${where}.name`, "missing");
-    if (typeof item.description !== "string") refuse(`${where}.description`, "missing");
-    const name2 = item.name.trim();
-    const owner = `Agent "${clip2(name2, MAX.displayName)}"`;
-    const key = uniqueKey(slugKey(sourceKey) || "agent", takenKeys);
-    keys.set(sourceKey, key);
-    const avatarPath = agentPath(item.avatar, sourceKey, `${where}.avatar`);
-    const filesPath = agentPath(item.files, sourceKey, `${where}.files`);
-    if (item.skills !== void 0 && item.skills !== null && !Array.isArray(item.skills)) refuse(`${where}.skills`, "expected a list");
-    const skillPaths = (item.skills ?? []).map((p, i) => agentPath(p, sourceKey, `${where}.skills[${i}]`));
-    if (name2.length > MAX.displayName) warnings.push(`${owner}: the name is shortened to ${MAX.displayName} characters.`);
-    const description = normalizeNewlines(item.description).trim();
-    if (description.length > MAX.soul) refuse(`${where}.description`, `longer than ${MAX.soul} characters`);
-    const title = typeof item.title === "string" ? normalizeNewlines(item.title).trim() : "";
-    const skills = [];
-    for (const path of skillPaths) {
-      if (path === null) continue;
-      const skill = decodeSkill(tree, path, owner, warnings);
-      if (!skill) continue;
-      if (skills.length >= MAX.skills) {
-        warnings.push(`${owner}: skill ${skill.id} is over the limit of ${MAX.skills} skills, not imported.`);
-        continue;
-      }
-      skills.push(skill);
-    }
-    if (filesPath !== null) warnings.push(`${owner}: the working files (${filesPath}) are not imported.`);
-    const agent = {
-      key,
-      displayName: clip2(name2, MAX.displayName),
-      soul: description || null,
-      sourceRef: `${OPENBOT_SOURCE_ID}:${sourceKey}`
-    };
-    if (title) agent.title = clip2(title, MAX.title);
-    const memories = decodeMemories(item.memories, owner, warnings);
-    if (memories.length > 0) agent.memories = memories.map((text) => ({ text, kind: "decision" }));
-    if (skills.length > 0) agent.skills = skills;
-    const routines = decodeRoutines(item.routines, owner, warnings);
-    if (routines.length > 0) agent.routines = routines;
-    const avatar = avatarPath === null ? null : decodeAvatar(tree, avatarPath, owner, warnings);
-    if (avatar) agent.avatar = avatar;
-    agents.push(agent);
-  });
-  const groups = decodeChannels(root.channels, keys, agents, warnings);
-  const manifest = {
-    format: MANIFEST_FORMAT,
-    version: MANIFEST_VERSION,
-    source: sourceOf(root.source),
-    agents
-  };
-  if (groups.length > 0) manifest.groups = groups;
-  return { manifest, warnings };
-}
-function decodeChannels(raw, keys, agents, warnings) {
-  if (raw === void 0 || raw === null) return [];
-  if (!Array.isArray(raw)) refuse("channels", "expected a list");
-  const nameOf = new Map(agents.map((a) => [a.key, a.displayName]));
-  const seen = /* @__PURE__ */ new Set();
-  const takenKeys = /* @__PURE__ */ new Set();
-  const groups = [];
-  raw.forEach((item, index) => {
-    const where = `channels[${index}]`;
-    if (!isObject2(item)) refuse(where, "not an object");
-    if (typeof item.key !== "string" || !item.key.trim() || item.key.length > 200) refuse(`${where}.key`, "missing or invalid");
-    if (seen.has(item.key)) refuse(`${where}.key`, "two groups share this key");
-    seen.add(item.key);
-    if (typeof item.name !== "string" || !item.name.trim()) refuse(`${where}.name`, "missing");
-    if (!Array.isArray(item.members)) refuse(`${where}.members`, "expected a list");
-    const name2 = clip2(item.name.trim(), MAX.groupName);
-    const owner = `Group "${name2}"`;
-    const members2 = [];
-    let unknown = 0;
-    for (const member of new Set(item.members)) {
-      const key = typeof member === "string" ? keys.get(member) : void 0;
-      if (key === void 0) {
-        unknown += 1;
-        continue;
-      }
-      if (members2.length < MAX.members) members2.push(key);
-    }
-    if (unknown > 0) warnings.push(`${owner}: ${unknown} members are not agents of this export, left out.`);
-    if (members2.length === 0) {
-      warnings.push(`${owner} has no member in this export: no team is made.`);
-      return;
-    }
-    if (groups.length >= MAX.groups) {
-      warnings.push(`${owner} is over the limit of ${MAX.groups} groups: no team is made.`);
-      return;
-    }
-    if (typeof item.lead === "string" && item.lead) {
-      const lead = keys.get(item.lead);
-      if (lead !== void 0 && members2.includes(lead)) {
-        warnings.push(`${owner}: ${nameOf.get(lead) ?? lead} led it at the source; a Timon team has no lead.`);
-      }
-    }
-    const instructions = typeof item.instructions === "string" ? item.instructions.trim() : "";
-    if (instructions) warnings.push(`${owner}: its instructions are not carried over, a Timon team holds none.`);
-    const routines = Array.isArray(item.routines) ? item.routines.map((r, i) => isObject2(r) && typeof r.name === "string" && r.name.trim() ? r.name.trim() : `#${i + 1}`) : [];
-    if (routines.length > 0) warnings.push(`${owner}: its routines are not imported (${listNames(routines.map((r) => clip2(r, MAX.routineName)))}).`);
-    const memories = Array.isArray(item.memories) ? item.memories.filter((m) => typeof m === "string" && m.trim()).length : 0;
-    if (memories > 0) warnings.push(`${owner}: its ${memories} memories are not imported.`);
-    groups.push({ key: uniqueKey(slugKey(item.key) || "group", takenKeys), name: name2, members: members2 });
-  });
-  return groups;
-}
-var OPENBOT_WANTS = [
-  OPENBOT_MANIFEST_FILE,
-  "agents/*/skills/**",
-  ...["png", "jpg", "jpeg", "webp", "PNG", "JPG", "JPEG", "WEBP"].map((ext) => `agents/*/*.${ext}`)
-];
-var openbotSource = {
-  id: OPENBOT_SOURCE_ID,
-  // Prefixes the adapter's errors, which the user reads.
-  label: "Agent export (Grok Bot, Hermes)",
-  accepts: ["zip"],
-  detect: [OPENBOT_MANIFEST_FILE],
-  wants: OPENBOT_WANTS,
-  toManifest: openbotToManifest
-};
-
-// src/sources/index.ts
-var BUILTIN_SOURCES = [openbotSource];
-var WARNINGS_MAX = 200;
-var WARNING_CHARS = 500;
-var SKIP_WORDS = {
-  "blocked": "secrets, keys or tool folders, never read",
-  "nested-archive": "archives inside the archive, never opened",
-  "link": "links, never followed",
-  "special": "special files",
-  "unportable-name": "names a Windows disk cannot hold",
-  "too-large": "files too large to be read",
-  "skill-too-large": "skills too large to be read",
-  "case-collision": "names that differ only by case"
-};
-function skippedWarnings(skipped) {
-  const byReason = /* @__PURE__ */ new Map();
-  for (const entry of skipped) byReason.set(entry.reason, [...byReason.get(entry.reason) ?? [], entry.path]);
-  return [...byReason].map(([reason, paths]) => `Left out of the archive, ${SKIP_WORDS[reason] ?? reason}: ${listNames(paths)}.`);
-}
-function capWarnings(warnings) {
-  const clipped = warnings.map((w) => w.length > WARNING_CHARS ? `${w.slice(0, WARNING_CHARS - 1)}\u2026` : w);
-  if (clipped.length <= WARNINGS_MAX) return clipped;
-  return [...clipped.slice(0, WARNINGS_MAX - 1), `${clipped.length - WARNINGS_MAX + 1} more warnings are not shown.`];
-}
-function manifestFromSource(adapter, tree) {
-  const { manifest, warnings } = adapter.toManifest(tree);
-  try {
-    return parseManifest({ ...manifest, warnings: capWarnings([...warnings, ...skippedWarnings(tree.skipped)]) });
-  } catch (err2) {
-    if (err2 instanceof ManifestError) throw new ManifestError(`${adapter.label}: ${err2.message}`);
-    throw err2;
-  }
-}
-
-// src/engine.ts
-var MANIFEST_MAX_BYTES = 10 * 1024 * 1024;
-async function readZip(path, wants) {
-  try {
-    return await readZipFile(path, wants);
-  } catch (err2) {
-    if (err2 instanceof ReaderError) throw new ManifestError(`The archive cannot be read: ${err2.message}.`);
-    throw err2;
-  }
-}
-async function readManifestFromZip(path, sources = BUILTIN_SOURCES) {
-  const zipSources = sources.filter((s) => s.accepts.includes("zip"));
-  const detect = [MANIFEST_FILE, ...zipSources.flatMap((s) => s.detect)];
-  const found = await readZip(path, detect);
-  const bytes = found.files.get(MANIFEST_FILE);
-  if (bytes) {
-    if (bytes.length > MANIFEST_MAX_BYTES) throw new ManifestError(`${MANIFEST_FILE} is too large to be read.`);
-    let text;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      throw new ManifestError(`${MANIFEST_FILE} is not UTF-8 text.`);
-    }
-    return parseManifestText(text);
-  }
-  if (found.skipped.some((s) => s.path === MANIFEST_FILE)) throw new ManifestError(`${MANIFEST_FILE} is too large to be read.`);
-  const present2 = [...found.files.keys()].map((p) => p.split("/"));
-  const source = zipSources.find((s) => s.detect.some((glob) => {
-    const compiled = compileGlob(glob);
-    return present2.some((segments) => globMatches(compiled, segments));
-  }));
-  if (!source) {
-    throw new ManifestError(`The archive holds no ${MANIFEST_FILE} at its root, nor an agent export Timon recognises.`);
-  }
-  return manifestFromSource(source, await readZip(path, source.wants));
-}
-async function projectsOf(ctx) {
-  try {
-    const projects = await ctx.projects.list();
-    return projects.map((p) => ({ slug: p.slug, name: p.name })).sort((a, b) => (a.name ?? a.slug).localeCompare(b.name ?? b.slug) || a.slug.localeCompare(b.slug));
-  } catch (err2) {
-    ctx.log.warn("projects could not be listed for the preview:", err2 instanceof Error ? err2.message : "unknown error");
-    return [];
-  }
-}
-function booleanSetting(ctx, key, fallback) {
-  try {
-    const value = ctx.settings.get(key);
-    return typeof value === "boolean" ? value : fallback;
-  } catch {
-    return fallback;
-  }
-}
-function createEngine(ctx) {
-  const records = createRecords(ctx.storage.kv);
-  const installations = createInstallations(ctx.storage.kv);
-  trackAgents(ctx, records);
-  const engineCtx = ctx;
-  let queue = Promise.resolve();
-  const memories = () => booleanSetting(ctx, "importMemoriesByDefault", true);
-  const serial = (fn) => {
-    const run = queue.then(fn, fn);
-    queue = run.catch(() => void 0);
-    return run;
-  };
-  return {
-    preview: (manifest, options) => serial(async () => {
-      const { preview } = await planImport(engineCtx, records, manifest, options, void 0, memories());
-      return { ...preview, projects: await projectsOf(ctx) };
-    }),
-    apply: (manifest, options) => serial(async () => applyPlan(engineCtx, records, await planImport(engineCtx, records, manifest, options, void 0, memories()))),
-    previewPack: (manifest, options, pack, owner) => serial(async () => {
-      const before = pack.fresh ? null : await installations.get(owner, pack.id, pack.installation);
-      const project = before ? before.project : options.target ? await resolveTarget(ctx, options.target, pack, false) : null;
-      const variables = await packVariables(ctx, project, options.target, pack);
-      const plan = await planImport(engineCtx, records, packManifest(manifest, pack, owner), packOptions(options, pack), { project, variables }, memories());
-      const names = new Map(plan.agents.map((a) => [a.source.key, a.finalName]));
-      const warnings = [...plan.preview.warnings];
-      const roles = await planRoles(ctx, manifest, names, project, before?.target ?? options.target?.kind ?? null, options.roles, warnings);
-      return { ...plan.preview, warnings, roles, pipelines: planPipelines(manifest, names), projects: await projectsOf(ctx) };
-    }),
-    applyPack: (manifest, options, pack, owner) => serial(() => applyPack(ctx, installations, records, owner, pack, manifest, options, async (project, variables) => {
-      const plan = await planImport(engineCtx, records, packManifest(manifest, pack, owner), packOptions(options, pack), { project, variables }, memories());
-      const provenance = { id: pack.id, version: pack.version, author: pack.author, label: pack.label, installation: pack.installation };
-      return applyPlan(engineCtx, records, { ...plan, provenance });
-    }))
-  };
-}
-
-// src/hermes/detect.ts
-import { lstat, readdir, stat } from "node:fs/promises";
-import { homedir as homedir2 } from "node:os";
-import { posix, win32 } from "node:path";
-var HERMES_PROFILE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-var HERMES_DEFAULT_PROFILE = "default";
-var HERMES_MAX_PROFILES = 100;
-var IDENTITY_MARKERS = ["config.yaml", ".env", "SOUL.md", "profile.yaml", "auth.json", "state.db"];
-var DELETED_DIR = ".deleted";
-function currentPlatform() {
-  return { platform: process.platform, env: process.env, home: homedir2() };
-}
-function hermesRootCandidate(host = currentPlatform()) {
-  if (host.platform === "win32") {
-    const local = host.env.LOCALAPPDATA?.trim();
-    if (local && win32.isAbsolute(local)) return { root: win32.join(local, "hermes"), label: "%LOCALAPPDATA%\\hermes" };
-    if (!host.home || !win32.isAbsolute(host.home)) return null;
-    return { root: win32.join(host.home, "AppData", "Local", "hermes"), label: "%USERPROFILE%\\AppData\\Local\\hermes" };
-  }
-  if (!host.home || !posix.isAbsolute(host.home)) return null;
-  return { root: posix.join(host.home, ".hermes"), label: "~/.hermes" };
-}
-async function isRealDirectory(path) {
-  try {
-    return (await lstat(path)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-async function exists(path) {
-  try {
-    await lstat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function hasIdentity(dir, join7) {
-  for (const marker of IDENTITY_MARKERS) {
-    if (await exists(join7(dir, marker))) return true;
-  }
-  return false;
-}
-async function detectHermes(host = currentPlatform()) {
-  const candidate = hermesRootCandidate(host);
-  if (!candidate) return null;
-  const join7 = host.platform === "win32" ? win32.join : posix.join;
-  try {
-    if (!(await stat(candidate.root)).isDirectory()) return null;
-  } catch {
-    return null;
-  }
-  const profiles = [];
-  if (await hasIdentity(candidate.root, join7)) profiles.push({ name: HERMES_DEFAULT_PROFILE, root: candidate.root });
-  const profilesDir = join7(candidate.root, "profiles");
-  if (await isRealDirectory(profilesDir)) {
-    let names = [];
-    try {
-      names = (await readdir(profilesDir)).sort();
-    } catch {
-      names = [];
-    }
-    for (const name2 of names) {
-      if (profiles.length >= HERMES_MAX_PROFILES) break;
-      if (!HERMES_PROFILE_RE.test(name2) || name2 === HERMES_DEFAULT_PROFILE) continue;
-      const root = join7(profilesDir, name2);
-      if (!await isRealDirectory(root)) continue;
-      if (await exists(join7(profilesDir, DELETED_DIR, name2))) continue;
-      if (!await hasIdentity(root, join7)) continue;
-      profiles.push({ name: name2, root });
-    }
-  }
-  if (profiles.length === 0) return null;
-  return { root: candidate.root, label: candidate.label, profiles };
-}
-
-// src/hermes/source.ts
-import { lstat as lstat4 } from "node:fs/promises";
-import { join as join4 } from "node:path";
-
-// src/readers/dir.ts
-import { constants } from "node:fs";
-import { lstat as lstat2, open as open2, readdir as readdir2, stat as stat2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
-var NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
-async function readExactly(ref, size, path) {
-  let handle;
-  try {
-    handle = await open2(ref.abs, constants.O_RDONLY | NO_FOLLOW);
-  } catch {
-    throw new ReaderError("changed", `${path} could not be reopened (it changed while the source was read)`);
-  }
-  try {
-    const st = await handle.stat();
-    const sameFile = st.isFile() && st.size === size && st.nlink <= 1 && (ref.ino === 0 || st.ino === ref.ino && st.dev === ref.dev);
-    if (!sameFile) throw new ReaderError("changed", `${path} changed while the source was read`);
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    while (offset < size) {
-      const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
-      if (bytesRead === 0) throw new ReaderError("changed", `${path} shrank while the source was read`);
-      offset += bytesRead;
-    }
-    return bytes;
-  } finally {
-    await handle.close();
-  }
-}
-async function readDirSource(root, wants, options = {}) {
-  const limits = resolveLimits(options.limits);
-  const globs = compileWants(wants);
-  let rootStat;
-  try {
-    rootStat = await stat2(root);
-  } catch {
-    throw new ReaderError("not-a-directory", "the source folder does not exist");
-  }
-  if (!rootStat.isDirectory()) throw new ReaderError("not-a-directory", "the source is not a folder");
-  const skipped = [];
-  const candidates = [];
-  let visited = 0;
-  const stack = [{ raw: [], segments: [] }];
-  while (stack.length > 0) {
-    const dir = stack.pop();
-    if (!dir) break;
-    let names;
-    try {
-      names = await readdir2(join2(root, ...dir.raw));
-    } catch {
-      continue;
-    }
-    names.sort();
-    for (const name2 of names) {
-      if (++visited > limits.maxVisited) {
-        throw new ReaderError("too-many-files", `the source folder holds more than ${limits.maxVisited} entries`);
-      }
-      const raw = [...dir.raw, name2];
-      const segments = [...dir.segments, name2.normalize("NFC")];
-      const path = segments.join("/");
-      if (isDeniedSegment(name2)) {
-        skipped.push({ path, reason: "blocked" });
-        continue;
-      }
-      let st;
-      try {
-        st = await lstat2(join2(root, ...raw));
-      } catch {
-        continue;
-      }
-      if (st.isSymbolicLink()) {
-        skipped.push({ path, reason: "link" });
-        continue;
-      }
-      if (st.isDirectory()) {
-        if (!globs.some((g) => globMayMatchBelow(g, segments))) continue;
-        if (segments.length >= limits.maxDepth) {
-          throw new ReaderError("too-deep", `the source folder is nested deeper than ${limits.maxDepth} levels`);
-        }
-        stack.push({ raw, segments });
-        continue;
-      }
-      if (!globs.some((g) => globMatches(g, segments))) continue;
-      if (!st.isFile()) {
-        skipped.push({ path, reason: "special" });
-        continue;
-      }
-      if (st.nlink > 1) {
-        skipped.push({ path, reason: "hard-link" });
-        continue;
-      }
-      if (isNestedArchive(name2)) {
-        skipped.push({ path, reason: "nested-archive" });
-        continue;
-      }
-      if (segments.some(isUnportableSegment)) {
-        skipped.push({ path, reason: "unportable-name" });
-        continue;
-      }
-      candidates.push({ path, size: st.size, ref: { abs: join2(root, ...raw), dev: st.dev, ino: st.ino } });
-    }
-  }
-  const plan = planSelection(candidates, limits);
-  const files = /* @__PURE__ */ new Map();
-  let totalBytes = 0;
-  for (const c of plan.keep) {
-    files.set(c.path, await readExactly(c.ref, c.size, c.path));
-    totalBytes += c.size;
-  }
-  skipped.push(...plan.skipped);
-  skipped.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  return { files, skipped, notices: [], totalBytes };
-}
-
-// src/hermes/env-names.ts
-import { constants as constants2 } from "node:fs";
-import { lstat as lstat3, open as open3 } from "node:fs/promises";
-import { join as join3 } from "node:path";
-var ENV_FILE_MAX_BYTES = 256 * 1024;
-var ENV_NAMES_MAX = 64;
-var ENV_NAME_MAX_LENGTH = 100;
-var NO_FOLLOW2 = constants2.O_NOFOLLOW ?? 0;
-var isNameStart = (b) => b >= 65 && b <= 90 || b >= 97 && b <= 122 || b === 95;
-var isNamePart = (b) => isNameStart(b) || b >= 48 && b <= 57;
-var isBlank = (b) => b === 32 || b === 9;
-var EXPORT = [101, 120, 112, 111, 114, 116];
-function parseEnvNames(bytes) {
-  const names = [];
-  const seen = /* @__PURE__ */ new Set();
-  let truncated = false;
-  let i = bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191 ? 3 : 0;
-  while (i < bytes.length) {
-    let j = i;
-    while (isBlank(bytes[j])) j++;
-    if (EXPORT.every((b, k) => bytes[j + k] === b) && isBlank(bytes[j + EXPORT.length])) {
-      j += EXPORT.length;
-      while (isBlank(bytes[j])) j++;
-    }
-    const start = j;
-    if (j < bytes.length && isNameStart(bytes[j])) {
-      j++;
-      while (j < bytes.length && isNamePart(bytes[j])) j++;
-      const end = j;
-      while (isBlank(bytes[j])) j++;
-      if (bytes[j] === 61 && end - start <= ENV_NAME_MAX_LENGTH) {
-        let name2 = "";
-        for (let k = start; k < end; k++) name2 += String.fromCharCode(bytes[k]);
-        if (!seen.has(name2)) {
-          if (names.length < ENV_NAMES_MAX) {
-            seen.add(name2);
-            names.push(name2);
-          } else {
-            truncated = true;
-          }
-        }
-      }
-    }
-    while (j < bytes.length && bytes[j] !== 10) j++;
-    i = j + 1;
-  }
-  return { names, truncated };
-}
-async function readEnvNames(profileRoot) {
-  const path = join3(profileRoot, ".env");
-  let st;
-  try {
-    st = await lstat3(path);
-  } catch {
-    return { names: [], skipped: null, truncated: false };
-  }
-  if (st.isSymbolicLink()) return { names: [], skipped: "link", truncated: false };
-  if (!st.isFile()) return { names: [], skipped: "special", truncated: false };
-  if (st.nlink > 1) return { names: [], skipped: "hard-link", truncated: false };
-  if (st.size > ENV_FILE_MAX_BYTES) return { names: [], skipped: "too-large", truncated: false };
-  let handle;
-  try {
-    handle = await open3(path, constants2.O_RDONLY | NO_FOLLOW2);
-  } catch {
-    return { names: [], skipped: "unreadable", truncated: false };
-  }
-  const bytes = new Uint8Array(st.size);
-  try {
-    const now = await handle.stat();
-    const same = now.isFile() && now.size === st.size && now.nlink <= 1 && (st.ino === 0 || now.ino === st.ino && now.dev === st.dev);
-    if (!same) return { names: [], skipped: "unreadable", truncated: false };
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    const parsed = parseEnvNames(bytes.subarray(0, offset));
-    return { names: parsed.names, skipped: null, truncated: parsed.truncated };
-  } catch {
-    return { names: [], skipped: "unreadable", truncated: false };
-  } finally {
-    bytes.fill(0);
-    await handle.close();
-  }
 }
 
 // ../../orchestrator/node_modules/js-yaml/dist/js-yaml.mjs
@@ -8927,6 +8112,1169 @@ var CHOMPING_CLIP = CHOMPING_MODE.CLIP;
 var CHOMPING_STRIP = CHOMPING_MODE.STRIP;
 var CHOMPING_KEEP = CHOMPING_MODE.KEEP;
 
+// src/sources/markdown-agents.ts
+var MARKDOWN_SOURCE_ID = "markdown-agents";
+var FILE_SOURCE_APP = "import";
+var MAX = {
+  agents: 100,
+  /** A file past this is not an agent definition; the body fits `instructions` whatever its characters. */
+  fileBytes: 2e5,
+  frontMatterChars: 64 * 1024,
+  name: 256,
+  displayName: 100,
+  model: 200,
+  mcpServers: 64,
+  mcpArgs: 100,
+  mcpArg: 4096,
+  url: 2048,
+  secretNames: 64,
+  secretName: 100
+};
+var YAML_OPTIONS = { schema: CORE_SCHEMA, maxAliases: 100, maxDepth: 64 };
+var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var clip2 = (text, max2) => text.length > max2 ? text.slice(0, max2) : text;
+var str = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+var TOOL_FIELDS = ["tools", "disallowedTools"];
+var NO_EQUIVALENT = ["maxTurns", "hooks", "memory"];
+var READ = /* @__PURE__ */ new Set(["name", "description", "model", "mcpServers", "permissionMode", "skills", ...TOOL_FIELDS, ...NO_EQUIVALENT]);
+function splitFrontMatter(text) {
+  if (!text.startsWith("---\n")) return null;
+  const end = /^---[ \t]*$/m;
+  const rest = text.slice(4);
+  const match = end.exec(rest);
+  if (!match) return null;
+  const header = rest.slice(0, match.index);
+  const body = rest.slice(match.index + match[0].length).replace(/^\n/, "");
+  return { header, body };
+}
+function loadYaml(text) {
+  if (!/^[ \t]*[^#\s]/m.test(text)) return null;
+  try {
+    return load(text, YAML_OPTIONS) ?? null;
+  } catch {
+    return void 0;
+  }
+}
+function mcpServersOf(raw, owner, warnings) {
+  const entries = [];
+  const byName = [];
+  const items = Array.isArray(raw) ? raw : isObject2(raw) ? [raw] : [];
+  for (const item of items) {
+    if (typeof item === "string") byName.push(item);
+    else if (isObject2(item)) entries.push(...Object.entries(item));
+  }
+  if (byName.length > 0) warnings.push(`${owner}: MCP servers named without their settings are not imported (${listNames(byName.map((n) => clip2(n, 100)))}).`);
+  const servers = [];
+  for (const [rawName, entry] of entries) {
+    const name2 = clip2(plainText(rawName) || "mcp", 100);
+    if (servers.length >= MAX.mcpServers) {
+      warnings.push(`${owner}: more than ${MAX.mcpServers} MCP servers, ${name2} and the next ones are not imported.`);
+      break;
+    }
+    if (!isObject2(entry)) {
+      warnings.push(`${owner}: MCP server ${name2} is not a settings block, not imported.`);
+      continue;
+    }
+    const secrets = /* @__PURE__ */ new Set();
+    for (const field of [entry.headers, entry.env]) if (isObject2(field)) {
+      for (const key of Object.keys(field)) if (key.trim()) secrets.add(key);
+    }
+    const names = () => [...secrets].map((s) => clip2(plainText(s) || "?", MAX.secretName)).slice(0, MAX.secretNames);
+    const url = str(entry.url);
+    const command = str(entry.command);
+    if (url) {
+      const clean = sanitizeUrl(url, secrets);
+      if (!clean || clean.length > MAX.url) {
+        warnings.push(`${owner}: MCP server ${name2} has no usable address, not imported.`);
+        continue;
+      }
+      const secretNames = names();
+      servers.push({ name: name2, transport: "http", url: clean, ...secretNames.length > 0 ? { secretNames } : {} });
+    } else if (command) {
+      const rawArgs = Array.isArray(entry.args) ? entry.args.filter((a) => typeof a === "string") : [];
+      const args = redactArgs(rawArgs.slice(0, MAX.mcpArgs), secrets).map((a) => clip2(a, MAX.mcpArg));
+      const secretNames = names();
+      servers.push({
+        name: name2,
+        transport: "stdio",
+        command: clip2(redactArgs([command], secrets)[0] ?? REDACTED, MAX.mcpArg),
+        ...args.length > 0 ? { args } : {},
+        ...secretNames.length > 0 ? { secretNames } : {}
+      });
+    } else {
+      warnings.push(`${owner}: MCP server ${name2} has neither an address nor a command, not imported.`);
+    }
+  }
+  return servers;
+}
+function agentOf(path, bytes, warnings) {
+  if (bytes.length > MAX.fileBytes) {
+    warnings.push(`${path} is too large to be an agent file, not imported.`);
+    return null;
+  }
+  const text = decodeText(bytes);
+  const parts = text === null ? null : splitFrontMatter(text);
+  if (!parts) return null;
+  if (parts.header.length > MAX.frontMatterChars) {
+    warnings.push(`${path}: its header is too large to be read, not imported.`);
+    return null;
+  }
+  const head = loadYaml(parts.header);
+  if (head === void 0) {
+    warnings.push(`${path}: its header is not valid YAML, not imported.`);
+    return null;
+  }
+  if (!isObject2(head)) return null;
+  const name2 = typeof head.name === "string" ? plainText(head.name) || null : null;
+  const description = str(head.description);
+  if (!name2 || !description) return null;
+  if (name2.length > MAX.name) {
+    warnings.push(`${path}: its name is longer than ${MAX.name} characters, not imported.`);
+    return null;
+  }
+  const displayName = clip2(name2, MAX.displayName);
+  const owner = `Agent "${displayName}"`;
+  if (TOOL_FIELDS.some((f) => head[f] !== void 0)) warnings.push(`${owner}: the tool allowlist and denylist have no equivalent and were not imported.`);
+  if (head.permissionMode !== void 0) warnings.push(`${owner}: the permission mode has no equivalent and was not imported.`);
+  if (head.skills !== void 0) warnings.push(`${owner}: its skills list names skills of the other tool, which are not Timon skills, and was not imported.`);
+  const unmapped = NO_EQUIVALENT.filter((f) => head[f] !== void 0);
+  if (unmapped.length > 0) warnings.push(`${owner}: some settings have no equivalent and were not imported: ${unmapped.join(", ")}.`);
+  const secretish = Object.keys(head).filter((k) => !READ.has(k) && SECRETISH.test(k));
+  if (secretish.length > 0) warnings.push(`${owner}: settings that look like secrets were left out, their values unread (${listNames(secretish.map((k) => clip2(k, 100)))}). Enter them again in Timon if the agent needs them.`);
+  const agent = {
+    displayName,
+    soul: description,
+    instructions: parts.body.trim() || null,
+    sourceRef: `markdown-agent:${name2}`
+  };
+  const model = str(head.model);
+  if (model && model !== "inherit") agent.hints = { model: clip2(model, MAX.model) };
+  const servers = mcpServersOf(head.mcpServers, owner, warnings);
+  if (servers.length > 0) agent.mcpServers = servers;
+  return { name: name2, agent };
+}
+function isSkillFile(path) {
+  return path.split("/").pop().toLowerCase() === "skill.md";
+}
+function isMarkdownAgentFile(path, bytes) {
+  return path.toLowerCase().endsWith(".md") && !isSkillFile(path) && agentOf(path, bytes, []) !== null;
+}
+function markdownAgentsToManifest(tree) {
+  const warnings = [];
+  const agents = [];
+  const seen = /* @__PURE__ */ new Set();
+  const keys = /* @__PURE__ */ new Set();
+  const skillFiles = [];
+  for (const path of [...tree.files.keys()].sort()) {
+    if (!path.toLowerCase().endsWith(".md")) continue;
+    if (isSkillFile(path)) {
+      skillFiles.push(path);
+      continue;
+    }
+    const found = agentOf(path, tree.files.get(path), warnings);
+    if (!found) continue;
+    if (seen.has(found.name)) {
+      warnings.push(`${path}: another file already defines an agent named "${clip2(found.name, MAX.displayName)}", not imported.`);
+      continue;
+    }
+    if (agents.length >= MAX.agents) {
+      warnings.push(`More than ${MAX.agents} agents: ${path} and the next ones are not imported.`);
+      break;
+    }
+    seen.add(found.name);
+    agents.push({ key: uniqueKey(slugKey(found.name) || "agent", keys), ...found.agent });
+  }
+  if (agents.length === 0) {
+    throw new ManifestError(`${NO_AGENT_EXPORT}, nor an agent file (a Markdown file whose header holds a name and a description).`);
+  }
+  if (skillFiles.length > 0) warnings.push(`Skill files are not agents and were not imported: ${listNames(skillFiles)}.`);
+  const manifest = { format: MANIFEST_FORMAT, version: MANIFEST_VERSION, source: { app: FILE_SOURCE_APP }, agents };
+  return { manifest, warnings: warnings.map(plainText) };
+}
+var MARKDOWN_WANTS = ["md", "MD", "Md", "mD"].map((ext) => `**/*.${ext}`);
+var markdownAgentsSource = {
+  id: MARKDOWN_SOURCE_ID,
+  // Prefixes the adapter's errors, which the user reads.
+  label: "Agent files (Markdown)",
+  accepts: ["zip", "dir"],
+  detect: MARKDOWN_WANTS,
+  wants: MARKDOWN_WANTS,
+  toManifest: markdownAgentsToManifest
+};
+
+// src/sources/openbot.ts
+var OPENBOT_SOURCE_ID = "openbot";
+var OPENBOT_MANIFEST_FILE = "openbot-import.json";
+var OPENBOT_FORMAT = "openbot-agent-import";
+var OPENBOT_VERSION = 1;
+var FALLBACK_APP = "import";
+var MAX2 = {
+  agents: 100,
+  displayName: 100,
+  title: 120,
+  soul: 2e5,
+  memories: 256,
+  memoryText: 4e3,
+  skills: 200,
+  skillContent: 1048576,
+  companionFiles: 200,
+  routines: 64,
+  routineName: 80,
+  instruction: 1e5,
+  timezone: 64,
+  groups: 100,
+  groupName: 160,
+  members: 100,
+  sourceApp: 64,
+  /** What `ctx.agents.setAvatar` takes once decoded. */
+  avatarBytes: 2 * 1024 * 1024
+};
+var CODE_FILE = /\.(py|sh|bash|zsh|fish|js|mjs|cjs|ts|tsx|rb|pl|php|ps1|psm1|bat|cmd|exe|dll|so|dylib|bin|jar|wasm)$/i;
+var CODE_DIR = /^(scripts|bin)$/i;
+var HHMM2 = /^([01]\d|2[0-3]):[0-5]\d$/;
+var isObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isInt = (value, min, max2) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max2;
+var clip3 = (text, max2) => text.length > max2 ? text.slice(0, max2) : text;
+function refuse(where, what) {
+  throw new ManifestError(`Not a valid agent export: ${where}: ${what}.`);
+}
+function agentPath(value, key, where) {
+  if (value === void 0 || value === null) return null;
+  if (typeof value !== "string") refuse(where, "not a path");
+  const path = value.normalize("NFC").replace(/\/+$/, "");
+  if (!path.startsWith(`agents/${key.normalize("NFC")}/`) || !isSafeRelativePath(path)) refuse(where, "path outside its agent folder");
+  return path;
+}
+var ok = (value, warnings = []) => ({ ok: true, value, warnings });
+var no = (reason) => ({ ok: false, reason });
+var list = (values) => [...new Set(values)].sort((a, b) => a - b).join(",");
+function advancedCron(schedule) {
+  const months = schedule.months;
+  if (!Array.isArray(months) || months.length === 0 || !months.every((m) => isInt(m, 1, 12))) return no("its months are not valid");
+  const monthField = new Set(months).size === 12 ? "*" : list(months);
+  const days = schedule.days;
+  if (!isObject3(days)) return no("its days are not valid");
+  let dom = "*";
+  let dow = "*";
+  if (days.kind === "days-of-week") {
+    if (!Array.isArray(days.days) || days.days.length === 0 || !days.days.every((d) => isInt(d, 0, 6))) return no("its days are not valid");
+    dow = new Set(days.days).size === 7 ? "*" : list(days.days);
+  } else if (days.kind === "days-of-month") {
+    if (!Array.isArray(days.days) || days.days.length === 0 || !days.days.every((d) => isInt(d, 1, 31))) return no("its days are not valid");
+    dom = list(days.days);
+  } else if (days.kind !== "every-day") {
+    return no("its days are not valid");
+  }
+  const time3 = schedule.time;
+  if (!isObject3(time3)) return no("its time is not valid");
+  let minuteHour;
+  if (time3.kind === "at-time") {
+    if (typeof time3.time !== "string" || !HHMM2.test(time3.time)) return no("its time is not valid");
+    const [h = "0", m = "0"] = time3.time.split(":");
+    minuteHour = `${Number(m)} ${Number(h)}`;
+  } else if (time3.kind === "every") {
+    if (!isInt(time3.amount, 1, 1e5) || time3.unit !== "minutes" && time3.unit !== "hours") return no("its rate is not valid");
+    const minutes = time3.unit === "hours" ? time3.amount * 60 : time3.amount;
+    if (minutes < 60 && 60 % minutes === 0) minuteHour = minutes === 1 ? "* *" : `*/${minutes} *`;
+    else if (minutes % 60 === 0 && minutes <= 1440 && 1440 % minutes === 0) {
+      const hours = minutes / 60;
+      minuteHour = hours === 24 ? "0 0" : hours === 1 ? "0 *" : `0 */${hours}`;
+    } else return no(`every ${minutes} minutes divides neither an hour nor a day evenly, which a cron cannot express`);
+  } else {
+    return no("its time is not valid");
+  }
+  return ok({ kind: "cron", expression: `${minuteHour} ${dom} ${monthField} ${dow}` });
+}
+function decodeSchedule(schedule) {
+  if (!isObject3(schedule) || typeof schedule.kind !== "string") return no("it has no schedule");
+  const time3 = typeof schedule.time === "string" && HHMM2.test(schedule.time) ? schedule.time : null;
+  switch (schedule.kind) {
+    case "hourly":
+      return isInt(schedule.minute, 0, 59) ? ok({ kind: "hourly", minute: schedule.minute }) : no("its minute is not valid");
+    case "daily":
+      return time3 ? ok({ kind: "daily", time: time3 }) : no("its time is not valid");
+    case "weekdays":
+      return time3 ? ok({ kind: "weekdays", time: time3 }) : no("its time is not valid");
+    case "weekly":
+      if (!isInt(schedule.weekday, 0, 6)) return no("its weekday is not valid");
+      return time3 ? ok({ kind: "weekly", days: [schedule.weekday], time: time3 }) : no("its time is not valid");
+    case "monthly":
+      if (!isInt(schedule.day, 1, 31)) return no("its day of the month is not valid");
+      return time3 ? ok({ kind: "monthly", day: schedule.day, time: time3 }) : no("its time is not valid");
+    case "interval": {
+      if (!isInt(schedule.amount, 1, 1e5)) return no("its interval is not valid");
+      const factor = schedule.unit === "minutes" ? 1 : schedule.unit === "hours" ? 60 : schedule.unit === "days" ? 1440 : 0;
+      if (factor === 0) return no("its interval unit is not valid");
+      const minutes = schedule.amount * factor;
+      if (minutes > 527040) return no("it runs less than once a year");
+      const warnings = schedule.anchorAt !== void 0 ? ["it now runs on the clock, not counted from its original start"] : [];
+      return ok({ kind: "interval", minutes }, warnings);
+    }
+    case "custom":
+      if (typeof schedule.expression !== "string" || !schedule.expression.trim()) return no("its cron expression is empty");
+      return ok({ kind: "cron", expression: clip3(schedule.expression.trim(), 200) });
+    case "advanced":
+      return advancedCron(schedule);
+    case "once":
+      return no("it runs only once, which Timon does not import");
+    default:
+      return no("its schedule kind is unknown");
+  }
+}
+function decodeRoutines(raw, owner, warnings) {
+  if (raw === void 0 || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push(`${owner}: the routines are not a list, none is imported.`);
+    return [];
+  }
+  const out = [];
+  raw.forEach((item, index) => {
+    const label = isObject3(item) && typeof item.name === "string" && item.name.trim() ? `"${clip3(item.name.trim(), MAX2.routineName)}"` : `#${index + 1}`;
+    if (!isObject3(item) || typeof item.name !== "string" || !item.name.trim()) {
+      warnings.push(`${owner}: routine ${label} has no name, not imported.`);
+      return;
+    }
+    const instruction = typeof item.instruction === "string" ? normalizeNewlines(item.instruction).trim() : "";
+    if (!instruction) {
+      warnings.push(`${owner}: routine ${label} has no instruction, not imported.`);
+      return;
+    }
+    if (instruction.length > MAX2.instruction) {
+      warnings.push(`${owner}: routine ${label} has an instruction longer than ${MAX2.instruction} characters, not imported.`);
+      return;
+    }
+    const schedule = decodeSchedule(item.schedule);
+    if (!schedule.ok) {
+      warnings.push(`${owner}: routine ${label} is not imported: ${schedule.reason}.`);
+      return;
+    }
+    for (const note of schedule.warnings) warnings.push(`${owner}: routine ${label}: ${note}.`);
+    let timezone = null;
+    if (typeof item.timezone === "string" && item.timezone.trim()) {
+      if (item.timezone.trim().length <= MAX2.timezone) timezone = item.timezone.trim();
+      else warnings.push(`${owner}: routine ${label}: its time zone is not valid, the daemon's is used.`);
+    }
+    if (out.length >= MAX2.routines) {
+      warnings.push(`${owner}: routine ${label} is over the limit of ${MAX2.routines} routines, not imported.`);
+      return;
+    }
+    out.push({
+      name: clip3(item.name.trim(), MAX2.routineName),
+      instruction,
+      schedule: schedule.value,
+      timezone,
+      enabledInSource: item.active !== false
+    });
+  });
+  return out;
+}
+function decodeMemories(raw, owner, warnings) {
+  if (raw === void 0 || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push(`${owner}: the memories are not a list, none is imported.`);
+    return [];
+  }
+  const out = [];
+  let tooLong = 0;
+  let notText = 0;
+  for (const item of raw) {
+    if (typeof item !== "string") {
+      notText += 1;
+      continue;
+    }
+    const text = normalizeNewlines(item).trim();
+    if (!text) continue;
+    if (text.length > MAX2.memoryText) {
+      tooLong += 1;
+      continue;
+    }
+    out.push(text);
+  }
+  if (notText > 0) warnings.push(`${owner}: ${notText} memories are not text, not imported.`);
+  if (tooLong > 0) warnings.push(`${owner}: ${tooLong} memories longer than ${MAX2.memoryText} characters are not imported.`);
+  if (out.length > MAX2.memories) {
+    warnings.push(`${owner}: ${out.length - MAX2.memories} memories over the limit of ${MAX2.memories} are not imported.`);
+    return out.slice(0, MAX2.memories);
+  }
+  return out;
+}
+function skillIdOf(folder) {
+  return folder.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+/, "").slice(0, 100).replace(/[-.]+$/, "");
+}
+function decodeSkill(tree, path, owner, warnings) {
+  const folder = path.split("/").pop() ?? "";
+  const id = skillIdOf(folder);
+  if (!SKILL_ID_RE.test(id)) {
+    warnings.push(`${owner}: skill "${clip3(folder, 100)}" has no usable name, not imported.`);
+    return null;
+  }
+  const prefix = `${path}/`;
+  const inside = [...tree.files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
+  const main = inside.find((p) => p.toLowerCase() === "skill.md");
+  if (main === void 0) {
+    warnings.push(`${owner}: skill ${id} has no readable SKILL.md, not imported.`);
+    return null;
+  }
+  const content = decodeText(tree.files.get(prefix + main));
+  if (content === null || !content.trim()) {
+    warnings.push(`${owner}: skill ${id}: its SKILL.md is not UTF-8 text, not imported.`);
+    return null;
+  }
+  if (content.length > MAX2.skillContent) {
+    warnings.push(`${owner}: skill ${id}: its SKILL.md is too large, not imported.`);
+    return null;
+  }
+  const companions = inside.filter((p) => p !== main);
+  const leftOut = tree.skipped.some((s) => s.path === path || s.path.startsWith(prefix));
+  const hasCode = companions.some((p) => CODE_FILE.test(p) || p.split("/").slice(0, -1).some((d) => CODE_DIR.test(d)));
+  const companionFiles = companions.filter(isSafeRelativePath).slice(0, MAX2.companionFiles);
+  if (leftOut && companionFiles.length === 0 && !hasCode) {
+    warnings.push(`${owner}: skill ${id} comes with files that cannot be read, not imported.`);
+    return null;
+  }
+  const skill = { id, content };
+  if (companionFiles.length > 0) skill.companionFiles = companionFiles;
+  if (hasCode) skill.hasCode = true;
+  return skill;
+}
+function decodeAvatar(tree, path, owner, warnings) {
+  const bytes = tree.files.get(path);
+  if (!bytes) {
+    warnings.push(`${owner}: the picture is missing from the archive or too large, not imported.`);
+    return null;
+  }
+  const mime = sniffPicture(bytes);
+  if (!mime) {
+    warnings.push(`${owner}: the picture is not a PNG, JPEG or WebP image, not imported.`);
+    return null;
+  }
+  if (bytes.length > MAX2.avatarBytes) {
+    warnings.push(`${owner}: the picture is larger than 2 MiB, not imported.`);
+    return null;
+  }
+  return { mime, dataBase64: toBase64(bytes) };
+}
+function readJson(tree) {
+  const bytes = tree.files.get(OPENBOT_MANIFEST_FILE);
+  if (!bytes) throw new ManifestError(`The archive holds no ${OPENBOT_MANIFEST_FILE} at its root, or it is too large.`);
+  const text = decodeText(bytes);
+  if (text === null) throw new ManifestError(`${OPENBOT_MANIFEST_FILE} is not UTF-8 text.`);
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new ManifestError(`${OPENBOT_MANIFEST_FILE} is not valid JSON.`);
+  }
+  if (!isObject3(value)) refuse("manifest", "not an object");
+  if (value.format !== OPENBOT_FORMAT) refuse("format", `expected "${OPENBOT_FORMAT}"`);
+  if (value.version !== OPENBOT_VERSION) {
+    const which = isInt(value.version, 0, 1e6) ? `version ${value.version}` : "this version";
+    throw new ManifestError(`${OPENBOT_MANIFEST_FILE}: ${which} is not supported, Timon reads version ${OPENBOT_VERSION}. Export again with an up-to-date skill, or update Timon.`);
+  }
+  return value;
+}
+function sourceOf(raw) {
+  const source = isObject3(raw) ? raw : {};
+  const app = typeof source.app === "string" ? slugKey(source.app, MAX2.sourceApp) : "";
+  let exportedAt = null;
+  if (typeof source.exportedAt === "string" && source.exportedAt.length <= 64) {
+    const at = new Date(source.exportedAt);
+    if (!Number.isNaN(at.getTime())) exportedAt = at.toISOString();
+  }
+  return { app: app && app !== "unknown" ? app : FALLBACK_APP, exportedAt };
+}
+function openbotToManifest(tree) {
+  const root = readJson(tree);
+  const warnings = [];
+  if (!Array.isArray(root.agents) || root.agents.length === 0) refuse("agents", "expected a non-empty list");
+  let rawAgents = root.agents;
+  if (rawAgents.length > MAX2.agents) {
+    warnings.push(`${rawAgents.length - MAX2.agents} agents over the limit of ${MAX2.agents} per import are left out.`);
+    rawAgents = rawAgents.slice(0, MAX2.agents);
+  }
+  const keys = /* @__PURE__ */ new Map();
+  const takenKeys = /* @__PURE__ */ new Set();
+  const agents = [];
+  rawAgents.forEach((item, index) => {
+    const where = `agents[${index}]`;
+    if (!isObject3(item)) refuse(where, "not an object");
+    if (typeof item.key !== "string" || !item.key.trim() || item.key.length > 200) refuse(`${where}.key`, "missing or invalid");
+    const sourceKey = item.key;
+    if (keys.has(sourceKey)) refuse(`${where}.key`, "two agents share this key");
+    if (typeof item.name !== "string" || !item.name.trim()) refuse(`${where}.name`, "missing");
+    if (typeof item.description !== "string") refuse(`${where}.description`, "missing");
+    const name2 = item.name.trim();
+    const owner = `Agent "${clip3(name2, MAX2.displayName)}"`;
+    const key = uniqueKey(slugKey(sourceKey) || "agent", takenKeys);
+    keys.set(sourceKey, key);
+    const avatarPath = agentPath(item.avatar, sourceKey, `${where}.avatar`);
+    const filesPath = agentPath(item.files, sourceKey, `${where}.files`);
+    if (item.skills !== void 0 && item.skills !== null && !Array.isArray(item.skills)) refuse(`${where}.skills`, "expected a list");
+    const skillPaths = (item.skills ?? []).map((p, i) => agentPath(p, sourceKey, `${where}.skills[${i}]`));
+    if (name2.length > MAX2.displayName) warnings.push(`${owner}: the name is shortened to ${MAX2.displayName} characters.`);
+    const description = normalizeNewlines(item.description).trim();
+    if (description.length > MAX2.soul) refuse(`${where}.description`, `longer than ${MAX2.soul} characters`);
+    const title = typeof item.title === "string" ? normalizeNewlines(item.title).trim() : "";
+    const skills = [];
+    for (const path of skillPaths) {
+      if (path === null) continue;
+      const skill = decodeSkill(tree, path, owner, warnings);
+      if (!skill) continue;
+      if (skills.length >= MAX2.skills) {
+        warnings.push(`${owner}: skill ${skill.id} is over the limit of ${MAX2.skills} skills, not imported.`);
+        continue;
+      }
+      skills.push(skill);
+    }
+    if (filesPath !== null) warnings.push(`${owner}: the working files (${filesPath}) are not imported.`);
+    const agent = {
+      key,
+      displayName: clip3(name2, MAX2.displayName),
+      soul: description || null,
+      sourceRef: `${OPENBOT_SOURCE_ID}:${sourceKey}`
+    };
+    if (title) agent.title = clip3(title, MAX2.title);
+    const memories = decodeMemories(item.memories, owner, warnings);
+    if (memories.length > 0) agent.memories = memories.map((text) => ({ text, kind: "decision" }));
+    if (skills.length > 0) agent.skills = skills;
+    const routines = decodeRoutines(item.routines, owner, warnings);
+    if (routines.length > 0) agent.routines = routines;
+    const avatar = avatarPath === null ? null : decodeAvatar(tree, avatarPath, owner, warnings);
+    if (avatar) agent.avatar = avatar;
+    agents.push(agent);
+  });
+  const groups = decodeChannels(root.channels, keys, agents, warnings);
+  const manifest = {
+    format: MANIFEST_FORMAT,
+    version: MANIFEST_VERSION,
+    source: sourceOf(root.source),
+    agents
+  };
+  if (groups.length > 0) manifest.groups = groups;
+  return { manifest, warnings };
+}
+function decodeChannels(raw, keys, agents, warnings) {
+  if (raw === void 0 || raw === null) return [];
+  if (!Array.isArray(raw)) refuse("channels", "expected a list");
+  const nameOf = new Map(agents.map((a) => [a.key, a.displayName]));
+  const seen = /* @__PURE__ */ new Set();
+  const takenKeys = /* @__PURE__ */ new Set();
+  const groups = [];
+  raw.forEach((item, index) => {
+    const where = `channels[${index}]`;
+    if (!isObject3(item)) refuse(where, "not an object");
+    if (typeof item.key !== "string" || !item.key.trim() || item.key.length > 200) refuse(`${where}.key`, "missing or invalid");
+    if (seen.has(item.key)) refuse(`${where}.key`, "two groups share this key");
+    seen.add(item.key);
+    if (typeof item.name !== "string" || !item.name.trim()) refuse(`${where}.name`, "missing");
+    if (!Array.isArray(item.members)) refuse(`${where}.members`, "expected a list");
+    const name2 = clip3(item.name.trim(), MAX2.groupName);
+    const owner = `Group "${name2}"`;
+    const members2 = [];
+    let unknown = 0;
+    for (const member of new Set(item.members)) {
+      const key = typeof member === "string" ? keys.get(member) : void 0;
+      if (key === void 0) {
+        unknown += 1;
+        continue;
+      }
+      if (members2.length < MAX2.members) members2.push(key);
+    }
+    if (unknown > 0) warnings.push(`${owner}: ${unknown} members are not agents of this export, left out.`);
+    if (members2.length === 0) {
+      warnings.push(`${owner} has no member in this export: no team is made.`);
+      return;
+    }
+    if (groups.length >= MAX2.groups) {
+      warnings.push(`${owner} is over the limit of ${MAX2.groups} groups: no team is made.`);
+      return;
+    }
+    if (typeof item.lead === "string" && item.lead) {
+      const lead = keys.get(item.lead);
+      if (lead !== void 0 && members2.includes(lead)) {
+        warnings.push(`${owner}: ${nameOf.get(lead) ?? lead} led it at the source; a Timon team has no lead.`);
+      }
+    }
+    const instructions = typeof item.instructions === "string" ? item.instructions.trim() : "";
+    if (instructions) warnings.push(`${owner}: its instructions are not carried over, a Timon team holds none.`);
+    const routines = Array.isArray(item.routines) ? item.routines.map((r, i) => isObject3(r) && typeof r.name === "string" && r.name.trim() ? r.name.trim() : `#${i + 1}`) : [];
+    if (routines.length > 0) warnings.push(`${owner}: its routines are not imported (${listNames(routines.map((r) => clip3(r, MAX2.routineName)))}).`);
+    const memories = Array.isArray(item.memories) ? item.memories.filter((m) => typeof m === "string" && m.trim()).length : 0;
+    if (memories > 0) warnings.push(`${owner}: its ${memories} memories are not imported.`);
+    groups.push({ key: uniqueKey(slugKey(item.key) || "group", takenKeys), name: name2, members: members2 });
+  });
+  return groups;
+}
+var OPENBOT_WANTS = [
+  OPENBOT_MANIFEST_FILE,
+  "agents/*/skills/**",
+  ...["png", "jpg", "jpeg", "webp", "PNG", "JPG", "JPEG", "WEBP"].map((ext) => `agents/*/*.${ext}`)
+];
+var openbotSource = {
+  id: OPENBOT_SOURCE_ID,
+  // Prefixes the adapter's errors, which the user reads.
+  label: "Agent export (Grok Bot, Hermes)",
+  accepts: ["zip"],
+  detect: [OPENBOT_MANIFEST_FILE],
+  wants: OPENBOT_WANTS,
+  toManifest: openbotToManifest
+};
+
+// src/sources/yaml-agents.ts
+var YAML_SOURCE_ID = "yaml-agents";
+var MAX3 = {
+  agents: 100,
+  /** An agent definition file is a few kilobytes; past this it is not one. */
+  fileBytes: 1024 * 1024,
+  displayName: 100,
+  soul: 2e5,
+  model: 200
+};
+var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var clip4 = (text, max2) => text.length > max2 ? text.slice(0, max2) : text;
+var str2 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+var PLACEHOLDER = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
+var FIELDS2 = ["role", "goal", "backstory"];
+var AGENTS_FILE = /^(?:.*\/)?agents\.ya?ml$/;
+function refuse2(what) {
+  throw new ManifestError(plainText(`Not valid agent definitions: ${what}.`));
+}
+function yamlOf(tree, path) {
+  const bytes = tree.files.get(path);
+  if (bytes.length > MAX3.fileBytes) refuse2(`${path} is too large to be read`);
+  const text = decodeText(bytes);
+  if (text === null) refuse2(`${path} is not UTF-8 text`);
+  const doc = loadYaml(text);
+  if (doc === void 0) refuse2(`${path} is not valid YAML, or uses features an import does not read`);
+  return doc;
+}
+var titleCase = (key) => key.split(/[_\-\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+function tasksOf(tree, folder, warnings) {
+  const byAgent = /* @__PURE__ */ new Map();
+  const path = [`${folder}tasks.yaml`, `${folder}tasks.yml`].find((p) => tree.files.has(p));
+  if (!path) return byAgent;
+  let doc;
+  try {
+    doc = yamlOf(tree, path);
+  } catch (err2) {
+    if (!(err2 instanceof ManifestError)) throw err2;
+    warnings.push(`${path} could not be read: its tasks are not listed.`);
+    return byAgent;
+  }
+  if (!isObject4(doc)) return byAgent;
+  const orphans = [];
+  for (const [name2, task] of Object.entries(doc)) {
+    const agent = isObject4(task) ? str2(task.agent) : null;
+    if (agent === null) orphans.push(name2);
+    else byAgent.set(agent, [...byAgent.get(agent) ?? [], name2]);
+  }
+  if (orphans.length > 0) warnings.push(`Tasks with no agent are not imported: ${listNames(orphans)}.`);
+  return byAgent;
+}
+function yamlAgentsToManifest(tree) {
+  const found = [...tree.files.keys()].filter((p) => AGENTS_FILE.test(p)).sort();
+  if (found.length === 0) refuse2("no agents.yaml file");
+  if (found.length > 1) refuse2(`several agents files (${listNames(found)}): import one folder at a time`);
+  const path = found[0];
+  const doc = yamlOf(tree, path);
+  if (!isObject4(doc) || !Object.values(doc).some((v) => isObject4(v) && FIELDS2.some((f) => str2(v[f])))) {
+    refuse2(`${path} holds no agent with a role, a goal or a backstory`);
+  }
+  const warnings = [];
+  const tasks = tasksOf(tree, path.slice(0, path.lastIndexOf("/") + 1), warnings);
+  const agents = [];
+  const keys = /* @__PURE__ */ new Set();
+  let placeholders = false;
+  for (const [name2, entry] of Object.entries(doc)) {
+    if (!isObject4(entry) || !FIELDS2.some((f) => str2(entry[f]))) {
+      warnings.push(`${clip4(name2, MAX3.displayName)} is not an agent definition (no role, goal or backstory), not imported.`);
+      continue;
+    }
+    if (agents.length >= MAX3.agents) {
+      warnings.push(`More than ${MAX3.agents} agents: ${clip4(name2, MAX3.displayName)} and the next ones are not imported.`);
+      break;
+    }
+    const key = uniqueKey(slugKey(name2) || "agent", keys);
+    const displayName = clip4(plainText(titleCase(name2)) || plainText(name2) || key, MAX3.displayName);
+    const owner = `Agent "${displayName}"`;
+    const [role, goal, backstory] = FIELDS2.map((f) => str2(entry[f]));
+    const soul = [role && `Role: ${role}`, goal && `Goal: ${goal}`, backstory].filter(Boolean).join("\n\n");
+    placeholders ||= PLACEHOLDER.test(soul);
+    if (entry.tools !== void 0) warnings.push(`${owner}: its tools are code of the other framework, with no equivalent here, and were not imported.`);
+    const own2 = tasks.get(name2) ?? [];
+    tasks.delete(name2);
+    if (own2.length > 0) warnings.push(`${owner}: its tasks (${listNames(own2)}) are not imported; a pipeline can be made for them in Timon.`);
+    const agent = {
+      key,
+      displayName,
+      soul: clip4(soul, MAX3.soul),
+      sourceRef: `yaml-agent:${clip4(plainText(name2) || key, 280)}`
+    };
+    const model = str2(entry.llm);
+    if (model) agent.hints = { model: clip4(model, MAX3.model) };
+    else if (entry.llm !== void 0) warnings.push(`${owner}: its model settings are not a model name and were not imported.`);
+    agents.push(agent);
+  }
+  for (const [agent, names] of tasks) warnings.push(`Tasks of ${clip4(agent, MAX3.displayName)}, which is not an agent of ${path}, are not imported: ${listNames(names)}.`);
+  if (placeholders) warnings.push("Some texts hold placeholders filled in at run time ({topic}\u2026): they stay in the imported text as they are.");
+  if (agents.length === 0) refuse2(`${path} holds no agent with a role, a goal or a backstory`);
+  const manifest = { format: MANIFEST_FORMAT, version: MANIFEST_VERSION, source: { app: FILE_SOURCE_APP }, agents };
+  return { manifest, warnings: warnings.map(plainText) };
+}
+var YAML_WANTS = ["**/agents.yaml", "**/agents.yml", "**/tasks.yaml", "**/tasks.yml"];
+var yamlAgentsSource = {
+  id: YAML_SOURCE_ID,
+  // Prefixes the adapter's errors, which the user reads.
+  label: "Agent definitions (YAML)",
+  accepts: ["zip", "dir"],
+  detect: ["**/agents.yaml", "**/agents.yml"],
+  wants: YAML_WANTS,
+  toManifest: yamlAgentsToManifest
+};
+
+// src/sources/index.ts
+var BUILTIN_SOURCES = [openbotSource, yamlAgentsSource, markdownAgentsSource];
+var WARNINGS_MAX = 200;
+var WARNING_CHARS = 500;
+var SKIP_WORDS = {
+  "blocked": "secrets, keys or tool folders, never read",
+  "nested-archive": "archives inside the archive, never opened",
+  "link": "links, never followed",
+  "special": "special files",
+  "unportable-name": "names a Windows disk cannot hold",
+  "too-large": "files too large to be read",
+  "skill-too-large": "skills too large to be read",
+  "case-collision": "names that differ only by case"
+};
+function skippedWarnings(skipped) {
+  const byReason = /* @__PURE__ */ new Map();
+  for (const entry of skipped) byReason.set(entry.reason, [...byReason.get(entry.reason) ?? [], entry.path]);
+  return [...byReason].map(([reason, paths]) => `Left out of the archive, ${SKIP_WORDS[reason] ?? reason}: ${listNames(paths)}.`);
+}
+function capWarnings(warnings) {
+  const clipped = warnings.map((w) => w.length > WARNING_CHARS ? `${w.slice(0, WARNING_CHARS - 1)}\u2026` : w);
+  if (clipped.length <= WARNINGS_MAX) return clipped;
+  return [...clipped.slice(0, WARNINGS_MAX - 1), `${clipped.length - WARNINGS_MAX + 1} more warnings are not shown.`];
+}
+function manifestFromSource(adapter, tree) {
+  const { manifest, warnings } = adapter.toManifest(tree);
+  try {
+    return parseManifest({ ...manifest, warnings: capWarnings([...warnings, ...skippedWarnings(tree.skipped)]) });
+  } catch (err2) {
+    if (err2 instanceof ManifestError) throw new ManifestError(`${adapter.label}: ${err2.message}`);
+    throw err2;
+  }
+}
+
+// src/engine.ts
+var MANIFEST_MAX_BYTES = 10 * 1024 * 1024;
+async function readZip(path, wants) {
+  try {
+    return await readZipFile(path, wants);
+  } catch (err2) {
+    if (err2 instanceof ReaderError) throw new ManifestError(`The archive cannot be read: ${err2.message}.`);
+    throw err2;
+  }
+}
+async function readManifestFromZip(path, sources = BUILTIN_SOURCES) {
+  const zipSources = sources.filter((s) => s.accepts.includes("zip"));
+  const detect = [MANIFEST_FILE, ...zipSources.flatMap((s) => s.detect)];
+  const found = await readZip(path, detect);
+  const bytes = found.files.get(MANIFEST_FILE);
+  if (bytes) {
+    if (bytes.length > MANIFEST_MAX_BYTES) throw new ManifestError(`${MANIFEST_FILE} is too large to be read.`);
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new ManifestError(`${MANIFEST_FILE} is not UTF-8 text.`);
+    }
+    return parseManifestText(text);
+  }
+  if (found.skipped.some((s) => s.path === MANIFEST_FILE)) throw new ManifestError(`${MANIFEST_FILE} is too large to be read.`);
+  const present2 = [...found.files.keys()].map((p) => p.split("/"));
+  const source = zipSources.find((s) => s.detect.some((glob) => {
+    const compiled = compileGlob(glob);
+    return present2.some((segments) => globMatches(compiled, segments));
+  }));
+  if (!source) {
+    throw new ManifestError(`${NO_AGENT_EXPORT}.`);
+  }
+  return manifestFromSource(source, await readZip(path, source.wants));
+}
+async function projectsOf(ctx) {
+  try {
+    const projects = await ctx.projects.list();
+    return projects.map((p) => ({ slug: p.slug, name: p.name })).sort((a, b) => (a.name ?? a.slug).localeCompare(b.name ?? b.slug) || a.slug.localeCompare(b.slug));
+  } catch (err2) {
+    ctx.log.warn("projects could not be listed for the preview:", err2 instanceof Error ? err2.message : "unknown error");
+    return [];
+  }
+}
+function booleanSetting(ctx, key, fallback) {
+  try {
+    const value = ctx.settings.get(key);
+    return typeof value === "boolean" ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function createEngine(ctx) {
+  const records = createRecords(ctx.storage.kv);
+  const installations = createInstallations(ctx.storage.kv);
+  trackAgents(ctx, records);
+  const engineCtx = ctx;
+  let queue = Promise.resolve();
+  const memories = () => booleanSetting(ctx, "importMemoriesByDefault", true);
+  const serial = (fn) => {
+    const run = queue.then(fn, fn);
+    queue = run.catch(() => void 0);
+    return run;
+  };
+  return {
+    preview: (manifest, options) => serial(async () => {
+      const { preview } = await planImport(engineCtx, records, manifest, options, void 0, memories());
+      return { ...preview, projects: await projectsOf(ctx) };
+    }),
+    apply: (manifest, options) => serial(async () => applyPlan(engineCtx, records, await planImport(engineCtx, records, manifest, options, void 0, memories()))),
+    previewPack: (manifest, options, pack, owner) => serial(async () => {
+      const before = pack.fresh ? null : await installations.get(owner, pack.id, pack.installation);
+      const project = before ? before.project : options.target ? await resolveTarget(ctx, options.target, pack, false) : null;
+      const variables = await packVariables(ctx, project, options.target, pack);
+      const plan = await planImport(engineCtx, records, packManifest(manifest, pack, owner), packOptions(options, pack), { project, variables }, memories());
+      const names = new Map(plan.agents.map((a) => [a.source.key, a.finalName]));
+      const warnings = [...plan.preview.warnings];
+      const roles = await planRoles(ctx, manifest, names, project, before?.target ?? options.target?.kind ?? null, options.roles, warnings);
+      return { ...plan.preview, warnings, roles, pipelines: planPipelines(manifest, names), projects: await projectsOf(ctx) };
+    }),
+    applyPack: (manifest, options, pack, owner) => serial(() => applyPack(ctx, installations, records, owner, pack, manifest, options, async (project, variables) => {
+      const plan = await planImport(engineCtx, records, packManifest(manifest, pack, owner), packOptions(options, pack), { project, variables }, memories());
+      const provenance = { id: pack.id, version: pack.version, author: pack.author, label: pack.label, installation: pack.installation };
+      return applyPlan(engineCtx, records, { ...plan, provenance });
+    }))
+  };
+}
+
+// src/routes.ts
+import { isAbsolute as isAbsolute2 } from "node:path";
+
+// src/readers/dir.ts
+import { constants } from "node:fs";
+import { lstat, open as open2, readdir, stat } from "node:fs/promises";
+import { join as join2 } from "node:path";
+var NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+async function readExactly(ref, size, path) {
+  let handle;
+  try {
+    handle = await open2(ref.abs, constants.O_RDONLY | NO_FOLLOW);
+  } catch {
+    throw new ReaderError("changed", `${path} could not be reopened (it changed while the source was read)`);
+  }
+  try {
+    const st = await handle.stat();
+    const sameFile = st.isFile() && st.size === size && st.nlink <= 1 && (ref.ino === 0 || st.ino === ref.ino && st.dev === ref.dev);
+    if (!sameFile) throw new ReaderError("changed", `${path} changed while the source was read`);
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    while (offset < size) {
+      const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
+      if (bytesRead === 0) throw new ReaderError("changed", `${path} shrank while the source was read`);
+      offset += bytesRead;
+    }
+    return bytes;
+  } finally {
+    await handle.close();
+  }
+}
+async function readDirSource(root, wants, options = {}) {
+  const limits = resolveLimits(options.limits);
+  const globs = compileWants(wants);
+  let rootStat;
+  try {
+    rootStat = await stat(root);
+  } catch {
+    throw new ReaderError("not-a-directory", "the source folder does not exist");
+  }
+  if (!rootStat.isDirectory()) throw new ReaderError("not-a-directory", "the source is not a folder");
+  const skipped = [];
+  const candidates = [];
+  let visited = 0;
+  const stack = [{ raw: [], segments: [] }];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    if (!dir) break;
+    let names;
+    try {
+      names = await readdir(join2(root, ...dir.raw));
+    } catch {
+      continue;
+    }
+    names.sort();
+    for (const name2 of names) {
+      if (++visited > limits.maxVisited) {
+        throw new ReaderError("too-many-files", `the source folder holds more than ${limits.maxVisited} entries`);
+      }
+      const raw = [...dir.raw, name2];
+      const segments = [...dir.segments, name2.normalize("NFC")];
+      const path = segments.join("/");
+      if (isDeniedSegment(name2)) {
+        skipped.push({ path, reason: "blocked" });
+        continue;
+      }
+      let st;
+      try {
+        st = await lstat(join2(root, ...raw));
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) {
+        skipped.push({ path, reason: "link" });
+        continue;
+      }
+      if (st.isDirectory()) {
+        if (!globs.some((g) => globMayMatchBelow(g, segments))) continue;
+        if (segments.length >= limits.maxDepth) {
+          throw new ReaderError("too-deep", `the source folder is nested deeper than ${limits.maxDepth} levels`);
+        }
+        stack.push({ raw, segments });
+        continue;
+      }
+      if (!globs.some((g) => globMatches(g, segments))) continue;
+      if (!st.isFile()) {
+        skipped.push({ path, reason: "special" });
+        continue;
+      }
+      if (st.nlink > 1) {
+        skipped.push({ path, reason: "hard-link" });
+        continue;
+      }
+      if (isNestedArchive(name2)) {
+        skipped.push({ path, reason: "nested-archive" });
+        continue;
+      }
+      if (segments.some(isUnportableSegment)) {
+        skipped.push({ path, reason: "unportable-name" });
+        continue;
+      }
+      candidates.push({ path, size: st.size, ref: { abs: join2(root, ...raw), dev: st.dev, ino: st.ino } });
+    }
+  }
+  const plan = planSelection(candidates, limits);
+  const files = /* @__PURE__ */ new Map();
+  let totalBytes = 0;
+  for (const c of plan.keep) {
+    files.set(c.path, await readExactly(c.ref, c.size, c.path));
+    totalBytes += c.size;
+  }
+  skipped.push(...plan.skipped);
+  skipped.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { files, skipped, notices: [], totalBytes };
+}
+
+// src/folder.ts
+var FOLDER_LIST_MAX = 200;
+var folderOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
+function classify(adapter, files) {
+  const recognised = [];
+  const passedOver = [];
+  if (adapter.id === MARKDOWN_SOURCE_ID) {
+    for (const [path, bytes] of files) {
+      if (isSkillFile(path)) passedOver.push({ path, reason: "skill-file" });
+      else if (isMarkdownAgentFile(path, bytes)) recognised.push(path);
+      else passedOver.push({ path, reason: "not-agent-file" });
+    }
+  } else if (adapter.id === YAML_SOURCE_ID) {
+    const agentFolders = new Set([...files.keys()].filter((p) => AGENTS_FILE.test(p)).map(folderOf));
+    for (const path of files.keys()) {
+      if (AGENTS_FILE.test(path) || agentFolders.has(folderOf(path))) recognised.push(path);
+      else passedOver.push({ path, reason: "no-agents-file" });
+    }
+  } else {
+    throw new Error(`${adapter.id} is not read from a folder`);
+  }
+  return { recognised, passedOver };
+}
+async function readAgentFolder(root, adapter, limits) {
+  const tree = await readDirSource(root, adapter.wants, { limits });
+  const { recognised, passedOver } = classify(adapter, tree.files);
+  const all = [...passedOver, ...tree.skipped].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const folder = {
+    recognised: recognised.slice(0, FOLDER_LIST_MAX),
+    passedOver: all.slice(0, FOLDER_LIST_MAX),
+    more: Math.max(0, recognised.length - FOLDER_LIST_MAX) + Math.max(0, all.length - FOLDER_LIST_MAX)
+  };
+  if (recognised.length === 0) return { zip: null, folder };
+  const zip = zipSync(Object.fromEntries(recognised.map((path) => [path, tree.files.get(path)])));
+  return { zip, folder };
+}
+
+// src/hermes/detect.ts
+import { lstat as lstat2, readdir as readdir2, stat as stat2 } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import { posix, win32 } from "node:path";
+var HERMES_PROFILE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+var HERMES_DEFAULT_PROFILE = "default";
+var HERMES_MAX_PROFILES = 100;
+var IDENTITY_MARKERS = ["config.yaml", ".env", "SOUL.md", "profile.yaml", "auth.json", "state.db"];
+var DELETED_DIR = ".deleted";
+function currentPlatform() {
+  return { platform: process.platform, env: process.env, home: homedir2() };
+}
+function hermesRootCandidate(host = currentPlatform()) {
+  if (host.platform === "win32") {
+    const local = host.env.LOCALAPPDATA?.trim();
+    if (local && win32.isAbsolute(local)) return { root: win32.join(local, "hermes"), label: "%LOCALAPPDATA%\\hermes" };
+    if (!host.home || !win32.isAbsolute(host.home)) return null;
+    return { root: win32.join(host.home, "AppData", "Local", "hermes"), label: "%USERPROFILE%\\AppData\\Local\\hermes" };
+  }
+  if (!host.home || !posix.isAbsolute(host.home)) return null;
+  return { root: posix.join(host.home, ".hermes"), label: "~/.hermes" };
+}
+async function isRealDirectory(path) {
+  try {
+    return (await lstat2(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+async function exists(path) {
+  try {
+    await lstat2(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function hasIdentity(dir, join7) {
+  for (const marker of IDENTITY_MARKERS) {
+    if (await exists(join7(dir, marker))) return true;
+  }
+  return false;
+}
+async function detectHermes(host = currentPlatform()) {
+  const candidate = hermesRootCandidate(host);
+  if (!candidate) return null;
+  const join7 = host.platform === "win32" ? win32.join : posix.join;
+  try {
+    if (!(await stat2(candidate.root)).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const profiles = [];
+  if (await hasIdentity(candidate.root, join7)) profiles.push({ name: HERMES_DEFAULT_PROFILE, root: candidate.root });
+  const profilesDir = join7(candidate.root, "profiles");
+  if (await isRealDirectory(profilesDir)) {
+    let names = [];
+    try {
+      names = (await readdir2(profilesDir)).sort();
+    } catch {
+      names = [];
+    }
+    for (const name2 of names) {
+      if (profiles.length >= HERMES_MAX_PROFILES) break;
+      if (!HERMES_PROFILE_RE.test(name2) || name2 === HERMES_DEFAULT_PROFILE) continue;
+      const root = join7(profilesDir, name2);
+      if (!await isRealDirectory(root)) continue;
+      if (await exists(join7(profilesDir, DELETED_DIR, name2))) continue;
+      if (!await hasIdentity(root, join7)) continue;
+      profiles.push({ name: name2, root });
+    }
+  }
+  if (profiles.length === 0) return null;
+  return { root: candidate.root, label: candidate.label, profiles };
+}
+
+// src/hermes/source.ts
+import { lstat as lstat4 } from "node:fs/promises";
+import { join as join4 } from "node:path";
+
+// src/hermes/env-names.ts
+import { constants as constants2 } from "node:fs";
+import { lstat as lstat3, open as open3 } from "node:fs/promises";
+import { join as join3 } from "node:path";
+var ENV_FILE_MAX_BYTES = 256 * 1024;
+var ENV_NAMES_MAX = 64;
+var ENV_NAME_MAX_LENGTH = 100;
+var NO_FOLLOW2 = constants2.O_NOFOLLOW ?? 0;
+var isNameStart = (b) => b >= 65 && b <= 90 || b >= 97 && b <= 122 || b === 95;
+var isNamePart = (b) => isNameStart(b) || b >= 48 && b <= 57;
+var isBlank = (b) => b === 32 || b === 9;
+var EXPORT = [101, 120, 112, 111, 114, 116];
+function parseEnvNames(bytes) {
+  const names = [];
+  const seen = /* @__PURE__ */ new Set();
+  let truncated = false;
+  let i = bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191 ? 3 : 0;
+  while (i < bytes.length) {
+    let j = i;
+    while (isBlank(bytes[j])) j++;
+    if (EXPORT.every((b, k) => bytes[j + k] === b) && isBlank(bytes[j + EXPORT.length])) {
+      j += EXPORT.length;
+      while (isBlank(bytes[j])) j++;
+    }
+    const start = j;
+    if (j < bytes.length && isNameStart(bytes[j])) {
+      j++;
+      while (j < bytes.length && isNamePart(bytes[j])) j++;
+      const end = j;
+      while (isBlank(bytes[j])) j++;
+      if (bytes[j] === 61 && end - start <= ENV_NAME_MAX_LENGTH) {
+        let name2 = "";
+        for (let k = start; k < end; k++) name2 += String.fromCharCode(bytes[k]);
+        if (!seen.has(name2)) {
+          if (names.length < ENV_NAMES_MAX) {
+            seen.add(name2);
+            names.push(name2);
+          } else {
+            truncated = true;
+          }
+        }
+      }
+    }
+    while (j < bytes.length && bytes[j] !== 10) j++;
+    i = j + 1;
+  }
+  return { names, truncated };
+}
+async function readEnvNames(profileRoot) {
+  const path = join3(profileRoot, ".env");
+  let st;
+  try {
+    st = await lstat3(path);
+  } catch {
+    return { names: [], skipped: null, truncated: false };
+  }
+  if (st.isSymbolicLink()) return { names: [], skipped: "link", truncated: false };
+  if (!st.isFile()) return { names: [], skipped: "special", truncated: false };
+  if (st.nlink > 1) return { names: [], skipped: "hard-link", truncated: false };
+  if (st.size > ENV_FILE_MAX_BYTES) return { names: [], skipped: "too-large", truncated: false };
+  let handle;
+  try {
+    handle = await open3(path, constants2.O_RDONLY | NO_FOLLOW2);
+  } catch {
+    return { names: [], skipped: "unreadable", truncated: false };
+  }
+  const bytes = new Uint8Array(st.size);
+  try {
+    const now = await handle.stat();
+    const same = now.isFile() && now.size === st.size && now.nlink <= 1 && (st.ino === 0 || now.ino === st.ino && now.dev === st.dev);
+    if (!same) return { names: [], skipped: "unreadable", truncated: false };
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    const parsed = parseEnvNames(bytes.subarray(0, offset));
+    return { names: parsed.names, skipped: null, truncated: parsed.truncated };
+  } catch {
+    return { names: [], skipped: "unreadable", truncated: false };
+  } finally {
+    bytes.fill(0);
+    await handle.close();
+  }
+}
+
 // src/hermes/manifest.ts
 var HERMES_SOURCE_APP = "hermes";
 var HERMES_WANTS = [
@@ -8980,8 +9328,8 @@ function textOf(bytes) {
   return text.replace(/\r\n?/g, "\n");
 }
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var str = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
-var clip3 = (text, max2) => text.length > max2 ? `${text.slice(0, max2 - 1)}\u2026` : text;
+var str3 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+var clip5 = (text, max2) => text.length > max2 ? `${text.slice(0, max2 - 1)}\u2026` : text;
 function soulText(raw) {
   const text = raw.replace(/<!--[\s\S]*?(-->|$)/g, "").trim();
   if (!text) return null;
@@ -9088,28 +9436,28 @@ function configOf(tree, warn) {
   }
   if (!isRecord(doc)) return empty;
   let timezone = null;
-  const tz = str(doc.timezone);
+  const tz = str3(doc.timezone);
   if (tz && tz.length <= LIMITS.timezone && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz)) timezone = tz;
   let model = null;
-  if (typeof doc.model === "string") model = str(doc.model);
+  if (typeof doc.model === "string") model = str3(doc.model);
   else if (isRecord(doc.model)) {
-    const name2 = str(doc.model.default) ?? str(doc.model.model) ?? str(doc.model.name);
-    const provider = str(doc.model.provider);
+    const name2 = str3(doc.model.default) ?? str3(doc.model.model) ?? str3(doc.model.name);
+    const provider = str3(doc.model.provider);
     model = name2 ? provider ? `${provider}/${name2}` : name2 : null;
   }
   return {
     timezone,
-    model: model ? clip3(model, LIMITS.model) : null,
+    model: model ? clip5(model, LIMITS.model) : null,
     mcpServers: isRecord(doc.mcp_servers) ? doc.mcp_servers : {}
   };
 }
 function namesOf(value) {
   return isRecord(value) ? Object.keys(value).filter((k) => k.trim() !== "") : [];
 }
-function mcpServersOf(config2, warn) {
+function mcpServersOf2(config2, warn) {
   const servers = [];
   for (const [rawName, entry] of Object.entries(config2.mcpServers)) {
-    const name2 = clip3(rawName.trim() || "mcp", 100);
+    const name2 = clip5(rawName.trim() || "mcp", 100);
     if (servers.length >= LIMITS.mcpServers) {
       warn(`more than ${LIMITS.mcpServers} MCP servers: ${name2} and the next ones are not imported.`);
       break;
@@ -9124,26 +9472,26 @@ function mcpServersOf(config2, warn) {
     }
     const secrets = /* @__PURE__ */ new Set();
     for (const key of [...namesOf(entry.headers), ...namesOf(entry.env)]) secrets.add(key);
-    const url = str(entry.url);
-    const command = str(entry.command);
+    const url = str3(entry.url);
+    const command = str3(entry.command);
     if (url) {
       const clean = sanitizeUrl(url, secrets);
       if (!clean || clean.length > LIMITS.url) {
         warn(`MCP server ${name2} has no usable address: not imported.`);
         continue;
       }
-      const names = [...secrets].map((s) => clip3(s, LIMITS.secretName)).slice(0, LIMITS.secretNames);
+      const names = [...secrets].map((s) => clip5(s, LIMITS.secretName)).slice(0, LIMITS.secretNames);
       servers.push({ name: name2, transport: "http", url: clean, ...names.length > 0 ? { secretNames: names } : {} });
       continue;
     }
     if (command) {
       const rawArgs = Array.isArray(entry.args) ? entry.args.filter((a) => typeof a === "string") : [];
-      const args = redactArgs(rawArgs.slice(0, LIMITS.mcpArgs), secrets).map((a) => clip3(a, LIMITS.mcpArg));
-      const names = [...secrets].map((s) => clip3(s, LIMITS.secretName)).slice(0, LIMITS.secretNames);
+      const args = redactArgs(rawArgs.slice(0, LIMITS.mcpArgs), secrets).map((a) => clip5(a, LIMITS.mcpArg));
+      const names = [...secrets].map((s) => clip5(s, LIMITS.secretName)).slice(0, LIMITS.secretNames);
       servers.push({
         name: name2,
         transport: "stdio",
-        command: clip3(redactArgs([command], secrets)[0] ?? REDACTED, LIMITS.mcpCommand),
+        command: clip5(redactArgs([command], secrets)[0] ?? REDACTED, LIMITS.mcpCommand),
         ...args.length > 0 ? { args } : {},
         ...names.length > 0 ? { secretNames: names } : {}
       });
@@ -9163,7 +9511,7 @@ function minutesOf(text) {
   return Number.isInteger(minutes) && minutes >= 1 && minutes <= 527040 ? minutes : null;
 }
 function onceOf(value) {
-  const text = str(value);
+  const text = str3(value);
   if (!text) return null;
   if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text)) return null;
   const at = Date.parse(text);
@@ -9172,7 +9520,7 @@ function onceOf(value) {
 function hermesSchedule(value) {
   if (isRecord(value)) {
     if (value.kind === "cron") {
-      const expr = str(value.expr) ?? str(value.expression);
+      const expr = str3(value.expr) ?? str3(value.expression);
       return expr && expr.length <= 200 ? { kind: "cron", expression: expr } : null;
     }
     if (value.kind === "interval") {
@@ -9182,7 +9530,7 @@ function hermesSchedule(value) {
     if (value.kind === "once") return onceOf(value.run_at ?? value.at);
     return null;
   }
-  const text = str(value);
+  const text = str3(value);
   if (!text) return null;
   const parts = text.split(/\s+/);
   if (parts.length >= 5 && parts.length <= 6 && parts.slice(0, 5).every((p) => /^[A-Za-z\d*,/-]+$/.test(p))) {
@@ -9200,10 +9548,10 @@ function deliveriesOf(job) {
     let platform = part.trim().split(":")[0].trim().toLowerCase();
     if (!platform || platform === "local") continue;
     if (platform === "origin") {
-      const origin = isRecord(job.origin) ? str(job.origin.platform) : null;
+      const origin = isRecord(job.origin) ? str3(job.origin.platform) : null;
       platform = origin ? origin.toLowerCase() : "origin";
     }
-    out.push(clip3(platform, LIMITS.delivery));
+    out.push(clip5(platform, LIMITS.delivery));
   }
   return out;
 }
@@ -9230,9 +9578,9 @@ function routinesOf(tree, timezone, warn) {
   for (const job of jobs) {
     index += 1;
     if (!isRecord(job)) continue;
-    const name2 = clip3(str(job.name) ?? str(job.id) ?? `Job ${index}`, LIMITS.routineName);
+    const name2 = clip5(str3(job.name) ?? str3(job.id) ?? `Job ${index}`, LIMITS.routineName);
     for (const platform of deliveriesOf(job)) deliveries.add(platform);
-    if (job.no_agent === true || str(job.script)) {
+    if (job.no_agent === true || str3(job.script)) {
       warn(`job "${name2}" runs a script: not imported (Timon does not run imported scripts).`);
       continue;
     }
@@ -9255,11 +9603,11 @@ function routinesOf(tree, timezone, warn) {
       break;
     }
     const skills = Array.isArray(job.skills) ? job.skills.filter((s) => typeof s === "string") : [];
-    if (skills.length > 0) warn(`job "${name2}" preloads skills (${clip3(skills.join(", "), 200)}): the routine does not.`);
+    if (skills.length > 0) warn(`job "${name2}" preloads skills (${clip5(skills.join(", "), 200)}): the routine does not.`);
     if (isRecord(job.repeat) && typeof job.repeat.times === "number") {
       warn(`job "${name2}" runs a limited number of times in Hermes: in Timon it repeats until turned off.`);
     }
-    const state = str(job.state);
+    const state = str3(job.state);
     routines.push({
       name: name2,
       instruction: prompt,
@@ -9278,9 +9626,9 @@ function keyOf(name2, taken) {
   return key;
 }
 var REPORTED = /* @__PURE__ */ new Set(["link", "hard-link", "special", "too-large", "unportable-name", "case-collision"]);
-function agentOf(profile, key, warnings) {
+function agentOf2(profile, key, warnings) {
   const isDefault = profile.name === "default";
-  const displayName = isDefault ? "Hermes" : clip3(profile.name, 100);
+  const displayName = isDefault ? "Hermes" : clip5(profile.name, 100);
   const warn = scoped(warnings, displayName);
   const tree = profile.tree;
   const left = tree.skipped.filter((s) => REPORTED.has(s.reason) && !s.path.startsWith("skills/"));
@@ -9321,11 +9669,11 @@ function agentOf(profile, key, warnings) {
   }
   const config2 = configOf(tree, warn);
   const skills = skillsOf(tree, warn);
-  const mcpServers = mcpServersOf(config2, warn);
+  const mcpServers = mcpServersOf2(config2, warn);
   const { routines, deliveries } = routinesOf(tree, config2.timezone, warn);
   if (profile.envSkipped) warn(`.env was not read (${profile.envSkipped}): its variable names are not listed.`);
   if (profile.envTruncated) warn(`.env names more than ${LIMITS.secretNames} variables: only the first ones are listed.`);
-  const secretNames = [...new Set(profile.envNames)].slice(0, LIMITS.secretNames).map((n) => clip3(n, LIMITS.secretName));
+  const secretNames = [...new Set(profile.envNames)].slice(0, LIMITS.secretNames).map((n) => clip5(n, LIMITS.secretName));
   const hints = {
     ...config2.model ? { model: config2.model } : {},
     ...deliveries.length > 0 ? { deliveries } : {},
@@ -9349,11 +9697,11 @@ function hermesToManifest(profiles, options = {}) {
   const warnings = [];
   const recorder = {
     warn(text) {
-      if (warnings.length < LIMITS.warnings) warnings.push(clip3(text, LIMITS.warning));
+      if (warnings.length < LIMITS.warnings) warnings.push(clip5(text, LIMITS.warning));
     }
   };
   const taken = /* @__PURE__ */ new Set();
-  const agents = profiles.slice(0, 100).map((profile) => agentOf(profile, keyOf(profile.name, taken), recorder));
+  const agents = profiles.slice(0, 100).map((profile) => agentOf2(profile, keyOf(profile.name, taken), recorder));
   if (profiles.length > 100) recorder.warn(`Hermes has more than 100 profiles: only the first 100 are imported.`);
   return parseManifest({
     format: MANIFEST_FORMAT,
@@ -9450,7 +9798,7 @@ function publicUrl(raw) {
   url.hash = "";
   return { url: url.href, stripped };
 }
-var clip4 = (text, max2) => text.length > max2 ? `${text.slice(0, max2 - 1)}\u2026` : text;
+var clip6 = (text, max2) => text.length > max2 ? `${text.slice(0, max2 - 1)}\u2026` : text;
 function stamp(date3) {
   const p = (n) => String(n).padStart(2, "0");
   return `${date3.getFullYear()}${p(date3.getMonth() + 1)}${p(date3.getDate())}-${p(date3.getHours())}${p(date3.getMinutes())}${p(date3.getSeconds())}`;
@@ -9465,7 +9813,7 @@ async function collect(ctx, request, policy, now) {
     names = [];
     for (const asked of request.agents) {
       const name2 = byLower.get(asked.toLowerCase());
-      if (!name2) throw new ExportError("not_found", `No agent named ${clip4(asked, 100)}.`);
+      if (!name2) throw new ExportError("not_found", `No agent named ${clip6(asked, 100)}.`);
       if (!names.includes(name2)) names.push(name2);
     }
   }
@@ -9481,7 +9829,7 @@ async function collect(ctx, request, policy, now) {
   const records = createRecords(ctx.storage.kv);
   const warnings = [];
   const warn = (text2) => {
-    if (warnings.length < WARNINGS_MAX2) warnings.push(clip4(text2, WARNING_CHARS2));
+    if (warnings.length < WARNINGS_MAX2) warnings.push(clip6(text2, WARNING_CHARS2));
   };
   const text = (value) => policy.pack ? scrubText(value, policy.scrubbed) : value;
   const keys = /* @__PURE__ */ new Set();
@@ -9540,7 +9888,7 @@ async function collect(ctx, request, policy, now) {
       const skill = SKILL_ID_RE.test(id) ? await ctx.skills.get(id).catch(() => void 0) : void 0;
       const sharedId = text(id);
       if (!skill) {
-        warn(`${displayName}: skill ${clip4(sharedId, 100)} could not be read, left out.`);
+        warn(`${displayName}: skill ${clip6(sharedId, 100)} could not be read, left out.`);
         continue;
       }
       if (sharedId !== id) {
@@ -9569,10 +9917,10 @@ async function collect(ctx, request, policy, now) {
     for (const id of def.mcpServers) {
       const server = await ctx.mcpServers.get(id).catch(() => void 0);
       if (!server) {
-        warn(`${displayName}: MCP server ${clip4(text(id), 100)} could not be read, left out.`);
+        warn(`${displayName}: MCP server ${clip6(text(id), 100)} could not be read, left out.`);
         continue;
       }
-      const label = clip4(text(server.name ?? server.id), 100);
+      const label = clip6(text(server.name ?? server.id), 100);
       const transport = server.transport;
       if (transport.type === "http") {
         const pathSecrets = /* @__PURE__ */ new Set();
@@ -9600,14 +9948,14 @@ async function collect(ctx, request, policy, now) {
     const routines = [];
     for (const routine of def.routines) {
       if (!routine.prompt.trim() || routine.prompt.length > ROUTINE_PROMPT_MAX2) {
-        warn(`${displayName}: routine "${clip4(text(routine.name), ROUTINE_NAME_MAX)}" has an empty or too long instruction, left out.`);
+        warn(`${displayName}: routine "${clip6(text(routine.name), ROUTINE_NAME_MAX)}" has an empty or too long instruction, left out.`);
         continue;
       }
       if (routines.length >= 64) break;
       routines.push({
-        name: clip4(text(routine.name), ROUTINE_NAME_MAX) || "Routine",
+        name: clip6(text(routine.name), ROUTINE_NAME_MAX) || "Routine",
         instruction: text(routine.prompt),
-        schedule: { kind: "cron", expression: clip4(routine.cron, 200) },
+        schedule: { kind: "cron", expression: clip6(routine.cron, 200) },
         timezone: routine.tz,
         enabledInSource: routine.enabled
       });
@@ -9620,7 +9968,7 @@ async function collect(ctx, request, policy, now) {
     if (def.team) {
       const teamName = text(def.team.name);
       const entry = teams.get(def.team.id) ?? {
-        group: { key: keyOf2(teamName, groupKeys), name: clip4(teamName, 160), color: def.team.color, members: [] },
+        group: { key: keyOf2(teamName, groupKeys), name: clip6(teamName, 160), color: def.team.color, members: [] },
         members: []
       };
       entry.members.push(key);
@@ -9639,7 +9987,7 @@ async function collect(ctx, request, policy, now) {
     agents.push({
       key,
       // The name the user reads travels with the agent; the key stays derived from its identifier.
-      displayName: clip4(packName ? displayName : text(def.displayName ?? def.name), 100),
+      displayName: clip6(packName ? displayName : text(def.displayName ?? def.name), 100),
       instructions: text(systemPrompt),
       ...def.directives ? { directives: text(def.directives.slice(0, 2e4)) } : {},
       ...docs.length ? { docs } : {},
@@ -9717,12 +10065,12 @@ async function pipelinesOf(ctx, collected, text, warn) {
         break;
       }
       out.push({
-        name: clip4(text(p.name), 200),
-        description: p.description ? clip4(text(p.description), 2e3) : null,
+        name: clip6(text(p.name), 200),
+        description: p.description ? clip6(text(p.description), 2e3) : null,
         steps: p.steps.map((s) => ({
           id: s.id,
           agent: keyOf3.get(s.agent.toLowerCase()),
-          prompt: clip4(text(s.prompt), 2e4),
+          prompt: clip6(text(s.prompt), 2e4),
           ...s.type ? { type: s.type } : {},
           ...s.deps_on?.length ? { deps_on: s.deps_on } : {},
           ...s.priority !== void 0 ? { priority: s.priority } : {}
@@ -9772,7 +10120,7 @@ async function packFiles(ctx, request, defaults, now) {
   const selection = "team" in request ? { team: request.team } : "all" in request ? { all: true } : { agents: request.agents };
   const collected = await collect(ctx, selection, { pack: true, id: card.id, include, scrubbed }, now);
   const warn = (line) => {
-    if (collected.warnings.length < WARNINGS_MAX2) collected.warnings.push(clip4(line, WARNING_CHARS2));
+    if (collected.warnings.length < WARNINGS_MAX2) collected.warnings.push(clip6(line, WARNING_CHARS2));
   };
   const roles = include.roles ? await rolesOf(ctx, collected, warn) : {};
   const pipelines = include.pipelines ? await pipelinesOf(ctx, collected, (value) => scrubText(value, scrubbed), warn) : [];
@@ -9852,7 +10200,7 @@ async function buildPackExport(ctx, request, defaults = PACK_INCLUDE_DEFAULTS, n
 }
 
 // skills/timon-export/SKILL.md
-var SKILL_default = '---\nname: timon-export\ndescription: Export your agents (Hermes profiles, Grok Bot Bots and groups, or yourself) into one zip that Timon imports. Use when the user asks to export their agents for Timon, to move their agents to Timon, or to make a Timon agent archive.\n---\n\n# Export agents for Timon\n\nYou are about to pack the user\'s agents into **one `.zip` file** that Timon\nreads in **Import agents \u203A Grok Bot, Hermes or another agent**. The archive\nholds a single JSON file, `timon-agent-import.json`, in the exact format\ndescribed below. Timon shows the user a preview of everything before it\nwrites anything.\n\n## Rules that never bend\n\n- **No secret value, ever.** API keys, tokens, passwords, cookies, session\n  ids, private URLs with credentials: never copy their value anywhere in the\n  archive, not even in a warning. A secret travels by its **name** only\n  (`OPENAI_API_KEY`, `Authorization`), in a `secretNames` list.\n- **Read, do not change.** You only read the user\'s agents. Do not edit,\n  move or delete anything of theirs, and do not run their scripts.\n- **Ask before you pack.** List what you found and let the user choose.\n- **The format is strict.** Every object accepts only the fields listed here.\n  An unknown field, a wrong type or a value past its limit makes Timon refuse\n  the whole archive. Leave a field out rather than guess.\n\n## Step 1 \u2014 Find the agents\n\n### In Hermes\n\n1. Find the **standard folder**: `~/.hermes` on Linux and macOS,\n   `%LOCALAPPDATA%\\hermes` on Windows (then `%USERPROFILE%\\.hermes` if that\n   one does not exist).\n2. Find the **active folder**, the profile you run in: the folder named by\n   the `HERMES_HOME` environment variable when it is set, otherwise the\n   standard folder. Hermes started on a named profile (`hermes -p work`) sets\n   `HERMES_HOME` to that profile\'s folder, not to the root.\n3. Find the **root**, the folder that holds every profile, as Hermes does:\n   - no `HERMES_HOME`, or a `HERMES_HOME` inside the standard folder\n     (`~/.hermes/profiles/work`): the standard folder;\n   - otherwise, a `HERMES_HOME` of the form `<folder>/profiles/<name>`:\n     `<folder>`;\n   - otherwise: `HERMES_HOME` itself.\n4. Each profile is one agent. The root itself is the profile `default`; each\n   folder `<root>/profiles/<name>` is the profile `<name>`. Skip the names\n   found in `<root>/profiles/.deleted`. Name a profile by **its folder**,\n   never by the folder you run in: when the active folder is\n   `<root>/profiles/work`, you are `work`, not `default`. List every profile\n   of the root, and say which one is active.\n5. Per profile, read only these files (paths relative to the profile folder):\n   - `SOUL.md`: the identity. Drop its HTML comments (`<!-- \u2026 -->`); if only\n     headings are left, it is empty.\n   - `memories/USER.md` and `memories/MEMORY.md`: entries separated by `\xA7`.\n     Each non-empty entry is one memory: `preference` for `USER.md`,\n     `decision` for `MEMORY.md`.\n   - `skills/<name>/SKILL.md` and `skills/<category>/<name>/SKILL.md`: one\n     skill each. Skip hidden folders and the skills named in\n     `skills/.bundled_manifest` (one `name:hash` per line, shipped with Hermes).\n   - `cron/jobs.json`: the scheduled jobs (a list, or `{ "jobs": [...] }`).\n   - `config.yaml`: `model` (a string, or `{ provider, default }` \u2192\n     `provider/default`), `timezone`, and `mcp_servers`.\n   - `.env`: the variable **names** only, never the values.\n   - Whether `state.db` or `sessions/` exists: that is a history, which Timon\n     does not import (`hints.hasHistory: true`).\n\n### In Grok Bot\n\n1. List the Bots and the groups you can see: for each Bot its name, title,\n   description (its job), its instructions, the skills it uses, its routines\n   (instruction, when to run, time zone, paused or active), what it remembers,\n   and its picture if you can read it. For each group: its name and members.\n2. If you can only see yourself, export yourself, and tell the user to ask\n   each other Bot the same thing. Timon imports several archives one after\n   the other.\n3. A routine started by an event (Slack, email, GitHub, a webhook\u2026) cannot be\n   carried: name it in `warnings`.\n\n### In any other agent tool\n\nExport yourself: your name, your role or title, your identity and\ninstructions, what you remember about the user, your text skills, your\nscheduled tasks and your MCP servers.\n\n## Step 2 \u2014 Ask which agents to export\n\nShow the user the list (name and one line each) and ask which ones to export:\nall of them, or some. Export only what they chose.\n\n## Step 3 \u2014 Write the manifest\n\nOne JSON object, UTF-8, at most **10 MiB**. Its top level:\n\n| Field | Value |\n|---|---|\n| `format` | always `"timon-agent-import"` |\n| `version` | always `1` |\n| `source` | `{ "app": "<app>", "exportedAt": "<now, ISO 8601 with offset>" }`. `app` is `"hermes"` for Hermes, `"grok-bot"` for Grok Bot, otherwise a short lowercase name of your tool (`a-z`, `0-9`, `-`). Timon names the agents `<app>.<key>`. |\n| `agents` | 1 to 100 agents (below). |\n| `groups` | optional, up to 100 groups (below). |\n| `warnings` | optional, up to 200 sentences of at most 500 characters: what you could not carry, in plain words. |\n\n### An agent\n\n| Field | Required | Value |\n|---|---|---|\n| `key` | yes | lowercase `a-z`, `0-9` and `-`, 1 to 64 characters, starting and ending with a letter or digit. Unique in the manifest. |\n| `displayName` | yes | 1 to 100 characters. |\n| `sourceRef` | yes | the agent\'s stable id at the source, unique, at most 300 characters. Always the same for the same agent: Timon updates the agent it already imported instead of creating a copy. |\n| `title` | no | at most 120 characters. |\n| `soul` | no | who the agent is (becomes its `SOUL.md`), at most 200,000 characters. |\n| `instructions` | no | its working instructions (its system prompt), at most 200,000 characters. |\n| `directives` | no | extra directives, at most 20,000 characters. |\n| `docs` | no | up to 32 documents `{ "name", "content" }`: `name` ends in `.md` (letters, digits, `_`, `.`, `-`, at most 99 characters, not `system-prompt.md`), `content` 1 to 200,000 characters. Names are unique. |\n| `memories` | no | up to 256 `{ "text", "kind" }`: `text` 1 to 4,000 characters, `kind` one of `preference`, `decision`, `pitfall`. |\n| `skills` | no | up to 200 `{ "id", "content" }` (below). |\n| `routines` | no | up to 64 routines (below). |\n| `mcpServers` | no | up to 64 servers (below). |\n| `avatar` | no | `{ "mime", "dataBase64" }`: `mime` one of `image/png`, `image/jpeg`, `image/webp`, `image/gif`; the picture in standard base64 (no `data:` prefix, no line breaks), at most 2 MiB once decoded. |\n| `hints` | no | `{ "model", "deliveries", "secretNames", "hasHistory" }`, all optional: `model` at most 200 characters; `deliveries` up to 32 platform names (`telegram`, `discord`\u2026); `secretNames` up to 64 names of the secrets the agent used; `hasHistory` `true` when there is a conversation history. |\n\nA **skill** is `{ "id", "content" }` and, when the skill folder holds more\nthan its `SKILL.md`, `"companionFiles"` (their relative paths, up to 200) and\n`"hasCode": true` when one of them is a script. `id` is lowercase `a-z`,\n`0-9`, `.`, `_`, `-`, 1 to 100 characters (the folder name, lowercased);\n`content` is the whole `SKILL.md` text, at most 1 MiB. Timon imports\ntext-only skills and lists the others.\n\nA **routine** is `{ "name", "instruction", "schedule", "timezone",\n"enabledInSource" }`: `name` 1 to 80 characters, `instruction` (what the agent\nis asked to do) 1 to 100,000 characters, `timezone` an IANA zone such as\n`Europe/Paris` or `null`, `enabledInSource` `true` when it is active at the\nsource. Leave out a job that runs a script instead of asking the agent. The\n`schedule` is exactly one of:\n\n| `schedule` | Meaning |\n|---|---|\n| `{ "kind": "cron", "expression": "0 9 * * 1-5" }` | a 5-field cron expression |\n| `{ "kind": "interval", "minutes": 120 }` | every N minutes, 1 to 527,040 |\n| `{ "kind": "hourly", "minute": 15 }` | every hour at that minute (`minute` optional, 0\u201359) |\n| `{ "kind": "daily", "time": "08:00" }` | every day, `HH:MM` 24-hour |\n| `{ "kind": "weekdays", "time": "08:00" }` | Monday to Friday |\n| `{ "kind": "weekly", "days": ["mon", "thu"], "time": "18:30" }` | 1 to 7 days: `sun`\u2026`sat`, full names, or 0\u20137 (0 and 7 are Sunday) |\n| `{ "kind": "monthly", "day": 1, "time": "09:00" }` | day 1 to 31 of each month |\n| `{ "kind": "once", "at": "2026-12-24T18:00:00+01:00" }` | one run, ISO 8601 with offset (shown, not scheduled) |\n\nAn **MCP server** is `{ "name", "transport", \u2026 }`: `name` 1 to 100\ncharacters, `transport` `"http"` or `"stdio"`. An `http` server has `url`\n(at most 2,048 characters) **without** user name, password, or any query\nparameter or path segment that holds a secret. A `stdio` server has\n`command` and `args` with every secret value replaced by `<redacted>`. In\nboth, `secretNames` lists the names of the headers and environment variables\nit needs. Leave out a server that is turned off.\n\n### A group\n\n`{ "key", "name", "members", "color" }`: `key` like an agent key, `name` 1 to\n160 characters, `members` the `key`s of agents **in this manifest** (up to\n100), `color` optional. Timon makes each group a team. A group\'s lead, own\ninstructions, routines and memories have no place there: say so in\n`warnings`.\n\n### How each source fills it\n\n| | Hermes | Grok Bot |\n|---|---|---|\n| `source.app` | `hermes` | `grok-bot` |\n| `key` | the profile name, lowercased, every run of other characters turned into `-` (`default` stays `default`) | the Bot\'s name, the same way |\n| `displayName` | `Hermes` for `default`, the profile name otherwise | the Bot\'s name |\n| `sourceRef` | `profile:<profile name>`, the name its folder gives it in step 1 (`default` only for the root) | `grok-bot:<the Bot\'s id, or its key>` |\n| `soul` | `SOUL.md` without comments | name, title and description |\n| `memories` | `USER.md` \u2192 `preference`, `MEMORY.md` \u2192 `decision` | what it remembers \u2192 `preference` |\n| `routines` | `cron/jobs.json`: `prompt` \u2192 `instruction`; `schedule` `{kind: cron, expr}` \u2192 `cron`, `{kind: interval, minutes}` \u2192 `interval`; `enabled` and `state` \u2192 `enabledInSource`; the `timezone` of `config.yaml` | its routines, their time zone, active or paused |\n| `mcpServers` | `mcp_servers` of `config.yaml` | the apps it uses, when they are MCP servers |\n| `hints.secretNames` | the names in `.env` | the names of the secrets it uses |\n\n## Step 4 \u2014 Check it\n\nBefore you pack, check every rule above: no unknown field, every required\nfield present, the limits respected, keys and `sourceRef`s unique, every\ngroup member a key of the manifest. Search the whole JSON one last time for a\nsecret value: there must be none. If the file is over 10 MiB, drop the\npictures first.\n\n## Step 5 \u2014 Make the zip\n\nName it `timon-agents-<app>-<YYYY-MM-DD>.zip` (`timon-agents-hermes-2026-11-03.zip`),\nwith `-2`, `-3`\u2026 when that name is taken. `timon-agent-import.json` sits at\nthe **root** of the zip, not in a folder.\n\nPut it in the user\'s Downloads folder: `~/Downloads` on macOS, Windows\n(`%USERPROFILE%\\Downloads`) and Linux (or the folder `xdg-user-dir DOWNLOAD`\nprints). Write it as `<name>.zip.part` first, then rename it to `<name>.zip`,\nso that Timon never sees a half-written file. With Python:\n\n```python\nimport os, zipfile\ntarget = os.path.join(downloads, name)   # downloads and name chosen above\nwith zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as zf:\n    zf.writestr("timon-agent-import.json", manifest_json)   # the text, UTF-8\nos.replace(target + ".part", target)\n```\n\n**You work on a computer that is not the user\'s** (Grok Bot\'s cloud computer,\na remote server): make the zip there, then attach it to the conversation so\nthe user downloads it.\n\n## Step 6 \u2014 Tell the user\n\nSay where the zip is, how many agents it holds, and what you left out. Then:\nin Timon, **Import agents**, the card **Grok Bot, Hermes or another agent**,\npick the zip, check the preview, then import. From a terminal:\n`timon agent import <the zip>`. The secrets have to be entered again in Timon:\nlist their names.\n\n## Example manifest\n\nA complete, valid manifest (a Grok Bot export of two Bots and their group):\n\n<!-- timon-export:example -->\n```json\n{\n  "format": "timon-agent-import",\n  "version": 1,\n  "source": { "app": "grok-bot", "exportedAt": "2026-11-03T18:30:00+01:00" },\n  "agents": [\n    {\n      "key": "ada",\n      "displayName": "Ada",\n      "title": "Daily tech scout",\n      "sourceRef": "grok-bot:ada",\n      "soul": "Ada scouts new developer tools and explains them in plain words.",\n      "instructions": "Each weekday, read the bookmarks, pick one tool worth a demo and draft a short note about it. Ask before sending anything.",\n      "docs": [{ "name": "STYLE.md", "content": "Short sentences. One example per idea." }],\n      "memories": [\n        { "text": "The user reads the morning note on the phone.", "kind": "preference" },\n        { "text": "Notes go to the #tech channel, never to customers.", "kind": "decision" }\n      ],\n      "skills": [\n        {\n          "id": "weekly-digest",\n          "content": "---\\nname: weekly-digest\\ndescription: Sum up the week\'s notes in five lines.\\n---\\n\\nRead this week\'s notes and write five lines, one per day.\\n"\n        }\n      ],\n      "routines": [\n        {\n          "name": "Morning note",\n          "instruction": "Pick one tool from the bookmarks and draft the morning note.",\n          "schedule": { "kind": "weekdays", "time": "08:00" },\n          "timezone": "Europe/Paris",\n          "enabledInSource": true\n        },\n        {\n          "name": "Inbox sweep",\n          "instruction": "List the unread mentions and suggest a reply for each.",\n          "schedule": { "kind": "interval", "minutes": 120 },\n          "timezone": null,\n          "enabledInSource": false\n        }\n      ],\n      "mcpServers": [\n        { "name": "notes", "transport": "http", "url": "https://mcp.example.com/notes", "secretNames": ["Authorization"] }\n      ],\n      "avatar": {\n        "mime": "image/png",\n        "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="\n      },\n      "hints": { "model": "grok-4", "deliveries": ["slack"], "secretNames": ["GITHUB_TOKEN"] }\n    },\n    {\n      "key": "max",\n      "displayName": "Max",\n      "sourceRef": "grok-bot:max",\n      "soul": "Max reviews the drafts before they go out.",\n      "routines": [\n        {\n          "name": "Friday review",\n          "instruction": "Review the drafts of the week and list what to fix.",\n          "schedule": { "kind": "weekly", "days": ["fri"], "time": "16:00" },\n          "timezone": "Europe/Paris",\n          "enabledInSource": true\n        }\n      ]\n    }\n  ],\n  "groups": [{ "key": "newsroom", "name": "Newsroom", "members": ["ada", "max"] }],\n  "warnings": ["Max: the routine \\"New mention\\" starts on a Slack message and was not exported."]\n}\n```\n';
+var SKILL_default = '---\nname: timon-export\ndescription: Export your agents (Hermes profiles, Grok Bot Bots and groups, agents kept as plain files, or yourself) into a zip that Timon imports. Use when the user asks to export their agents for Timon, to move their agents to Timon, or to make a Timon agent archive.\n---\n\n# Export agents for Timon\n\nYou are about to pack the user\'s agents into **one `.zip` file** that Timon\nreads in **Import agents \u203A Grok Bot, Hermes or another agent**. The archive\nholds a single JSON file, `timon-agent-import.json`, in the exact format\ndescribed below. Timon shows the user a preview of everything before it\nwrites anything.\n\n## Rules that never bend\n\n- **No secret value, ever.** API keys, tokens, passwords, cookies, session\n  ids, private URLs with credentials: never copy their value anywhere in the\n  archive, not even in a warning. A secret travels by its **name** only\n  (`OPENAI_API_KEY`, `Authorization`), in a `secretNames` list.\n- **Read, do not change.** You only read the user\'s agents. Do not edit,\n  move or delete anything of theirs, and do not run their scripts.\n- **Ask before you pack.** List what you found and let the user choose.\n- **The format is strict.** Every object accepts only the fields listed here.\n  An unknown field, a wrong type or a value past its limit makes Timon refuse\n  the whole archive. Leave a field out rather than guess.\n\n## Step 1 \u2014 Find the agents\n\n### In Hermes\n\n1. Find the **standard folder**: `~/.hermes` on Linux and macOS,\n   `%LOCALAPPDATA%\\hermes` on Windows (then `%USERPROFILE%\\.hermes` if that\n   one does not exist).\n2. Find the **active folder**, the profile you run in: the folder named by\n   the `HERMES_HOME` environment variable when it is set, otherwise the\n   standard folder. Hermes started on a named profile (`hermes -p work`) sets\n   `HERMES_HOME` to that profile\'s folder, not to the root.\n3. Find the **root**, the folder that holds every profile, as Hermes does:\n   - no `HERMES_HOME`, or a `HERMES_HOME` inside the standard folder\n     (`~/.hermes/profiles/work`): the standard folder;\n   - otherwise, a `HERMES_HOME` of the form `<folder>/profiles/<name>`:\n     `<folder>`;\n   - otherwise: `HERMES_HOME` itself.\n4. Each profile is one agent. The root itself is the profile `default`; each\n   folder `<root>/profiles/<name>` is the profile `<name>`. Skip the names\n   found in `<root>/profiles/.deleted`. Name a profile by **its folder**,\n   never by the folder you run in: when the active folder is\n   `<root>/profiles/work`, you are `work`, not `default`. List every profile\n   of the root, and say which one is active.\n5. Per profile, read only these files (paths relative to the profile folder):\n   - `SOUL.md`: the identity. Drop its HTML comments (`<!-- \u2026 -->`); if only\n     headings are left, it is empty.\n   - `memories/USER.md` and `memories/MEMORY.md`: entries separated by `\xA7`.\n     Each non-empty entry is one memory: `preference` for `USER.md`,\n     `decision` for `MEMORY.md`.\n   - `skills/<name>/SKILL.md` and `skills/<category>/<name>/SKILL.md`: one\n     skill each. Skip hidden folders and the skills named in\n     `skills/.bundled_manifest` (one `name:hash` per line, shipped with Hermes).\n   - `cron/jobs.json`: the scheduled jobs (a list, or `{ "jobs": [...] }`).\n   - `config.yaml`: `model` (a string, or `{ provider, default }` \u2192\n     `provider/default`), `timezone`, and `mcp_servers`.\n   - `.env`: the variable **names** only, never the values.\n   - Whether `state.db` or `sessions/` exists: that is a history, which Timon\n     does not import (`hints.hasHistory: true`).\n\n### In Grok Bot\n\n1. List the Bots and the groups you can see: for each Bot its name, title,\n   description (its job), its instructions, the skills it uses, its routines\n   (instruction, when to run, time zone, paused or active), what it remembers,\n   and its picture if you can read it. For each group: its name and members.\n2. If you can only see yourself, export yourself, and tell the user to ask\n   each other Bot the same thing. Timon imports several archives one after\n   the other.\n3. A routine started by an event (Slack, email, GitHub, a webhook\u2026) cannot be\n   carried: name it in `warnings`.\n\n### In any other agent tool\n\nExport yourself: your name, your role or title, your identity and\ninstructions, what you remember about the user, your text skills, your\nscheduled tasks and your MCP servers.\n\n### In a tool that keeps its agents as files\n\nSome tools keep each agent as a plain file, which Timon reads as it is:\n\n- **Markdown agent files**: one `.md` file per agent, starting with a YAML\n  header that holds at least `name` and `description`, the agent\'s\n  instructions below it.\n- **Agent definitions in YAML**: an `agents.yaml` (or `agents.yml`) whose\n  top-level entries each have a `role`, a `goal` or a `backstory`, often with\n  a `tasks.yaml` beside it.\n\nIf your tool keeps its agents this way, find the files it really uses, where\nit reads them: usually a folder named `agents` inside a hidden folder of the\nproject you work in (`<project>/.<tool>/agents/`) and of the user\'s home\nfolder (`~/.<tool>/agents/`); for an `agents.yaml`, the project\'s\nconfiguration folder. Read nothing else. A `SKILL.md` is a skill, not an\nagent: leave it out.\n\nThese files need no manifest and no conversion: Step 5 zips them as they\nare, next to the manifest\'s zip. Everything else this skill asks (yourself,\nyour memories, your routines) still goes through the manifest.\n\n## Step 2 \u2014 Ask which agents to export\n\nShow the user the list (name and one line each) and ask which ones to export:\nall of them, or some. Export only what they chose. For agent files, show each\nfile with its path, so the user knows which one it is.\n\n## Step 3 \u2014 Write the manifest\n\nOne JSON object, UTF-8, at most **10 MiB**. Its top level:\n\n| Field | Value |\n|---|---|\n| `format` | always `"timon-agent-import"` |\n| `version` | always `1` |\n| `source` | `{ "app": "<app>", "exportedAt": "<now, ISO 8601 with offset>" }`. `app` is `"hermes"` for Hermes, `"grok-bot"` for Grok Bot, otherwise a short lowercase name of your tool (`a-z`, `0-9`, `-`). Timon names the agents `<app>.<key>`. |\n| `agents` | 1 to 100 agents (below). |\n| `groups` | optional, up to 100 groups (below). |\n| `warnings` | optional, up to 200 sentences of at most 500 characters: what you could not carry, in plain words. |\n\n### An agent\n\n| Field | Required | Value |\n|---|---|---|\n| `key` | yes | lowercase `a-z`, `0-9` and `-`, 1 to 64 characters, starting and ending with a letter or digit. Unique in the manifest. |\n| `displayName` | yes | 1 to 100 characters. |\n| `sourceRef` | yes | the agent\'s stable id at the source, unique, at most 300 characters. Always the same for the same agent: Timon updates the agent it already imported instead of creating a copy. |\n| `title` | no | at most 120 characters. |\n| `soul` | no | who the agent is (becomes its `SOUL.md`), at most 200,000 characters. |\n| `instructions` | no | its working instructions (its system prompt), at most 200,000 characters. |\n| `directives` | no | extra directives, at most 20,000 characters. |\n| `docs` | no | up to 32 documents `{ "name", "content" }`: `name` ends in `.md` (letters, digits, `_`, `.`, `-`, at most 99 characters, not `system-prompt.md`), `content` 1 to 200,000 characters. Names are unique. |\n| `memories` | no | up to 256 `{ "text", "kind" }`: `text` 1 to 4,000 characters, `kind` one of `preference`, `decision`, `pitfall`. |\n| `skills` | no | up to 200 `{ "id", "content" }` (below). |\n| `routines` | no | up to 64 routines (below). |\n| `mcpServers` | no | up to 64 servers (below). |\n| `avatar` | no | `{ "mime", "dataBase64" }`: `mime` one of `image/png`, `image/jpeg`, `image/webp`, `image/gif`; the picture in standard base64 (no `data:` prefix, no line breaks), at most 2 MiB once decoded. |\n| `hints` | no | `{ "model", "deliveries", "secretNames", "hasHistory" }`, all optional: `model` at most 200 characters; `deliveries` up to 32 platform names (`telegram`, `discord`\u2026); `secretNames` up to 64 names of the secrets the agent used; `hasHistory` `true` when there is a conversation history. |\n\nA **skill** is `{ "id", "content" }` and, when the skill folder holds more\nthan its `SKILL.md`, `"companionFiles"` (their relative paths, up to 200) and\n`"hasCode": true` when one of them is a script. `id` is lowercase `a-z`,\n`0-9`, `.`, `_`, `-`, 1 to 100 characters (the folder name, lowercased);\n`content` is the whole `SKILL.md` text, at most 1 MiB. Timon imports\ntext-only skills and lists the others.\n\nA **routine** is `{ "name", "instruction", "schedule", "timezone",\n"enabledInSource" }`: `name` 1 to 80 characters, `instruction` (what the agent\nis asked to do) 1 to 100,000 characters, `timezone` an IANA zone such as\n`Europe/Paris` or `null`, `enabledInSource` `true` when it is active at the\nsource. Leave out a job that runs a script instead of asking the agent. The\n`schedule` is exactly one of:\n\n| `schedule` | Meaning |\n|---|---|\n| `{ "kind": "cron", "expression": "0 9 * * 1-5" }` | a 5-field cron expression |\n| `{ "kind": "interval", "minutes": 120 }` | every N minutes, 1 to 527,040 |\n| `{ "kind": "hourly", "minute": 15 }` | every hour at that minute (`minute` optional, 0\u201359) |\n| `{ "kind": "daily", "time": "08:00" }` | every day, `HH:MM` 24-hour |\n| `{ "kind": "weekdays", "time": "08:00" }` | Monday to Friday |\n| `{ "kind": "weekly", "days": ["mon", "thu"], "time": "18:30" }` | 1 to 7 days: `sun`\u2026`sat`, full names, or 0\u20137 (0 and 7 are Sunday) |\n| `{ "kind": "monthly", "day": 1, "time": "09:00" }` | day 1 to 31 of each month |\n| `{ "kind": "once", "at": "2026-12-24T18:00:00+01:00" }` | one run, ISO 8601 with offset (shown, not scheduled) |\n\nAn **MCP server** is `{ "name", "transport", \u2026 }`: `name` 1 to 100\ncharacters, `transport` `"http"` or `"stdio"`. An `http` server has `url`\n(at most 2,048 characters) **without** user name, password, or any query\nparameter or path segment that holds a secret. A `stdio` server has\n`command` and `args` with every secret value replaced by `<redacted>`. In\nboth, `secretNames` lists the names of the headers and environment variables\nit needs. Leave out a server that is turned off.\n\n### A group\n\n`{ "key", "name", "members", "color" }`: `key` like an agent key, `name` 1 to\n160 characters, `members` the `key`s of agents **in this manifest** (up to\n100), `color` optional. Timon makes each group a team. A group\'s lead, own\ninstructions, routines and memories have no place there: say so in\n`warnings`.\n\n### How each source fills it\n\n| | Hermes | Grok Bot |\n|---|---|---|\n| `source.app` | `hermes` | `grok-bot` |\n| `key` | the profile name, lowercased, every run of other characters turned into `-` (`default` stays `default`) | the Bot\'s name, the same way |\n| `displayName` | `Hermes` for `default`, the profile name otherwise | the Bot\'s name |\n| `sourceRef` | `profile:<profile name>`, the name its folder gives it in step 1 (`default` only for the root) | `grok-bot:<the Bot\'s id, or its key>` |\n| `soul` | `SOUL.md` without comments | name, title and description |\n| `memories` | `USER.md` \u2192 `preference`, `MEMORY.md` \u2192 `decision` | what it remembers \u2192 `preference` |\n| `routines` | `cron/jobs.json`: `prompt` \u2192 `instruction`; `schedule` `{kind: cron, expr}` \u2192 `cron`, `{kind: interval, minutes}` \u2192 `interval`; `enabled` and `state` \u2192 `enabledInSource`; the `timezone` of `config.yaml` | its routines, their time zone, active or paused |\n| `mcpServers` | `mcp_servers` of `config.yaml` | the apps it uses, when they are MCP servers |\n| `hints.secretNames` | the names in `.env` | the names of the secrets it uses |\n\n## Step 4 \u2014 Check it\n\nBefore you pack, check every rule above: no unknown field, every required\nfield present, the limits respected, keys and `sourceRef`s unique, every\ngroup member a key of the manifest. Search the whole JSON one last time for a\nsecret value: there must be none. If the file is over 10 MiB, drop the\npictures first.\n\n## Step 5 \u2014 Make the zip\n\nName it `timon-agents-<app>-<YYYY-MM-DD>.zip` (`timon-agents-hermes-2026-11-03.zip`),\nwith `-2`, `-3`\u2026 when that name is taken. `timon-agent-import.json` sits at\nthe **root** of the zip, not in a folder.\n\nPut it in the user\'s Downloads folder: `~/Downloads` on macOS, Windows\n(`%USERPROFILE%\\Downloads`) and Linux (or the folder `xdg-user-dir DOWNLOAD`\nprints). Write it as `<name>.zip.part` first, then rename it to `<name>.zip`,\nso that Timon never sees a half-written file. With Python:\n\n```python\nimport os, zipfile\ntarget = os.path.join(downloads, name)   # downloads and name chosen above\nwith zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as zf:\n    zf.writestr("timon-agent-import.json", manifest_json)   # the text, UTF-8\nos.replace(target + ".part", target)\n```\n\n**You work on a computer that is not the user\'s** (Grok Bot\'s cloud computer,\na remote server): make the zip there, then attach it to the conversation so\nthe user downloads it.\n\n### The agent files\n\nWhen the user chose agent files (step 1), make a second zip next to the\nfirst, `timon-agent-files-<YYYY-MM-DD>.zip`, the same way (`.zip.part`,\nthen renamed). Put each chosen file in it as it is, under its path relative\nto the folder you found it in (`agents/reviewer.md`); keep an `agents.yaml`\nand its `tasks.yaml` side by side. Convert nothing: Timon reads these files\nitself. Markdown files and YAML definitions go in two separate zips\n(`timon-agent-files-yaml-<YYYY-MM-DD>.zip` for the YAML ones): Timon reads\none kind per zip.\n\nRead each file for secrets before you add it: a header or an entry can hold\na secret value (an MCP server\'s `env` or `headers`, a field such as\n`api_key` or `token`). Never copy a value: write that file with each value\nreplaced by `<redacted>`, and keep its name for step 6. A file without a\nsecret goes in byte for byte.\n\n## Step 6 \u2014 Tell the user\n\nSay where the zip is, how many agents it holds, and what you left out. Then:\nin Timon, **Import agents**, the card **Grok Bot, Hermes or another agent**,\npick the zip, check the preview, then import. From a terminal:\n`timon agent import <the zip>`. The secrets have to be entered again in Timon:\nlist their names.\n\nFor the agent files\' zip: the card **Agent files (Markdown)** or **Agent\ndefinitions (YAML)**, **Choose a .zip file**, then the same preview. The user\nmay also skip that zip: **Choose a folder** on the same card, and pick the\nfolder the files are in (tell them which one).\n\n## Example manifest\n\nA complete, valid manifest (a Grok Bot export of two Bots and their group):\n\n<!-- timon-export:example -->\n```json\n{\n  "format": "timon-agent-import",\n  "version": 1,\n  "source": { "app": "grok-bot", "exportedAt": "2026-11-03T18:30:00+01:00" },\n  "agents": [\n    {\n      "key": "ada",\n      "displayName": "Ada",\n      "title": "Daily tech scout",\n      "sourceRef": "grok-bot:ada",\n      "soul": "Ada scouts new developer tools and explains them in plain words.",\n      "instructions": "Each weekday, read the bookmarks, pick one tool worth a demo and draft a short note about it. Ask before sending anything.",\n      "docs": [{ "name": "STYLE.md", "content": "Short sentences. One example per idea." }],\n      "memories": [\n        { "text": "The user reads the morning note on the phone.", "kind": "preference" },\n        { "text": "Notes go to the #tech channel, never to customers.", "kind": "decision" }\n      ],\n      "skills": [\n        {\n          "id": "weekly-digest",\n          "content": "---\\nname: weekly-digest\\ndescription: Sum up the week\'s notes in five lines.\\n---\\n\\nRead this week\'s notes and write five lines, one per day.\\n"\n        }\n      ],\n      "routines": [\n        {\n          "name": "Morning note",\n          "instruction": "Pick one tool from the bookmarks and draft the morning note.",\n          "schedule": { "kind": "weekdays", "time": "08:00" },\n          "timezone": "Europe/Paris",\n          "enabledInSource": true\n        },\n        {\n          "name": "Inbox sweep",\n          "instruction": "List the unread mentions and suggest a reply for each.",\n          "schedule": { "kind": "interval", "minutes": 120 },\n          "timezone": null,\n          "enabledInSource": false\n        }\n      ],\n      "mcpServers": [\n        { "name": "notes", "transport": "http", "url": "https://mcp.example.com/notes", "secretNames": ["Authorization"] }\n      ],\n      "avatar": {\n        "mime": "image/png",\n        "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="\n      },\n      "hints": { "model": "grok-4", "deliveries": ["slack"], "secretNames": ["GITHUB_TOKEN"] }\n    },\n    {\n      "key": "max",\n      "displayName": "Max",\n      "sourceRef": "grok-bot:max",\n      "soul": "Max reviews the drafts before they go out.",\n      "routines": [\n        {\n          "name": "Friday review",\n          "instruction": "Review the drafts of the week and list what to fix.",\n          "schedule": { "kind": "weekly", "days": ["fri"], "time": "16:00" },\n          "timezone": "Europe/Paris",\n          "enabledInSource": true\n        }\n      ]\n    }\n  ],\n  "groups": [{ "key": "newsroom", "name": "Newsroom", "members": ["ada", "max"] }],\n  "warnings": ["Max: the routine \\"New mention\\" starts on a Slack message and was not exported."]\n}\n```\n';
 
 // src/export-skill.ts
 var EXPORT_SKILL_FILE = "SKILL.md";
@@ -10152,6 +10500,10 @@ var ImportRequestSchema = strictObject({ token: TokenSchema, options: optional(O
 var HermesStageSchema = strictObject({
   profiles: optional(array(string2().check(_regex(HERMES_PROFILE_RE))).check(_minLength(1), _maxLength(100)))
 });
+var FolderStageSchema = strictObject({
+  source: _enum(FOLDER_SOURCE_IDS),
+  path: string2().check(_minLength(1), _maxLength(4096), refine((p) => !p.includes("\0") && isAbsolute2(p)))
+});
 var ExportBodySchema = union([
   strictObject({ agents: array(string2().check(_minLength(1), _maxLength(100))).check(_minLength(1), _maxLength(EXPORT_MAX_AGENTS)) }),
   strictObject({ all: literal(true) })
@@ -10236,11 +10588,9 @@ function mountRoutes(ctx, staging, engine) {
     }
     return user.id;
   };
-  const person = () => {
+  const person = (refusal = "A team is installed by a signed-in person: an agent may only propose it.") => {
     const owner = caller();
-    if (ctx.caller()?.kind !== "person") {
-      throw new RouteError("forbidden", "A team is installed by a signed-in person: an agent may only propose it.");
-    }
+    if (ctx.caller()?.kind !== "person") throw new RouteError("forbidden", refusal);
     return owner;
   };
   const installations = createInstallations(ctx.storage.kv);
@@ -10280,12 +10630,17 @@ function mountRoutes(ctx, staging, engine) {
       return;
     }
     if (err2 instanceof ReaderError) {
+      const what = route === "hermes/stage" ? "The Hermes folder" : "This folder";
       if (err2.code === "too-large" || err2.code === "too-many-files" || err2.code === "too-deep") {
-        fail(res, "too_large", `The Hermes folder is too large to import: ${err2.message}.`);
+        fail(res, "too_large", `${what} is too large to import: ${err2.message}.`);
         return;
       }
       if (err2.code === "changed") {
-        fail(res, "archive_changed", "Hermes files changed while they were read: try again.");
+        fail(res, "archive_changed", `${route === "hermes/stage" ? "Hermes files" : "Files of this folder"} changed while they were read: try again.`);
+        return;
+      }
+      if (err2.code === "not-a-directory") {
+        fail(res, "not_found", "This folder does not exist on the machine running Timon, or is not a folder.");
         return;
       }
     }
@@ -10441,6 +10796,31 @@ function mountRoutes(ctx, staging, engine) {
       res.json({ discarded: true });
     })().catch((err2) => answerError(res, "discard", err2));
   });
+  router.post("/folder/stage", (req, res) => {
+    (async () => {
+      const owner = person("A folder is picked by a signed-in person: an agent may not read one for an import.");
+      if (ctx.user()?.is_superadmin !== true) {
+        throw new RouteError("forbidden", "Only an administrator of this Timon can import agents from a folder of its computer. Upload a zip of the folder instead.");
+      }
+      const parsed = FolderStageSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new RouteError("invalid", 'Expected a JSON body { "source": "markdown-agents" | "yaml-agents", "path": "<absolute folder>" }.');
+      }
+      const adapter = BUILTIN_SOURCES.find((s) => s.id === parsed.data.source && s.accepts.includes("dir"));
+      if (!adapter) throw new RouteError("invalid", "This source is not read from a folder.");
+      const { zip, folder } = await readAgentFolder(parsed.data.path, adapter);
+      if (!zip) {
+        const body2 = { folder, staged: null };
+        res.status(200).json(body2);
+        return;
+      }
+      const staged = await staging.stage(owner, (async function* () {
+        yield zip;
+      })());
+      const body = { folder, staged };
+      res.status(201).json(body);
+    })().catch((err2) => answerError(res, "folder/stage", err2));
+  });
   router.get("/hermes", (_req, res) => {
     (async () => {
       caller();
@@ -10502,6 +10882,8 @@ export {
   EXPORT_MAX_AGENTS,
   EXPORT_SOURCE_APP,
   ExportError,
+  FOLDER_LIST_MAX,
+  FOLDER_SOURCE_IDS,
   GroupSchema,
   HERMES_PROFILE_RE,
   HERMES_SOURCE_APP,
@@ -10516,12 +10898,14 @@ export {
   ManifestError,
   McpServerSchema,
   MemorySchema,
+  NO_AGENT_EXPORT,
   OPENBOT_FORMAT,
   OPENBOT_MANIFEST_FILE,
   OPENBOT_SOURCE_ID,
   OPENBOT_VERSION,
   OPENBOT_WANTS,
   PACK_INCLUDE_DEFAULTS,
+  PICK_FOLDER_EVENT,
   PICK_TEAM_EVENT,
   PIPELINES_MAX,
   PIPELINE_STEPS_MAX,
@@ -10555,6 +10939,7 @@ export {
   isSafeRelativePath,
   keyOf2 as keyOf,
   manifestFromSource,
+  markdownAgentsSource,
   memoryEntries,
   name,
   openbotSource,
@@ -10566,6 +10951,7 @@ export {
   planImport,
   previewPackExport,
   publishApplied,
+  readAgentFolder,
   readDirSource,
   readEnvNames,
   readHermesManifest,
@@ -10577,7 +10963,8 @@ export {
   skippedWarnings,
   soulText,
   stripAllowedTools,
-  suggestCwd
+  suggestCwd,
+  yamlAgentsSource
 };
 /*! Bundled license information:
 
