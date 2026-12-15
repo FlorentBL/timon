@@ -1184,7 +1184,7 @@ Backends you add yourself (a person's gesture: a mission's token is refused with
 Secrets vault (write-only: no command ever prints a stored value):
   timon secret list [--project SLUG] [--agent NAME] [--json]
   timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>]
-                          [--only-backend <id>] [--expires <ISO date>]
+                          [--only-backend <id>] [--expires <date>]
                           [--mode inject|broker] [--note TEXT] --stdin
       the value is ALWAYS piped on stdin, never an argument:
         printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
@@ -1195,6 +1195,8 @@ Secrets vault (write-only: no command ever prints a stored value):
       a condition, not a recipient: the entry then reaches only that backend's
       own process, for the missions its other recipients admit; or nobody after
       that date. Setting or lifting a condition is a superadmin's.
+      --expires 2026-12-31 means valid through the end of that day, in this
+      machine's local time; a date-time (2026-12-31T12:00:00Z) is taken as is.
   timon secret revoke <NAME> --scope …       closes that recipient again
   timon secret revoke <NAME> --only-backend <id> | --expires   lifts a condition
   timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
@@ -5593,9 +5595,21 @@ function canonicalScopeText(scope) {
   return text;
 }
 
-/** `--expires` takes an ISO date (or a date-time); the daemon wants a millisecond epoch. */
+/** `--expires` takes an ISO date (or a date-time); the daemon wants a millisecond epoch.
+ *  A date alone means "valid through the end of that day", in this machine's local
+ *  time (the same rule as the date field of the app); a date-time keeps its exact instant. */
 function expiryFlagToMs(value, verb) {
-  const at = Date.parse(value);
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  let at;
+  if (day) {
+    const [y, m, d] = [Number(day[1]), Number(day[2]), Number(day[3])];
+    at = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+    // `new Date(2027, 1, 31)` rolls over to March 3: a day that does not exist is refused.
+    const back = new Date(at);
+    if (back.getFullYear() !== y || back.getMonth() !== m - 1 || back.getDate() !== d) at = NaN;
+  } else {
+    at = Date.parse(value);
+  }
   if (!Number.isFinite(at)) {
     process.stderr.write(`timon secret ${verb}: --expires takes an ISO date, e.g. 2027-01-31 or 2027-01-31T12:00:00Z\n`);
     process.exit(64);

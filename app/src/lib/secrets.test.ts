@@ -376,3 +376,9 @@ test('the broker templates no longer offer a query parameter', () => {
   // The daemon only injects into a header: a stored query spec is kept as is, never rebuilt.
   assert.equal(parseBrokerSpec(JSON.stringify({ type: 'http', hosts: ['x.io'], inject: { kind: 'query', name: 'k', template: '{{value}}' } })), null);
 });
+
+test('a date alone expires at the end of that day in local time; a day that does not exist is refused', () => {
+  assert.equal(endOfDay('2026-12-31'), new Date(2026, 11, 31, 23, 59, 59, 999).getTime());
+  assert.equal(endOfDay('2027-02-31'), null);
+  assert.equal(endOfDay('2027-13-01'), null);
+});

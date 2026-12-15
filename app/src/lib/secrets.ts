@@ -252,11 +252,15 @@ export function expiryOf(secret: Pick<SecretSummary, 'conditions' | 'expires_at'
 }
 
 /** The end date of `<input type="date">` (local day `YYYY-MM-DD`) as the last
- *  instant of that day: "until March 31" includes the 31st. */
+ *  instant of that day: "until March 31" includes the 31st. Same rule as
+ *  `timon secret set --expires <date>`: the end of the day in local time. */
 export function endOfDay(isoDay: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
   if (!m) return null;
-  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999).getTime();
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
+  // A day that does not exist (02-31) would roll over to the next month.
+  if (date.getMonth() !== Number(m[2]) - 1 || date.getDate() !== Number(m[3])) return null;
+  const at = date.getTime();
   return Number.isFinite(at) ? at : null;
 }
 

@@ -297,3 +297,32 @@ test('exec needs names, a command and a mission', async () => {
     assert.equal(mock.seen.some((s) => s.url === '/api/secrets/exec'), false);
   } finally { await mock.close(); }
 });
+
+test('--expires: a date alone is the end of that day in local time, a date-time keeps its instant', async () => {
+  const mock = await startMock();
+  try {
+    const sentRef = async (flag: string, tz: string): Promise<string | undefined> => {
+      mock.seen.length = 0;
+      const r = await runTimon(
+        ['secret', 'set', 'DATED_TOKEN', '--scope', 'everyone', '--expires', flag, '--stdin'],
+        { ...env(mock.url), TZ: tz }, VALUE,
+      );
+      assert.equal(r.code, 0, r.stderr);
+      const post = mock.seen.find((s) => s.method === 'POST' && s.url === '/api/secrets')!;
+      return (JSON.parse(post.body) as { conditions: { kind: string; ref: string }[] }).conditions.find((c) => c.kind === 'expires_at')?.ref;
+    };
+    // Paris is UTC+1 in winter: 23:59:59.999 local is 22:59:59.999Z.
+    assert.equal(await sentRef('2026-12-31', 'Europe/Paris'), String(Date.parse('2026-12-31T22:59:59.999Z')));
+    // New York is UTC-5: the same date is five hours later in UTC.
+    assert.equal(await sentRef('2026-12-31', 'America/New_York'), String(Date.parse('2027-01-01T04:59:59.999Z')));
+    assert.equal(await sentRef('2026-12-31T12:00:00Z', 'Europe/Paris'), String(Date.parse('2026-12-31T12:00:00Z')));
+
+    const nope = await runTimon(['secret', 'set', 'DATED_TOKEN', '--expires', '2027-02-31', '--stdin'], env(mock.url), VALUE);
+    assert.equal(nope.code, 64, 'a day that does not exist is refused, not rolled over');
+  } finally { await mock.close(); }
+});
+
+test('the help says what a date alone means', async () => {
+  const r = await runTimon(['help'], env('http://127.0.0.1:1'));
+  assert.match(r.stdout + r.stderr, /end of that day/);
+});
