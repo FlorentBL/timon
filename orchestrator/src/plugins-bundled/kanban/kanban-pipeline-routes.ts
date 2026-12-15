@@ -32,6 +32,10 @@ import { isValidAgentName } from '../../agent-name.js';
 import { pipelineProjectFor, pipelineUnavailable, taskPipelineAvailability, type PipelineUnavailable } from '../../pipeline-step-runner.js';
 import type { PipelineDefinition } from '../../pipeline-definition.js';
 import { apiError } from '../../api-error.js';
+import { loadConfig } from '../../agent-config.js';
+import { accountCrew } from '../../pipeline-crew.js';
+import { taskProjectSlug } from '../../task-project.js';
+import { projectDefaultPipeline, projectsByDefaultPipeline, viewerPipelineLookup } from '../../project-default-pipeline.js';
 import {
   createKanbanPipeline, deleteKanbanPipeline, duplicateKanbanPipeline, getKanbanPipeline, KanbanPipelineError,
   listKanbanPipelines, updateKanbanPipeline, type KanbanPipeline, type KanbanPipelineIssue,
@@ -178,6 +182,13 @@ function projectOf(req: Request): string | null {
   return null;
 }
 
+/** The project of the agent `?agent=` names, as a task created on it would get; null otherwise. */
+function agentProjectOf(req: Request): string | null {
+  const agent = agentQuery.safeParse(req.query.agent);
+  if (!agent.success) return null;
+  try { return taskProjectSlug({}, loadConfig(agent.data)); } catch { return null; }
+}
+
 /**
  * How the list judges each pipeline, or null when it is not asked to:
  * - `?agent=<name>` (and `?project=` when the task names one): as
@@ -229,24 +240,38 @@ export function registerKanbanPipelineRoutes(app: Router): void {
   app.get('/api/kanban/pipelines', (req, res) => {
     if (!readable(req, res)) return;
     const judge = availabilityJudge(req);
+    const defaults = projectsByDefaultPipeline();
+    // `?project=` (or the project of `?agent=`): its default pipeline, as a
+    // task created there without one would start in it, or why it would not.
+    const named = projectOf(req);
+    const project = named ?? agentProjectOf(req);
+    const viewer = viewerFromRequest(req);
+    const projectDefault = project ? projectDefaultPipeline(project, viewerPipelineLookup(viewer)) : null;
     res.json({
-      pipelines: listKanbanPipelines(viewerFromRequest(req)).map((pipeline) => {
+      pipelines: listKanbanPipelines(viewer).map((pipeline) => {
         const unavailable = judge ? judge(pipeline.definition) : null;
-        return unavailable ? { ...view(pipeline), unavailable } : view(pipeline);
+        const shown = { ...view(pipeline), default_for: defaults.get(pipeline.definition.id) ?? [] };
+        // `?project=`: who would run each step there, as the planner card shows it.
+        const withCrew = named
+          ? { ...shown, crew: accountCrew(pipeline.definition, pipelineProjectFor(pipeline.definition, named), viewer?.id ?? null) }
+          : shown;
+        return unavailable ? { ...withCrew, unavailable } : withCrew;
       }),
+      ...(projectDefault && (projectDefault.pipeline || projectDefault.refusal) ? { project_default: projectDefault } : {}),
     });
   });
 
   app.get('/api/kanban/pipelines/:id', (req, res) => {
     if (!readable(req, res)) return;
-    const pipeline = getKanbanPipeline(idParam(req), viewerFromRequest(req));
-    if (!pipeline) { res.status(404).json(apiError('kanban_pipeline_not_found', 'Kanban pipeline not found')); return; }
+    const found = getKanbanPipeline(idParam(req), viewerFromRequest(req));
+    if (!found) { res.status(404).json(apiError('kanban_pipeline_not_found', 'Kanban pipeline not found')); return; }
+    const pipeline = { ...view(found), default_for: projectsByDefaultPipeline().get(found.definition.id) ?? [] };
     // `?project=`: how that project adjusted it, and the definition its chains
     // start from there (null while the adjustment no longer fits).
-    const project = pipeline.builtin ? null : projectOf(req);
-    if (!project) { res.json({ pipeline: view(pipeline) }); return; }
-    const { effective, ...adjustment } = readProjectAdjustment(project, pipeline.definition.id, viewerFromRequest(req));
-    res.json({ pipeline: view(pipeline), adjustment, effective });
+    const project = found.builtin ? null : projectOf(req);
+    if (!project) { res.json({ pipeline }); return; }
+    const { effective, ...adjustment } = readProjectAdjustment(project, found.definition.id, viewerFromRequest(req));
+    res.json({ pipeline, adjustment, effective });
   });
 
   app.post('/api/kanban/pipelines', (req, res) => {

@@ -10,7 +10,7 @@
  * for. Steps no agent or person runs (waits, notifications) are left out.
  */
 import { previewRoleAgent, roleForTaskType } from './agent-seed.js';
-import { isTaskType } from './db.js';
+import { dbApi, isTaskType } from './db.js';
 import { librarianFor } from './doc-task.js';
 import { isHumanStepKind, type PipelineDefinition, type PipelineStep, type StepAssignee } from './pipeline-definition.js';
 import { agentsOfType } from './pipeline-step-runner.js';
@@ -46,6 +46,29 @@ function stepAgents(step: PipelineStep, project: string | null): string[] | null
   if (!isTaskType(role)) return null;
   const agent = project ? postAgent(project, role) : null;
   return agent ? [agent] : [];
+}
+
+/** A person a step waits for, as a card draws them: never their email. */
+export type CrewPerson = { name: string | null; avatar_url: string | null; you: boolean };
+
+/**
+ * The crew as the account `owner` reads it (the planner card, a project's
+ * default pipeline): a person's step names who it waits for, `owner` itself
+ * as "you"; a disabled or unknown account is nobody in particular.
+ */
+export function accountCrew(
+  definition: PipelineDefinition,
+  project: string | null,
+  owner: string | null,
+): Array<Omit<StepCrew, 'person'> & { person?: CrewPerson }> {
+  const person = (assignee: StepAssignee): CrewPerson => {
+    const id = assignee === 'owner' ? owner : assignee.user;
+    const user = id ? dbApi.getUserById(id) : undefined;
+    const you = assignee === 'owner' || id === owner;
+    if (!user || user.status === 'disabled') return { name: null, avatar_url: null, you };
+    return { name: user.name, avatar_url: user.avatar_url, you };
+  };
+  return pipelineCrew(definition, project).map(({ person: p, ...step }) => (p ? { ...step, person: person(p) } : step));
 }
 
 /** The crew of `definition` in `project`, step by step. */

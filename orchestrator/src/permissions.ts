@@ -32,7 +32,7 @@ import { bus, type BusEvent } from './bus.js';
 import { dbApi } from './db.js';
 import { getKanbanPipelineForAccount, listKanbanPipelinesForAccount } from './kanban-pipelines.js';
 import { describePipelineUnavailable, pipelineProjectFor, pipelineUnavailable, type PipelineUnavailable } from './pipeline-step-runner.js';
-import { pipelineCrew } from './pipeline-crew.js';
+import { accountCrew } from './pipeline-crew.js';
 import { combineGithubSteps, freezeSteps, githubPolicyText, parseFrozenSteps, type JobGithubSteps } from './job-landing-policy.js';
 import type { PipelineDefinition } from './pipeline-definition.js';
 import { missionOverrideAuthority, pipelineLlmRefusal } from './users/privileged-overrides.js';
@@ -76,6 +76,9 @@ import {
 } from './series-plan.js';
 import { seriesPlanDefaults } from './series-plan-defaults.js';
 import { defaultSeriesPlanFor } from './series-plan-default.js';
+import {
+  accountPipelineLookup, projectDefaultPipeline, type ProjectDefaultPipeline, type ProjectDefaultRefusal,
+} from './project-default-pipeline.js';
 import { planLanding, planLandingForm, planProject, type PlanLanding } from './plan-landing.js';
 import type { ApprovalScope } from './backends/types.js';
 import { findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, type ApprovalCall } from './approval-rules.js';
@@ -779,7 +782,7 @@ function withSeriesPlanDefaults(input: RequestInput): unknown {
       ...(input.input as Record<string, unknown>),
       form: {
         ...formWithUsablePipelines(input.mission_id, form), defaults, ...formLanding(input, form), ...formPipelineAvailability(input),
-        ...formCrew(input), ...formBlocs(input.mission_id, form), ...formRound(input.mission_id),
+        ...formCrew(input), ...formBlocs(input.mission_id, input.agent, form), ...formProjectDefault(input), ...formRound(input.mission_id),
       },
     };
   } catch (err) {
@@ -842,20 +845,47 @@ function planPipelineUsable(missionId: string): (id: string) => boolean {
  * Every bloc of a planner form as the card opens it (`resolveFormBlocs`): the
  * agent's proposal, a pipeline the account does not have named as not found,
  * and the account's default destination where nothing else is proposed.
+ * Where nothing is proposed, the job's project's default pipeline when the
+ * account can use it there (`project-default-pipeline.ts`), else the account's
+ * saved default plan, else `full`.
  * Applying it to a form it already filled changes nothing, which is what
  * lets the answer read the card's blocs again.
  */
-function planFormBlocs(missionId: string, form: Record<string, unknown>): Record<string, ResolvedBlocProposal> {
+function planFormBlocs(missionId: string, agent: string, form: Record<string, unknown>): Record<string, ResolvedBlocProposal> {
   const owner = dbApi.getMission(missionId)?.owner_user_id ?? null;
-  const fallback = defaultBlocDestination(owner ? dbApi.userSeriesPlanDefaultGet(owner)?.mode : null);
-  return resolveFormBlocs(form as unknown as SeriesPlanForm, fallback, planPipelineUsable(missionId));
+  const projectDefault = planProjectDefault(missionId, agent).pipeline;
+  const fallback = projectDefault ?? defaultBlocDestination(owner ? dbApi.userSeriesPlanDefaultGet(owner)?.mode : null);
+  return resolveFormBlocs(form as unknown as SeriesPlanForm, fallback, planPipelineUsable(missionId), projectDefault !== null);
 }
 
-function formBlocs(missionId: string, form: Record<string, unknown>): { blocs?: Record<string, ResolvedBlocProposal> } {
+/** The job's project's default pipeline, judged for the account the card is for. */
+function planProjectDefault(missionId: string, agent: string): ProjectDefaultPipeline {
+  const project = planProject(agent, missionId)?.slug ?? null;
+  const owner = dbApi.getMission(missionId)?.owner_user_id ?? null;
+  return projectDefaultPipeline(project, accountPipelineLookup(owner));
+}
+
+function formBlocs(missionId: string, agent: string, form: Record<string, unknown>): { blocs?: Record<string, ResolvedBlocProposal> } {
   try {
-    return { blocs: planFormBlocs(missionId, form) };
+    return { blocs: planFormBlocs(missionId, agent, form) };
   } catch (err) {
     console.error(`[permissions] series plan blocs unavailable: ${(err as Error).message}`);
+    return {};
+  }
+}
+
+/**
+ * The project's default pipeline as the card tells it: the id it names and,
+ * when it could not be used, why (the blocs then fell to the next fallback).
+ * Absent when the job's project names none.
+ */
+function formProjectDefault(input: RequestInput): { project_default?: { pipeline: string; refusal?: ProjectDefaultRefusal } } {
+  try {
+    const { pipeline, refusal } = planProjectDefault(input.mission_id, input.agent);
+    if (pipeline) return { project_default: { pipeline } };
+    return refusal ? { project_default: { pipeline: refusal.pipeline, refusal } } : {};
+  } catch (err) {
+    console.error(`[permissions] series plan project default unavailable: ${(err as Error).message}`);
     return {};
   }
 }
@@ -898,9 +928,6 @@ function formPipelineAvailability(input: RequestInput): { pipeline_availability?
   }
 }
 
-/** A person a step waits for, as the card draws them: never their email. */
-type CrewPerson = { name: string | null; avatar_url: string | null; you: boolean };
-
 /**
  * Who would run each step of each pipeline of the account the card is for,
  * in the job's project (`pipeline-crew.ts`), and the pilot a bloc sent to a
@@ -912,17 +939,9 @@ function formCrew(input: RequestInput): { crew?: Record<string, unknown> } {
   try {
     const project = planProject(input.agent, input.mission_id)?.slug ?? null;
     const owner = dbApi.getMission(input.mission_id)?.owner_user_id ?? null;
-    const person = (assignee: 'owner' | { user: string }): CrewPerson => {
-      const id = assignee === 'owner' ? owner : assignee.user;
-      const user = id ? dbApi.getUserById(id) : undefined;
-      const you = assignee === 'owner' || id === owner;
-      if (!user || user.status === 'disabled') return { name: null, avatar_url: null, you };
-      return { name: user.name, avatar_url: user.avatar_url, you };
-    };
     const pipelines: Record<string, unknown[]> = {};
     for (const pipeline of listKanbanPipelinesForAccount(owner)) {
-      const crew = pipelineCrew(pipeline.definition, pipelineProjectFor(pipeline.definition, project));
-      pipelines[pipeline.definition.id] = crew.map(({ person: p, ...step }) => (p ? { ...step, person: person(p) } : step));
+      pipelines[pipeline.definition.id] = accountCrew(pipeline.definition, pipelineProjectFor(pipeline.definition, project), owner);
     }
     return { crew: { pilot: input.agent, pipelines } };
   } catch (err) {
@@ -986,8 +1005,10 @@ function defaultPlanDecision(input: RequestInput): PermissionDecision | null {
     if (!saved) return null;
     // A form with blocs gets the default bloc by bloc, and the dialog as soon
     // as the pilot held one back: what waits is a conversation, not a default.
+    // So does a project with a default pipeline, which comes before the saved plan.
     const volets = (Array.isArray(form.volets) ? form.volets : []) as SeriesPlanVolet[];
-    const plan = form.blocs === undefined ? saved : blocDefaultPlan(saved, volets, planFormBlocs(input.mission_id, form));
+    const byBloc = form.blocs !== undefined || planProjectDefault(input.mission_id, input.agent).pipeline !== null;
+    const plan = byBloc ? blocDefaultPlan(saved, volets, planFormBlocs(input.mission_id, input.agent, form)) : saved;
     if (!plan) return null;
     const decision = withSeriesPlan(
       { input: { form }, mission_id: input.mission_id, agent: input.agent },
@@ -1683,7 +1704,7 @@ function withSeriesPlan(p: Pick<Pending, 'input' | 'mission_id' | 'agent'>, fina
   const lookup = planPipelineLookup(p.mission_id);
   // An answer with blocs: the card's proposals fill the blocs it leaves out.
   const answered = isRecord(updated.plan) && updated.plan.blocs !== undefined;
-  const proposals = answered ? planFormBlocs(p.mission_id, form) : {};
+  const proposals = answered ? planFormBlocs(p.mission_id, p.agent, form) : {};
   const defect = validateSeriesPlanAnswerFor(updated.plan, volets, lookup, proposals);
   if (defect) {
     console.log(`[permissions] invalid series plan (mission ${p.mission_id.slice(0, 8)}) — ${defect}`);

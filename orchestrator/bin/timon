@@ -1077,7 +1077,9 @@ Projects (agent roles per project):
                                              registers a project; the cwd must already exist on the host
   timon project update <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
+                       [--default-pipeline ID]
                                              edits what you pass; an empty value clears workspace, speech, icon, kind
+                                             and the default pipeline (new tasks and series start in it)
   timon workspace list [--json]                workspaces with their lead agent and projects
   timon project demo                           creates the demo project (a small sample repository)
 
@@ -3695,10 +3697,14 @@ async function cmdProjectWrite(verb, argv) {
     const value = takeFlag(rest, key);
     if (value !== undefined) body[key] = value;
   }
+  // The project's default pipeline: an update only, judged by the daemon; empty clears it.
+  const defaultPipeline = verb === 'update' ? takeFlag(rest, 'default-pipeline') : undefined;
+  if (defaultPipeline !== undefined) body.default_pipeline = defaultPipeline === '' ? null : defaultPipeline;
   const slug = rest[0];
   if (!slug || rest.length > 1) {
     process.stderr.write(`usage: timon project ${verb} <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]\n` +
-      '       [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]\n');
+      '       [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]' +
+      (verb === 'update' ? ' [--default-pipeline ID]' : '') + '\n');
     process.exit(64);
   }
   if (verb === 'create') {
