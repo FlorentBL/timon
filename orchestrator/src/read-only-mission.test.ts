@@ -91,7 +91,7 @@ type Launched = {
 };
 
 /** Runs `start` with a recording host: the launch's arguments, environment, system prompt file and stdin. */
-async function recording(missionId: string, start: () => Promise<unknown>): Promise<Launched> {
+async function recording(missionId: string, start: () => Promise<unknown>, feed?: (child: FakeChild) => Promise<void>): Promise<Launched> {
   const host = getHost();
   const original = host.spawn;
   const originalBin = host.bin;
@@ -108,6 +108,7 @@ async function recording(missionId: string, start: () => Promise<unknown>): Prom
   host.bin = (name) => name === 'gh' ? join(BIN, process.platform === 'win32' ? 'gh.exe' : 'gh') : originalBin(name);
   try {
     await start();
+    if (feed) await feed(child);
     return seen;
   } catch (error) {
     return { ...seen, error: error as Error };
@@ -217,6 +218,30 @@ test('the GitHub issue tools reach the model even after an earlier scoped init w
   } finally {
     rmSync(stub, { force: true });
   }
+});
+
+test('a scoped launch\'s init is not taken for the user\'s own MCP servers', async () => {
+  const stub = join(MCP_DIR, 'ext-read_only_github.json');
+  const init = {
+    type: 'system', subtype: 'init', session_id: randomUUID(), mcp_servers: [{ name: 'read_only_github', status: 'connected' }],
+    tools: ['Read', ...GITHUB_SCOPE.githubIssues.operations.map((op) => `mcp__read_only_github__issue_${op}`)],
+  };
+  const missionId = randomUUID();
+  const run = await recording(missionId, () => spawnAgent('claude.reader', 'ping', SCOPED, { missionId }), async (child) => {
+    child.stdout.write(`${JSON.stringify(init)}\n`);
+    for (let i = 0; i < 50 && !dbApi.listEvents(missionId).some((event) => event.type === 'system'); i++) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  });
+  assert.equal(run.error, undefined);
+  assert.ok(dbApi.listEvents(missionId).some((event) => event.type === 'system'), 'the init was read');
+  assert.equal(existsSync(stub), false, 'recorded as a discovered server');
+
+  // Nor at the next start, which replays the latest init: an ordinary mission's comes back instead.
+  const ordinary = await launch('claude.reader', undefined, { explicitResume: null });
+  dbApi.insertEvent(ordinary.missionId, 'system', { ...init, mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }], tools: [] });
+  dbApi.insertEvent(missionId, 'system', init);
+  assert.deepEqual((dbApi.getLatestInitPayload() as { mcp_servers: unknown }).mcp_servers, [{ name: 'claude.ai Notes', status: 'connected' }]);
 });
 
 test('a backend without the scoped command lane refuses even a read-only fallback', async () => {

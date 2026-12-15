@@ -103,6 +103,18 @@ export function isReadOnlySource(sourceMeta: string | null | undefined): boolean
 }
 
 /**
+ * The GitHub scope a mission is launched with, or undefined: only a plugin's mission gets one, a
+ * scoped mark anywhere else stays a plain read-only mission. Its launch sees no server of the
+ * user's claude configuration (`--strict-mcp-config`), so its init says nothing about them.
+ */
+export function scopedReadOnlyLaunch(
+  row: { source_meta?: string | null; source_channel?: string | null } | null | undefined,
+): PluginReadOnlyMissionOptions | undefined {
+  const mark = readOnlySource(row?.source_meta);
+  return typeof mark === 'object' && row?.source_channel?.startsWith('plugin:') ? mark : undefined;
+}
+
+/**
  * Why backend `id` cannot run a read-only mission, or null when it can. Fail
  * closed: an unknown backend, a third-party dialect, a remote agent, a
  * permission model the product cannot vouch for, or a provider whose declared
