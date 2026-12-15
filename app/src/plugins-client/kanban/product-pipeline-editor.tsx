@@ -58,7 +58,7 @@ const kindLabel = (kind: PipelineStepKind): string =>
  * label, so it is translated by the built-in's id; an account's pipeline keeps
  * the name its author gave it, in whatever language.
  */
-function pipelineName(pipeline: Pick<KanbanPipelineView, 'id' | 'name' | 'builtin'>): string {
+export function pipelineName(pipeline: Pick<KanbanPipelineView, 'id' | 'name' | 'builtin'>): string {
   const key = `kanbanPipelines.builtinName.${pipeline.id}`;
   return pipeline.builtin && hasKey(key) ? t(key) : pipeline.name;
 }
@@ -1186,10 +1186,13 @@ function PipelineHeader({ pipeline, editor, onEmptySave }: {
   const isNew = pipeline.id === NEW_PIPELINE_ID;
   const nameIssues = editor.issues.filter((i) => i.path[0] === 'name' || i.path[0] === 'id');
   const wholeIssues = pipelineIssues(editor.issues, pipeline.steps).filter((i) => !nameIssues.includes(i));
+  // The projects whose new work starts in it, as stored (the draft never says).
+  const defaultFor = editor.pipelines.find((p) => p.id === pipeline.id)?.default_for ?? [];
   const remove = async () => {
+    const fallsBack = defaultFor.length ? ` ${t('kanbanPipelines.projectDefault.deleteFallsBack', { count: defaultFor.length, projects: defaultFor.join(', ') })}` : '';
     const yes = await confirmAction({
       title: t('kanbanPipelines.edit.deleteTitle', { name: pipelineName(pipeline) || t('kanbanPipelines.edit.untitled') }),
-      description: t(isNew ? 'kanbanPipelines.edit.deleteNewDescription' : 'kanbanPipelines.edit.deleteDescription'),
+      description: t(isNew ? 'kanbanPipelines.edit.deleteNewDescription' : 'kanbanPipelines.edit.deleteDescription') + fallsBack,
       confirmLabel: t('kanbanPipelines.edit.delete'),
       destructive: true,
     });
@@ -1297,6 +1300,11 @@ function PipelineHeader({ pipeline, editor, onEmptySave }: {
           )}
         </span>
       </header>
+      {defaultFor.length > 0 && (
+        <p data-pipeline-default-for={defaultFor.join(' ')} className="m-0 text-[12px] text-muted-foreground">
+          {t('kanbanPipelines.projectDefault.defaultFor', { count: defaultFor.length, projects: defaultFor.join(', ') })}
+        </p>
+      )}
       {!editor.canEdit && <Banner tone="muted">{t('kanbanPipelines.edit.noRight')}</Banner>}
       {editor.canEdit && pipeline.builtin && <Banner tone="muted">{t('kanbanPipelines.edit.builtinNote')}</Banner>}
       {pipeline.remoteWrites && writesOnForge(pipeline, editor.extensions) && (

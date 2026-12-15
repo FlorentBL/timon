@@ -26,6 +26,11 @@ import { todoOriginFromRequest } from '../../todo-origin.js';
 import { createWorkspace, deleteWorkspace, getWorkspace, listWorkspaceRecords, updateWorkspace } from '../../workspaces.js';
 import { apiError } from '../../api-error.js';
 import { agentsInMission, projectsActivityResponseSchema, workspaceMissionsPerDay } from './activity.js';
+import { delegatingAgent, UNKNOWN_CALLER } from '../../delegation-guard.js';
+import { mainAgentName } from '../../main-agent.js';
+import { auditRequest } from '../../users/audit-actor.js';
+import { defaultPipelineWriteRefusal, storedDefaultPipeline, viewerPipelineLookup, writeDefaultPipeline } from '../../project-default-pipeline.js';
+import { agentProject } from '../kanban/project-fence.js';
 
 const HEX_COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const AGENT_NAME = z.string().trim().min(1).max(120);
@@ -89,6 +94,24 @@ function roleLlmRefusal(req: Request, slug: string, role: string, spec: RoleSpec
     ? { backend: current.backend ?? undefined, model: current.model ?? undefined, permission_mode: current.permission_mode ?? undefined }
     : null;
   return agentConfigRefusal(llm, pinned, overrideAuthority(req));
+}
+
+/**
+ * Sends a 403 when the caller is a mission of an agent attached to another
+ * project than `slug`: the rule Kanban writes keep (`kanban/project-fence.ts`).
+ * A person, an operator, the main agent and an unattached agent pass.
+ */
+function rejectForeignProject(req: Request, res: Response, slug: string): boolean {
+  const caller = delegatingAgent(req);
+  if (caller === null || caller === mainAgentName()) return false;
+  const own = caller === UNKNOWN_CALLER ? 'unknown' : agentProject(caller);
+  if (own === null || own.toLowerCase() === slug.toLowerCase()) return false;
+  const detail = own === 'unknown'
+    ? 'this mission no longer exists, so it may not change a project\'s default pipeline'
+    : `agent "${caller}" belongs to project "${own}" and may not change the default pipeline of project "${slug}"`;
+  auditRequest(req, 'project.cross_project_denied', `${caller} (${own}) → ${slug}`);
+  res.status(403).json(apiError('project_refused', `refused: ${detail}`, { detail }));
+  return true;
 }
 
 /** Who writes, as the shared operations need it. */
@@ -284,15 +307,34 @@ export function registerRoutes(app: Router): void {
   });
 
   app.get('/api/projects/:slug/meta', (req, res) => {
-    try { res.json({ meta: readMeta(req.params.slug) }); }
+    try { res.json({ meta: { ...readMeta(req.params.slug), default_pipeline: storedDefaultPipeline(req.params.slug) } }); }
     catch (err) { res.status(400).json(apiError('project_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
 
   app.put('/api/projects/:slug/meta', (req, res) => {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
+    const slug = req.params.slug;
+    const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : null;
+    const settingDefault = body !== null && 'default_pipeline' in body;
+    // The default pipeline is the project's: a mission of another project's agent may not set it.
+    if (settingDefault && rejectForeignProject(req, res, slug)) return;
+    // Judged before anything is written: a refused default leaves the meta untouched.
+    const refusal = settingDefault
+      ? defaultPipelineWriteRefusal(slug, body.default_pipeline, viewerPipelineLookup(viewerFromRequest(req)))
+      : null;
+    if (refusal) {
+      res.status(refusal.code === 'not_found' ? 404 : 400).json(refusal.code === 'not_found'
+        ? apiError('project_not_found', refusal.message)
+        : apiError('project_refused', refusal.message, { detail: refusal.message }));
+      return;
+    }
     try {
-      const { meta, warnings } = updateProjectFromBody(req.params.slug, req.body, writerOf(req));
-      res.json({ meta, ...(warnings.length ? { warnings } : {}) });
+      const { meta, warnings } = updateProjectFromBody(slug, req.body, writerOf(req));
+      if (settingDefault) {
+        writeDefaultPipeline(slug, body.default_pipeline as string | null);
+        announceProjectUpdated(slug, ['default_pipeline'], writerOf(req).origin);
+      }
+      res.json({ meta: { ...meta, default_pipeline: storedDefaultPipeline(slug) }, ...(warnings.length ? { warnings } : {}) });
     } catch (err) { answerProjectError(req, res, err); }
   });
 

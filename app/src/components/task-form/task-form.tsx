@@ -45,9 +45,9 @@ import { useAttachmentItems } from '@/components/use-attachment-items';
 import { DetailShell } from '@/components/detail-shell';
 import { useTaskForm, type TaskFormAgent, type TaskFormValue } from './task-form-context';
 import {
-  buildBody, buildInitial, formProblems, NO_FALLBACK, PRIORITIES, tabCounts, tabOfProblem, taskPermissionOptions,
+  buildBody, buildInitial, formProblems, NO_FALLBACK, PRIORITIES, projectDefaultChoice, tabCounts, tabOfProblem, taskPermissionOptions,
   TASK_FORM_TABS, TASK_TYPES, taskPipelineChoices, type FormProblem, type FormState, type TaskFormTab,
-  type TaskPipelineListed, type TaskStatus,
+  type TaskPipelineList, type TaskPipelineListed, type TaskStatus,
 } from './task-form-model';
 import {
   AgentPicker, AttachmentsField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
@@ -150,13 +150,20 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   // project counts), so what is offered here is what will be accepted.
   const pipelineAgent = !isEdit && form.type === 'code' && form.agent_name ? form.agent_name : null;
   const [agentPipelines, setAgentPipelines] = useState<TaskPipelineListed[] | null>(null);
+  // Until the person picks a pipeline, the form follows the project's default.
+  const pipelinePicked = useRef(false);
   useEffect(() => {
     setAgentPipelines(null);
     if (!pipelineAgent) return;
     let cancelled = false;
     fetch(`/api/ui/kanban/pipelines?agent=${encodeURIComponent(pipelineAgent)}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() as Promise<{ pipelines?: TaskPipelineListed[] }> : { pipelines: undefined }))
-      .then((body) => { if (!cancelled && Array.isArray(body.pipelines)) setAgentPipelines(body.pipelines); })
+      .then((r) => (r.ok ? r.json() as Promise<TaskPipelineList> : { pipelines: undefined }))
+      .then((body) => {
+        if (cancelled || !Array.isArray(body.pipelines)) return;
+        setAgentPipelines(body.pipelines);
+        const preselected = projectDefaultChoice(body.pipelines, body.project_default);
+        if (!pipelinePicked.current) setForm((f) => ({ ...f, pipeline: preselected }));
+      })
       .catch(() => { /* the plain list stays */ });
     return () => { cancelled = true; };
   }, [pipelineAgent]);
@@ -302,7 +309,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
                   label={t('taskForm.pipeline.label')}
                   value={form.pipeline}
                   options={pipelineOptions}
-                  onChange={(v) => update('pipeline', v)}
+                  onChange={(v) => { pipelinePicked.current = true; update('pipeline', v); }}
                 />
               )}
             </SummaryRow>

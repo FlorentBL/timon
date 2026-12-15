@@ -67,6 +67,8 @@ export type PlanBloc = {
   /** The pipeline the pilot proposed that the account does not have: the
    *  bloc opened on what the daemon fell back to. */
   notFound?: string;
+  /** Nobody named its pipeline: it opened on the project's default. */
+  projectDefault?: true;
 };
 
 export function planBlocs(form: Pick<SeriesPlanFormPayload, 'volets' | 'blocs'>): PlanBloc[] {
@@ -80,6 +82,7 @@ export function planBlocs(form: Pick<SeriesPlanFormPayload, 'volets' | 'blocs'>)
     if (typeof proposal.reason === 'string' && proposal.reason !== '') bloc.reason = proposal.reason;
     if (typeof proposal.missing === 'string' && proposal.missing !== '') bloc.missing = proposal.missing;
     if (isBlocChoice(proposal.not_found)) bloc.notFound = proposal.not_found;
+    if (proposal.project_default === true) bloc.projectDefault = true;
     return bloc;
   });
 }

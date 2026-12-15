@@ -32,6 +32,7 @@ import { readRoles, type RoleSpec, type TaskRole } from '../../projects.js';
 import { isTemplateBackend, llmOfMission, previewRoleAgent, roleForTaskType } from '../../agent-seed.js';
 import { taskProjectSlug } from '../../task-project.js';
 import { describePipelineUnavailable, taskPipelineAvailability } from '../../pipeline-step-runner.js';
+import { projectDefaultPipeline, viewerPipelineLookup } from '../../project-default-pipeline.js';
 import { codeAwaitsMerge } from '../../merge-gate.js';
 import { humanStepCloseRefusal } from '../../human-step.js';
 import { approvalDetail, approvalView, pendingApprovalsByTask, type ApprovalView } from './approval-routes.js';
@@ -708,6 +709,31 @@ function pipelineRunnersDenied(req: express.Request, pipeline: string | null | u
 }
 
 /**
+ * The project's default pipeline for a root task created without one
+ * (`project-default-pipeline.ts`), or null to keep today's behaviour. Only a
+ * task whose type, given, is the one the pipeline's root task has: a task
+ * typed nothing stays the plain chore it always was, and a review, merge,
+ * doc or finishing task is never a root. Judged as a named pipeline would be
+ * (the caller sees it, may hand its steps over, and it can run there), but
+ * silently: a default that does not fit this task is skipped, not refused,
+ * and the next fallback (no pipeline: `full`) applies.
+ */
+function projectDefaultForTask(req: express.Request, body: TaskCreateBody, agent: string): string | null {
+  if (body.pipeline != null || body.landing || (body.type !== 'code' && body.type !== 'chore')) return null;
+  let own = body.project || null;
+  if (!own) { try { own = taskProjectSlug({}, loadConfig(agent)); } catch { own = null; } }
+  const viewer = viewerFromRequest(req);
+  const { pipeline } = projectDefaultPipeline(own, viewerPipelineLookup(viewer));
+  if (!pipeline) return null;
+  if (isBuiltinPipelineId(pipeline)) return body.type === 'code' ? pipeline : null;
+  const chosen = getKanbanPipeline(pipeline, viewer)?.definition;
+  if (!chosen || rootTaskTypeOf(chosen) !== body.type) return null;
+  if (pipelineRunnersDenied(req, pipeline)) return null;
+  if (!isPrivilegedCaller(req) && pipelineLlmRefusal(chosen.steps, overrideAuthority(req))) return null;
+  return taskPipelineAvailability(chosen, body.project || null, agent).unavailable ? null : pipeline;
+}
+
+/**
  * The agent's config plus the extras `task` already carries: what an edit of
  * that task keeps. Its extra skills count by the tools they pre-authorise.
  */
@@ -878,6 +904,9 @@ export function createTaskFromBody(
   if (refusal) {
     return { status: 403, json: { ...apiError('orchestration_denied', `task refused: ${refusal}`, { detail: refusal }) } };
   }
+  // No pipeline named: the project's default, when it fits this task.
+  const projectDefault = projectDefaultForTask(req, body, body.agent_name);
+  if (projectDefault) body.pipeline = projectDefault;
   // The same list for every agent the chosen pipeline's steps name.
   const runnerRefusal = pipelineRunnersDenied(req, body.pipeline);
   if (runnerRefusal) {
