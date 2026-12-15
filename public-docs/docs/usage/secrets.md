@@ -1,0 +1,161 @@
+---
+title: Secrets
+sidebar_position: 2.7
+---
+
+The **Secrets** page is where you keep the values your agents and plugins need but must not leave lying around: API keys, tokens, passwords. Timon stores each value encrypted, hands it only to the ones you choose, and writes down every use. No page, command or tool shows a value again unless an administrator asks to reveal it.
+
+Open **Secrets** in the menu. The page is provided by the **Secrets** plugin, on by default (**Settings → Plugins**). With the plugin off, no secret reaches an agent: missions start with a short, fixed set of system variables and nothing else.
+
+## What the vault does
+
+- **Keeps values encrypted.** The key lives in your system keychain, or in a file in your Timon folder when there is no keychain. Timon never creates a new key when it cannot read the old one: it stops instead, so nothing is lost by accident. See [Rotate the key](#rotate-the-key).
+- **Starts missions with a short environment.** A mission receives a small set of system variables (`PATH`, `HOME`, the language, proxies…) and the secrets opened to it. It no longer inherits everything the daemon knows.
+- **Decides who receives what.** Each secret has recipients and, if you want, conditions. The same rule serves every use: the environment of a mission, a call made by Timon, a plugin.
+- **Keeps a journal.** Every delivery, use, refusal, reveal and change is recorded, without the value.
+
+A new secret starts with **no recipient**: only Timon holds it. Nobody receives it until you open it.
+
+## Who receives a secret
+
+A secret is open to one or more **recipients**:
+
+| Recipient | Who receives it |
+| --- | --- |
+| **All agents** (`everyone`) | Every agent, in every project. Plugins are not included. |
+| **Project** (`project:<slug>`) | Every agent working in that project. |
+| **Agent** (`agent:<name>`) | That agent only. |
+| **Plugin** (`plugin:<id>`) | That plugin only. |
+
+Recipients add up: a secret open to a project and to one agent goes to both.
+
+Opening a secret to **All agents** never reaches a plugin. A plugin receives a secret only when it is named, so that installing a plugin never hands it every key your agents share. See [Secrets for plugin authors](../plugins/secrets.md).
+
+The older names still work in commands and in plugin documentation: `global` means `everyone`, and `agent:plugin:<id>` means `plugin:<id>`.
+
+### Conditions
+
+A **condition** narrows a secret. It is not a recipient: removing a recipient never widens a secret, and a condition is removed on its own.
+
+- **Only on a backend** (`--only-backend`). The secret is kept for the process of that backend itself, such as the sign-in key of a backend profile. It is not put in the environment of missions, and it does not reach plugins or calls made by Timon. Several backends mean any of them. A secret with this condition and no recipient is for that backend's process, whichever mission it runs.
+- **Until a date** (`--expires`). After the end date, nobody receives the secret: no mission, no call made by Timon, no plugin. The attempt is written in its journal as refused, and the page shows the date. On the page, the secret ends at the end of the day you pick. On the command line, a date alone means the start of that day in UTC: add a time (`2027-01-31T23:59:59Z`) to end later.
+
+Setting or lifting a condition is for a superadmin.
+
+## Separate values
+
+A name can hold more than one value. `GITHUB_TOKEN` can have a general value for all agents and a **separate value** for one project, one agent or one plugin.
+
+Add one from the secret's sheet, under **Access**, with **+ A separate value for a project, an agent or a plugin**.
+
+When several values of the same name reach the same agent, **the most precise one wins**:
+
+1. a value of the agent's own (or of the plugin);
+2. a value of its project;
+3. the general value for all agents.
+
+Between two values at the same level, the one reserved to the backend wins, then the most recently written one. An agent only ever sees one variable per name.
+
+The sheet says it in a sentence: "Their own value goes to the agent acme.coder. Every other agent receives the general value."
+
+## Variable or used by Timon
+
+Each secret is used in one of two ways, chosen under **Use** in its sheet.
+
+- **Environment variable.** The agent receives the value in its environment, under the name of the secret. Anything the agent runs can read it.
+- **Used by Timon, never shown.** Timon makes the call in the agent's place, so the agent never holds the value. An agent calls a service with the tool `timon_http_call`, naming the secret, and Timon adds the credential itself. Git can use the same secret through `git config credential.helper "timon git-credential"`.
+
+A secret used by Timon is never put in an environment, even when it is open to the agent. It lists the **hosts** it may be sent to. The list is required, so that an agent cannot have Timon send a key to a site you never chose. A host is a plain name, without a scheme, a port or a path, and it also covers its subdomains. Timon does not follow redirects, and the agent cannot replace the credential header.
+
+The sheet offers templates, so you never write the injection by hand:
+
+- **Bearer token**: sent as `Authorization: Bearer <value>`;
+- **Custom header**: sent in a header you name, with the value as its only content;
+- **GitHub (git)**: Timon answers git's credential requests inside mission worktrees;
+- **Advanced mode (JSON)**: edit the specification directly.
+
+## To handle
+
+The top of the page shows the secrets that need you, before the full list:
+
+- a secret an agent created and nobody receives yet, with **Open to…**;
+- a secret that ends within a week, with **Extend**;
+- a secret that has already ended.
+
+Below, **All** lists one line per name, in plain words: who receives it, a separate value if there is one, a condition, and when it was last used. Type in the search box to filter, for example `project acme` or `agent acme.coder`. **New** creates a secret: give it a name (capital letters, digits and underscores, starting with a letter, as for an environment variable) and a value, then open it.
+
+Click a line to open its sheet:
+
+- **Access**: the general value, the separate values, the conditions, and a sentence that sums up who receives it. Add a recipient, a separate value or a condition here.
+- **Use**: variable or used by Timon, with the hosts and the template.
+- **History**: the journal of this secret (see [What is recorded](#what-is-recorded)).
+
+**Replace** changes the value. **Show** reveals it: only a superadmin signed in from a browser, who confirms their password. The value hides again after a few seconds and every reveal is logged.
+
+## In the agent, project and mission sheets
+
+You do not have to go through the Secrets page to see who receives what. The same answer, computed by the rule that does the delivery, appears in three places:
+
+- **Agent sheet, Secrets tab**: the secrets the agent receives in its project, each with its reason ("opened to this agent", "the project's value", "all agents"). Folded below, the project's secrets that do not reach the agent, with the reason: reserved to a backend, ended, or replaced by a value of its own elsewhere. **Open a secret to this agent** is a shortcut.
+- **Project sheet, Secrets section**: one line per secret that concerns the project. A secret an agent of the project created and nobody receives is first, with a button that opens it to the project.
+- **Mission, the Secrets card of the conversation**: what the mission received when it started, and what it did with secrets since (calls made by Timon, refusals, requests). A secret opened after the launch has its own line: "API_KEY: opened at 14:02, after the launch", and says if `timon secret exec` was used on it since.
+
+## What an agent sees
+
+An agent works with secrets through a few tools. The [agent tools](agent-tools.md#what-an-agent-sees-of-its-secrets) page has the details; in short:
+
+- **`secret_list`** shows the names the mission receives, how each is used, where it comes from and when it ends, and, for its own project only, the names that exist but are not open to it, with the reason. Never a value, never another project. An agent uses it instead of printing its environment.
+- **`secret_request`** asks you for a value, with a card in the conversation. The value goes from your browser to the vault and never into the conversation.
+- **`secret_create`** stores a new secret. It is created for Timon only. A card says "ACME_TOKEN was created by the agent. Nobody receives it for now" with **Open to this agent**, **To the project** and **Later**. It closes as soon as the secret has a recipient.
+- **A message when a secret is opened.** A mission's environment is fixed when it starts. When you open a secret to a mission that is already running, the mission is told once, with the way to use it now.
+- **`timon secret exec NAME -- command`** runs a command with the secrets in its environment, with the rights checked at that moment. A secret opened after the launch works, and an expired one is refused. Every use is in the journal as `exec`.
+- **Clear refusals.** An agent that tries to manage the vault is told to use `secret_request` or `secret_create`. A secret it was not given is refused with a sentence that says to ask you to open it. A secret used by Timon is refused by `exec` and sent to `timon_http_call`.
+
+## What is recorded
+
+The journal of a secret (the **History** tab) lists, with the date and the mission:
+
+- received in an environment, or used in a call made by Timon;
+- value shown, created, requested, erased, typed into a page of the built-in browser, used with `exec`;
+- every refusal, including a secret that had ended.
+
+It never holds a value. The page's "last used" date is the last delivery or call that succeeded.
+
+## Elsewhere in Timon
+
+The Secrets list is not the only place where Timon keeps encrypted values. At the bottom of the page, a link lists them: **Elsewhere in Timon**. It shows how many values each one holds and where to manage them:
+
+- **MCP servers**: variables, headers and arguments, and the sign-ins in progress;
+- **Plugins**: plugin settings, connections and a plugin's own secrets;
+- **Triggers**: webhook and signing secrets;
+- **Machines**: device tokens;
+- **Browser passwords**: the ones the built-in browser keeps. Those kept by the desktop app in the system keychain are not counted and the key rotation does not cover them.
+
+**Manage** takes you to the page that owns the values. Nothing is moved: each one stays where it belongs.
+
+### Retire `secrets.env`
+
+Older installs keep some credentials of Timon itself (Telegram, push notifications, the remote-access key) in the file `~/.timon/secrets.env`. Timon imports it into the vault, with no recipient, so no agent receives it, and it keeps reading the file at startup until you remove it.
+
+The daemon reads its own credentials in this order: the process environment (a service manager or a container keeps priority), then the vault, then the file, with a warning in the log that names the credential and never its value.
+
+When the vault holds every key of the file, **Delete the file, the vault has everything** appears under **Elsewhere in Timon**. Only a superadmin signed in from a browser can use it, and Timon refuses while a key is still missing from the vault. The command line does the import: `timon secret import-env`, and `--delete-source` to remove the file once it is in.
+
+## Rotate the key
+
+**Rotate the key** under **Elsewhere in Timon**, or `timon secret rekey`, makes a new key and encrypts every value again with it: the secrets, and every other value listed under **Elsewhere in Timon**, except the browser passwords kept by the system keychain. Only a superadmin can do it.
+
+It is safe to stop in the middle. Timon first stores the new key beside the old one, re-encrypts everything in a single step, then puts the new key in place. If the computer stops between the last two, the next start finishes the job. Keep a backup of the key: with no key, the values cannot be read again.
+
+## From the command line
+
+`timon secret` does everything above, and never prints a value: the value is always piped on stdin.
+
+```bash
+printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
+timon secret grant GITHUB_TOKEN --scope project:acme
+timon secret grant GITHUB_TOKEN --expires 2027-01-31T23:59:59Z
+timon secret effective --agent acme.coder --project acme
+```
+
+The full list of options is in the [CLI reference](cli-reference.md).
