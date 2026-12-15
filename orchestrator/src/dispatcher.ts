@@ -43,7 +43,7 @@ import { projectWorkRefusal } from './users/project-work.js';
 import { permissionSourceHolder } from './users/permission-source.js';
 import { orchestratorForProject } from './main-agent.js';
 import { messageTime } from './message-dates.js';
-import { CONVENTION_ROLES, inheritedLlm, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
+import { CONVENTION_ROLES, inheritedLlm, judgeNamedAgent, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
 import { evaluateDeps, repairWaitStall, type DepGate } from './merge-gate.js';
 import {
   describeInterruption,
@@ -195,6 +195,7 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
   const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
   const cfg = loadConfig(task.agent_name);
   const slug = taskProjectSlug(task, cfg);
+  if (task.strict_agent === 1) return strictRouting(task, slug);
   if (!slug) return asNamed;
   const role = roleFromTaskType(task.type);
   if (!CONVENTION_ROLES.has(role)) return asNamed;
@@ -233,6 +234,40 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
     role,
     ...(canonical.refusal ? { refusal: canonical.refusal } : {}),
     ...(canonical.heldRole ? { heldRole: canonical.heldRole } : {}),
+  };
+}
+
+/**
+ * A `strict_agent` task (TODO #1383): the agent it names, or nobody. No
+ * roles.json pinning, no role holder, no seeded agent: its author chose that
+ * agent and its tools were judged against it. The named agent must still be
+ * one the role system would honour (an agent of the task's project, neither an
+ * orchestrator nor the holder of another role); otherwise the task is
+ * unroutable and waits for a person to assign it to one.
+ */
+function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
+  const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
+  const fix = slug
+    ? `Assign it to an existing agent of project "${slug}" that can run a ${task.type} task, then retry the task.`
+    : 'Assign it to an existing agent, then retry the task.';
+  if (!existsSync(agentDir(task.agent_name))) {
+    return { ...asNamed, unroutable: `This task must run on ${task.agent_name} (strict agent), which does not exist: no agent is created for it. ${fix}` };
+  }
+  const role = roleFromTaskType(task.type);
+  if (!slug || !CONVENTION_ROLES.has(role)) return asNamed;
+  const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
+  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name]);
+  if ('agent' in verdict) return asNamed;
+  const why = verdict.refusal === 'other_project' ? `it does not belong to project "${slug}"`
+    : verdict.refusal === 'orchestrator' ? 'it is an orchestrator or the task\'s creator'
+    : verdict.refusal === 'other_role' ? `it holds the ${verdict.heldRole ?? 'another'} role`
+    : 'it does not exist';
+  return {
+    ...asNamed,
+    role,
+    refusal: verdict.refusal,
+    ...(verdict.heldRole ? { heldRole: verdict.heldRole } : {}),
+    unroutable: `This task must run on ${task.agent_name} (strict agent), but ${why}: it is not handed to another agent. ${fix}`,
   };
 }
 
@@ -1565,14 +1600,17 @@ const DISPATCHER_TASK_SKILL = 'timon-task';
  * The author is read from `creator_mission_id`: the task route stores a mission
  * there only for a mission's own token (or one an unrestricted caller names),
  * and the daemon's follow-up tasks inherit it from the task they follow. A task
- * without one was written by a person, a routine or a trigger, and starts as
- * before.
+ * without one was written by a person, a plugin, a routine or a trigger: its
+ * extras were judged at creation against the agent it names, so it starts as
+ * before while that agent runs it. Rerouted, it runs on another agent nobody
+ * judged them against, whoever the author: judged again here (TODO #1383).
  */
 export function taskExtrasRefusal(
-  task: Pick<TaskRow, 'creator_mission_id' | 'extra_allowed_tools' | 'extra_mcp_servers' | 'extra_skills'>,
+  task: Pick<TaskRow, 'creator_mission_id' | 'agent_name' | 'extra_allowed_tools' | 'extra_mcp_servers' | 'extra_skills'>,
   agentName: string,
 ): string | null {
-  if (!task.creator_mission_id) return null;
+  const rerouted = agentName !== task.agent_name;
+  if (!task.creator_mission_id && !rerouted) return null;
   // Stored by the route as a JSON list; a malformed value is read as none,
   // exactly as the spawn below reads it.
   const stored = (raw: string | null): string[] | undefined => {
@@ -1593,7 +1631,7 @@ export function taskExtrasRefusal(
   const refusal = spawnWideningRefusal(extras, config, agentName);
   // The route let a mission in bypassPermissions write them (`bypassMissionGrant`):
   // judged again on that mission's live mode, as the route would judge it now.
-  return refusal && bypassMissionGrant(task.creator_mission_id) ? null : refusal;
+  return refusal && task.creator_mission_id && bypassMissionGrant(task.creator_mission_id) ? null : refusal;
 }
 
 /**
@@ -1604,11 +1642,11 @@ export function taskExtrasRefusal(
 export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
   const refusal = taskExtrasRefusal(task, agentName);
   if (!refusal) return false;
-  const reason = `An agent's mission wrote this task, and its extras would give agent "${agentName}" more than it holds: ${refusal}. `
+  const reason = `The extras of this task would give agent "${agentName}", which runs it, more than it holds: ${refusal}. `
     + `Remove these extras from the task, or grant them to "${agentName}" first, then retry the task.`;
   console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${reason}`);
   dbApi.insertAuditLog({
-    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : null,
+    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : task.owner_user_id ?? null,
     actor: 'api-token',
     action: 'task.override_denied',
     target: `task:${task.id} agent:${agentName} — ${refusal}`,
@@ -1618,6 +1656,42 @@ export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
     blockedReasonCode: daemonMessage('task_extras_widen', { agent: agentName, refusal }),
   });
   return true;
+}
+
+/**
+ * Last check before a task's mission, once its routing and its quota redirect
+ * are settled (TODO #1383): the agent that will run it must not belong to
+ * another project. The routing already keeps to the project for the roles it
+ * manages; this catches what it hands over as named — a doc task, a custom
+ * type, a task written before those rules — whatever path produced it. An
+ * agent with no project is install-wide (the main agent, a librarian across
+ * projects) and passes.
+ */
+export function blockIfAgentOutsideProject(task: TaskRow, agentName: string): boolean {
+  const slug = taskProjectSlug(task, loadConfig(task.agent_name));
+  if (!slug) return false;
+  const agentProject = (() => { try { return loadConfig(agentName).project ?? null; } catch { return null; } })();
+  if (agentProject && agentProject.toLowerCase() !== slug.toLowerCase()) {
+    const reason = `Agent "${agentName}", which would run this task, belongs to project "${agentProject}", not to the task's project "${slug}": `
+      + `the mission was not started. Assign the task to an agent of "${slug}", then retry the task.`;
+    blockTask(task, reason, daemonMessage('task_agent_outside_project', { agent: agentName, agentProject, project: slug }));
+    return true;
+  }
+  // `ownerHold` asked about the task's project; an install-wide agent placed by
+  // its folder works in the project that folder belongs to, which the task's
+  // account must be allowed to launch work on too.
+  const effectiveProject = taskProjectOf({ project: null, agent_name: agentName });
+  if (!effectiveProject || effectiveProject.toLowerCase() === slug.toLowerCase()) return false;
+  const refusal = projectWorkRefusal(task.owner_user_id, effectiveProject);
+  if (refusal === 'wait') return ownerWait(task, 'no plugin names the project members right now');
+  if (refusal === 'left') {
+    blockTask(task,
+      `Agent "${agentName}", which would run this task, works in project "${effectiveProject}", where the account this task runs for may not launch work: `
+        + 'it was not started. Give the task to an agent of its own project, or the account its access back, then retry the task.',
+      daemonMessage('task_owner_left_project'));
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1954,6 +2028,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           planGroup: task.plan_group,
           fromModel: spec.model ?? loadConfig(effectiveAgentName).model ?? null,
           ownerUserId: task.owner_user_id ?? null,
+          declaredOnly: task.strict_agent === 1,
         },
         // Fallback set explicitly on THIS task at creation — takes
         // priority over the series rule and the global setting (cf.
@@ -1972,6 +2047,9 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           `(planned backend ${cooldownReason(spec.backend ?? loadConfig(effectiveAgentName).backend)})`,
         );
       }
+      // Routing and redirect settled: the agent that runs it, not the one it
+      // names, must work in the task's project. Before the worktree exists.
+      if (blockIfAgentOutsideProject(task, effectiveAgentName)) continue;
       // Checked on the FINAL backend (a quota fallback may land on one that
       // cannot) and BEFORE `resolveWorktree`, which creates the worktree and
       // its branch: a refusal after it would leave both behind.
@@ -2256,7 +2334,10 @@ function moveOverloadedTask(task: TaskRow): void {
   const from = spec.backend ?? config.backend;
   const target = fallbackFor(
     from,
-    { seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null, ownerUserId: task.owner_user_id ?? null },
+    {
+      seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null,
+      ownerUserId: task.owner_user_id ?? null, declaredOnly: task.strict_agent === 1,
+    },
     { backend: task.fallback_backend_override, model: task.fallback_model_override },
   );
   if (!target) {
@@ -2859,6 +2940,7 @@ export function requeueBackendBlockedTasks(now = Date.now()): number {
           planGroup: task.plan_group,
           fromModel: spec.model ?? cfg.model ?? null,
           ownerUserId: task.owner_user_id ?? null,
+          declaredOnly: task.strict_agent === 1,
         },
         { backend: task.fallback_backend_override, model: task.fallback_model_override },
         reopened ? reopensAt : null,

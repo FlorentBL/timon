@@ -1289,6 +1289,12 @@ if (!taskCols.includes('return_notified')) db.exec(`ALTER TABLE tasks ADD COLUMN
 // copies this value instead of a hard 0, so a silent task stays silent on
 // every execution (retry, requeue, recovery).
 if (!taskCols.includes('silent_return')) db.exec(`ALTER TABLE tasks ADD COLUMN silent_return INTEGER NOT NULL DEFAULT 0`);
+// The task runs on the agent it names or not at all (TODO #1383): no rerouting
+// to a role's holder, no agent seeded, its review, merge, doc and iterations
+// only on agents the project already has, and a quota fallback only where one
+// was declared. Set by a plugin's job and by tasks placed from another machine,
+// whose author chose that agent and its tools; carried by the chain's children.
+if (!taskCols.includes('strict_agent')) db.exec(`ALTER TABLE tasks ADD COLUMN strict_agent INTEGER NOT NULL DEFAULT 0`);
 // A mirror task is the image of a ticket that lives in another system (GitHub
 // Projects, Linear, Jira), kept by a plugin. It is INERT: never dispatched, and
 // its closure never chains a review, a doc or a pilot wake-up (`isMirrorTask`,
@@ -2967,6 +2973,8 @@ export type TaskRow = {
   return_notified: number;
   /** see migration: 1 = the work return never goes up to the pilot. */
   silent_return: number;
+  /** see migration: 1 = runs on the agent it names or not at all. */
+  strict_agent: number;
   /** see migration: 1 = inert image of an external ticket, never dispatched. */
   mirror: number;
   /** see migration: follow-up chaining state for the current execution
@@ -3996,6 +4004,7 @@ const markTaskStartedStmt = db.prepare(`UPDATE tasks SET started_at = ? WHERE id
 const markTaskSilentReturnStmt = db.prepare(
   `UPDATE tasks SET silent_return = 1, return_notified = 1 WHERE id = ?`,
 );
+const markTaskStrictAgentStmt = db.prepare(`UPDATE tasks SET strict_agent = 1 WHERE id = ?`);
 const markMissionReturnNotifiedStmt = db.prepare(
   `UPDATE missions SET return_notified = ? WHERE id = ?`,
 );
@@ -5388,12 +5397,14 @@ const setTaskLlmStmt = db.prepare(
 );
 const setSeriesLlmStmt = db.prepare(
   `UPDATE tasks SET backend_override = ?, model_override = ?, updated_at = ?
-    WHERE series_id = ? AND type = ? AND status IN ('PENDING', 'BLOCKED')`,
+    WHERE series_id = ? AND type = ? AND status IN ('PENDING', 'BLOCKED')
+      AND (? IS NULL OR strict_agent = ?)`,
 );
 // `IS ?` so that a NULL group (tasks outside any group) matches as a value.
 const setSeriesGroupLlmStmt = db.prepare(
   `UPDATE tasks SET backend_override = ?, model_override = ?, updated_at = ?
-    WHERE series_id = ? AND type = ? AND plan_group IS ? AND status IN ('PENDING', 'BLOCKED')`,
+    WHERE series_id = ? AND type = ? AND plan_group IS ? AND status IN ('PENDING', 'BLOCKED')
+      AND (? IS NULL OR strict_agent = ?)`,
 );
 const retargetPendingMessagesStmt = db.prepare(
   `UPDATE agent_messages SET to_mission = ? WHERE to_mission = ? AND status = 'pending'`,
@@ -6139,6 +6150,9 @@ export const dbApi = {
       traceId?: string | null;
       /** The work return never goes up to the pilot (see `silent_return`). */
       silentReturn?: boolean;
+      /** Runs on the agent it names or not at all (see `strict_agent`). The
+       *  chain's own children pass their parent's. Fixed at creation. */
+      strictAgent?: boolean;
       /** Inert image of an external ticket (see the `mirror` migration). */
       mirror?: boolean;
       /** Group of volets in the series plan (see the `plan_group` migration).
@@ -6188,6 +6202,7 @@ export const dbApi = {
       opts.planGroup ?? null,
     );
     if (opts.silentReturn) markTaskSilentReturnStmt.run(id);
+    if (opts.strictAgent) markTaskStrictAgentStmt.run(id);
     if (opts.baseBranch) setTaskBaseBranchStmt.run(opts.baseBranch, now, id);
     if (opts.integrationMode || opts.baseRef) {
       setTaskIntegrationStmt.run(opts.integrationMode ?? null, opts.baseRef ?? null, now, id);
@@ -7256,12 +7271,14 @@ export const dbApi = {
     /** The (type, plan group) pairs that moved; omitted = every task. A pair
      *  rather than a type: a type may have moved in one group and stayed in
      *  another, whose fallback was refused or dry. */
-    moved?: ReadonlyArray<{ type: TaskType; planGroup: string | null }>,
+    moved?: ReadonlyArray<{ type: TaskType; planGroup: string | null; strict?: boolean }>,
   ): number {
     const targets = (listTasksBySeriesStmt.all(seriesId) as TaskRow[]).filter((t) => {
       const reason = toInterruptionReason(t.interrupted_reason);
       if (t.status !== 'BLOCKED' || reason === null) return false;
-      if (moved && !moved.some((m) => m.type === t.type && m.planGroup === (t.plan_group ?? null))) return false;
+      // `strict` set: only the tasks of that kind moved (see `setSeriesLlmOverride`).
+      if (moved && !moved.some((m) => m.type === t.type && m.planGroup === (t.plan_group ?? null)
+        && (m.strict === undefined || m.strict === (t.strict_agent === 1)))) return false;
       return BACKEND_FALLBACK_REASONS.includes(reason);
     });
     let requeued = 0;
@@ -7297,9 +7314,13 @@ export const dbApi = {
      *  group only; `null`: the tasks outside any group. The fallback of a
      *  group is its own, so a type moves group by group. */
     planGroup?: string | null,
+    /** Omitted: every task. `true`: the `strict_agent` tasks only, `false`:
+     *  the others — a strict task only moves onto a declared fallback. */
+    strict?: boolean,
   ): number {
-    if (planGroup === undefined) return setSeriesLlmStmt.run(backend, model, Date.now(), seriesId, type).changes;
-    return setSeriesGroupLlmStmt.run(backend, model, Date.now(), seriesId, type, planGroup).changes;
+    const flag = strict === undefined ? null : strict ? 1 : 0;
+    if (planGroup === undefined) return setSeriesLlmStmt.run(backend, model, Date.now(), seriesId, type, flag, flag).changes;
+    return setSeriesGroupLlmStmt.run(backend, model, Date.now(), seriesId, type, planGroup, flag, flag).changes;
   },
 
   /**

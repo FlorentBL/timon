@@ -916,6 +916,7 @@ export function createTaskFromBody(
     project: body.project || null,
     traceId: typeof body.trace_id === 'string' ? body.trace_id : null,
     landing: body.landing || null,
+    strictAgent: body.strict_agent === true,
   });
   if (base) dbApi.setTaskBaseBranch(id, base);
   if (todo.value) dbApi.setTaskTodoId(id, todo.value);

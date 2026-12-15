@@ -46,7 +46,9 @@ A task without `mirror` is an ordinary task: it is handed to its agent as soon a
 
 `status` accepts `PENDING`, `IN_PROGRESS`, `DONE` and `BLOCKED` on a mirror task. On a task that runs it only accepts `PENDING` (put it back in the queue, with the same crash-loop rule as an agent); close it with `done` or `block`. Assigning another `agent` is a delegation, like naming the agent when you create the task.
 
-Overrides are checked against the agent the task is assigned to: your plugin can repeat or narrow what that agent already has, never widen it (`code: 'forbidden'`).
+Overrides are checked against the agent the task is assigned to: your plugin can repeat or narrow what that agent already has, never widen it (`code: 'forbidden'`). If Timon hands the task to another agent (the project's role holder), the extra tools, MCP servers and skills are checked again against that agent, and the task is blocked when they would give it more than it holds.
+
+A task your plugin creates from a background job runs on the agent it names or not at all. Timon never hands it to the role's holder, never creates an agent for it, and gives its review, merge, doc and further coding rounds only to agents the project already has. When the named agent does not exist, belongs to another project, is an orchestrator or holds another role, the task is blocked until someone assigns it. When its backend runs out of quota, it only moves to a fallback set on the task (`fallbackBackend`) or on its series.
 
 Failures throw a `PluginTaskError` whose `code` is `invalid`, `not_found`, `conflict` or `forbidden`; a `conflict` may carry a `reason` (`task_state`, `task_dependents`, `crash_loop`…).
 
