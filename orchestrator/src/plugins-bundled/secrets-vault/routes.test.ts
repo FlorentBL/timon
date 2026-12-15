@@ -262,6 +262,21 @@ test('the journal route serves the facts of use, never a value', async () => {
   assert.deepEqual(access.map((a) => a.outcome).sort(), ['denied', 'ok']);
 });
 
+test('the listing says when each secret was last used, from successful uses only', async () => {
+  const secret = brokered('ROUTE_LAST_USED');
+  const unused = brokered('ROUTE_NEVER_USED');
+  dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, kind: 'broker', outcome: 'ok', at: 1_000 });
+  dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, kind: 'inject', outcome: 'denied', at: 9_000 });
+  dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, kind: 'reveal', outcome: 'ok', at: 8_000 });
+
+  const r = await call('GET', '/api/secrets');
+  assert.equal(r.status, 200);
+  assertNoValue(r.text, 'GET /api/secrets');
+  const { secrets } = JSON.parse(r.text) as { secrets: { id: string; last_used_at: number | null }[] };
+  assert.equal(secrets.find((s) => s.id === secret.id)?.last_used_at, 1_000, 'a refusal and a reveal are not a use');
+  assert.equal(secrets.find((s) => s.id === unused.id)?.last_used_at, null);
+});
+
 test('the journal of an unknown id is an empty list, not a 500', async () => {
   const r = await call('GET', '/api/secrets/no-such-id/access');
   assert.equal(r.status, 200);

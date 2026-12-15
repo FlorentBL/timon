@@ -427,7 +427,12 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     const agent = str(req.query['agent']);
     const project = str(req.query['project']);
     try {
-      res.json({ secrets: listSecrets(agent || project ? { agent, project } : undefined) });
+      // The page shows when each name was last used; one query, never a value.
+      const lastUsed = dbApi.secretLastUsed();
+      res.json({
+        secrets: listSecrets(agent || project ? { agent, project } : undefined)
+          .map((secret) => ({ ...secret, last_used_at: lastUsed.get(secret.id) ?? null })),
+      });
     } catch (e) { fail(res, e); }
   });
 
