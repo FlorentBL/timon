@@ -43,8 +43,8 @@ merged into main
 
 ## What you must do
 1. Read `vault/CLAUDE.md` (vault rules: front matter, cross-linking, language) and check with `ls vault/` that you are at the root of the vault repo.
-2. Get the details of the parent mission through the `timon` MCP tools or
-   `GET <api>/api/tasks/<docMerge>` + related missions.
+2. Start from the reports and commits above. Only if they are not enough, read the task with
+   `kanban_get` (or `GET <api>/api/tasks/<docMerge>`) and the code of the commits.
 3. Identify: (a) non-obvious decisions, (b) pitfalls/bugs, (c) reusable patterns.
    **Ignore** anything derivable from `git log` or the source code.
    Note: for a `chore` or `research` task, it is normal that nothing deserves recording — leave cleanly without writing if so.
