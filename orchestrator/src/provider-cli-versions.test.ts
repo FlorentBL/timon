@@ -44,7 +44,7 @@ test('the registry is asked for a scoped package with its slash encoded', () => 
 test('only the providers that said where their releases are get checked, never an ACP adapter', () => {
   const names = versionCheckedClis().map((cli) => cli.name);
   // Pi is its own CLI since the RPC switch (`pi --version`); `hermes-acp` is an adapter that may start instead.
-  assert.deepEqual(names, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi']);
+  assert.deepEqual(names, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'kimi']);
   assert.deepEqual(versionCheckedClis().find((cli) => cli.name === 'pi')?.latest, { npm: '@earendil-works/pi-coding-agent' });
 });
 
@@ -91,6 +91,19 @@ test('opencode 2 is another generation: no update offered over it, whatever the 
   assert.equal(await installedBeyondSupportedMajor('claude', '/x/claude', async () => { asked = true; return '9.0.0'; }), false);
   assert.equal(asked, false);
   assert.equal(await installedBeyondSupportedMajor('opencode', path, async () => '2.0.0'), true);
+});
+
+test('Kimi Code 2 is the supported generation: a 0.x is offered it, a 2.x is not held back', async () => {
+  // The npm line went from 0.43.1 to 2.0.0, and `latest` is a 2.x.
+  assert.equal(versionCheckedClis().find((cli) => cli.name === 'kimi')?.supportedMajor, 2);
+  resetCliVersionsForTests();
+  const path = '/home/ann/.kimi-code/bin/kimi';
+  await refreshCliVersions(['kimi'], { locate: () => path, copies: () => [], readVersion: async () => '0.27.0', latest: async () => '2.10.0', enabled: ON });
+  assert.deepEqual(cliVersionInfo('kimi', path, ON), { version: '0.27.0', latest: '2.10.0', updateAvailable: true, unsupportedVersion: false, otherCopy: null });
+  await refreshCliVersions(['kimi'], { locate: () => path, copies: () => [], readVersion: async () => '2.10.0', latest: async () => '2.10.0', enabled: ON });
+  assert.deepEqual(cliVersionInfo('kimi', path, ON), { version: '2.10.0', latest: '2.10.0', updateAvailable: false, unsupportedVersion: false, otherCopy: null });
+  assert.equal(await installedBeyondSupportedMajor('kimi', path, async () => '2.10.0'), false);
+  assert.equal(await installedBeyondSupportedMajor('kimi', path, async () => '3.0.0'), true);
 });
 
 test('the version is read at the path the daemon resolved, never under the bare name', async () => {
