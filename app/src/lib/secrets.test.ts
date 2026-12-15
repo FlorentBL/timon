@@ -118,7 +118,7 @@ test('one line per name, the sentence of the mock-up', () => {
   ])[0]!;
   assert.equal(
     describeGroup(codex, tEn, { ...WITH_OPTS, backendName: (id) => (id === 'codex' ? 'Codex' : id) }),
-    'All agents · Reserved for the Codex backend’s credentials (not in the agents’ environment)',
+    'Reserved for the Codex backend’s credentials (not in the agents’ environment)',
   );
   assert.ok(!/agents on/i.test(describeGroup(codex, tEn, WITH_OPTS)), 'never "for the agents on <backend>"');
 });
@@ -138,7 +138,7 @@ test('several own values are counted, a reservation without recipient is the bac
 test('conditions end the sentence: a backend, an end date, an ended secret', () => {
   const end = NOW + 40 * DAY;
   const g = groupSecrets([row({ id: 'c', grants: [everyone], conditions: [{ kind: 'backend', ref: 'claude' }, { kind: 'expires_at', ref: String(end) }] })])[0]!;
-  assert.equal(describeGroup(g, tEn, WITH_OPTS), `All agents · Reserved for the claude backend’s credentials (not in the agents’ environment) · Until ${day(end)}`);
+  assert.equal(describeGroup(g, tEn, WITH_OPTS), `Reserved for the claude backend’s credentials (not in the agents’ environment) · Until ${day(end)}`);
   const ended = groupSecrets([row({ id: 'e', grants: [everyone], expires_at: NOW - DAY })])[0]!;
   assert.equal(describeGroup(ended, tEn, WITH_OPTS), `All agents · Ended on ${day(NOW - DAY)}`);
 });

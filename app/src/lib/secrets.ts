@@ -344,7 +344,10 @@ export function describeGroup(
   const brokered = groupMode(group) === 'broker';
   const backends = [...new Set(group.rows.flatMap(backendConditions))].map(backendName).join(', ');
   const apartLabels = group.apart.flatMap((r) => recipientsOf(r).map((g) => recipientThe(g, translate)));
-  const reservedOnly = !group.general && apartLabels.length === 0 && backends !== '';
+  // A general value reserved to a backend is that backend's credentials, not
+  // something "all agents" receive: the sentence starts with the reservation.
+  const generalReserved = group.general !== null && backendConditions(group.general).length > 0;
+  const reservedOnly = (!group.general || generalReserved) && apartLabels.length === 0 && backends !== '';
 
   const parts: string[] = [];
   if (group.rows.some(isUnusable)) {
@@ -354,7 +357,7 @@ export function describeGroup(
     const who = group.general ? translate('secretsPage.phrase.theAgents') : apartLabels.join(', ');
     parts.push(translate('secretsPage.phrase.usedByTimonFor', { who }), translate('secretsPage.phrase.neverShown'));
   } else {
-    if (group.general) {
+    if (group.general && !generalReserved) {
       const base = translate('secretsPage.phrase.everyone');
       parts.push(
         apartLabels.length === 1
