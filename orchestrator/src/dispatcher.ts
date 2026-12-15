@@ -1591,6 +1591,26 @@ export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
 }
 
 /**
+ * Last check before a task's mission, once its routing and its quota redirect
+ * are settled (TODO #1383): the agent that will run it must not belong to
+ * another project. The routing already keeps to the project for the roles it
+ * manages; this catches what it hands over as named — a doc task, a custom
+ * type, a task written before those rules — whatever path produced it. An
+ * agent with no project is install-wide (the main agent, a librarian across
+ * projects) and passes.
+ */
+export function blockIfAgentOutsideProject(task: TaskRow, agentName: string): boolean {
+  const slug = taskProjectSlug(task, loadConfig(task.agent_name));
+  if (!slug) return false;
+  const agentProject = (() => { try { return loadConfig(agentName).project ?? null; } catch { return null; } })();
+  if (!agentProject || agentProject.toLowerCase() === slug.toLowerCase()) return false;
+  const reason = `Agent "${agentName}", which would run this task, belongs to project "${agentProject}", not to the task's project "${slug}": `
+    + `the mission was not started. Assign the task to an agent of "${slug}", then retry the task.`;
+  blockTask(task, reason, daemonMessage('task_agent_outside_project', { agent: agentName, agentProject, project: slug }));
+  return true;
+}
+
+/**
  * The first message of a task's mission: its id, the brief the human wrote,
  * the paths of its attached files (its verification root's included), then
  * the pipeline and worktree directives.
@@ -1940,6 +1960,9 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           `(planned backend ${cooldownReason(spec.backend ?? loadConfig(effectiveAgentName).backend)})`,
         );
       }
+      // Routing and redirect settled: the agent that runs it, not the one it
+      // names, must work in the task's project. Before the worktree exists.
+      if (blockIfAgentOutsideProject(task, effectiveAgentName)) continue;
       // Checked on the FINAL backend (a quota fallback may land on one that
       // cannot) and BEFORE `resolveWorktree`, which creates the worktree and
       // its branch: a refusal after it would leave both behind.

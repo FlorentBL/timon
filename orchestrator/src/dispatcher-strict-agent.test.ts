@@ -22,7 +22,7 @@ process.env.TIMON_LOAD_THRESHOLD = '1000';
 await import('../tests/helpers/claude-provider.js');
 const { dbApi } = await import('./db.js');
 const { agentDir } = await import('./paths.js');
-const { dispatch, previewTaskRouting, resolveTaskRouting } = await import('./dispatcher.js');
+const { blockIfAgentOutsideProject, dispatch, previewTaskRouting, resolveTaskRouting } = await import('./dispatcher.js');
 const { roleAgentForProject, runVerificationChain } = await import('./verification-loop.js');
 const { maybeCreateDocTask } = await import('./doc-task.js');
 type TaskRow = import('./db.js').TaskRow;
@@ -132,6 +132,27 @@ test('a dispatch pass blocks a rerouted task whose extras the running agent lack
   assert.equal(after.status, 'BLOCKED');
   assert.equal(JSON.parse(after.blocked_reason_code ?? '{}').code, 'task_extras_widen');
   assert.equal(after.mission_id, null, 'no mission launched');
+});
+
+test('the last guard before a spawn refuses an agent of another project, and lets an install-wide one through', () => {
+  agent('other.librarian', { cwd: projectCwd, project: 'other', role: 'librarian' });
+  const foreign = task('other.librarian', 'doc');
+  assert.equal(blockIfAgentOutsideProject(foreign, 'other.librarian'), true);
+  const after = dbApi.getTask(foreign.id)!;
+  assert.equal(after.status, 'BLOCKED');
+  assert.equal(JSON.parse(after.blocked_reason_code ?? '{}').code, 'task_agent_outside_project');
+  assert.equal(blockIfAgentOutsideProject(task('vault.librarian', 'doc'), 'vault.librarian'), false);
+  assert.equal(blockIfAgentOutsideProject(task('strictco.dev', 'code'), 'strictco.dev'), false);
+});
+
+test('a dispatch pass blocks a doc task named on another project\'s librarian before any mission', async () => {
+  const row = task('other.librarian', 'doc');
+  onlyPending(row.id);
+  await dispatch();
+  const after = dbApi.getTask(row.id)!;
+  assert.equal(after.status, 'BLOCKED');
+  assert.equal(JSON.parse(after.blocked_reason_code ?? '{}').code, 'task_agent_outside_project');
+  assert.equal(after.mission_id, null);
 });
 
 test('a strict chain names its review on an existing agent only, else on one the dispatcher blocks', () => {
