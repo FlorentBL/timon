@@ -5,6 +5,7 @@ import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLa
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
 import { closeUserConnections } from './users/live-connections.js';
+import { pluginActive } from './plugins/plugin-activity.js';
 import Database from 'better-sqlite3';
 import { mutationLicenseState } from './license/runtime.js';
 import { assertAccountWrite } from './license/capabilities.js';
@@ -11795,6 +11796,10 @@ export const dbApi = {
       return { token, user, actorId: user.id, isSuperadmin: user.is_superadmin };
     }
     const actorId = token.scope.startsWith('plugin:') ? token.scope : 'system';
+    // A plugin disabled, unlicensed or not mounted yet acts through nobody:
+    // the job mission it left running loses Timon's API at once, even before
+    // the first account, where it would otherwise hold every right (TODO #1378).
+    if (token.scope.startsWith('plugin:') && !pluginActive(token.scope.slice('plugin:'.length))) return undefined;
     if (token.mission_id) {
       // A `system`-scope token was minted while the mission had no active owner.
       // Resolve the owner by lineage first so a fork/child of an owned mission

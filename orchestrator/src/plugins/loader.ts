@@ -52,6 +52,8 @@ import { registerPluginPublicPaths } from './public-paths.js';
 import { migratePluginDb, openPluginDb, pluginDbFile, pluginSqlFacade, readMigrations, resolveMigrationsDir } from './plugin-db.js';
 import { webhookPublisherOf, type PluginWebhookPublisher } from './webhooks.js';
 import { setPluginSpawnStanding } from './policy.js';
+import { settlePluginTree } from './plugin-activity.js';
+import type { PluginInactiveCause } from './plugin-standby.js';
 import { closePluginMcpAttachRequests, reconcilePluginMcpConsents } from './mcp-attach.js';
 import { currentNodeRuntime, nodeEngineProblem, nodeEngineRange, type NodeRuntimeFacts } from './node-engine.js';
 import { PLUGIN_PUBLIC_KEYS, type PluginPublicKey } from './pubkey.js';
@@ -467,6 +469,16 @@ export type PluginLoaderOptions = {
    */
   onRemoved?: (id: string) => void;
   /**
+   * Called at the end of every pass with the plugins that became active and
+   * the ones that stopped being active (`plugin-activity.ts`): disabled,
+   * unlicensed, removed or failed. Not for a new version replacing the running
+   * one, which stays active across the pass. At the first pass, every
+   * installed plugin that is not active counts as stopped: nothing says what
+   * it was before the restart. The daemon holds or resumes there the work the
+   * plugin queued (`plugin-standby.ts`, TODO #1378).
+   */
+  onActivity?: (change: { activated: string[]; deactivated: Array<{ id: string; cause: PluginInactiveCause }> }) => void;
+  /**
    * Called for every admitted package, enabled or not, before anything of it runs:
    * says which package holds the id. The daemon withdraws there what another
    * package was granted (`package-binding.ts`, TODO #671). A throw keeps it unmounted.
@@ -841,9 +853,30 @@ export class PluginLoader {
     }
 
     this.records = records;
+    this.settleActivity(records);
     this.scheduleDeferred();
     this.emitIfChanged();
     return this.list();
+  }
+
+  /** Tells `plugin-activity.ts` what this pass kept, and the daemon who changed. */
+  private settleActivity(records: readonly PluginStatus[]): void {
+    const change = settlePluginTree(this.mounted.keys(), records.map((r) => r.id));
+    if (change.activated.length === 0 && change.deactivated.length === 0) return;
+    const causeOf = (id: string): PluginInactiveCause => {
+      const record = records.find((r) => r.id === id);
+      if (!record) return 'removed';
+      if (record.state === 'disabled') return 'disabled';
+      return record.reason === 'skipped:unlicensed' ? 'unlicensed' : 'unavailable';
+    };
+    try {
+      this.opts.onActivity?.({
+        activated: change.activated,
+        deactivated: change.deactivated.map((id) => ({ id, cause: causeOf(id) })),
+      });
+    } catch (err) {
+      console.warn(`[plugins] could not hold or resume the work of a plugin that changed: ${(err as Error).message}`);
+    }
   }
 
   /** A provider with a mission in flight on one of its backends. */

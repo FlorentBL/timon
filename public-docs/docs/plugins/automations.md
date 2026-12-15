@@ -110,9 +110,11 @@ await ctx.workflows.cancel(run.id)
 
 A plugin never creates, edits or publishes a workflow; it runs the **published** version of one the caller can see. A background job owns no workflow and therefore sees none.
 
-## When your plugin is removed
+## When your plugin is disabled or removed
 
-Removing a plugin (`timon plugin remove`) switches off the routines and triggers it owned — they run unattended, and nobody answers for them once the plugin is gone. The rows stay, the command names them, and an administrator can delete or re-enable them from the Routines and Triggers pages. The pipelines it defined only run on request, so they are kept. Disabling a plugin without removing it changes nothing. Editing a plugin's trigger by hand (renaming, re-enabling) never gives it more rights than your manifest did.
+Disabling your plugin, or a licence that stops covering it, stops the work it owns, right away: its running missions (the ones it spawned in a job or for a request) are stopped and their tokens answer nothing, its tasks waiting or running are blocked with the reason `plugin_inactive`, and its routines and triggers are paused. No spawn, task or routine of a plugin that is off goes through, even if the operator approved it in `pluginPolicy.spawn.approved`, and a restart does not change that. When your plugin is active again, its `plugin_inactive` tasks go back to the queue and what was paused resumes, except a routine or trigger someone edited or switched off meanwhile. Your plugin is not told: read the state of your work again when `apply` runs.
+
+Removing a plugin (`timon plugin remove`) switches off the routines and triggers it owned — they run unattended, and nobody answers for them once the plugin is gone. The rows stay, the command names them (paused ones included), and an administrator can delete or re-enable them from the Routines and Triggers pages. Its paused tasks stay blocked for good. The pipelines it defined only run on request, so they are kept. Editing a plugin's trigger by hand (renaming, re-enabling) never gives it more rights than your manifest did.
 
 ## Errors
 

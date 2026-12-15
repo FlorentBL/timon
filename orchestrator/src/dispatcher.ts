@@ -39,6 +39,9 @@ import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { accountBlock, accountHolds } from './users/account-access.js';
+import { isPluginOwner, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
+import { pluginActivity } from './plugins/plugin-activity.js';
+import { pluginInactiveRefusal } from './plugins/plugin-standby-store.js';
 import { projectWorkRefusal } from './users/project-work.js';
 import { permissionSourceHolder } from './users/permission-source.js';
 import { orchestratorForProject } from './main-agent.js';
@@ -1205,6 +1208,27 @@ function ownerWait(task: TaskRow, why: string): true {
 }
 
 /**
+ * A task a plugin queued (owner `plugin:<id>`) starts only while that plugin
+ * is active: the check at creation (`tasks-facade.ts`) says nothing about the
+ * moment the task runs, and a plugin disabled or no longer covered by the
+ * licence in between must not keep spending the subscriptions (TODO #1378).
+ * Blocked with `plugin_inactive`, which the plugin's reactivation puts back
+ * in the queue (`plugin-standby.ts`). While the plugins are still loading at
+ * boot, nothing is known: the task waits. `true` when it must not start.
+ */
+export function pluginHold(task: TaskRow): boolean {
+  if (!isPluginOwner(task.owner_user_id)) return false;
+  const pluginId = task.owner_user_id.slice(PLUGIN_OWNER_PREFIX.length);
+  const activity = pluginActivity(pluginId);
+  if (activity === 'active') return false;
+  if (activity === 'loading') return ownerWait(task, 'the plugins are still loading');
+  ownerWaitLogged.delete(task.id);
+  const refusal = pluginInactiveRefusal(pluginId);
+  blockTask(task, refusal.text, refusal.code);
+  return true;
+}
+
+/**
  * A task queued in an account's name, decided at the moment it would start,
  * not at the moment it was queued:
  *  - the account is disabled: blocked, with the reason — a person enables the
@@ -1927,8 +1951,8 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       continue;
     }
     // Work queued in an account's name runs only while that account may act,
-    // and still holds the right that queued it.
-    if (ownerHold(task)) continue;
+    // and still holds the right that queued it; a plugin's, while the plugin is active.
+    if (pluginHold(task) || ownerHold(task)) continue;
     // MERGE LOCK: only one merger at a time per repo. Merges all
     // converge onto the same `main`; two in parallel means two agents
     // stepping on each other while integrating, and one ends up
