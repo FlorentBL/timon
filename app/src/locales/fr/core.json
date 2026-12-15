@@ -2703,7 +2703,6 @@
       "brokerHosts": "Hôtes autorisés",
       "brokerHostsHint": "Un nom d'hôte par ligne. Obligatoire : sans liste blanche, n'importe quel agent pourrait faire expédier la clé n'importe où par Timon. Nom d'hôte exact ou suffixe .domaine, sans schéma ni chemin.",
       "brokerHeader": "Nom de l'en-tête",
-      "brokerQuery": "Nom du paramètre de requête",
       "brokerJson": "Spécification (JSON)"
     },
     "brokerSpecKept": "Configuration du broker conservée telle qu'enregistrée.",
@@ -2711,14 +2710,12 @@
     "brokerPreset": {
       "bearer": "Jeton Bearer",
       "header": "En-tête personnalisé",
-      "query": "Paramètre de requête",
       "git": "GitHub (git)",
       "advanced": "Modèle personnalisé"
     },
     "brokerPresetHint": {
       "bearer": "Envoyé dans l'en-tête Authorization : Bearer plus la valeur stockée.",
       "header": "Envoyé dans un en-tête que vous nommez, dont le seul contenu est la valeur stockée.",
-      "query": "Envoyé en paramètre de requête que vous nommez. L'agent ne voit toujours pas la valeur.",
       "git": "Timon répond au protocole de credentials de git dans les worktrees de missions.",
       "advanced": "Modifiez directement la spécification : type, hôtes et façon d’injecter la valeur."
     },
@@ -2728,7 +2725,6 @@
       "brokerHosts": "Un broker exige au moins un hôte autorisé.",
       "brokerHostFormat": "Un hôte est un nom d'hôte seul : ni schéma, ni port, ni chemin, ni joker.",
       "brokerHeader": "Le nom de l'en-tête est obligatoire.",
-      "brokerQuery": "Le nom du paramètre de requête est obligatoire.",
       "brokerTemplate": "La valeur de l'en-tête doit contenir '{{value}}'.",
       "brokerJson": "Ce JSON n’est pas une spécification de broker valide."
     },
@@ -2754,6 +2750,8 @@
       "unopened": "Créé par {agent} {when}. Aucun agent ne le reçoit.",
       "expiring": "{count, plural, one {Expire dans # jour.} other {Expire dans # jours.}}",
       "expired": "Expiré depuis le {date}.",
+      "unusable": "Inutilisable : il passe par le relais, qui ne sert jamais un secret réservé à {backend}. Retirez la condition ou passez en variable d’environnement.",
+      "fix": "Corriger",
       "open": "Ouvrir à…",
       "extend": "Prolonger"
     },
@@ -2763,10 +2761,9 @@
       "theAgents": "les agents",
       "withOwnValue": "{base} · une valeur à part pour {who}",
       "withOwnValues": "{base} · {count} valeurs à part",
-      "allOnBackend": "Toutes les missions sur {backend}",
-      "onlyOn": "Seulement sur {backend}",
       "usedByTimonFor": "Utilisé par Timon pour {who}",
-      "usedByTimonForOn": "Utilisé par Timon pour {who} sur {backend}",
+      "reservedFor": "Réservé aux identifiants du backend {backend} (n’entre pas dans l’environnement des agents)",
+      "unusable": "Inutilisable : relayé, mais réservé aux identifiants du backend {backend}",
       "neverShown": "jamais montré",
       "until": "Jusqu’au {date}",
       "expiredOn": "Expiré le {date}"
@@ -2776,7 +2773,8 @@
       "apartAndGeneral": "Une valeur propre pour {who}. Tous les autres agents reçoivent la valeur générale.",
       "apartOnly": "Reçu par {who}. Aucun autre agent ne le reçoit.",
       "nobody": "Personne ne le reçoit : seul Timon le détient.",
-      "onBackend": "Seulement sur {backend}.",
+      "onBackend": "Réservé aux identifiants du backend {backend}. Il n’entre pas dans l’environnement des agents.",
+      "unusable": "Inutilisable : Timon l’emploie par le relais, qui ne sert jamais un secret réservé à un backend ({backend}). Retirez la condition de backend, ou passez-le en variable d’environnement.",
       "until": "Jusqu’au {date}.",
       "expired": "Plus distribué depuis le {date}."
     },
@@ -2827,14 +2825,14 @@
     "condition": {
       "addTitle": "Ajouter une condition",
       "extendTitle": "Prolonger",
-      "backendKind": "Seulement sur un backend",
+      "backendKind": "Réservé aux identifiants d’un backend",
       "expiryKind": "Jusqu’à une date",
-      "backendHint": "Le secret n’atteint que les processus de ce backend.",
+      "backendHint": "Seul le processus de ce backend le reçoit, par les identifiants d’un profil. Il n’entre pas dans l’environnement des agents et le relais ne le sert jamais.",
       "expiryHint": "Après ce jour, plus personne ne le reçoit.",
       "forValue": "Pour quelle valeur",
       "add": "Ajouter",
       "extend": "Prolonger",
-      "onlyOn": "Seulement sur {backend}",
+      "onlyOn": "Identifiants {backend} seulement",
       "until": "Jusqu’au {date}"
     },
     "history": {

@@ -2803,7 +2803,6 @@
       "brokerHosts": "Hosts permitidos",
       "brokerHostsHint": "Um nome de host por linha. Obrigatório: sem uma lista de permissões, qualquer agente poderia fazer o Timon enviar a chave a qualquer lugar. Nome de host exato ou sufixo .domínio, sem esquema e sem caminho.",
       "brokerHeader": "Nome do cabeçalho",
-      "brokerQuery": "Nome do parâmetro de consulta",
       "brokerJson": "Especificação (JSON)"
     },
     "brokerSpecKept": "Configuração do intermediário mantida como armazenada.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Token Bearer",
       "header": "Cabeçalho personalizado",
-      "query": "Parâmetro de consulta",
       "git": "GitHub (git)",
       "advanced": "Modelo personalizado"
     },
     "brokerPresetHint": {
       "bearer": "Enviado como cabeçalho Authorization: Bearer mais o valor armazenado.",
       "header": "Enviado como um cabeçalho com o nome que você definir, tendo o valor armazenado como único conteúdo.",
-      "query": "Enviado como um parâmetro de consulta com o nome que você definir. O agente continua sem ver o valor.",
       "git": "O Timon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
       "advanced": "Edite a especificação diretamente: tipo, hosts e como o valor é injetado."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "Um segredo intermediado precisa de pelo menos um host permitido.",
       "brokerHostFormat": "Um host é apenas um nome de host: sem esquema, sem porta, sem caminho, sem curinga.",
       "brokerHeader": "O nome do cabeçalho é obrigatório.",
-      "brokerQuery": "O nome do parâmetro de consulta é obrigatório.",
       "brokerTemplate": "O valor do cabeçalho deve conter '{{value}}'.",
       "brokerJson": "Este JSON não é uma especificação de broker válida."
     },
@@ -2854,6 +2850,8 @@
       "unopened": "Criado por {agent} {when}. Nenhum agente o recebe.",
       "expiring": "{count, plural, one {Expira em # dia.} other {Expira em # dias.}}",
       "expired": "Expirou em {date}.",
+      "unusable": "Inutilizável: passa pelo intermediário, que nunca serve um segredo reservado a {backend}. Remova a condição ou mude para variável de ambiente.",
+      "fix": "Corrigir",
       "open": "Abrir a…",
       "extend": "Prolongar"
     },
@@ -2863,10 +2861,9 @@
       "theAgents": "os agentes",
       "withOwnValue": "{base} · um valor à parte para {who}",
       "withOwnValues": "{base} · {count} valores à parte",
-      "allOnBackend": "Todas as missões em {backend}",
-      "onlyOn": "Somente em {backend}",
       "usedByTimonFor": "Usado pelo Timon para {who}",
-      "usedByTimonForOn": "Usado pelo Timon para {who} em {backend}",
+      "reservedFor": "Reservado às credenciais do backend {backend} (não entra no ambiente dos agentes)",
+      "unusable": "Inutilizável: passa pelo intermediário, mas está reservado às credenciais do backend {backend}",
       "neverShown": "nunca exibido",
       "until": "Até {date}",
       "expiredOn": "Expirou em {date}"
@@ -2876,7 +2873,8 @@
       "apartAndGeneral": "Valor próprio para {who}. Todos os outros agentes recebem o valor geral.",
       "apartOnly": "Recebido por {who}. Nenhum outro agente o recebe.",
       "nobody": "Ninguém o recebe: só o Timon o guarda.",
-      "onBackend": "Somente em {backend}.",
+      "onBackend": "Reservado às credenciais do backend {backend}. Não entra no ambiente dos agentes.",
+      "unusable": "Inutilizável: o Timon chama pelo intermediário, que nunca serve um segredo reservado a um backend ({backend}). Remova a condição de backend ou use-o como variável de ambiente.",
       "until": "Até {date}.",
       "expired": "Não é mais entregue desde {date}."
     },
@@ -2927,14 +2925,14 @@
     "condition": {
       "addTitle": "Adicionar uma condição",
       "extendTitle": "Prolongar",
-      "backendKind": "Somente em um backend",
+      "backendKind": "Reservado às credenciais de um backend",
       "expiryKind": "Até uma data",
-      "backendHint": "O segredo só chega aos processos deste backend.",
+      "backendHint": "Só o processo próprio deste backend o recebe, pelas credenciais de um perfil. Não entra no ambiente dos agentes e o intermediário nunca o serve.",
       "expiryHint": "Depois deste dia, ninguém o recebe.",
       "forValue": "Para qual valor",
       "add": "Adicionar",
       "extend": "Prolongar",
-      "onlyOn": "Somente em {backend}",
+      "onlyOn": "Só credenciais de {backend}",
       "until": "Até {date}"
     },
     "history": {

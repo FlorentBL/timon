@@ -2803,7 +2803,6 @@
       "brokerHosts": "Toegestane hosts",
       "brokerHostsHint": "Eén hostnaam per regel. Verplicht: zonder toelatingslijst kan elke agent Timon de sleutel overal heen laten sturen. Exacte hostnaam of achtervoegsel .domein, zonder schema en zonder pad.",
       "brokerHeader": "Headernaam",
-      "brokerQuery": "Naam van de queryparameter",
       "brokerJson": "Specificatie (JSON)"
     },
     "brokerSpecKept": "Brokerconfiguratie behouden zoals opgeslagen.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Bearer-token",
       "header": "Eigen header",
-      "query": "Queryparameter",
       "git": "GitHub (git)",
       "advanced": "Eigen sjabloon"
     },
     "brokerPresetHint": {
       "bearer": "Verstuurd als Authorization-header: Bearer plus de opgeslagen waarde.",
       "header": "Verstuurd als een header die jij een naam geeft, met de opgeslagen waarde als enige inhoud.",
-      "query": "Verstuurd als een queryparameter die jij een naam geeft. De agent ziet de waarde nog steeds nooit.",
       "git": "Timon beantwoordt het credentialprotocol van git in de worktrees van missies.",
       "advanced": "Bewerk de specificatie rechtstreeks: type, hosts en hoe de waarde wordt ingevoegd."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "Een broker heeft minstens één toegestane host nodig.",
       "brokerHostFormat": "Een host is alleen een hostnaam: geen schema, geen poort, geen pad, geen jokerteken.",
       "brokerHeader": "De headernaam is verplicht.",
-      "brokerQuery": "De naam van de queryparameter is verplicht.",
       "brokerTemplate": "De headerwaarde moet '{{value}}' bevatten.",
       "brokerJson": "Deze JSON is geen geldige brokerspecificatie."
     },
@@ -2854,6 +2850,8 @@
       "unopened": "Aangemaakt door {agent} {when}. Geen enkele agent ontvangt het.",
       "expiring": "{count, plural, one {Verloopt over # dag.} other {Verloopt over # dagen.}}",
       "expired": "Verlopen op {date}.",
+      "unusable": "Onbruikbaar: het loopt via de broker, die nooit een aan {backend} voorbehouden secret levert. Verwijder de voorwaarde of schakel over op een omgevingsvariabele.",
+      "fix": "Herstellen",
       "open": "Openen voor…",
       "extend": "Verlengen"
     },
@@ -2863,10 +2861,9 @@
       "theAgents": "de agents",
       "withOwnValue": "{base} · een aparte waarde voor {who}",
       "withOwnValues": "{base} · {count} aparte waarden",
-      "allOnBackend": "Elke missie op {backend}",
-      "onlyOn": "Alleen op {backend}",
       "usedByTimonFor": "Gebruikt door Timon voor {who}",
-      "usedByTimonForOn": "Gebruikt door Timon voor {who} op {backend}",
+      "reservedFor": "Voorbehouden aan de inloggegevens van de backend {backend} (komt niet in de omgeving van de agents)",
+      "unusable": "Onbruikbaar: via de broker, maar voorbehouden aan de inloggegevens van de backend {backend}",
       "neverShown": "nooit getoond",
       "until": "Tot {date}",
       "expiredOn": "Verlopen op {date}"
@@ -2876,7 +2873,8 @@
       "apartAndGeneral": "Een eigen waarde voor {who}. Alle andere agents ontvangen de algemene waarde.",
       "apartOnly": "Ontvangen door {who}. Geen enkele andere agent ontvangt het.",
       "nobody": "Niemand ontvangt het: alleen Timon bewaart het.",
-      "onBackend": "Alleen op {backend}.",
+      "onBackend": "Voorbehouden aan de inloggegevens van de backend {backend}. Het komt niet in de omgeving van de agents.",
+      "unusable": "Onbruikbaar: Timon roept aan via de broker, die nooit een aan een backend voorbehouden secret levert ({backend}). Verwijder de backendvoorwaarde of gebruik het als omgevingsvariabele.",
       "until": "Tot {date}.",
       "expired": "Sinds {date} niet meer geleverd."
     },
@@ -2927,14 +2925,14 @@
     "condition": {
       "addTitle": "Voorwaarde toevoegen",
       "extendTitle": "Verlengen",
-      "backendKind": "Alleen op een backend",
+      "backendKind": "Voorbehouden aan de inloggegevens van een backend",
       "expiryKind": "Tot een datum",
-      "backendHint": "Het geheim bereikt alleen de processen van deze backend.",
+      "backendHint": "Alleen het eigen proces van deze backend ontvangt het, via de inloggegevens van een profiel. Het komt niet in de omgeving van de agents en de broker levert het nooit.",
       "expiryHint": "Na deze dag ontvangt niemand het meer.",
       "forValue": "Voor welke waarde",
       "add": "Toevoegen",
       "extend": "Verlengen",
-      "onlyOn": "Alleen op {backend}",
+      "onlyOn": "Alleen inloggegevens van {backend}",
       "until": "Tot {date}"
     },
     "history": {

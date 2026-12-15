@@ -2803,7 +2803,6 @@
       "brokerHosts": "許可するホスト",
       "brokerHostsHint": "1 行に 1 つのホスト名。必須です: 許可リストがないと、どのエージェントでも Timon にキーをどこへでも送らせることができてしまいます。正確なホスト名または .domain のサフィックスで、スキームやパスは不要です。",
       "brokerHeader": "ヘッダー名",
-      "brokerQuery": "クエリパラメーター名",
       "brokerJson": "仕様 (JSON)"
     },
     "brokerSpecKept": "ブローカーの設定は保存済みのまま維持されます。",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Bearer トークン",
       "header": "カスタムヘッダー",
-      "query": "クエリパラメーター",
       "git": "GitHub (git)",
       "advanced": "カスタムテンプレート"
     },
     "brokerPresetHint": {
       "bearer": "Authorization ヘッダーとして送信: Bearer と保存済みの値。",
       "header": "指定した名前のヘッダーとして送信し、保存済みの値だけを内容にします。",
-      "query": "指定した名前のクエリパラメーターとして送信します。それでもエージェントが値を見ることはありません。",
       "git": "Timon がミッションのワークツリー内で git の認証プロトコルに応答します。",
       "advanced": "仕様を直接編集します: 種類、ホスト、値の挿入方法。"
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "ブローカーには少なくとも 1 つの許可ホストが必要です。",
       "brokerHostFormat": "ホストはホスト名だけで指定します: スキーム、ポート、パス、ワイルドカードは不可です。",
       "brokerHeader": "ヘッダー名は必須です。",
-      "brokerQuery": "クエリパラメーター名は必須です。",
       "brokerTemplate": "ヘッダーの値には '{{value}}' を含める必要があります。",
       "brokerJson": "このJSONは有効なブローカー仕様ではありません。"
     },
@@ -2854,6 +2850,8 @@
       "unopened": "{agent} が{when}に作成。受け取るエージェントはいません。",
       "expiring": "{count, plural, other {あと # 日で期限切れ。}}",
       "expired": "{date} に期限切れ。",
+      "unusable": "使用できません：ブローカー経由ですが、ブローカーは {backend} 専用のシークレットを提供しません。条件を外すか、環境変数に切り替えてください。",
+      "fix": "修正",
       "open": "公開先…",
       "extend": "延長"
     },
@@ -2863,10 +2861,9 @@
       "theAgents": "エージェント",
       "withOwnValue": "{base} · {who} には別の値",
       "withOwnValues": "{base} · 別の値 {count} 件",
-      "allOnBackend": "{backend} 上のすべてのミッション",
-      "onlyOn": "{backend} 上のみ",
       "usedByTimonFor": "Timonが{who}のために使用",
-      "usedByTimonForOn": "Timonが{backend}上の{who}のために使用",
+      "reservedFor": "{backend} バックエンドの認証情報専用（エージェントの環境には入りません）",
+      "unusable": "使用できません：ブローカー経由ですが、{backend} バックエンドの認証情報専用です",
       "neverShown": "表示されません",
       "until": "{date} まで",
       "expiredOn": "{date} に期限切れ"
@@ -2876,7 +2873,8 @@
       "apartAndGeneral": "{who} には専用の値。それ以外のエージェントは共通の値を受け取ります。",
       "apartOnly": "受け取り先: {who}。ほかのエージェントは受け取りません。",
       "nobody": "誰も受け取りません。Timonだけが保持しています。",
-      "onBackend": "{backend} 上のみ。",
+      "onBackend": "{backend} バックエンドの認証情報専用です。エージェントの環境には入りません。",
+      "unusable": "使用できません：Timon はブローカー経由で呼び出しますが、ブローカーはバックエンド専用のシークレット（{backend}）を提供しません。バックエンド条件を外すか、環境変数として使ってください。",
       "until": "{date} まで。",
       "expired": "{date} から配布されていません。"
     },
@@ -2927,14 +2925,14 @@
     "condition": {
       "addTitle": "条件を追加",
       "extendTitle": "延長",
-      "backendKind": "特定のバックエンドのみ",
+      "backendKind": "バックエンドの認証情報専用",
       "expiryKind": "日付まで",
-      "backendHint": "このバックエンドのプロセスにだけ届きます。",
+      "backendHint": "このバックエンド自身のプロセスだけが、プロファイルの認証情報を通じて受け取ります。エージェントの環境には入らず、ブローカーも提供しません。",
       "expiryHint": "この日を過ぎると、誰も受け取りません。",
       "forValue": "対象の値",
       "add": "追加",
       "extend": "延長",
-      "onlyOn": "{backend} 上のみ",
+      "onlyOn": "{backend} の認証情報のみ",
       "until": "{date} まで"
     },
     "history": {

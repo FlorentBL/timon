@@ -89,6 +89,7 @@ function fail(res: Response, e: unknown): void {
       case 'invalid-name': res.status(400).json(apiError('secret_name_invalid', e.message)); return;
       case 'invalid-mode': res.status(400).json(apiError('secret_mode_invalid', e.message)); return;
       case 'invalid-scope': res.status(400).json(apiError('secret_scope_invalid', e.message)); return;
+      case 'broker-backend-condition': res.status(400).json(apiError('secret_broker_backend_condition', e.message)); return;
       case 'broker-spec-required': res.status(400).json(apiError('secret_broker_spec_required', e.message)); return;
       default: res.status(400).json(apiError('secret_value_required', e.message)); return;
     }

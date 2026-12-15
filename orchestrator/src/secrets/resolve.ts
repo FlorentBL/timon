@@ -159,6 +159,18 @@ export function reservedBackends(secret: Pick<SecretIdentity, 'conditions'>): st
   return (secret.conditions ?? []).filter((c) => c.kind === 'backend').map((c) => c.ref);
 }
 
+/** Why a secret can never be used, or `null` when nothing is wrong with it. */
+export type UnusableReason = 'broker_with_backend_condition';
+
+/**
+ * A `broker` secret reserved to a backend: the backend's own process is the only
+ * place a reserved entry enters, and the broker never serves it. Writes refuse
+ * the pair now; rows that predate the refusal are reported with this reason.
+ */
+export function unusableReason(secret: Pick<SecretIdentity, 'mode' | 'conditions'>): UnusableReason | null {
+  return secret.mode === 'broker' && isBackendReserved(secret) ? 'broker_with_backend_condition' : null;
+}
+
 /** Whether `secret` is reserved to one or more backends (5-B). */
 export function isBackendReserved(secret: Pick<SecretIdentity, 'conditions'>): boolean {
   return (secret.conditions ?? []).some((c) => c.kind === 'backend');

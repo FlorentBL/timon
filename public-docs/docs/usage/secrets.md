@@ -37,10 +37,16 @@ The older names still work in commands and in plugin documentation: `global` mea
 
 A **condition** narrows a secret. It is not a recipient: removing a recipient never widens a secret, and a condition is removed on its own.
 
-- **Only on a backend** (`--only-backend`). The secret is kept for the process of that backend itself, such as the sign-in key of a backend profile. It is not put in the environment of missions, and it does not reach plugins or calls made by Timon. Several backends mean any of them. A secret with this condition and no recipient is for that backend's process, whichever mission it runs.
-- **Until a date** (`--expires`). After the end date, nobody receives the secret: no mission, no call made by Timon, no plugin. The attempt is written in its journal as refused, and the page shows the date. On the page, the secret ends at the end of the day you pick. On the command line, a date alone means the start of that day in UTC: add a time (`2027-01-31T23:59:59Z`) to end later.
+- **Reserved for a backend's credentials** (`--only-backend`). The secret is kept for the process of that backend itself, such as the sign-in key of a backend profile. It is not put in the environment of missions, and it does not reach plugins or calls made by Timon. Several backends mean any of them. A secret with this condition and no recipient is for that backend's process, whichever mission it runs. The page says it this way: "Reserved for the Codex backend's credentials (not in the agents' environment)". Adding the condition shows the same explanation.
+- **Until a date** (`--expires`). After the end date, nobody receives the secret: no mission, no call made by Timon, no plugin. The attempt is written in its journal as refused, and the page shows the date. A date alone means **the end of that day, in the local time of the machine where the browser or the command runs**: `--expires 2026-12-31` is valid through the whole of December 31. A date with a time (`2026-12-31T12:00:00Z`) keeps its exact instant. Timon stores one instant, so the page and the command line choose the same one.
 
 Setting or lifting a condition is for a superadmin.
+
+### A condition and "used by Timon" do not go together
+
+A secret reserved to a backend is only handed to that backend's own process. A secret [used by Timon](#variable-or-used-by-timon) is only served by the broker, which never serves a reserved secret. Together, nothing could ever use the secret, so Timon refuses to save the pair: creating a secret like that, adding a backend condition to it, or switching a reserved secret to "used by Timon" answers `secret_broker_backend_condition`, and says what to remove. A reserved secret that is an environment variable stays allowed.
+
+A secret that was saved this way before the refusal existed is not changed. The page puts it under **To handle** with **Fix**, and the lists carry `unusable` with the reason `broker_with_backend_condition`.
 
 ## Separate values
 
@@ -79,6 +85,7 @@ The sheet offers templates, so you never write the injection by hand:
 The top of the page shows the secrets that need you, before the full list:
 
 - a secret an agent created and nobody receives yet, with **Open to…**;
+- a secret used by Timon that is also reserved to a backend, which nothing can use, with **Fix**;
 - a secret that ends within a week, with **Extend**;
 - a secret that has already ended.
 
@@ -154,7 +161,7 @@ It is safe to stop in the middle. Timon first stores the new key beside the old 
 ```bash
 printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
 timon secret grant GITHUB_TOKEN --scope project:acme
-timon secret grant GITHUB_TOKEN --expires 2027-01-31T23:59:59Z
+timon secret grant GITHUB_TOKEN --expires 2027-01-31
 timon secret effective --agent acme.coder --project acme
 ```
 

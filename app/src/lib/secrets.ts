@@ -57,6 +57,9 @@ export type SecretSummary = {
   /** Last injection or brokered call that went through (ms epoch), or null. */
   last_used_at?: number | null;
   note?: string | null;
+  /** Set by the daemon on a row nothing can use as it is stored (`broker_with_backend_condition`). */
+  unusable?: boolean;
+  unusable_reason?: string;
   /** S.5 stores the spec as opaque JSON text and hands it back as such
    *  (`toPublicSecret`, `store.ts`), so the front parses it. `value` is the one
    *  field that never comes back; the spec is not a secret. */
@@ -65,13 +68,11 @@ export type SecretSummary = {
 
 /** §9.2 — UI presets. The operator never has to write an injection template
  *  by hand; `advanced` is the escape hatch that still does, as JSON. */
-export type BrokerPreset = 'bearer' | 'git' | 'header' | 'query' | 'advanced';
+export type BrokerPreset = 'bearer' | 'git' | 'header' | 'advanced';
 
-/** Header is the §6.2 example. Query is the §9.2 preset; same `{name, template}`
- *  shape so the substitution site stays explicit. */
-export type BrokerInject =
-  | { kind: 'header'; name: string; template: string }
-  | { kind: 'query'; name: string; template: string };
+/** The daemon only injects into a header (`broker-spec.ts`): a value in a query
+ *  string would end up in access logs, so there is no query kind. */
+export type BrokerInject = { kind: 'header'; name: string; template: string };
 
 export type BrokerSpec =
   | { type: 'http'; hosts: string[]; inject: BrokerInject }
@@ -254,11 +255,15 @@ export function expiryOf(secret: Pick<SecretSummary, 'conditions' | 'expires_at'
 }
 
 /** The end date of `<input type="date">` (local day `YYYY-MM-DD`) as the last
- *  instant of that day: "until March 31" includes the 31st. */
+ *  instant of that day: "until March 31" includes the 31st. Same rule as
+ *  `timon secret set --expires <date>`: the end of the day in local time. */
 export function endOfDay(isoDay: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
   if (!m) return null;
-  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999).getTime();
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
+  // A day that does not exist (02-31) would roll over to the next month.
+  if (date.getMonth() !== Number(m[2]) - 1 || date.getDate() !== Number(m[3])) return null;
+  const at = date.getTime();
   return Number.isFinite(at) ? at : null;
 }
 
@@ -318,6 +323,17 @@ export function createdByAgent(note: string | null | undefined): string | null {
   return m ? m[1]! : null;
 }
 
+/**
+ * A secret in broker mode that is also reserved to a backend: the backend's own
+ * process is the only place a reserved secret enters, and the broker never
+ * serves it, so nothing can use it. The daemon refuses to write the pair now;
+ * rows saved before that carry `unusable`, and the mode and conditions say the
+ * same for a daemon that does not send it yet.
+ */
+export function isUnusable(row: Pick<SecretSummary, 'mode' | 'conditions' | 'expires_at' | 'unusable'>): boolean {
+  return row.unusable === true || (row.mode === 'broker' && backendConditions(row).length > 0);
+}
+
 /** The sentence under a name in the list: who receives it, and on what terms. */
 export function describeGroup(
   group: SecretGroup,
@@ -331,14 +347,12 @@ export function describeGroup(
   const reservedOnly = !group.general && apartLabels.length === 0 && backends !== '';
 
   const parts: string[] = [];
-  if (brokered && (group.general || apartLabels.length > 0 || reservedOnly)) {
-    const who = group.general || reservedOnly ? translate('secretsPage.phrase.theAgents') : apartLabels.join(', ');
-    parts.push(
-      backends
-        ? translate('secretsPage.phrase.usedByTimonForOn', { who, backend: backends })
-        : translate('secretsPage.phrase.usedByTimonFor', { who }),
-      translate('secretsPage.phrase.neverShown'),
-    );
+  if (group.rows.some(isUnusable)) {
+    // Broker mode and a backend reservation together: nothing can use it, whoever it is open to.
+    parts.push(translate('secretsPage.phrase.unusable', { backend: backends }));
+  } else if (brokered && (group.general || apartLabels.length > 0)) {
+    const who = group.general ? translate('secretsPage.phrase.theAgents') : apartLabels.join(', ');
+    parts.push(translate('secretsPage.phrase.usedByTimonFor', { who }), translate('secretsPage.phrase.neverShown'));
   } else {
     if (group.general) {
       const base = translate('secretsPage.phrase.everyone');
@@ -351,13 +365,12 @@ export function describeGroup(
       );
     } else if (apartLabels.length > 0) {
       parts.push(group.apart.flatMap((r) => recipientsOf(r).map((g) => recipientLabel(g, translate))).join(', '));
-    } else if (reservedOnly) {
-      // A reservation with no recipient: every mission on that backend (§5.1).
-      parts.push(translate('secretsPage.phrase.allOnBackend', { backend: backends }));
-    } else {
+    } else if (!reservedOnly) {
       parts.push(translate('secretsPage.phrase.daemonOnly'));
     }
-    if (backends && !reservedOnly) parts.push(translate('secretsPage.phrase.onlyOn', { backend: backends }));
+    // A reserved secret enters the backend's own process, through the credentials
+    // of a profile: it is not in the environment the agents receive.
+    if (backends) parts.push(translate('secretsPage.phrase.reservedFor', { backend: backends }));
   }
   const ends = group.rows.map(expiryOf).filter((e): e is number => e !== null);
   if (ends.length > 0 && opts.formatDay) {
@@ -387,7 +400,9 @@ export function summarizeGroup(
     sentences.push(translate('secretsPage.summary.nobody'));
   }
   const backends = [...new Set(group.rows.flatMap(backendConditions))].map(backendName);
-  if (backends.length > 0) {
+  if (group.rows.some(isUnusable)) {
+    sentences.push(translate('secretsPage.summary.unusable', { backend: backends.join(', ') }));
+  } else if (backends.length > 0) {
     sentences.push(translate('secretsPage.summary.onBackend', { backend: backends.join(', ') }));
   }
   const ends = group.rows.map(expiryOf).filter((e): e is number => e !== null);
@@ -409,13 +424,15 @@ export function lastUsedOf(group: SecretGroup): number | null {
 export const EXPIRY_WARNING_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type AttentionReason = 'unopened' | 'expiring' | 'expired';
+export type AttentionReason = 'unusable' | 'unopened' | 'expiring' | 'expired';
 
 export type AttentionItem = {
   group: SecretGroup;
   reason: AttentionReason;
   /** The agent that made it (`unopened`). */
   agent?: string | null;
+  /** The backends it is reserved to (`unusable`), as ids. */
+  backends?: string[];
   /** Whole days left (`expiring`), at least 1. */
   days?: number;
   at?: number | null;
@@ -428,6 +445,8 @@ export type AttentionItem = {
 export function attentionItems(groups: readonly SecretGroup[], now: number = Date.now()): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const group of groups) {
+    const dead = group.rows.find(isUnusable);
+    if (dead) items.push({ group, reason: 'unusable', backends: backendConditions(dead), row: dead });
     const expiring = group.rows
       .map((row) => ({ row, at: expiryOf(row) }))
       .filter((e): e is { row: SecretSummary; at: number } => e.at !== null)
@@ -444,7 +463,7 @@ export function attentionItems(groups: readonly SecretGroup[], now: number = Dat
       items.push({ group, reason: 'unopened', agent: createdByAgent(orphan.note), at: orphan.created_at ?? null, row: orphan });
     }
   }
-  const rank: Record<AttentionReason, number> = { unopened: 0, expired: 1, expiring: 2 };
+  const rank: Record<AttentionReason, number> = { unusable: 0, unopened: 1, expired: 2, expiring: 3 };
   return items.sort((a, b) => rank[a.reason] - rank[b.reason] || compareText(a.group.name, b.group.name));
 }
 
@@ -488,13 +507,12 @@ export const MODE_HINT_KEYS: Record<SecretMode, string> = {
   broker: 'secretsPage.usage.brokerHint',
 };
 
-export const BROKER_PRESETS: BrokerPreset[] = ['bearer', 'git', 'header', 'query'];
+export const BROKER_PRESETS: BrokerPreset[] = ['bearer', 'git', 'header'];
 
 export const BROKER_PRESET_LABEL_KEYS: Record<BrokerPreset, string> = {
   bearer: 'secretsPage.brokerPreset.bearer',
   git: 'secretsPage.brokerPreset.git',
   header: 'secretsPage.brokerPreset.header',
-  query: 'secretsPage.brokerPreset.query',
   advanced: 'secretsPage.brokerPreset.advanced',
 };
 
@@ -502,7 +520,6 @@ export const BROKER_PRESET_HINT_KEYS: Record<BrokerPreset, string> = {
   bearer: 'secretsPage.brokerPresetHint.bearer',
   git: 'secretsPage.brokerPresetHint.git',
   header: 'secretsPage.brokerPresetHint.header',
-  query: 'secretsPage.brokerPresetHint.query',
   advanced: 'secretsPage.brokerPresetHint.advanced',
 };
 
@@ -537,9 +554,6 @@ export function parseBrokerSpec(raw: string | BrokerSpec | null | undefined): Br
   const inject = (spec.inject ?? {}) as { kind?: unknown; name?: unknown; template?: unknown };
   const name = typeof inject.name === 'string' ? inject.name : '';
   const template = typeof inject.template === 'string' ? inject.template : '';
-  if (inject.kind === 'query') {
-    return { type: 'http', hosts, inject: { kind: 'query', name, template } };
-  }
   if (inject.kind === 'header' || inject.kind === undefined) {
     return { type: 'http', hosts, inject: { kind: 'header', name, template } };
   }
@@ -552,7 +566,6 @@ export function parseBrokerSpec(raw: string | BrokerSpec | null | undefined): Br
 export function presetFromSpec(spec: BrokerSpec | null): BrokerPreset {
   if (!spec) return 'bearer';
   if (spec.type === 'git') return 'git';
-  if (spec.inject.kind === 'query') return spec.inject.template === VALUE_PLACEHOLDER ? 'query' : 'advanced';
   if (spec.inject.name === DEFAULT_HEADER_NAME && spec.inject.template === BEARER_TEMPLATE) {
     return 'bearer';
   }
@@ -583,7 +596,6 @@ export type UsageEditor = {
   /** Free text, one host per line or comma-separated; parsed by `parseHosts`. */
   brokerHosts: string;
   brokerHeaderName: string;
-  brokerQueryName: string;
   /** The raw spec, edited as JSON only in advanced mode. */
   brokerJson: string;
   /** False when the row is a broker whose stored spec the API didn't return or
@@ -600,8 +612,7 @@ export function usageFromSecret(secret: Pick<SecretSummary, 'mode' | 'broker_spe
     mode: secret.mode,
     brokerPreset: presetFromSpec(spec),
     brokerHosts: spec ? spec.hosts.join('\n') : '',
-    brokerHeaderName: spec && spec.type === 'http' && spec.inject.kind === 'header' ? spec.inject.name : '',
-    brokerQueryName: spec && spec.type === 'http' && spec.inject.kind === 'query' ? spec.inject.name : '',
+    brokerHeaderName: spec && spec.type === 'http' ? spec.inject.name : '',
     brokerJson: spec ? JSON.stringify(spec, null, 2) : '',
     brokerSpecKnown: secret.mode !== 'broker' || spec !== null,
   };
@@ -647,17 +658,10 @@ export function buildBrokerSpec(usage: UsageEditor): BrokerSpec | null {
       inject: { kind: 'header', name: DEFAULT_HEADER_NAME, template: BEARER_TEMPLATE },
     };
   }
-  if (usage.brokerPreset === 'header') {
-    return {
-      type: 'http',
-      hosts,
-      inject: { kind: 'header', name: usage.brokerHeaderName.trim(), template: VALUE_PLACEHOLDER },
-    };
-  }
   return {
     type: 'http',
     hosts,
-    inject: { kind: 'query', name: usage.brokerQueryName.trim(), template: VALUE_PLACEHOLDER },
+    inject: { kind: 'header', name: usage.brokerHeaderName.trim(), template: VALUE_PLACEHOLDER },
   };
 }
 
@@ -673,11 +677,7 @@ export function usageErrorKey(usage: UsageEditor): string | null {
     if (spec.hosts.length === 0) return 'secretsPage.error.brokerHosts';
     if (!spec.hosts.every(isHostname)) return 'secretsPage.error.brokerHostFormat';
     if (spec.type === 'http') {
-      if (!spec.inject.name) {
-        return spec.inject.kind === 'query'
-          ? 'secretsPage.error.brokerQuery'
-          : 'secretsPage.error.brokerHeader';
-      }
+      if (!spec.inject.name) return 'secretsPage.error.brokerHeader';
       if (!spec.inject.template.includes(VALUE_PLACEHOLDER)) return 'secretsPage.error.brokerTemplate';
     }
   }
@@ -688,7 +688,6 @@ export const BROKER_ERROR_KEYS = [
   'secretsPage.error.brokerHosts',
   'secretsPage.error.brokerHostFormat',
   'secretsPage.error.brokerHeader',
-  'secretsPage.error.brokerQuery',
   'secretsPage.error.brokerTemplate',
   'secretsPage.error.brokerJson',
 ] as const;

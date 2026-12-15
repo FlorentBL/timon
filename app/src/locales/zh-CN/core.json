@@ -2865,7 +2865,6 @@
       "brokerHosts": "允许的主机",
       "brokerHostsHint": "每行一个主机名。必须设置允许列表，否则任何智能体都能让 Timon 将密钥发送到任意地址。请填写完整主机名或 .domain 后缀，不要包含协议或路径。",
       "brokerHeader": "请求头名称",
-      "brokerQuery": "查询参数名称",
       "brokerJson": "规范 (JSON)"
     },
     "brokerSpecKept": "已保留原有代理配置。",
@@ -2873,14 +2872,12 @@
     "brokerPreset": {
       "bearer": "Bearer 令牌",
       "header": "自定义请求头",
-      "query": "查询参数",
       "git": "GitHub (git)",
       "advanced": "自定义模板"
     },
     "brokerPresetHint": {
       "bearer": "通过 Authorization 请求头发送：Bearer 后接已存储的值。",
       "header": "通过你指定名称的请求头发送，该请求头只包含已存储的值。",
-      "query": "通过你指定名称的查询参数发送。智能体仍无法看到该值。",
       "git": "Timon 在任务会话的工作树中响应 Git 凭据协议请求。",
       "advanced": "直接编辑规范：类型、主机以及值的注入方式。"
     },
@@ -2890,7 +2887,6 @@
       "brokerHosts": "代理模式至少需要一个允许的主机。",
       "brokerHostFormat": "主机只需填写主机名，不能包含协议、端口、路径或通配符。",
       "brokerHeader": "必须填写请求头名称。",
-      "brokerQuery": "必须填写查询参数名称。",
       "brokerTemplate": "请求头值必须包含 '{{value}}'。",
       "brokerJson": "该 JSON 不是有效的代理规范。"
     },
@@ -2916,6 +2912,8 @@
       "unopened": "由 {agent} 于{when}创建。没有智能体能收到它。",
       "expiring": "{count, plural, other {# 天后到期。}}",
       "expired": "已于 {date} 到期。",
+      "unusable": "无法使用：它经由代理调用，而代理从不提供限定到 {backend} 的密钥。请移除该条件，或改为环境变量。",
+      "fix": "修复",
       "open": "开放给…",
       "extend": "延期"
     },
@@ -2925,10 +2923,9 @@
       "theAgents": "智能体",
       "withOwnValue": "{base} · {who} 使用单独的值",
       "withOwnValues": "{base} · {count} 个单独的值",
-      "allOnBackend": "{backend} 上的所有任务",
-      "onlyOn": "仅限 {backend}",
       "usedByTimonFor": "Timon 为{who}使用",
-      "usedByTimonForOn": "Timon 为 {backend} 上的{who}使用",
+      "reservedFor": "仅限 {backend} 后端的凭据使用（不会进入智能体的环境）",
+      "unusable": "无法使用：经由代理调用，但仅限 {backend} 后端的凭据使用",
       "neverShown": "从不显示",
       "until": "直到 {date}",
       "expiredOn": "{date} 已到期"
@@ -2938,7 +2935,8 @@
       "apartAndGeneral": "{who} 使用自己的值，其他智能体都收到通用值。",
       "apartOnly": "收到者：{who}。其他智能体收不到。",
       "nobody": "没有人收到：只有 Timon 保管。",
-      "onBackend": "仅限 {backend}。",
+      "onBackend": "仅限 {backend} 后端的凭据使用，不会进入智能体的环境。",
+      "unusable": "无法使用：Timon 通过代理调用，而代理从不提供限定到某个后端（{backend}）的密钥。请移除后端条件，或将其作为环境变量使用。",
       "until": "直到 {date}。",
       "expired": "自 {date} 起不再分发。"
     },
@@ -2989,14 +2987,14 @@
     "condition": {
       "addTitle": "添加条件",
       "extendTitle": "延期",
-      "backendKind": "仅限某个后端",
+      "backendKind": "仅限某个后端的凭据",
       "expiryKind": "直到某天",
-      "backendHint": "密钥只会到达该后端的进程。",
+      "backendHint": "只有该后端自己的进程会通过配置档案的凭据收到它。它不会进入智能体的环境，代理也不会提供它。",
       "expiryHint": "过了这一天，没有人再能收到。",
       "forValue": "针对哪个值",
       "add": "添加",
       "extend": "延期",
-      "onlyOn": "仅限 {backend}",
+      "onlyOn": "仅限 {backend} 的凭据",
       "until": "直到 {date}"
     },
     "history": {

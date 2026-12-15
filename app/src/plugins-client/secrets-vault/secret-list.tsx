@@ -91,7 +91,7 @@ export function SecretList({
               <SectionTitle>{t('secretsPage.attention.title')}</SectionTitle>
               <ul className="m-0 flex list-none flex-col p-0">
                 {todo.map((item) => (
-                  <AttentionLine key={`${item.group.name}:${item.reason}`} item={item} onOpen={onOpen} onExtend={onExtend} />
+                  <AttentionLine key={`${item.group.name}:${item.reason}`} item={item} env={env} onOpen={onOpen} onExtend={onExtend} />
                 ))}
               </ul>
             </section>
@@ -159,15 +159,19 @@ function SecretLine({ group, env, onOpen }: { group: SecretGroup; env: VaultEnv;
 
 function AttentionLine({
   item,
+  env,
   onOpen,
   onExtend,
 }: {
   item: AttentionItem;
+  env: VaultEnv;
   onOpen: (name: string) => void;
   onExtend: (item: AttentionItem) => void;
 }): React.ReactElement {
   const detail =
-    item.reason === 'unopened'
+    item.reason === 'unusable'
+      ? t('secretsPage.attention.unusable', { backend: (item.backends ?? []).map(env.backendName).join(', ') })
+      : item.reason === 'unopened'
       ? t('secretsPage.attention.unopened', {
           agent: item.agent ?? '',
           when: item.at ? formatRelativeTime(item.at) : '',
@@ -182,9 +186,9 @@ function AttentionLine({
         <div className="break-all font-mono text-[13.5px] font-medium">{item.group.name}</div>
         <div className="mt-0.5 text-[13px] text-muted-foreground">{detail}</div>
       </div>
-      {item.reason === 'unopened' ? (
+      {item.reason === 'unusable' || item.reason === 'unopened' ? (
         <Button size="sm" variant="secondary" onClick={() => onOpen(item.group.name)}>
-          {t('secretsPage.attention.open')}
+          {t(item.reason === 'unusable' ? 'secretsPage.attention.fix' : 'secretsPage.attention.open')}
         </Button>
       ) : (
         <Button size="sm" variant="secondary" onClick={() => onExtend(item)}>

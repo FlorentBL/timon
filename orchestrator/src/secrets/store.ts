@@ -47,11 +47,13 @@ import {
   isSecretMode,
   isValidSecretName,
   secretScopeIgnoringExpiry,
+  unusableReason,
   type CanonicalScope,
   type SecretCondition,
   type SecretGrant,
   type SecretMode,
   type SecretTarget,
+  type UnusableReason,
 } from './resolve.js';
 
 export type SecretStoreErrorCode =
@@ -63,6 +65,12 @@ export type SecretStoreErrorCode =
   | 'invalid-scope'
   /** `mode: 'broker'` without the spec that says what the daemon may call (§6.2). */
   | 'broker-spec-required'
+  /**
+   * `mode: 'broker'` with a backend condition: a backend-reserved secret only
+   * enters that backend's own process, and the broker never serves it, so
+   * nothing could ever use it.
+   */
+  | 'broker-backend-condition'
   /** No row with this id. */
   | 'not-found'
   /** A value was expected and none was given. */
@@ -100,11 +108,15 @@ export interface PublicSecret {
   configured: boolean;
   note: string | null;
   broker_spec: string | null;
+  /** Present when nothing can ever use this secret as it is stored: see `unusableReason`. */
+  unusable?: true;
+  unusable_reason?: UnusableReason;
   created_at: number;
   updated_at: number;
 }
 
 export function toPublicSecret(row: SecretWithGrants): PublicSecret {
+  const unusable = unusableReason(row);
   return {
     id: row.id,
     name: row.name,
@@ -116,6 +128,7 @@ export function toPublicSecret(row: SecretWithGrants): PublicSecret {
     configured: row.value_enc.length > 0,
     note: row.note,
     broker_spec: row.broker_spec,
+    ...(unusable ? { unusable: true as const, unusable_reason: unusable } : {}),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -272,6 +285,27 @@ function assertMode(mode: string, brokerSpec: string | null | undefined): assert
   }
 }
 
+/**
+ * A secret reserved to a backend is only handed to that backend's process,
+ * through a profile's credentials; the broker strips the backend (see
+ * `resolveBrokerSecret`). In `broker` mode the pair would be a secret nothing
+ * can use, so a write may not produce it. A row already in that state can still
+ * be edited for something else, or fixed: only a write that brings the pair
+ * about, or changes its backend, is refused.
+ */
+function assertBrokerBackendCompatible(
+  before: { mode: string; conditions: readonly SecretCondition[] } | null,
+  after: { mode: string; conditions: readonly SecretCondition[] },
+): void {
+  const backends = (list: readonly SecretCondition[]) => list.filter((c) => c.kind === 'backend').map((c) => c.ref).sort().join('\0');
+  if (after.mode !== 'broker' || backends(after.conditions) === '') return;
+  if (before && before.mode === 'broker' && backends(before.conditions) === backends(after.conditions)) return;
+  throw new SecretStoreError(
+    'broker-backend-condition',
+    'A secret used through the broker cannot be reserved to a backend: nothing could use it. Remove the backend condition, or switch the secret to inject.',
+  );
+}
+
 function normalizeBrokerSpec(spec: unknown): string | null {
   if (spec === undefined || spec === null || spec === '') return null;
   return typeof spec === 'string' ? spec : JSON.stringify(spec);
@@ -375,6 +409,7 @@ export function createSecret(input: CreateSecretInput): PublicSecret {
   const split = splitScopes(input.grants ?? []);
   const grants = split.grants;
   const conditions = normalizeConditions([...split.backends, ...(input.conditions ?? [])]);
+  assertBrokerBackendCompatible(null, { mode, conditions });
   assertNoNameScopeConflict(input.name, grants, undefined, conditions);
   const key = vaultKey();
   const id = randomUUID();
@@ -462,6 +497,7 @@ export function updateSecret(id: string, patch: UpdateSecretInput): PublicSecret
   const wantedScopes = patch.grants !== undefined ? splitScopes(patch.grants) : undefined;
   const wantedGrants = wantedScopes ? wantedScopes.grants : current.grants;
   const wantedConditions = patchedConditions(current.conditions, patch);
+  assertBrokerBackendCompatible(current, { mode, conditions: wantedConditions ?? current.conditions });
   assertNoNameScopeConflict(name, wantedGrants, id, wantedConditions ?? current.conditions);
 
   let value_enc: string | undefined;
@@ -564,7 +600,10 @@ export function addSecretCondition(id: string, condition: SecretCondition): Publ
   const current = dbApi.getSecret(id);
   if (!current) throw new SecretStoreError('not-found', `unknown secret: ${id}`);
   const [valid] = normalizeConditions([condition]);
-  if (valid!.kind === 'backend') assertNoNameScopeConflict(current.name, [], id, [valid!]);
+  if (valid!.kind === 'backend') {
+    assertBrokerBackendCompatible(current, { mode: current.mode, conditions: [...current.conditions, valid!] });
+    assertNoNameScopeConflict(current.name, [], id, [valid!]);
+  }
   if (valid!.kind === 'expires_at') dbApi.setSecretExpiry(id, Number(valid!.ref));
   else dbApi.addSecretCondition(id, valid!.kind, valid!.ref);
   return toPublicSecret(dbApi.getSecret(id)!);

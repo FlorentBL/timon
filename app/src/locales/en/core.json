@@ -2703,7 +2703,6 @@
       "brokerHosts": "Allowed hosts",
       "brokerHostsHint": "One hostname per line. Required: without an allowlist any agent could have Timon send the key anywhere. Exact hostname or .domain suffix, no scheme and no path.",
       "brokerHeader": "Header name",
-      "brokerQuery": "Query parameter name",
       "brokerJson": "Specification (JSON)"
     },
     "brokerSpecKept": "Broker configuration kept as stored.",
@@ -2711,14 +2710,12 @@
     "brokerPreset": {
       "bearer": "Bearer token",
       "header": "Custom header",
-      "query": "Query parameter",
       "git": "GitHub (git)",
       "advanced": "Custom template"
     },
     "brokerPresetHint": {
       "bearer": "Sent as an Authorization header: Bearer plus the stored value.",
       "header": "Sent as a header you name, with the stored value as its only content.",
-      "query": "Sent as a query parameter you name. The agent still never sees the value.",
       "git": "Timon answers git's credential protocol inside mission worktrees.",
       "advanced": "Edit the specification directly: type, hosts, and how the value is injected."
     },
@@ -2728,7 +2725,6 @@
       "brokerHosts": "A broker needs at least one allowed host.",
       "brokerHostFormat": "A host is a hostname alone: no scheme, no port, no path, no wildcard.",
       "brokerHeader": "The header name is required.",
-      "brokerQuery": "The query parameter name is required.",
       "brokerTemplate": "The header value must contain '{{value}}'.",
       "brokerJson": "This JSON is not a valid broker specification."
     },
@@ -2754,6 +2750,8 @@
       "unopened": "Created by {agent} {when}. No agent receives it.",
       "expiring": "{count, plural, one {Expires in # day.} other {Expires in # days.}}",
       "expired": "Ended on {date}.",
+      "unusable": "Cannot be used: it goes through the broker, which never serves a secret reserved to {backend}. Remove the condition or switch to an environment variable.",
+      "fix": "Fix",
       "open": "Open to…",
       "extend": "Extend"
     },
@@ -2763,10 +2761,9 @@
       "theAgents": "the agents",
       "withOwnValue": "{base} · a separate value for {who}",
       "withOwnValues": "{base} · {count} separate values",
-      "allOnBackend": "Every mission on {backend}",
-      "onlyOn": "Only on {backend}",
       "usedByTimonFor": "Used by Timon for {who}",
-      "usedByTimonForOn": "Used by Timon for {who} on {backend}",
+      "reservedFor": "Reserved for the {backend} backend’s credentials (not in the agents’ environment)",
+      "unusable": "Cannot be used: brokered, but reserved for the {backend} backend’s credentials",
       "neverShown": "never shown",
       "until": "Until {date}",
       "expiredOn": "Ended on {date}"
@@ -2776,7 +2773,8 @@
       "apartAndGeneral": "Their own value goes to {who}. Every other agent receives the general value.",
       "apartOnly": "Received by {who}. No other agent receives it.",
       "nobody": "Nobody receives it: only Timon holds it.",
-      "onBackend": "Only on {backend}.",
+      "onBackend": "Reserved for the {backend} backend’s credentials. It does not enter the agents’ environment.",
+      "unusable": "Cannot be used: Timon calls through the broker, which never serves a secret reserved to a backend ({backend}). Remove the backend condition, or use it as an environment variable.",
       "until": "Until {date}.",
       "expired": "No longer delivered since {date}."
     },
@@ -2827,14 +2825,14 @@
     "condition": {
       "addTitle": "Add a condition",
       "extendTitle": "Extend",
-      "backendKind": "Only on a backend",
+      "backendKind": "Reserved for a backend’s credentials",
       "expiryKind": "Until a date",
-      "backendHint": "The secret reaches only the processes of this backend.",
+      "backendHint": "Only this backend’s own process receives it, through the credentials of a profile. It does not enter the agents’ environment, and the broker never serves it.",
       "expiryHint": "After this day nobody receives it.",
       "forValue": "For which value",
       "add": "Add",
       "extend": "Extend",
-      "onlyOn": "Only on {backend}",
+      "onlyOn": "{backend} credentials only",
       "until": "Until {date}"
     },
     "history": {

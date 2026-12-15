@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import en from '../locales/en/core.json';
 import {
+  BROKER_PRESETS,
   attentionItems,
   withoutAttention,
   backendConditions,
@@ -107,15 +108,22 @@ test('one line per name, the sentence of the mock-up', () => {
   assert.equal(describeGroup(telegram, tEn, WITH_OPTS), 'Timon only');
 
   const openai = groupSecrets([
-    row({ id: 'o', name: 'OPENAI_API_KEY', mode: 'broker', grants: [everyone], conditions: [{ kind: 'backend', ref: 'codex' }] }),
+    row({ id: 'o', name: 'OPENAI_API_KEY', mode: 'broker', grants: [everyone] }),
+  ])[0]!;
+  assert.equal(describeGroup(openai, tEn, WITH_OPTS), 'Used by Timon for the agents · never shown');
+
+  // Injected and reserved to a backend: it enters that backend's own process, not the agents' environment.
+  const codex = groupSecrets([
+    row({ id: 'c', name: 'OPENAI_API_KEY', grants: [everyone], conditions: [{ kind: 'backend', ref: 'codex' }] }),
   ])[0]!;
   assert.equal(
-    describeGroup(openai, tEn, { ...WITH_OPTS, backendName: (id) => (id === 'codex' ? 'Codex' : id) }),
-    'Used by Timon for the agents on Codex · never shown',
+    describeGroup(codex, tEn, { ...WITH_OPTS, backendName: (id) => (id === 'codex' ? 'Codex' : id) }),
+    'All agents · Reserved for the Codex backend’s credentials (not in the agents’ environment)',
   );
+  assert.ok(!/agents on/i.test(describeGroup(codex, tEn, WITH_OPTS)), 'never "for the agents on <backend>"');
 });
 
-test('several own values are counted, a reservation without recipient reads "every mission on…"', () => {
+test('several own values are counted, a reservation without recipient is the backend\'s credentials', () => {
   const many = groupSecrets([
     row({ id: '1', grants: [everyone] }),
     row({ id: '2', grants: [{ scope_kind: 'project', scope_ref: 'a' }] }),
@@ -124,13 +132,13 @@ test('several own values are counted, a reservation without recipient reads "eve
   assert.equal(describeGroup(many, tEn, WITH_OPTS), 'All agents · 2 separate values');
 
   const reserved = groupSecrets([row({ id: 'r', name: 'LLM_KEY', conditions: [{ kind: 'backend', ref: 'llmtr' }] })])[0]!;
-  assert.equal(describeGroup(reserved, tEn, WITH_OPTS), 'Every mission on llmtr');
+  assert.equal(describeGroup(reserved, tEn, WITH_OPTS), 'Reserved for the llmtr backend’s credentials (not in the agents’ environment)');
 });
 
 test('conditions end the sentence: a backend, an end date, an ended secret', () => {
   const end = NOW + 40 * DAY;
   const g = groupSecrets([row({ id: 'c', grants: [everyone], conditions: [{ kind: 'backend', ref: 'claude' }, { kind: 'expires_at', ref: String(end) }] })])[0]!;
-  assert.equal(describeGroup(g, tEn, WITH_OPTS), `All agents · Only on claude · Until ${day(end)}`);
+  assert.equal(describeGroup(g, tEn, WITH_OPTS), `All agents · Reserved for the claude backend’s credentials (not in the agents’ environment) · Until ${day(end)}`);
   const ended = groupSecrets([row({ id: 'e', grants: [everyone], expires_at: NOW - DAY })])[0]!;
   assert.equal(describeGroup(ended, tEn, WITH_OPTS), `All agents · Ended on ${day(NOW - DAY)}`);
 });
@@ -143,7 +151,7 @@ test('the summary at the bottom of the Access tab adds the sheet up', () => {
   ])[0]!;
   assert.equal(
     summarizeGroup(g, tEn, { formatDay: day, now: NOW }),
-    `Their own value goes to the project timonteam. Every other agent receives the general value. Only on claude. Until ${day(end)}.`,
+    `Their own value goes to the project timonteam. Every other agent receives the general value. Reserved for the claude backend’s credentials. It does not enter the agents’ environment. Until ${day(end)}.`,
   );
   assert.equal(summarizeGroup(groupSecrets([row({ id: 'x' })])[0]!, tEn, { formatDay: day }), 'Nobody receives it: only Timon holds it.');
 });
@@ -257,9 +265,6 @@ test('each template produces the matching spec, and the JSON only in advanced mo
   assert.deepEqual(buildBrokerSpec({ ...usage, brokerPreset: 'header', brokerHeaderName: ' X-Api-Key ' }), {
     type: 'http', hosts: ['api.github.com'], inject: { kind: 'header', name: 'X-Api-Key', template: '{{value}}' },
   });
-  assert.deepEqual(buildBrokerSpec({ ...usage, brokerPreset: 'query', brokerQueryName: 'token' }), {
-    type: 'http', hosts: ['api.github.com'], inject: { kind: 'query', name: 'token', template: '{{value}}' },
-  });
   const advanced = setUsagePreset(usage, 'advanced');
   assert.deepEqual(JSON.parse(advanced.brokerJson), BEARER, 'the JSON starts from what the templates build');
   const custom = { ...advanced, brokerJson: JSON.stringify({ ...BEARER, inject: { kind: 'header', name: 'Authorization', template: 'token {{value}}' } }) };
@@ -279,7 +284,6 @@ test('an incomplete broker is refused before it reaches the API', () => {
   assert.equal(usageErrorKey(brokerUsage({ brokerHosts: '' })), 'secretsPage.error.brokerHosts');
   assert.equal(usageErrorKey(brokerUsage({ brokerHosts: 'https://api.example.com/v1' })), 'secretsPage.error.brokerHostFormat');
   assert.equal(usageErrorKey(brokerUsage({ brokerPreset: 'header', brokerHeaderName: '' })), 'secretsPage.error.brokerHeader');
-  assert.equal(usageErrorKey(brokerUsage({ brokerPreset: 'query', brokerQueryName: ' ' })), 'secretsPage.error.brokerQuery');
   assert.equal(usageErrorKey(brokerUsage({ brokerPreset: 'git', brokerHosts: '' })), 'secretsPage.error.brokerHosts');
   assert.equal(usageErrorKey(brokerUsage()), null);
 });
@@ -372,4 +376,43 @@ test('the backends a condition can name: every installed one first, never an acc
 test('the journals of the values of a name merge, newest first', () => {
   const entry = (id: number, at: number): SecretAccessEntry => ({ id, secret_id: 's', name: 'N', mission_id: null, agent: null, at, kind: 'inject', outcome: 'ok', detail: null });
   assert.deepEqual(mergeAccess([[entry(1, 10), entry(2, 30)], [entry(3, 20)]]).map((e) => e.id), [2, 3, 1]);
+});
+
+test('the broker templates no longer offer a query parameter', () => {
+  assert.deepEqual(BROKER_PRESETS, ['bearer', 'git', 'header']);
+  // The daemon only injects into a header: a stored query spec is kept as is, never rebuilt.
+  assert.equal(parseBrokerSpec(JSON.stringify({ type: 'http', hosts: ['x.io'], inject: { kind: 'query', name: 'k', template: '{{value}}' } })), null);
+});
+
+test('a date alone expires at the end of that day in local time; a day that does not exist is refused', () => {
+  assert.equal(endOfDay('2026-12-31'), new Date(2026, 11, 31, 23, 59, 59, 999).getTime());
+  assert.equal(endOfDay('2027-02-31'), null);
+  assert.equal(endOfDay('2027-13-01'), null);
+});
+
+test('a brokered secret reserved to a backend is unusable: said in the sentence, the summary and "to handle"', () => {
+  const dead = groupSecrets([
+    row({ id: 'd', name: 'DEAD_KEY', mode: 'broker', grants: [everyone], conditions: [{ kind: 'backend', ref: 'codex' }] }),
+  ])[0]!;
+  assert.equal(describeGroup(dead, tEn, WITH_OPTS), 'Cannot be used: brokered, but reserved for the codex backend’s credentials');
+  assert.match(summarizeGroup(dead, tEn, { formatDay: day }), /^Every agent receives the general value\. Cannot be used: .*broker.*\(codex\)/);
+  const items = attentionItems([dead], NOW);
+  assert.deepEqual(items.map((i) => [i.group.name, i.reason, i.backends]), [['DEAD_KEY', 'unusable', ['codex']]]);
+
+  // The daemon's own flag is enough, whatever the conditions say.
+  const flagged = groupSecrets([row({ id: 'f', name: 'FLAGGED', mode: 'broker', grants: [everyone], unusable: true })])[0]!;
+  assert.equal(attentionItems([flagged], NOW)[0]!.reason, 'unusable');
+  // inject + backend condition stays a normal reservation.
+  const fine = groupSecrets([row({ id: 'i', name: 'FINE', grants: [everyone], conditions: [{ kind: 'backend', ref: 'codex' }] })])[0]!;
+  assert.deepEqual(attentionItems([fine], NOW), []);
+});
+
+test('the sheet of a secret says what a backend condition does, in every language', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  for (const tag of readdirSync(new URL('../locales', import.meta.url)).filter((t) => !t.startsWith('.'))) {
+    const core = JSON.parse(readFileSync(new URL(`../locales/${tag}/core.json`, import.meta.url), 'utf8')) as { secretsPage: { condition: { backendHint: string }; phrase: Record<string, string> } };
+    assert.ok(core.secretsPage.condition.backendHint.length > 20, `${tag}: backendHint`);
+    assert.equal(core.secretsPage.phrase['usedByTimonForOn'], undefined, `${tag}: the false phrase is gone`);
+    assert.ok(core.secretsPage.phrase['reservedFor']!.includes('{backend}'), `${tag}: reservedFor`);
+  }
 });
