@@ -153,8 +153,8 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, PluginMissionError,
-  type MissionControlCallerScope, type PluginMissionForkInput,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseSpawnImages,
+  PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
 import {
@@ -1528,14 +1528,16 @@ export function createPluginContext(
       async spawn(input: PluginMissionInput): Promise<string> {
         assert('missions:spawn');
         assertMaySpawn(id, currentPluginViewer(id));
+        const { images: rawImages, ...mission } = input;
+        const images = parseSpawnImages(rawImages);
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
-        await assertReadOnlySpawn(input.agent, input);
-        assertMayLaunchOn(input.agent, currentPluginViewer(id));
-        assertSpawnOverrides(input.agent, input, currentPluginViewer(id));
-        const remote = await assertRemoteSpawn(input);
+        await assertReadOnlySpawn(mission.agent, mission);
+        assertMayLaunchOn(mission.agent, currentPluginViewer(id));
+        assertSpawnOverrides(mission.agent, mission, currentPluginViewer(id));
+        const remote = await assertRemoteSpawn(mission);
         assertSpawnAllowed(id);
         // `channel` is ENFORCED and never taken from the caller: this makes a
         // mission triggered by a plugin traceable back to it. Owner follows
@@ -1544,10 +1546,11 @@ export function createPluginContext(
         // after `input`: a plugin cannot file its mission under a mission that
         // did not call it.
         // `remote` is the parsed origin or nothing: never the caller's object as given.
-        const { remote: _given, ...rest } = input;
+        const { remote: _given, ...rest } = mission;
         try {
           return await host.missions.spawn({
             ...rest,
+            ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
             ownerUserId: currentPluginOwnerUserId(id),
@@ -2304,20 +2307,31 @@ export function daemonHost(ctx: Context): PluginHost {
       async spawn(input) {
         const { spawnAgent } = await import('../agent.js');
         // The read-only mark rides in the source, read again at every turn (`read-only-mission.ts`).
-        const { readOnlySourceMeta } = await import('../read-only-mission.js');
-        const meta = input.readOnly === true ? readOnlySourceMeta(input.meta) : input.meta;
+        const { readOnlySourceMeta, READ_ONLY_META_KEY } = await import('../read-only-mission.js');
+        const meta = input.readOnly ? readOnlySourceMeta(input.meta, input.readOnly) : input.meta;
+        // A plugin's free metadata cannot grant a read-only exception on its own.
+        if (!input.readOnly && meta && typeof meta === 'object' && Object.hasOwn(meta, READ_ONLY_META_KEY)) {
+          throw new PluginMissionError('invalid', 'Use the readOnly spawn option to set read-only permissions');
+        }
+        // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
+        // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
+        const remoteOrigin = input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null);
+        // Remote work may only read and notify: it never holds the operator's GitHub account to write issues.
+        if (remoteOrigin && typeof input.readOnly === 'object') {
+          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations');
+        }
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
-          // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
-          // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
-          remoteOrigin: input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null),
+          remoteOrigin,
           // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
-          ...(input.readOnly === true ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
+          // Either form of `readOnly`: a scoped one is no less read-only.
+          ...(input.readOnly ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,
           extraMcpServers: input.extraMcp,
           extraAllowedTools: input.allow,
+          images: input.images ? [...input.images] : undefined,
           traceId: typeof (input.meta as { trace_id?: unknown } | null)?.trace_id === 'string'
             ? (input.meta as { trace_id: string }).trace_id
             : null,

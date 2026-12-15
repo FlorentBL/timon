@@ -255,7 +255,7 @@ export type {
   PluginMissionFork, PluginMissionForkInput, PluginMissionOrigin, PluginMissionSearchFilter,
   PluginMissionSearchResult, PluginMissionSendResult, PluginMissionSpawnOverrides,
   PluginMissionStartedEvent, PluginMissionSummary, PluginMissionTranscriptDeltaEvent,
-  PluginMissionTranscriptEvent, PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent,
+  PluginMissionTranscriptEvent, PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent, PluginReadOnlyMissionOptions,
   PluginStopReport, PluginStopScope, PluginTraceOptions,
 } from './contract/missions.js';
 
