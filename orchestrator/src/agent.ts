@@ -2588,7 +2588,7 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  journalInjectedSecrets({ missionId, agent: agentName, injected: vault?.injected ?? [] });
+  journalInjectedSecrets({ missionId, agent: agentName, injected: vault?.injected ?? [], expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
   trackMissionProcess(proc, missionId, { dir: missionProcessDir(TIMON_HOME), host });

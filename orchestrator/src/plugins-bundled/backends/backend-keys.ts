@@ -5,7 +5,7 @@
  *
  * Such a key used to be stored with a `global` grant, so it entered the vault
  * slice of every trusted mission, whatever backend it ran on. It is now stored
- * with `backend:<id>` alone: it enters that backend's process and nothing else
+ * with a `backend` condition (`<id>`) alone: it enters that backend's process and nothing else
  * (`secrets/resolve.ts`). Keys stored before are moved over at boot, but only
  * when the backend's ownership is certain; anything else is left as it is and
  * the operator is asked.
@@ -13,7 +13,7 @@
 import { daemonMessage } from '../../daemon-message.js';
 import { dbApi, type SecretWithGrants } from '../../db.js';
 import { vaultEnabled } from '../../secrets/availability.js';
-import type { SecretGrant } from '../../secrets/resolve.js';
+import type { SecretCondition } from '../../secrets/resolve.js';
 import { formatSecretScope, updateSecret } from '../../secrets/store.js';
 import { listLocalBackends, secretNamesOf, type LocalBackend } from '../../backends/local-profiles.js';
 
@@ -36,16 +36,16 @@ export function ownerNote(id: string): string {
   return `backend:${id}`;
 }
 
-/** The reservation a key of backend `id` carries — its only grant when created. */
-export function backendKeyGrant(id: string): SecretGrant {
-  return { scope_kind: 'backend', scope_ref: id };
+/** The reservation a key of backend `id` carries — its only condition, and no recipient, when created. */
+export function backendKeyCondition(id: string): SecretCondition {
+  return { kind: 'backend', ref: id };
 }
 
 /**
  * What the migration does with one entry this surface created:
- *  - `reserved`: already carries `backend:<id>` — nothing to do, whatever else
- *    it carries (the operator chose);
- *  - `migrate`: exactly the `global` grant the form used to write — the only
+ *  - `reserved`: already carries the `backend` condition for `<id>` — nothing to
+ *    do, whatever else it carries (the operator chose);
+ *  - `migrate`: exactly the `everyone` grant the form used to write — the only
  *    shape whose meaning is certain, replaced by the reservation;
  *  - `daemon-only`: no grant — it reached no mission, nothing to close;
  *  - `ambiguous`: anything else (a project, an agent, another backend added by
@@ -53,10 +53,13 @@ export function backendKeyGrant(id: string): SecretGrant {
  */
 export type KeyVerdict = 'reserved' | 'migrate' | 'daemon-only' | 'ambiguous';
 
-export function classifyBackendKey(row: Pick<SecretWithGrants, 'grants'>, id: string): KeyVerdict {
-  if (row.grants.some((grant) => grant.scope_kind === 'backend' && grant.scope_ref === id)) return 'reserved';
+export function classifyBackendKey(row: Pick<SecretWithGrants, 'grants'> & { conditions?: readonly SecretCondition[] }, id: string): KeyVerdict {
+  const backends = (row.conditions ?? []).filter((c) => c.kind === 'backend');
+  if (backends.some((c) => c.ref === id)) return 'reserved';
+  // Reserved to another backend: it reaches that one's missions, which is not ours to judge.
+  if (backends.length > 0) return 'ambiguous';
   if (row.grants.length === 0) return 'daemon-only';
-  if (row.grants.length === 1 && row.grants[0]!.scope_kind === 'global') return 'migrate';
+  if (row.grants.length === 1 && row.grants[0]!.scope_kind === 'everyone') return 'migrate';
   return 'ambiguous';
 }
 
@@ -73,12 +76,12 @@ export function ownedBackendKeys(entry: Pick<LocalBackend, 'id' | 'profile'>, ro
   return rows.filter((row) => row.name === name && row.note === ownerNote(entry.id));
 }
 
-/** Replaces the legacy `global` grant of an owned entry by the reservation.
+/** Replaces the `everyone` grant of an owned entry by the reservation.
  *  False when the entry is not in that exact shape, or the vault refused. */
 export function reserveBackendKey(id: string, row: SecretWithGrants): boolean {
   if (classifyBackendKey(row, id) !== 'migrate') return false;
   try {
-    updateSecret(row.id, { grants: [backendKeyGrant(id)] });
+    updateSecret(row.id, { grants: [], conditions: [...row.conditions, backendKeyCondition(id)] });
     return true;
   } catch (err) {
     console.warn(`[backends] key of ${id} kept as it is: ${(err as Error).message}`);
@@ -139,7 +142,7 @@ function askAboutSharedKey(id: string, row: SecretWithGrants): void {
         title: `The key of backend \`${id}\` is still shared outside it`,
         body: `\`${row.name}\` was created for backend \`${id}\` and is now granted to ${scopes}: `
           + 'it still enters those missions whatever backend they run on. '
-          + `To keep it on this backend only, for the same missions: \`timon secret grant ${row.name} --scope backend:${id}\`. `
+          + `To keep it on this backend only, for the same missions: \`timon secret grant ${row.name} --only-backend ${id}\`. `
           + `To keep sharing it as it is, change its note in the Secrets page: it is then yours, and no longer removed with the backend.`,
         message: daemonMessage('backend_key_shared', { backend: id, name: row.name, scopes }),
         anchor,

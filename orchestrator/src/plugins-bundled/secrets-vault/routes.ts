@@ -34,12 +34,13 @@ import {
   deleteSecret,
   getSecret,
   grantSecret,
+  addSecretCondition,
+  conditionsChangedBy,
   grantsAddedBy,
-  liftsBackendReservation,
-  revokeLiftsBackendReservation,
   importSecretsEnv,
   listSecrets,
-  parseSecretScope,
+  parseScopeSpec,
+  removeSecretCondition,
   provisionSecret,
   readSecretValue,
   rekeyVault,
@@ -47,7 +48,10 @@ import {
   updateSecret,
   type PublicSecret,
 } from '../../secrets/store.js';
-import { PLUGIN_AGENT_PREFIX, type SecretGrant } from '../../secrets/resolve.js';
+import { isSecretConditionKind, type SecretCondition, type SecretGrant } from '../../secrets/resolve.js';
+import { computeEffective } from '../../secrets/effective.js';
+import { pluginSecretTarget } from '../../secrets/plugins.js';
+import { vaultEnabled } from '../../secrets/availability.js';
 import { clearGlobalOnlySecret } from '../../secrets/plugins.js';
 import { rejectIfDenied, rejectUnlessAny, requireSuperadmin, isPersonAuth } from '../../users/identity.js';
 import { GENERATE_ALPHABETS, GENERATE_MAX_LENGTH, GENERATE_MIN_LENGTH } from '../../secrets/generate.js';
@@ -95,17 +99,31 @@ function body(req: Request): Record<string, unknown> {
   return (req.body ?? {}) as Record<string, unknown>;
 }
 
-/** A scope arrives either as `"project:initech"` or as `{scope_kind, scope_ref}`. */
-function scopeOf(value: unknown): SecretGrant | string {
+/**
+ * A scope arrives either as `"project:initech"` or as `{scope_kind, scope_ref}`,
+ * in the current spelling or a legacy one (`global`, `agent:plugin:<id>`,
+ * `backend:<id>`): the store understands all of them.
+ */
+function scopeOf(value: unknown): { scope_kind: string; scope_ref: string | null } | string {
   if (typeof value === 'string') return value;
   const raw = (value ?? {}) as { scope_kind?: unknown; scope_ref?: unknown };
   return {
-    scope_kind: raw.scope_kind as SecretGrant['scope_kind'],
+    scope_kind: String(raw.scope_kind ?? ''),
     scope_ref: typeof raw.scope_ref === 'string' ? raw.scope_ref : null,
   };
 }
 
-function grantsOf(value: unknown): (SecretGrant | string)[] | undefined {
+/** `conditions` arrives as `[{kind, ref}]`; the store validates the kinds and the date. */
+function conditionsOf(value: unknown): SecretCondition[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new SecretStoreError('invalid-scope', 'conditions must be an array');
+  return value.map((raw) => {
+    const c = (raw ?? {}) as { kind?: unknown; ref?: unknown };
+    return { kind: String(c.kind ?? '') as SecretCondition['kind'], ref: typeof c.ref === 'string' ? c.ref : String(c.ref ?? '') };
+  });
+}
+
+function grantsOf(value: unknown): ({ scope_kind: string; scope_ref: string | null } | string)[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new SecretStoreError('invalid-scope', 'grants must be an array');
   return value.map(scopeOf);
@@ -118,9 +136,7 @@ function grantsOf(value: unknown): (SecretGrant | string)[] | undefined {
  */
 function answerPluginCards(name: string, grants: readonly SecretGrant[]): void {
   for (const grant of grants) {
-    if (grant.scope_kind === 'agent' && grant.scope_ref?.startsWith(PLUGIN_AGENT_PREFIX)) {
-      clearGlobalOnlySecret(grant.scope_ref.slice(PLUGIN_AGENT_PREFIX.length), name);
-    }
+    if (grant.scope_kind === 'plugin' && grant.scope_ref) clearGlobalOnlySecret(grant.scope_ref, name);
   }
 }
 
@@ -144,6 +160,13 @@ const PROVISION_BODY = z.object({
   note: z.string().max(200).optional(),
 }).refine((b) => (b.value === undefined) !== (b.generate === undefined), {
   message: 'pass exactly one of value or generate',
+});
+
+const EFFECTIVE_QUERY = z.object({
+  agent: z.string().min(1).max(128).optional(),
+  project: z.string().min(1).max(128).optional(),
+  backend: z.string().min(1).max(128).optional(),
+  plugin: z.string().min(1).max(128).optional(),
 });
 
 const REVEAL_BODY = z.object({ password: z.string().min(1).max(1024) });
@@ -333,6 +356,49 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     res.json({ ok: true, request: out.request });
   });
 
+  /**
+   * "Who receives what" (`secrets/effective.ts`): the answer the injection and
+   * the broker would give, with the runners-up and the secrets of the project
+   * that do not reach the target. Never a value, never an envelope.
+   *
+   * Registered before the router-wide `secrets:manage` guard on purpose: a
+   * mission has no such right and still reads its OWN answer. Two audiences:
+   *  - a mission token sees only the target its token names — agent and
+   *    project from the mission row, the query ignored — and so, in
+   *    `not_received`, only the secrets of its own project;
+   *  - anyone else needs `secrets:manage` and may ask about any target.
+   */
+  router.get('/api/secrets/effective', (req, res) => {
+    if (!req.auth) { res.status(401).json({ error: 'unauthorized' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    let target: { agent: string | null; project: string | null; backend: string | null };
+    if (req.auth.kind === 'api-token' && req.auth.missionId) {
+      // Own target only. No backend either: the vault slice a mission receives
+      // is never a backend's process (`SecretTarget.backend`).
+      const caller = callerFromRequest(req);
+      target = { agent: caller.agent ?? null, project: caller.project ?? null, backend: null };
+    } else {
+      if (rejectIfDenied(req, res, 'secrets:manage')) return;
+      const parsed = EFFECTIVE_QUERY.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json(apiError('invalid_request', 'expected agent, project, backend or plugin as short strings'));
+        return;
+      }
+      const q = parsed.data;
+      if (q.plugin && (q.agent || q.project || q.backend)) {
+        res.status(400).json(apiError('invalid_request', 'plugin cannot be combined with agent, project or backend'));
+        return;
+      }
+      target = q.plugin
+        ? { agent: pluginSecretTarget(q.plugin).agent ?? null, project: null, backend: null }
+        : { agent: q.agent ?? null, project: q.project ?? null, backend: q.backend ?? null };
+    }
+    try {
+      if (!vaultEnabled()) { res.json({ effective: [], not_received: [] }); return; }
+      res.json(computeEffective({ secrets: dbApi.listSecrets(), target, lastUsed: dbApi.secretLastUsed() }));
+    } catch (e) { fail(res, e); }
+  });
+
   // One guard for the REST of the vault — not per route — so a path added later
   // is closed by default. grants / rekey then refuse non-superadmins below.
   router.use('/api/secrets', (req, res, next) => {
@@ -375,14 +441,16 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
   // superadmin-only on `/:id/grants`; without the same check here, a
   // `secrets:manage` holder would grant through the editor's PUT what the
   // grant route refuses them (TODO #597). Resending the grants a secret
-  // already has, or dropping some, is not a decision and stays open — except
-  // lifting a reservation to a backend, which widens the key (TODO #600).
+  // already has, or dropping some, is not a decision and stays open. Any
+  // change to its conditions is one (TODO #600): withdrawing a backend
+  // reservation or an expiry widens the key.
   router.post('/api/secrets', (req, res) => {
     const b = body(req);
     try {
       const grants = grantsOf(b['grants']);
+      const conditions = conditionsOf(b['conditions']);
       const added = grants ? grantsAddedBy(null, grants) : [];
-      if (added.length > 0 && !requireSuperadmin(req, res)) return;
+      if ((added.length > 0 || conditionsChangedBy(null, { grants, conditions })) && !requireSuperadmin(req, res)) return;
       const secret: PublicSecret = createSecret({
         name: String(b['name'] ?? ''),
         value: str(b['value']) ?? '',
@@ -390,6 +458,7 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
         broker_spec: b['broker_spec'],
         note: str(b['note']) ?? null,
         grants,
+        conditions,
       });
       answerPluginCards(secret.name, added);
       res.status(201).json(secret);
@@ -401,9 +470,12 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     const id = String(req.params['id'] ?? '');
     try {
       const grants = grantsOf(b['grants']);
+      const conditions = conditionsOf(b['conditions']);
       const added = grants ? grantsAddedBy(id, grants) : [];
-      const widens = added.length > 0 || (!!grants && liftsBackendReservation(id, grants));
-      if (widens && !requireSuperadmin(req, res)) return;
+      // Adding, moving or withdrawing a condition is the operator's call too:
+      // dropping one widens the key (a backend reservation, an expiry).
+      const decides = added.length > 0 || conditionsChangedBy(id, { grants, conditions });
+      if (decides && !requireSuperadmin(req, res)) return;
       const secret = updateSecret(id, {
         ...(b['value'] === undefined ? {} : { value: str(b['value']) ?? '' }),
         ...(b['name'] === undefined ? {} : { name: String(b['name']) }),
@@ -411,6 +483,7 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
         ...(b['broker_spec'] === undefined ? {} : { broker_spec: b['broker_spec'] }),
         ...(b['note'] === undefined ? {} : { note: str(b['note']) ?? null }),
         ...(grants === undefined ? {} : { grants }),
+        ...(conditions === undefined ? {} : { conditions }),
       });
       answerPluginCards(secret.name, added);
       res.json(secret);
@@ -488,7 +561,9 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     try {
       const scope = scopeOf(body(req)['scope'] ?? body(req));
       const secret = grantSecret(String(req.params['id'] ?? ''), scope);
-      answerPluginCards(secret.name, [typeof scope === 'string' ? parseSecretScope(scope) : scope]);
+      const parsed = typeof scope === 'string' ? parseScopeSpec(scope) : undefined;
+      if (parsed && 'grant' in parsed) answerPluginCards(secret.name, [parsed.grant]);
+      else if (!parsed) answerPluginCards(secret.name, secret.grants.filter((g) => g.scope_kind === 'plugin'));
       res.json(secret);
     } catch (e) { fail(res, e); }
   });
@@ -497,8 +572,33 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     try {
       const scope = req.query['scope'] !== undefined ? String(req.query['scope']) : scopeOf(body(req)['scope'] ?? body(req));
       const id = String(req.params['id'] ?? '');
-      if (revokeLiftsBackendReservation(id, scope) && !requireSuperadmin(req, res)) return;
+      // `backend:<id>` is still read as a scope, but it is a condition: withdrawing it widens the key.
+      const withdrawsCondition = typeof scope === 'string'
+        ? 'condition' in parseScopeSpec(scope)
+        : scope.scope_kind.trim() === 'backend';
+      if (withdrawsCondition && !requireSuperadmin(req, res)) return;
       res.json(revokeSecret(id, scope));
+    } catch (e) { fail(res, e); }
+  });
+
+  // The conditions on a secret's audience: a backend it is reserved to, the date
+  // after which nobody receives it. The operator's, in both directions.
+  router.post('/api/secrets/:id/conditions', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      const [condition] = conditionsOf([body(req)])!;
+      res.json(addSecretCondition(String(req.params['id'] ?? ''), condition!));
+    } catch (e) { fail(res, e); }
+  });
+
+  router.delete('/api/secrets/:id/conditions', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      const raw = req.query['kind'] !== undefined ? { kind: req.query['kind'], ref: req.query['ref'] } : body(req);
+      const kind = String(raw['kind'] ?? '');
+      if (!isSecretConditionKind(kind)) throw new SecretStoreError('invalid-scope', `invalid condition: ${kind || '?'}`);
+      const ref = raw['ref'] === undefined || raw['ref'] === '' ? null : String(raw['ref']);
+      res.json(removeSecretCondition(String(req.params['id'] ?? ''), kind, ref));
     } catch (e) { fail(res, e); }
   });
 

@@ -34,14 +34,17 @@ import {
   type MasterKeyOptions,
 } from './key.js';
 import {
-  isBackendReserved,
+  canonicalScope,
+  expiryOf,
+  isExpired,
+  isSecretConditionKind,
   isSecretMode,
-  isSecretScopeKind,
   isValidSecretName,
-  secretScopeFor,
+  secretScopeIgnoringExpiry,
+  type CanonicalScope,
+  type SecretCondition,
   type SecretGrant,
   type SecretMode,
-  type SecretScopeKind,
   type SecretTarget,
 } from './resolve.js';
 
@@ -50,7 +53,7 @@ export type SecretStoreErrorCode =
   | 'invalid-name'
   /** Neither `inject` nor `broker`. */
   | 'invalid-mode'
-  /** Not `global`, `project:<slug>`, `agent:<name>` or `backend:<id>`. */
+  /** Not `everyone`, `project:<slug>`, `agent:<name>` or `plugin:<id>` (nor a valid condition). */
   | 'invalid-scope'
   /** `mode: 'broker'` without the spec that says what the daemon may call (§6.2). */
   | 'broker-spec-required'
@@ -79,7 +82,14 @@ export interface PublicSecret {
   id: string;
   name: string;
   mode: SecretMode;
+  /** The audience, in the current spelling (`everyone`, `plugin`), whatever the row was written as. */
   grants: SecretGrant[];
+  /** The conditions on the audience: `{ kind: 'backend', ref }`, `{ kind: 'expires_at', ref }`. */
+  conditions: SecretCondition[];
+  /** When the secret stops being delivered (ms epoch), or `null`. */
+  expires_at: number | null;
+  /** The expiry has passed: nobody receives it, injection, broker and plugins alike. */
+  expired: boolean;
   /** A value is stored. `false` describes a row waiting to be filled in. */
   configured: boolean;
   note: string | null;
@@ -94,6 +104,9 @@ export function toPublicSecret(row: SecretWithGrants): PublicSecret {
     name: row.name,
     mode: row.mode,
     grants: row.grants,
+    conditions: row.conditions,
+    expires_at: expiryOf(row),
+    expired: isExpired(row),
     configured: row.value_enc.length > 0,
     note: row.note,
     broker_spec: row.broker_spec,
@@ -180,21 +193,32 @@ function vaultKey(): Buffer {
   }
 }
 
-/** `global`, `project:<slug>`, `agent:<name>`, `backend:<id>` — the CLI and UI wire format. */
-export function parseSecretScope(spec: string): SecretGrant {
+/**
+ * A scope as the CLI and the UI write it: `everyone`, `project:<slug>`,
+ * `agent:<name>`, `plugin:<id>`, or `backend:<id>` (a condition). The legacy
+ * `global` and `agent:plugin:<id>` are read as `everyone` and `plugin:<id>`.
+ */
+export function parseScopeSpec(spec: string): CanonicalScope {
   const trimmed = spec.trim();
-  if (trimmed === 'global') return { scope_kind: 'global', scope_ref: null };
   const sep = trimmed.indexOf(':');
-  const kind = sep < 0 ? '' : trimmed.slice(0, sep);
-  const ref = sep < 0 ? '' : trimmed.slice(sep + 1).trim();
-  if (!isSecretScopeKind(kind) || kind === 'global' || !ref) {
-    throw new SecretStoreError('invalid-scope', `invalid scope: ${spec} (expected global, project:<slug>, agent:<name> or backend:<id>)`);
+  const found = canonicalScope(sep < 0 ? trimmed : trimmed.slice(0, sep), sep < 0 ? null : trimmed.slice(sep + 1));
+  if (!found || (sep >= 0 && ['global', 'everyone'].includes(trimmed.slice(0, sep).trim()))) {
+    throw new SecretStoreError('invalid-scope', `invalid scope: ${spec} (expected everyone, project:<slug>, agent:<name> or plugin:<id>)`);
   }
-  return { scope_kind: kind, scope_ref: ref };
+  return found;
+}
+
+/** The audience form of `parseScopeSpec`: a condition (`backend:<id>`) is not a recipient. */
+export function parseSecretScope(spec: string): SecretGrant {
+  const scope = parseScopeSpec(spec);
+  if ('condition' in scope) {
+    throw new SecretStoreError('invalid-scope', `invalid scope: ${spec} (${scope.condition.kind} is a condition, not a recipient)`);
+  }
+  return scope.grant;
 }
 
 export function formatSecretScope(grant: SecretGrant): string {
-  return grant.scope_kind === 'global' ? 'global' : `${grant.scope_kind}:${grant.scope_ref}`;
+  return grant.scope_kind === 'everyone' ? 'everyone' : `${grant.scope_kind}:${grant.scope_ref}`;
 }
 
 function grantEquals(a: SecretGrant, b: SecretGrant): boolean {
@@ -212,16 +236,22 @@ function assertNoNameScopeConflict(
   name: string,
   grants: readonly SecretGrant[],
   exceptId?: string,
+  conditions: readonly SecretCondition[] = [],
 ): void {
-  if (grants.length === 0) return;
+  // A backend reservation still counts as part of "the same place": two rows
+  // of one name reserved to the same backend would resolve on a tie-breaker.
+  const backends = conditions.filter((c) => c.kind === 'backend').map((c) => c.ref);
+  if (grants.length === 0 && backends.length === 0) return;
   for (const other of dbApi.getSecretsByName(name)) {
     if (exceptId && other.id === exceptId) continue;
-    const overlap = other.grants.filter((g) => grants.some((wanted) => grantEquals(g, wanted)));
+    const overlap = [
+      ...other.grants.filter((g) => grants.some((wanted) => grantEquals(g, wanted))).map(formatSecretScope),
+      ...other.conditions.filter((c) => c.kind === 'backend' && backends.includes(c.ref)).map((c) => `backend:${c.ref}`),
+    ];
     if (overlap.length === 0) continue;
-    const scopes = overlap.map(formatSecretScope).join(', ');
     throw new SecretStoreError(
       'duplicate',
-      `secret ${name} already exists at ${scopes} (${other.id})`,
+      `secret ${name} already exists at ${overlap.join(', ')} (${other.id})`,
     );
   }
 }
@@ -253,18 +283,80 @@ export interface CreateSecretInput {
   mode?: SecretMode;
   broker_spec?: unknown;
   note?: string | null;
-  grants?: readonly (SecretGrant | string)[];
+  grants?: readonly ScopeInput[];
+  /** Conditions on the audience; a legacy `backend:<id>` among `grants` joins them. */
+  conditions?: readonly SecretCondition[];
 }
 
-function toGrant(grant: SecretGrant | string): SecretGrant {
-  if (typeof grant === 'string') return parseSecretScope(grant);
-  if (!isSecretScopeKind(grant.scope_kind)) {
-    throw new SecretStoreError('invalid-scope', `invalid scope kind: ${String(grant.scope_kind)}`);
+/** A scope given as a string or as a `{scope_kind, scope_ref}` pair, legacy spellings included. */
+export type ScopeInput = SecretGrant | { scope_kind: string; scope_ref: string | null } | string;
+
+function toScope(input: ScopeInput): CanonicalScope {
+  if (typeof input === 'string') return parseScopeSpec(input);
+  const found = canonicalScope(String(input.scope_kind ?? ''), input.scope_ref);
+  if (!found) {
+    throw new SecretStoreError('invalid-scope', `invalid scope: ${String(input.scope_kind)}${input.scope_ref ? `:${input.scope_ref}` : ' (a reference is required)'}`);
   }
-  if (grant.scope_kind !== 'global' && !grant.scope_ref) {
-    throw new SecretStoreError('invalid-scope', `scope ${grant.scope_kind} requires a reference`);
+  return found;
+}
+
+function toGrant(input: ScopeInput): SecretGrant {
+  const scope = toScope(input);
+  if ('condition' in scope) {
+    throw new SecretStoreError('invalid-scope', `${scope.condition.kind} is a condition, not a recipient`);
   }
-  return { scope_kind: grant.scope_kind, scope_ref: grant.scope_kind === 'global' ? null : grant.scope_ref };
+  return scope.grant;
+}
+
+/**
+ * A write's scopes, split on the two axes. Legacy `backend:<id>` entries of a
+ * grants list are conditions, so an older client keeps working.
+ */
+function splitScopes(inputs: readonly ScopeInput[]): { grants: SecretGrant[]; backends: SecretCondition[] } {
+  const grants: SecretGrant[] = [];
+  const backends: SecretCondition[] = [];
+  for (const input of inputs) {
+    const scope = toScope(input);
+    if ('condition' in scope) backends.push(scope.condition);
+    else grants.push(scope.grant);
+  }
+  return { grants, backends };
+}
+
+/** Validate a conditions list: known kinds, a reference, a real date, at most one expiry. */
+export function normalizeConditions(input: readonly SecretCondition[]): SecretCondition[] {
+  const out: SecretCondition[] = [];
+  for (const raw of input) {
+    const kind = String(raw?.kind ?? '');
+    const ref = String(raw?.ref ?? '').trim();
+    if (!isSecretConditionKind(kind) || !ref) {
+      throw new SecretStoreError('invalid-scope', `invalid condition: ${kind || '?'} requires a known kind and a reference`);
+    }
+    if (kind === 'expires_at' && !/^\d+$/.test(ref)) {
+      throw new SecretStoreError('invalid-scope', 'invalid condition: expires_at takes a millisecond timestamp');
+    }
+    if (!out.some((c) => c.kind === kind && c.ref === ref)) out.push({ kind, ref });
+  }
+  if (out.filter((c) => c.kind === 'expires_at').length > 1) {
+    throw new SecretStoreError('invalid-scope', 'invalid condition: a secret has one expiry');
+  }
+  return out;
+}
+
+function sameConditions(a: readonly SecretCondition[], b: readonly SecretCondition[]): boolean {
+  const key = (c: SecretCondition) => `${c.kind}\0${c.ref}`;
+  const left = new Set(a.map(key));
+  return a.length === b.length && b.every((c) => left.has(key(c)));
+}
+
+/** Replace every condition of a secret by `wanted`. */
+function writeConditions(id: string, wanted: readonly SecretCondition[]): void {
+  for (const existing of dbApi.listSecretConditions(id)) {
+    if (!wanted.some((c) => c.kind === existing.kind && c.ref === existing.ref)) {
+      dbApi.removeSecretCondition(id, existing.kind, existing.ref);
+    }
+  }
+  for (const c of wanted) dbApi.addSecretCondition(id, c.kind, c.ref);
 }
 
 /**
@@ -280,14 +372,17 @@ export function createSecret(input: CreateSecretInput): PublicSecret {
   if (typeof input.value !== 'string' || input.value.length === 0) {
     throw new SecretStoreError('value-required', 'a value is required');
   }
-  const grants = (input.grants ?? []).map(toGrant);
-  assertNoNameScopeConflict(input.name, grants);
+  const split = splitScopes(input.grants ?? []);
+  const grants = split.grants;
+  const conditions = normalizeConditions([...split.backends, ...(input.conditions ?? [])]);
+  assertNoNameScopeConflict(input.name, grants, undefined, conditions);
   const key = vaultKey();
   const id = randomUUID();
   const value_enc = seal(input.value, key, { secretId: id, name: input.name });
   const row = dbApi.createSecret({ id, name: input.name, value_enc, mode, broker_spec: brokerSpec, note: input.note ?? null });
   for (const grant of grants) dbApi.addSecretGrant(id, grant.scope_kind, grant.scope_ref);
-  return toPublicSecret({ ...row, grants: dbApi.listSecretGrants(id) });
+  for (const c of conditions) dbApi.addSecretCondition(id, c.kind, c.ref);
+  return toPublicSecret(dbApi.getSecret(id) ?? { ...row, grants: dbApi.listSecretGrants(id), conditions: dbApi.listSecretConditions(id) });
 }
 
 export interface ProvisionSecretInput {
@@ -339,8 +434,14 @@ export interface UpdateSecretInput {
   mode?: SecretMode;
   broker_spec?: unknown;
   note?: string | null;
-  /** When present, replaces the grant set wholesale. Absent leaves it alone. */
-  grants?: readonly (SecretGrant | string)[];
+  /**
+   * When present, replaces the grant set wholesale. Absent leaves it alone. A
+   * legacy `backend:<id>` entry replaces the backend conditions; a list with
+   * none leaves the conditions alone (they are a separate axis now).
+   */
+  grants?: readonly ScopeInput[];
+  /** When present, replaces every condition wholesale (the expiry included). */
+  conditions?: readonly SecretCondition[];
 }
 
 /**
@@ -358,8 +459,10 @@ export function updateSecret(id: string, patch: UpdateSecretInput): PublicSecret
   const brokerSpec = patch.broker_spec === undefined ? current.broker_spec : normalizeBrokerSpec(patch.broker_spec);
   const mode: string = patch.mode ?? current.mode;
   assertMode(mode, brokerSpec);
-  const wantedGrants = patch.grants !== undefined ? patch.grants.map(toGrant) : current.grants;
-  assertNoNameScopeConflict(name, wantedGrants, id);
+  const wantedScopes = patch.grants !== undefined ? splitScopes(patch.grants) : undefined;
+  const wantedGrants = wantedScopes ? wantedScopes.grants : current.grants;
+  const wantedConditions = patchedConditions(current.conditions, patch);
+  assertNoNameScopeConflict(name, wantedGrants, id, wantedConditions ?? current.conditions);
 
   let value_enc: string | undefined;
   if (patch.value !== undefined) {
@@ -381,14 +484,30 @@ export function updateSecret(id: string, patch: UpdateSecretInput): PublicSecret
     ...(value_enc === undefined ? {} : { value_enc }),
   });
 
-  if (patch.grants !== undefined) {
-    const wanted = patch.grants.map(toGrant);
+  if (wantedScopes) {
     for (const existing of dbApi.listSecretGrants(id)) {
       dbApi.removeSecretGrant(id, existing.scope_kind, existing.scope_ref);
     }
-    for (const grant of wanted) dbApi.addSecretGrant(id, grant.scope_kind, grant.scope_ref);
+    for (const grant of wantedScopes.grants) dbApi.addSecretGrant(id, grant.scope_kind, grant.scope_ref);
   }
+  if (wantedConditions) writeConditions(id, wantedConditions);
   return toPublicSecret(dbApi.getSecret(id)!);
+}
+
+/**
+ * The conditions a patch asks for, or `undefined` when it leaves them alone:
+ * an explicit `conditions` list wins, otherwise legacy `backend:<id>` entries
+ * of `grants` replace the backend conditions and keep the other kinds.
+ */
+function patchedConditions(current: readonly SecretCondition[], patch: { grants?: readonly ScopeInput[]; conditions?: readonly SecretCondition[] }): SecretCondition[] | undefined {
+  if (patch.conditions !== undefined) {
+    const split = patch.grants !== undefined ? splitScopes(patch.grants).backends : [];
+    return normalizeConditions([...split, ...patch.conditions]);
+  }
+  if (patch.grants === undefined) return undefined;
+  const { backends } = splitScopes(patch.grants);
+  if (backends.length === 0) return undefined;
+  return normalizeConditions([...current.filter((c) => c.kind !== 'backend'), ...backends]);
 }
 
 /**
@@ -396,50 +515,65 @@ export function updateSecret(id: string, patch: UpdateSecretInput): PublicSecret
  * stored yet). Routes use it to tell a grant decision from an edit that only
  * resends the grants it found: the first is superadmin-only, the second is not.
  */
-export function grantsAddedBy(id: string | null, wanted: readonly (SecretGrant | string)[]): SecretGrant[] {
+export function grantsAddedBy(id: string | null, wanted: readonly ScopeInput[]): SecretGrant[] {
   const current = id ? dbApi.getSecret(id)?.grants ?? [] : [];
-  return wanted.map(toGrant).filter((grant) => !current.some((g) => grantEquals(g, grant)));
+  return splitScopes(wanted).grants.filter((grant) => !current.some((g) => grantEquals(g, grant)));
 }
 
 /**
- * Whether replacing the grants of `id` by `wanted` lifts its reservation to a
- * backend while leaving an audience: `backend:X` + `project:P` would then enter
- * every mission of `P`, on any backend (TODO #531, 5-B). That WIDENS the key, so
- * unlike dropping any other grant it is a decision: superadmin, as for adding one.
- * Dropping everything leaves the key to the daemon: that narrows it.
+ * Whether a write changes the conditions of `id` (`null` for a secret not stored
+ * yet). Adding, removing or moving a condition is the operator's decision —
+ * superadmin — because dropping one WIDENS the key and adding one is a
+ * decision about who may have it. Resending what is already there is not.
  */
-export function liftsBackendReservation(id: string, wanted: readonly (SecretGrant | string)[]): boolean {
-  const current = dbApi.getSecret(id);
-  if (!current || !isBackendReserved(current)) return false;
-  const next = wanted.map(toGrant);
-  return next.length > 0 && !isBackendReserved({ grants: next });
-}
-
-/** `liftsBackendReservation` for the revocation of a single grant. */
-export function revokeLiftsBackendReservation(id: string, scope: SecretGrant | string): boolean {
-  const current = dbApi.getSecret(id);
-  if (!current) return false;
-  const revoked = toGrant(scope);
-  return liftsBackendReservation(id, current.grants.filter((grant) => !grantEquals(grant, revoked)));
+export function conditionsChangedBy(
+  id: string | null,
+  wanted: { grants?: readonly ScopeInput[]; conditions?: readonly SecretCondition[] },
+): boolean {
+  const current = id ? dbApi.getSecret(id)?.conditions ?? [] : [];
+  const next = patchedConditions(current, wanted);
+  return next !== undefined && !sameConditions(current, next);
 }
 
 export function deleteSecret(id: string): boolean {
   return dbApi.deleteSecret(id);
 }
 
-export function grantSecret(id: string, scope: SecretGrant | string): PublicSecret {
+/** Add one scope: a recipient, or (legacy `backend:<id>`) a backend condition. */
+export function grantSecret(id: string, scope: ScopeInput): PublicSecret {
   const current = dbApi.getSecret(id);
   if (!current) throw new SecretStoreError('not-found', `unknown secret: ${id}`);
-  const grant = toGrant(scope);
-  assertNoNameScopeConflict(current.name, [...current.grants, grant], id);
-  dbApi.addSecretGrant(id, grant.scope_kind, grant.scope_ref);
+  const canonical = toScope(scope);
+  if ('condition' in canonical) return addSecretCondition(id, canonical.condition);
+  assertNoNameScopeConflict(current.name, [...current.grants, canonical.grant], id, current.conditions);
+  dbApi.addSecretGrant(id, canonical.grant.scope_kind, canonical.grant.scope_ref);
   return toPublicSecret(dbApi.getSecret(id)!);
 }
 
-export function revokeSecret(id: string, scope: SecretGrant | string): PublicSecret {
+export function revokeSecret(id: string, scope: ScopeInput): PublicSecret {
   if (!dbApi.getSecret(id)) throw new SecretStoreError('not-found', `unknown secret: ${id}`);
-  const grant = toGrant(scope);
-  dbApi.removeSecretGrant(id, grant.scope_kind, grant.scope_ref);
+  const canonical = toScope(scope);
+  if ('condition' in canonical) dbApi.removeSecretCondition(id, canonical.condition.kind, canonical.condition.ref);
+  else dbApi.removeSecretGrant(id, canonical.grant.scope_kind, canonical.grant.scope_ref);
+  return toPublicSecret(dbApi.getSecret(id)!);
+}
+
+/** Add a condition (a backend, or the expiry — which replaces the previous one). */
+export function addSecretCondition(id: string, condition: SecretCondition): PublicSecret {
+  const current = dbApi.getSecret(id);
+  if (!current) throw new SecretStoreError('not-found', `unknown secret: ${id}`);
+  const [valid] = normalizeConditions([condition]);
+  if (valid!.kind === 'backend') assertNoNameScopeConflict(current.name, [], id, [valid!]);
+  if (valid!.kind === 'expires_at') dbApi.setSecretExpiry(id, Number(valid!.ref));
+  else dbApi.addSecretCondition(id, valid!.kind, valid!.ref);
+  return toPublicSecret(dbApi.getSecret(id)!);
+}
+
+/** Withdraw a condition. Without `ref`, every condition of that kind. */
+export function removeSecretCondition(id: string, kind: SecretCondition['kind'], ref: string | null = null): PublicSecret {
+  if (!dbApi.getSecret(id)) throw new SecretStoreError('not-found', `unknown secret: ${id}`);
+  if (!isSecretConditionKind(kind)) throw new SecretStoreError('invalid-scope', `invalid condition: ${String(kind)}`);
+  dbApi.removeSecretCondition(id, kind, ref);
   return toPublicSecret(dbApi.getSecret(id)!);
 }
 
@@ -452,7 +586,7 @@ export function revokeSecret(id: string, scope: SecretGrant | string): PublicSec
 export function listSecrets(target?: SecretTarget): PublicSecret[] {
   const rows = dbApi.listSecrets();
   const filtered = target && (target.agent || target.project)
-    ? rows.filter((row) => secretScopeFor({ ...row, grants: row.grants }, target) !== null)
+    ? rows.filter((row) => secretScopeIgnoringExpiry(row, target) !== null)
     : rows;
   return filtered.map(toPublicSecret);
 }

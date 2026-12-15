@@ -18,8 +18,10 @@ export interface BrokerHttpResult {
 export type PluginSecrets = {
     /**
      * The value granted to this plugin under `name`, or `undefined` when no grant
-     * matches. Only a grant that names the plugin (`agent:plugin:<id>`) matches:
-     * a `global` one is meant for agents and does not reach plugins. A `broker`
+     * matches. Only a grant that names the plugin (`plugin:<id>`, the older
+     * `agent:plugin:<id>` is read the same) matches: an `everyone` one (older
+     * name `global`) is meant for agents and does not reach plugins. A secret
+     * past its expiry date is not returned either. A `broker`
      * secret is never returned: its value does not leave the daemon, by name or
      * otherwise.
      */
@@ -38,16 +40,17 @@ export type PluginSecrets = {
     set(input: PluginSecretInput): Promise<PluginSecretInfo>;
     /**
      * API 10, `secrets:manage`, a superadmin's request only. `scope` is
-     * `project:<slug>` or `agent:<name>`; never `global`, never `agent:plugin:*`,
-     * never `backend:*` (a reservation is the operator's).
+     * `project:<slug>` or `agent:<name>`; never `everyone`, never `plugin:*` (the
+     * older `global` and `agent:plugin:*` are refused the same), never a
+     * condition such as `backend:*` (a reservation is the operator's).
      */
     grant(name: string, scope: string): Promise<PluginSecretInfo>;
-    /** API 10, `secrets:manage`, a superadmin's request only. Never `backend:*`:
-     *  lifting a reservation would widen the key. */
+    /** API 10, `secrets:manage`, a superadmin's request only. Never a condition
+     *  (`backend:*`): lifting a reservation would widen the key. */
     revoke(name: string, scope: string): Promise<PluginSecretInfo>;
     /**
      * API 10, `secrets:broker` and `http:outbound`. An HTTP call under a
-     * brokered identity granted to `agent:plugin:<id>`: the target must be both
+     * brokered identity granted to `plugin:<id>`: the target must be both
      * among the identity's hosts and in the operator's `pluginPolicy.http.allow`
      * (refusal reason `policy-denied`), redirects are returned, never followed,
      * the value never comes back, every call is journalled.
@@ -58,7 +61,7 @@ export type PluginSecretInfo = {
     id: string;
     name: string;
     mode: 'inject' | 'broker';
-    /** `global`, `project:<slug>` or `agent:<name>`. Empty = the daemon alone. */
+    /** `everyone`, `project:<slug>`, `agent:<name>` or `plugin:<id>`. Empty = the daemon alone. */
     grants: string[];
     /** A value is stored. */
     configured: boolean;
