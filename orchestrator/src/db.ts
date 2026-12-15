@@ -11015,6 +11015,14 @@ export const dbApi = {
     ).all(secretId, Math.max(1, Math.min(limit, 1000))) as SecretAccessRow[];
   },
 
+  /** The journal of one mission, oldest first — what `GET /api/secrets/missions/:id/access` serves. */
+  listSecretAccessForMission(missionId: string, limit = 500): SecretAccessRow[] {
+    return db.prepare(
+      `SELECT id, secret_id, name, mission_id, agent, at, kind, outcome, detail
+         FROM secret_access WHERE mission_id=? ORDER BY at ASC, id ASC LIMIT ?`,
+    ).all(missionId, Math.max(1, Math.min(limit, 2000))) as SecretAccessRow[];
+  },
+
   /**
    * Drop journal lines older than `cutoff`. Returns how many went.
    *

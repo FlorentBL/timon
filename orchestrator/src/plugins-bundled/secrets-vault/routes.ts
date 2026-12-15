@@ -608,6 +608,20 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
    * The S.5 stub answered `{ access: [] }` so the UI never reported "no such
    * secret" for a secret that exists; this is the same shape, filled.
    */
+  /**
+   * The journal of one mission: what it received at launch (`inject`) and what
+   * it did with secrets since (broker, refusals, requests, erase, fill). Behind
+   * the router-wide `secrets:manage` guard, so a mission token cannot read it.
+   * Facts of use only — the journal has no value to leak. Registered before
+   * `/api/secrets/:id`, which would not match this depth anyway.
+   */
+  router.get('/api/secrets/missions/:missionId/access', (req, res) => {
+    const missionId = String(req.params['missionId'] ?? '');
+    const limit = Number.parseInt(String(req.query['limit'] ?? ''), 10);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ mission_id: missionId, access: dbApi.listSecretAccessForMission(missionId, Number.isFinite(limit) ? limit : 500) });
+  });
+
   router.get('/api/secrets/:id/access', (req, res) => {
     const id = String(req.params['id'] ?? '');
     const limit = Number.parseInt(String(req.query['limit'] ?? ''), 10);
