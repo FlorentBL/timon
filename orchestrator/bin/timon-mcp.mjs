@@ -38,6 +38,8 @@
  *   - secret_create  : deposits a NEW secret (`POST /api/secrets/provision`),
  *                      daemon-generated (the agent never sees it) or supplied.
  *                      Daemon-only until a human grants it; never readable back.
+ *   - secret_list    : the secrets this mission receives, and its project's that it does
+ *                      not (`GET /api/secrets/effective`); names only, never a value.
  *   - secret_request : asks the USER for a secret through a masked card
  *                      (`POST /api/secrets/requests`); the value goes from their
  *                      browser to the vault, the agent only learns { name, status }.

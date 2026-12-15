@@ -412,6 +412,12 @@ Secrets vault (write-only: no command ever prints a stored value):
   timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
       who receives what: the secrets this target gets, which one wins on a name,
       and the project's secrets that do not reach it, with the reason. No value.
+  timon secret exec NAME [NAME…] -- <command> [args…]
+      inside a mission: runs the command with those secrets in its environment,
+      resolved now. A secret opened after the mission started works; an expired
+      one, or one not open to the mission, is refused and nothing runs. A secret
+      used by Timon on the agent's behalf (broker) is refused: use timon_http_call.
+      The command's exit code is returned.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant

@@ -59,6 +59,18 @@ function startMock(): Promise<{ url: string; seen: Seen[]; close: () => Promise<
       req.on('end', () => {
         const url = req.url ?? '';
         seen.push({ method: req.method ?? '', url, body });
+        if (url === '/api/secrets/exec') {
+          const names = (JSON.parse(body || '{}') as { names?: string[] }).names ?? [];
+          if (names.includes('BROKER_ONLY')) {
+            res.writeHead(403, { 'content-type': 'application/json' });
+            return void res.end(JSON.stringify({
+              error: 'BROKER_ONLY is a brokered secret', code: 'secret_broker_only',
+              denied: [{ name: 'BROKER_ONLY', code: 'secret_broker_only', message: 'BROKER_ONLY is a brokered secret: use timon_http_call.' }],
+            }));
+          }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          return void res.end(JSON.stringify({ env: Object.fromEntries(names.map((n) => [n, `value-of-${n}`])) }));
+        }
         res.writeHead(200, { 'content-type': 'application/json' });
         if (url.startsWith('/api/secrets?') || url === '/api/secrets') {
           if (req.method === 'GET') return void res.end(JSON.stringify({ secrets }));
@@ -245,5 +257,43 @@ test('effective asks the route for the target and prints names and reasons, noth
     assert.equal(json.code, 0, json.stderr);
     assert.equal((JSON.parse(json.stdout) as { effective: unknown[] }).effective.length, 1);
     assert.ok(mock.seen.some((s) => s.url === '/api/secrets/effective?plugin=acme'));
+  } finally { await mock.close(); }
+});
+
+test('exec puts the daemon\'s values in the command\'s environment, and returns its exit code', async () => {
+  const mock = await startMock();
+  try {
+    const script = "process.stdout.write(`${process.env.API_KEY}|${process.env.DB_PASSWORD}`); process.exit(7)";
+    const r = await runTimon(['secret', 'exec', 'API_KEY', 'DB_PASSWORD', '--', process.execPath, '-e', script], { ...env(mock.url), TIMON_MISSION_ID: 'm1' });
+    assert.equal(r.code, 7, r.stderr);
+    assert.equal(r.stdout, 'value-of-API_KEY|value-of-DB_PASSWORD');
+    const post = mock.seen.find((s) => s.url === '/api/secrets/exec')!;
+    assert.equal(post.method, 'POST');
+    assert.deepEqual(JSON.parse(post.body), { names: ['API_KEY', 'DB_PASSWORD'] });
+    // Names only travel to the daemon; the values never leave the child's environment.
+    assert.equal(mock.seen.some((s) => s.url.includes('value-of') || s.body.includes('value-of')), false);
+  } finally { await mock.close(); }
+});
+
+test('exec runs nothing when the daemon refuses, and prints the action to take', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runTimon(['secret', 'exec', 'BROKER_ONLY', '--', process.execPath, '-e', "process.stdout.write('ran')"], { ...env(mock.url), TIMON_MISSION_ID: 'm1' });
+    assert.notEqual(r.code, 0);
+    assert.equal(r.stdout, '', 'the command ran although a secret was refused');
+    assert.match(r.stderr, /BROKER_ONLY: BROKER_ONLY is a brokered secret.*timon_http_call.*\[secret_broker_only\]/);
+  } finally { await mock.close(); }
+});
+
+test('exec needs names, a command and a mission', async () => {
+  const mock = await startMock();
+  try {
+    const noCommand = await runTimon(['secret', 'exec', 'API_KEY'], { ...env(mock.url), TIMON_MISSION_ID: 'm1' });
+    assert.equal(noCommand.code, 64);
+    assert.match(noCommand.stderr, /usage: timon secret exec/);
+    const noMission = await runTimon(['secret', 'exec', 'API_KEY', '--', 'true'], { ...env(mock.url), TIMON_MISSION_ID: '' });
+    assert.equal(noMission.code, 64);
+    assert.match(noMission.stderr, /inside a mission/);
+    assert.equal(mock.seen.some((s) => s.url === '/api/secrets/exec'), false);
   } finally { await mock.close(); }
 });

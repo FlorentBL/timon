@@ -867,7 +867,7 @@ CREATE TABLE IF NOT EXISTS secret_access (
   mission_id TEXT,
   agent      TEXT,
   at         INTEGER NOT NULL,
-  kind       TEXT NOT NULL,             -- 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill'
+  kind       TEXT NOT NULL,             -- 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec'
   outcome    TEXT NOT NULL,             -- 'ok' | 'denied'
   detail     TEXT                       -- why it was denied; never a value
 );
@@ -5409,9 +5409,10 @@ export type SecretGrantRow = SecretGrant;
  * `create` = an agent deposited a new secret through `/api/secrets/provision`,
  * `request` = the user typed a value an agent asked for (`secret_request`),
  * `erase` = such a value was destroyed at the end of its lifetime (used once, mission over),
- * `fill` = such a value was put into a browser page (`fill_credential`).
+ * `fill` = such a value was put into a browser page (`fill_credential`),
+ * `exec` = a mission asked for its secrets at call time (`timon secret exec`), one line per name.
  */
-export type SecretAccessKind = 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill';
+export type SecretAccessKind = 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec';
 export type SecretAccessOutcome = 'ok' | 'denied';
 
 /** A journal line (§8). There is deliberately no `value` field to forget to omit. */
