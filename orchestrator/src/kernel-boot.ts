@@ -77,7 +77,7 @@ import { expectProviders, providersLoaded } from './backends/registry.js';
 import { dbApi } from './db.js';
 import { noticeSuspendedAccounts } from './users/suspended-accounts.js';
 import { upgradeAuth } from './users/upgrade-auth.js';
-import { endOrphanMissionLeftovers, liveMissionBackends, reattachRemoteMissions, startReaper, sweepZombieMissions } from './agent.js';
+import { endOrphanMissionLeftovers, killAgent, liveMissionBackends, reattachRemoteMissions, startReaper, sweepZombieMissions } from './agent.js';
 import { startReconcile } from './reconcile.js';
 import { createHttpPlugin } from './kernel/http-service.js';
 import { createHostPlugin } from './kernel/host-service.js';
@@ -94,6 +94,8 @@ import { closePluginSecretCards } from './secrets/plugins.js';
 import { attachBundledReconciler, createBundledReconciler } from './kernel/bundled-reload.js';
 import { PluginLoader } from './plugins/loader.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.js';
+import { expectPluginTree, pluginTreeSettled, settlePluginTree } from './plugins/plugin-activity.js';
+import { resumePluginWork, suspendPluginWork } from './plugins/plugin-standby.js';
 import { sweepPluginSpawnApprovers } from './plugins/spawn-approver.js';
 import { closePluginMcpAttachRequests } from './plugins/mcp-attach.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
@@ -203,6 +205,10 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
 
   // Bundled modules can start the dispatcher during activation, before the provider loader runs.
   expectProviders();
+  // Same for the plugins: the dispatcher and the routines start with the bundled
+  // modules, and until the loader's first pass a plugin's work waits rather than
+  // being refused or run for a plugin that may be disabled (TODO #1378).
+  expectPluginTree();
 
   const ctx = new Context();
   // Loader entries are paths relative to `dist/`: they must resolve from
@@ -280,6 +286,20 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
         void closePluginSpawnCards(id);
         void closePluginLaunchCard(id);
       },
+      // Disabled or unlicensed: its missions stop, its tasks wait, its routines
+      // and triggers pause; back when it is active again (TODO #1378).
+      onActivity: ({ activated, deactivated }) => {
+        for (const { id, cause } of deactivated) {
+          try { suspendPluginWork(id, cause, killAgent); } catch (err) {
+            console.warn(`[plugins] ${id}: could not hold its work: ${(err as Error).message}`);
+          }
+        }
+        for (const id of activated) {
+          try { resumePluginWork(id); } catch (err) {
+            console.warn(`[plugins] ${id}: could not resume its work: ${(err as Error).message}`);
+          }
+        }
+      },
       onChange: () => {
         // The daemon publishes, not the plugins: the bus is read-only to them.
         bus.publish({ kind: 'plugins_changed', plugins: publicPlugins(loader) });
@@ -295,6 +315,8 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   } catch (err) {
     console.warn('[plugins] cannot load plugins:', (err as Error).message);
   }
+  // No pass ended: no plugin is active, and its work must not wait forever.
+  if (!pluginTreeSettled()) settlePluginTree([], []);
   // After the plugins: an account provider plugin that just mounted serves the accounts again.
   try { noticeSuspendedAccounts(); } catch (err) { console.warn('[users] suspended accounts notice failed:', (err as Error).message); }
   // Before anything picks a default backend (main agent seeding waits on `providersLoaded`).
