@@ -131,7 +131,7 @@ import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHand
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
-import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, readOnlyBackendRefusal } from './read-only-mission.js';
+import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal } from './read-only-mission.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -226,6 +226,11 @@ export function missionEnv(opts: {
    * provider plugin) hands the same value here instead of asking for a second one.
    */
   token?: string;
+  /**
+   * The mission is issued no token at all (a read-only mission): none in its environment,
+   * whatever the daemon's or the spec's environment carried.
+   */
+  withoutToken?: boolean;
 }): NodeJS.ProcessEnv {
   const project = opts.project ?? projectFromCwd(opts.cwd) ?? '';
   if (opts.untrusted) return untrustedMissionEnv(opts, project);
@@ -234,8 +239,14 @@ export function missionEnv(opts: {
   const base = inheritEnvEnabled()
     ? { ...process.env }
     : { ...systemEnv(), ...(opts.secretsEnv ?? secretsEnvFor({ agent: opts.agentName, project: project || null })) };
-  const token = opts.token ?? missionApiToken(opts.missionId);
   const inherited = { ...base, ...(opts.specEnv ?? {}) };
+  if (opts.withoutToken) {
+    const env: NodeJS.ProcessEnv = { ...inherited, ...missionEgressEnv(opts.missionId, inherited), ...missionIdentityEnv(opts, project) };
+    // Any case: Windows reads environment names without it.
+    for (const key of Object.keys(env)) if (key.toUpperCase() === 'TIMON_API_TOKEN') delete env[key];
+    return env;
+  }
+  const token = opts.token ?? missionApiToken(opts.missionId);
   return {
     ...inherited,
     ...missionEgressEnv(opts.missionId, inherited),
@@ -1309,6 +1320,8 @@ export type MemoryInjection = {
 /** What the memory module puts in the prompt, before it is formatted. Shared
  *  by the spawn (`buildMemoryBlock`) and the read-only view of the injections,
  *  so the view can never drift from what the agent actually receives. */
+const NO_MEMORY_INJECTION: MemoryInjection = Object.freeze({ globalDigest: '', rules: [], pitfalls: [], slug: null, role: null });
+
 export function collectMemoryInjection(agentName: string, cfg: AgentConfig, missionText = ''): MemoryInjection {
   const empty: MemoryInjection = { globalDigest: '', rules: [], pitfalls: [], slug: null, role: null };
   // The module first, the setting second. This code reads `dbApi` directly: the
@@ -1421,9 +1434,8 @@ export function buildMemoryBlock(agentName: string, cfg: AgentConfig, missionTex
  * exception. We now state what is true for THIS backend, from the same
  * capabilities the code reads (cf. `backends/types.ts`).
  */
-function backendContextBlock(backend: Backend, model: string | null, mode?: string): string {
+function backendContextBlock(backend: Backend, model: string | null, mode: string | undefined, vault: string): string {
   const latitude = modeLatitude(mode, backend.permissionModel);
-  const vault = configuredVaultRoot();
   // What the daemon does with a request it is sent, the same on every door (`permissionModeVerdict`).
   const nobodyWatching = 'and on a mission nobody watches it is refused at once. Report a refusal; never reach the '
     + 'same result another way.';
@@ -1722,7 +1734,10 @@ export function buildPromptSegments(
   missionText = '',
   forcedSkills: string[] = [],
   draft: PromptDraft = {},
+  /** A read-only mission (`read-only-mission.ts`): its prompt carries the role, nothing the agent learned. */
+  confined: { readOnly?: boolean } = {},
 ): PromptSegment[] {
+  const readOnly = confined.readOnly === true;
   // `cfg.model` already carries the mission override (set above from
   // `model_override`), so this is the model that will actually run.
   const model = cfg.model ?? null;
@@ -1738,17 +1753,21 @@ export function buildPromptSegments(
   // the agent form). It comes before the role so a personality the user chose
   // frames the trade, and it stays in its own file so onboarding never has to
   // rewrite the seeded `system-prompt.md` to give an agent a character.
-  const soul = loadSoul(agentName);
+  // A read-only mission answers text nobody vouches for, often from another person or machine:
+  // what the user wrote about the agent or themselves stays out, its trade (role, directives,
+  // system prompt, skills) is all it needs.
+  const soul = readOnly ? '' : loadSoul(agentName);
   // The other `.md` files of the agent, sent right after SOUL.md: identity
   // notes the user wrote, of the same nature.
-  const docs = loadIdentityDocs(agentName);
+  const docs = readOnly ? [] : loadIdentityDocs(agentName);
   const memoryOn = moduleActive(MEMORY_MODULE_ID);
   // The level the backend really runs: the spawn already resolved it (mission
   // override included), the injections view did not. Read at every launch, so a
   // mode changed mid-mission reaches the preamble with the CLI's relaunch.
   const mode = resolvedPermissionModeFor(backend.name, cfg.permission_mode);
   const unguarded = runsUnguarded(mode);
-  const inj = collectMemoryInjection(agentName, cfg, missionText);
+  const inj = readOnly ? NO_MEMORY_INJECTION : collectMemoryInjection(agentName, cfg, missionText);
+  const vault = readOnly ? '' : configuredVaultRoot();
   const memory = formatMemoryInjection(inj);
   const shownAs = readAgentDisplayName(cfg.display_name);
 
@@ -1763,7 +1782,7 @@ export function buildPromptSegments(
   // agent's own prompt only: Timon's folders and tools mean nothing to it.
   if (backendCapabilities(backend.name).timonPreamble) {
     push('preamble', timonPreamble(memoryOn, {
-      vault: configuredVaultRoot(),
+      vault,
       grepai: !!cfg.cwd && existsSync(join(cfg.cwd, '.grepai')),
       pilot: cfg.orchestrator === true || cfg.role === 'orchestrator'
         || (Array.isArray(cfg.orchestrates) ? cfg.orchestrates.length > 0 : cfg.orchestrates === '*'),
@@ -1774,10 +1793,10 @@ export function buildPromptSegments(
       latitude: modeLatitude(mode, backend.permissionModel),
       ...(shownAs ? { named: { name: agentName, displayName: shownAs } } : {}),
     }));
-    push('backend', backendContextBlock(backend, model, mode));
+    push('backend', backendContextBlock(backend, model, mode, vault));
   }
   // What the user wants from every agent, before anything about this one.
-  const instructions = loadGlobalInstructions();
+  const instructions = readOnly ? { content: '', truncated: false } : loadGlobalInstructions();
   if (instructions.content) {
     push('global-instructions', `# Global instructions\n\n${instructions.content}${instructions.truncated ? '\n… [truncated]' : ''}\n\n`, { instructions });
   }
@@ -1812,8 +1831,9 @@ export function buildEffectivePrompt(
   backend: Backend,
   missionText = '',
   forcedSkills: string[] = [],
+  confined: { readOnly?: boolean } = {},
 ): string {
-  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills).map((s) => s.text).join('');
+  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, confined).map((s) => s.text).join('');
   if (settingBool('TIMON_LOG_SYSTEM_PROMPT')) {
     // 30k characters per spawn buried the daemon log's useful lines (TODO #343).
     // Masked here only: the file outlives the mission, the prompt itself goes out as written.
@@ -2439,6 +2459,7 @@ async function spawnMissionProcess(
   confinement: AccountConfinement,
 ): Promise<MissionLaunch> {
   const untrusted = trust === 'third-party';
+  const readOnly = isReadOnlySource(dbApi.getMission(missionId)?.source_meta);
   const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal);
 
   // child_process.spawn (not node-pty): the CLI must not detect a TTY on
@@ -2536,9 +2557,12 @@ async function spawnMissionProcess(
     project: cfg.project,
     secretsEnv: vault?.env,
     untrusted,
+    // A read-only mission has no use for the API: no MCP server of Timon's, no `timon` command to
+    // run. In its environment the token would only be one `env` away from its answer.
+    ...(readOnly ? { withoutToken: true } : {}),
     // One token per launch: an official plugin's references resolve to the one the
     // process gets, so neither is revoked by the other.
-    ...(seal && !untrusted ? { token: seal.token() } : {}),
+    ...(seal && !untrusted && !readOnly ? { token: seal.token() } : {}),
   }), {
     platform: host.platform,
     binary: backendBin,
@@ -2589,7 +2613,7 @@ async function spawnMissionProcess(
     }
   }
   // Issued once: a second call would revoke the row the first one handed out.
-  const missionToken = seal ? seal.token() : procEnv.TIMON_API_TOKEN ?? '';
+  const missionToken = readOnly ? '' : seal ? seal.token() : procEnv.TIMON_API_TOKEN ?? '';
   const uploadScope = spawnOpts.readOnlyTools ? null : missionUploadScope({
     cwd: cfg.cwd,
     extraDirs: (spawnOpts.extraDirs ?? []).map((dir) => dir.path),
@@ -2688,7 +2712,7 @@ async function spawnTurn(args: {
   onStarted?: () => void;
 }): Promise<void> {
   assertLicensedExecution(licenseState());
-  const { missionId, agentName, message, images, resumeSession, logUser, origin, reattach } = args;
+  const { missionId, agentName, message, images, logUser, origin, reattach } = args;
   const cfg = loadConfig(agentName);
   // Kept before a task's worktree replaces it: the project's checkout stays the mission's ground.
   const agentCwd = cfg.cwd ?? null;
@@ -2746,6 +2770,10 @@ async function spawnTurn(args: {
   // the agent, the mission row, a person. Read at every turn, like the conversion's mark.
   const readOnlyMission = isReadOnlySource(missionRow?.source_meta);
   if (readOnlyMission) cfg.permission_mode = READ_ONLY_PERMISSION_MODE;
+  // Its conversation is its own: the agent's latest session belongs to another person, or, under
+  // a plugin's shared owner (`plugin:<id>`), to another peer's job. Only the session this mission
+  // itself started is resumed, whatever the caller passed.
+  const resumeSession = readOnlyMission && args.resumeSession !== missionRow?.session_id ? null : args.resumeSession;
   // SUBSCRIPTION ACCOUNT (TODO #52). Checked here, on every turn, because this
   // is where every launch path crosses: an account deleted, signed out or
   // taken away from the owner since the last turn stops the mission with its
@@ -2827,7 +2855,8 @@ async function spawnTurn(args: {
   if (readOnlyMission) {
     cfg.mcp_servers = [];
     cfg.computer_use = false;
-    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode'])];
+    // The web is a way out: a fetched URL or a search query carries what the mission read.
+    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode', ...READ_ONLY_WEB_TOOLS])];
   }
   // Least-privilege for EXTERNAL claude.ai connectors (Gmail, Drive, a
   // notes connector…) on TASK missions. These connectors are enabled-by-default on
@@ -2880,10 +2909,11 @@ async function spawnTurn(args: {
     agent: agentName, missionId, mode: cfg.permission_mode, permissionModel: backend.permissionModel,
     allowed: cfg.allowed_tools, modeSource: missionRow?.permission_mode_override ? 'mission' : 'agent',
   });
-  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills);
+  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, { readOnly: readOnlyMission });
 
   // Resolve memory dir based on scope. Create it if needed.
-  const scope = cfg.memory_scope ?? 'NONE';
+  // A read-only mission is handed no memory folder: the agent's notes are not for whoever wrote its brief.
+  const scope = readOnlyMission ? 'NONE' : cfg.memory_scope ?? 'NONE';
   let memoryDir: string | undefined;
   if (scope === 'SESSION') {
     memoryDir = missionMemoryDir(agentName, missionId);
@@ -2910,7 +2940,8 @@ async function spawnTurn(args: {
     memoryDir,
     // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
     ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
-    ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
+    // Nor does a read-only mission get the agent's extra folders: its working directory is its ground.
+    ...(readOnlyTools || readOnlyMission ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
     // Nor a read-only mission: Timon's own tools write through the API.
     ...(backendCapabilities(backend.name).timonMcp && !readOnlyMission ? {} : { timonMcp: false }),

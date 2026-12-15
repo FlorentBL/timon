@@ -2281,7 +2281,8 @@ export function daemonHost(ctx: Context): PluginHost {
         const meta = input.readOnly === true ? readOnlySourceMeta(input.meta) : input.meta;
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
-          ...(input.readOnly === true ? { permissionModeOverride: 'plan' } : {}),
+          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
+          ...(input.readOnly === true ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,
