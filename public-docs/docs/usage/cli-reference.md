@@ -395,15 +395,23 @@ Backends you add yourself (a person's gesture: a mission's token is refused with
 
 Secrets vault (write-only: no command ever prints a stored value):
   timon secret list [--project SLUG] [--agent NAME] [--json]
-  timon secret set <NAME> [--scope global|project:<slug>|agent:<name>]
+  timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>]
+                          [--only-backend <id>] [--expires <ISO date>]
                           [--mode inject|broker] [--note TEXT] --stdin
       the value is ALWAYS piped on stdin, never an argument:
-        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope global --stdin
+        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
       no --scope at all = the daemon alone, which no agent ever receives.
-  timon secret grant <NAME> --scope …        opens it to one more scope
-      backend:<id> is a reservation, not an audience: the entry then reaches
-      only that backend's own process, for the missions its other grants admit.
-  timon secret revoke <NAME> --scope …       closes that scope again
+      the old spellings still work: global = everyone, agent:plugin:<id> = plugin:<id>.
+  timon secret grant <NAME> --scope …        opens it to one more recipient
+  timon secret grant <NAME> --only-backend <id> | --expires <ISO date>
+      a condition, not a recipient: the entry then reaches only that backend's
+      own process, for the missions its other recipients admit; or nobody after
+      that date. Setting or lifting a condition is a superadmin's.
+  timon secret revoke <NAME> --scope …       closes that recipient again
+  timon secret revoke <NAME> --only-backend <id> | --expires   lifts a condition
+  timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
+      who receives what: the secrets this target gets, which one wins on a name,
+      and the project's secrets that do not reach it, with the reason. No value.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant
@@ -1311,10 +1319,10 @@ usage: timon plugin verify <id>
 usage: timon auth claude-token set|clear|status
 ```
 
-### timon secret set NAME [--scope global|project:slug|agent:name] …
+### timon secret set NAME [--scope everyone|project:slug|agent:name|plugin:id] …
 
 ```text
-usage: timon secret set <NAME> [--scope global|project:<slug>|agent:<name>] [--mode inject|broker] --stdin
+usage: timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>] [--only-backend <id>] [--expires <date>] [--mode inject|broker] --stdin
 ```
 
 ### timon secret rm NAME
@@ -1341,10 +1349,10 @@ usage: timon backend-account list|grant|revoke …
 usage: timon user list|reset-password|create-admin …
 ```
 
-### timon secret list|set|grant|revoke|rm|rekey|import-env …
+### timon secret list|set|grant|revoke|effective|rm|rekey|import-env …
 
 ```text
-usage: timon secret <list|set|grant|revoke|rm|rekey|import-env> …
+usage: timon secret <list|set|grant|revoke|effective|rm|rekey|import-env> …
 ```
 
 ### timon license install file
