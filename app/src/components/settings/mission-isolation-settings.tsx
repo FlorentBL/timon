@@ -24,7 +24,7 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import {
   accountsSummary, accountsTone, draftsProblem, exceptionsSummary, fetchMissionIsolation, fromDrafts, isolationSummary, isolationTone,
-  MissionIsolationError, saveMissionIsolation, toDrafts,
+  MissionIsolationError, remoteExecutionSummary, remoteExecutionTone, saveMissionIsolation, toDrafts,
   type ExceptionDraft, type FenceExceptions, type IsolationMode, type IsolationPatch, type IsolationSettingsState, type IsolationTone,
 } from '@/lib/mission-isolation';
 
@@ -99,6 +99,7 @@ export function MissionIsolationSettings(): ReactElement {
 
   const { status: verdict, settings } = state;
   const accounts = verdict.accounts;
+  const remote = verdict.remoteExecution;
   const tone = isolationTone(verdict);
   const exposed = !verdict.enforced;
   const socketsAllowed = settings.unixSockets === 'allow';
@@ -158,6 +159,19 @@ export function MissionIsolationSettings(): ReactElement {
               </ul>
             )}
           </Row>
+        )}
+
+        {remote && (
+          <Row
+            title={<>
+              <span>{t('missionIsolation.remote.title')}</span>
+              <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px]', TONE[remoteExecutionTone(remote)])} data-tone={remote.state}>
+                {t(`missionIsolation.remote.tone.${remote.state}`)}
+              </span>
+            </>}
+            status={<span className={remote.state === 'qualified' ? undefined : 'text-amber-700 dark:text-amber-400'}>{remoteExecutionSummary(remote)}</span>}
+            action={null}
+          />
         )}
 
         <Row

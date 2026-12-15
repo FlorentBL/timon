@@ -4720,6 +4720,17 @@
       "refused": "Only a superadmin can start missions on this computer: {reason}.",
       "trusted": "They run like yours (host.isolation.accounts is \"trusted\"): their permissions do not hold against their missions."
     },
+    "remote": {
+      "title": "Missions from other computers",
+      "tone": {
+        "qualified": "Fenced",
+        "refused": "Refused here",
+        "unisolated": "Unisolated"
+      },
+      "qualified": "A mission another computer causes runs in the strict fence, whoever owns it.",
+      "refused": "No mission another computer causes runs here: {reason, select, windows {Windows has no mission fence} off {the mission isolation is turned off} no_fence {this computer cannot fence a mission} landlock_abi {this computer's fence is only partial (Linux 6.2 or later is needed)} partial_fence {the fence of a kernel without Landlock is not qualified yet} unix_sockets {Unix sockets are allowed for every mission} other {this computer cannot fence it fully}}.",
+      "unisolated": "Unisolated execution (host.isolation.remoteExecution is \"unisolated\"): a mission another computer causes runs like a local one."
+    },
     "mode": {
       "title": "Mode",
       "auto": "Automatic",
