@@ -161,7 +161,9 @@ test('the Linux build tools are checked before the build, as in build-packages.y
   const step = rc.stepNamed('build', 'Check the Linux build tools');
   assert.match(step, /if: matrix\.os == 'linux'/);
   assert.match(step, /run: for tool in objdump gcc x86_64-linux-musl-gcc docker; do command -v "\$tool" >\/dev\/null \|\| \{ echo "::error::\$tool is missing on this runner"; exit 1; \}; done$/m);
-  assert.equal(step, readWorkflow('build-packages.yml').stepNamed('build', 'Check the Linux build tools'));
+  // The same check; build-packages.yml also names the architecture of its matrix (rc.yml builds x64 only).
+  const runLine = (text) => text.split('\n').find((line) => line.trimStart().startsWith('run:'));
+  assert.equal(runLine(step), runLine(readWorkflow('build-packages.yml').stepNamed('build', 'Check the Linux build tools')));
   const order = rc.steps('build').map((s) => s.join('\n'));
   const at = (name) => order.findIndex((s) => s.includes(`name: ${name}`));
   assert.ok(at('Install a baseline C library') >= 0);

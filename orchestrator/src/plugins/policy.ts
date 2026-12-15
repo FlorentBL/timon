@@ -26,6 +26,7 @@ import type { PluginPolicyError as ContractPluginPolicyError } from './sdk-contr
 import type { PluginPermissionRequestInput, PluginPermissionRequestResult } from './sdk-contract/permissions.js';
 import type { PluginMcpServerDecl } from './manifest.js';
 import { clearPluginPermissionRequests, recordPluginPermissionRequest, resetPluginPermissionRequests } from './permission-requests.js';
+import { notePluginMounted, pluginActivity, resetPluginActivity } from './plugin-activity.js';
 
 /** Refusal by policy — distinct from `PluginPermissionError` (undeclared). */
 export class PluginPolicyError extends Error {
@@ -382,9 +383,9 @@ export type PluginSpawnStanding = {
 
 /**
  * Plugins mounted right now, as the loader admitted them. Fed at mount and
- * emptied at unmount, so a spawn never reads a signature off the disk, and a
- * plugin no longer mounted (its routines still firing, say) falls back to the
- * operator's list.
+ * emptied at unmount, so a spawn never reads a signature off the disk. A
+ * plugin no longer mounted spawns nothing, whatever the operator's list says
+ * (`assertPluginActive`, TODO #1378).
  */
 const MOUNTED = new Map<string, PluginSpawnStanding>();
 
@@ -392,6 +393,25 @@ const MOUNTED = new Map<string, PluginSpawnStanding>();
 export function setPluginSpawnStanding(pluginId: string, standing: PluginSpawnStanding | null): void {
   if (standing) MOUNTED.set(pluginId, standing);
   else MOUNTED.delete(pluginId);
+  notePluginMounted(pluginId, standing !== null);
+}
+
+/**
+ * Throws unless the plugin is active (`plugin-activity.ts`): a plugin disabled
+ * or no longer covered by the licence spawns nothing, even approved by hand.
+ * Its routine, its trigger or its queued task would otherwise keep spending
+ * the machine's subscriptions in its name after the operator switched it off.
+ */
+export function assertPluginActive(pluginId: string): void {
+  const activity = pluginActivity(pluginId);
+  if (activity === 'active') return;
+  throw new PluginPolicyError(
+    pluginId,
+    'missions:spawn',
+    activity === 'loading'
+      ? 'the plugins are still loading, try again in a moment'
+      : 'the plugin is disabled or no longer covered by the licence',
+  );
 }
 
 /** What the loader admitted for a plugin mounted right now. */
@@ -405,12 +425,17 @@ function vouchedSpawner(pluginId: string): boolean {
   return standing !== undefined && standing.trust !== 'unsigned' && standing.declaresSpawn;
 }
 
-/** Test seam: forget the sliding windows, the cards already raised and the mounted plugins. */
+/**
+ * Test seam: forget the sliding windows, the cards already raised and the
+ * mounted plugins, down to which ones are active: a test that judges the
+ * operator's lists is not judging what an earlier test's loader left mounted.
+ */
 export function resetPluginPolicyState(): void {
   SPAWNS.clear();
   CARDED.clear();
   CLEARED.clear();
   MOUNTED.clear();
+  resetPluginActivity();
   resetPluginPermissionRequests();
 }
 
@@ -578,6 +603,7 @@ function requireSpawnApproval(pluginId: string, via: string): void {
  * leave "wants to spawn" on screen for days after the operator approved it.
  */
 export function assertSpawnApproved(pluginId: string, via: string = 'ctx.missions.spawn'): void {
+  assertPluginActive(pluginId);
   requireSpawnApproval(pluginId, via);
   clearPluginPermissionRequests(pluginId, (scope) => scope.kind === 'missions:spawn');
   answerPluginSpawnCard(pluginId);
@@ -605,6 +631,7 @@ export function assertSpawnApproved(pluginId: string, via: string = 'ctx.mission
  */
 export function assertSpawnAllowed(pluginId: string, now: number = Date.now(), via: string = 'ctx.missions.spawn', count: number = 1): void {
   const policy = config().pluginPolicy.spawn;
+  assertPluginActive(pluginId);
   requireSpawnApproval(pluginId, via);
   if (clearPluginPermissionRequests(pluginId, (scope) => scope.kind === 'missions:spawn')) answerPluginSpawnCard(pluginId);
   const window = SPAWNS.get(pluginId)?.filter((t) => now - t < policy.windowMs) ?? [];

@@ -4,7 +4,7 @@
  * anonymous, an account without `triggers:manage`, another plugin's rows, the
  * manifest cap under a superadmin, the HTTP policy, an unauthenticated webhook.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +33,9 @@ test.after(() => resetConfig());
 
 const ada = createTestAccount(dbApi, { email: 'ada@example.com', name: 'Ada', passwordHash: await hashPassword('ada-secret'), isSuperadmin: false });
 const bob = createTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', passwordHash: await hashPassword('bob-secret'), isSuperadmin: false });
+// A trigger checks the rights of its account each time it fires: Ada's own
+// trigger opens a task because she may write the board.
+grantTestPermissions(dbApi, ada.id, ['kanban:write']);
 
 type Who = { id: string; email: string; name: string };
 const request = (user: Who, over: { superadmin?: boolean; permissions?: string[] } = {}) => ({

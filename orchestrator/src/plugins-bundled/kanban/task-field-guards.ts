@@ -10,7 +10,8 @@
  * agent's default).
  */
 import { asBackendName, backendCatalog } from '../../backends/index.js';
-import { PIPELINES, TASK_LANDINGS, dbApi } from '../../db.js';
+import { PIPELINES, TASK_LANDINGS, dbApi, type DbViewer } from '../../db.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
 import { parsePlanGroup } from '../../series-service.js';
 
 /** A group of volets is a label: non-empty, bounded, never interpreted. */
@@ -65,11 +66,16 @@ export function backendRefusal(
   return null;
 }
 
-/** An unknown slug would resolve no role: the task would start without chaining. */
-export function projectRefusal(project: string | null | undefined): string | null {
+/**
+ * An unknown slug would resolve no role: the task would start without chaining.
+ * The projects it lists are the ones `viewer` may see: a member of X does not
+ * learn the name of Y from a typo.
+ */
+export function projectRefusal(project: string | null | undefined, viewer?: DbViewer | null): string | null {
   if (project != null && project !== '' && !dbApi.getProjectRow(project)) {
-    return `unknown project "${project}" `
-      + `(known: ${dbApi.listProjectRows().map((p) => p.slug).join(' | ') || '(none)'})`;
+    const visible = visibleProjectSlugs(viewer);
+    const known = dbApi.listProjectRows().map((p) => p.slug).filter((slug) => !visible || visible.has(slug));
+    return `unknown project "${project}" (known: ${known.join(' | ') || '(none)'})`;
   }
   return null;
 }

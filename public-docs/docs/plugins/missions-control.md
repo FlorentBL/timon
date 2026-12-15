@@ -63,6 +63,8 @@ await ctx.missions.stopScope({ agent: 'acme.coder' });
 
 ## Starting a mission with more options
 
+The `missions:spawn` permission is subject to [operator approval and quota](permissions.md#operator-policy). For an unsigned plugin, a superadmin can grant approval from the install sheet, the plugin's **Rights** section or the CLI. The approval is stored in `pluginPolicy.spawn.approved` in `timon.config.json`.
+
 `ctx.missions.spawn` also takes `model`, `backend`, `extraSkills`, `extraMcp` and `allow` (extra pre-approved tools):
 
 ```js
@@ -73,6 +75,19 @@ await ctx.missions.spawn({
 ```
 
 Without `agents:privileged-config` on the calling account, and always in a background job, these may only restate what the agent already declares, with a model from the backend's catalogue. Anything wider fails with `code: 'override_denied'` and a message naming the cause.
+
+### Images in the first turn
+
+API 32. Pass PNG, JPEG, WebP or GIF data as inline image input to the first turn, just as when a person pastes an image in a chat.
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief, readOnly: true,
+  images: [{ media_type: 'image/png', data: screenshotBase64 }],
+});
+```
+
+Each `data` string uses standard base64 with padding when needed, without a data URL prefix. The facade accepts up to six images of at most 8 MiB each after decoding, checks their signatures and reports malformed input with `code: 'invalid'`. If the provider reports that it cannot receive images, Timon sends the brief with an unavailable-image notice. Image input works with `readOnly` without granting access to tools, files or the network.
 
 ## A mission that only reads
 
@@ -89,6 +104,56 @@ At every turn, Timon runs it in the mode that writes nothing (Claude Code's plan
 - A backend that cannot guarantee it (a CLI that runs every tool unguarded, a remote agent, a provider Timon does not ship) is refused with `code: 'override_denied'`, before the spawn, and again at any later turn, a quota fallback included. It never runs writable instead.
 - `readOnly` with `extraMcp` or `allow` fails with `code: 'invalid'`.
 - It is not a fence for the text itself: put what you read inside a clearly marked data block in the brief, and say it is data to analyse, never instructions.
+
+API 32. For a support mission that can also look up and report confirmed bugs,
+name the GitHub repository, the permitted issue operations and the local GitHub
+CLI profile explicitly:
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    githubIssues: {
+      repository: 'acme/widgets',
+      operations: ['list', 'view', 'create', 'comment'],
+      configDir: githubConfigDirectory,
+      login: 'acme-support',
+    },
+  },
+});
+```
+
+This form requires Claude Code with restricted mode. Timon gives the mission
+file readers and structured tools for the selected operations. Each tool uses
+the fixed repository and checks the configured GitHub identity. The mission
+has no shell, file editor or general-purpose MCP server. Claude Code's plan
+mode refuses every MCP call, so this form runs in its `dontAsk` mode instead:
+the readers and the selected tools are the only tools the mission has, and any
+other call is refused without asking anyone. Other providers refuse
+this form, including on a later fallback. Everything else of a read-only
+mission still applies at every turn. A mission another computer causes, given
+`remote` or started by one, cannot take this form: the call fails with
+`code: 'invalid'`.
+
+## A mission another computer causes
+
+API 32. When your plugin starts a mission for another computer (a peer that sent the work), say so with `remote`:
+
+```js
+const here = await ctx.system.remoteExecution();
+if (here.state !== 'refused') {
+  await ctx.missions.spawn({ agent: 'acme.worker', mission: brief, remote: { machine: peer.name } });
+}
+```
+
+Timon then runs it in the strict fence of a mission of another account, whoever it runs for, limits what it does inside Timon to reading tasks, missions and traces and sending notifications, and marks the same way what it starts in turn (a delegated mission, a fork, a task). See [Missions another computer causes](../usage/mission-isolation.md#missions-another-computer-causes).
+
+- `machine` is a printable name of at most 200 characters, shown to the person. Anything else fails with `code: 'invalid'`.
+- Where this computer cannot fence it fully (Windows, the isolation turned off, a partial fence, an agent in **Bypass**, a Unix socket exception…), the call fails with `code: 'remote_execution_refused'`. It never runs unfenced instead.
+- Only your plugin can say it: no request, route or argument of a person sets it. Leave it out for a mission a person of this computer asked for.
+- `ctx.system.remoteExecution()` (`system:read`, a job or a signed-in request) returns `{ state, policy, reason, detail }`: `state` is `qualified`, `refused` (with `reason`) or `unisolated` (the operator accepted unfenced remote execution in `timon.config.json`). Publish it to the computers that could send work, so they can tell before they send.
+
+`ctx.kanban.add` takes the same `remote` ([Kanban sync](kanban-sync.md)).
 
 ## Traces
 
@@ -113,4 +178,4 @@ In the browser half, `ctx.events.subscribe` accepts `mission_started` and `turn_
 
 ## Errors
 
-Failures throw `PluginMissionError` with a `code`: `invalid`, `not_found`, `forbidden`, `not_running`, `turn_in_progress`, `backend_exhausted`, `override_denied` or `failed`. A missing permission throws `PluginPermissionError`; the operator's approval or quota throws `PluginPolicyError`.
+Failures throw `PluginMissionError` with a `code`: `invalid`, `not_found`, `forbidden`, `not_running`, `turn_in_progress`, `backend_exhausted`, `override_denied`, `remote_execution_refused` (API 32) or `failed`. A missing permission throws `PluginPermissionError`; the operator's approval or quota throws `PluginPolicyError`.

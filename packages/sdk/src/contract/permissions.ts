@@ -30,6 +30,7 @@ export type PluginPermission =
   | 'storage:sql'
   | 'accounts:provision'
   | 'accounts:permissions-source'
+  | 'projects:membership-source'
   | 'http:public'
   | 'settings'
   | 'secrets:read'

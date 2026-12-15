@@ -1,9 +1,10 @@
 /**
  * Reading an agent setup from a folder on the daemon's own disk.
  *
- * The root is ALWAYS one the daemon chose (a detected `~/.hermes`,
- * `%LOCALAPPDATA%\hermes`…), never a path sent by a browser: the route layer
- * owns that guarantee, this module only reads. The root itself is resolved
+ * The root is either one the daemon chose (a detected `~/.hermes`,
+ * `%LOCALAPPDATA%\hermes`…) or, for `folder/stage`, the folder a signed-in
+ * person picked: that route checks the person and the path (absolute, no NUL)
+ * and reads only the source's recognised files; this module only reads. The root itself is resolved
  * like any path the daemon picked (a dotfiles manager may link `~/.hermes`);
  * below it, nothing is followed: every entry is `lstat`ed, a symbolic link or
  * a Windows junction is reported and left alone, so is a file with more than
