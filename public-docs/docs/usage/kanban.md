@@ -173,7 +173,7 @@ Each bloc is one card, in two parts one above the other. On top, its name, the a
 - **Without a pipeline, in sequence**: **In this mission** (the agent you are talking to does the work itself) or **In a new mission** (a fresh mission takes the bloc).
 - **Not launched this round**: **Not ready, we talk again**.
 
-When the agent proposes no destination, the bloc starts on your [default plan](agent-tools.md#default-plan-and-skipping-the-dialog), else on the `full` pipeline. When it proposes a pipeline your account does not have, the bloc says so under its menu (**The pilot proposed the pipeline “…”, which was not found**) and names what it follows instead. A pipeline you have is kept as proposed, even when one of its step models cannot be used right now: Launch then says why, instead of the card picking another pipeline for you.
+When the agent proposes no destination, the bloc starts on the project's [default pipeline](#a-projects-default-pipeline), with the line **The project's default pipeline** under its menu; with none, or one that cannot be used, on your [default plan](agent-tools.md#default-plan-and-skipping-the-dialog), else on the `full` pipeline. A default that cannot be used is named at the top of the card, with why. When it proposes a pipeline your account does not have, the bloc says so under its menu (**The pilot proposed the pipeline “…”, which was not found**) and names what it follows instead. A pipeline you have is kept as proposed, even when one of its step models cannot be used right now: Launch then says why, instead of the card picking another pipeline for you.
 
 A bloc done in this mission, or not launched this round, shows only its **Pipeline** menu, with no crew, and one line saying what happens to it. A bloc that goes to a new mission keeps the **Customise** button, for the mission's model.
 
@@ -1309,8 +1309,13 @@ A pipeline whose entry step touches no repository, or is a person's, starts
 with a chore instead (`--type chore`, or no `--type` at all: the task takes
 its entry step's type). `kanban_add` takes the same `pipeline`, and so does the promotion of an idea.
 In the board's **New task** form, a code task offers your pipelines after the
-three built-ins, `full` by default; once the task exists, its pipeline is
-fixed. A pipeline you cannot see is refused like one that does not exist.
+three built-ins, and opens on the project's
+[default pipeline](#a-projects-default-pipeline), else `full`; once the task
+exists, its pipeline is fixed. A `code` or `chore` task created without
+`--pipeline` starts in the project's default when it fits the task (its entry
+step makes that type of task, and it can run there), else as before (`full`
+for a code task, no chain for a chore). A task given no `--type` stays a plain
+chore. A pipeline you cannot see is refused like one that does not exist.
 A pipeline that cannot run in the task's project (a step's agent is in
 another project, a role has no agent there) shows disabled with the reason,
 and is refused with it. A task whose pipeline names an agent records its
@@ -1406,6 +1411,38 @@ the whole chain then follows that copy until its end:
   owner are told; it runs the step once the plugin is back, never a built-in
   step instead. Saving such a pipeline needs the plugin back.
 - **A project's adjustment no longer fits it**: see below.
+- **It is a project's default**: the project keeps naming it, but new work
+  falls back as below until you pick another. The Pipelines page names the
+  projects that use a pipeline by default, and its delete confirmation says
+  they will fall back.
+
+### A project's default pipeline
+
+A project can name one pipeline its new tasks and series start in when nobody
+names one. In the app, open the project's settings: under **Integrations**,
+the row **Default pipeline** shows it with its steps and the agents that would
+run it in this project, or **None**. **Choose** lists the pipelines your
+account can use; one that cannot run in the project is disabled with the
+reason, **None: follow my own default** clears it, and **Open the Pipelines
+page** goes to the pipelines. From the CLI:
+
+```bash
+timon project update shop --default-pipeline careful   # an empty value clears it
+```
+
+Setting it needs **Create, update and delete projects**, a pipeline your
+account can use and that can run in the project (an agent for each of its
+agent types there); a mission of another project's agent cannot change it.
+`code-group` cannot be a default: its single merge gathers a whole job.
+
+Where nobody names a pipeline, the order is: what the pilot or you pick, the
+project's default, your [default plan](agent-tools.md#default-plan-and-skipping-the-dialog),
+then `full`. It covers a planner bloc the pilot proposed nothing for, the
+**New task** form, and a task created without a pipeline (CLI, `kanban_add`,
+promotion of an idea). The tasks a chain creates itself (review, merge, doc,
+iterations, finishing tasks, repairs) keep their chain's pipeline. A default
+that can no longer be used (deleted, not yours, an agent type left without an
+agent) is skipped, never blocking: the row and the planner card say why.
 
 ### Adjust a pipeline for one project
 

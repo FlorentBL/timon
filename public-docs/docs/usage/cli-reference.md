@@ -285,7 +285,9 @@ Projects (agent roles per project):
                                              registers a project; the cwd must already exist on the host
   timon project update <slug> [--name TEXT] [--cwd PATH] [--workspace NAME] [--create-workspace]
                        [--color #RRGGBB] [--icon TEXT] [--speech TEXT] [--kind TEXT] [--status TEXT]
+                       [--default-pipeline ID]
                                              edits what you pass; an empty value clears workspace, speech, icon, kind
+                                             and the default pipeline (new tasks and series start in it)
   timon workspace list [--json]                workspaces with their lead agent and projects
   timon project demo                           creates the demo project (a small sample repository)
 
