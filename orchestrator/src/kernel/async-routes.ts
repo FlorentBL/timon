@@ -91,6 +91,24 @@ function clientStatus(err: unknown): number | null {
 }
 
 /**
+ * The path a failure is logged under: the route's parameters by name
+ * (`/api/plugins/team/invite/:token`), never their values. A parameter can be
+ * a secret a link carried (an invitation token), and the daemon's log is read
+ * by whoever reads its files. Without a matched route, or with one whose
+ * template is not plain segments, the concrete path is all there is.
+ */
+export function loggedPath(req: Request): string {
+  const concrete = req.originalUrl.split('?')[0] ?? '';
+  const template = (req.route as { path?: unknown } | undefined)?.path;
+  if (typeof template !== 'string' || !template.includes(':') || /[*()?+[\]]/.test(template)) return concrete;
+  const tail = template.replace(/\/$/, '').split('/').slice(1);
+  const segments = concrete.replace(/\/$/, '').split('/').slice(1);
+  if (tail.length === 0 || tail.length > segments.length) return concrete;
+  const prefix = segments.slice(0, segments.length - tail.length);
+  return `/${[...prefix, ...tail].join('/')}`;
+}
+
+/**
  * The `next` a mount shell gives a module's router. Routing signals and
  * client errors (a 4xx `status`, e.g. malformed JSON from a body parser the
  * module mounted) keep Express's handling; anything else is the module's
@@ -102,7 +120,7 @@ export function routeErrorHandler(owner: string, req: Request, res: Response, ne
       next(err as Parameters<NextFunction>[0]);
       return;
     }
-    console.error(`[http] ${owner}: ${req.method} ${req.originalUrl.split('?')[0]} failed:`, err);
+    console.error(`[http] ${owner}: ${req.method} ${loggedPath(req)} failed:`, err);
     noteRequestError(res, err);
     if (res.headersSent) {
       // Mid-stream (SSE, chunked body): no status left to send, close it.
