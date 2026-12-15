@@ -610,3 +610,31 @@ test('effective: a human with secrets:manage reads any target, a mission only it
     assert.ok(!/value_enc|"value"/.test(r.text), 'a value field came back');
   }
 });
+
+test('mission journal: secrets:manage reads one mission\'s lines, a mission token and anonymous callers are refused, never a value', async () => {
+  const { issueMissionApiToken } = await import('../../users/api-tokens.js');
+  const VALUE = 'mission-journal-must-never-carry-this-value';
+  const seeded = await call('POST', '/api/secrets', { bearer: TOKEN, body: { name: 'JOURNAL_TOKEN', value: VALUE, grants: ['everyone'] } });
+  assert.equal(seeded.status, 201, seeded.text);
+  const id = (seeded.json as { id: string }).id;
+  dbApi.createMission('m-journal', 'journal.coder', 'journal');
+  dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-journal', agent: 'journal.coder', at: 2000, kind: 'broker', outcome: 'ok' });
+  dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-journal', agent: 'journal.coder', at: 1000, kind: 'inject', outcome: 'ok' });
+  dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-other', agent: 'journal.coder', at: 1500, kind: 'inject', outcome: 'ok' });
+
+  const read = await call('GET', '/api/secrets/missions/m-journal/access', { cookie: managerCookie });
+  assert.equal(read.status, 200, read.text);
+  const body = read.json as { mission_id: string; access: { mission_id: string; kind: string }[] };
+  assert.equal(body.mission_id, 'm-journal');
+  assert.deepEqual(body.access.map((r) => r.kind), ['inject', 'broker'], 'oldest first, this mission only');
+  assert.ok(body.access.every((r) => r.mission_id === 'm-journal'));
+  assert.ok(!read.text.includes(VALUE) && !/value_enc|"value"/.test(read.text), 'a value came back');
+
+  assert.equal((await call('GET', '/api/secrets/missions/m-journal/access')).status, 401, 'anonymous');
+  const noRight = await call('GET', '/api/secrets/missions/m-journal/access', { cookie: adaCookie });
+  assert.equal(noRight.status, 403);
+  assertForbidden(noRight.json);
+  assert.equal((await call('GET', '/api/secrets/missions/m-journal/access', { cookie: brokerCookie })).status, 403, 'brokering is not reading the journal');
+  const missionToken = issueMissionApiToken('m-journal');
+  assert.equal((await call('GET', '/api/secrets/missions/m-journal/access', { bearer: missionToken })).status, 403, 'a mission does not read the journal');
+});
