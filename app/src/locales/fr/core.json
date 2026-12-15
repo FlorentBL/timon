@@ -2703,7 +2703,6 @@
       "brokerHosts": "Hôtes autorisés",
       "brokerHostsHint": "Un nom d'hôte par ligne. Obligatoire : sans liste blanche, n'importe quel agent pourrait faire expédier la clé n'importe où par Timon. Nom d'hôte exact ou suffixe .domaine, sans schéma ni chemin.",
       "brokerHeader": "Nom de l'en-tête",
-      "brokerQuery": "Nom du paramètre de requête",
       "brokerJson": "Spécification (JSON)"
     },
     "brokerSpecKept": "Configuration du broker conservée telle qu'enregistrée.",
@@ -2711,14 +2710,12 @@
     "brokerPreset": {
       "bearer": "Jeton Bearer",
       "header": "En-tête personnalisé",
-      "query": "Paramètre de requête",
       "git": "GitHub (git)",
       "advanced": "Modèle personnalisé"
     },
     "brokerPresetHint": {
       "bearer": "Envoyé dans l'en-tête Authorization : Bearer plus la valeur stockée.",
       "header": "Envoyé dans un en-tête que vous nommez, dont le seul contenu est la valeur stockée.",
-      "query": "Envoyé en paramètre de requête que vous nommez. L'agent ne voit toujours pas la valeur.",
       "git": "Timon répond au protocole de credentials de git dans les worktrees de missions.",
       "advanced": "Modifiez directement la spécification : type, hôtes et façon d’injecter la valeur."
     },
@@ -2728,7 +2725,6 @@
       "brokerHosts": "Un broker exige au moins un hôte autorisé.",
       "brokerHostFormat": "Un hôte est un nom d'hôte seul : ni schéma, ni port, ni chemin, ni joker.",
       "brokerHeader": "Le nom de l'en-tête est obligatoire.",
-      "brokerQuery": "Le nom du paramètre de requête est obligatoire.",
       "brokerTemplate": "La valeur de l'en-tête doit contenir '{{value}}'.",
       "brokerJson": "Ce JSON n’est pas une spécification de broker valide."
     },

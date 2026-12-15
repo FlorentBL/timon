@@ -180,19 +180,6 @@ function BrokerFields({ usage, onChange }: { usage: UsageEditor; onChange: (next
               />
             </label>
           ) : null}
-
-          {usage.brokerPreset === 'query' ? (
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-muted-foreground">{t('secretsPage.field.brokerQuery')}</span>
-              <Input
-                value={usage.brokerQueryName}
-                placeholder="access_token" // i18n-exempt: sample query parameter
-                // code-font: a query parameter name
-                className="font-mono"
-                onChange={(e) => onChange({ ...usage, brokerQueryName: e.target.value })}
-              />
-            </label>
-          ) : null}
         </>
       )}
 

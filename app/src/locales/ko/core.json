@@ -2803,7 +2803,6 @@
       "brokerHosts": "허용 호스트",
       "brokerHostsHint": "한 줄에 호스트 이름 하나. 필수입니다: 허용 목록이 없으면 어떤 에이전트든 Timon이 키를 아무 곳에나 보내게 할 수 있습니다. 정확한 호스트 이름 또는 .domain 접미사로, 스킴과 경로는 넣지 않습니다.",
       "brokerHeader": "헤더 이름",
-      "brokerQuery": "쿼리 매개변수 이름",
       "brokerJson": "사양 (JSON)"
     },
     "brokerSpecKept": "브로커 설정은 저장된 그대로 유지됩니다.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Bearer 토큰",
       "header": "사용자 지정 헤더",
-      "query": "쿼리 매개변수",
       "git": "GitHub (git)",
       "advanced": "사용자 지정 템플릿"
     },
     "brokerPresetHint": {
       "bearer": "Authorization 헤더로 전송: Bearer와 저장된 값.",
       "header": "지정한 이름의 헤더로 전송하며, 저장된 값만 내용으로 합니다.",
-      "query": "지정한 이름의 쿼리 매개변수로 전송합니다. 그래도 에이전트는 값을 보지 못합니다.",
       "git": "Timon이 미션 워크트리 안에서 git 자격 증명 프로토콜에 응답합니다.",
       "advanced": "사양을 직접 편집합니다: 유형, 호스트, 값을 넣는 방식."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "브로커에는 허용 호스트가 하나 이상 필요합니다.",
       "brokerHostFormat": "호스트는 호스트 이름만 씁니다: 스킴, 포트, 경로, 와일드카드는 안 됩니다.",
       "brokerHeader": "헤더 이름이 필요합니다.",
-      "brokerQuery": "쿼리 매개변수 이름이 필요합니다.",
       "brokerTemplate": "헤더 값에 '{{value}}'이(가) 있어야 합니다.",
       "brokerJson": "이 JSON은 올바른 브로커 사양이 아닙니다."
     },

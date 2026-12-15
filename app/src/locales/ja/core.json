@@ -2803,7 +2803,6 @@
       "brokerHosts": "許可するホスト",
       "brokerHostsHint": "1 行に 1 つのホスト名。必須です: 許可リストがないと、どのエージェントでも Timon にキーをどこへでも送らせることができてしまいます。正確なホスト名または .domain のサフィックスで、スキームやパスは不要です。",
       "brokerHeader": "ヘッダー名",
-      "brokerQuery": "クエリパラメーター名",
       "brokerJson": "仕様 (JSON)"
     },
     "brokerSpecKept": "ブローカーの設定は保存済みのまま維持されます。",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Bearer トークン",
       "header": "カスタムヘッダー",
-      "query": "クエリパラメーター",
       "git": "GitHub (git)",
       "advanced": "カスタムテンプレート"
     },
     "brokerPresetHint": {
       "bearer": "Authorization ヘッダーとして送信: Bearer と保存済みの値。",
       "header": "指定した名前のヘッダーとして送信し、保存済みの値だけを内容にします。",
-      "query": "指定した名前のクエリパラメーターとして送信します。それでもエージェントが値を見ることはありません。",
       "git": "Timon がミッションのワークツリー内で git の認証プロトコルに応答します。",
       "advanced": "仕様を直接編集します: 種類、ホスト、値の挿入方法。"
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "ブローカーには少なくとも 1 つの許可ホストが必要です。",
       "brokerHostFormat": "ホストはホスト名だけで指定します: スキーム、ポート、パス、ワイルドカードは不可です。",
       "brokerHeader": "ヘッダー名は必須です。",
-      "brokerQuery": "クエリパラメーター名は必須です。",
       "brokerTemplate": "ヘッダーの値には '{{value}}' を含める必要があります。",
       "brokerJson": "このJSONは有効なブローカー仕様ではありません。"
     },

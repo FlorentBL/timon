@@ -2803,7 +2803,6 @@
       "brokerHosts": "Erlaubte Hosts",
       "brokerHostsHint": "Ein Hostname pro Zeile. Pflicht: Ohne Positivliste könnte jeder Agent Timon den Schlüssel überallhin senden lassen. Exakter Hostname oder Suffix .domain, ohne Schema und ohne Pfad.",
       "brokerHeader": "Header-Name",
-      "brokerQuery": "Name des Query-Parameters",
       "brokerJson": "Spezifikation (JSON)"
     },
     "brokerSpecKept": "Broker-Konfiguration wie gespeichert behalten.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Bearer-Token",
       "header": "Eigener Header",
-      "query": "Query-Parameter",
       "git": "GitHub (git)",
       "advanced": "Eigene Vorlage"
     },
     "brokerPresetHint": {
       "bearer": "Als Authorization-Header gesendet: Bearer plus gespeicherter Wert.",
       "header": "Als von dir benannter Header gesendet, mit dem gespeicherten Wert als einzigem Inhalt.",
-      "query": "Als von dir benannter Query-Parameter gesendet. Der Agent sieht den Wert trotzdem nie.",
       "git": "Timon beantwortet das Credential-Protokoll von git in den Worktrees der Missionen.",
       "advanced": "Bearbeiten Sie die Spezifikation direkt: Typ, Hosts und wie der Wert eingefügt wird."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "Ein Broker braucht mindestens einen erlaubten Host.",
       "brokerHostFormat": "Ein Host ist nur ein Hostname: kein Schema, kein Port, kein Pfad, kein Platzhalter.",
       "brokerHeader": "Der Header-Name ist erforderlich.",
-      "brokerQuery": "Der Name des Query-Parameters ist erforderlich.",
       "brokerTemplate": "Der Header-Wert muss '{{value}}' enthalten.",
       "brokerJson": "Dieses JSON ist keine gültige Broker-Spezifikation."
     },

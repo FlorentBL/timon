@@ -65,13 +65,11 @@ export type SecretSummary = {
 
 /** §9.2 — UI presets. The operator never has to write an injection template
  *  by hand; `advanced` is the escape hatch that still does, as JSON. */
-export type BrokerPreset = 'bearer' | 'git' | 'header' | 'query' | 'advanced';
+export type BrokerPreset = 'bearer' | 'git' | 'header' | 'advanced';
 
-/** Header is the §6.2 example. Query is the §9.2 preset; same `{name, template}`
- *  shape so the substitution site stays explicit. */
-export type BrokerInject =
-  | { kind: 'header'; name: string; template: string }
-  | { kind: 'query'; name: string; template: string };
+/** The daemon only injects into a header (`broker-spec.ts`): a value in a query
+ *  string would end up in access logs, so there is no query kind. */
+export type BrokerInject = { kind: 'header'; name: string; template: string };
 
 export type BrokerSpec =
   | { type: 'http'; hosts: string[]; inject: BrokerInject }
@@ -488,13 +486,12 @@ export const MODE_HINT_KEYS: Record<SecretMode, string> = {
   broker: 'secretsPage.usage.brokerHint',
 };
 
-export const BROKER_PRESETS: BrokerPreset[] = ['bearer', 'git', 'header', 'query'];
+export const BROKER_PRESETS: BrokerPreset[] = ['bearer', 'git', 'header'];
 
 export const BROKER_PRESET_LABEL_KEYS: Record<BrokerPreset, string> = {
   bearer: 'secretsPage.brokerPreset.bearer',
   git: 'secretsPage.brokerPreset.git',
   header: 'secretsPage.brokerPreset.header',
-  query: 'secretsPage.brokerPreset.query',
   advanced: 'secretsPage.brokerPreset.advanced',
 };
 
@@ -502,7 +499,6 @@ export const BROKER_PRESET_HINT_KEYS: Record<BrokerPreset, string> = {
   bearer: 'secretsPage.brokerPresetHint.bearer',
   git: 'secretsPage.brokerPresetHint.git',
   header: 'secretsPage.brokerPresetHint.header',
-  query: 'secretsPage.brokerPresetHint.query',
   advanced: 'secretsPage.brokerPresetHint.advanced',
 };
 
@@ -537,9 +533,6 @@ export function parseBrokerSpec(raw: string | BrokerSpec | null | undefined): Br
   const inject = (spec.inject ?? {}) as { kind?: unknown; name?: unknown; template?: unknown };
   const name = typeof inject.name === 'string' ? inject.name : '';
   const template = typeof inject.template === 'string' ? inject.template : '';
-  if (inject.kind === 'query') {
-    return { type: 'http', hosts, inject: { kind: 'query', name, template } };
-  }
   if (inject.kind === 'header' || inject.kind === undefined) {
     return { type: 'http', hosts, inject: { kind: 'header', name, template } };
   }
@@ -552,7 +545,6 @@ export function parseBrokerSpec(raw: string | BrokerSpec | null | undefined): Br
 export function presetFromSpec(spec: BrokerSpec | null): BrokerPreset {
   if (!spec) return 'bearer';
   if (spec.type === 'git') return 'git';
-  if (spec.inject.kind === 'query') return spec.inject.template === VALUE_PLACEHOLDER ? 'query' : 'advanced';
   if (spec.inject.name === DEFAULT_HEADER_NAME && spec.inject.template === BEARER_TEMPLATE) {
     return 'bearer';
   }
@@ -583,7 +575,6 @@ export type UsageEditor = {
   /** Free text, one host per line or comma-separated; parsed by `parseHosts`. */
   brokerHosts: string;
   brokerHeaderName: string;
-  brokerQueryName: string;
   /** The raw spec, edited as JSON only in advanced mode. */
   brokerJson: string;
   /** False when the row is a broker whose stored spec the API didn't return or
@@ -600,8 +591,7 @@ export function usageFromSecret(secret: Pick<SecretSummary, 'mode' | 'broker_spe
     mode: secret.mode,
     brokerPreset: presetFromSpec(spec),
     brokerHosts: spec ? spec.hosts.join('\n') : '',
-    brokerHeaderName: spec && spec.type === 'http' && spec.inject.kind === 'header' ? spec.inject.name : '',
-    brokerQueryName: spec && spec.type === 'http' && spec.inject.kind === 'query' ? spec.inject.name : '',
+    brokerHeaderName: spec && spec.type === 'http' ? spec.inject.name : '',
     brokerJson: spec ? JSON.stringify(spec, null, 2) : '',
     brokerSpecKnown: secret.mode !== 'broker' || spec !== null,
   };
@@ -647,17 +637,10 @@ export function buildBrokerSpec(usage: UsageEditor): BrokerSpec | null {
       inject: { kind: 'header', name: DEFAULT_HEADER_NAME, template: BEARER_TEMPLATE },
     };
   }
-  if (usage.brokerPreset === 'header') {
-    return {
-      type: 'http',
-      hosts,
-      inject: { kind: 'header', name: usage.brokerHeaderName.trim(), template: VALUE_PLACEHOLDER },
-    };
-  }
   return {
     type: 'http',
     hosts,
-    inject: { kind: 'query', name: usage.brokerQueryName.trim(), template: VALUE_PLACEHOLDER },
+    inject: { kind: 'header', name: usage.brokerHeaderName.trim(), template: VALUE_PLACEHOLDER },
   };
 }
 
@@ -673,11 +656,7 @@ export function usageErrorKey(usage: UsageEditor): string | null {
     if (spec.hosts.length === 0) return 'secretsPage.error.brokerHosts';
     if (!spec.hosts.every(isHostname)) return 'secretsPage.error.brokerHostFormat';
     if (spec.type === 'http') {
-      if (!spec.inject.name) {
-        return spec.inject.kind === 'query'
-          ? 'secretsPage.error.brokerQuery'
-          : 'secretsPage.error.brokerHeader';
-      }
+      if (!spec.inject.name) return 'secretsPage.error.brokerHeader';
       if (!spec.inject.template.includes(VALUE_PLACEHOLDER)) return 'secretsPage.error.brokerTemplate';
     }
   }
@@ -688,7 +667,6 @@ export const BROKER_ERROR_KEYS = [
   'secretsPage.error.brokerHosts',
   'secretsPage.error.brokerHostFormat',
   'secretsPage.error.brokerHeader',
-  'secretsPage.error.brokerQuery',
   'secretsPage.error.brokerTemplate',
   'secretsPage.error.brokerJson',
 ] as const;

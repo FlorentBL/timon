@@ -2803,7 +2803,6 @@
       "brokerHosts": "Hosts permitidos",
       "brokerHostsHint": "Um nome de host por linha. Obrigatório: sem uma lista de permissões, qualquer agente poderia fazer o Timon enviar a chave a qualquer lugar. Nome de host exato ou sufixo .domínio, sem esquema e sem caminho.",
       "brokerHeader": "Nome do cabeçalho",
-      "brokerQuery": "Nome do parâmetro de consulta",
       "brokerJson": "Especificação (JSON)"
     },
     "brokerSpecKept": "Configuração do intermediário mantida como armazenada.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Token Bearer",
       "header": "Cabeçalho personalizado",
-      "query": "Parâmetro de consulta",
       "git": "GitHub (git)",
       "advanced": "Modelo personalizado"
     },
     "brokerPresetHint": {
       "bearer": "Enviado como cabeçalho Authorization: Bearer mais o valor armazenado.",
       "header": "Enviado como um cabeçalho com o nome que você definir, tendo o valor armazenado como único conteúdo.",
-      "query": "Enviado como um parâmetro de consulta com o nome que você definir. O agente continua sem ver o valor.",
       "git": "O Timon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
       "advanced": "Edite a especificação diretamente: tipo, hosts e como o valor é injetado."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "Um segredo intermediado precisa de pelo menos um host permitido.",
       "brokerHostFormat": "Um host é apenas um nome de host: sem esquema, sem porta, sem caminho, sem curinga.",
       "brokerHeader": "O nome do cabeçalho é obrigatório.",
-      "brokerQuery": "O nome do parâmetro de consulta é obrigatório.",
       "brokerTemplate": "O valor do cabeçalho deve conter '{{value}}'.",
       "brokerJson": "Este JSON não é uma especificação de broker válida."
     },

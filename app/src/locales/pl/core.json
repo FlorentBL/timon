@@ -2803,7 +2803,6 @@
       "brokerHosts": "Dozwolone hosty",
       "brokerHostsHint": "Jedna nazwa hosta w wierszu. Wymagane: bez listy dozwolonych każdy agent mógłby kazać Timonowi wysłać klucz dokądkolwiek. Dokładna nazwa hosta lub sufiks .domena, bez schematu i ścieżki.",
       "brokerHeader": "Nazwa nagłówka",
-      "brokerQuery": "Nazwa parametru zapytania",
       "brokerJson": "Specyfikacja (JSON)"
     },
     "brokerSpecKept": "Konfiguracja pośrednika zachowana bez zmian.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Token Bearer",
       "header": "Własny nagłówek",
-      "query": "Parametr zapytania",
       "git": "GitHub (git)",
       "advanced": "Własny szablon"
     },
     "brokerPresetHint": {
       "bearer": "Wysyłany jako nagłówek Authorization: Bearer i zapisana wartość.",
       "header": "Wysyłany jako nagłówek o podanej przez ciebie nazwie, z zapisaną wartością jako jedyną treścią.",
-      "query": "Wysyłany jako parametr zapytania o podanej przez ciebie nazwie. Agent nadal nigdy nie widzi wartości.",
       "git": "Timon odpowiada na protokół poświadczeń git wewnątrz worktree misji.",
       "advanced": "Edytuj specyfikację bezpośrednio: typ, hosty i sposób wstrzykiwania wartości."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "Pośrednik wymaga co najmniej jednego dozwolonego hosta.",
       "brokerHostFormat": "Host to sama nazwa hosta: bez schematu, portu, ścieżki i symboli wieloznacznych.",
       "brokerHeader": "Nazwa nagłówka jest wymagana.",
-      "brokerQuery": "Nazwa parametru zapytania jest wymagana.",
       "brokerTemplate": "Wartość nagłówka musi zawierać '{{value}}'.",
       "brokerJson": "Ten JSON nie jest poprawną specyfikacją brokera."
     },

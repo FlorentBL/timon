@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import en from '../locales/en/core.json';
 import {
+  BROKER_PRESETS,
   attentionItems,
   withoutAttention,
   backendConditions,
@@ -257,9 +258,6 @@ test('each template produces the matching spec, and the JSON only in advanced mo
   assert.deepEqual(buildBrokerSpec({ ...usage, brokerPreset: 'header', brokerHeaderName: ' X-Api-Key ' }), {
     type: 'http', hosts: ['api.github.com'], inject: { kind: 'header', name: 'X-Api-Key', template: '{{value}}' },
   });
-  assert.deepEqual(buildBrokerSpec({ ...usage, brokerPreset: 'query', brokerQueryName: 'token' }), {
-    type: 'http', hosts: ['api.github.com'], inject: { kind: 'query', name: 'token', template: '{{value}}' },
-  });
   const advanced = setUsagePreset(usage, 'advanced');
   assert.deepEqual(JSON.parse(advanced.brokerJson), BEARER, 'the JSON starts from what the templates build');
   const custom = { ...advanced, brokerJson: JSON.stringify({ ...BEARER, inject: { kind: 'header', name: 'Authorization', template: 'token {{value}}' } }) };
@@ -279,7 +277,6 @@ test('an incomplete broker is refused before it reaches the API', () => {
   assert.equal(usageErrorKey(brokerUsage({ brokerHosts: '' })), 'secretsPage.error.brokerHosts');
   assert.equal(usageErrorKey(brokerUsage({ brokerHosts: 'https://api.example.com/v1' })), 'secretsPage.error.brokerHostFormat');
   assert.equal(usageErrorKey(brokerUsage({ brokerPreset: 'header', brokerHeaderName: '' })), 'secretsPage.error.brokerHeader');
-  assert.equal(usageErrorKey(brokerUsage({ brokerPreset: 'query', brokerQueryName: ' ' })), 'secretsPage.error.brokerQuery');
   assert.equal(usageErrorKey(brokerUsage({ brokerPreset: 'git', brokerHosts: '' })), 'secretsPage.error.brokerHosts');
   assert.equal(usageErrorKey(brokerUsage()), null);
 });
@@ -372,4 +369,10 @@ test('the backends a condition can name: every installed one first, never an acc
 test('the journals of the values of a name merge, newest first', () => {
   const entry = (id: number, at: number): SecretAccessEntry => ({ id, secret_id: 's', name: 'N', mission_id: null, agent: null, at, kind: 'inject', outcome: 'ok', detail: null });
   assert.deepEqual(mergeAccess([[entry(1, 10), entry(2, 30)], [entry(3, 20)]]).map((e) => e.id), [2, 3, 1]);
+});
+
+test('the broker templates no longer offer a query parameter', () => {
+  assert.deepEqual(BROKER_PRESETS, ['bearer', 'git', 'header']);
+  // The daemon only injects into a header: a stored query spec is kept as is, never rebuilt.
+  assert.equal(parseBrokerSpec(JSON.stringify({ type: 'http', hosts: ['x.io'], inject: { kind: 'query', name: 'k', template: '{{value}}' } })), null);
 });

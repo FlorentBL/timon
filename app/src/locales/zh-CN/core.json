@@ -2865,7 +2865,6 @@
       "brokerHosts": "允许的主机",
       "brokerHostsHint": "每行一个主机名。必须设置允许列表，否则任何智能体都能让 Timon 将密钥发送到任意地址。请填写完整主机名或 .domain 后缀，不要包含协议或路径。",
       "brokerHeader": "请求头名称",
-      "brokerQuery": "查询参数名称",
       "brokerJson": "规范 (JSON)"
     },
     "brokerSpecKept": "已保留原有代理配置。",
@@ -2873,14 +2872,12 @@
     "brokerPreset": {
       "bearer": "Bearer 令牌",
       "header": "自定义请求头",
-      "query": "查询参数",
       "git": "GitHub (git)",
       "advanced": "自定义模板"
     },
     "brokerPresetHint": {
       "bearer": "通过 Authorization 请求头发送：Bearer 后接已存储的值。",
       "header": "通过你指定名称的请求头发送，该请求头只包含已存储的值。",
-      "query": "通过你指定名称的查询参数发送。智能体仍无法看到该值。",
       "git": "Timon 在任务会话的工作树中响应 Git 凭据协议请求。",
       "advanced": "直接编辑规范：类型、主机以及值的注入方式。"
     },
@@ -2890,7 +2887,6 @@
       "brokerHosts": "代理模式至少需要一个允许的主机。",
       "brokerHostFormat": "主机只需填写主机名，不能包含协议、端口、路径或通配符。",
       "brokerHeader": "必须填写请求头名称。",
-      "brokerQuery": "必须填写查询参数名称。",
       "brokerTemplate": "请求头值必须包含 '{{value}}'。",
       "brokerJson": "该 JSON 不是有效的代理规范。"
     },

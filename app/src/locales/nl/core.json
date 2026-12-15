@@ -2803,7 +2803,6 @@
       "brokerHosts": "Toegestane hosts",
       "brokerHostsHint": "Eén hostnaam per regel. Verplicht: zonder toelatingslijst kan elke agent Timon de sleutel overal heen laten sturen. Exacte hostnaam of achtervoegsel .domein, zonder schema en zonder pad.",
       "brokerHeader": "Headernaam",
-      "brokerQuery": "Naam van de queryparameter",
       "brokerJson": "Specificatie (JSON)"
     },
     "brokerSpecKept": "Brokerconfiguratie behouden zoals opgeslagen.",
@@ -2811,14 +2810,12 @@
     "brokerPreset": {
       "bearer": "Bearer-token",
       "header": "Eigen header",
-      "query": "Queryparameter",
       "git": "GitHub (git)",
       "advanced": "Eigen sjabloon"
     },
     "brokerPresetHint": {
       "bearer": "Verstuurd als Authorization-header: Bearer plus de opgeslagen waarde.",
       "header": "Verstuurd als een header die jij een naam geeft, met de opgeslagen waarde als enige inhoud.",
-      "query": "Verstuurd als een queryparameter die jij een naam geeft. De agent ziet de waarde nog steeds nooit.",
       "git": "Timon beantwoordt het credentialprotocol van git in de worktrees van missies.",
       "advanced": "Bewerk de specificatie rechtstreeks: type, hosts en hoe de waarde wordt ingevoegd."
     },
@@ -2828,7 +2825,6 @@
       "brokerHosts": "Een broker heeft minstens één toegestane host nodig.",
       "brokerHostFormat": "Een host is alleen een hostnaam: geen schema, geen poort, geen pad, geen jokerteken.",
       "brokerHeader": "De headernaam is verplicht.",
-      "brokerQuery": "De naam van de queryparameter is verplicht.",
       "brokerTemplate": "De headerwaarde moet '{{value}}' bevatten.",
       "brokerJson": "Deze JSON is geen geldige brokerspecificatie."
     },
