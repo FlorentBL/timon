@@ -22,7 +22,7 @@ In Timon 0.1.7 and earlier, a Free installation installs an unsigned plugin but 
 :::
 
 :::warning What developer mode does not open
-A licence with a fixed plugin composition refuses unsigned plugins even with this setting. An altered package, whose `SIGNATURE` no longer matches its files, is always refused. A plugin with `license.required: true` must also be permitted by the licence.
+A licence with a fixed plugin composition refuses unsigned plugins even with this setting. An altered package, whose `SIGNATURE` no longer matches its files, is always refused. A plugin with `license.required: true` must also be permitted by the licence, and a plugin that lists `license.features` loads only under a licence that includes them.
 :::
 
 ## Installation loop

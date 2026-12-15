@@ -18,7 +18,7 @@ All calls run with the rights of the account that makes the request, never more.
 | `backup:read`, `backup:manage` | `ctx.backup.status / enable` |
 | `browser:read`, `browser:manage` | `ctx.browser.list / status / start / stop` |
 | `docs:read` | `ctx.docs.search / read` |
-| `license:read` | `ctx.license.edition()` |
+| `license:read` | `ctx.license.edition()`, `ctx.license.entitled(feature)` |
 
 A `:manage` permission covers its `:read`.
 
@@ -126,4 +126,23 @@ await ctx.plugins.setEnabled('@timon/telegram', false);
 - `ctx.backup.status()` and `enable()` (idempotent; there is no `disable`). Both are a superadmin's request, or a job: the status names where the archives of every account lie.
 - `ctx.browser.list / status / start / stop(project)` — **deprecated.** It drove the per-project container browsers, which were removed: `list` returns an empty list, `status` and `stop` return `undefined`, and `start` is refused with `unavailable`. It stays so a plugin built against it keeps loading.
 - `ctx.docs.search(query)` and `ctx.docs.read(route, heading?)` — this version's documentation, offline.
-- `ctx.license.edition()` — `'lite'` or `'expert'`, and nothing else. Activating, installing or removing a licence is not available to plugins.
+- `ctx.license.edition()` — `'lite'` or `'expert'`, and nothing else. Activating, installing or removing a licence is not available to plugins. The edition does not tell a paid licence from Free: never use it to unlock a paid feature.
+- `ctx.license.entitled(feature)` — from API 32, `true` when a paid licence is in force and includes this exact feature, `false` otherwise: no licence, Free, a licence that expired or was revoked, or one without the feature. The feature must be listed in the manifest's [`license.features`](#licence-features); any other name is refused with `invalid`. The answer is read at each call: ask again rather than keep it.
+
+## Licence features
+
+A plugin sold with a paid offer lists the licence features it needs in its manifest (`apiVersion: 32`):
+
+```json
+{
+  "timon": {
+    "apiVersion": 32,
+    "permissions": ["license:read"],
+    "license": { "features": ["your-feature"] }
+  }
+}
+```
+
+Each name is exact: lowercase letters, digits, `.`, `_` or `-`, at most 64 characters, no wildcard, at most 16 names. The plugin loads only while the licence in force includes every feature it lists. Without them it stays installed and is listed as `skipped:unlicensed`, with the missing features named; it loads on its own once a licence that includes them is activated, and stops when that licence ends, without a restart. A daemon older than API 32 refuses the manifest on its `apiVersion` instead of loading the plugin without the check.
+
+Inside the plugin, call `ctx.license.entitled(feature)` before a paid action rather than at start-up only: the licence can change while the plugin runs. Which offer includes which feature is decided by the offer, not by the plugin.
