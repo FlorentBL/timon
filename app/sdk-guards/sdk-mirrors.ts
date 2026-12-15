@@ -25,7 +25,7 @@ import type { IslandParams } from '../src/lib/island-tree';
 import type { PluginEventKind } from '../src/lib/plugin-host/event-kinds';
 import type { clientContext } from '../src/lib/plugin-host/loader';
 import type {
-  AgentsViewOptions, IslandContentOptions, IslandParamSpec, SlotChildren, SlotKind, WidgetOptions,
+  AgentsViewOptions, IslandContentOptions, IslandParamSpec, ProjectSettingsSectionOptions, SlotChildren, SlotKind, WidgetOptions,
 } from '../src/lib/plugin-host/slots';
 import type { AccountUsage, UsageEntry, UsageWindow } from '../src/lib/plugin-host/usage-types';
 import type { NoticeAction, NoticeIcon, NoticeInput, NoticeTone } from '../src/lib/notices';
@@ -66,6 +66,7 @@ type _IslandParamSpec = Assert<Equals<IslandParamSpec, Sdk.IslandParamSpec>>;
 type _WidgetOptions = Assert<Equals<Omit<WidgetOptions, HostOnlyWidgetKeys>, Sdk.WidgetOptions>>;
 type _IslandContentOptions = Assert<Equals<Omit<IslandContentOptions, HostOnlyIslandKeys>, Sdk.IslandContentOptions>>;
 type _AgentsViewOptions = Assert<Equals<Omit<AgentsViewOptions, HostOnlyAgentsViewKeys>, Sdk.AgentsViewOptions>>;
+type _ProjectSettingsSectionOptions = Assert<Equals<ProjectSettingsSectionOptions, Sdk.ProjectSettingsSectionOptions>>;
 
 // Dictation (`dictation/contract.ts`).
 type _DictationLanguages = Assert<Equals<Dictation.DictationLanguages, Sdk.DictationLanguages>>;

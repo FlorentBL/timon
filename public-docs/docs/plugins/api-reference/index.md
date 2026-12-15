@@ -494,6 +494,7 @@ contexts are distinct; import these contracts as types in plugin code.
 - [PluginWorktree](type-aliases/PluginWorktree.md)
 - [PluginWorktreeErrorCode](type-aliases/PluginWorktreeErrorCode.md)
 - [ProfileRuntime](type-aliases/ProfileRuntime.md)
+- [ProjectSettingsSectionOptions](type-aliases/ProjectSettingsSectionOptions.md)
 - [ProviderConfig](type-aliases/ProviderConfig.md)
 - [RateLimitReporting](type-aliases/RateLimitReporting.md)
 - [ReasoningControl](type-aliases/ReasoningControl.md)

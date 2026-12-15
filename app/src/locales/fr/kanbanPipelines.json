@@ -418,6 +418,7 @@
       "field": "Champ de la décision",
       "passing": "Valeurs de réussite"
     },
+    "projectSection": "Pipelines",
     "projectDefault": {
       "rowTitle": "Pipeline par défaut",
       "none": "Aucun",
@@ -434,8 +435,10 @@
       "deleteFallsBack": "{count, plural, one {C’est le pipeline par défaut de {projects} : son nouveau travail suivra le réglage suivant.} other {C’est le pipeline par défaut de {projects} : leur nouveau travail suivra le réglage suivant.}}"
     },
     "adjust": {
-      "rowTitle": "Pipelines de ce projet",
+      "rowTitle": "Ajustements pour ce projet",
       "rowNone": "Chaque pipeline s'exécute tel qu'il est écrit",
+      "rowDefaultAdjusted": "Le pipeline par défaut, {name}, est ajusté ici",
+      "rowDefaultAsWritten": "Le pipeline par défaut, {name}, s'exécute ici tel qu'il est écrit",
       "rowAdjusted": "{count, plural, one {# pipeline ajusté pour ce projet} other {# pipelines ajustés pour ce projet}}",
       "openPage": "Ouvrir la page Pipelines",      "open": "Ajuster",
       "title": "Ajuster un pipeline pour ce projet",

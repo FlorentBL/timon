@@ -50,7 +50,8 @@ export function stepsLine(pipeline: Pick<KanbanPipelineView, 'steps'>): string {
   return pipeline.steps.map(stepTitle).join(' → ');
 }
 
-async function readList(project: string): Promise<ListRead | null> {
+/** The pipelines as this project sees them, with its default; null when they cannot be read. */
+export async function readList(project: string): Promise<ListRead | null> {
   try {
     const res = await fetch(`/api/ui/kanban/pipelines?project=${encodeURIComponent(project)}`, { cache: 'no-store' });
     if (!res.ok) return null;
@@ -59,6 +60,19 @@ async function readList(project: string): Promise<ListRead | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Who reads the project's default besides this row (the adjustments row says
+ * whether it is adjusted): told after a successful write, so it does not keep
+ * naming the old default until the panel is reopened.
+ */
+const defaultListeners = new Set<(project: string) => void>();
+
+/** Calls `listener` with the project whose default was just written; returns the unsubscribe. */
+export function onProjectDefaultChanged(listener: (project: string) => void): () => void {
+  defaultListeners.add(listener);
+  return () => { defaultListeners.delete(listener); };
 }
 
 /** Writes the project's default (null clears it); the error to show, or null. */
@@ -108,7 +122,10 @@ export function ProjectDefaultPipelineSetting(): ReactElement | null {
     try {
       const failed = await writeDefault(project, value);
       setError(failed);
-      if (!failed) await reload();
+      if (!failed) {
+        for (const listener of defaultListeners) listener(project);
+        await reload();
+      }
     } finally {
       setSaving(false);
     }

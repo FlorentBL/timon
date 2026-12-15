@@ -14,21 +14,24 @@
  *   workspace, last activity, its "…" menu with the deletion), then its
  *   sections in one scroll, no tabs (`project-tabs.ts`): Project (its form,
  *   saving each field by itself), Agents, what waits and the missions, Git,
- *   Services, Integrations. A section with nothing to show is not there: Git
+ *   Services, Integrations, and the sections plugins' rows name, at the place
+ *   each asks. A section with nothing to show is not there: Git
  *   and Services are the project's state lines (`project.signal`), hidden
  *   while none of their lines has anything to say about the project.
  * - Creation: the same form, empty, then Create. Once created, the panel
  *   stays open on the new project's form, which saves each field from then on.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { MoreHorizontal, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useProjectEditDialog, type ProjectEditFields } from '@/components/project-edit-dialog-context';
-import { ProjectSettingsSlot } from '@/components/project-settings-slot';
+import { placeSections, projectSettingsSections, ProjectSettingsSlot } from '@/components/project-settings-slot';
+import { useSlotEntries } from '@/lib/plugin-host/render';
+import { PROJECT_SETTINGS_SLOT } from '@/lib/plugin-host/slots';
 import { MOBILE_MQ } from '@/hooks/use-mobile';
 import { t } from '@/lib/i18n';
 import { NativeViewCover } from '@/lib/native-view-cover';
@@ -53,7 +56,11 @@ function IntegrationsSection({ slug }: ProjectSectionProps): ReactElement | null
   return <ProjectSettingsSlot project={slug} />;
 }
 
-/** The product's sections, in their order. Plugin sections (`project.panel.tab`, to come) go after them. */
+/**
+ * The product's sections, in their order. A plugin's `project.settings` rows
+ * that name a section of their own are painted in it, after the one it names
+ * (`placeSections`).
+ */
 export const PROJECT_PANEL_SECTIONS: readonly ProjectSection[] = [
   { id: 'project', Panel: ProjectFormSection },
   { id: 'agents', Panel: AgentsSection },
@@ -95,6 +102,9 @@ export function ProductProjectPanel(): ReactElement | null {
   const asked = host?.initialTab ?? 'project';
   const target = SECTION_ALIASES[asked] ?? asked;
   const data = useProjectPanelData(slug);
+  // The sections plugins' `project.settings` rows name, placed among the product's.
+  const settingsEntries = useSlotEntries(PROJECT_SETTINGS_SLOT);
+  const sections = useMemo(() => placeSections(PROJECT_PANEL_SECTIONS, projectSettingsSections(settingsEntries)), [settingsEntries]);
   // The line sections that have something to show, as they say once mounted.
   const [painted, setPainted] = useState<ReadonlySet<string>>(() => new Set());
   const paint = useCallback((id: string, on: boolean) => {
@@ -185,7 +195,18 @@ export function ProductProjectPanel(): ReactElement | null {
       onTouchMove={() => { pending.current = null; }}
     >
       <div className="flex flex-col gap-6">
-        {PROJECT_PANEL_SECTIONS.map((entry) => entry.lines ? (
+        {sections.map((placed) => {
+          if ('plugin' in placed) {
+            // A plugin's section of `project.settings` rows, hidden like Integrations while its rows paint nothing.
+            const id = `plugin:${placed.plugin.id}`;
+            return (
+              <div key={id} data-project-section={id} className="empty:hidden has-[>section>div:empty]:hidden">
+                <ProjectSettingsSlot project={slug ?? ''} section={placed.plugin} />
+              </div>
+            );
+          }
+          const entry = placed.product;
+          return entry.lines ? (
           // Mounted while hidden: only its lines know whether they have anything to show.
           <div key={entry.id} data-project-section={entry.id} hidden={!painted.has(entry.id)}>
             <PanelSection title={entry.label()}>
@@ -198,7 +219,8 @@ export function ProductProjectPanel(): ReactElement | null {
           <div key={entry.id} data-project-section={entry.id} className="empty:hidden has-[>section>div:empty]:hidden">
             <entry.Panel slug={slug ?? ''} project={host.project} data={data} lead={lead} onClose={close} />
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

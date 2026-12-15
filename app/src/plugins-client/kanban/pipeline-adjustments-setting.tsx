@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * The project's row "Pipelines for this project" (`project.settings`) and its
+ * The project's row "Adjustments for this project" (`project.settings`, in
+ * the panel's Pipelines section, under the default pipeline) and its
  * screen: a pipeline drawn as the project runs it, read-only for its
  * structure (the steps and their arrows are the pipeline's, as is who runs
  * each step), and an inspector whose every field may be changed for this
@@ -33,7 +34,8 @@ import { orderPipelines } from './pipeline-editor-model';
 import {
   AddProof, AgentFields, AssigneeField, ContractFields, DeadlineField, HumanInstructionsField, IssueLines, PassWhenField, ProofRow, RepositoryField,
 } from './pipeline-step-editing';
-import { Canvas, runnerText, stepTitle } from './product-pipeline-editor';
+import { Canvas, pipelineName, runnerText, stepTitle } from './product-pipeline-editor';
+import { onProjectDefaultChanged, readList, storedDefault } from './project-default-pipeline-setting';
 import { proofText } from './pipeline-editor-model';
 import type { KanbanPipelineView, PipelineExtensions, PipelineStepView } from './pipeline-types';
 import { InspectorSelect } from './inspector-select';
@@ -282,25 +284,38 @@ export function PipelineAdjustmentsSetting(): ReactElement | null {
   const canWrite = canPipelines && canProjects;
   const [pipelines, setPipelines] = useState<KanbanPipelineView[] | null>(null);
   const [stored, setStored] = useState<ReadonlyMap<string, AdjustmentSteps>>(new Map());
+  const [projectDefault, setProjectDefault] = useState<KanbanPipelineView | null>(null);
   const [open, setOpen] = useState(false);
 
   const reload = useCallback(async () => {
     if (!project) return;
-    const [listed, adjustments] = await Promise.all([listKanbanPipelines(), listPipelineAdjustments(project)]);
+    const [listed, adjustments, seen] = await Promise.all([listKanbanPipelines(), listPipelineAdjustments(project), readList(project)]);
     // Only an account's own pipelines are adjusted: a built-in is duplicated first.
     setPipelines(listed.ok ? orderPipelines(listed.value).mine : []);
     setStored(adjustments.ok ? new Map([...adjustments.value].map(([id, a]) => [id, a.steps])) : new Map());
+    const id = storedDefault(seen?.projectDefault ?? null);
+    setProjectDefault(id ? seen?.pipelines.find((p) => p.id === id) ?? null : null);
   }, [project]);
   useEffect(() => { void reload(); }, [reload]);
+  // The Default pipeline row above writes the default: follow it.
+  useEffect(() => onProjectDefaultChanged((changed) => { if (changed === project) void reload(); }), [project, reload]);
 
   if (!project || pipelines === null) return null;
   const count = [...stored.keys()].filter((id) => pipelines.some((p) => p.id === id)).length;
+  // With a default pipeline, the line says first whether it runs adjusted here.
+  const defaultAdjusted = !!projectDefault && stored.has(projectDefault.id) && pipelines.some((p) => p.id === projectDefault.id);
+  const parts = projectDefault
+    ? [t(defaultAdjusted ? 'kanbanPipelines.adjust.rowDefaultAdjusted' : 'kanbanPipelines.adjust.rowDefaultAsWritten', { name: pipelineName(projectDefault) })]
+    : [];
+  if (count > (defaultAdjusted ? 1 : 0)) parts.push(t('kanbanPipelines.adjust.rowAdjusted', { count }));
+  if (!parts.length) parts.push(t('kanbanPipelines.adjust.rowNone'));
   return (
     <div data-pipeline-adjustments={project} className="flex min-w-0 items-center gap-2 rounded-md px-2.5 py-2">
       <div className="min-w-0 flex-1">
         <div className="text-[12.5px] font-medium text-foreground">{t('kanbanPipelines.adjust.rowTitle')}</div>
-        <div data-pipeline-adjustments-status={count} className="truncate text-[11px] text-muted-foreground">
-          {count ? t('kanbanPipelines.adjust.rowAdjusted', { count }) : t('kanbanPipelines.adjust.rowNone')}
+        <div data-pipeline-adjustments-status={count} data-pipeline-adjustments-default={projectDefault ? String(defaultAdjusted) : undefined}
+          className="truncate text-[11px] text-muted-foreground">
+          {parts.join(' · ')}
         </div>
         {/* The pipelines themselves are written there; a plain link, the settings may have no router. */}
         <a href={`/kanban/pipelines?project=${encodeURIComponent(project)}`} data-pipeline-adjustments-page

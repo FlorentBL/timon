@@ -262,10 +262,38 @@ export type PageOptions = {
   bareRoute?: boolean;
 };
 
+/**
+ * The section of a project's panel a `project.settings` row goes in (client
+ * API 25). Without one, the row sits under "Integrations", as before.
+ *
+ * Copy of the SDK's `ProjectSettingsSectionOptions`, held to it by
+ * `app/sdk-guards/sdk-mirrors.ts`.
+ */
+export type ProjectSettingsSectionOptions = {
+  /**
+   * The section's id (lowercase letters, digits, `.`, `_`, `-`; 40
+   * characters at most). Rows of several plugins naming the same id share
+   * one section.
+   */
+  id: string;
+  /**
+   * The section's title. A plugin passes its own translated text; a key of
+   * the app's locale files is translated when the panel paints it.
+   */
+  label: string;
+  /**
+   * The product section it follows (`project`, `agents`, `work`, `usage`,
+   * `git`, `services`, `integrations`). Absent or unknown: after them all.
+   */
+  after?: string;
+};
+
 export type SlotEntry = {
   id: string;
   pluginId: string;
   key?: string;
+  /** See `RegisterOptions.section`. */
+  section?: ProjectSettingsSectionOptions;
   widget?: WidgetOptions;
   island?: IslandContentOptions;
   /** See `RegisterOptions.view`. */
@@ -350,6 +378,12 @@ export type RegisterOptions = {
    */
   mascotPart?: MascotPart;
   /**
+   * The section of a project's panel a `project.settings` row goes in
+   * (client API 25), refused on any other slot. Without it, the row sits
+   * under "Integrations"; a host older than 25 ignores it the same way.
+   */
+  section?: ProjectSettingsSectionOptions;
+  /**
    * Where the entry sits in a list slot. Lower comes first.
    *
    * A nav rail is a list whose ORDER carries meaning — Cockpit above Brain,
@@ -420,13 +454,28 @@ function mascotPartRefusal(options: RegisterOptions): string | null {
   return null;
 }
 
+const SECTION_ID_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+
+/** Why a `section` option is refused, or null: read for `project.settings` only, with an id and a label. */
+function sectionRefusal(options: RegisterOptions): string | null {
+  const section = options.section;
+  if (section === undefined) return null;
+  if (options.slot !== PROJECT_SETTINGS_SLOT) return `\`section\` is read for \`${PROJECT_SETTINGS_SLOT}\` only (slot: ${options.slot})`;
+  if (typeof section?.id !== 'string' || !SECTION_ID_RE.test(section.id)) {
+    return `plugin \`${options.pluginId}\`: a section needs an \`id\` (a-z, 0-9, \`.\`, \`_\` and \`-\`, up to 40 characters)`;
+  }
+  if (typeof section.label !== 'string' || !section.label.trim()) return `plugin \`${options.pluginId}\`: section \`${section.id}\` needs a \`label\``;
+  if (section.after !== undefined && typeof section.after !== 'string') return `plugin \`${options.pluginId}\`: section \`${section.id}\`: \`after\` is a section id`;
+  return null;
+}
+
 /** A component for an entry that is data only (a mascot part): it is never painted. */
 const NOTHING: ComponentType = () => null;
 
 export function register(options: RegisterOptions, Component: ComponentType = NOTHING): () => void {
   const slot = slots.get(options.slot);
   if (!slot) throw new Error(`Slot not declared: ${options.slot}`);
-  const refusal = dictationRefusal(options, slot) ?? mascotPartRefusal(options);
+  const refusal = dictationRefusal(options, slot) ?? mascotPartRefusal(options) ?? sectionRefusal(options);
   if (refusal) throw new Error(refusal);
   warnDeprecatedSlot(options);
   const id = `${options.pluginId}:${++sequence}`;
@@ -464,7 +513,7 @@ export function register(options: RegisterOptions, Component: ComponentType = NO
   }
 
   slot.entries.set(entryKey, {
-    id, pluginId: options.pluginId, key: options.key, Component,
+    id, pluginId: options.pluginId, key: options.key, section: options.section, Component,
     widget: options.widget, island: options.island, view: options.view, page: options.page, dictation: options.dictation, mascotPart: options.mascotPart, fallback: options.fallback,
     order: options.order ?? Number.POSITIVE_INFINITY, seq: sequence,
   });

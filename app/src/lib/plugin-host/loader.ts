@@ -1,7 +1,7 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { CHAT_ELICITATION_SLOT, register, type AgentsViewOptions, type IslandContentOptions, type SlotChildren, type WidgetOptions } from './slots';
+import { CHAT_ELICITATION_SLOT, register, type AgentsViewOptions, type IslandContentOptions, type ProjectSettingsSectionOptions, type SlotChildren, type WidgetOptions } from './slots';
 import { isSlotAdmissible, slotAdmissionError } from './slot-compat';
 import { fetchCapabilities } from '@/lib/capabilities';
 import { sharedGet } from '@/lib/shared-read';
@@ -214,6 +214,8 @@ export function clientContext(id: string, declaredSlots: readonly string[], subs
           dictation?: DictationEngine;
           /** API 15: read for `mascot.parts` only, a part the manifest declares (`timon.mascot`). */
           mascotPart?: MascotPart;
+          /** API 25: read for `project.settings` only, the panel section the row goes in. */
+          section?: ProjectSettingsSectionOptions;
           order?: number;
           children?: SlotChildren;
         },

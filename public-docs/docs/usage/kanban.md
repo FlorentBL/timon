@@ -1419,8 +1419,8 @@ the whole chain then follows that copy until its end:
 ### A project's default pipeline
 
 A project can name one pipeline its new tasks and series start in when nobody
-names one. In the app, open the project's settings: under **Integrations**,
-the row **Default pipeline** shows it with its steps and the agents that would
+names one. In the app, open the project's panel: in the **Pipelines** section,
+right after **Agents**, the first row, **Default pipeline**, shows it with its steps and the agents that would
 run it in this project, or **None**. **Choose** lists the pipelines your
 account can use; one that cannot run in the project is disabled with the
 reason, **None: follow my own default** clears it, and **Open the Pipelines
@@ -1479,9 +1479,10 @@ adjustment is kept, never dropped: saving the pipeline lists the projects
 concerned, and a task of such a project is blocked before it starts, with the
 reason, until you fix or reset the adjustment and retry the task.
 
-In the app, open the project's settings: under **Integrations**, the row
-**Pipelines for this project** says how many of your pipelines the project
-adjusts, and **Adjust** opens them; **Open the Pipelines page** under it goes
+In the app, open the project's panel: in the **Pipelines** section, under
+**Default pipeline**, the row **Adjustments for this project** says whether
+the project's default pipeline, if it has one, runs adjusted here, and how
+many of your pipelines the project adjusts; **Adjust** opens them; **Open the Pipelines page** under it goes
 to the pipelines themselves, in this project. Pick a pipeline: its canvas is drawn as
 the project runs it, read-only for its structure (no **+**, no arrow, no agent
 type to change), and a click on a step opens its settings beside it. A setting

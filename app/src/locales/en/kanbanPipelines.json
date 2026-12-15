@@ -418,6 +418,7 @@
       "field": "Decision field",
       "passing": "Passing values"
     },
+    "projectSection": "Pipelines",
     "projectDefault": {
       "rowTitle": "Default pipeline",
       "none": "None",
@@ -434,8 +435,10 @@
       "deleteFallsBack": "{count, plural, one {It is the default pipeline of {projects}: its new work will follow the next default.} other {It is the default pipeline of {projects}: their new work will follow the next default.}}"
     },
     "adjust": {
-      "rowTitle": "Pipelines for this project",
+      "rowTitle": "Adjustments for this project",
       "rowNone": "Each pipeline runs as written",
+      "rowDefaultAdjusted": "The default pipeline, {name}, is adjusted here",
+      "rowDefaultAsWritten": "The default pipeline, {name}, runs as written here",
       "rowAdjusted": "{count, plural, one {# pipeline adjusted for this project} other {# pipelines adjusted for this project}}",
       "openPage": "Open the Pipelines page",      "open": "Adjust",
       "title": "Adjust a pipeline for this project",
