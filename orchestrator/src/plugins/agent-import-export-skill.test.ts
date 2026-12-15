@@ -97,5 +97,46 @@ test('the skill tells the active Hermes folder from the root, as Hermes resolves
 test('the skill never names another product\'s export format', () => {
   assert.doesNotMatch(SKILL, /openbot/i);
 });
+
+/** The text of a section, from its heading to the next heading of the same level or above. */
+function section(heading: string): string {
+  const at = SKILL.indexOf(`\n${heading}\n`);
+  assert.ok(at >= 0, `the skill has ${heading}`);
+  const level = heading.split(' ')[0]!;
+  const rest = SKILL.slice(at + heading.length + 2);
+  const next = rest.search(new RegExp(`\\n#{1,${level.length}} `));
+  return next < 0 ? rest : rest.slice(0, next);
+}
+
+test('agents kept as plain files are zipped as they are, secrets by name only, beside the manifest', async () => {
+  const find = section('### In a tool that keeps its agents as files');
+  const pack = section('### The agent files');
+  for (const text of [find, pack]) {
+    // The naming rule: a tool that keeps its agents as files is never named.
+    assert.doesNotMatch(text, /claude|crewai|cursor|continue\.dev|anthropic|openai|hermes|grok/i);
+  }
+  assert.match(find, /`name` and `description`/);
+  assert.match(find, /agents\.yaml/);
+  assert.match(find, /`SKILL\.md` is a skill, not an\s+agent/);
+  assert.match(pack, /timon-agent-files-<YYYY-MM-DD>\.zip/);
+  assert.match(pack, /as it is/);
+  assert.match(pack, /Never copy a value/);
+  assert.match(pack, /<redacted>/);
+  // The skill sends the user to the cards and buttons as the assistant labels them.
+  const messages = (await import('../../../plugins/agent-import/src/messages.json', { with: { type: 'json' } })).default as { en: Record<string, string> };
+  const tell = section('## Step 6 — Tell the user').replace(/\s+/g, ' ');
+  for (const key of ['markdownSource.label', 'yamlSource.label', 'pickZip', 'pickFolder']) {
+    assert.ok(tell.includes(`**${messages.en[key]}**`), key);
+  }
+});
+
+test('a zip of Markdown agent files, as the skill makes it, is read by the engine as shipped', async () => {
+  const path = join(dir, 'timon-agent-files-2026-12-01.zip');
+  writeFileSync(path, forgeZip([
+    { name: 'agents/reviewer.md', data: '---\nname: reviewer\ndescription: Reviews changes.\n---\nRead the diff.\n' },
+  ]));
+  const manifest = await lib.readManifestFromZip(path);
+  assert.deepEqual(manifest.agents.map((a) => a.key), ['reviewer']);
+});
 // That `lib/index.js` serves this very text is checked by the `export-skill` route test.
 

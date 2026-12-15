@@ -1,0 +1,99 @@
+{
+  "name": "@timon-ai/provider-kimi-code",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "timon": {
+    "id": "provider-kimi-code",
+    "apiVersion": 18,
+    "kind": "provider",
+    "label": "Kimi Code",
+    "description": "Runs missions on Kimi Code over the Agent Client Protocol, with the Kimi account Kimi Code itself is signed in to.",
+    "author": "Timon",
+    "permissions": [
+      "backends:register"
+    ],
+    "provider": {
+      "binaries": [
+        {
+          "name": "kimi",
+          "identity": {
+            "args": [
+              "acp",
+              "--help"
+            ],
+            "pattern": "Run kimi-code as an Agent Client Protocol",
+            "expected": "Kimi Code (kimi-code), not the older Python kimi-cli"
+          }
+        }
+      ],
+      "credentialDirs": [
+        ".kimi-code"
+      ],
+      "backends": [
+        {
+          "id": "kimi-code",
+          "rank": 78,
+          "binary": {
+            "names": [
+              "kimi"
+            ],
+            "identity": {
+              "args": [
+                "acp",
+                "--help"
+              ],
+              "pattern": "Run kimi-code as an Agent Client Protocol",
+              "expected": "Kimi Code (kimi-code), not the older Python kimi-cli"
+            },
+            "install": {
+              "any": {
+                "kind": "npm",
+                "package": "@moonshot-ai/kimi-code"
+              }
+            },
+            "searchDirs": {
+              "any": [
+                "~/.kimi-code/bin"
+              ]
+            },
+            "standaloneInstaller": {
+              "label": "Kimi Code",
+              "posix": "curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash",
+              "windows": "irm https://code.kimi.ai/kimi-code/install.ps1 | iex"
+            }
+          },
+          "credentialDirs": [
+            ".kimi-code"
+          ],
+          "signInCommand": "kimi login",
+          "setupCard": {
+            "label": "Kimi Code",
+            "order": 10
+          },
+          "modelBrands": [
+            {
+              "match": "kimi",
+              "brand": "moonshot"
+            },
+            {
+              "match": "k3",
+              "brand": "moonshot"
+            }
+          ],
+          "installDocs": "https://moonshotai.github.io/kimi-code/",
+          "updateCheck": {
+            "latest": {
+              "npm": "@moonshot-ai/kimi-code"
+            },
+            "supportedMajor": 2
+          }
+        }
+      ]
+    },
+    "license": {
+      "required": false
+    }
+  }
+}

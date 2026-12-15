@@ -52,6 +52,7 @@ The import routes need a signed-in account allowed to create agents
 | `POST preview` | `{ "token": "…", "options"?: ImportOptions }` | `{ archive, preview, ready: true }`, `preview.projects` listing the projects an agent may be put on (`[{ slug, name }]`, empty when they cannot be read); `422 invalid_manifest` without a valid manifest |
 | `POST apply` | `{ "token": "…", "options"?: ImportOptions }` | spends the token, re-checks the SHA-256, then `{ agents, warnings }`, agent by agent |
 | `POST discard` | `{ "token": "…" }` | `{ discarded: true }` |
+| `POST folder/stage` | `{ "source": "markdown-agents" \| "yaml-agents", "path": "<absolute folder>" }` (`FolderStageRequest`), a superadmin person only (`403` otherwise) | `201 { folder, staged }` (`FolderStageResponse`), then `preview` / `apply` as above with `staged.token`; `200 { folder, staged: null }` when no file is recognised; `404` for a missing folder, `413` past the reader's ceilings |
 | `GET hermes` | — | `{ found, label?, profiles: [{ name, displayName }] }`: the Hermes installation of the daemon's machine, never a path |
 | `POST hermes/stage` | `{ "profiles"?: ["default", "coder"] }` (all when absent) | `201 { token, sha256, size, expiresAt }`, then `preview` / `apply` as above; `404` when Hermes or a profile is not found |
 | `POST pack/stage` | `{ "plugin": "<id>", "document": "…", "installation"?: "new" | <n> }` (`PackStageRequest`) | `201 { token, sha256, size, expiresAt }`, then `preview` (with `pack`) / `apply`; `404` for a pack that is not an active team pack the account sees, `409 already_installed` when it is installed already, `422` for an invalid document |
@@ -359,6 +360,63 @@ files too large) is added to the warnings.
   read. Agents are named `<source app>.<key>` (`grok-bot.ada`). The format's
   own ceilings are not imposed. Written from the description of the format,
   none of its code.
+- **Agent files (Markdown)** (`src/sources/markdown-agents.ts`): every `.md`
+  of the zip whose YAML header holds `name` and `description` → one agent
+  (`description` → `SOUL.md`, body → system prompt, `model` → `hints.model`
+  unless `inherit`, inline `mcpServers` through `redact.ts`; a server named
+  without its settings is listed). A `SKILL.md` is a skill file, not an agent:
+  named in a warning, not imported. Any other `.md` passes without a word.
+  Tool lists, permission mode, skills list, `maxTurns`, `hooks`, `memory`:
+  named in a warning, never applied. Every other header field is dropped
+  with its value; one whose name looks like a secret (`SECRETISH`) is named.
+  `sourceRef` `markdown-agent:<name>`, so a renamed file updates the same
+  agent. A file past 200,000 bytes, or a header past 65,536 characters, is
+  left out with a warning.
+- **Agent definitions (YAML)** (`src/sources/yaml-agents.ts`): one
+  `agents.yaml` (`.yml`) at any depth, several refused; each top-level
+  entry with a `role`, `goal` or `backstory` → one agent (key → `key` and
+  title-cased name; `Role: …`, `Goal: …` and the backstory → `SOUL.md`;
+  `llm` → `hints.model` when it is a name). `tools`, run-time placeholders
+  (`{topic}`), and the tasks of the `tasks.yaml` beside it (by agent) are
+  named in warnings, never imported. `sourceRef` `yaml-agent:<key>`. An
+  agents file past 1 MiB, not UTF-8 or not plain YAML refuses the archive.
+
+Both parse YAML with the core schema (no custom tag, no code), at most 100
+aliases and 64 levels, and never pass on the parser's message (it may quote
+a secret). Their agents are named `import.<key>`. The engine tries the
+sources in order (`BUILTIN_SOURCES`): the older export format, YAML, then
+Markdown, since a `.md` sits in almost any archive; an archive with no agent
+file still gets the engine's general message. The assistant shows both as
+cards taking a zip or a folder; the CLI needs nothing more (`timon agent
+import <FILE>`).
+
+**A picked folder** (`src/folder.ts`, `POST folder/stage`). Both adapters
+declare `accepts: ['zip', 'dir']`. « Choose a folder » on their card sends
+`PICK_FOLDER_EVENT` (`timon:agent-import:pick-folder`, cancelable, `detail:
+{ respond(path | null) }`): a plugin cannot open the app's folder browser,
+so the app answers it (`app/src/components/agent-import-folder-picker.tsx`,
+mounted in the root layout) with the browser Settings and projects use, on
+the machine the window drives. Not answered, the card says the browser is
+not available and the zip way remains. The route answers a signed-in
+superadmin only, like the file names of `GET /api/host/directories`: it
+reads files of the daemon's disk wherever it is pointed. Any other account
+gets `403` (`errors.folder.forbidden` on the card, whose hint says so) and
+keeps the zip way. The route reads that folder with the
+folder reader and the source's `wants` only: deny list (secrets, keys,
+`.git`, `node_modules`), no link or junction followed below the folder, no
+hard-linked file, the reader's depth, count and size ceilings. It keeps the
+recognised files (an agent file with a name and a description; an
+`agents.yaml` and the `tasks.yaml` beside it), zips them unchanged and
+stages that zip like an upload: same token, SHA-256, preview and apply.
+`folder` lists the recognised files and the passed-over ones with their
+reason (`not-agent-file`, `skill-file`, `no-agents-file`, or the reader's
+`SkipReason`), 200 of each at most (`more` counts the rest), relative paths
+only; the assistant shows it above the preview, or under the error when
+nothing was recognised. Only a person (`ctx.caller()` kind `person`, like
+`pack/stage`): a mission token or the daemon token gets 403, so an agent
+never points the import at the disk. The path comes from the person: an
+absolute folder of the machine, read with that person's import rights, as
+the folder browser already lists it to them.
 
 ## The `timon-export` skill
 
@@ -375,6 +433,15 @@ ceilings, secrets by name only, then `timon-agents-<app>-<date>.zip` in the
 Downloads folder (`.zip.part` then renamed), or attached to the conversation
 when it works on a computer that is not the user's (Grok Bot).
 
+- **Agents kept as files**: in a tool that keeps its agents as Markdown
+  agent files or an `agents.yaml`, the skill finds the files the tool uses
+  (a hidden `agents` folder of the project or of the home folder, written
+  without naming any tool), lists them with their paths, asks which ones,
+  and zips them unconverted in `timon-agent-files-<date>.zip` (YAML in a zip
+  of its own: the engine reads one kind per zip), beside the manifest's zip.
+  A secret value in a file is replaced by `<redacted>`, its name reported.
+  The test holds that section to the naming rule and to the assistant's
+  card and button labels.
 - **Same identity as Hermes direct**: `source.app` `hermes`, `sourceRef`
   `profile:<name>`, key and name as `hermes/manifest.ts` makes them, so the
   card and the skill update the same agent. Grok Bot: `grok-bot`,

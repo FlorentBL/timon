@@ -3210,6 +3210,8 @@ export type MissionRow = {
   /** Workflow node that spawned the mission. NULL outside a workflow run. */
   workflow_run_id: string | null;
   workflow_node_id: string | null;
+  /** 1 once a person wrote in the mission or it carries on their conversation (see the column). Never cleared. */
+  user_engaged: number;
   /** 1 while the mission sits idle after ignoring every closure question, 2 once the idle reap took it (see the column). */
   closure_ignored: number;
   /** Retention in days that deleted the history; NULL while nothing was deleted (see the column). */
@@ -4347,6 +4349,7 @@ let listEventsTailUnionStmt: import('better-sqlite3').Statement | null = null;
    archived mission displays empty. */
 
 let listEventsUnionStmt: import('better-sqlite3').Statement | null = null;
+let maxEventIdForMissionUnionStmt: import('better-sqlite3').Statement | null = null;
 
 /** Attach `<file>` under the name `archive` and create the `events` table there
  *  if it is missing. Idempotent: a second call does nothing. */
@@ -4372,6 +4375,13 @@ CREATE INDEX IF NOT EXISTS archive.idx_events_mission ON events(mission_id, id);
      UNION ALL
      SELECT id, mission_id, type, timestamp, payload FROM archive.events WHERE mission_id = ? AND rewound_by IS NULL
      ORDER BY id ASC`,
+  );
+  maxEventIdForMissionUnionStmt = db.prepare(
+    `SELECT COALESCE(MAX(id), 0) AS n FROM (
+       SELECT MAX(id) AS id FROM events WHERE mission_id = ?
+       UNION ALL
+       SELECT MAX(id) FROM archive.events WHERE mission_id = ?
+     )`,
   );
   listChatEventsUnionStmt = db.prepare(
     `SELECT id, mission_id, type, timestamp, payload FROM events WHERE mission_id = ? AND ${CHAT_VIEW_SQL}
@@ -8759,7 +8769,10 @@ export const dbApi = {
   /** Highest events.id currently stored for a mission. Used to know
    *  whether an existing summary is up-to-date. Returns 0 if empty. */
   getLastEventId(missionId: string): number {
-    const row = maxEventIdForMissionStmt.get(missionId) as { n: number };
+    // A mission whose events all went to the archive still has a history.
+    const row = (maxEventIdForMissionUnionStmt
+      ? maxEventIdForMissionUnionStmt.get(missionId, missionId)
+      : maxEventIdForMissionStmt.get(missionId)) as { n: number };
     return row.n;
   },
   /** Did a turn run to its end on `backend` without reporting a session, since
