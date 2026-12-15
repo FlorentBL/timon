@@ -13,7 +13,7 @@ import { agentConfig, agentDir } from '../../paths.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
-import { registerComputerRoutes } from './routes.js';
+import { journalArgs, registerComputerRoutes } from './routes.js';
 import { callNativeComputer, computerUnavailableHint, NativeComputerError } from '../../native-computer-provider.js';
 import { apiError } from '../../api-error.js';
 import { agentWideningRefusal } from '../../users/privileged-overrides.js';
@@ -36,14 +36,14 @@ const forwarded: ({ allowedApps: { app: string; mode: string }[] } | undefined)[
 const everything: ({ allApps?: boolean; excludedApps?: readonly string[] } | undefined)[] = [];
 const modes: (string | undefined)[] = [];
 const agents: (string | undefined)[] = [];
-const calls: { command: string; args: Record<string, unknown>; actor: string }[] = [];
+const calls: { command: string; args: Record<string, unknown>; actor: string; timeoutMs?: number }[] = [];
 let desktop: 'up' | 'down' | 'stopped' | 'echo' = 'up';
 const app = express();
 app.use(createDaemonAuthMiddleware({ required: true, token: 'computer-test-daemon' }));
 app.use(express.json());
 registerComputerRoutes(app, {
   call: async (command, args, actor, options) => {
-    calls.push({ command, args, actor });
+    calls.push({ command, args, actor, ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
     modes.push(options?.mode);
     agents.push(options?.agent);
     everything.push(options?.allApps === undefined ? undefined : { allApps: options.allApps, excludedApps: options.excludedApps });
@@ -169,7 +169,7 @@ test('only a person turns computer_use on', () => {
 });
 
 test('setting up the computer is reserved to people: an agent and an anonymous caller are refused', async () => {
-  for (const command of ['request_permissions', 'restart_app']) {
+  for (const command of ['request_permissions', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']) {
     const agent = await post(command, {}, 'enabled');
     assert.equal(agent.status, 403);
     assert.equal(agent.json.code, 'computer_command_user_only');
@@ -184,6 +184,9 @@ test('setting up the computer is reserved to people: an agent and an anonymous c
   assert.equal(person.status, 200);
   assert.deepEqual(calls.at(-1), { command: 'request_permissions', args: {}, actor: 'human' });
   assert.equal((await post('restart_app', {}, 'user')).status, 200);
+  assert.equal((await post('repair_permissions', { bundle: 'x' }, 'user')).json.code, 'computer_args_invalid');
+  assert.equal((await post('repair_permissions', {}, 'user')).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'repair_permissions', args: {}, actor: 'human' });
 });
 
 test('resetting a macOS permission is reserved to people: an agent and an anonymous caller are refused', async () => {
@@ -498,4 +501,190 @@ test('a Timon page refusal from the desktop keeps its own code and never echoes 
       return true;
     });
   } finally { server.close(); }
+});
+
+test('a locked-screen refusal from the desktop keeps its code (409) and tells the agent to stop, never to unlock', async () => {
+  const server = (await import('node:http')).createServer((_req, res) => {
+    res.statusCode = 409;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: false, code: 'computer_screen_locked', error: 'The screen cannot be used right now.' }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { mkdtempSync, mkdirSync: mk, writeFileSync: write } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  mk(join(home, 'computer-native'));
+  write(join(home, 'computer-native', 'provider.json'), JSON.stringify({ version: 1, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'x'.repeat(40), pid: 1 }));
+  try {
+    await assert.rejects(callNativeComputer('screenshot', {}, 'agent', { home, allowedApps: [{ app: 'TextEdit', mode: 'foreground' }] }), (error: NativeComputerError) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.body.code, 'computer_screen_locked');
+      assert.match(error.body.error, /Stop now and tell the user/);
+      assert.match(error.body.error, /Never try to unlock it/);
+      assert.match(error.body.error, /type a password/);
+      return true;
+    });
+  } finally { server.close(); }
+});
+
+test('open_app is an agent\'s command: validated, given a longer time limit, refused to people and anonymous callers', async () => {
+  assert.equal((await post('open_app', { app: 'TextEdit' }, 'anonymous')).status, 401);
+  assert.equal((await post('open_app', { app: 'TextEdit' }, 'user')).json.code, 'computer_mission_token_required');
+  assert.equal((await post('open_app', { app: 'TextEdit' }, 'disabled')).json.code, 'computer_use_disabled');
+  const before = calls.length;
+  for (const body of [{}, { app: '' }, { app: '   ' }, { app: 'x'.repeat(1025) }, { app: 'Text\nEdit' }, { app: 'TextEdit', actor: 'human' }, { app: 5 }]) {
+    assert.equal((await post('open_app', body)).json.code, 'computer_args_invalid', JSON.stringify(body));
+  }
+  assert.equal(calls.length, before, 'nothing invalid reaches the desktop');
+  assert.equal((await post('open_app', { app: ' TextEdit ' })).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'open_app', args: { app: 'TextEdit' }, actor: 'agent', timeoutMs: 25_000 });
+  assert.deepEqual(forwarded.at(-1), { allowedApps: [] }, 'judged by the desktop against the agent\'s own list');
+});
+
+test('the journal keeps the application opened, and only the bundle\'s name of a path', async () => {
+  await post('open_app', { app: 'com.apple.TextEdit' });
+  assert.deepEqual((await getJournal('computer-on', 'user')).json.entries[0].args, { app: 'com.apple.TextEdit' });
+  await post('open_app', { app: '/Users/someone/Private Projects/Tool.app' });
+  const entry = (await getJournal('computer-on', 'user')).json.entries[0];
+  assert.equal(entry.command, 'open_app');
+  assert.deepEqual(entry.args, { app: 'Tool.app', path: true });
+  assert.doesNotMatch(JSON.stringify(entry), /someone|Private Projects/);
+});
+
+test('the desktop\'s open_app refusals keep codes of their own', async () => {
+  const answers: Array<{ status: number; body: Record<string, unknown> }> = [];
+  const server = (await import('node:http')).createServer((_req, res) => {
+    const next = answers.shift()!;
+    res.statusCode = next.status;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(next.body));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { mkdtempSync, mkdirSync: mk, writeFileSync: write } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  mk(join(home, 'computer-native'));
+  write(join(home, 'computer-native', 'provider.json'), JSON.stringify({ version: 1, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'x'.repeat(40), pid: 1 }));
+  const open = () => callNativeComputer('open_app', { app: 'X' }, 'agent', { home, allowedApps: [] });
+  const refusal = (code: string, status: number, pattern: RegExp) => (error: NativeComputerError) => {
+    assert.equal(error.body.code, code);
+    assert.equal(error.status, status);
+    assert.match(error.body.error, pattern);
+    return true;
+  };
+  try {
+    answers.push({ status: 404, body: { ok: false, code: 'app_not_found', error: 'No application matches "X".' } });
+    await assert.rejects(open(), refusal('computer_app_not_found', 404, /No application matches "X"/));
+    answers.push({ status: 502, body: { ok: false, code: 'app_launch_failed', error: 'X could not be started (code 256).' } });
+    await assert.rejects(open(), refusal('computer_app_launch_failed', 502, /\(code 256\)\. Do not try the shell, Spotlight or the Finder/));
+    answers.push({ status: 501, body: { ok: false, code: 'open_app_unsupported', error: 'Opening an application is not available on Linux yet (Cua Driver is not running, and nothing else opens applications there). Ask the user to open it.' } });
+    await assert.rejects(open(), refusal('computer_open_app_unsupported', 501, /not available on Linux yet \(Cua Driver is not running/));
+    answers.push({ status: 501, body: { ok: false, code: 'open_app_unsupported' } });
+    await assert.rejects(open(), refusal('computer_open_app_unsupported', 501, /not available on this system/));
+    answers.push({ status: 403, body: { ok: false, code: 'computer_timon_page', error: 'Timon itself cannot be opened by an agent.' } });
+    await assert.rejects(open(), refusal('computer_timon_page', 403, /^Timon itself cannot be opened by an agent/));
+    answers.push({ status: 403, body: { ok: false, code: 'computer_background_only', error: 'Notes is allowed in the background only.' } });
+    await assert.rejects(open(), refusal('computer_background_only', 403, /background/));
+    // The free pointer: the application it names is kept for the card that proposes the Foreground mode.
+    answers.push({ status: 422, body: { ok: false, code: 'computer_virtual_input_unsupported', error: 'TextEdit is set to "Foreground, free pointer", but it did not take a text. Ask the user to set this application to Foreground.', app: { name: 'TextEdit', bundle: 'com.apple.TextEdit', needs: 'foreground' } } });
+    await assert.rejects(open(), (error: NativeComputerError) => refusal('computer_virtual_input_unsupported', 422, /Foreground.*Do not work around it/)(error)
+      && error.refusedApp?.name === 'TextEdit' && error.refusedApp.needs === 'foreground');
+    answers.push({ status: 403, body: { ok: false, code: 'computer_virtual_only', error: 'TextEdit is allowed with a free pointer only.' } });
+    await assert.rejects(open(), refusal('computer_virtual_only', 403, /free pointer only.*focus_window/));
+  } finally { server.close(); }
+});
+
+test('wait_for is an agent\'s command: each condition takes its own arguments, with a time limit that fits the wait', async () => {
+  assert.equal((await post('wait_for', { condition: 'window', match: 'Save' }, 'anonymous')).status, 401);
+  assert.equal((await post('wait_for', { condition: 'window', match: 'Save' }, 'user')).json.code, 'computer_mission_token_required');
+  assert.equal((await post('wait_for', { condition: 'window', match: 'Save' }, 'disabled')).json.code, 'computer_use_disabled');
+  const before = calls.length;
+  for (const body of [
+    {}, { condition: 'sleep' }, { condition: 'window' }, { condition: 'window', match: '' }, { condition: 'window', match: 'x', app: 'y' }, { condition: 'window', match: 'x', quietMs: 300 },
+    { condition: 'foreground' }, { condition: 'foreground', app: 'Mail', gone: true }, { condition: 'element' }, { condition: 'element', query: 'x', match: 'y' },
+    { condition: 'stable', query: 'x' }, { condition: 'stable', quietMs: 10 }, { condition: 'window', match: 'x', timeoutMs: 15_001 }, { condition: 'window', match: 'x', timeoutMs: 1.5 },
+    { condition: 'window', match: 'x', actor: 'human' }, { condition: 'element', query: 'x', windowId: '../x' },
+  ]) {
+    assert.equal((await post('wait_for', body)).json.code, 'computer_args_invalid', JSON.stringify(body));
+  }
+  assert.equal(calls.length, before, 'nothing invalid reaches the desktop');
+  for (const body of [
+    { condition: 'window', match: ' Save ', gone: true, timeoutMs: 15_000 }, { condition: 'foreground', app: 'Mail' }, { condition: 'element', query: 'Save', windowId: '1:2' },
+    { condition: 'stable', quietMs: 800, windowId: 'front', timeoutMs: 0 }, { condition: 'stable' },
+  ]) {
+    assert.equal((await post('wait_for', body)).status, 200, JSON.stringify(body));
+    const sent = calls.at(-1)!;
+    assert.equal(sent.command, 'wait_for');
+    assert.equal(sent.actor, 'agent');
+    assert.equal(sent.timeoutMs, 25_000, 'longer than the 15 s the wait itself may take');
+  }
+  assert.deepEqual(calls.at(-5)!.args, { condition: 'window', match: 'Save', gone: true, timeoutMs: 15_000 });
+  assert.deepEqual(forwarded.at(-1), { allowedApps: [] }, 'judged by the desktop against the agent\'s own list');
+});
+
+test('the journal keeps the command, its condition and how long it waited', async () => {
+  await post('wait_for', { condition: 'element', query: 'Save', windowId: '1:2', timeoutMs: 3000 });
+  const entry = (await getJournal('computer-on', 'user')).json.entries[0];
+  assert.equal(entry.command, 'wait_for');
+  assert.deepEqual(entry.args, { condition: 'element', query: 'Save', windowId: '1:2', timeoutMs: 3000 });
+  assert.equal(typeof entry.duration_ms, 'number');
+});
+
+test('click by number: marks on a capture, a mark instead of x and y, never both, and nothing invalid reaches the desktop', async () => {
+  const before = calls.length;
+  for (const [command, body] of [
+    ['screenshot', { marks: 'yes' }], ['screenshot', { maxMarks: 10 }], ['screenshot', { marks: true, maxMarks: 0 }], ['screenshot', { marks: true, maxMarks: 201 }],
+    ['click', {}], ['click', { mark: 0 }], ['click', { mark: 1.5 }], ['click', { mark: 1, x: 2, y: 3 }], ['click', { mark: 1, x: 2 }], ['move', { x: 1 }],
+    ['scroll', { mark: 2 }], ['a11y_action', { action: 'press' }], ['a11y_action', { mark: 1, id: '1:2#0', action: 'press' }],
+  ] as const) assert.equal((await post(command, body)).json.code, 'computer_args_invalid', `${command} ${JSON.stringify(body)}`);
+  assert.equal(calls.length, before);
+  assert.equal((await post('screenshot', { marks: true, maxMarks: 30, windowId: 'front' })).status, 200);
+  assert.deepEqual(calls.at(-1)?.args, { marks: true, maxMarks: 30, windowId: 'front' });
+  for (const [command, body] of [['click', { mark: 3, button: 'right' }], ['double_click', { mark: 3 }], ['move', { mark: 3 }], ['scroll', { mark: 3, deltaY: 2 }], ['a11y_action', { mark: 3, action: 'press' }]] as const) {
+    assert.equal((await post(command, body)).status, 200, command);
+    assert.deepEqual(calls.at(-1)?.args, body, command);
+  }
+  // A value written by number is journaled by its length only, as by id.
+  assert.deepEqual(journalArgs('a11y_action', { mark: 3, action: 'set_value', value: 'secret' }), { mark: 3, action: 'set_value', valueLength: 6 });
+});
+
+test('a stale mark from the desktop keeps a code of its own (409) and tells the agent to take a new annotated capture', async () => {
+  const server = (await import('node:http')).createServer((_req, res) => {
+    res.statusCode = 409;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: false, code: 'mark_stale', error: 'No annotated capture is current.' }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { mkdtempSync, mkdirSync: mk, writeFileSync: write } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  mk(join(home, 'computer-native'));
+  write(join(home, 'computer-native', 'provider.json'), JSON.stringify({ version: 1, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'x'.repeat(40), pid: 1 }));
+  try {
+    await assert.rejects(callNativeComputer('click', { mark: 4 }, 'agent', { home, allowedApps: [{ app: 'TextEdit', mode: 'foreground' }] }), (error: NativeComputerError) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.body.code, 'computer_mark_stale');
+      assert.match(error.body.error, /marks: true/);
+      return true;
+    });
+  } finally { server.close(); }
+});
+
+test('the cursor settings are a person\'s: an agent and an anonymous caller are refused, bad values are not forwarded', async () => {
+  const body = { style: 'signature_arc', virtualDisplay: true };
+  assert.equal((await post('cursor_settings', body, 'enabled')).json.code, 'computer_command_user_only');
+  assert.equal((await post('cursor_settings', body, 'anonymous')).status, 401);
+  assert.equal((await post('cursor_settings', body, 'daemon')).status, 403);
+  const before = calls.length;
+  assert.equal((await post('cursor_settings', { style: 'wild' }, 'user')).json.code, 'computer_args_invalid');
+  assert.equal((await post('cursor_settings', { displayWidth: 10 }, 'user')).json.code, 'computer_args_invalid');
+  assert.equal(calls.length, before);
+  assert.equal((await post('cursor_settings', body, 'user')).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'cursor_settings', args: body, actor: 'human' });
 });

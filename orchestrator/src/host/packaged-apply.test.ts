@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyDecision, applyLogFile, applyServiceUpdate, runnerLaunch, runUpgradeRunner, serviceLag, serviceLagMessage,
-  type ApplyFacts, type RunnerInput, type RunnerLaunch,
+  applyDecision, applyLogFile, applyServiceUpdate, parseUnitState, runnerLaunch, runUpgradeRunner, serviceLag, serviceLagMessage,
+  unitExitCode, userManagerEnvironment, waitForUnit,
+  type ApplyFacts, type RunnerInput, type RunnerLaunch, type UnitWatch,
 } from './packaged-apply.js';
 import { instanceId, packagedReleaseId } from './packaged-service.js';
 
@@ -68,8 +69,8 @@ test('linux: the runner gets a transient unit of its own, with the desktop upgra
   assert.equal(launch.command, 'systemd-run');
   assert.equal(launch.detached, false);
   const home = input().home;
-  assert.ok(launch.args.includes('--wait'));
   assert.ok(launch.args.includes(`--unit=timon-update-${instanceId(home)}-42`));
+  assert.equal(launch.unit, `timon-update-${instanceId(home)}-42.service`);
   assert.ok(launch.args.includes(`--property=StandardOutput=append:${applyLogFile(home)}`));
   for (const env of ['TIMON_DESKTOP_UPGRADE=1', 'TIMON_DESKTOP_EMBEDDED=1', 'TIMON_DESKTOP_SERVICE=0',
     'TIMON_DESKTOP_VERSION=0.1.6', `TIMON_HOME=${home}`, 'PORT=3010', 'TIMON_APP_PORT=3110', 'TIMON_APP_ENABLED=1',
@@ -124,7 +125,7 @@ test('the runner output is read back from its log file', async () => {
   }
 });
 
-test('what the launcher itself prints when it refuses is kept', async () => {
+test('what the launcher itself prints when it refuses is kept, in the outcome and in the log file', async () => {
   const home = mkdtempSync(join(tmpdir(), 'timon-apply-'));
   try {
     const outcome = await runUpgradeRunner({
@@ -133,6 +134,106 @@ test('what the launcher itself prints when it refuses is kept', async () => {
     });
     assert.equal(outcome.code, 1);
     assert.match(outcome.output, /Unknown assignment/);
+    // `Details: <log file>` must lead somewhere: the file was left empty (Debian 13, 12/12/2026).
+    assert.match(readFileSync(applyLogFile(home), 'utf8'), /Unknown assignment/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('linux: the runner is not launched with --wait or --collect, which need the D-Bus user bus or lose the exit status', () => {
+  const launch = runnerLaunch(input());
+  assert.equal(launch.args.includes('--wait'), false);
+  assert.equal(launch.args.includes('--collect'), false);
+});
+
+test('linux: XDG_RUNTIME_DIR is given back to systemd-run when the session lacks it, and kept when it has it', () => {
+  const missing = runnerLaunch(input({ env: { PATH: '/usr/bin' }, uid: 1000 }));
+  assert.equal(missing.env.XDG_RUNTIME_DIR, '/run/user/1000');
+  assert.equal(missing.env.PATH, '/usr/bin');
+  const present = runnerLaunch(input({ env: { XDG_RUNTIME_DIR: '/custom/run' }, uid: 1000 }));
+  assert.equal(present.env.XDG_RUNTIME_DIR, '/custom/run');
+  assert.equal(userManagerEnvironment({}, null).XDG_RUNTIME_DIR, undefined);
+});
+
+test('the unit state says when the runner ended, and how', () => {
+  const state = (text: string) => unitExitCode(parseUnitState(text));
+  assert.equal(state('LoadState=loaded\nActiveState=active\nResult=success\nExecMainStatus=0\n'), null);
+  assert.equal(state('LoadState=loaded\nActiveState=activating\nResult=success\nExecMainStatus=0\n'), null);
+  // A unit that ended well is unloaded at once.
+  assert.equal(state('Result=success\nExecMainStatus=0\nLoadState=not-found\nActiveState=inactive\n'), 0);
+  assert.equal(state('LoadState=loaded\nActiveState=failed\nResult=exit-code\nExecMainStatus=3\n'), 3);
+  assert.equal(state('LoadState=loaded\nActiveState=failed\nResult=signal\nExecMainStatus=0\n'), 1);
+  assert.equal(state('LoadState=loaded\nActiveState=inactive\nResult=success\nExecMainStatus=0\n'), 0);
+});
+
+type Call = string[];
+const fakeWatch = (answers: Array<{ code: number; stdout?: string; stderr?: string }>, calls: Call[]): UnitWatch => ({
+  systemctl: async (args) => {
+    calls.push(args);
+    if (args[0] === 'reset-failed') return { code: 0, stdout: '', stderr: '' };
+    const next = answers.shift() ?? { code: 0, stdout: 'LoadState=not-found\nActiveState=inactive\n' };
+    return { code: next.code, stdout: next.stdout ?? '', stderr: next.stderr ?? '' };
+  },
+  sleep: async () => {},
+});
+
+test('the CLI follows the unit until it fails, returns its exit status and resets it', async () => {
+  const calls: Call[] = [];
+  const outcome = await waitForUnit('timon-update-x.service', fakeWatch([
+    { code: 0, stdout: 'LoadState=loaded\nActiveState=active\nResult=success\nExecMainStatus=0\n' },
+    { code: 0, stdout: 'LoadState=loaded\nActiveState=failed\nResult=exit-code\nExecMainStatus=2\n' },
+  ], calls));
+  assert.deepEqual(outcome, { code: 2, error: '' });
+  assert.deepEqual(calls.at(-1), ['reset-failed', 'timon-update-x.service']);
+  assert.equal(calls.filter((args) => args[0] === 'show').length, 2);
+});
+
+test('a unit that cannot be followed ends the wait with the reason', async () => {
+  const outcome = await waitForUnit('timon-update-x.service', { ...fakeWatch(Array.from({ length: 5 }, () => ({ code: 1, stderr: 'Failed to connect to bus' })), []), maxMisses: 3 });
+  assert.equal(outcome.code, 1);
+  assert.match(outcome.error, /could not be followed: Failed to connect to bus/);
+});
+
+/**
+ * Debian 13 right after the package installed `dbus-user-session`: the user
+ * manager answers on `$XDG_RUNTIME_DIR/systemd/private`, there is no
+ * `$XDG_RUNTIME_DIR/bus` yet, and `systemd-run --wait` insists on the bus.
+ */
+const FAKE_SYSTEMD_RUN = `
+const { existsSync } = require('node:fs');
+const { join } = require('node:path');
+const dir = process.env.XDG_RUNTIME_DIR;
+const needsBus = process.argv.includes('--wait');
+const socket = dir && join(dir, needsBus ? 'bus' : join('systemd', 'private'));
+if (!socket || !existsSync(socket)) {
+  console.error('Failed to connect to user scope bus via local transport: No such file or directory');
+  process.exit(1);
+}
+`;
+
+test('linux: the runner starts and is followed where the user bus is missing but the manager answers', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'timon-apply-'));
+  try {
+    const runtime = join(home, 'run-user');
+    mkdirSync(join(runtime, 'systemd'), { recursive: true });
+    writeFileSync(join(runtime, 'systemd', 'private'), '');
+    const launch = runnerLaunch(input({ home, env: { PATH: process.env.PATH }, uid: 1000 }));
+    // The environment Debian's SSH session had, apart from where its runtime directory lives.
+    const env = { ...launch.env, XDG_RUNTIME_DIR: runtime };
+    const fake: RunnerLaunch = { ...launch, command: process.execPath, args: ['-e', FAKE_SYSTEMD_RUN, '--', ...launch.args], env };
+    const calls: Call[] = [];
+    const outcome = await runUpgradeRunner(fake, fakeWatch([
+      { code: 0, stdout: 'LoadState=loaded\nActiveState=active\nResult=success\nExecMainStatus=0\n' },
+    ], calls));
+    assert.equal(outcome.code, 0, outcome.output);
+    assert.ok(calls.some((args) => args[0] === 'show' && args[1] === launch.unit));
+
+    // The launch this replaces fails there, and now says so in the log.
+    const withWait: RunnerLaunch = { ...fake, args: ['-e', FAKE_SYSTEMD_RUN, '--', '--wait', ...launch.args] };
+    const refused = await runUpgradeRunner(withWait, fakeWatch([], []));
+    assert.equal(refused.code, 1);
+    assert.match(readFileSync(applyLogFile(home), 'utf8'), /user scope bus/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -1,0 +1,34 @@
+{
+  "standaloneApp": {
+    "loading": "Opening the app…",
+    "reconnecting": "Reconnecting…",
+    "openTimon": "Open Timon",
+    "home": {
+      "label": "Add to home screen",
+      "android": "Put {name} on your home screen, with its name and logo.",
+      "add": "Add to home screen",
+      "iosBefore": "To put {name} on your home screen, tap",
+      "iosAfter": "then Add to Home Screen.",
+      "share": "Share",
+      "dismiss": "Close"
+    },
+    "unreachable": {
+      "title": "Timon is not answering",
+      "body": "This app needs Timon to run. It reconnects by itself as soon as Timon answers.",
+      "bodyNamed": "{name} needs Timon to run. It reconnects by itself as soon as Timon answers.",
+      "retry": "Try again now"
+    },
+    "signedOut": {
+      "title": "Your session has ended",
+      "body": "Sign in again to get back to this app."
+    },
+    "unknown": {
+      "title": "This app is no longer installed",
+      "body": "It was removed from your apps. Open Timon to install it again."
+    },
+    "unavailable": {
+      "title": "{name} is unavailable",
+      "body": "Its plugin is turned off or was uninstalled. Turn it back on in Timon's plugins to use this app again."
+    }
+  }
+}

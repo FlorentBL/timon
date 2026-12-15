@@ -55,6 +55,7 @@ const DERIVED_TWINS: Record<string, string> = {
   PluginPipelineFieldType: 'plugins/kanban-pipelines-facade.ts',
   PluginProjectEventKind: 'plugins/project-events.ts',
   PluginQuestionEventKind: 'plugins/question-events.ts',
+  PluginStandalonePermission: 'plugins/manifest-contract-guards.ts',
   PluginTaskEventKind: 'plugins/task-events.ts',
   PluginTodoEventKind: 'plugins/todo-events.ts',
   PluginUiDocumentEventKind: 'plugins/ui-document-events.ts',

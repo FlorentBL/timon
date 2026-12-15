@@ -1,6 +1,7 @@
 import { readJsonObject } from './json-response';
 import { sharedGet } from '@/lib/shared-read';
 import { parseActingAccount, parseCan, type ActingAccount, type ActingUser } from './machines/acting-account';
+import { standaloneAppIdOf } from './standalone-app';
 
 export type PublicUser = {
   id: string;
@@ -183,11 +184,13 @@ export function isMcpClientPath(pathname: string): boolean {
 
 /**
  * Where the sign-in page goes once signed in, when it was sent there with
- * `?next=`. Only the consent page, on this origin: anything else is ignored,
- * so the parameter can never become an open redirect.
+ * `?next=`. Only the consent page, or the window of a standalone app
+ * (`/standalone/<id>`, exactly), on this origin: anything else is ignored, so
+ * the parameter can never become an open redirect.
  */
 export function loginReturnPath(raw: string | null | undefined): string | null {
   if (!raw) return null;
+  if (standaloneAppIdOf(raw) !== null && !raw.endsWith('/')) return raw;
   if (raw !== OAUTH_AUTHORIZE_PATH && !raw.startsWith(`${OAUTH_AUTHORIZE_PATH}?`)) return null;
   if (/[\\\s]/.test(raw)) return null;
   return raw;

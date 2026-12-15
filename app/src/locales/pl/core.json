@@ -2264,6 +2264,7 @@
       "title": "Wygląd czatu",
       "flatBubbles": "Płaskie dymki (bez obramowania)",
       "flatInput": "Płaskie pole wpisywania (bez obramowania)",
+      "showTitle": "Tytuł rozmowy",
       "toolCalls": "Wywołania narzędzi",
       "enterWhileWorking": "Enter, gdy agent pracuje",
       "enterWhileWorkingMode": {
@@ -4527,7 +4528,7 @@
       "install": "Uruchom ponownie i zainstaluj",
       "verified": "Pobrano i zweryfikowano",
       "verifiedWindows": "Pobrano i zweryfikowano. Instalacja potrwa kilka minut: Timon zamknie się, a potem sam otworzy ponownie.",
-      "installer": "Pobierz instalator",
+      "installer": "Pobierz na ten komputer",
       "allInstallers": "Wszystkie instalatory",
       "progress": "Postęp pobierania"
     }

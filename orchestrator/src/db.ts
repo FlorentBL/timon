@@ -1728,6 +1728,15 @@ CREATE INDEX IF NOT EXISTS idx_computer_journal_agent ON computer_journal(agent,
 if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'origin')) {
   db.exec(`ALTER TABLE computer_journal ADD COLUMN origin TEXT`);
 }
+// The file name of the capture a `screenshot` command left in the conversation's folder (the card's thumbnail); NULL for every other row.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'thumb')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN thumb TEXT`);
+}
+// The tool call a row belongs to (`<mcp instance>.<sequence>`, sent by the computer MCP): the card ties its lines to its calls with it. NULL for older rows.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'call_key')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN call_key TEXT`);
+}
+db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_journal(mission_id, id)`);
 
 // secu-9 — who acted when it was not a person: 'daemon' (daemon-token, i.e.
 // the CLI or the dispatcher), 'api-token' (a spawned agent), NULL (a browser
@@ -1845,6 +1854,10 @@ if (!projectCols.includes('extra_dirs')) db.exec(`ALTER TABLE projects ADD COLUM
 // `default_pipeline` = the Kanban pipeline the project's new tasks and series
 // start in when nobody names one (`project-default-pipeline.ts`); NULL = none.
 if (!projectCols.includes('default_pipeline')) db.exec(`ALTER TABLE projects ADD COLUMN default_pipeline TEXT`);
+// `card_timeout_ms` = this project's delay before an autonomous mission's
+// Allow / Deny card is auto-denied (`project-card-timeout.ts`); NULL = the
+// global setting, 0 = never auto-deny.
+if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD COLUMN card_timeout_ms INTEGER`);
 
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
@@ -5287,6 +5300,7 @@ export type ProjectRow = {
   integration: string | null; // JSON of `project-integration.ts`; NULL = local merge
   extra_dirs: string | null; // JSON of `project-extra-dirs.ts`; NULL = none
   default_pipeline: string | null; // id of `project-default-pipeline.ts`; NULL = none
+  card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
   created_at: number;
   updated_at: number;
 };
@@ -6177,6 +6191,10 @@ export interface ComputerJournalInput {
   duration_ms: number;
   /** The fleet machine (its name here) the command was relayed from; absent for a local agent. */
   origin?: string | null;
+  /** File name of the capture saved for this command (computer-thumbs.ts). */
+  thumb?: string | null;
+  /** The tool call that ran this command, as the computer MCP numbered it; absent when unknown. */
+  call_key?: string | null;
 }
 export interface ComputerJournalRow {
   id: number;
@@ -6188,6 +6206,8 @@ export interface ComputerJournalRow {
   args: Record<string, unknown>;
   result: string;
   duration_ms: number;
+  thumb: string | null;
+  call_key: string | null;
 }
 
 export const dbApi = {
@@ -9955,6 +9975,20 @@ export const dbApi = {
     });
     return tx(id);
   },
+  /** The caller read the end state of child `childId` itself (`mission_wait`):
+   *  take its still-pending `mission_complete` return addressed to `toMission`
+   *  out of delivery, so it is neither re-injected nor counted by the wake
+   *  fallback. Returns how many were picked. */
+  pickMissionReturnRead(childId: string, toMission: string): number {
+    const rows = db.prepare(
+      `SELECT id FROM agent_messages
+        WHERE from_mission = ? AND to_mission = ? AND status = 'pending' AND kind = 'notification'
+          AND json_extract(payload, '$.kind') = 'mission_complete'`,
+    ).all(childId, toMission) as { id: string }[];
+    let n = 0;
+    for (const r of rows) if (dbApi.pickMessage(r.id)) n++;
+    return n;
+  },
   listMessagesForMission(missionId: string, limit = 100, viewer?: DbViewer | null): AgentMessageRow[] {
     const owner = ownerSql(viewer, 'agent_messages');
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
@@ -10232,13 +10266,18 @@ export const dbApi = {
     return db.prepare(`UPDATE projects SET default_pipeline = ?, updated_at = ? WHERE slug = ?`)
       .run(pipeline, Date.now(), slug).changes > 0;
   },
+  /** The one door for `card_timeout_ms`: `upsertProject` never writes it. False = no such project. */
+  setProjectCardTimeout(slug: string, ms: number | null): boolean {
+    return db.prepare(`UPDATE projects SET card_timeout_ms = ?, updated_at = ? WHERE slug = ?`)
+      .run(ms, Date.now(), slug).changes > 0;
+  },
   listProjectRows(): ProjectRow[] {
     return db.prepare(`SELECT * FROM projects ORDER BY slug`).all() as ProjectRow[];
   },
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'default_pipeline'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'default_pipeline' | 'card_timeout_ms'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);
@@ -11783,19 +11822,30 @@ export const dbApi = {
   /** Append one computer-use command to the journal, then drop what exceeds the last `keep` rows. */
   recordComputerJournal(entry: ComputerJournalInput, keep = COMPUTER_JOURNAL_KEEP): void {
     db.prepare(
-      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin, thumb, call_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(entry.at ?? Date.now(), entry.agent, entry.mission_id ?? null, entry.command,
-      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null);
+      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null, entry.thumb ?? null, entry.call_key ?? null);
     db.prepare(`DELETE FROM computer_journal WHERE id <= (SELECT MAX(id) FROM computer_journal) - ?`).run(keep);
   },
 
   /** The journal of one agent, most recent first. */
   listComputerJournal(agent: string, limit = 50): ComputerJournalRow[] {
     const rows = db.prepare(
-      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms
+      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb, call_key
          FROM computer_journal WHERE agent=? ORDER BY id DESC LIMIT ?`,
     ).all(agent, Math.max(1, Math.min(Math.trunc(limit) || 50, 500))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
+    return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
+  },
+
+  /** The journal of one conversation, oldest first: what its card in the thread lists. */
+  listComputerJournalOfMission(missionId: string, limit = 500): ComputerJournalRow[] {
+    const rows = db.prepare(
+      `SELECT * FROM (
+         SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb, call_key
+           FROM computer_journal WHERE mission_id=? ORDER BY id DESC LIMIT ?
+       ) ORDER BY id`,
+    ).all(missionId, Math.max(1, Math.min(Math.trunc(limit) || 500, 1000))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
     return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
   },
 

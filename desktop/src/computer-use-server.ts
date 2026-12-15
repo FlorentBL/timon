@@ -63,6 +63,7 @@ export async function startComputerServer(
         ok: false,
         error: known ? error.message : 'Computer command failed.',
         code: known ? error.code : 'internal_error',
+        ...(known && error.app ? { app: error.app } : {}),
       }));
     }
   });

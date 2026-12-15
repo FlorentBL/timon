@@ -20,10 +20,11 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `client.mode` | `esm` by default; schema also accepts `iframe` |
 | `declares` | Slots opened for other components, mapped to `single`, `list` or `keyed` |
 | `route` | Page route; required for a page, forbidden otherwise. A route of the product, or a path below one, is refused (see [Page](page.md)). Agents find it with their `ui_routes` tool, titled with your `label`, for the users who can open your plugin |
+| `standalone` | The page offered as an app of the person's system, in a window of its own: `enabled`, `route` (relative to `route`), `defaultName`, `icon`, `minSize`, `permissions`. For `kind: page` only; needs `apiVersion: 30`. Unlike the rest of the manifest, an unknown key in it is refused ([Standalone apps](page.md#standalone-apps)) |
 | `modifies` | Informational list of affected surfaces; default `[]` |
 | `contains` | Child manifest IDs for bundles only |
 | `team.manifest` | Package-relative path of the `timon-agent-import` document of a [team pack](team.md); required for `kind: team`, refused otherwise. Needs `apiVersion: 21` |
-| `settings` | Declarative fields: `key`, `type`, `label`, optional `default` |
+| `settings` | Declarative fields: `key`, `type`, `label`, optional `default`. On the plugin's sheet they are folded under one **Settings** line with their count; once opened, the first sentence of each `label` is its title and the rest shows below it as secondary text, so keep the first sentence short |
 | `webhooks` | Incoming webhooks: `name` (lowercase slug) and `auth`, the sender's signature format — `standard` (default), `github`, `gitea`, `forgejo`, `gitlab`, `stripe`, `slack`, `shopify`, `linear`, `discord` or `meta`. Any value other than `standard` needs `apiVersion: 8`. Needs `webhooks:receive` ([Receiving webhooks](webhooks.md)) |
 | `listens` | Business events of other plugins this plugin listens to with `ctx.businessEvents.on`, each by full name `<plugin id>:<name>@<version>`. At most 50, no duplicates. Needs `events:listen` and `apiVersion: 22` ([Listening to another plugin's events](integrations.md#listening-to-another-plugins-events)) |
 | `migrations` | Package-relative folder of the migrations of the plugin's own database: `001-name.sql`, `002-name.sql`… Needs `storage:sql` and `apiVersion: 15` ([below](#database-and-migrations)) |

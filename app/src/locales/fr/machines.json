@@ -136,6 +136,7 @@
       "removeApp": "Retirer {app}",
       "modeFor": "Mode de {app}",
       "modeForeground": "premier plan",
+      "modeVirtual": "pointeur libre",
       "modeBackground": "arrière-plan",
       "request": "{agent} sur {machine} demande à contrôler {apps}",
       "requestAllApps": "toutes les applications (sauf celles qu'il exclut de son côté)",

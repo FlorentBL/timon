@@ -125,6 +125,14 @@ export const SETTINGS: SettingDef[] = [
     description: "Which published versions the update check offers. stable: a version once it has spent its time "
       + "on beta; beta: every version as soon as it is published; auto: the channel this build was made for. "
       + "Moving back to stable never offers an older version. A build run from the sources never checks." },
+  // Hidden, and never read from the table: the settings API is writable from a
+  // browser, and this decides where the installers come from.
+  { key: 'TIMON_RELEASES_URL', type: 'string', default: '', group: 'Misc', owner: '@timon/updates', hidden: true,
+    label: 'Release list override',
+    description: "For testing an update on a test machine, env or config only. The signed release list to read "
+      + "instead of timon-ai.com's: https, or http on a loopback host (an SSH tunnel to a local file server), which "
+      + "its installers may then use too. The signature, the version rules and the installer checks stay. "
+      + "Empty: timon-ai.com." },
 
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',
@@ -137,6 +145,12 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_MAX_PARALLEL', type: 'int', default: 8, group: 'Missions',
     label: 'Kanban tasks dispatched in parallel',
     description: "Number of Kanban tasks dispatched at the same time. The global live-mission cap bounds the rest." },
+  { key: 'TIMON_MAX_STEPS_PER_TURN', type: 'int', default: 0, group: 'Missions', unit: 'calls',
+    label: 'Tool calls per turn (limit)',
+    description: "0 disables it (default). Ceiling on the tool calls one turn may make. At 80 % the agent is warned in its running turn; at the limit the mission is stopped with the cause \"tool call limit reached\", and its Kanban task is not replayed automatically. The count starts again at each turn." },
+  { key: 'TIMON_MISSION_TOKEN_BUDGET', type: 'int', default: 0, group: 'Missions', unit: 'tokens',
+    label: 'Token budget per mission',
+    description: "0 disables it (default). Ceiling on the input plus output tokens a mission may use across all its turns. At 80 % the agent is warned in its running turn; at 100 % the mission is stopped with the cause \"token budget reached\", and its Kanban task is not replayed automatically. Cached input is not counted separately. The total is kept in memory: a daemon restart starts it again at zero." },
   { key: 'TIMON_LOAD_THRESHOLD', type: 'float', default: 0.9, group: 'Missions',
     label: 'Machine load threshold per core',
     description: "1-minute loadavg normalised per core above which spawning is slowed down.",
@@ -565,6 +579,15 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_CHROME_PATH', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'Chrome used to sign in from the built-in browser',
     description: "Empty = Google Chrome, then Microsoft Edge, then Chromium, found automatically. Full path of the Chrome, Edge or Chromium to open for Sign in with Chrome (the file must be named like one of them); needed only when yours is installed somewhere unusual or as a snap or flatpak." },
+  // Hidden: read from the environment or timon.config.json only, never from the table (env > config > default).
+  { key: 'TIMON_BROWSER_LANES', type: 'string', default: 'per-mission', group: 'Misc', owner: '@timon/browser-embedded', hidden: true,
+    options: ['per-mission', 'shared'],
+    label: 'Built-in browser tabs per mission',
+    description: "per-mission: each mission browses in its own tabs of the profile, sharing its sign-ins. shared: every mission and the panel share the same tabs, as before." },
+  { key: 'TIMON_BROWSER_MAX_LANES', type: 'int', default: 4, group: 'Misc', owner: '@timon/browser-embedded',
+    min: 2, max: 16,
+    label: 'Built-in browser: simultaneous tab sets',
+    description: "How many tab sets one browser profile can hold at once, your own panel included. Each mission that browses takes one; a mission that finds none free is refused until another finishes. Takes effect for the next mission." },
   { key: 'TIMON_LOG_SYSTEM_PROMPT', type: 'bool', default: false, group: 'Misc',
     label: 'Log the full system prompt',
     description: "Debug: very verbose. Written to prompts-<day>.log in the tmp folder of the Timon home, not to the daemon log.", advanced: true },

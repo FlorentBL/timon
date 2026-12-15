@@ -39,14 +39,18 @@ export type UpdateDialogValue = {
   notesUrl: string;
   /**
    * The desktop app's download of this version, `null` in a browser or a
-   * window on another machine: `actions` then links the installer.
+   * window on another machine: `actions` then drive the update of the server
+   * (`update-remote.ts`) and end with the installer link for this computer,
+   * or hold that link alone when the server cannot be updated from here.
    */
   download: UpdateDownloadState | null;
   /**
-   * Where the flow stands: `offer` (no download here), `idle`, `downloading`,
-   * `verifying`, `download-failed`, `ready` (verified), `missions` (running
-   * missions would stop), `installing`, `restarting`, `closing`, `opened`,
-   * `guided`, `not-writable`, `none`, `install-failed`.
+   * Where the flow stands: `offer` (nothing to drive here), `idle`,
+   * `downloading`, `verifying`, `download-failed`, `ready` (verified),
+   * `missions` (running missions would stop), `installing`, `restarting`,
+   * `closing`, `opened`, `guided`, `not-writable`, `none`, `install-failed`;
+   * on a server, also `server-command` (a command to run on it), `refused`
+   * (this account may not update it) and `server-failed` (it did not answer).
    */
   step: string;
   /** One line under the progress: where it stands, a refusal, what follows. `null` when there is nothing to say. */

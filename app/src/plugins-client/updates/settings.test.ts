@@ -184,7 +184,7 @@ test('a newer version: "Update" opens the shared update flow, else links the ins
 test('the menu names the link by where it goes: this system\'s installer, else every installer', async () => {
   const download = () => document.querySelector('[data-update-settings-download]');
   for (const [status, state, label, href] of [
-    [OFFER, 'available', 'Download the installer', 'https://example.com/Timon.AppImage'],
+    [OFFER, 'available', 'Download for this computer', 'https://example.com/Timon.AppImage'],
     [UP_TO_DATE, 'upToDate', 'All installers', 'https://timon-ai.com/install'],
   ] as const) {
     const m = await mount({ status, canWrite: false });

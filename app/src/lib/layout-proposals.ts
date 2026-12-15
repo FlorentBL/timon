@@ -95,13 +95,13 @@ export type ProposalResolveOutcome =
  * written: two tabs clicking together must not open the same new tab twice,
  * and the daemon checks the proposal again against the grants of now.
  */
-export async function resolveLayoutProposal(id: string, decision: ProposalDecision): Promise<ProposalResolveOutcome> {
+export async function resolveLayoutProposal(id: string, decision: ProposalDecision, choice?: string): Promise<ProposalResolveOutcome> {
   let r: Response;
   try {
     r = await fetch(`/api/ui/layout/proposals/${encodeURIComponent(id)}/resolve`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ decision, origin: decision === 'applied' ? 'ui_card_apply' : 'ui_card_dismiss' }),
+      body: JSON.stringify({ decision, origin: decision === 'applied' ? 'ui_card_apply' : 'ui_card_dismiss', ...(choice ? { choice } : {}) }),
     });
   } catch {
     return { ok: false, error: 'failed' };

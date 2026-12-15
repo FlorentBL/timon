@@ -1,5 +1,5 @@
 {
-  "apiVersion": 25,
+  "apiVersion": 30,
   "clientContext": {
     "api": {
       "type": "function",
@@ -824,6 +824,10 @@
       "usePipelineEditor": {
         "type": "export",
         "since": 25
+      },
+      "useStandaloneApp": {
+        "type": "export",
+        "since": 30
       }
     },
     "api.js": {

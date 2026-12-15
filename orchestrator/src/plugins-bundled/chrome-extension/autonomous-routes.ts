@@ -18,6 +18,7 @@ import {
   AUTONOMOUS_TIMEOUT_MS, AutonomousError, announceConnection, completeCommand, dispatchAgentCommand,
   listProfilesText, subscribeConnection, switchProfile, AUTONOMOUS_TOOLS, type ExtensionTool,
 } from '../../chrome-extension/autonomous.js';
+import { UPLOAD_MAX_FILES, UploadPathError, validateUploadPaths } from '../../chrome-extension/upload-paths.js';
 import { requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 
@@ -36,20 +37,60 @@ const ARGS: Record<(typeof AUTONOMOUS_TOOLS)[number], z.ZodType<Record<string, u
   tabs_create: z.object({ url: text(2048).optional() }),
   tabs_close: z.object({ tabId: z.number().int().min(0) }),
   navigate: z.object({ tabId, url: text(2048).min(1) }),
-  get_page_text: z.object({ tabId, max_chars: z.number().int().min(1).max(100_000).optional() }),
+  get_page_text: z.object({ tabId, max_chars: z.number().int().min(1).max(100_000).optional(), max_items: z.number().int().min(1).max(500).optional() }),
   read_page: z.object({ tabId, filter: z.enum(['interactive', 'all']).optional(), max_chars: z.number().int().min(1).max(100_000).optional() }),
   find: z.object({ tabId, query: text(500).min(1) }),
   computer: z.object({
     tabId,
-    action: z.enum(['screenshot', 'left_click', 'right_click', 'double_click', 'triple_click', 'hover', 'type', 'key', 'scroll', 'scroll_to', 'wait']),
+    action: z.enum(['screenshot', 'left_click', 'right_click', 'double_click', 'triple_click', 'hover', 'type', 'key', 'scroll', 'scroll_to', 'left_click_drag', 'wait']),
     coordinate: z.tuple([z.number().finite(), z.number().finite()]).optional(),
     ref: text(64).optional(),
+    start_coordinate: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+    start_ref: text(64).optional(),
     text: text(20_000).optional(),
     scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
     scroll_amount: z.number().int().min(1).max(50).optional(),
     duration: z.number().min(0).max(10).optional(),
   }),
   form_input: z.object({ tabId, ref: text(64).min(1), value: z.union([z.string().max(20_000), z.number(), z.boolean()]) }),
+  upload_file: z.object({
+    tabId,
+    ref: text(64).min(1).optional(),
+    // Where to attach when the target has no ref (a drop zone made of a plain div): a CSS selector, or a point of the latest screenshot.
+    selector: text(1000).min(1).optional(),
+    coordinate: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+    paths: z.array(text(4096).min(1)).min(1).max(UPLOAD_MAX_FILES),
+    method: z.enum(['auto', 'drop']).optional(),
+  }).refine((v) => [v.ref, v.selector, v.coordinate].filter((t) => t !== undefined).length <= 1, { message: 'Give only one of ref, selector and coordinate.' }),
+  handle_dialog: z.object({ tabId, action: z.enum(['accept', 'dismiss']), prompt_text: text(20_000).optional() }),
+  wait_for: z.object({
+    tabId,
+    text: text(2000).min(1).optional(),
+    selector: text(1000).min(1).optional(),
+    ref: text(64).min(1).optional(),
+    state: z.enum(['visible', 'hidden']).optional(),
+    timeout_s: z.number().finite().min(0).max(60).optional(),
+  }).refine((v) => v.text !== undefined || v.selector !== undefined || v.ref !== undefined, { message: 'Give text, selector or ref.' }),
+  // Without url or ref it lists the agent's downloads; with one of them it downloads and waits.
+  downloads: z.object({
+    tabId,
+    // Absolute or relative to the page, but never another scheme: a blob: or data: address only exists inside the page that made it,
+    // and file:, ftp: and the like are not the web. The extension checks again, and the site (redirects too) against the person's rules.
+    url: text(4096).min(1).refine((u) => !/^(?!https?:)[a-z][a-z0-9+.-]*:/i.test(u.trim()), { message: 'Only http(s) addresses can be downloaded (not blob:, data:, file:…).' }).optional(),
+    ref: text(64).min(1).optional(),
+    timeout_s: z.number().finite().min(0).max(90).optional(),
+  }).refine((v) => v.url === undefined || v.ref === undefined, { message: 'Give url or ref, not both.' }),
+  console_messages: z.object({ tabId, level: z.enum(['error', 'warning', 'all']).optional(), clear: z.boolean().optional() }),
+  // With `id` (the one the list gave, "r12"): one request in detail, and `body` asks for the response body, which the extension refuses
+  // unless the person switched JavaScript on. Without `id`: the list.
+  network_requests: z.object({
+    tabId,
+    id: text(16).regex(/^r\d{1,9}$/).optional(),
+    body: z.boolean().optional(),
+    filter: text(500).min(1).optional(),
+    type: text(32).regex(/^[A-Za-z][A-Za-z-]*$/).optional(),
+    failed_only: z.boolean().optional(),
+  }),
   javascript_exec: z.object({ tabId, code: text(20_000).min(1) }),
 };
 
@@ -188,7 +229,21 @@ export function registerAutonomousRoutes(app: Router): void {
         res.json(asText(await switchProfile(who.userId, who.agent, String(args.data.profile), { browser: typeof args.data.browser === 'string' ? args.data.browser : undefined })));
         return;
       }
-      const result = await dispatchAgentCommand(who.userId, who.agent, tool as ExtensionTool, args.data, { timeoutMs: AUTONOMOUS_TIMEOUT_MS, panelWindowId: latestTurnWindow(dbApi.listChatEvents(who.missionId)) });
+      let sent = args.data;
+      if (tool === 'upload_file') {
+        // The daemon owns this disk: only real paths of ordinary, allowed files reach Chrome, with their sizes for the report.
+        try {
+          const files = await validateUploadPaths(args.data.paths as string[]);
+          sent = { ...args.data, paths: files.paths, sizes: files.sizes };
+        } catch (err) {
+          if (err instanceof UploadPathError) {
+            res.status(422).json(apiError('chrome_upload_refused', err.message));
+            return;
+          }
+          throw err;
+        }
+      }
+      const result = await dispatchAgentCommand(who.userId, who.agent, tool as ExtensionTool, sent, { timeoutMs: AUTONOMOUS_TIMEOUT_MS, panelWindowId: latestTurnWindow(dbApi.listChatEvents(who.missionId)) });
       if (!result.ok) {
         // The extension's own reason (a blocked site, a refused answer, a stale ref): shown to the agent as is.
         res.status(422).json(apiError('chrome_action_failed', result.error ?? 'The action failed.'));
@@ -218,6 +273,7 @@ function refuse(res: Response, err: AutonomousError): void {
     case 'timeout': res.status(504).json(apiError('chrome_timeout', err.message)); return;
     case 'autonomous_off': res.status(409).json(apiError('autonomous_off', err.message)); return;
     case 'paused': res.status(409).json(apiError('paused', err.message)); return;
+    case 'upload_remote': res.status(409).json(apiError('upload_remote', err.message)); return;
     case 'javascript_off': res.status(409).json(apiError('javascript_off', err.message)); return;
     case 'ambiguous_profile': res.status(409).json(apiError('ambiguous_profile', err.message)); return;
     case 'unknown_profile': res.status(404).json(apiError('unknown_profile', err.message)); return;

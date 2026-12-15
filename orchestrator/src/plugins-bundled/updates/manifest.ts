@@ -63,56 +63,96 @@ const fail = (message: string): never => { throw new Error(`releases.json: ${mes
 
 const IsoDate = z.string().refine((value) => ISO.test(value) && !Number.isNaN(Date.parse(value)), 'must be an ISO 8601 UTC date');
 
-const HttpsUrl = z.string().refine((value) => {
-  let url: URL;
-  try { url = new URL(value); } catch { return false; }
-  return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
-}, 'must be a plain https: URL, without credentials or query');
+/** The hosts plain http may reach, and only for a release list set by `TIMON_RELEASES_URL`. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
-const Artifact = z.object({
-  name: z.string().regex(ASSET, 'is not a plain file name'),
-  url: HttpsUrl,
-  size: z.number().int().min(1).refine(Number.isSafeInteger, 'must be a positive integer'),
-  sha256: z.string().regex(SHA256, 'must be 64 lowercase hex digits'),
-}).strict();
+/** `http:` to this machine itself: a test list served through an SSH tunnel, never the network. */
+export function isLoopbackHttp(url: URL): boolean {
+  return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+}
 
-const Channel = z.object({
-  version: z.string().refine(isVersion, 'is not x.y.z[-rc.N]'),
-  publishedAt: IsoDate,
-  notesUrl: HttpsUrl,
-  notes: z.string().max(NOTES_MAX),
-  artifacts: z.record(z.string(), Artifact).superRefine((artifacts, ctx) => {
-    const keys = Object.keys(artifacts);
-    if (!keys.length) ctx.addIssue({ code: 'custom', message: 'is empty' });
-    for (const key of keys) {
-      const match = ARTIFACT_KEY.exec(key);
-      if (!match || !OS_FORMATS[match[1]!]!.includes(match[3]!)) ctx.addIssue({ code: 'custom', message: `unknown artifact key ${key}` });
+/**
+ * Where a release list or an installer may be fetched from: https without
+ * credentials, or, for a list set by the override alone, http on a loopback host.
+ */
+export function isFetchableReleaseUrl(url: URL, loopbackHttp: boolean): boolean {
+  if (url.username || url.password) return false;
+  return url.protocol === 'https:' || (loopbackHttp && isLoopbackHttp(url));
+}
+
+function plainUrl(loopbackHttp: boolean) {
+  return z.string().refine((value) => {
+    let url: URL;
+    try { url = new URL(value); } catch { return false; }
+    return isFetchableReleaseUrl(url, loopbackHttp) && !url.search && !url.hash;
+  }, loopbackHttp
+    ? 'must be a plain https: URL, or http: on a loopback host, without credentials or query'
+    : 'must be a plain https: URL, without credentials or query');
+}
+
+const HttpsUrl = plainUrl(false);
+
+function artifactSchema(loopbackHttp: boolean) {
+  return z.object({
+    name: z.string().regex(ASSET, 'is not a plain file name'),
+    url: plainUrl(loopbackHttp),
+    size: z.number().int().min(1).refine(Number.isSafeInteger, 'must be a positive integer'),
+    sha256: z.string().regex(SHA256, 'must be 64 lowercase hex digits'),
+  }).strict();
+}
+
+function channelSchema(loopbackHttp: boolean) {
+  return z.object({
+    version: z.string().refine(isVersion, 'is not x.y.z[-rc.N]'),
+    publishedAt: IsoDate,
+    // The notes page opens in a browser, wherever it runs: never a loopback address.
+    notesUrl: HttpsUrl,
+    notes: z.string().max(NOTES_MAX),
+    artifacts: z.record(z.string(), artifactSchema(loopbackHttp)).superRefine((artifacts, ctx) => {
+      const keys = Object.keys(artifacts);
+      if (!keys.length) ctx.addIssue({ code: 'custom', message: 'is empty' });
+      for (const key of keys) {
+        const match = ARTIFACT_KEY.exec(key);
+        if (!match || !OS_FORMATS[match[1]!]!.includes(match[3]!)) ctx.addIssue({ code: 'custom', message: `unknown artifact key ${key}` });
+      }
+    }),
+  }).strict();
+}
+
+function payloadSchema(loopbackHttp: boolean) {
+  const Channel = channelSchema(loopbackHttp);
+  return z.object({
+    schema: z.literal(RELEASES_SCHEMA),
+    issuedAt: IsoDate,
+    expiresAt: IsoDate,
+    channels: z.object({ beta: Channel.optional(), stable: Channel.optional() }).strict(),
+  }).strict().superRefine((payload, ctx) => {
+    if (Date.parse(payload.issuedAt) >= Date.parse(payload.expiresAt)) ctx.addIssue({ code: 'custom', message: 'expiresAt must follow issuedAt' });
+    const { beta, stable } = payload.channels;
+    if (!beta && !stable) ctx.addIssue({ code: 'custom', message: 'channels must list at least one channel' });
+    if (stable && isPrerelease(stable.version)) ctx.addIssue({ code: 'custom', message: `an rc (${stable.version}) never goes to the stable channel` });
+    if (beta && stable && compareVersions(beta.version, stable.version) < 0) {
+      ctx.addIssue({ code: 'custom', message: 'the beta channel carries the highest version of rc and final, never less than stable' });
     }
-  }),
-}).strict();
+  });
+}
 
-export const ReleasesPayloadSchema = z.object({
-  schema: z.literal(RELEASES_SCHEMA),
-  issuedAt: IsoDate,
-  expiresAt: IsoDate,
-  channels: z.object({ beta: Channel.optional(), stable: Channel.optional() }).strict(),
-}).strict().superRefine((payload, ctx) => {
-  if (Date.parse(payload.issuedAt) >= Date.parse(payload.expiresAt)) ctx.addIssue({ code: 'custom', message: 'expiresAt must follow issuedAt' });
-  const { beta, stable } = payload.channels;
-  if (!beta && !stable) ctx.addIssue({ code: 'custom', message: 'channels must list at least one channel' });
-  if (stable && isPrerelease(stable.version)) ctx.addIssue({ code: 'custom', message: `an rc (${stable.version}) never goes to the stable channel` });
-  if (beta && stable && compareVersions(beta.version, stable.version) < 0) {
-    ctx.addIssue({ code: 'custom', message: 'the beta channel carries the highest version of rc and final, never less than stable' });
-  }
-});
+export const ReleasesPayloadSchema = payloadSchema(false);
+/** The same shape, with installers on a loopback http server: a list read through `TIMON_RELEASES_URL` only. */
+const LoopbackPayloadSchema = payloadSchema(true);
 
 export type ReleasesPayload = z.infer<typeof ReleasesPayloadSchema>;
-export type ReleaseChannelEntry = z.infer<typeof Channel>;
-export type ReleaseArtifact = z.infer<typeof Artifact>;
+export type ReleaseChannelEntry = NonNullable<ReleasesPayload['channels']['beta']>;
+export type ReleaseArtifact = ReleaseChannelEntry['artifacts'][string];
+
+export type PayloadOptions = {
+  /** Installers may sit on a loopback http server: only for a list read through the override. */
+  loopbackHttp?: boolean;
+};
 
 /** The strict payload shape (schema 1): any unknown field is refused. */
-export function validateReleasesPayload(payload: unknown): ReleasesPayload {
-  const parsed = ReleasesPayloadSchema.safeParse(payload);
+export function validateReleasesPayload(payload: unknown, options: PayloadOptions = {}): ReleasesPayload {
+  const parsed = (options.loopbackHttp ? LoopbackPayloadSchema : ReleasesPayloadSchema).safeParse(payload);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return fail(`${issue?.path.join('.') || 'payload'} ${issue?.message ?? 'is invalid'}`);
@@ -129,7 +169,7 @@ function strictBase64(value: unknown, where: string): Buffer {
 
 const signedBytes = (payloadBytes: Buffer): Buffer => Buffer.concat([Buffer.from(RELEASES_SIGNATURE_DOMAIN, 'utf8'), payloadBytes]);
 
-export type VerifyOptions = {
+export type VerifyOptions = PayloadOptions & {
   now?: Date;
   /** The highest `issuedAt` already accepted: an older manifest is refused, an equal one accepted. */
   minIssuedAt?: string | null;
@@ -160,7 +200,7 @@ export function verifyReleaseManifest(input: string | Buffer | unknown, keyring:
   if (signature.length !== 64 || !verify(null, signedBytes(bytes), key.publicKey, signature)) fail('invalid signature');
   let payload: unknown;
   try { payload = JSON.parse(bytes.toString('utf8')) as unknown; } catch { fail('payload is not JSON'); }
-  const valid = validateReleasesPayload(payload);
+  const valid = validateReleasesPayload(payload, { loopbackHttp: options.loopbackHttp === true });
   const issued = Date.parse(valid.issuedAt);
   if (Date.parse(valid.expiresAt) <= now.getTime()) fail(`expired on ${valid.expiresAt}`);
   if (issued > now.getTime() + CLOCK_SKEW_MS) fail(`issued in the future (${valid.issuedAt})`);

@@ -2294,6 +2294,7 @@
       "title": "聊天外观",
       "flatBubbles": "无边框消息气泡",
       "flatInput": "无边框输入框",
+      "showTitle": "对话标题",
       "toolCalls": "工具调用",
       "enterWhileWorking": "智能体工作时按 Enter 的操作",
       "enterWhileWorkingMode": {
@@ -4594,7 +4595,7 @@
       "install": "重启并安装",
       "verified": "已下载并验证",
       "verifiedWindows": "已下载并验证。安装需要几分钟：Timon 会先关闭，然后自动重新打开。",
-      "installer": "下载安装程序",
+      "installer": "下载到这台电脑",
       "allInstallers": "所有安装程序",
       "progress": "下载进度"
     }

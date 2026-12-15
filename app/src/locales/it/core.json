@@ -2264,6 +2264,7 @@
       "title": "Aspetto della chat",
       "flatBubbles": "Bolle piatte (senza bordo)",
       "flatInput": "Campo di input piatto (senza bordo)",
+      "showTitle": "Titolo della conversazione",
       "toolCalls": "Chiamate agli strumenti",
       "enterWhileWorking": "Invio mentre l’agente lavora",
       "enterWhileWorkingMode": {
@@ -4527,7 +4528,7 @@
       "install": "Riavvia e installa",
       "verified": "Scaricato e verificato",
       "verifiedWindows": "Scaricato e verificato. L'installazione richiede qualche minuto: Timon si chiude e poi si riapre da solo.",
-      "installer": "Scarica il programma di installazione",
+      "installer": "Scarica per questo computer",
       "allInstallers": "Tutti i programmi di installazione",
       "progress": "Avanzamento del download"
     }

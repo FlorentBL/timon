@@ -1553,6 +1553,8 @@ A `code` task can also be **Done** without its merge: its review or its merge ne
 
 From a terminal, `timon task mark-merged TASK_ID --sha SHA [--comment TEXT]` does the same for a blocked task or a done one.
 
+A pull request merged with **squash** leaves no commit of the task's branch in the base. Timon accepts it all the same when merging the branch into the base would change nothing, that is when the base already holds everything the branch changed; a branch with a commit the squash did not carry, or whose empty history changes nothing, is still refused. The same check lets the automatic cleanup reclaim the worktree and branch of such a task.
+
 Timon refuses a commit that your local copy of the repository has and that is not in the task's base branch. A commit it does not have yet (a pull request merged on GitHub and not fetched) is accepted and noted as not verified in the task's comment.
 
 ## A task waiting on you
@@ -1560,6 +1562,10 @@ Timon refuses a commit that your local copy of the repository has and that is no
 When the agent of a running task asks for a permission or asks you a question, its card says **Waiting for a permission (Bash) for 3 min**, or **Waiting for an answer**, followed by the time left before the request is refused automatically (an unattended task does not wait forever). Hover the line to see whether other requests wait behind it. The task's detail shows the same line under its status. Both change as soon as a request is raised, answered or refused. The card names the tool only: the command itself, and the Allow and Deny buttons, are in the task's mission, which the card's open-mission button reaches.
 
 `timon task get TASK_ID` and `timon status MISSION_ID` report the same wait: a `pending_permission` field in their JSON (`kind`, `tool_name`, `since`, `expires_at`, `remaining_ms`, `count`), and one readable line on stderr, so a script reading stdout is not disturbed. Agents read the same field with `kanban_get` and `mission_status`. On a running task the field is `null` when nothing waits, and also when your account can read the task but not its mission: the right to read every task does not include the right to read every mission.
+
+`timon task list` prints the same line on stderr for each running task that waits.
+
+The delay before an autonomous mission's Allow / Deny card is refused comes from **Delay before auto-deny** in Settings. A project can have its own: `timon project card-timeout my-app --minutes 20` (`0` never refuses, `--reset` goes back to the global setting; the same is `PUT /api/projects/:slug/card-timeout` with `{ "card_timeout_ms": … }`, which needs `projects:manage`). The project's delay applies to the tasks of that project; a form (`question`, `kanban_plan`) keeps its own longer delay, but never expires before a card of the project. The ceiling stays 80 % of **Blocked turn before reap**, whatever the project sets. A delay per role is not available yet.
 
 ## A task waiting to start
 

@@ -12,10 +12,11 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
-  COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, requestComputerPermissions, resetComputerPermission, restartComputerApp,
-  type ComputerCheck, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
+  COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, repairComputerPermissions, requestComputerPermissions, resetComputerPermission, restartComputerApp, runComputerCuaGesture,
+  type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
+import { ComputerUseCursor } from './computer-use-cursor';
 
 const POLL_MS = 3_000;
 
@@ -29,6 +30,7 @@ const MAC_PATHS: Partial<Record<ComputerCheckKey, string>> = {
 export function setupIncomplete(setup: ComputerSetup): boolean {
   // The accessibility tree is optional (the agent falls back to screenshots): only a missing one is worth polling for, never an unsupported one.
   const { a11y, ...required } = setup.checks;
+  if (setup.cua && !setup.cua.ready) return true;
   return !setup.reachable || setup.needsRestart || a11y === 'missing' || Object.values(required).some((state) => state !== 'ok');
 }
 
@@ -47,21 +49,74 @@ function Line({ label, state, children }: { label: string; state: ComputerCheck;
   );
 }
 
+/** The Cua Driver block: install or update with the person's agreement, and its own macOS grants (named "Cua Driver"). */
+function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
+  cua: NonNullable<ComputerSetup['cua']>;
+  mac: boolean;
+  linux: boolean;
+  busy: boolean;
+  onInstall?: () => void;
+  onUpdate?: () => void;
+  onGrant?: () => void;
+}): React.ReactElement {
+  const needsGrant = mac && cua.installed && (cua.accessibility === false || cua.screenRecording === false);
+  return (
+    <ul data-computer-cua>
+      <Line label={t('computerSetup.cuaInstalled')} state={cua.installed && cua.versionOk ? 'ok' : 'missing'}>
+        <p className="text-[11.5px] text-muted-foreground">{t(cua.installed ? 'computerSetup.cuaTooOld' : 'computerSetup.cuaInstallHint')}</p>
+        {onInstall && (
+          <div className="mt-1"><Button size="sm" disabled={busy} onClick={cua.installed ? onUpdate : onInstall} data-computer-cua-install>{t(cua.installed ? 'computerSetup.cuaUpdate' : 'computerSetup.cuaInstall')}</Button></div>
+        )}
+      </Line>
+      {cua.installed && cua.versionOk && cua.updateAvailable && (
+        <li data-computer-cua-update className="py-1 text-[11.5px] text-muted-foreground">
+          {t('computerSetup.cuaUpdateAvailable', { version: cua.latestVersion ?? '' })}
+          {onUpdate && <> <Button size="sm" variant="outline" disabled={busy} onClick={onUpdate}>{t('computerSetup.cuaUpdate')}</Button></>}
+        </li>
+      )}
+      {mac && cua.installed && cua.accessibility !== null && <Line label={t('computerSetup.cuaAccessibility')} state={cua.accessibility ? 'ok' : 'missing'} />}
+      {mac && cua.installed && cua.screenRecording !== null && <Line label={t('computerSetup.cuaScreen')} state={cua.screenRecording ? 'ok' : 'missing'} />}
+      {mac && cua.installed && cua.ownerOk === false && <Line label={t('computerSetup.cuaOwner')} state="missing"><p className="text-[11.5px] text-muted-foreground">{t('computerSetup.cuaOwnerHint')}</p></Line>}
+      {needsGrant && (
+        <li className="mt-1 flex flex-wrap items-center gap-2">
+          {onGrant && <Button size="sm" disabled={busy} onClick={onGrant} data-computer-cua-grant>{t('computerSetup.cuaGrant')}</Button>}
+          <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.cuaGrantHint')}</span>
+        </li>
+      )}
+      {linux && cua.installed && (
+        <li data-computer-cua-uinput className="mt-1 text-[11.5px] text-muted-foreground">
+          <p className="font-medium">{t('computerSetup.cuaUinputTitle')}</p>
+          <p>{t('computerSetup.cuaUinputHint')}</p>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 export function ComputerUseSetupView({
-  setup, busy, onAllow, onRestart, onReset, remoteName,
+  setup, busy, onAllow, onRestart, onReset, onRepair, remoteName, onCuaInstall, onCuaUpdate, onCuaGrant,
 }: {
+  /** Cua Driver gestures. Each one runs only after the person clicked it; absent on a remote card. */
+  onCuaInstall?: () => void;
+  onCuaUpdate?: () => void;
+  onCuaGrant?: () => void;
   setup: ComputerSetup;
   busy: boolean;
   onAllow: () => void;
   onRestart: () => void;
   /** Clears the stale macOS entry of the missing grant. Absent on a remote card: only the person at that computer can. */
   onReset?: (kind: ComputerPermissionKind) => void;
+  /** Clears both macOS entries and asks again. Absent on a remote card, as the reset. */
+  onRepair?: () => void;
   /** The setup is another computer's: its grants are given there, so no button acts on this one. */
   remoteName?: string;
 }): React.ReactElement {
   const mac = setup.platform === 'darwin';
-  const rows = COMPUTER_CHECK_KEYS.filter((key) => setup.checks[key] !== undefined);
-  const grantMissing = !remoteName && mac && (setup.checks.accessibility === 'missing' || setup.checks.screen === 'missing');
+  // With Cua Driver the grants are Cua's, shown in its own block: the generic Timon lines would name the wrong app.
+  const cua = setup.cua ?? null;
+  const rows = COMPUTER_CHECK_KEYS.filter((key) => setup.checks[key] !== undefined && !(cua && (key === 'accessibility' || key === 'screen' || key === 'inputTool' || key === 'a11y')));
+  const grantMissing = !remoteName && mac && !cua && (setup.checks.accessibility === 'missing' || setup.checks.screen === 'missing');
+  const canRepair = grantMissing && !!onRepair;
   return (
     <div data-computer-use-setup className="mt-2 rounded-lg bg-muted/30 px-3.5 py-3">
       <div className="text-[13px] font-medium">{remoteName ? t('computerSetup.titleRemote', { name: remoteName }) : t('computerSetup.title')}</div>
@@ -70,7 +125,9 @@ export function ComputerUseSetupView({
         {rows.map((key) => {
           const state = setup.checks[key]!;
           const path = mac ? MAC_PATHS[key] : undefined;
-          const label = key === 'inputTool' ? t(mac ? 'computerSetup.inputToolMac' : 'computerSetup.inputToolLinux') : t(`computerSetup.${key}`);
+          const label = key === 'inputTool'
+            ? t(!mac ? 'computerSetup.inputToolLinux' : 'computerSetup.inputToolMac')
+            : t(`computerSetup.${key}`);
           return (
             <Line key={key} label={label} state={state}>
               {key === 'desktop' && <p className="text-[11.5px] text-muted-foreground">{t(setup.reachable ? 'computerSetup.desktopNoScreen' : remoteName ? 'computerSetup.desktopHintRemote' : 'computerSetup.desktopHint')}</p>}
@@ -109,10 +166,19 @@ export function ComputerUseSetupView({
           );
         })}
       </ul>
+      {cua && <CuaLines cua={cua} mac={mac} linux={setup.platform === 'linux'} busy={busy} onInstall={remoteName ? undefined : onCuaInstall} onUpdate={remoteName ? undefined : onCuaUpdate} onGrant={remoteName ? undefined : onCuaGrant} />}
       {grantMissing && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={onAllow} data-computer-use-allow>{t('computerSetup.allow')}</Button>
           <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.allowHint')}</span>
+        </div>
+      )}
+      {canRepair && (
+        <div className="mt-2" data-computer-use-repair-row>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={onRepair} data-computer-use-repair>{t('computerSetup.repair')}</Button>
+            <span className="text-[11.5px] text-muted-foreground">{t('computerSetup.repairHint')}</span>
+          </div>
         </div>
       )}
       {remoteName ? null : setup.needsRestart ? (
@@ -123,7 +189,7 @@ export function ComputerUseSetupView({
       ) : (
         setup.checks.screen === 'missing' && <p className="mt-2 text-[11.5px] text-muted-foreground">{t('computerSetup.restartMaybe')}</p>
       )}
-      {setup.reachable && setup.available && !setup.needsRestart && (
+      {setup.reachable && (cua ? cua.ready : setup.available) && !setup.needsRestart && (
         <p className="mt-2 text-[12px] text-emerald-700 dark:text-emerald-400" data-computer-use-ready>{t('computerSetup.ready')}</p>
       )}
     </div>
@@ -131,9 +197,13 @@ export function ComputerUseSetupView({
 }
 
 /** A command as the journal names it; the switch of "All applications" reads as a sentence. */
-function journalCommand(command: string): string {
+export function journalCommand(command: string, args: Record<string, unknown> = {}): string {
   if (command === 'all_apps_on') return t('computerSetup.journalAllAppsOn');
   if (command === 'all_apps_off') return t('computerSetup.journalAllAppsOff');
+  // An application a person allowed from a card, for one conversation only.
+  if (command === 'app_allowed_conversation' && typeof args.app === 'string') {
+    return t('computerSetup.journalAllowedConversation', { app: args.app, mode: t(args.mode === 'background' ? 'computerProposal.modeBackground' : 'computerProposal.modeForeground') });
+  }
   return command;
 }
 
@@ -158,7 +228,7 @@ export function ComputerJournalView({
           {entries.map((entry) => (
             <li key={entry.id} data-computer-journal-row className="flex items-baseline gap-2 text-[12px]">
               <span className="shrink-0 text-muted-foreground">{formatTime(entry.at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-              <span className="min-w-0 flex-1 truncate">{journalCommand(entry.command)}</span>
+              <span className="min-w-0 flex-1 truncate">{journalCommand(entry.command, entry.args)}</span>
               <span className={entry.result === 'ok' ? 'shrink-0 text-emerald-700 dark:text-emerald-400' : 'shrink-0 text-amber-700 dark:text-amber-400'}>
                 {entry.result === 'ok' ? t('computerSetup.journalResultOk') : t('computerSetup.journalResultRefused', { code: entry.result })}
               </span>
@@ -218,6 +288,22 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     setSetup(await fetchComputerSetup());
   }, []);
 
+  const repair = useCallback(async () => {
+    setBusy(true);
+    const ok = await repairComputerPermissions();
+    setBusy(false);
+    if (!ok) { toast.error(t('computerSetup.repairFailed')); return; }
+    setSetup(await fetchComputerSetup());
+  }, []);
+
+  const cuaGesture = useCallback(async (command: ComputerCuaGesture) => {
+    setBusy(true);
+    const ok = await runComputerCuaGesture(command);
+    setBusy(false);
+    if (!ok) { toast.error(t('computerSetup.cuaFailed')); return; }
+    setSetup(await fetchComputerSetup());
+  }, []);
+
   const restart = useCallback(async () => {
     setBusy(true);
     const ok = await restartComputerApp();
@@ -225,5 +311,10 @@ export function ComputerUseSetup({ load = fetchComputerSetup, onSetup }: {
     if (!ok) toast.error(t('computerSetup.restartFailed'));
   }, []);
 
-  return <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} />;
+  return (
+    <>
+      <ComputerUseSetupView setup={setup} busy={busy} onAllow={() => void allow()} onRestart={() => void restart()} onReset={(kind) => void reset(kind)} onRepair={() => void repair()} onCuaInstall={() => void cuaGesture('cua_install')} onCuaUpdate={() => void cuaGesture('cua_update')} onCuaGrant={() => void cuaGesture('cua_grant')} />
+      {setup.reachable && <ComputerUseCursor />}
+    </>
+  );
 }

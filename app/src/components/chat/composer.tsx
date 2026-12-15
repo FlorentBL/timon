@@ -20,6 +20,7 @@
 import {
   createContext,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -88,7 +89,7 @@ import { projectSlugOf } from '@/lib/project-slug';
 import { GitBranchPicker } from '@/plugins-client/git/git-branch-picker';
 import { COMPOSER_MAX_HEIGHT, observeTextareaWidth } from '@/lib/textarea-autosize';
 import { canRecallPrompt, isTextareaWrapped, usePromptHistory } from '@/lib/prompt-history';
-import type { ComposerDraftSetter } from '@/lib/composer-draft';
+import { textWithQuotes, type ComposerDraftSetter, type ComposerQuote } from '@/lib/composer-draft';
 import type {
   Agent,
   LiveStats,
@@ -133,6 +134,8 @@ export type ChatComposerValue = {
   input: string;
   /** `store: false`: shown, not kept as the draft (a recalled prompt). */
   setInput: ComposerDraftSetter;
+  quotes: readonly ComposerQuote[];
+  setQuotes: Dispatch<SetStateAction<ComposerQuote[]>>;
   placeholder: string;
   /** Sends the draft. `mode` only counts while a turn runs (TODO #488):
    *  `steer` redirects it now, `queue` waits for its end. Absent = the
@@ -267,8 +270,12 @@ export function ChatComposerSlot({ value, variant }: { value: ChatComposerValue;
 
 function QuoteSelectionAction() {
   const c = useContext(ChatComposerContext);
+  const setQuotes = c?.setQuotes;
+  const onQuote = useCallback((quote: ComposerQuote) => {
+    setQuotes?.((draft) => [quote, ...draft]);
+  }, [setQuotes]);
   if (!c) return null;
-  return <QuoteSelection key={c.currentMissionId} threadRef={c.threadRef} composerRef={c.taRef} setInput={c.setInput} />;
+  return <QuoteSelection key={c.currentMissionId} threadRef={c.threadRef} composerRef={c.taRef} onQuote={onQuote} />;
 }
 
 /** The chat input. Without a context (outside the chat) it paints nothing. */
@@ -302,7 +309,7 @@ function ChatComposer() {
     agent, liveStats, currentMissionId, pendingModelOverride, pendingBackendOverride,
     effBackend, effModel, modelSwitching, setLlmOpen, applyLlm, pendingReasoningEffort,
     missionReasoningEffort, applyReasoningEffort, dense, narrow, input, setInput,
-    placeholder, send, fileRef, pendingImages, setPendingImages, addImageFiles,
+    placeholder, send, fileRef, pendingImages, setPendingImages, addImageFiles, quotes, setQuotes,
     pendingFiles, setPendingFiles, addAnyFiles, capturePastedText, setCaret,
     slashOpen, slashSuggestions, slashSel, setSlashSel, setSlashDismissed, acceptSlash,
     recording, toggleDictation, dictationUnavailable, audioLevels, visualizerActive, missionCwd,
@@ -312,13 +319,17 @@ function ChatComposer() {
   // Declared by the backend: a remote agent cannot open a file announced by
   // its path on this disk. Images still go inline (paste, drop).
   const acceptsFiles = capabilitiesFor(catalog, effBackend).attachments;
-  const hasDraft = !!input.trim() || pendingImages.length > 0 || pendingFiles.length > 0 || boxed.length > 0;
+  const hasDraft = !!input.trim() || quotes.length > 0 || pendingImages.length > 0 || pendingFiles.length > 0 || boxed.length > 0;
   // `send` empties the field: the prompt is taken before it goes.
   // `alternate` = Ctrl/Cmd+Enter: while the agent works, the other of steer
   // and queue than Enter does.
   const submit = (alternate = false) => {
-    promptHistory.record(input);
+    promptHistory.record(textWithQuotes(input, quotes));
     send(workingSendMode(appearance.enterWhileWorking, alternate));
+  };
+  const removeQuote = (id: string) => {
+    setQuotes((draft) => draft.filter((quote) => quote.id !== id));
+    taRef?.current?.focus({ preventScroll: true });
   };
   const workingPlaceholder = thinking
     ? i18n(appearance.enterWhileWorking === 'steer' ? 'chatPage.workingHintSteer' : 'chatPage.workingHintQueue', {
@@ -414,6 +425,14 @@ function ChatComposer() {
       </div>
     )}
     {reply && <ReplyStrip reply={reply} onCancel={() => setReply(null)} compact={dense} />}
+    {quotes.length > 0 && (
+      <div className="max-h-36 overflow-y-auto">
+        {quotes.map((quote) => (
+          <ReplyStrip key={quote.id} quote={quote} threadRef={c.threadRef}
+            onCancel={() => removeQuote(quote.id)} compact={dense} />
+        ))}
+      </div>
+    )}
     <PendingImageStack
       images={pendingImages}
       onRemove={(im) => {
@@ -476,6 +495,10 @@ function ChatComposer() {
           setCaret(e.target.selectionStart);
         }}
         onKeyDown={(e) => {
+          // Let the IME handle Escape before the popup, reply or quote acts on it.
+          const ne = e.nativeEvent as KeyboardEvent;
+          const isComposing = e.key === 'Process' || ne.isComposing || ne.keyCode === 229;
+          if (e.key === 'Escape' && isComposing) return;
           // Slash autocomplete popup open: keyboard navigation takes
           // priority (and never triggers send).
           if (slashOpen) {
@@ -506,13 +529,16 @@ function ChatComposer() {
             setReply(null);
             return;
           }
+          if (e.key === 'Escape' && quotes[0]) {
+            e.preventDefault();
+            removeQuote(quotes[0].id);
+            return;
+          }
           // Mobile (virtual keyboard): Enter = newline, send only via
           // the Send button. Detection without user-agent sniffing:
           //   - pointer: coarse → touch screen (iPhone PWA, Android Brave…)
           //   - e.nativeEvent.isComposing / keyCode 229 → active IME
           //     (Gboard / Android predictive keyboard sends 229 on Enter)
-          const ne = e.nativeEvent as KeyboardEvent;
-          const isComposing = e.key === 'Process' || ne.isComposing || ne.keyCode === 229;
           const isTouch = typeof window !== 'undefined'
             && window.matchMedia?.('(pointer: coarse)').matches;
           // Prompt history (SUG-0021). Any modifier keeps its native meaning

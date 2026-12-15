@@ -7,6 +7,75 @@ slug: /changelog
 
 Published Timon releases. Preview changes are shown in the app when you install a release candidate.
 
+## 0.1.16 — 2026-12-12
+
+### Highlights
+- Computer use now runs through Cua Driver on macOS, Windows and Linux: the agent works in the window of an application in the background, with a cursor of its own, without taking your mouse or your keyboard.
+- A plugin page can be installed as an app of its own, in one click from its sheet, with its own window, name and logo on macOS, Windows, Linux and your phone's home screen.
+- `timon upgrade` updates a machine in one command, a headless server included, and **Update** in a browser now updates the server Timon runs on.
+- Agents driving your Chrome can debug a site (console and network), follow downloads, attach files to any drop zone and work inside iframes.
+
+### Added
+- Agents driving your Chrome are no longer stuck for two minutes when a page opens an alert, a confirm, a prompt or a "Leave site?" window: they are told at once and answer it with the new `handle_dialog` tool. They can also drag with `computer` (`left_click_drag`, including native HTML5 drag-and-drop), and `upload_file` drops files on a drop zone that opens no file picker.
+- Agents driving your Chrome can now attach files to a page (a photo for an ad, a video for a post) with the new `upload_file` tool, without the system file window.
+- Agents driving your Chrome can now debug a site, like with the developer tools. `console_messages` gives what the page logged (errors, warnings, uncaught exceptions, and what the browser reports about blocked scripts, CORS or failed loads) with the file and line; `network_requests` lists the requests of the tab (method, address, status, type, size, time, error) and, given the `id` of one of them, `network_requests` gives it in detail, with its headers. Cookies, `Authorization` and anything named like a token, key, secret, signature, password, code or session show as `[hidden]`, in the headers, the address and what the page sent (which is not shown at all when the page has a password field or the address is a sign-in). The body of an answer needs the **JavaScript** switch. Only the agent's own tabs, kept in memory and forgotten with the tab.
+- Agents driving your Chrome can now tell whether a file they asked for arrived, and where. After clicking "Export" or "Download the invoice", `downloads` gives the name, state (finished, in progress, or why it stopped), size and saved path of the files their own tabs downloaded, and never yours or another agent's. Given an address or a link, `downloads` fetches it with your Chrome's session (a file behind a login comes), without a save window, waits for the end and returns the path; it follows your blocked-site rules, redirects included.
+- Agents driving your Chrome can now see and use what is inside iframes, including embedded payment forms, editors and widgets from other sites: `read_page`, `find` and `get_page_text` list them, and clicks, typing and file uploads work in them, with the same blocked-site and password rules. A new `wait_for` tool waits for a text or an element to appear or disappear, instead of pausing and looking again.
+- Computer use now runs through Cua Driver on macOS, Windows and Linux: the agent works in the window of an application in the background, with a cursor of its own, without taking your mouse or your keyboard. Its actions appear in the conversation as one card with a thumbnail of its window that follows its actions as it works.
+- Plugin authors can declare a `standalone` block (plugin API 30) so their page can be installed as an app of the system, with its own window, name and icon.
+- `timon task get`, `timon task list` and `timon status` say when a task waits on a permission card, and a project can set its own delay before an autonomous mission's card is refused: `timon project card-timeout <slug> --minutes N`.
+- In the desktop app, a plugin page installed as an app opens from its launcher in a window of its own, with its own taskbar button or dock icon, its badge and its notifications, and an email app can be made the one that opens your email links.
+- A page plugin that offers an app can be installed from its sheet in the plugin gallery in one click, with a name and a logo of your choice (the plugin's, three drawn by an agent, an imported image or an initial badge), previewed at every size, then opened straight from the confirmation.
+- On Windows and Linux, a plugin page installed as an app gets a launcher with its own name and logo, in the Start menu's Timon Apps folder or the applications menu, and Timon writes it back at its next start if it went missing.
+- On Linux, a plugin page installed as an app runs apart from Timon, under its own icon in the dock rather than Timon's, and stays open when you quit Timon.
+- On macOS, a plugin page installed as an app becomes an application of its own in Applications › Timon Apps, with its own name and icon in the Dock, the app switcher and the menu bar.
+- A plugin page installed as an app opens alone in its window, under a title bar with its name and logo, and says plainly when Timon is not answering, when the session ended or when its plugin is off; its page can set the window title, a badge on its icon and system notifications.
+- On a phone, a plugin installed as an app goes on the home screen with its own name and logo, apart from Timon's icon, and opens full screen.
+- `timon upgrade` updates the machine it runs on in one command, a headless Linux server or a Mac used as a server included: it downloads and verifies the new package, installs it with your administrator password, moves the service onto it and approves the data migration. On Windows, it runs the setup program in the background, even over SSH, and a second `timon upgrade` starts the service and approves the update.
+
+### Fixed
+- Removing an agent installed from the ACP registry no longer reports an error after the agent was removed.
+- A `confirm` or `alert` opened from an embedded frame of another site (a payment form, for instance) is now noticed by agents driving your Chrome: they are told at once instead of waiting on a blocked page, and answer it with `handle_dialog`.
+- Agents reading a timeline or a search (X and pages like it) with `get_page_text` now get the posts: a numbered list with each post's author, date and link, instead of an empty page or one undivided block, because the tool waits a few seconds for a feed that has not drawn its posts yet. `max_items` keeps only the first posts.
+- Agents driving your Chrome can now attach files to a drop zone that has no reference, by CSS selector or by point, `read_page` lists such zones, and an iframe with no address of its own is labelled `same-origin (about:srcdoc)` instead of `://`.
+- Agents working in a Chrome window that sits behind yours are no longer slowed down by about five seconds per click, which made drags take close to the two-minute limit.
+- After installing a new version without opening the app, `timon service start` starts the service instead of refusing because the update is not approved yet, so the update can then be approved from a terminal on Windows too.
+- On macOS, an app installed with "Install as app" now opens instead of failing to start.
+- On a freshly installed Debian 13 server, `timon upgrade` and `timon update apply` move the service onto the new version instead of failing with *Failed to connect to user scope bus*, and when a move fails, `desktop-runtime/update-apply.log` now says why.
+- In a browser, or a desktop window showing another machine, **Update** now updates the Linux or macOS server Timon runs on, with its progress, the running missions asked about first and the command to run there when it needs a password, instead of downloading an installer onto your own computer, which **Download for this computer** still does.
+- On a Mac or Linux server installed from a terminal and never set up in the app, `timon update status` and `timon update approve` reach the daemon again instead of saying that none answers, so `timon upgrade` finishes.
+- Finished tasks' leftover worktrees are now cleaned up even when their record was already cleared, worktrees with a clean submodule are no longer retried forever, and a worktree that cannot be removed is reported once and retried less often.
+
+### Changed
+- A selected quote appears above your chat draft. You can jump to the source message or remove the quote before sending.
+- A plugin's sheet now folds the settings it declares under one Settings line with their count, and opened, each setting reads as a title with its details below.
+- Installing a plugin as an app now happens inside its sheet instead of a second window over it, its buttons read "Install as an app" and "Uninstall as an app", uninstalling says the plugin stays installed, and an error comes as a sentence with a "Try again" button.
+
+### Known issues
+- A Kanban task that depends on a `code` task which never gets a merge (no changes to review, or no reviewer) waits indefinitely; remove that dependency to release it.
+- An agent's island card applied to a page other than the one on screen removes the tabs it replaces, but a replaced terminal keeps running: end it from the Terminal page.
+- Chat: pressing Escape to close a dialog while dictating also cancels the dictation and puts the message back as it was before you clicked the mic.
+- Linux: a Hermes agent stops with "Gateway could not start" in a fenced mission; an exception that allows Unix sockets for its agent lets it answer, but then opens every Unix socket of your session to that mission.
+- If your organisation disables third-party MCP servers in Copilot, agents on Copilot cannot use Timon's tools and fall back to the `timon` command.
+- macOS: with mission isolation on, a Claude sign-in made in a terminal without a long-lived token can end up revoked ("OAuth token revoked") once missions have run; create the long-lived token or sign in from Claude's page in the app.
+- macOS: while Timon runs with no session open, Git over HTTPS and `gh` fail in missions; Git over SSH works.
+- Onboarding form details are still in English outside English, French and Simplified Chinese; the step titles are translated.
+- opencode and Hermes have not yet been tried on a tester's own account, so a first mission (Hermes especially) may still fail.
+- opencode decides its own tool permissions: Timon shows no Allow/Deny card for it and cannot restrict what it does. The agent editor says so.
+- Opening the model list of opencode or Hermes leaves one empty session per agent in that agent's own history.
+- Pi has not been tried with a tester's own model provider yet, so a first mission may fail.
+- **Sign in with Chrome** copies cookies only: a site that keeps its sign-in in the page's own storage (many apps built on Firebase) is not signed in by it.
+- **Sign in with Chrome** copies the sign-in into the built-in browser; whether Google keeps it valid there over time has not been verified, and a password or 2FA step has not been tried. Run it again if the session is lost.
+- Uninstalling Timon leaves behind the launchers of the plugin pages installed as apps: uninstall the apps from their plugin's sheet first.
+- **TIM-0034** — The installers are not code-signed: Windows SmartScreen or Smart App Control and macOS Gatekeeper warn about them or block them. On Windows, choose **More info → Run anyway** (turn Smart App Control off in Windows Security if it blocks); on macOS, allow the app in **System Settings → Privacy & Security**.
+- Windows: a CLI installed with pnpm or yarn can keep running after Timon stops or crashes; end it from Task Manager, or install it with npm.
+- Windows: a Codex agent in auto or acceptEdits mode cannot `git commit` (Codex keeps `.git` read-only); give its code and merge tasks the bypassPermissions mode, or run them on another backend.
+- Windows: where your organisation blocks Windows PowerShell, the installer cannot update or reinstall Timon and stops on "The check that Timon is stopped in the background did not run"; it stops a new installation the same way when an earlier Timon left its background service on the computer.
+- Windows: installing a new version of the app closes the built-in terminal's shells.
+- Windows, and Linux without Landlock: missions are not fenced and can read Timon's private files; on an installation with several accounts, set the mission isolation to Required, or give the Spawn missions permission only to people you trust with the whole installation.
+- Windows: on a work or school account of a PC joined to Microsoft Entra ID, Windows may refuse to run Timon's background task; Timon then runs only while its window is open.
+- With Pi as the only backend, conversations keep their default title.
+
 ## 0.1.15 — 2026-12-10
 
 ### Highlights

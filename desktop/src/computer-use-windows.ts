@@ -6,9 +6,10 @@
  * Nothing here is spliced into a script: macOS and Windows run fixed text, a window id travels as
  * JSON, and Linux builds an argv array.
  */
-import { macCommand, windowsQueryCommand, type InputPlatform, type SystemCommand } from './computer-use-input.js';
+import { macCommand, windowsQueryCommand, type Exec, type InputPlatform, type SystemCommand } from './computer-use-input.js';
+import { stricterComputerUseMode, type ComputerUseMode } from './computer-use-protocol.js';
 
-export type Exec = (command: SystemCommand) => Promise<{ stdout: string }>;
+export type { Exec };
 
 /** What identifies an application: every spelling the user may have put in the list. */
 export interface AppIdentity {
@@ -439,9 +440,8 @@ export interface ScreenPoint { x: number; y: number }
 /** The top-level window at a point: its title ('' when no window is there) and its owning process when known. */
 export interface WindowAt { title: string; pid?: number }
 
-/** A script's answer `{ title, pid? }`, or null when it printed nothing readable. */
-function windowAtOf(stdout: string): WindowAt | null {
-  const value = parseJson(stdout);
+/** A script's answer `{ title, pid? }`, or null when it is nothing readable. */
+function windowAtOf(value: unknown): WindowAt | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.title !== 'string') return null;
@@ -466,8 +466,10 @@ export async function readWindowAt(platform: InputPlatform, exec: Exec, point: S
   const scale = scaleFactor > 0 ? scaleFactor : 1;
   const px = { x: Math.round(point.x * scale), y: Math.round(point.y * scale) };
   try {
-    if (platform === 'darwin') return windowAtOf((await exec(macCommand(MAC_WINDOW_AT_SCRIPT, [point.x, point.y]))).stdout);
-    if (platform === 'win32') return windowAtOf((await exec(windowsQueryCommand({ q: 'at', x: px.x, y: px.y }))).stdout);
+    if (platform === 'darwin') {
+      return windowAtOf(parseJson((await exec(macCommand(MAC_WINDOW_AT_SCRIPT, [point.x, point.y]))).stdout));
+    }
+    if (platform === 'win32') return windowAtOf(parseJson((await exec(windowsQueryCommand({ q: 'at', x: px.x, y: px.y }))).stdout));
     return await linuxWindowAt(exec, px.x, px.y);
   } catch (error) {
     if (process.env.TIMON_COMPUTER_USE_DEBUG === '1') console.error(`[computer-use] reading the window under a point failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`);
@@ -484,15 +486,16 @@ export async function readAccessibilityTitle(platform: InputPlatform, exec: Exec
   if (platform !== 'darwin') return null;
   const [pid, number] = id.split(':').map(Number);
   if (!Number.isInteger(pid) || !Number.isInteger(number)) return null;
-  try { return titleOf((await exec(macCommand(MAC_WINDOW_TITLE_SCRIPT, [pid, number]))).stdout); } catch { return null; }
+  try {
+    return titleOf((await exec(macCommand(MAC_WINDOW_TITLE_SCRIPT, [pid, number]))).stdout);
+  } catch { return null; }
 }
 
 /** The window in front: its application (null when the system cannot tell), its title ('' when unreadable) and its owning process when known. */
 export interface ForegroundWindow { app: AppIdentity | null; title: string; pid?: number }
 
-/** A script's answer: the application, and the title and process it printed beside it. */
-function foregroundOf(stdout: string): ForegroundWindow {
-  const value = parseJson(stdout);
+/** A script's answer: the application, and the title and process beside it. */
+function foregroundOf(value: unknown): ForegroundWindow {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const pid = pidOf(raw.pid);
   return { app: identityOf(value), title: str(raw.title), ...(pid === undefined ? {} : { pid }) };
@@ -501,8 +504,10 @@ function foregroundOf(stdout: string): ForegroundWindow {
 /** The window in front, read in one go: the allowed applications are judged on its application, the Timon page guard on its title. */
 export async function readForegroundWindow(platform: InputPlatform, exec: Exec): Promise<ForegroundWindow> {
   try {
-    if (platform === 'darwin') return foregroundOf((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout);
-    if (platform === 'win32') return foregroundOf((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout);
+    if (platform === 'darwin') {
+      return foregroundOf(parseJson((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout));
+    }
+    if (platform === 'win32') return foregroundOf(parseJson((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout));
     // Without a window manager there is no active window: the window holding the input focus is the next best.
     let active = (await exec(xdotool('getactivewindow')).catch(() => ({ stdout: '' }))).stdout.trim();
     if (!/^\d+$/.test(active)) active = (await exec(xdotool('getwindowfocus'))).stdout.trim();
@@ -532,6 +537,11 @@ async function entries(platform: InputPlatform, exec: Exec): Promise<WindowEntry
   }
   if (platform === 'win32') return entriesOf(parseJson((await exec(windowsQueryCommand({ q: 'windows' }))).stdout));
   return linuxWindows(exec);
+}
+
+/** The open windows with their application and process, front to back. */
+export async function listWindowEntries(platform: InputPlatform, exec: Exec): Promise<WindowEntry[]> {
+  return entries(platform, exec);
 }
 
 /** The open windows, front to back as far as the system says. */
@@ -582,13 +592,13 @@ export async function focusWindow(platform: InputPlatform, exec: Exec, id: strin
 /** Case and a trailing ".exe" never matter: "Notepad", "notepad.exe" and "NOTEPAD.EXE" are one name. */
 const normalize = (value: string): string => value.trim().toLowerCase().replace(/\.exe$/, '');
 
-type AllowedEntry = string | { app: string; mode: 'foreground' | 'background' };
+type AllowedEntry = string | { app: string; mode: ComputerUseMode };
 
 /**
  * "All applications", as the daemon sends it: every application is allowed, the unlisted ones in
  * `mode`, except `excluded`, which always wins, an explicit entry included.
  */
-export interface AllAppsScope { mode: 'foreground' | 'background'; excluded: readonly string[] }
+export interface AllAppsScope { mode: ComputerUseMode; excluded: readonly string[] }
 
 const namesOf = (app: AppIdentity): string[] => [app.bundle, app.name, app.exe].filter((name): name is string => !!name).map(normalize);
 
@@ -602,25 +612,24 @@ export function isAppExcluded(app: AppIdentity | null, excluded: readonly string
 /**
  * How the list allows this application: the mode of the entries that name it (any of its three names),
  * or null when none does. An empty or absent list allows nothing. When two entries name the same
- * application with different modes, the background one wins: the stricter reading.
+ * application with different modes, the stricter one wins (background, then virtual, then foreground).
  *
  * With `everything` ("All applications"), an excluded application is refused whatever the list says,
  * a listed one keeps its mode and any other takes the scope's mode. An unreadable application is
  * still refused.
  */
 export function appMode(
-  app: AppIdentity | null, allowed: readonly AllowedEntry[], fallback: 'foreground' | 'background' = 'foreground', everything: AllAppsScope | null = null,
-): 'foreground' | 'background' | null {
+  app: AppIdentity | null, allowed: readonly AllowedEntry[], fallback: ComputerUseMode = 'foreground', everything: AllAppsScope | null = null,
+): ComputerUseMode | null {
   if (!app) return null;
   if (everything && isAppExcluded(app, everything.excluded)) return null;
   const names = namesOf(app);
-  let found: 'foreground' | 'background' | null = null;
+  let found: ComputerUseMode | null = null;
   for (const entry of allowed) {
     const { app: listed, mode } = typeof entry === 'string' ? { app: entry, mode: fallback } : entry;
     const wanted = normalize(listed);
     if (!wanted || !names.includes(wanted)) continue;
-    if (mode === 'background') return 'background';
-    found = 'foreground';
+    found = found ? stricterComputerUseMode(found, mode) : mode;
   }
   return found ?? everything?.mode ?? null;
 }

@@ -2264,6 +2264,7 @@
       "title": "Chat-Darstellung",
       "flatBubbles": "Flache Blasen (ohne Rahmen)",
       "flatInput": "Flaches Eingabefeld (ohne Rahmen)",
+      "showTitle": "Titel der Unterhaltung",
       "toolCalls": "Tool-Aufrufe",
       "enterWhileWorking": "Enter, während der Agent arbeitet",
       "enterWhileWorkingMode": {
@@ -4527,7 +4528,7 @@
       "install": "Neu starten und installieren",
       "verified": "Heruntergeladen und geprüft",
       "verifiedWindows": "Heruntergeladen und geprüft. Die Installation dauert einige Minuten: Timon schließt sich und öffnet sich danach von selbst.",
-      "installer": "Installationsprogramm herunterladen",
+      "installer": "Für diesen Computer herunterladen",
       "allInstallers": "Alle Installationsprogramme",
       "progress": "Downloadfortschritt"
     }

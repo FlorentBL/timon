@@ -1,0 +1,168 @@
+// open_app: an agent launches or brings forward an application, judged on the application its argument
+// resolves to. Every effect is simulated: no real application is ever started here.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
+import { ComputerCommandError, parseComputerCommand, type AllAppsScope, type AllowedApp } from './computer-use-protocol.js';
+import { isTimonApp } from './computer-use-timon-page.js';
+import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
+import type { SystemCommand } from './computer-use-input.js';
+
+const display = { width: 1440, height: 900, scaleFactor: 2 };
+const FRONT = { bundle: 'com.apple.finder', name: 'Finder', exe: 'Finder', title: '', pid: 600 };
+
+/** The applications the simulated machine has, by every spelling the resolve script accepts. */
+const INSTALLED: Record<string, { name: string; bundleId: string; exe: string; pid?: number }> = {
+  textedit: { name: 'TextEdit', bundleId: 'com.apple.TextEdit', exe: 'TextEdit' },
+  'com.apple.textedit': { name: 'TextEdit', bundleId: 'com.apple.TextEdit', exe: 'TextEdit' },
+  '/system/applications/textedit.app': { name: 'TextEdit', bundleId: 'com.apple.TextEdit', exe: 'TextEdit' },
+  mail: { name: 'Mail', bundleId: 'com.apple.mail', exe: 'Mail' },
+  terminal: { name: 'Terminal', bundleId: 'com.apple.Terminal', exe: 'Terminal' },
+  notes: { name: 'Notes', bundleId: 'com.apple.Notes', exe: 'Notes' },
+  timon: { name: 'Timon', bundleId: 'com.timon.desktop', exe: 'Timon' },
+  'renamed timon': { name: 'Something', bundleId: 'org.example.something', exe: 'Something', pid: 111 },
+};
+
+/** What the resolve script answers for `spec`, as the simulated machine knows it. */
+function resolved(spec: string): unknown {
+  const wanted = spec.toLowerCase();
+  const found = INSTALLED[wanted] ?? Object.values(INSTALLED).find((app) => app.bundleId.toLowerCase() === wanted);
+  if (!found) return { found: false };
+  return { found: true, name: found.name, bundleId: found.bundleId, exe: found.exe, path: `/Applications/${found.name}.app`, running: found.pid !== undefined, ...(found.pid ? { pid: found.pid } : {}) };
+}
+
+/** The scripts the desktop runs: the resolve script answers from `resolver`, `open` is run by the desktop itself. */
+function scripted(resolver: (spec: string) => unknown, windows: unknown[] = [], openFails: { code: number } | null = null) {
+  return async (command: SystemCommand) => {
+    const script = command.args[3] ?? '';
+    if (command.file === 'osascript' && script.includes('fullPathForApplication')) return { stdout: JSON.stringify(resolver(JSON.parse(command.args.at(-1) ?? '""') as string)) };
+    if (command.file === 'osascript' && script.includes('frontmostApplication') && !script.includes('CGWindowList')) return { stdout: JSON.stringify(FRONT) };
+    if (command.file === 'osascript' && script.includes('kCGWindowListOptionOnScreenOnly')) return { stdout: JSON.stringify(windows) };
+    if (command.file === 'open' && openFails) throw Object.assign(new Error('open failed'), { code: openFails.code });
+    return { stdout: 'true' };
+  };
+}
+
+function service(overrides: Partial<ComputerUseDeps> = {}) {
+  const commands: SystemCommand[] = [];
+  const inner = overrides.exec ?? scripted(resolved);
+  const svc = new ComputerUseService({
+    platform: 'darwin', env: {},
+    display: () => display,
+    cursor: () => ({ x: 0, y: 0 }),
+    capture: async () => Buffer.from([0xff, 0xd8]),
+    screenPermission: () => 'granted',
+    sleep: async () => {},
+    activeMs: 30,
+    ownPids: () => [111, 112],
+    bundleId: () => 'com.timon.desktop',
+    ...overrides,
+    exec: async (command) => { commands.push(command); return inner(command); },
+  });
+  const run = (app: unknown, allowed: readonly (string | AllowedApp)[] = ['TextEdit'], everything: AllAppsScope | null = null, actor: 'agent' | 'human' = 'agent') =>
+    svc.handle(actor, parseComputerCommand('open_app', { app }), allowed, 'foreground', everything);
+  return { svc, run, commands };
+}
+
+const opened = (commands: SystemCommand[]) => commands.filter((c) => c.file === 'open');
+
+const refusedWith = (code: string, status: number, pattern?: RegExp) => (e: ComputerCommandError) =>
+  e instanceof ComputerCommandError && e.code === code && e.statusCode === status && (!pattern || pattern.test(e.message));
+
+test('open_app validates its argument: a name, a bundle id or an absolute path, never a relative one', () => {
+  assert.deepEqual(parseComputerCommand('open_app', { app: '  TextEdit ' }), { command: 'open_app', app: 'TextEdit' });
+  assert.deepEqual(parseComputerCommand('open_app', { app: 'com.apple.TextEdit' }), { command: 'open_app', app: 'com.apple.TextEdit' });
+  assert.deepEqual(parseComputerCommand('open_app', { app: '/Applications/Visual Studio Code.app' }), { command: 'open_app', app: '/Applications/Visual Studio Code.app' });
+  assert.deepEqual(parseComputerCommand('open_app', { app: '~/Applications/Foo.app' }), { command: 'open_app', app: '~/Applications/Foo.app' });
+  for (const app of [undefined, '', '   ', 5, 'Apps/Foo.app', '../Foo.app', 'Text\nEdit', 'x'.repeat(1025)]) {
+    assert.throws(() => parseComputerCommand('open_app', { app }), ComputerCommandError, String(app));
+  }
+});
+
+test('the script resolves the application, judged before the desktop runs open -b, and its first window is found', async () => {
+  const windows = [{ id: '900:3', title: 'Untitled', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, pid: 900 }];
+  const { run, commands } = service({ exec: scripted(resolved, windows) });
+  assert.deepEqual(await run('textedit'), { name: 'TextEdit', bundleId: 'com.apple.TextEdit', launched: true, windowId: '900:3', pid: 900 });
+  const resolveScript = commands.find((c) => c.args[3]?.includes('fullPathForApplication'))!;
+  assert.equal(resolveScript.args.at(-1), JSON.stringify('textedit'), 'the argument travels as JSON, never spliced into the script');
+  assert.deepEqual(opened(commands), [{ file: 'open', args: ['-b', 'com.apple.TextEdit'] }]);
+  // A list entry may name it by bundle id, and a path resolves to the same application.
+  assert.equal((await run('/System/Applications/TextEdit.app', ['com.apple.TextEdit']) as { name: string }).name, 'TextEdit');
+});
+
+test('the same refusals as focus_window, before anything is opened', async () => {
+  const { run, commands } = service();
+  // Not listed.
+  await assert.rejects(run('Mail'), refusedWith('computer_app_not_allowed', 403, /That application is Mail \(com\.apple\.mail\)/));
+  await assert.rejects(run('Mail', []), refusedWith('computer_app_not_allowed', 403, /no allowed applications/));
+  // Background only.
+  await assert.rejects(run('Notes', [{ app: 'Notes', mode: 'background' }]), refusedWith('computer_background_only', 403));
+  // All applications on, this one excluded: by its bundle id, though the agent asked by name.
+  const everything: AllAppsScope = { mode: 'foreground', excluded: ['com.apple.Terminal'] };
+  await assert.rejects(run('terminal', [], everything), refusedWith('computer_app_excluded', 403));
+  // The exclusion wins over an explicit entry too.
+  await assert.rejects(run('Terminal', ['Terminal'], everything), refusedWith('computer_app_excluded', 403));
+  // A background-only default for "All applications" refuses too.
+  await assert.rejects(run('Mail', [], { mode: 'background', excluded: [] }), refusedWith('computer_background_only', 403));
+  // Timon itself, whatever the list says: by bundle id, by a process it owns.
+  await assert.rejects(run('Timon', ['Timon']), refusedWith('computer_timon_page', 403, /Timon itself/));
+  await assert.rejects(run('renamed timon', ['Something']), refusedWith('computer_timon_page', 403));
+  assert.deepEqual(opened(commands), [], 'nothing was opened');
+  // All applications on and not excluded: opened.
+  assert.equal((await run('Mail', [], { mode: 'foreground', excluded: ['Terminal'] }) as { bundleId: string }).bundleId, 'com.apple.mail');
+});
+
+test('an unknown application is app_not_found, a failing open is app_launch_failed', async () => {
+  await assert.rejects(service().run('No Such App'), refusedWith('app_not_found', 404, /No application matches "No Such App"/));
+  const failing = service({ exec: scripted(resolved, [], { code: 256 }) });
+  await assert.rejects(failing.run('TextEdit'), refusedWith('app_launch_failed', 502, /TextEdit could not be started \(code 256\)/));
+  // An already running application is only brought forward.
+  const running = service({ exec: scripted(() => ({ found: true, name: 'TextEdit', bundleId: 'com.apple.TextEdit', exe: 'TextEdit', path: '/Applications/TextEdit.app', running: true, pid: 5 })) });
+  assert.deepEqual(await running.run('TextEdit'), { name: 'TextEdit', bundleId: 'com.apple.TextEdit', launched: false, pid: 5 });
+});
+
+test('a stopped computer use refuses open_app like any agent action', async () => {
+  const { svc, run, commands } = service();
+  svc.stop();
+  await assert.rejects(run('TextEdit'), refusedWith('computer_stopped', 409));
+  assert.deepEqual(commands.filter((c) => c.args[3]?.includes('fullPathForApplication')), []);
+});
+
+test('a bundle with no identifier opens by its absolute path; refusals run nothing', async () => {
+  const tool = { found: true, name: 'Tool', bundleId: '', exe: 'tool', path: '/Applications/Tool.app', running: true, pid: 44 };
+  const { run, commands } = service({ exec: scripted(() => tool) });
+  assert.deepEqual(await run('Tool', ['Tool']), { name: 'Tool', bundleId: '', launched: false, pid: 44 });
+  assert.deepEqual(opened(commands), [{ file: 'open', args: ['-a', '/Applications/Tool.app'] }]);
+
+  const refused = service({ exec: scripted(() => tool) });
+  await assert.rejects(refused.run('Tool', ['Other']), refusedWith('computer_app_not_allowed', 403));
+  assert.deepEqual(opened(refused.commands), [], 'a refused application is never opened');
+
+  const missing = service({ exec: scripted(() => ({ found: false })) });
+  await assert.rejects(missing.run('Nope'), refusedWith('app_not_found', 404));
+
+  const failing = service({ exec: scripted(() => ({ ...tool, bundleId: 'org.example.tool' }), [], { code: 1 }) });
+  await assert.rejects(failing.run('Tool', ['Tool']), refusedWith('app_launch_failed', 502, /could not be started \(code 1\)/));
+});
+
+test('Windows and Linux answer open_app_unsupported and run nothing', async () => {
+  for (const platform of ['win32', 'linux'] as const) {
+    const { run, commands } = service({
+      platform, env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' }, a11y: createFakeA11yBackend({}, 'unsupported'),
+      exec: async (command) => ({ stdout: command.args[0] === 'version' ? 'xdotool 3' : '' }),
+    });
+    await assert.rejects(run('notepad', ['notepad']), refusedWith('open_app_unsupported', 501, platform === 'win32' ? /not available on Windows yet \(Cua Driver is not running/ : /not available on Linux yet \(Cua Driver is not running/), platform);
+    assert.ok(!commands.some((c) => c.file === 'open' || c.file === 'powershell.exe' || c.file === 'gtk-launch' || c.file === 'xdg-open'), platform);
+  }
+});
+
+test('isTimonApp: the app, its helpers, its processes and its name', () => {
+  assert.equal(isTimonApp({ name: 'Timon', bundle: 'com.timon.desktop' }, undefined, []), true);
+  assert.equal(isTimonApp({ name: 'X', bundle: 'COM.TIMON.DESKTOP.computer-use' }, undefined, []), true);
+  assert.equal(isTimonApp({ name: 'Electron', bundle: 'com.github.Electron' }, undefined, [], 'com.github.Electron'), true, 'a development build');
+  assert.equal(isTimonApp({ name: 'Other' }, 42, [42]), true);
+  assert.equal(isTimonApp({ name: 'Timon Beta' }, undefined, []), true);
+  assert.equal(isTimonApp({ name: 'Timonerie' }, undefined, []), false);
+  assert.equal(isTimonApp({ name: 'TextEdit', bundle: 'com.apple.TextEdit' }, 5, [42], 'com.timon.desktop'), false);
+  assert.equal(isTimonApp({ name: 'Mail', bundle: 'com.timon.desktopish' }, undefined, []), false);
+});

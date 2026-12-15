@@ -51,7 +51,7 @@ The environment variable `TIMON_UPDATE_CHANNEL` (`auto`, `stable` or `beta`) ove
 
 When one is out, a card at the bottom left of the app says **Timon x.y.z is available**, with one button, **Update**. Its **×** puts it off: that version is not announced again, on any device of your account, and the next one is.
 
-**Update** opens the update window: **Timon x.y.z** and its release date, the release's highlights, and **See the full changelog**. Below them, in a browser, **Download the installer** downloads the installer for the system you are using (`.pkg` on macOS, AppImage on Linux, the setup program on Windows). On a phone, or a system with no installer published, it reads **All installers** and opens the page that lists them.
+**Update** opens the update window: **Timon x.y.z** and its release date, the release's highlights, and **See the full changelog**. Below them, the desktop app updates the computer it runs on ([Download it from the desktop app](#download-it-from-the-desktop-app)). In a browser, or a desktop window showing another machine, the window updates the machine Timon runs on, the server you are driving: see [Update a server from the interface](#update-a-server-from-the-interface). **Download for this computer** stays next to it, to download by hand the installer for the computer you are using (`.pkg` on macOS, AppImage on Linux, the setup program on Windows); on a phone, or a system with no installer published, it reads **All installers** and opens the page that lists them.
 
 The new version also appears in the notification centre, once per version. Installing what you downloaded follows [Apply the update](#apply-the-update) below; the app installs nothing until you click **Install**.
 
@@ -61,7 +61,7 @@ In the desktop app, the update window downloads the installer through the app it
 
 Once verified, the window says **Downloaded and verified** and offers **Restart and install** (the card offers **Install**, or **Install and restart** for an AppImage), which installs it the way your system installs software — see [Install it from the desktop app](#install-it-from-the-desktop-app). The file is kept in the `updates` folder of your data directory (for example `~/.timon/updates/0.1.8/`); only the latest version downloaded is kept there.
 
-The download needs room for the installer plus a small margin; when the disk is too full, the window and the card say so and nothing is written. Like the check, it sends no licence, account or machine identifier. A browser, or a desktop window showing another machine, keeps the plain download link.
+The download needs room for the installer plus a small margin; when the disk is too full, the window and the card say so and nothing is written. Like the check, it sends no licence, account or machine identifier. A browser, or a desktop window showing another machine, updates that machine instead: see below.
 
 ### Install it from the desktop app
 
@@ -80,6 +80,18 @@ Before anything runs with administrator rights, the installer is checked once mo
 
 Clicking **Restart and install** or **Install** is your approval of the update: when the new version starts, it saves a copy of your data in `backups/pre-<version>/`, then migrates them, and only shows its progress. That approval holds for this exact update, on its first start, for one day. If the installation did not happen (password dialog closed, an error), it is withdrawn. A package installed another way (by hand, another version, more than a day later) asks for your approval, as in [Apply the update](#apply-the-update).
 
+### Update a server from the interface
+
+When Timon runs on another machine than the one in front of you (a headless server, a Mac mini, a computer you reach from a browser or through **Machines**), **Update** updates that machine, not yours. Opening the update window asks the server to download the installer of its own system, which it checks against the signed list as the desktop app does; the window and the card show **Downloading on the server…** with its progress, and **Cancel** stops it.
+
+Once the file is verified, **Install on the server** first counts the missions working on the server: **Wait** leaves them be, **Install anyway** goes on and stops them. The server then installs the package (`apt-get install` for the `.deb`, `installer` for the macOS `.pkg`), moves its service onto it and approves the data migration, which saves a copy of the data first. The window says **The server is restarting on Timon x.y.z**, and the page reconnects by itself on the new version.
+
+The server's Timon runs as an ordinary account, with nobody at its keyboard to type an administrator password. When the system asks for one, the window shows the command to run on the server instead, for example `sudo apt-get install -y '…/timon_<version>_amd64.deb' && timon upgrade`, with **Copy**: run it over SSH and the update finishes there. If you only installed the package, **Finish the update** moves the service onto it from the window.
+
+- Only a person signed in with the right to change settings can install an update on the server; agents and the daemon token cannot. An account without that right is told so.
+- A Windows server, or one that runs an AppImage, cannot be updated from the interface: the window says why, and keeps **Download for this computer** only. Run `timon upgrade` on the machine ([Apply the update](#apply-the-update)), or update it from its own Timon app.
+- **Download for this computer** always downloads the installer for the computer you are using, never for the server.
+
 ### From the settings
 
 **Settings › System › Updates** shows the version you run and its state, for example **Up to date · checked 2 hr ago**, with one button:
@@ -87,7 +99,7 @@ Clicking **Restart and install** or **Install** is your approval of the update: 
 - **Check**: asks now. When the check cannot reach the list, the row says **Check failed** and the button becomes **Retry**;
 - **Update**, when a newer version is out: opens the update window, as the card does.
 
-The **…** menu next to it links the release notes and the installer for a download by hand (from a browser, or for a Timon running without a window), and turns the automatic check on or off. Checking and turning the check on or off need the right to change settings: an account without it sees the state only. **Show closed cards again**, in the same menu and open to every account, brings back the cards you closed at the bottom left (announcements, the GitHub star, the Discord invitation, a version put off), on all your devices.
+The **…** menu next to it links the release notes and **Download for this computer**, the installer for the computer you are using, to download by hand, and turns the automatic check on or off. Checking and turning the check on or off need the right to change settings: an account without it sees the state only. **Show closed cards again**, in the same menu and open to every account, brings back the cards you closed at the bottom left (announcements, the GitHub star, the Discord invitation, a version put off), on all your devices.
 
 The **Update channel** row below it picks stable or beta: see [Choose your channel](#choose-your-channel).
 
@@ -138,8 +150,9 @@ database. This includes data from 0.1.0 that has no recorded version. A new
 installation without a database starts normally. Closing the application or
 restarting the service does not give approval. Until you approve, a `timon`
 command of the new package that opens your data (`timon export`, `timon plugin`…)
-stops with a message instead of updating them; `timon update` and `timon doctor`
-keep working.
+stops with a message instead of updating them; `timon update`, `timon upgrade`,
+`timon service` and `timon doctor` keep working. `timon service start` starts a
+daemon that waits for your approval, and says so.
 
 **With the desktop app.** Quit Timon completely (from the tray or menu bar,
 not just its window), then open it again. It moves the service onto the new
@@ -151,9 +164,51 @@ Without missions running, the buttons read **Quit** and **Update**. An AppImage
 the desktop app replaced itself also offers **Go back to x.y.z**, which puts
 the previous version back and opens it.
 
-**Without the desktop app** (a headless server, or a session over SSH), run
-these commands on the daemon host, as the OS user who runs Timon, not with
-`sudo` (set `TIMON_HOME` if you use a separate data directory):
+**Without the desktop app, in one command.** On the daemon host (a headless
+Linux server, a Mac mini used as a server, a session over SSH), as the OS user
+who runs Timon, not with `sudo`:
+
+```bash
+timon upgrade
+```
+
+It does the whole update: it asks the daemon for the newest version offered,
+downloads the installer for this machine and checks it against the signed
+list, installs it (`sudo apt-get install` for the `.deb`, `sudo installer -pkg`
+on macOS: it asks for your administrator password in the terminal), moves the
+service onto it, then approves the data migration, which saves a copy of your
+data first. It ends with `Timon <version> now runs (was <previous>).`, or
+`Timon <version> is up to date.` when nothing is newer.
+
+- While missions are working, it stops before downloading anything and says
+  how many: wait for them, or run `timon upgrade --force`, which stops them.
+- With no terminal to type the password (a script, `--json`), it prints the
+  install command to run with `sudo`, then `timon upgrade` again to finish.
+- `timon upgrade --json` reports the outcome as JSON (`outcome`: `upgraded`,
+  `up_to_date`, `needs_privileges`, `missions_running`, `handed_over`,
+  `manual` or `failed`, with the commands to run next); the exit status is 0
+  only when the update is done.
+- On Windows, it starts the setup program silently, in a scheduled task of its
+  own so that it keeps running once your SSH session ends, and returns. The
+  setup program writes its progress and exit code to
+  `%TEMP%\timon-update-installer.log`. Run `timon upgrade` again once it is
+  done (a minute or two): it starts the service if it is stopped, then
+  approves the update and ends with `Timon <version> is up to date.` When
+  Timon was installed for all users, Windows asks for administrator
+  permission, which a session without a desktop (SSH) cannot show: run the
+  downloaded setup program from the desktop instead
+  (`%USERPROFILE%\.timon\updates\<version>\`).
+- When the daemon does not answer, it starts the service first
+  (`timon service start`). When the daemon already waits for approval, it
+  approves it directly.
+- An AppImage is not replaced by `timon upgrade`: it downloads it and says where.
+
+If `timon upgrade` stops on a step, the steps below do the same thing one by
+one.
+
+**Without the desktop app, step by step**, run these commands on the daemon
+host, as the OS user who runs Timon, not with `sudo` (set `TIMON_HOME` if you
+use a separate data directory):
 
 ```bash
 timon update apply

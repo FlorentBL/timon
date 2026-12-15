@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { BuildChannel } from '../../build-info.js';
 import {
-  ENVELOPE_MAX, RELEASES_URL, compareVersions, isVersion, verifyReleaseManifest,
+  ENVELOPE_MAX, RELEASES_URL, compareVersions, isFetchableReleaseUrl, isVersion, verifyReleaseManifest,
   type ReleaseChannel, type ReleaseChannelEntry, type ReleasePublicKey, type ReleasesPayload,
 } from './manifest.js';
 
@@ -122,6 +122,12 @@ export type UpdateStatus = {
   host: { os: 'linux' | 'mac' | 'win' | null; arch: string };
   /** End of this build (`build-info.json`), `null` when it never ends: the banner speaks of both at once. */
   buildExpiresAt: string | null;
+  /**
+   * The release list set by `TIMON_RELEASES_URL` in place of timon-ai.com's,
+   * `null` when none is: every interface says it, so a test machine is never
+   * left on a test list unnoticed.
+   */
+  releasesOverride: string | null;
 };
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -136,6 +142,19 @@ export type CheckerDeps = {
   installed: () => string;
   keyring: () => readonly ReleasePublicKey[];
   stateFile: string;
+  /**
+   * `TIMON_RELEASES_URL`, from the environment or `timon.config.json` only:
+   * the list to read instead of `url`. Its signature, the keyring, the
+   * anti-rollback and the version rules stay; only plain http to a loopback
+   * host is let through, for the list and its installers.
+   */
+  releasesOverride?: () => string | null;
+  /**
+   * Anti-rollback and notifications while the override is in force: a test
+   * list issued today must not make the real one look like a replay once the
+   * override is gone.
+   */
+  overrideStateFile?: string;
   fetch?: FetchLike;
   now?: () => Date;
   url?: string;
@@ -184,21 +203,40 @@ function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
-/** An https URL without credentials, or a refusal that never echoes the URL (a CDN's carries a signed query). */
-function secureTarget(location: string, base: string): string {
+/**
+ * An https URL without credentials (or loopback http, when allowed), or a
+ * refusal that never echoes the URL (a CDN's carries a signed query).
+ */
+function secureTarget(location: string, base: string, loopbackHttp: boolean): string {
   let next: URL;
   try { next = new URL(location, base); } catch { throw new Error('manifest redirected to an invalid address'); }
-  if (next.protocol !== 'https:' || next.username || next.password) throw new Error('manifest redirected off https');
+  if (!isFetchableReleaseUrl(next, loopbackHttp)) throw new Error('manifest redirected off https');
   return next.href;
+}
+
+/**
+ * The override as it may be read: https, or http on a loopback host, without
+ * credentials. Anything else fails the check, it never falls back to the real
+ * list behind the person's back.
+ */
+export function checkOverrideUrl(raw: string): string {
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error('TIMON_RELEASES_URL is not a URL'); }
+  if (!isFetchableReleaseUrl(url, true)) {
+    throw new Error('TIMON_RELEASES_URL must be https, or http on a loopback host (127.0.0.1, ::1, localhost), without credentials');
+  }
+  return url.href;
 }
 
 /**
  * GET with redirects followed by hand: each target is checked before it is
  * requested, and each hop's body is cancelled unread. The notice feed reuses it.
+ * `loopbackHttp`: a list read through the override may stay on a loopback http server.
  */
-export async function fetchManifest(fetchImpl: FetchLike, url: string): Promise<Response> {
+export async function fetchManifest(fetchImpl: FetchLike, url: string, options: { loopbackHttp?: boolean } = {}): Promise<Response> {
+  const loopbackHttp = options.loopbackHttp === true;
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-  let target = secureTarget(url, url);
+  let target = secureTarget(url, url, loopbackHttp);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const res = await fetchImpl(target, {
       method: 'GET',
@@ -212,7 +250,7 @@ export async function fetchManifest(fetchImpl: FetchLike, url: string): Promise<
     await res.body?.cancel().catch(() => undefined);
     const location = res.headers.get('location');
     if (!location) throw new Error(`manifest HTTP ${res.status} without a location`);
-    target = secureTarget(location, target);
+    target = secureTarget(location, target, loopbackHttp);
   }
   throw new Error('manifest redirected too many times');
 }
@@ -263,19 +301,28 @@ export class UpdateChecker {
     return this.deps.now?.() ?? new Date();
   }
 
+  private override(): string | null {
+    return this.deps.releasesOverride?.() || null;
+  }
+
+  private stateFile(): string {
+    return this.override() !== null && this.deps.overrideStateFile ? this.deps.overrideStateFile : this.deps.stateFile;
+  }
+
   readState(): PersistedState {
     try {
-      return Persisted.parse(JSON.parse(readFileSync(this.deps.stateFile, 'utf8')) as unknown);
+      return Persisted.parse(JSON.parse(readFileSync(this.stateFile(), 'utf8')) as unknown);
     } catch {
       return { lastIssuedAt: null, notifiedVersion: null };
     }
   }
 
   private writeState(state: PersistedState): void {
-    mkdirSync(dirname(this.deps.stateFile), { recursive: true });
-    const tmp = `${this.deps.stateFile}.tmp`;
+    const file = this.stateFile();
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-    renameSync(tmp, this.deps.stateFile);
+    renameSync(tmp, file);
   }
 
   private channelSetting(): UpdateChannelSetting {
@@ -318,6 +365,7 @@ export class UpdateChecker {
       available: offer,
       host: { os: hostOs(this.deps.platform ?? process.platform), arch: this.deps.arch ?? process.arch },
       buildExpiresAt: this.deps.buildExpiresAt?.() ?? null,
+      releasesOverride: this.override(),
     };
   }
 
@@ -370,11 +418,16 @@ export class UpdateChecker {
     try {
       const installed = this.deps.installed();
       if (!isVersion(installed)) throw new Error(`installed version ${installed} is not x.y.z[-rc.N]`);
-      const res = await fetchManifest(this.deps.fetch ?? fetch, this.deps.url ?? RELEASES_URL);
+      const override = this.override();
+      // Said at every check, not once at boot: a log read days later still shows it.
+      if (override !== null) log(`release list overridden: ${override}`);
+      const url = override !== null ? checkOverrideUrl(override) : this.deps.url ?? RELEASES_URL;
+      const loopbackHttp = override !== null;
+      const res = await fetchManifest(this.deps.fetch ?? fetch, url, { loopbackHttp });
       if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
       const body = await readCapped(res, ENVELOPE_MAX);
       const persisted = this.readState();
-      const payload = verifyReleaseManifest(body, this.deps.keyring(), { now: this.now(), minIssuedAt: persisted.lastIssuedAt });
+      const payload = verifyReleaseManifest(body, this.deps.keyring(), { now: this.now(), minIssuedAt: persisted.lastIssuedAt, loopbackHttp });
       if (!persisted.lastIssuedAt || Date.parse(payload.issuedAt) > Date.parse(persisted.lastIssuedAt)) {
         persisted.lastIssuedAt = payload.issuedAt;
         this.writeState(persisted);
@@ -418,3 +471,4 @@ export class UpdateChecker {
 }
 
 export const stateFileIn = (home: string): string => join(home, 'updates', 'state.json');
+export const overrideStateFileIn = (home: string): string => join(home, 'updates', 'state-override.json');

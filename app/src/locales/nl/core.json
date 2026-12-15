@@ -2264,6 +2264,7 @@
       "title": "Weergave van de chat",
       "flatBubbles": "Platte ballonnen (geen rand)",
       "flatInput": "Plat invoerveld (geen rand)",
+      "showTitle": "Titel van het gesprek",
       "toolCalls": "Toolaanroepen",
       "enterWhileWorking": "Enter terwijl de agent werkt",
       "enterWhileWorkingMode": {
@@ -4527,7 +4528,7 @@
       "install": "Herstarten en installeren",
       "verified": "Gedownload en gecontroleerd",
       "verifiedWindows": "Gedownload en gecontroleerd. De installatie duurt een paar minuten: Timon sluit en opent daarna vanzelf weer.",
-      "installer": "Installatieprogramma downloaden",
+      "installer": "Downloaden voor deze computer",
       "allInstallers": "Alle installatieprogramma’s",
       "progress": "Voortgang van de download"
     }

@@ -92,6 +92,7 @@ export function previewStatusValue(control: UpdateDownloadControl, offer: Update
     buildExpiresAt: null,
     later: () => undefined,
     download: control,
+    remote: null,
   };
 }
 

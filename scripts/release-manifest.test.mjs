@@ -147,6 +147,27 @@ test('payload schema refuses what the daemon must never act on', () => {
   }
 });
 
+test('a test list may point at a loopback http server, and only when asked for', () => {
+  const key = pair();
+  const payload = structuredClone(composeReleasesPayload({ entry: entry('0.1.8-rc.1'), now }).payload);
+  payload.channels.beta.artifacts['win-x64-nsis'].url = 'http://127.0.0.1:8765/Timon.Setup.0.1.8-rc.1.exe';
+  payload.channels.beta.artifacts['linux-x64-appimage'].url = 'http://[::1]:8765/Timon-0.1.8-rc.1.AppImage';
+  // What publish-release signs and what an ordinary daemon reads stay https only.
+  assert.throws(() => validateReleasesPayload(payload), /https/);
+  assert.throws(() => signReleasesPayload(payload, key), /https/);
+  const envelope = signReleasesPayload(payload, key, { loopbackHttp: true });
+  assert.throws(() => verifyReleaseManifest(envelope, keyringOf(key), { now }), /https/, 'without the override the whole list is refused');
+  assert.deepEqual(verifyReleaseManifest(envelope, keyringOf(key), { now, loopbackHttp: true }), payload);
+  for (const url of ['http://192.168.1.5:8765/x.exe', 'http://localhost.evil.example/x.exe', 'http://user:pw@127.0.0.1/x.exe', 'http://127.0.0.1/x.exe?t=1', 'ftp://127.0.0.1/x.exe']) {
+    const other = structuredClone(payload);
+    other.channels.beta.artifacts['win-x64-nsis'].url = url;
+    assert.throws(() => validateReleasesPayload(other, { loopbackHttp: true }), /loopback/, url);
+  }
+  const notes = structuredClone(payload);
+  notes.channels.beta.notesUrl = 'http://127.0.0.1:8765/notes';
+  assert.throws(() => validateReleasesPayload(notes, { loopbackHttp: true }), /notesUrl/, 'the notes page stays https');
+});
+
 test('notes stay plain text under the bound, cut at a line', () => {
   assert.equal(boundNotes('a\r\nb\r\n'), 'a\nb');
   const long = Array.from({ length: 50 }, (_, i) => `line ${i} ${'x'.repeat(30)}`).join('\n');

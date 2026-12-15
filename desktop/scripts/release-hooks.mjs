@@ -292,5 +292,7 @@ export async function afterPack(context) {
   await flipFuses(binary, runtimeFuses(platform));
   // electron-builder signs over this when a Developer ID identity exists, and
   // skips its afterSign hook when none does: the unsigned path is checked here.
-  if (platform === 'darwin') console.log(`[release] macOS signature after fuses: ${describeSignature(checkMacSignature(app))}`);
+  if (platform === 'darwin') {
+    console.log(`[release] macOS signature after fuses: ${describeSignature(checkMacSignature(app))}`);
+  }
 }

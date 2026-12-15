@@ -15,7 +15,9 @@
  */
 
 import { useEffect, useMemo, type CSSProperties, type ReactElement } from 'react';
+import { usePathname } from 'next/navigation';
 import { X } from 'lucide-react';
+import { isStandalonePath } from '@/lib/standalone-app';
 import { Button } from '@/components/ui/button';
 import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
@@ -128,6 +130,8 @@ export function NoticesHost(): ReactElement {
   const visible = useVisibleNotices();
   // The preview shows every kind at once; the real stack keeps its cap.
   const notices = noticesPreviewActive() ? visible : visible.slice(0, NOTICES_VISIBLE_MAX);
+  // A standalone app's window shows its app alone: Timon's cards wait for its main window.
+  const standalone = isStandalonePath(usePathname());
 
   useEffect(() => {
     if (noticesPreviewRequested(window.location.search)) startNoticesPreview(previewNotices());
@@ -153,7 +157,7 @@ export function NoticesHost(): ReactElement {
           {sources.map((entry) => <NoticeSourceMount key={entry.id} entry={entry} />)}
         </div>
       )}
-      {notices.length > 0 && (
+      {notices.length > 0 && !standalone && (
         // `--timon-notices-bottom`: a page that paints a bar of its own in this
         // corner (the view selector of `/agents`) sets it, so the cards stack
         // above the bar instead of covering it.

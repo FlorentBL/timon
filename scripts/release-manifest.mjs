@@ -118,11 +118,29 @@ function httpsUrl(value, where) {
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) fail(`${where} must be a plain https: URL, without credentials or query`);
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+/**
+ * An installer URL. `loopbackHttp`: a test list, read by a daemon through
+ * `TIMON_RELEASES_URL` alone, may point at a loopback http server (an SSH
+ * tunnel to a local file server). A daemon without the override refuses such
+ * a list whole, signature or not.
+ */
+function artifactUrl(value, where, loopbackHttp) {
+  if (!loopbackHttp) return httpsUrl(value, where);
+  let url;
+  try { url = new URL(value); } catch { fail(`${where} must be a URL`); }
+  const loopback = url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+  if ((url.protocol !== 'https:' && !loopback) || url.username || url.password || url.search || url.hash) {
+    fail(`${where} must be a plain https: URL, or http: on a loopback host, without credentials or query`);
+  }
+}
+
 /**
  * The strict shape of the payload (schema 1). The daemon will mirror it in
  * zod; this is the reference both sides are tested against.
  */
-export function validateReleasesPayload(payload) {
+export function validateReleasesPayload(payload, { loopbackHttp = false } = {}) {
   exactKeys(payload, ['schema', 'issuedAt', 'expiresAt', 'channels'], 'payload');
   if (payload.schema !== RELEASES_SCHEMA) fail(`unsupported schema ${payload.schema}`);
   if (isoDate(payload.issuedAt, 'issuedAt') >= isoDate(payload.expiresAt, 'expiresAt')) fail('expiresAt must follow issuedAt');
@@ -142,7 +160,7 @@ export function validateReleasesPayload(payload) {
       const where = `channels.${name}.artifacts.${key}`;
       exactKeys(artifact, ['name', 'url', 'size', 'sha256'], where);
       if (typeof artifact.name !== 'string' || !ASSET.test(artifact.name)) fail(`${where}.name is not a plain file name`);
-      httpsUrl(artifact.url, `${where}.url`);
+      artifactUrl(artifact.url, `${where}.url`, loopbackHttp);
       if (!Number.isSafeInteger(artifact.size) || artifact.size < 1) fail(`${where}.size must be a positive integer`);
       if (typeof artifact.sha256 !== 'string' || !SHA256.test(artifact.sha256)) fail(`${where}.sha256 must be 64 lowercase hex digits`);
     }
@@ -208,10 +226,13 @@ export function reissueReleasesPayload({ channels, now = new Date(), validDays =
 
 const signedBytes = (payloadBytes) => Buffer.concat([Buffer.from(RELEASES_SIGNATURE_DOMAIN, 'utf8'), payloadBytes]);
 
-/** The envelope, ready to be written as `releases.json`. */
-export function signReleasesPayload(payload, { privateKey, keyId }) {
+/**
+ * The envelope, ready to be written as `releases.json`. `loopbackHttp`: a
+ * test list only, never one that goes to the site (see `artifactUrl`).
+ */
+export function signReleasesPayload(payload, { privateKey, keyId }, { loopbackHttp = false } = {}) {
   if (typeof keyId !== 'string' || !KEY_ID.test(keyId)) throw new Error('invalid keyId');
-  const bytes = Buffer.from(JSON.stringify(validateReleasesPayload(payload)), 'utf8');
+  const bytes = Buffer.from(JSON.stringify(validateReleasesPayload(payload, { loopbackHttp })), 'utf8');
   return { keyId, payload: bytes.toString('base64'), sig: sign(null, signedBytes(bytes), privateKey).toString('base64') };
 }
 
@@ -234,8 +255,10 @@ function strictBase64(value, where) {
  *   an older manifest is refused, an equal one accepted.
  * - `allowExpired`: only for the build machine, which carries channels over
  *   from the last manifest it published, however old.
+ * - `loopbackHttp`: installers on a loopback http server, for a list read
+ *   through `TIMON_RELEASES_URL` alone.
  */
-export function verifyReleaseManifest(input, keyring, { now = new Date(), minIssuedAt = null, allowExpired = false } = {}) {
+export function verifyReleaseManifest(input, keyring, { now = new Date(), minIssuedAt = null, allowExpired = false, loopbackHttp = false } = {}) {
   let envelope = input;
   if (typeof input === 'string' || Buffer.isBuffer(input)) {
     if (input.length > ENVELOPE_MAX) fail('envelope too large');
@@ -251,7 +274,7 @@ export function verifyReleaseManifest(input, keyring, { now = new Date(), minIss
   if (signature.length !== 64 || !verify(null, signedBytes(bytes), key.publicKey, signature)) fail('invalid signature');
   let payload;
   try { payload = JSON.parse(bytes.toString('utf8')); } catch { fail('payload is not JSON'); }
-  validateReleasesPayload(payload);
+  validateReleasesPayload(payload, { loopbackHttp });
   const issued = Date.parse(payload.issuedAt);
   if (!allowExpired && Date.parse(payload.expiresAt) <= now.getTime()) fail(`expired on ${payload.expiresAt}`);
   if (!allowExpired && issued > now.getTime() + CLOCK_SKEW_MS) fail(`issued in the future (${payload.issuedAt})`);

@@ -138,6 +138,14 @@ API 22 — business events of other plugins listened to (`ctx.businessEvents.on`
 
 ***
 
+### mcpServers?
+
+> `optional` **mcpServers?**: [`PluginMcpServerDecl`](PluginMcpServerDecl.md)[]
+
+API 26 — remote MCP servers `ctx.permissions.request` may ask to attach to an agent. Requires `mcp:attach`.
+
+***
+
 ### migrations?
 
 > `optional` **migrations?**: `string`
@@ -212,6 +220,14 @@ API 15 — routes reachable without a session, under the plugin prefix. Requires
 ### settings
 
 > **settings**: [`PluginSetting`](PluginSetting.md)[]
+
+***
+
+### standalone?
+
+> `optional` **standalone?**: [`PluginStandaloneDecl`](PluginStandaloneDecl.md)
+
+API 30 — `kind: page` only: the page installed as an app of the system.
 
 ***
 

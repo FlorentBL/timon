@@ -22,7 +22,9 @@ export interface SystemCommand {
    */
   worker?: { args: string[]; input: string; /** Environment of the long-lived process (the script of a Windows worker travels there). */ env?: Record<string, string>; /** The worker's answer line is the result (stdout), not just "ok". */ reply?: boolean };
 }
-export type InputPlatform = 'darwin' | 'win32' | 'linux';
+/** The executor every system reader receives: a one-shot command runner. */
+export type Exec = (command: SystemCommand) => Promise<{ stdout: string }>;
+export type InputPlatform ='darwin' | 'win32' | 'linux';
 
 export type InputAction =
   | { kind: 'move'; x: number; y: number }
@@ -612,6 +614,11 @@ export function buildInputCommand(platform: InputPlatform, action: InputAction, 
     case 'win32': return windowsCommand(windowsSteps(action, display, glide));
     case 'linux': return linuxCommand(action, display, glide);
   }
+}
+
+/** Performs one action. The command is built first: it validates the action (a key name refused) before anything runs. */
+export async function runInput(exec: Exec, platform: InputPlatform, action: InputAction, display: DisplayInfo, motion?: PointerMotion): Promise<void> {
+  await exec(buildInputCommand(platform, action, display, motion));
 }
 
 /** The CFBundleIdentifier of an Info.plist (XML form), or null when absent or not a plain identifier. */

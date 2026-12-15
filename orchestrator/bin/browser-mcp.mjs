@@ -11,6 +11,8 @@ const token = process.env.TIMON_API_TOKEN;
 const schema = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = { type: 'string' };
 const num = { type: 'number' };
+const COMMAND_TIMEOUT_MS = 55_000;
+const COMMAND_TIMEOUT_NOTE = 'The browser command took too long: the page may be busy. Take a snapshot, then retry once.';
 const FILE_CHUNK_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const tools = [
@@ -101,13 +103,19 @@ function agentNote(name, value) {
 }
 async function command(action, extra = {}) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
-  const response = await fetch(`${origin}/api/native-browser/mission/command`, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(25_000), redirect: 'error',
-  });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
-  return body.result;
+  try {
+    // Longer than the daemon's own wait for the desktop (NATIVE_BROWSER_COMMAND_TIMEOUT_MS), so its answer arrives first.
+    const response = await fetch(`${origin}/api/native-browser/mission/command`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
+    return body.result;
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(COMMAND_TIMEOUT_NOTE);
+    throw error;
+  }
 }
 const snapshotScript = `(() => {
   document.querySelectorAll('[data-timon-browser-uid]').forEach(el => el.removeAttribute('data-timon-browser-uid'));
@@ -212,7 +220,7 @@ async function run(name, args) {
         ({x,y} = evaluated.result);
       }
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
-      return command('input', { event: { type:'click',x,y } });
+      return command('input', { event: { type:'click',x,y,natural:true } });
     }
     case 'fill': {
       await command('evaluate', { expression: elementExpression(args.uid, "if(!['INPUT','TEXTAREA'].includes(el.tagName))throw new Error('Not a text input');el.focus();el.select();return true;") });
@@ -229,15 +237,13 @@ async function run(name, args) {
     }
     case 'hover': {
       const { result } = await command('evaluate', { expression: elementExpression(args.uid, centerScript) });
-      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none' } });
+      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none', natural: true } });
     }
     case 'drag': {
       const from = (await command('evaluate', { expression: elementExpression(args.from_uid, centerScript) })).result;
       const to = (await command('evaluate', { expression: elementExpression(args.to_uid, "const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};") })).result;
-      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1 } });
-      for (const step of [0.25, 0.5, 0.75, 1]) {
-        await command('input', { event: { type: 'move', x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, buttons: 1 } });
-      }
+      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1, natural: true } });
+      await command('input', { event: { type: 'move', x: to.x, y: to.y, buttons: 1, natural: true } });
       return command('input', { event: { type: 'up', x: to.x, y: to.y } });
     }
     case 'fill_form': {

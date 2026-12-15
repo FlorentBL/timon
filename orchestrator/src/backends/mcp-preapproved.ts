@@ -138,6 +138,12 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__chrome__find',
   'mcp__chrome__computer',
   'mcp__chrome__form_input',
+  'mcp__chrome__upload_file',
+  'mcp__chrome__handle_dialog',
+  'mcp__chrome__wait_for',
+  'mcp__chrome__downloads',
+  'mcp__chrome__console_messages',
+  'mcp__chrome__network_requests',
   'mcp__chrome__javascript_exec',
 ]);
 

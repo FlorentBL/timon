@@ -2310,9 +2310,9 @@ Durable, ordered, optionally signed outgoing calls.
 
 ### permissions
 
-> `readonly` **permissions**: readonly [`PluginPermission`](PluginPermission.md)[]
+> `readonly` **permissions**: [`PluginPermissions`](PluginPermissions.md)
 
-Permissions declared and validated by the manifest.
+Permissions declared and validated by the manifest, with `request` from API 26.
 
 ***
 

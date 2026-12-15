@@ -57,6 +57,36 @@ export function parseKeys(text) {
   });
 }
 
+/**
+ * A ref read_page or find gave: "ref_15" for the page's own frame, "ref_f2_15" for the element 15 of the frame f2 (an iframe,
+ * which read_page numbers when it lists it). Anything else is left to the page to refuse as unknown.
+ */
+export function parseRef(ref) {
+  const m = /^ref_(?:f(\d+)_)?(\d+)$/.exec(String(ref ?? ''));
+  return m ? { frame: m[1] === undefined ? null : Number(m[1]), ref: `ref_${m[2]}` } : { frame: null, ref: String(ref ?? '') };
+}
+
+/** The origin an iframe is judged by: its address, else (about:srcdoc, blank) the origin it inherited. Null: nothing to check. */
+export function frameOriginOf(frame) {
+  for (const candidate of [frame.url, frame.origin]) {
+    if (/^https?:\/\//i.test(candidate ?? '')) { try { return new URL(candidate).origin; } catch { /* next */ } }
+  }
+  return null;
+}
+
+/**
+ * What read_page, find and get_page_text call an iframe: its origin when it has one a person can read. An about:srcdoc or
+ * about:blank frame has the opaque-looking origin "://" (it inherits its parent's), shown as "same-origin (about:srcdoc)".
+ */
+export function frameSiteOf(frame) {
+  const origin = frameOriginOf(frame);
+  if (origin) return origin;
+  const real = /^[a-z][a-z0-9+.-]*:\/\/[^/]+/i.test(frame.origin ?? '') ? frame.origin : null;
+  if (real) return real;
+  const address = /^about:/i.test(frame.url ?? '') ? frame.url : 'about:blank';
+  return `same-origin (${address})`;
+}
+
 export function truncate(text, max) {
   return text.length > max ? text.slice(0, max) + `\n… [truncated: ${text.length - max} more characters]` : text;
 }

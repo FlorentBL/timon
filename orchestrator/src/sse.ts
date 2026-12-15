@@ -141,6 +141,8 @@ export function turnDoneStamp(ev: object): number {
  */
 const PERMISSION_STATE_TYPES: ReadonlySet<string> = new Set([
   'permission_request', 'permission_resolved', 'permission_expired', 'permission_timeout_adapted',
+  // An MCP elicitation stops a mission on a person like a card does.
+  'elicitation_request', 'elicitation_resolved',
 ]);
 const permissionAliases = new WeakMap<object, object>();
 function permissionAlias(ev: { type: string; missionId: string }): object {
@@ -357,6 +359,14 @@ export function sseHandler(req: Request, res: Response): void {
     if (ev.kind === 'plugins_changed') {
       if (filter) return;
       writeEvent('plugins_changed', { ...ev, plugins: filterGallery(ev.plugins, viewer) });
+      return;
+    }
+    // A standalone app moved: global stream only, to its owner alone (the
+    // apps of an account are its launchers). Ids and the change, never the
+    // logo: the screens read the list again behind `GET /api/standalone-apps`.
+    if (ev.kind === 'standalone_app') {
+      if (filter || !viewer || viewer.id !== ev.ownerUserId) return;
+      writeEvent('standalone_apps_changed', { kind: 'standalone_apps_changed', event: ev.event, appId: ev.appId, pluginId: ev.pluginId, changed: ev.changed });
       return;
     }
     // backends_changed: global stream only, like plugins_changed. The

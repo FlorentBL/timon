@@ -12,6 +12,7 @@ import {
 } from '@/lib/chat-mission-cache';
 import { GOOGLE_CONTENT_FIELD, googleContentGone, holdsGoogleContent, readGoogleContentMark, type GoogleContentMark } from '@/lib/google-content';
 import { openChat } from '@/lib/chat-navigation';
+import { textOfBlocksString } from '@/lib/tool-result-blocks';
 import { sharedGet } from '@/lib/shared-read';
 import { markConversationShown, useAfterConversation } from '@/lib/load-priority';
 import { useGlassBubble } from '@/components/chat/glass-bubbles';
@@ -150,6 +151,8 @@ import {
   turnAttachmentBytes,
   type PendingFile,
 } from '@/lib/attachments';
+import { ComputerCard, useMissionComputerJournal } from '@/components/chat/computer-card';
+import { groupComputerCalls, splitStackedCalls } from '@/lib/computer-card';
 import { ToolCall, ToolCallStack, ThinkingDots, fmtElapsedShort, type RunningTool } from '@/components/chat/tool-call';
 import { ThinkingBlock } from '@/components/chat/thinking-block';
 import { mergeThinking, readThinking } from '@/lib/thinking';
@@ -221,7 +224,7 @@ import { QueuedTurnsPanel } from '@/components/chat/queued-turns-panel';
 import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
-import { draftKey, useComposerDraft } from '@/lib/composer-draft';
+import { draftKey, textWithQuotes, useComposerDraft, useComposerQuotes } from '@/lib/composer-draft';
 import {
   attachmentPreviewUrl,
   attachmentsForTurn,
@@ -294,6 +297,7 @@ import { ReplyQuote } from '@/components/chat/reply-quote';
 import type { SetupAvatarRequest } from '@/components/chat/setup-avatar-card';
 import { DelegationsBar } from '@/components/chat/delegations-bar';
 import { ComposerTrays, composerTrayClass } from '@/components/chat/composer-trays';
+import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { useDelegations } from '@/hooks/use-delegations';
 import { COMPOSER_MAX_HEIGHT, fitTextarea } from '@/lib/textarea-autosize';
 import { copyToClipboard } from '@/lib/clipboard';
@@ -1043,7 +1047,9 @@ const TOOL_RESULT_MAX = 1200;
 function toolResultText(content: unknown): string {
   let text = '';
   if (typeof content === 'string') {
-    text = decodeGrokRawToolOutput(content);
+    // Codex stores an MCP answer as a string of JSON blocks: read the text of all of them (the computer card
+    // needs the second block of a screenshot, after the image).
+    text = decodeGrokRawToolOutput(textOfBlocksString(content));
   } else if (Array.isArray(content) && content.length > 0 && content.every((b) => b && typeof b === 'object' && typeof b.type === 'string')) {
     for (const b of content as Array<{ type?: string; text?: string }>) {
       if (b?.type === 'text' && typeof b.text === 'string') text += decodeGrokRawToolOutput(b.text);
@@ -1251,6 +1257,7 @@ export function ChatClient({
   contextPrefix,
   onMissionChange,
   onConversationShown,
+  onTitleChange,
   keepInView,
   onAgentSpoke,
   onSetupTrouble,
@@ -1305,6 +1312,9 @@ export function ChatClient({
    *  belongs to: a mission picked from the rail may be another agent's
    *  (TODO #460). An island keeps both in its params (TIM-0140). */
   onConversationShown?: (missionId: string, agent: string) => void;
+  /** The title of the conversation on screen (empty while it has none),
+   *  on every change: the island's tab names itself with it. */
+  onTitleChange?: (title: string) => void;
   /** The page's chat in a split view (`PageChat`): keeps a conversation of
    *  another agent in the page's panel, `true` when it did. The view then
    *  keeps its agent and the URL only names the mission (TIM-0140). */
@@ -1448,6 +1458,7 @@ export function ChatClient({
   // pinned one while binding, else the agent's not-yet-started conversation.
   const draftOwner = draftKey(agentId, currentMissionId ?? forcedMission);
   const [input, setInput] = useComposerDraft(draftOwner);
+  const [quotes, setQuotes] = useComposerQuotes(draftOwner);
   const [recording, setRecording] = useState(false);
   /** Which recognizer dictates (lib/dictation/recognition): Web Speech in a
    *  browser, the desktop's local engine in the app. Greyed out only where
@@ -2344,6 +2355,14 @@ export function ChatClient({
   const browserPanelOpen = useBrowserPanelOpen();
   const { dragging: widgetDragging, editing: layoutEditing, widgetsOf } = useWidgetHost();
   const appearance = useChatAppearance();
+  // The stored title only: a conversation nobody named yet shows no header,
+  // rather than the first line of its brief the rail falls back to.
+  const conversationTitle = useMemo(() => {
+    if (!currentMissionId) return '';
+    const row = [missions, missionPins, missionAncestors].flat().find((m) => m.id === currentMissionId);
+    return (row?.title ?? '').replace(/\s+/g, ' ').trim();
+  }, [currentMissionId, missions, missionPins, missionAncestors]);
+  useEffect(() => { onTitleChange?.(conversationTitle); }, [conversationTitle, onTitleChange]);
   // Physical order and collapse of the two columns. Collapsing a column is the
   // most useful gesture with the browser side panel open: with three columns
   // the chat no longer has the width of a real thread. Persisted by the daemon
@@ -2387,6 +2406,11 @@ export function ChatClient({
    * Starts true: a freshly opened conversation opens at its end.
    */
   const stickToBottom = useRef(true);
+  /** Re-arms autoscroll and covers the smooth jump so it never toggles the mobile header. */
+  const jumpToLatest = useCallback(() => {
+    stickToBottom.current = true;
+    programmaticUntil.current = performance.now() + 600;
+  }, []);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -5129,7 +5153,8 @@ export function ChatClient({
     // draft (TODO #468): its text after the user's words, its images with
     // theirs.
     const boxed = keepDraft ? [] : listPendingAttachments(draftOwner);
-    const fromBox = attachmentsForTurn((replay ?? spoken ?? input).trim(), boxed);
+    const draftText = keepDraft ? (replay ?? spoken ?? '') : textWithQuotes(input, quotes);
+    const fromBox = attachmentsForTurn(draftText.trim(), boxed);
     const txt = fromBox.text;
     const imgs: PendingImage[] = edited ? edited.images.map((image) => ({
       id: crypto.randomUUID(),
@@ -5170,6 +5195,7 @@ export function ChatClient({
 
     if (!keepDraft) {
       setInput('');
+      setQuotes([]);
       // Revoke the preview URLs we minted on paste — the base64 lives in
       // the request body, the blob: URLs are no longer needed.
       for (const im of imgs) URL.revokeObjectURL(im.previewUrl);
@@ -5469,7 +5495,7 @@ export function ChatClient({
     // deps, a fallback spawn would restart on a stale value — exactly the
     // downgrade we're trying to prevent.
   }, [
-    input, pendingImages, pendingFiles, draftOwner, agentId, currentSessionId, refreshMissions,
+    input, quotes, setQuotes, pendingImages, pendingFiles, draftOwner, agentId, currentSessionId, refreshMissions,
     pendingModelOverride, pendingBackendOverride, pendingReasoningEffort,
     missionModel, missionBackend, missionReasoningEffort, contextPrefix, acceptsFiles, effBackend, thinking,
   ]);
@@ -6523,6 +6549,21 @@ export function ChatClient({
               <ThreadHandles onChange={(largeur, persist) => setThreadWidth(largeur, persist)} onReset={() => setThreadWidth(null)} />
             </div>
           )}
+          {appearance.showTitle && conversationTitle && (
+            <div className={cn(
+              'relative z-10 flex min-w-0 shrink-0 justify-center pt-1',
+              !dense && 'mx-auto w-[calc(100%-var(--chat-pad)*2)]',
+              !dense && !larg && 'max-w-[calc(var(--chat-col,780px)+48px)]',
+            )}>
+              <h2
+                title={conversationTitle}
+                data-testid="chat-conversation-title"
+                className="min-w-0 max-w-full truncate px-3 text-center text-[12.5px] font-medium text-muted-foreground"
+              >
+                {conversationTitle}
+              </h2>
+            </div>
+          )}
           <div ref={scrollRef} className={cn(
             // The bar appears under the pointer and nowhere else. Hidden
             // outright, it read cleanly but left no way to jump to a precise
@@ -6652,6 +6693,14 @@ export function ChatClient({
             </BlockResizeContext.Provider>
           </div>
 
+          <JumpToLatest
+            key={currentMissionId ?? 'fresh'}
+            scrollRef={scrollRef}
+            followSlack={FOLLOW_SLACK}
+            onJump={jumpToLatest}
+            compact={dense}
+          />
+
           {llmProgress && <LlmSwitchProgressBar progress={llmProgress} compact={dense} />}
 
           {/* What is running, docked on the composer's tab: the tool in
@@ -6709,6 +6758,8 @@ export function ChatClient({
               narrow: larg,
               input,
               setInput,
+              quotes,
+              setQuotes,
               placeholder,
               send,
               taRef,
@@ -7393,6 +7444,24 @@ function MessageBody({
     () => (hideToolNoise ? undefined : msg.tools?.map((tool) => toolView(tool, highlighter))),
     [msg.tools, hideToolNoise, highlighter],
   );
+  // The consecutive computer-use calls of this bubble become one card (not in the stacked mode, which
+  // is already one row). The journal is read once the first of them is answered, and again as they grow.
+  const computerBlocks = useMemo(
+    () => (hideToolNoise || appearance.toolCalls === 'stacked' || !msg.tools?.length ? null : groupComputerCalls(msg.tools)),
+    [msg.tools, hideToolNoise, appearance.toolCalls],
+  );
+  // Stacked: the computer calls still get their card; only the other calls stay in chip stacks.
+  const stackedSegments = useMemo(
+    () => (hideToolNoise || appearance.toolCalls !== 'stacked' || !msg.tools?.length ? null : splitStackedCalls(msg.tools)),
+    [msg.tools, hideToolNoise, appearance.toolCalls],
+  );
+  const computerCalls = (computerBlocks ?? stackedSegments)?.some((block) => block.kind === 'computer') ?? false;
+  const computerJournal = useMissionComputerJournal(missionId ?? null, computerCalls,
+    msg.tools?.filter((tool) => tool.result).length ?? 0,
+    live && msg.tools?.some((tool) => !tool.result && !tool.interrupted) ? 2_000 : 0);
+  const drawTool = (tool: NonNullable<typeof tools>[number]) => (
+    <ToolCall key={tool.id} {...tool} icon={toolIconFor(tool.name, tool.detail)} mode={appearance.toolCalls} />
+  );
   // The calls of THIS bubble still in flight — only ever non-empty on the
   // live bubble of a live turn, which the page tells us (`live`). Same
   // sentence as the bar above the composer: what the agent said the call is
@@ -7691,7 +7760,10 @@ function MessageBody({
           {msg.thinking && <ThinkingBlock text={msg.thinking} />}
           {msg.reply && <ReplyQuote reply={msg.reply} />}
           {html && (
-            <div data-chat-quote-source={msg.role === 'agent' || sender ? '' : undefined} dangerouslySetInnerHTML={{ __html: html }} />
+            <div
+              data-chat-quote-source={sender?.label ?? (msg.role === 'agent' ? (msg.voice === 'voice' ? 'GPT-Live' : agentShown) : undefined)}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
           )}
           {msg.annotations && <AnnotationCard card={msg.annotations} />}
           {msg.media && missionId && msg.media.map((block) => (
@@ -7702,20 +7774,27 @@ function MessageBody({
               ever give back the column of lines the mode removes. */}
           {tools?.length ? (
             appearance.toolCalls === 'stacked' ? (
-              <ToolCallStack
-                tools={tools.map((tool) => ({ ...tool, icon: toolIconFor(tool.name, tool.detail) }))}
-                running={runningInline}
-                live={live}
-              />
+              (stackedSegments ?? []).map((segment, index, all) => {
+                if (segment.kind === 'computer') {
+                  return <ComputerCard key={segment.tools[0]!.id} tools={segment.tools} missionId={missionId ?? null} journal={computerJournal} />;
+                }
+                const ids = new Set(segment.tools.map((tool) => tool.id));
+                const stackTools = tools.filter((tool) => ids.has(tool.id));
+                return (
+                  <ToolCallStack
+                    key={`stack-${segment.tools[0]!.id}`}
+                    tools={stackTools.map((tool) => ({ ...tool, icon: toolIconFor(tool.name, tool.detail) }))}
+                    running={runningInline.filter((r) => ids.has(r.id))}
+                    live={live && index === all.length - 1}
+                  />
+                );
+              })
             ) : (
-              tools.map((tool) => (
-                <ToolCall
-                  key={tool.id}
-                  {...tool}
-                  icon={toolIconFor(tool.name, tool.detail)}
-                  mode={appearance.toolCalls}
-                />
-              ))
+              (computerBlocks && computerCalls
+                ? computerBlocks.map((block) => block.kind === 'computer'
+                  ? <ComputerCard key={block.tools[0]!.id} tools={block.tools} missionId={missionId ?? null} journal={computerJournal} />
+                  : tools.filter((tool) => tool.id === block.tool.id).map(drawTool))
+                : tools.map(drawTool))
             )
           ) : null}
         </div>
