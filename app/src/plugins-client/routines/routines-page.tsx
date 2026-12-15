@@ -13,6 +13,7 @@ import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-contex
 import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { ChipToggles } from '@/components/task-form/task-form-parts';
 import { parseJsonList } from '@/components/task-form/task-form-model';
+import { sharedGet } from '@/lib/shared-read';
 
 type Routine = {
   id: string;
@@ -266,7 +267,7 @@ export function RoutinesClient() {
     try {
       const [rr, ar] = await Promise.all([
         fetch('/api/ui/routines', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { routines: [] }),
-        fetch('/api/ui/agents',   { cache: 'no-store' }).then((r) => r.ok ? r.json() : { agents: [] }),
+        sharedGet('/api/ui/agents').then((r) => r.ok ? r.json() : { agents: [] }),
       ]);
       setRoutines(rr.routines || []);
       setAgents(ar.agents || []);

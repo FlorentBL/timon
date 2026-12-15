@@ -48,3 +48,12 @@ test('a proposal that names a computer carries it before and after, and one that
   assert.equal(without.machine, undefined);
   assert.equal(machineAfter(without), undefined);
 });
+
+test('a card Timon raised after a refusal carries the application found, and later the scope it was allowed with', () => {
+  const raised = parseComputerUseProposal({ ...payload, auto: { app: 'Discord', bundle: 'com.hnc.Discord', exe: null } })!;
+  assert.deepEqual(raised.auto, { app: 'Discord', bundle: 'com.hnc.Discord', exe: null });
+  assert.equal(raised.scope, undefined);
+  assert.equal(parseComputerUseProposal({ ...payload, auto: { app: 'Discord' }, scope: 'conversation' })!.scope, 'conversation');
+  assert.equal(parseComputerUseProposal({ ...payload, scope: 'forever' })!.scope, undefined);
+  assert.equal(parseComputerUseProposal({ ...payload, auto: { bundle: 'x' } })!.auto, undefined, 'no name, no offer');
+});

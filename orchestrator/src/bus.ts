@@ -294,6 +294,14 @@ export type BusEvent =
    */
   | { kind: 'browser_annotation'; event: BrowserAnnotationEventName; profileId: string; annotationId: string;
       ownerUserId: string | null; annotation: BrowserAnnotationMetadata; reason?: string; origin: ProjectEventOrigin }
+  /**
+   * A standalone app's life (`standalone-apps/routes.ts`): installed, renamed
+   * or given another logo (`changed` names which), uninstalled. `origin` is the
+   * writer. Ids only, never the logo; no `missionId`: the global stream relays
+   * it to the app's owner alone, as `standalone_apps_changed`.
+   */
+  | { kind: 'standalone_app'; event: 'installed' | 'updated' | 'uninstalled'; appId: string; pluginId: string;
+      ownerUserId: string; changed: readonly ('name' | 'logo')[]; origin: ProjectEventOrigin }
   | { kind: 'backends_changed' }
   /**
    * An actor actually moved to its fallback backend (`backend-fallback.ts`): a

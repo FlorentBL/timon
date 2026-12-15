@@ -19,6 +19,7 @@ import { t } from '@/lib/i18n';
 import { formatDateTime, formatRelativeTime } from '@/lib/intl';
 import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { ACTION_CLASS, actionLabel, missingTextKey } from './audit-labels';
+import { sharedGet } from '@/lib/shared-read';
 
 /* ───────── types ───────── */
 type Kind = 'decision' | 'pitfall' | 'preference';
@@ -403,7 +404,7 @@ function Browse({ deepAgent, deepProject }: { deepAgent: string | null; deepProj
     (async () => {
       const [rp, ra] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
       ]);
       const jp = rp.ok ? await rp.json() : { projects: [] };
       const ja = ra.ok ? await ra.json() : { agents: [] };

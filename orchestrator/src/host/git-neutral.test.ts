@@ -15,6 +15,8 @@ const {
   localGitPath, localRemoteProblem, parseSubmoduleNames, reachedGitUrls, scannedGitConfig,
 } = await import('./git-neutral.js');
 type GitConfigEntry = import('./git-neutral.js').GitConfigEntry;
+const { HOST_CACHE_TTL_MS, setHostCacheClockForTest } = await import('./host-cache.js');
+const { setMissionWritableRootsSource } = await import('./mission-writable.js');
 
 const host = createGenericHost(TimonConfigSchema.parse({}));
 const hasGit = spawnSync('git', ['--version']).status === 0;
@@ -247,6 +249,30 @@ test('the PATH git gets loses every folder a mission can write', () => {
     PATH: ['', '.', join(HOME, 'worktrees', 't', 'bin'), kept, join(tmpdir(), 'elsewhere')].join(sep),
   });
   assert.deepEqual(env.PATH?.split(sep), [kept, join(tmpdir(), 'elsewhere')]);
+});
+
+// The filtered PATH is kept for one cache window: a PATH or a write list that
+// changes is filtered anew at once, a link swapped on disk once the window has passed.
+test('the PATH git gets follows a changed PATH and write list at once, a swapped link within one window', { skip: process.platform === 'win32' }, (t) => {
+  let now = 5_000;
+  setHostCacheClockForTest(() => now);
+  t.after(() => setHostCacheClockForTest(null));
+  const root = mkdtempSync(join(tmpdir(), 'timon-git-path-'));
+  const [a, b, safe] = ['a', 'b', 'safe'].map((name) => join(root, name));
+  for (const dir of [a, b, safe]) mkdirSync(dir);
+  const link = join(root, 'link');
+  symlinkSync(safe, link);
+  assert.equal(neutralGitEnv({ PATH: [a, link].join(delimiter) }).PATH, [a, link].join(delimiter));
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, [a, b, link].join(delimiter), 'a new PATH, filtered at once');
+  setMissionWritableRootsSource(() => [b]);
+  t.after(() => setMissionWritableRootsSource(() => []));
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, [a, link].join(delimiter), 'a new write list, applied at once');
+  rmSync(link);
+  mkdirSync(join(HOME, 'worktrees', 'w'), { recursive: true });
+  symlinkSync(join(HOME, 'worktrees', 'w'), link);
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, [a, link].join(delimiter), 'within the window');
+  now += HOST_CACHE_TTL_MS;
+  assert.equal(neutralGitEnv({ PATH: [a, b, link].join(delimiter) }).PATH, a, 'the window passed: the link is read again');
 });
 
 /** Every witness `trappedRepo` plants. */

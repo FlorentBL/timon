@@ -2,15 +2,18 @@
 
 /**
  * The applications an agent may control while computer use is on, each in its own mode (foreground:
- * pixels, mouse and keyboard; background: accessibility only). The list is explicit: an empty one lets
- * the agent do nothing, which the card says. "Add from open windows" offers the open applications and
- * reads the accessibility tree of the one picked, to pre-fill its mode.
+ * pixels, mouse and keyboard; free pointer: its own window, the person keeps their mouse and keyboard;
+ * background: accessibility only). The list is explicit: an empty one lets the agent do nothing, which the
+ * card says. "Add from open windows" offers the open applications and asks the desktop what the one picked
+ * allows (its accessibility tree, whether it is known to take the free pointer), to pre-fill its mode.
  */
 import React, { useState } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
-import { fetchComputerWindows, modeForVerdict, probeComputerApp, type AllowedApp, type AppVerdict, type ComputerAppMode } from '@/lib/computer-use';
+import {
+  fetchComputerWindows, modeForVerdict, probeComputerApp, type AllowedApp, type AppProbe, type AppVerdict, type ComputerAppMode,
+} from '@/lib/computer-use';
 
 /** A window to offer: the application and the id of one of its windows, which the probe reads. */
 export interface AppOffer { app: string; windowId: string }
@@ -39,9 +42,10 @@ const VERDICT_TEXT: Record<Known, string> = {
   unchecked: 'editPage.computerAppsVerdictUnchecked',
 };
 
-const MODES: { value: ComputerAppMode; label: string }[] = [
-  { value: 'foreground', label: 'editPage.computerAppsForeground' },
-  { value: 'background', label: 'editPage.computerAppsBackground' },
+const MODES: { value: ComputerAppMode; label: string; hint: string }[] = [
+  { value: 'foreground', label: 'editPage.computerAppsForeground', hint: 'editPage.computerAppsForegroundHint' },
+  { value: 'virtual', label: 'editPage.computerAppsVirtual', hint: 'editPage.computerAppsVirtualHint' },
+  { value: 'background', label: 'editPage.computerAppsBackground', hint: 'editPage.computerAppsBackgroundHint' },
 ];
 
 export function ComputerUseApps({
@@ -55,8 +59,8 @@ export function ComputerUseApps({
   allApps?: boolean;
   /** The open windows; injected by tests. */
   load?: typeof fetchComputerWindows;
-  /** The eligibility probe of an open window; injected by tests. */
-  probe?: typeof probeComputerApp;
+  /** The eligibility probe of an open window (a bare verdict from an older desktop); injected by tests. */
+  probe?: (windowId: string) => Promise<AppProbe | AppVerdict | null>;
 }): React.ReactElement {
   const [text, setText] = useState('');
   const [offer, setOffer] = useState<AppOffer[] | null>(null);
@@ -64,12 +68,15 @@ export function ComputerUseApps({
   const [busy, setBusy] = useState(false);
   // What the probe said about the applications added during this session, by lower-case name.
   const [known, setKnown] = useState<Record<string, Known>>({});
+  // The applications the desktop knows to take the free pointer, by lower-case name: the line under them says so.
+  const [virtualKnown, setVirtualKnown] = useState<Record<string, true>>({});
 
   const has = (name: string) => values.some((v) => v.app.toLowerCase() === name.toLowerCase());
-  const add = (app: string, mode: ComputerAppMode, verdict: Known) => {
+  const add = (app: string, mode: ComputerAppMode, verdict: Known, virtualWorks = false) => {
     const name = app.trim();
     if (!name || has(name)) return;
     setKnown((prev) => ({ ...prev, [name.toLowerCase()]: verdict }));
+    if (virtualWorks) setVirtualKnown((prev) => ({ ...prev, [name.toLowerCase()]: true }));
     onChange([...values, { app: name, mode }]);
   };
 
@@ -81,11 +88,13 @@ export function ComputerUseApps({
     setOffer(windows ? appsToOffer(windows, values) : []);
   };
 
-  // An application from the open windows is read first: its mode follows what its tree allows.
+  // An application from the open windows is read first: its mode follows what its tree allows, and the free
+  // pointer when the study of that mode found the application takes it.
   const addOpen = async (entry: AppOffer) => {
     setOffer((current) => (current ? current.filter((o) => o.app !== entry.app) : current));
-    const verdict = entry.windowId ? await probe(entry.windowId) : null;
-    add(entry.app, verdict ? modeForVerdict(verdict) : defaultMode, verdict ?? 'unchecked');
+    const raw = entry.windowId ? await probe(entry.windowId) : null;
+    const probed: AppProbe | null = typeof raw === 'string' ? { verdict: raw } : raw;
+    add(entry.app, probed ? modeForVerdict(probed) : defaultMode, probed?.verdict ?? 'unchecked', probed?.virtualInput === 'works');
   };
 
   const setMode = (app: string, mode: ComputerAppMode) => onChange(values.map((v) => (v.app === app ? { ...v, mode } : v)));
@@ -108,6 +117,7 @@ export function ComputerUseApps({
                     role="radio"
                     aria-checked={mode === option.value}
                     data-computer-app-mode-option={option.value}
+                    title={t(option.hint)}
                     onClick={() => setMode(app, option.value)}
                     className={`rounded px-2 py-0.5 text-[11.5px] ${mode === option.value ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                   >
@@ -124,6 +134,8 @@ export function ComputerUseApps({
                 <X className="size-3" />
               </button>
               {verdict && <span data-computer-app-verdict={verdict} className="basis-full text-[11.5px] text-muted-foreground">{t(VERDICT_TEXT[verdict])}</span>}
+              {virtualKnown[app.toLowerCase()] && <span data-computer-app-virtual-known className="basis-full text-[11.5px] text-muted-foreground">{t('editPage.computerAppsVirtualKnown')}</span>}
+              {mode === 'virtual' && <span data-computer-app-virtual-note className="basis-full text-[11.5px] text-muted-foreground">{t('editPage.computerAppsVirtualNote')}</span>}
             </li>
           );
         })}

@@ -18,9 +18,11 @@
  * @typedef {import('@timon-ai/sdk/provider').AcpAgentSpec} AcpAgentSpec
  */
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { posix, win32 } from 'node:path';
 import { manifestBackend } from './manifest.js';
 import { oneShotOverlay } from './opencode-config.js';
-import { createAntigravityUsage } from './antigravity-usage.js';
+import { agyDataDir, createAntigravityUsage } from './antigravity-usage.js';
 
 const OPENCODE = manifestBackend('opencode');
 const HERMES = manifestBackend('hermes');
@@ -167,16 +169,68 @@ const ANTIGRAVITY_AUTH_METHOD = 'oauth-personal';
  * @returns {import('@timon-ai/sdk/provider').UsageStrategy}
  */
 export function antigravityUsage(services, gaugeOn = () => true) {
-  const { getUsage } = createAntigravityUsage({
+  return antigravityReadings(services, gaugeOn).usage;
+}
+
+/** The file `agy` keeps its sign-in in when it cannot reach the system keychain (`antigravityKeychainEnv`). */
+export const ANTIGRAVITY_TOKEN_FILE = 'antigravity-oauth-token';
+
+/**
+ * Whether the person is signed in to `agy`, for the provider page and the backend picker
+ * (`ProviderDeclarations.authStatus`). The token file answers at once when it exists, on any system. Where
+ * there is none, `agy` keeps the sign-in in the system keychain (Windows' Credential Manager, macOS' keychain,
+ * the Secret Service on Linux), which only `agy` reads: the quota reading then answers, since it opens a session
+ * with the saved sign-in and meets `auth_required` without one. It shares the gauge's cache (one `agy` every 15
+ * minutes at most) and its switch: with the gauge off no `agy` is started for this, and only an earlier reading
+ * can tell. Unknown is a rejection, which the daemon reads as "cannot tell", never as signed out; it is marked
+ * handled here, since a caller that only wants an immediate answer (the doctor) drops the promise.
+ *
+ * @param {{
+ *   signedIn: (profile: undefined, options: { read: boolean }) => Promise<boolean | null>;
+ *   readAllowed: () => boolean;
+ *   platform?: NodeJS.Platform;
+ *   exists?: (path: string) => boolean;
+ * }} deps
+ * @returns {(env: Readonly<Record<string, string>>) => import('@timon-ai/sdk/provider').ProviderAuthStatus | Promise<import('@timon-ai/sdk/provider').ProviderAuthStatus>}
+ */
+export function antigravityAuthStatus(deps) {
+  const platform = deps.platform ?? process.platform;
+  const exists = deps.exists ?? existsSync;
+  const paths = platform === 'win32' ? win32 : posix;
+  return (env) => {
+    const path = paths.join(agyDataDir(env, platform), ANTIGRAVITY_TOKEN_FILE);
+    if (exists(path)) return { ok: true, detail: 'agy keeps its sign-in in its own folder', signInCommand: null, path, source: 'file' };
+    const answer = deps.signedIn(undefined, { read: deps.readAllowed() }).then((verdict) => {
+      if (verdict === null) throw new Error('Antigravity sign-in unknown: no agy reading answered yet');
+      return verdict
+        ? { ok: true, detail: 'agy opened a session with the sign-in saved in the system keychain', signInCommand: null, path, source: null }
+        : { ok: false, detail: 'agy has no saved sign-in', signInCommand: 'agy', path, source: null };
+    });
+    answer.catch(() => undefined);
+    return answer;
+  };
+}
+
+/**
+ * The quota gauge and the sign-in check of Antigravity, over ONE quota reading: its cache spaces the `agy`
+ * processes whoever asks.
+ *
+ * @param {Pick<import('@timon-ai/sdk/provider').ProviderServices, 'binary' | 'runtime'>} services
+ * @param {() => boolean} [gaugeOn]
+ */
+export function antigravityReadings(services, gaugeOn = () => true) {
+  const { getUsage, signedIn } = createAntigravityUsage({
     services,
     names: ANTIGRAVITY.binary?.names ?? [],
     env: antigravityEnv(false),
     signIn: ANTIGRAVITY_SIGN_IN,
   });
-  return {
+  /** @type {import('@timon-ai/sdk/provider').UsageStrategy} */
+  const usage = {
     // `options.force`: a person's ↻, already spaced by the daemon's floor.
     probe: (profile, options) => (gaugeOn() ? getUsage(profile, { force: options?.force === true }) : Promise.resolve(null)),
   };
+  return { usage, authStatus: antigravityAuthStatus({ signedIn, readAllowed: gaugeOn }) };
 }
 
 /**
@@ -197,7 +251,8 @@ export function antigravityUsage(services, gaugeOn = () => true) {
  * `git push` all went through). Reads and writes in the workspace never ask. So the gate sees every command:
  * in bypass it allows them without a card, and refuses what the agent's own `disallowed_tools` names
  * (`agentRulesVerdict`), as claude's `--disallowedTools` does. `--dangerously-skip-permissions` approved
- * everything inside agy, out of the gate's sight: it is no longer passed. A refusal ends agy's turn.
+ * everything inside agy, out of the gate's sight: it is passed only behind the provider page's `skipPermissions`
+ * switch (`antigravityLaunchArgs`), off by default. A refusal ends agy's turn.
  *
  * No `auto` entry, and Timon's Auto is not offered for agy (`ACP_SUPPORTED_MODES`). Timon's Auto is the CLI's
  * own judge, and agy's review is not one Timon can stand behind: measured on agy 1.5.25 (05/12/2026, session
@@ -213,6 +268,29 @@ const ANTIGRAVITY_SESSION_MODES = Object.freeze({
   acceptEdits: 'accept-edits',
   bypassPermissions: 'accept-edits',
 });
+
+/**
+ * The flag `agy acp --help` lists to approve every tool permission request without prompting (agy 1.5.25). Passed
+ * only behind the provider page's `skipPermissions` switch, and only in `bypassPermissions`: agy then answers
+ * its own requests, so Timon's gate no longer sees the commands and the agent's denied tools stop applying. The
+ * mission fence (the OS-level isolation around the process) stays whatever this flag does.
+ */
+export const ANTIGRAVITY_SKIP_PERMISSIONS_FLAG = '--dangerously-skip-permissions';
+
+/**
+ * The arguments added to `agy acp` for one launch: the approve-everything flag when a person switched it on
+ * and the agent is in Bypass permissions; nothing otherwise, a daemon one-shot included (it never approves its
+ * own tools).
+ *
+ * @param {{ oneShot?: boolean, cfg: { permission_mode?: string } }} spawn
+ * @param {boolean} skipOn the `skipPermissions` setting
+ * @returns {string[]}
+ */
+export function antigravityLaunchArgs(spawn, skipOn) {
+  return skipOn && spawn.oneShot !== true && spawn.cfg.permission_mode === 'bypassPermissions'
+    ? [ANTIGRAVITY_SKIP_PERMISSIONS_FLAG]
+    : [];
+}
 
 /**
  * The only permission modes each agent is run in (`PermissionStrategy.supportedModes`), added to its definition
@@ -239,9 +317,16 @@ export const ACP_SUPPORTED_MODES = Object.freeze({
  * No `auto` (`ACP_SUPPORTED_MODES`): Hermes' own guard (`approvals.mode: smart`) only judges dangerous
  * commands, never edits, and lives in the person's `~/.hermes/config.yaml`, not in a session mode Timon can
  * select. An agent left on `auto` runs in `acceptEdits`.
+ *
+ * Hermes keeps a session's mode across `session/resume`, so every mode Timon can resolve to is mapped: an agent
+ * taken out of Accept edits or Bypass goes back to `default` instead of editing unasked in each mission that
+ * reopens its session. `dontAsk` is NOT `dont_ask`: Timon's refuses what was not pre-approved, Hermes' allows
+ * file edits; only Bypass, which allows everything, selects it.
  */
 const HERMES_SESSION_MODES = Object.freeze({
+  plan: 'default',
   default: 'default',
+  dontAsk: 'default',
   acceptEdits: 'accept_edits',
   bypassPermissions: 'dont_ask',
 });
@@ -289,19 +374,6 @@ export const ACP_AGENTS = Object.freeze([
     // `hermes-acp` announces no `mcpCapabilities`, yet takes an `McpServerHttp` and connects with its headers
     // (hermes-agent 0.22.5, verified against a loopback HTTP server): it gets the user's remote servers.
     mcpHttp: 'always',
-    // `hermes-acp` announces `default` (asks before edits), `accept_edits` (allows workspace and temp-dir edits,
-    // still asks for sensitive paths) and `dont_ask` (allows file edits except sensitive paths). Hermes keeps a
-    // session's mode across `session/resume`, so every Timon mode is mapped: an agent taken out of Accept edits
-    // goes back to `default` instead of editing unasked in each mission that reopens its session. `dontAsk` is
-    // NOT `dont_ask`: Timon's refuses what was not pre-approved, Hermes' allows file edits.
-    sessionModes: {
-      plan: 'default',
-      default: 'default',
-      auto: 'default',
-      dontAsk: 'default',
-      bypassPermissions: 'default',
-      acceptEdits: 'accept_edits',
-    },
     binary: HERMES.binary,
     declares: { credentialDirs: HERMES.credentialDirs },
   },

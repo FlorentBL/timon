@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,7 @@ const HOME = process.env.TIMON_HOME;
 
 const { TimonConfigSchema } = await import('../config/schema.js');
 const { fenceWritableRoots, missionWritableCause, missionWritableProblem, setMissionWritableRootsSource, writableRootKeys } = await import('./mission-writable.js');
+const { clearHostCaches, HOST_CACHE_TTL_MS, setHostCacheClockForTest } = await import('./host-cache.js');
 
 test('the Timon home holds executables only in the folders the daemon installs', () => {
   assert.equal(missionWritableProblem(join(HOME, 'plugins', 'p', 'bin', 'x')), null);
@@ -74,6 +75,36 @@ test('a refusal names its cause and the configuration keys that list its folder'
   ]);
   assert.deepEqual(writableRootKeys(config, '/opt/tools', '/home/u', 'linux'), ['host.isolation.exceptions.agents.x.coder.writable']);
   assert.deepEqual(writableRootKeys(config, '/opt', '/home/u', 'linux'), [], 'a parent folder is not the entry');
+});
+
+// The links of a path are remembered for one window (`host-cache.ts`): a link
+// swapped to point into the Timon home is refused once it has passed, or at
+// once when the caches are cleared; the write list is never remembered.
+test('a swapped link is refused within one cache window, a write-list change at once', { skip: process.platform === 'win32' }, (t) => {
+  let now = 1_000;
+  setHostCacheClockForTest(() => now);
+  t.after(() => setHostCacheClockForTest(null));
+  const root = mkdtempSync(join(tmpdir(), 'timon-mw-link-'));
+  const safe = join(root, 'safe');
+  const planted = join(HOME, 'worktrees', 'w', 'bin');
+  mkdirSync(safe, { recursive: true });
+  mkdirSync(planted, { recursive: true });
+  const link = join(root, 'bin');
+  symlinkSync(safe, link);
+  assert.equal(missionWritableProblem(link), null);
+  rmSync(link);
+  symlinkSync(planted, link);
+  assert.equal(missionWritableProblem(link), null, 'within the window, the links read before stand');
+  now += HOST_CACHE_TTL_MS;
+  assert.equal(missionWritableProblem(link), 'inside the Timon home', 'the window passed: read again');
+  rmSync(link);
+  symlinkSync(safe, link);
+  assert.ok(missionWritableProblem(link), 'cached again for this window');
+  clearHostCaches();
+  assert.equal(missionWritableProblem(link), null, 'cleared: read again at once');
+  setMissionWritableRootsSource(() => [safe]);
+  t.after(() => setMissionWritableRootsSource(() => []));
+  assert.deepEqual(missionWritableCause(link), { kind: 'write-list', root: safe }, 'the write list is read live');
 });
 
 // Pure win32 arithmetic, whatever the system running the test.

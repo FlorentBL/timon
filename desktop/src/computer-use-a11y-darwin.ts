@@ -8,8 +8,8 @@
  * wants from a backend (the service converts them to the frame of the last capture).
  */
 import { A11yError, A11Y_ACTIONS, type A11yAction, type A11yActArgs, type A11yBackend, type A11yBounds, type A11yCheck, type A11yRawNode, type A11yRawTree, type A11yTreeArgs } from './computer-use-a11y.js';
-import { MAC_TRUST_SCRIPT, macCommand } from './computer-use-input.js';
-import { MAC_PICK_WINDOW_JS, type Exec } from './computer-use-windows.js';
+import { MAC_TRUST_SCRIPT, macCommand, type Exec } from './computer-use-input.js';
+import { MAC_PICK_WINDOW_JS } from './computer-use-windows.js';
 
 /**
  * One script for both operations. `argv[0]` is `{ op: 'tree' | 'act', pid, number, path?, action?, value?, maxDepth?, maxNodes? }`.
@@ -168,7 +168,8 @@ function parseNode(value: unknown): A11yRawNode | null {
     path: n.path, role: macRole(text(n.role), text(n.sub)), name: text(n.name), enabled: n.enabled !== false,
     actions: Array.isArray(n.actions) ? n.actions.filter(isAction) : [],
   };
-  if (text(n.value) !== '') node.value = text(n.value);
+  // A password field is named, never read: whatever a reader returned as its value is dropped.
+  if (text(n.value) !== '' && text(n.sub) !== 'AXSecureTextField') node.value = text(n.value);
   if (n.focused === true) node.focused = true;
   const bounds = parseBounds(n.bounds);
   if (bounds) node.bounds = bounds;
@@ -196,8 +197,9 @@ async function runScript(exec: Exec, request: Record<string, unknown>): Promise<
 export function darwinA11yBackend(exec: Exec): A11yBackend {
   return {
     async probe(): Promise<A11yCheck> {
-      try { return (await exec(macCommand(MAC_TRUST_SCRIPT))).stdout.trim() === 'true' ? 'ok' : 'missing'; }
-      catch { return 'missing'; }
+      try {
+        return (await exec(macCommand(MAC_TRUST_SCRIPT))).stdout.trim() === 'true' ? 'ok' : 'missing';
+      } catch { return 'missing'; }
     },
     async tree(args: A11yTreeArgs): Promise<A11yRawTree> {
       const { pid, number } = splitWindowId(args.windowId);

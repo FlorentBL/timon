@@ -21,6 +21,13 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__kanban_retry',
   'mcp__timon__kanban_list',
   'mcp__timon__kanban_delete',
+  // Reading one task, and the trace of a mission: pure reads the daemon scopes
+  // to the mission's account (`scopedDb` on `GET /api/tasks/:id` and
+  // `GET /api/trace/:id`), like `kanban_list`. A read-only reviewer or a
+  // librarian reads its own task with them; a card resolved to a refusal in an
+  // unattended mission left the doc tasks with nothing to write (#403).
+  'mcp__timon__kanban_get',
+  'mcp__timon__trace_get',
   // Same logic for a project's "TO DO" notebook: cheap writes, without
   // side effects (nothing there spawns an agent, nothing there is dispatched).
   'mcp__timon__project_todo_list',
@@ -61,8 +68,8 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   // more, and nothing changes. A card in front of them refused, in an unattended
   // `acceptEdits` mission, the very task a librarian was sent to document
   // (09/12/2026). `worktree_info` reads the task row; `mission_wait` polls
-  // `mission_status`; `mission_egress` needs `missions:read`.
-  'mcp__timon__kanban_get',
+  // `mission_status`; `mission_egress` needs `missions:read`. (`kanban_get` and
+  // `trace_get` are listed above, with `kanban_list`.)
   'mcp__timon__worktree_info',
   'mcp__timon__series_fallback_list',
   'mcp__timon__series_role_list',
@@ -71,7 +78,6 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__mission_search',
   'mcp__timon__mission_permission_mode_get',
   'mcp__timon__mission_egress',
-  'mcp__timon__trace_get',
   // Projects and the inbox, read. Reading the inbox marks nothing; picking a
   // message (`agent_pick_message`) does, and stays behind the classifier.
   'mcp__timon__agent_recv_messages',
@@ -198,6 +204,12 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__chrome__find',
   'mcp__chrome__computer',
   'mcp__chrome__form_input',
+  'mcp__chrome__upload_file',
+  'mcp__chrome__handle_dialog',
+  'mcp__chrome__wait_for',
+  'mcp__chrome__downloads',
+  'mcp__chrome__console_messages',
+  'mcp__chrome__network_requests',
   'mcp__chrome__javascript_exec',
 ]);
 

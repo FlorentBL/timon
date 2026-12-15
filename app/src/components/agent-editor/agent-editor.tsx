@@ -34,7 +34,7 @@ import { ComputerUseTarget } from './computer-use-target';
 import { ComputerUseApps } from './computer-use-apps';
 import { ComputerUseAllApps } from './computer-use-all-apps';
 import { ComputerUseMode } from './computer-use-mode';
-import { excludedAppsToSave, normalizeAllowedApps, normalizeExcludedApps, type AllowedApp } from '@/lib/computer-use';
+import { computerAppMode, excludedAppsToSave, normalizeAllowedApps, normalizeExcludedApps, type AllowedApp, type ComputerAppMode } from '@/lib/computer-use';
 import { isValidAgentName, normalizeAgentName } from '@/lib/agent-name-rule';
 import { formatDate } from '@/lib/intl';
 import { packOrigin, provenanceByAgent, usePackInstallations } from '@/lib/team-packs';
@@ -72,6 +72,7 @@ import {
   permissionHintKey,
   managesOwnPermissions,
   supportedPermissionModesFor,
+  unavailableModesFor,
   effectivePermissionMode,
   type BackendCatalog,
   type BackendName,
@@ -82,6 +83,7 @@ import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { RoleSvg } from '@/components/role-svg';
 import { useCapabilities } from '@/lib/capabilities';
 import { builtinMcpServers } from './builtin-mcp';
+import { sharedGet } from '@/lib/shared-read';
 
 type AgentSummary = {
   name: string;
@@ -118,8 +120,8 @@ type AgentSummary = {
   /** Lets the agent drive the desktop's mouse and keyboard (absent = off). */
   computer_use?: boolean;
   /** The applications the agent may click and type in (absent or empty = none). */
-  computer_use_apps?: (string | { app: string; mode: 'foreground' | 'background' })[];
-  computer_use_mode?: 'foreground' | 'background';
+  computer_use_apps?: (string | { app: string; mode: ComputerAppMode })[];
+  computer_use_mode?: ComputerAppMode;
   /** Device id of the computer it controls; absent: the one the daemon runs on. */
   computer_use_machine?: string | null;
   /** Every application but the excluded ones (absent = off); only a person turns it on. */
@@ -228,7 +230,7 @@ type Draft = {
   globalContext: boolean;
   computerUse: boolean;
   computerUseApps: AllowedApp[];
-  computerUseMode: 'foreground' | 'background';
+  computerUseMode: ComputerAppMode;
   /** '' = this computer. */
   computerUseMachine: string;
   computerUseAllApps: boolean;
@@ -352,8 +354,8 @@ function toDraft(a: AgentSummary): Draft {
     role: a.role || '',
     globalContext: a.global_context ?? false,
     computerUse: a.computer_use ?? false,
-    computerUseApps: normalizeAllowedApps(a.computer_use_apps, a.computer_use_mode === 'background' ? 'background' : 'foreground'),
-    computerUseMode: a.computer_use_mode === 'background' ? 'background' : 'foreground',
+    computerUseApps: normalizeAllowedApps(a.computer_use_apps, computerAppMode(a.computer_use_mode)),
+    computerUseMode: computerAppMode(a.computer_use_mode),
     computerUseMachine: a.computer_use_machine ?? '',
     computerUseAllApps: a.computer_use_all_apps === true,
     computerUseExcludedApps: normalizeExcludedApps(a.computer_use_excluded_apps),
@@ -481,7 +483,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   const fetchAll = useCallback(async () => {
     try {
       const [ar, sr, mr, rr, pr, tr, wr] = await Promise.all([
-        fetch('/api/ui/agents', { cache: 'no-store' }).then((r) =>
+        sharedGet('/api/ui/agents').then((r) =>
           r.ok ? r.json() : { agents: [] },
         ),
         fetch('/api/ui/skills', { cache: 'no-store' }).then((r) =>
@@ -1594,6 +1596,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                   onChange={(m) => updateDraft('mode', m)}
                   ignored={ownPermissions}
                   supported={supportedPermissionModesFor(catalog, draftBackend)}
+                  unavailable={unavailableModesFor(catalog, draftBackend)}
+                  backendLabel={catalog.backends.find((b) => b.id === draftBackend)?.label ?? ''}
                 />
               </FormRow>
               <FormRow label={t('editPage.allowedTools')} hint={t('editPage.allowedToolsHint')}>
@@ -1890,12 +1894,15 @@ function FormRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-2 md:grid-cols-[180px_1fr]">
+    // minmax(0, 1fr) and min-w-0: a plain `1fr` cannot shrink below its
+    // content, so a long unbroken entry (an "Always allowed" shell command)
+    // widened the column and pushed its revoke button out of view.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-[180px_minmax(0,1fr)]">
       <div className="leading-tight">
         <div className="text-[12.5px] font-semibold">{label}</div>
         {hint && <div className="mt-0.5 text-[11px] text-muted-foreground/80">{hint}</div>}
       </div>
-      <div>{children}</div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }

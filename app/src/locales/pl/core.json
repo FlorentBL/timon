@@ -1783,6 +1783,7 @@
     "interruptionStopped": "tura zatrzymana ręcznie z czatu (rozmowę można wznowić)",
     "interruptionTimeout": "misja zabita: tura zbyt długo milczała",
     "interruptionTurnBudget": "misja zatrzymana: osiągnięto budżet tur w trakcie pracy",
+    "interruptionToolLoop": "misja zatrzymana: agent powtarzał to samo wywołanie narzędzia",
     "interruptionCrash": "misja zabita: nieoczekiwane zatrzymanie",
     "interruptionUnknown": "misja zabita: nieustalona przyczyna (brak użytecznego sygnału)",
     "interruptionDefault": "misja przerwana",
@@ -2125,7 +2126,6 @@
     "backendModelOfConv": "Backend + model tej rozmowy",
     "currentlyRunning": "obecnie: {model}",
     "perMissionOverride": "Nadpisanie dla misji; nie zmienia konfiguracji agenta",
-    "thinkingLevelIcon": "Poziom rozumowania",
     "composerProject": "Projekt {name}",
     "copyMarkdown": "Kopiuj jako Markdown",
     "reply": "Odpowiedz",
@@ -2264,6 +2264,7 @@
       "title": "Wygląd czatu",
       "flatBubbles": "Płaskie dymki (bez obramowania)",
       "flatInput": "Płaskie pole wpisywania (bez obramowania)",
+      "showTitle": "Tytuł rozmowy",
       "toolCalls": "Wywołania narzędzi",
       "enterWhileWorking": "Enter, gdy agent pracuje",
       "enterWhileWorkingMode": {
@@ -2277,7 +2278,6 @@
       },
       "controls": "Elementy pola wiadomości",
       "model": "Model",
-      "effort": "Nakład myślenia",
       "permission": "Tryb uprawnień",
       "branch": "Gałąź Git",
       "context": "Użyty kontekst",
@@ -4528,7 +4528,7 @@
       "install": "Uruchom ponownie i zainstaluj",
       "verified": "Pobrano i zweryfikowano",
       "verifiedWindows": "Pobrano i zweryfikowano. Instalacja potrwa kilka minut: Timon zamknie się, a potem sam otworzy ponownie.",
-      "installer": "Pobierz instalator",
+      "installer": "Pobierz na ten komputer",
       "allInstallers": "Wszystkie instalatory",
       "progress": "Postęp pobierania"
     }

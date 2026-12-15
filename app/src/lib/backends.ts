@@ -135,6 +135,10 @@ export type CatalogBackend = {
    *  runs an unlisted `auto` in `acceptEdits`, any other unlisted mode in
    *  `plan`. Absent → every mode. */
   supportedPermissionModes?: string[];
+  /** Modes this machine leaves out of `supportedPermissionModes`, and why:
+   *  `fenced` = Timon's isolation turns off the CLI's own sandbox, where their
+   *  judge lives (Codex's Auto-review). Absent → none. */
+  modeUnavailable?: Readonly<Record<string, 'fenced'>>;
   rateLimitReporting?: 'structured' | 'textual' | 'none';
   /** Can the backend report the account's usage? */
   accountUsage?: boolean;
@@ -542,6 +546,26 @@ export function permissionModelFor(
 export function supportedPermissionModesFor(cat: BackendCatalog, backend: BackendName | null | undefined): readonly string[] | null {
   if (!backend) return null;
   return cat.backends.find((b) => b.id === backend)?.supportedPermissionModes ?? null;
+}
+
+/** The modes `backend` cannot run on this machine and why (`modeUnavailable`), or null when none. */
+export function unavailableModesFor(cat: BackendCatalog, backend: BackendName | null | undefined): Readonly<Record<string, 'fenced'>> | null {
+  if (!backend) return null;
+  return cat.backends.find((b) => b.id === backend)?.modeUnavailable ?? null;
+}
+
+/**
+ * Why `mode` (unset reads as `auto`, the product default) runs as another one
+ * on this machine, when the reason is the machine's and not the provider's:
+ * `fenced` for a mode Timon's isolation takes away. Null otherwise.
+ */
+export function unavailableModeReason(
+  unavailable: Readonly<Record<string, 'fenced'>> | null,
+  mode: string | null | undefined,
+): 'fenced' | null {
+  if (!unavailable) return null;
+  const asked = mode || 'auto';
+  return unavailable[SANDBOX_MODE_NAMES[asked] ?? asked] ?? null;
 }
 
 /** The sandbox names, as the mode they mean (the daemon's `canonicalPermissionMode`). */

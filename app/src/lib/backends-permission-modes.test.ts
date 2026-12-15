@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultPermissionModeFor, effectivePermissionMode, offeredPermissionModes, supportedPermissionModesFor,
-  unsupportedModeRunsAs, type BackendCatalog,
+  unavailableModeReason, unavailableModesFor, unsupportedModeRunsAs, type BackendCatalog,
 } from './backends';
 
 const CATALOG: BackendCatalog = {
@@ -71,4 +71,26 @@ test('the offered modes follow the backend, in the selector\'s order, the kept o
   assert.deepEqual(offeredPermissionModes(all, null), [...all]);
   assert.deepEqual(offeredPermissionModes(all, NO_JUDGE), ['default', 'acceptEdits', 'plan', 'bypassPermissions']);
   assert.deepEqual(offeredPermissionModes(all, ['plan'], ['default']), ['default', 'plan']);
+});
+
+test('a mode this machine takes away is read with its reason, an unset or sandbox-named mode as auto', () => {
+  const fenced: BackendCatalog = {
+    defaultBackend: 'codex',
+    backends: [{
+      id: 'codex', label: 'Codex', models: [], defaultModel: null,
+      supportedPermissionModes: ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
+      modeUnavailable: { auto: 'fenced' },
+    }],
+  };
+  const unavailable = unavailableModesFor(fenced, 'codex');
+  assert.deepEqual(unavailable, { auto: 'fenced' });
+  for (const mode of ['auto', 'workspace-write', '', null, undefined]) {
+    assert.equal(unavailableModeReason(unavailable, mode), 'fenced', String(mode));
+  }
+  for (const mode of ['acceptEdits', 'plan', 'bypassPermissions']) {
+    assert.equal(unavailableModeReason(unavailable, mode), null, mode);
+  }
+  assert.equal(unavailableModesFor(CATALOG, 'claude'), null);
+  assert.equal(unavailableModesFor(fenced, null), null);
+  assert.equal(unavailableModeReason(null, 'auto'), null);
 });

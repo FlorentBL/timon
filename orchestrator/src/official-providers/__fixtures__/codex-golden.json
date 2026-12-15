@@ -42,7 +42,8 @@
         "args = [\"<FORMS_MCP>\"]",
         "command = \"node\"",
         "default_tools_approval_mode = \"approve\"",
-        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]"
+        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]",
+        "tool_timeout_sec = 31536000"
       ],
       "mcp_servers.timon_ask.env": [
         "TIMON_AGENT = \"parity.agent\"",
@@ -116,7 +117,8 @@
         "args = [\"<FORMS_MCP>\"]",
         "command = \"node\"",
         "default_tools_approval_mode = \"approve\"",
-        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]"
+        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]",
+        "tool_timeout_sec = 31536000"
       ],
       "mcp_servers.timon_ask.env": [
         "TIMON_AGENT = \"parity.agent\"",
@@ -206,7 +208,8 @@
         "args = [\"<FORMS_MCP>\"]",
         "command = \"node\"",
         "default_tools_approval_mode = \"approve\"",
-        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]"
+        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]",
+        "tool_timeout_sec = 31536000"
       ],
       "mcp_servers.timon_ask.env": [
         "TIMON_AGENT = \"parity.keyed\"",
@@ -265,7 +268,8 @@
         "args = [\"<FORMS_MCP>\"]",
         "command = \"node\"",
         "default_tools_approval_mode = \"approve\"",
-        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]"
+        "env_vars = [\"TIMON_API_TOKEN\", \"npm_config_cache\", \"npm_config_cache_dir\", \"npm_config_store_dir\", \"UV_CACHE_DIR\"]",
+        "tool_timeout_sec = 31536000"
       ],
       "mcp_servers.timon_ask.env": [
         "TIMON_AGENT = \"parity.agent\"",

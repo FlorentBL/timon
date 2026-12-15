@@ -23,7 +23,7 @@ import type { SecretTarget } from '../secrets/resolve.js';
 export type {
   AccountUsage, ApprovalScope, AssistantDeltaPayload, Backend, BackendCapabilities, BackendCapability, BackendName, BackendProfile, BuildSpawnOpts,
   AnyDialect, BackendLaunchContext, Dialect, ImageAttachment, NativeCompact, NativeCompactContext, NativeCompactResult,
-  ElicitationHostRequest, EnvResolver, EnvValue, HostRequestAnswer, HostRequestKind, HostRequestPayload, HostRequestValue, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel, PermissionRequest, PermissionWait,
+  ElicitationHostRequest, EnvResolver, EnvValue, HostRequestAnswer, HostRequestCancelledPayload, HostRequestKind, HostRequestPayload, HostRequestValue, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel, PermissionRequest, PermissionWait,
   ProfileRuntime, ProviderConfig, ProviderRetryKind, ProviderRetryPayload, RateLimitReporting, RemoteDialect, RemoteResumeState,
   RemoteSessionHost, RemoteSessionOpenArgs,
   RemoteSessionResume, SecretRef, SessionAnswer, SessionAskOutcome, SessionAskRequest, SessionCapabilities, SessionDriver, SessionEnd, SessionHost,
@@ -33,7 +33,7 @@ export type {
 export {
   probeLaunchContext,
   ASSISTANT_DELTA, BACKEND_CAPABILITIES, DEFAULT_BACKEND_CAPABILITIES, isRemoteDialect, NO_SESSION_CAPABILITIES, PERMISSION_MODELS, RATE_LIMIT_REPORTINGS,
-  REMOTE_RESUME_MAX_BYTES, SESSION_STORES, PROVIDER_RETRY, PROVIDER_RETRY_KINDS, HOST_REQUEST, HOST_REQUEST_KINDS,
+  REMOTE_RESUME_MAX_BYTES, SESSION_STORES, PROVIDER_RETRY, PROVIDER_RETRY_KINDS, HOST_REQUEST, HOST_REQUEST_CANCELLED, HOST_REQUEST_KINDS,
 } from './types.js';
 export type { CatalogBackend, CatalogModel } from './catalog.js';
 export {

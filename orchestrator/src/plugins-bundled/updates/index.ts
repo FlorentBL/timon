@@ -3,8 +3,10 @@
  * (docs/AUTO-UPDATE.md, P1b). It reads the signed `releases.json`, offers a
  * version strictly above the installed one on the channel it follows (the
  * build's, unless `TIMON_UPDATE_CHANNEL` picks stable or beta), publishes
- * `update_available` and leaves one notification per version. It downloads
- * and installs nothing: the banner links to the installer.
+ * `update_available` and leaves one notification per version. On its own it
+ * downloads and installs nothing; a person may ask it to update its own host
+ * (`remote.ts`, `/api/updates/remote/*`), which `timon upgrade` also does on
+ * the machine.
  *
  * It also reads the signed notice feed, `timon-notices.json` (§10), whose
  * announcements the app shows as notice cards.
@@ -24,12 +26,17 @@ import { timonVersion } from '../../data-version.js';
 import { createNotification } from '../../notifications.js';
 import { TIMON_HOME } from '../../paths.js';
 import { settingBool, settingStr } from '../../settings.js';
+import { existsSync } from 'node:fs';
+import { daemonPackageRoot, isRootUser, launchUpgradeFinisher } from '../../host/system-package.js';
 import {
-  UpdateChecker, channelSettingOf, effectiveChannel, firstCheckDelay, stateFileIn, type UpdateChannelSetting, type UpdateOffer,
+  UpdateChecker, channelSettingOf, effectiveChannel, firstCheckDelay, overrideStateFileIn, stateFileIn,
+  type UpdateChannelSetting, type UpdateOffer, type UpdateStatus,
 } from './checker.js';
 import { activeReleaseKeyring } from './keyring.js';
+import { releasesUrlOverride } from './releases-override.js';
 import { NoticesFeed, noticesStateFileIn } from './notices-checker.js';
-import { registerRoutes } from './routes.js';
+import { RemoteUpdater } from './remote.js';
+import { registerRoutes, type MissionCount } from './routes.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/updates',
@@ -89,9 +96,30 @@ export function createChecker(): UpdateChecker {
     installed: timonVersion,
     keyring: activeReleaseKeyring,
     stateFile: stateFileIn(TIMON_HOME),
+    releasesOverride: releasesUrlOverride,
+    overrideStateFile: overrideStateFileIn(TIMON_HOME),
     onOffer: (offer, channel) => announce(created, offer, channel),
   });
   return created;
+}
+
+/** The update of this daemon's own host, for an interface on another machine (`remote.ts`). */
+export function createRemoteUpdater(status: () => UpdateStatus, missions: () => MissionCount): RemoteUpdater {
+  const platform = process.platform;
+  return new RemoteUpdater({
+    platform,
+    arch: process.arch,
+    home: TIMON_HOME,
+    status,
+    installed: timonVersion,
+    missions,
+    packaged: () => buildInfo().channel !== 'dev',
+    packageRoot: () => daemonPackageRoot(TIMON_HOME, platform),
+    isRoot: isRootUser,
+    exists: existsSync,
+    launchFinisher: (launcher, args, logFile) => launchUpgradeFinisher({ platform, launcher, args, home: TIMON_HOME, logFile }),
+    log: (line) => { console.log(line); },
+  });
 }
 
 /** `update_available` for every newly found version; one notification per version, ever. */
@@ -110,11 +138,15 @@ export function announce(target: UpdateChecker, offer: UpdateOffer, channel: 'be
 export function apply(ctx: Context): void {
   const checker = createChecker();
   const feed = createNoticesFeed();
+  const missions = () => ({ live: liveMissionCount(), working: workingMissionCount() });
+  const remote = createRemoteUpdater(() => checker.status(), missions);
+  void remote.init().catch((error: unknown) => { console.warn(`[updates] could not locate this host's package: ${(error as Error).message}`); });
   registerRoutes(ctx.http.router(), {
     status: () => checker.status(),
     check: () => checker.check(),
-    missions: () => ({ live: liveMissionCount(), working: workingMissionCount() }),
+    missions,
     notices: () => feed.notices(),
+    remote,
   });
 
   // Not under the test runner: a suite that boots the kernel must not reach timon-ai.com.

@@ -115,6 +115,35 @@ async function call(method, path, body) {
   return httpCaller(ORCH, headers)(method, path, body);
 }
 
+/**
+ * Tools whose call shows a card in the chat: `CARD_TOOLS` of
+ * `orchestrator/src/chat-post.ts`, kept equal by `chat-post.test.ts`. Each
+ * gets the `message` field below, added once to its schema, and its value
+ * rides on the tool's POST: the daemon posts it as a normal chat message
+ * right above the card, only when the card really opens.
+ */
+const CARD_TOOLS = new Set([
+  'terminal_propose', 'ui_render', 'secret_request', 'computer_use_propose',
+  'widgets_propose', 'islands_propose', 'nav_propose', 'ui_navigate',
+  'workflow_propose', 'trigger_create',
+]);
+
+const CARD_MESSAGE_PROPERTY = {
+  type: 'string',
+  maxLength: 20000,
+  description:
+    'Optional, and where your explanation goes. A normal message (markdown: lists, tables) posted in the chat right '
+    + 'ABOVE the card, before the user decides: why you ask, what it changes, what to check. Text you write in your '
+    + 'turn right before this call may never reach the user, and text written after it arrives after their click. '
+    + 'Max 20000 characters.',
+};
+
+/** The call of a card tool, its `message` added to the body of its POST. */
+function withCardMessage(call, message) {
+  return (method, path, body) => call(method, path,
+    method === 'POST' && body && typeof body === 'object' && !Array.isArray(body) ? { ...body, message } : body);
+}
+
 /** `kanban_list` bounds: short rows, or whole tasks with `full`. */
 const KANBAN_LIST_DEFAULT = 100;
 const KANBAN_LIST_MAX = 500;
@@ -1334,7 +1363,11 @@ const TOOLS = [
       'credential itself and returns { status, body, host }. The value never ' +
       'enters your environment, your command lines or this response. ' +
       'Only hosts declared on the identity can be reached, and redirects are ' +
-      'not followed. Every call is journalled.',
+      'not followed. Every call is journalled. To upload a blog cover, pass ' +
+      '`multipart: { fields: { coverImageAlt: "Alt text" }, files: { file: "/absolute/cover.webp" } }` ' +
+      'or `body: { imageBase64: { "$file_base64": "/absolute/cover.webp" }, coverImageAlt: "Alt text" }`. ' +
+      'The daemon reads files in your working directory, extra folders or mission TMPDIR. ' +
+      'File uploads are limited to 10 MiB total and return an empty response body.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1343,7 +1376,29 @@ const TOOLS = [
         path: { type: 'string', description: 'Absolute path on the target host, starting with /. Not a full URL.' },
         host: { type: 'string', description: 'Host to call, when the identity allows several. Defaults to the first allowed.' },
         headers: { type: 'object', description: 'Extra request headers. The injected credential header cannot be overridden.' },
-        body: { description: 'Request body. An object is sent as JSON.' },
+        body: { description: 'Request body. Objects are sent as JSON. Replace a JSON value with { "$file_base64": "/absolute/path" } to send the bytes encoded as base64.' },
+        multipart: {
+          type: 'object',
+          description: 'Multipart body, exclusive with body. Leave the Content-Type header to Timon.',
+          properties: {
+            fields: { type: 'object', additionalProperties: { type: 'string' }, description: 'Text fields keyed by part name.' },
+            files: {
+              type: 'object',
+              description: 'File parts keyed by part name. Give a local absolute path or { path, contentType }.',
+              additionalProperties: {
+                anyOf: [
+                  { type: 'string' },
+                  {
+                    type: 'object', additionalProperties: false, required: ['path', 'contentType'],
+                    properties: { path: { type: 'string' }, contentType: { type: 'string' } },
+                  },
+                ],
+              },
+            },
+          },
+          required: ['files'],
+          additionalProperties: false,
+        },
       },
       required: ['identity', 'path'],
     },
@@ -1433,6 +1488,10 @@ const DEPRECATED_TOOL_ALIASES = {
 const EXTRA_MODULES = [agentTools, missionTools, kanbanTools, projectTools, systemTools, widgetTools, computerUseTools, islandTools, navigateTools, onboardingTools, setupTools, uiDocumentTools, chromeTools];
 const EXTRA_HANDLERS = Object.assign({}, ...EXTRA_MODULES.map((m) => m.handlers));
 for (const m of EXTRA_MODULES) TOOLS.push(...m.tools);
+for (const tool of TOOLS) {
+  if (!CARD_TOOLS.has(tool.name)) continue;
+  tool.inputSchema = { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, message: CARD_MESSAGE_PROPERTY } };
+}
 
 /** Columns of a `kanban_list` row: enough to pick a task, never its long texts. */
 const KANBAN_LIST_COLUMNS = [
@@ -1483,8 +1542,9 @@ function stdioContext() {
 }
 
 async function runTool(rawName, args, ctx) {
-  const { call, env } = ctx;
   const name = DEPRECATED_TOOL_ALIASES[rawName] ?? rawName;
+  const { env } = ctx;
+  const call = CARD_TOOLS.has(name) && args?.message !== undefined ? withCardMessage(ctx.call, args.message) : ctx.call;
   if (name !== rawName) {
     process.stderr.write(`[timon-mcp] ${rawName} is deprecated, use ${name}\n`);
   }
@@ -1830,7 +1890,7 @@ async function runTool(rawName, args, ctx) {
       // The daemon resolves WHO is asking from the mission row, not from what
       // we send here: identity and grant are not ours to claim.
       const body = { identity: args.identity, path: args.path };
-      for (const key of ['method', 'host', 'headers', 'body']) {
+      for (const key of ['method', 'host', 'headers', 'body', 'multipart']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       return await call('POST', '/api/secrets/broker/http', body);
@@ -1961,4 +2021,4 @@ function readHostAvatar(ctx, file) {
   return readAvatarFile(file);
 }
 
-export { TOOLS, httpCaller, runTool, stdioContext, TextResult };
+export { CARD_TOOLS, TOOLS, httpCaller, runTool, stdioContext, TextResult };

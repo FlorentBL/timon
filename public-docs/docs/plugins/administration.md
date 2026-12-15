@@ -14,11 +14,11 @@ All calls run with the rights of the account that makes the request, never more.
 | `secrets:broker` + `http:outbound` | `ctx.secrets.httpCall()` — an HTTP call under a brokered identity |
 | `accounts:read`, `accounts:manage` | `ctx.users`, `ctx.backendAccounts` |
 | `plugins:read`, `plugins:manage` | `ctx.plugins.list / setEnabled`, `ctx.modules.list` |
-| `system:read`, `system:logs` | `ctx.system.health / doctor`, `ctx.system.logs` |
+| `system:read`, `system:logs` | `ctx.system.health / doctor / remoteExecution`, `ctx.system.logs` |
 | `backup:read`, `backup:manage` | `ctx.backup.status / enable` |
 | `browser:read`, `browser:manage` | `ctx.browser.list / status / start / stop` |
 | `docs:read` | `ctx.docs.search / read` |
-| `license:read` | `ctx.license.edition()` |
+| `license:read` | `ctx.license.edition()`, `ctx.license.entitled(feature)` |
 
 A `:manage` permission covers its `:read`.
 
@@ -40,7 +40,7 @@ const res = await ctx.secrets.httpCall({ identity: 'CRM_API', path: '/v1/contact
 
 ## Accounts
 
-A superadmin's request only — a call triggered by a signed webhook or an event, which runs as an account but never as a superadmin, is refused too. A job, an anonymous request and any other account — even one holding every right — are refused.
+A superadmin's request only — a call triggered by a signed webhook or an event, which runs as an account but never as a superadmin, is refused too. A job, an anonymous request and any other account — even one holding every right — are refused. The superadmin must be a person at a screen (`ctx.caller()` is `{ kind: 'person' }`): a request made by one of their missions, or with the CLI's daemon token, is refused as well.
 
 ```js
 const users = await ctx.users.list();
@@ -66,11 +66,44 @@ const stop = ctx.accountProvider.onAccountChanged(({ userId, status, previous })
 - `openSession` opens a session only for an active account that is not a superadmin. When the account's address was never confirmed by a mailed code (every account `provision` creates), the session is limited: until its owner types the code Timon mails them, it reaches only the code screen, even after a reload or a new sign-in. An invitation page needs nothing else: Timon's own page shows the code once your accept route answers.
 - Each creation and each session opened writes a line in the audit log, under `plugin:<your id>`.
 - Errors carry a `code`: `not_trusted`, `held`, `invalid`, `duplicate` or `refused` (the licence, for example).
+- Accounts are a person's business. In a request made by a mission or with the daemon token, every call of `ctx.accountProvider` is refused (`refused`), and Timon answers `403` with `code: 'person_required'` on every route of the plugin before your handler runs. A signed-in person, an anonymous visitor on one of your `routes.publicPaths` (an invitation link) and your plugin's own background work are not affected.
 - A signed plugin that declares the permission holds the provider as soon as it starts, not at its first call.
 - `list()`, `get(id)` and `findByEmail(email)` read the install's accounts, superadmins included. No password hash or address ever comes back.
 - `update(id, { name, password, status })` changes an account that is not a superadmin: Timon hashes the new password and closes that account's other sessions, `status: 'disabled'` closes them all, and `'active'` checks the licence again. A superadmin is refused whole, and no plugin can make an account superadmin.
+- Each account read carries `emailUnverified`: `true` while its address waits for the code Timon mails (absent on an older Timon). `confirmEmail(id)` confirms it by hand, for when that code cannot arrive (no internet, mail service down): the account's sessions stop being limited to the code screen. Offer it to a superadmin only, as a person's gesture: Timon writes `user.email_confirmed_by_admin` in the audit log, under `plugin:<your id>` and the account of the request. An address already confirmed is left as it is; a superadmin's is refused (`refused`), as an unknown id is (`invalid`). Timon's mail service is not told, so a reset code by email stays refused for that address until its owner confirms it with a code. Both arrived with API 27: declare `apiVersion: 27`, or check `typeof ctx.accountProvider.confirmEmail === 'function'`.
 - `audit(action, target)` writes a line in the audit log under `plugin:<your id>`, for the account of the current request. `auditLog(limit)` reads the latest lines back, newest first (at most 1000).
-- `GET /api/auth/account-provider` tells a visitor without a session which plugin holds the provider, so an invitation page knows whose public routes to call.
+- `GET /api/auth/account-provider` tells a visitor without a session which plugin holds the provider, so an invitation page knows whose public routes to call, and how it reads an invitation (`inviteLookup`, below).
+
+### Tracing a gesture and taking it up again (API 31)
+
+One gesture of your plugin (an invitation issued then accepted, a member moved between groups) writes several lines: some in Timon's audit log, some in your own database. Give each call of the gesture the same operation id, and the log tells which lines belong together and whether the gesture finished:
+
+```js
+const operation = { operationId: `invitation:${invitation.id}` };
+const account = ctx.accountProvider.provision({ email, name, password, status: 'invited' }, operation);
+ctx.accountProvider.update(account.id, { password, status: 'active' }, operation);
+ctx.accountProvider.openSession(account.id, req, res, operation);
+ctx.accountProvider.audit('team.groups.set', `user:${account.id}`, {
+  ...operation, before: { groups: ['support'] }, after: { groups: ['support', 'billing'] },
+});
+const lines = ctx.accountProvider.auditLog({ operationId: operation.operationId });
+```
+
+- `provision`, `update`, `openSession` and `confirmEmail` take `{ operationId }` as their last argument. An operation id is 1 to 64 letters, digits, `.`, `_`, `:` or `-`, starting with a letter or a digit, chosen by you: the id of your invitation or of your job. Never a secret, nor something made from one: an invitation's token, or its hash, is not an operation id.
+- Timon's own lines keep what changed: `user.create` names the person who asked and what was created, `user.rename` and `user.enable` / `user.disable` keep the value before and after, `user.set_password` only says the password changed, and `session.open` says whether the session is limited to the code screen (`after.emailConfirmationRequired`).
+- `audit(action, target, detail)` keeps your own change: `before` and `after`, each at most 32 fields named like identifiers, every value a string of at most 200 characters, a number, a boolean, `null` or a list of at most 100 short strings, the whole at most 8 KB. A field whose name says secret (`password`, `token`, `code`, `hash`, `key`, `secret`, `cookie`, `credential`, `salt`, `otp`, `pin`…) refuses the whole call with `invalid`, and nothing is written. Never put a credential under another name: every superadmin reads the log, and backups copy it.
+- `auditLog({ limit, operationId, target })` narrows the lines to one gesture or one target (`user:<id>`, as written); a number is still the limit. Each line carries `operationId`, `before` and `after` when it kept them.
+- **Taking a gesture up again.** If your own write fails after `provision` created the account, call `provision` again with the same operation id and the same e-mail: while nobody ever signed in to that account, Timon finishes the creation instead of refusing a duplicate. The name, password and status you give now replace the first ones, the account's sessions close, the line is `user.create.resume`, and the result says `resumed: true`. Any other existing e-mail is still a `duplicate`.
+- A Timon older than API 31 ignores the operation and the detail, and refuses an object given to `auditLog` (`invalid`): declare `apiVersion: 31`.
+
+### Invitation links (API 31)
+
+An invitation token is a credential: whoever holds it can choose the account's password. Keep it out of every address, where histories, proxies, access logs and a `Referer` header would keep it:
+
+- Build the link with the token after `#`: `https://<install>/invite#token=<token>`. A browser never sends what follows `#` to a server. Timon's invitation page reads it, then takes it out of the address bar at once. It still reads `?token=` from links sent before, and takes it out the same way.
+- Open `POST /invite/lookup` among your `routes.publicPaths`, which receives `{ token }` in its body and answers `{ email, name }`, or `404` when the invitation is unknown or spent. `GET /api/auth/account-provider` then says `inviteLookup: 'body'`, and the page posts the token instead of calling `GET /invite/<token>`. Without that route it says `'path'` and the page keeps calling `GET /invite/<token>`: keep that route for as long as a Timon older than API 31 may call your plugin.
+- `POST /invite/accept` keeps receiving `{ token, name, password }` in its body.
+- Timon logs a failed route under its parameter names (`/api/plugins/<id>/invite/:token`), never their values. Log no token yourself, nor the address of a request that carries one.
 - `ctx.accountProvider.readLegacy(table)` reads, whole, one of the account tables Timon kept before accounts moved to a plugin (`roles`, `role_permissions`, `user_roles`, `groups`, `group_roles`, `user_groups`, `invitations`), so the plugin can copy them into its own database once. Timon no longer has these tables: when it updates, it keeps their rows in a file of its home that only its own account can read, and `readLegacy` reads them from there. On an install that never had them, it returns `[]`.
 - Accounts beyond the first superadmin need a pro licence and an account provider plugin. Without either, they are suspended, never deleted: they cannot sign in, their data stay, and the superadmin gets a card saying why. They get their access back as soon as both are there.
 
@@ -109,6 +142,26 @@ rights.invalidate(userId);   // after a change of role or group; without an id, 
 - `ctx.permissionSource.catalog()` lists the rights a role can grant on this install: the checks Timon runs, then the pages, widgets and plugins that are active. Build a role editor on it rather than on a list of your own.
 - Since `apiVersion: 16`, the catalogue also has `choices`: actions that are levels of one thing, to offer as one pick rather than a checkbox each. The first is `providers` (the Providers screen): options `full` (grants `providers:manage`), `accounts` (`providers:accounts`) and `none` (no grant). Options go from the widest to the narrowest; the role's current option is the first whose `grants` it holds, the last otherwise; picking one removes the grants of the others and adds its own. The actions stay in `actions` too, so an editor that ignores `choices` still offers them.
 
+### Explaining an account's effective rights (API 31)
+
+A role editor shows what an account may really do once its roles and groups are added up: `*` covers everything, `plugins:*` every right of that domain, `missions:read:all` also covers `missions:read` (but not the reverse), and a deny such as `-users:manage` wins over every grant, on the scopes of that action too. Rather than copying these rules, ask Timon's own evaluator:
+
+```js
+const held = rightsOf(userId);   // the list your source answers for this account
+const why = ctx.permissionSource.explain(held, 'users:manage:all');
+// { request: 'users:manage:all', allowed: false, grantedBy: ['*'], deniedBy: ['-users:manage'], ignored: [] }
+
+const rows = ctx.permissionSource.explainAll(held, catalogue.actions.map((a) => a.permission));
+```
+
+- `allowed` is what Timon answers for an account holding exactly that list. A superadmin holds every right without going through it: say so yourself.
+- `grantedBy` lists the grants that cover the request, `deniedBy` the denies that block it (with their `-`), each once and in your order: show them as the reason. `ignored` lists entries Timon skips because they are not rights, a typo in a role for instance.
+- It reads only the list you pass: no account, no database. It needs the same permission as the source, `accounts:permissions-source`, and a signed plugin, but no registered source.
+- At most 5000 grants of up to 200 characters, and 1000 requests for `explainAll`. A request that is not a right (empty, with spaces, a deny `-x`) or any other input is refused with an `invalid` error.
+- A Timon older than API 31 has neither: declare `apiVersion: 31`, or check `typeof ctx.permissionSource.explain === 'function'`.
+
+To share each project with part of the team only, the same plugin names the members of each project: see [Project sharing](project-sharing.md).
+
 ## Plugins and modules
 
 ```js
@@ -121,8 +174,27 @@ await ctx.plugins.setEnabled('@timon/telegram', false);
 
 ## System, backup, browser, docs, license
 
-- `ctx.system.health()` — liveness, live missions, resource and memory figures. `doctor()` — the machine report (binaries, capabilities); a superadmin's request, or a job. From API 20 it also carries `terminal` (`available`, `reason`): whether the built-in terminal can start on this machine, and the loader's error when it cannot; an older daemon's report has no such field. `logs({ kind: 'daemon' | 'desktop', lines })` — the last lines, newest first, vault values masked, never the prompts log; a superadmin's request only, never a job.
+- `ctx.system.health()` — liveness, live missions, resource and memory figures. `doctor()` — the machine report (binaries, capabilities); a superadmin's request, or a job. From API 20 it also carries `terminal` (`available`, `reason`): whether the built-in terminal can start on this machine, and the loader's error when it cannot; an older daemon's report has no such field. From API 32, `doctor().missionIsolation.remoteExecution`, and `remoteExecution()` on its own (a job or a signed-in request, never an anonymous one), say whether this machine runs a mission another computer causes: `state` is `qualified`, `refused` with a `reason`, or `unisolated` ([A mission another computer causes](missions-control.md#a-mission-another-computer-causes)). `logs({ kind: 'daemon' | 'desktop', lines })` — the last lines, newest first, vault values masked, never the prompts log; a superadmin's request only, never a job.
 - `ctx.backup.status()` and `enable()` (idempotent; there is no `disable`). Both are a superadmin's request, or a job: the status names where the archives of every account lie.
 - `ctx.browser.list / status / start / stop(project)` — **deprecated.** It drove the per-project container browsers, which were removed: `list` returns an empty list, `status` and `stop` return `undefined`, and `start` is refused with `unavailable`. It stays so a plugin built against it keeps loading.
 - `ctx.docs.search(query)` and `ctx.docs.read(route, heading?)` — this version's documentation, offline.
-- `ctx.license.edition()` — `'lite'` or `'expert'`, and nothing else. Activating, installing or removing a licence is not available to plugins.
+- `ctx.license.edition()` — `'lite'` or `'expert'`, and nothing else. Activating, installing or removing a licence is not available to plugins. The edition does not tell a paid licence from Free: never use it to unlock a paid feature.
+- `ctx.license.entitled(feature)` — from API 32, `true` when a paid licence is in force and includes this exact feature, `false` otherwise: no licence, Free, a licence that expired or was revoked, or one without the feature. The feature must be listed in the manifest's [`license.features`](#licence-features); any other name is refused with `invalid`. The answer is read at each call: ask again rather than keep it.
+
+## Licence features
+
+A plugin sold with a paid offer lists the licence features it needs in its manifest (`apiVersion: 32`):
+
+```json
+{
+  "timon": {
+    "apiVersion": 32,
+    "permissions": ["license:read"],
+    "license": { "features": ["your-feature"] }
+  }
+}
+```
+
+Each name is exact: lowercase letters, digits, `.`, `_` or `-`, at most 64 characters, no wildcard, at most 16 names. The plugin loads only while the licence in force includes every feature it lists. Without them it stays installed and is listed as `skipped:unlicensed`, with the missing features named; it loads on its own once a licence that includes them is activated, and stops when that licence ends, without a restart. A daemon older than API 32 refuses the manifest on its `apiVersion` instead of loading the plugin without the check.
+
+Inside the plugin, call `ctx.license.entitled(feature)` before a paid action rather than at start-up only: the licence can change while the plugin runs. Which offer includes which feature is decided by the offer, not by the plugin.

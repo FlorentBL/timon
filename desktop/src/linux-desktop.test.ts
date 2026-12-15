@@ -97,6 +97,17 @@ test('the packaged entry claims the class Electron gives a packaged window: the 
   assert.equal(config.linux.executableName, undefined, 'the deb action names /opt/<productName>/<package name>');
 });
 
+test('the entry receives timon:// links, and never email links unasked', async () => {
+  for (const target of ['deb', 'appImage'] as const) {
+    const main = (await render(target)).get('Desktop Entry')!;
+    assert.equal(main.get('MimeType'), 'x-scheme-handler/timon;', target);
+    assert.match(main.get('Exec')!, / %U$/, 'the link reaches the shell as its last argument');
+  }
+  // mailto: is listed on macOS only, where a scheme must be declared before an app can ask for it.
+  const mac = (config.mac ?? {}) as { protocols?: { schemes: string[] }[] };
+  assert.deepEqual(mac.protocols?.flatMap((protocol) => protocol.schemes), ['mailto']);
+});
+
 test('from the sources on Linux the shell renames itself after the dev entry, nowhere else', () => {
   assert.equal(devShellName('linux', false), DEV_DESKTOP_ID);
   assert.equal(devShellName('linux', true), null, 'a package keeps its productName');

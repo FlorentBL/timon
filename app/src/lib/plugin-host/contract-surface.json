@@ -1,5 +1,5 @@
 {
-  "apiVersion": 24,
+  "apiVersion": 30,
   "clientContext": {
     "api": {
       "type": "function",
@@ -820,6 +820,10 @@
       "useChatMission": {
         "type": "export",
         "since": 24
+      },
+      "useStandaloneApp": {
+        "type": "export",
+        "since": 30
       }
     },
     "api.js": {

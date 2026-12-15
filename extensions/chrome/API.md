@@ -472,7 +472,89 @@ is in memory on the daemon, except the last label of each profile and the profil
 - **Tools** (same names and schemas as the separate "Timon in Chrome" extension, so existing instructions stay valid):
   `list_profiles`, `switch_profile` (answered by the daemon from the paired profiles; the choice is remembered per agent and
   account), then `tabs_context`, `tabs_create`, `tabs_close`, `navigate`, `get_page_text`, `read_page`, `find`, `computer`,
-  `form_input`, `javascript_exec` (run by the extension). The extension reads and acts through `chrome.debugger` only
+  `form_input`, `upload_file`, `handle_dialog`, `wait_for`, `downloads`, `console_messages`, `network_requests`, `javascript_exec` (run by the extension). `upload_file { tabId?, ref?, selector?, coordinate?, paths, method? }` (at most one of `ref`, `selector`, `coordinate`; the daemon's zod schema refuses two) receives
+  `paths` already validated by the daemon (real paths, plus `sizes`): a file input gets `DOM.setFileInputFiles`; any other element is clicked
+  with `Page.setInterceptFileChooserDialog` on, and the files go to the `backendNodeId` of `Page.fileChooserOpened` (10 s wait, interception
+  released in a `finally`). A drop zone with no ref (a clickable `div` that dropzone.js builds, so `read_page` shows nothing for it) is aimed at by `selector` (a CSS selector, run in the page and its open shadow roots, then in each readable iframe: the ref it gets reads `ref_f2_3` in a frame) or `coordinate` (pixels of the latest screenshot, converted like `computer`'s; `DOM.getNodeForLocation` says which frame is under the point, and `elementFromPoint` runs there with the point in that frame's viewport). Both turn into a ref (`refForSelector`, `refAtPoint` in `page-scripts.js`) and everything else goes as for a ref. `read_page` also gives a ref, as a `button`, to a clickable element (`cursor: pointer`, `onclick` or `tabindex`) whose text says drag, drop, déposer or glisser, or that holds an `input[type=file]`. `method: 'drop'` skips the click and, in `auto` too when no picker opens within the wait, drops the files on the element with
+  `Input.dispatchDragEvent` (`dragEnter`, `dragOver`, `drop`, `DragData.files` = the validated paths). The daemon refuses a bad path with `422 chrome_upload_refused`, and a Chrome on another computer with `409 upload_remote`.
+  **Page dialogs.** `src/agents/cdp.js` enables the page domain on attach and follows `Page.javascriptDialogOpening` / `Closed` per agent tab
+  (type, message, defaultPrompt, url). While one is open the tab's other tools fail at once with `A <type> dialog is open on this tab: "<message>". Answer it with handle_dialog (accept or dismiss) first.`
+  (a page's thread is blocked: `Runtime.evaluate` would never answer); an `Input.dispatch*` command stops waiting when a dialog opens, so a click that
+  opens one returns and says so. `handle_dialog { tabId?, action: 'accept'|'dismiss', prompt_text? }` is `Page.handleJavaScriptDialog`;
+  `prompt_text` is refused for a non-prompt dialog, when the question looks like a password or secret, and when a password field has the focus. The tab is
+  kept attached while a dialog is open (no idle detach). Tabs of other agents and of the person are never watched.
+  A frame of another site lives in a process and a debugger session of its own, which only reports page events once `Page.enable` is sent on it: `cdp.js` sends it on every
+  `Target.attachedToTarget` of an iframe (nested ones too), so a dialog opened from such a frame is seen like the page's. The dialog remembers the session it opened in (`dialog(tabId).sessionId`,
+  null for the page): `handle_dialog` sends `Page.handleJavaScriptDialog` there, a `Page.javascriptDialogClosed` of another session does not forget it, and a frame that detaches takes its dialog with it.
+  **Drag.** `computer` `left_click_drag { start_coordinate | start_ref, coordinate | ref }`: `mouseMoved`, `mousePressed`, ten `mouseMoved` steps, `mouseReleased`,
+  with `Input.setInterceptDrags` on (released in a `finally`): when Chrome reports `Input.dragIntercepted` (a native HTML5 drag), `dragEnter`, `dragOver` and `drop`
+  are dispatched at the end point with the intercepted data before the release.
+  **Iframes.** `read_page`, `find` and `get_page_text` read the main frame, then every iframe under it (nested ones included, at most 16, in document order),
+  each introduced by `[frame: <origin>]` (a frame with no address of its own, `about:srcdoc` or `about:blank`, whose origin Chrome reports as `://`, reads `[frame: same-origin (about:srcdoc)]`, `lib.js` `frameSiteOf`); `src/agents/cdp.js` `frames(tabId)` is the union of `Page.getFrameTree` (the frames of the page's process) and
+  of the tree of each session of a frame of another site, which `Target.setAutoAttach { autoAttach, flatten: true, filter: iframe only }` (made on attach, and in
+  each frame session for the frames inside it) reports with `Target.attachedToTarget` (the target id is the frame id; the frame is not in the page's own tree).
+  Each frame has an isolated world of its own (`Page.createIsolatedWorld` with its `frameId`, on its session), so a page function runs there like in the page.
+  A ref names its frame: `ref_15` is the main frame's, `ref_f2_15` the element `ref_15` of the frame numbered 2 (numbers are given when `read_page`, `find` or
+  `get_page_text` first list a frame, then stay for the life of the tab; the extension strips the prefix before the page function sees the ref). `computer`
+  (every action that takes a ref), `form_input`, `upload_file`, `scroll_to`, `left_click_drag` and `wait_for` accept them. A point inside a frame is turned into a point of the
+  page: `DOM.getFrameOwner` + `DOM.getBoxModel` (content quad) of the `<iframe>`, on the session of its parent, give its corner in the viewport of the parent's process root;
+  a frame of another process adds the offset of that root (recursively). Mouse events always go to the page, which routes them to the frame. `upload_file` sends
+  `DOM.describeNode` and `DOM.setFileInputFiles` on the session the element's frame lives in, and intercepts the file picker on that session
+  (the `Page.fileChooserOpened` event says which session it came from). **Access.** The origin of each frame (its address, else the origin it inherited) goes
+  through `access.check` like a page: a frame of a blocked site (or one the person refuses when asked) is not read, and its slot says so (`[frame: <origin>] not readable: <reason>`,
+  once per site); a ref of such a frame is refused. The password rule holds across frames: `type`, `key` and the prompt of `handle_dialog` check every frame for a focused
+  password field, `form_input` refuses it in any frame. Not covered: `javascript_exec` (main frame only), a CSS-transformed or scaled iframe (the offset assumes a 1:1 box).
+  **wait_for** `{ tabId?, text?, selector?, ref?, state?: 'visible'|'hidden', timeout_s? ≤ 60 (default 10) }`: at least one of `text` (case and spacing ignored, against the
+  rendered text), `selector` (CSS), `ref`; several must all hold. The extension checks four times a second (`waitProbe` in the page and in each readable iframe; `visible` means in
+  the layout, not `display: none` or `visibility: hidden`) and answers `Found: …` / `Gone: …` with the time waited, or `Timed out after N s: …` (a normal result, not an error). A bad
+  selector, an unknown ref or a refused frame fails at once. It fails at once while a dialog is open, and ends with the dialog's error if one opens while it waits. The daemon allows 120 s
+  per command, so 60 s leaves room for the checks.
+  **Feeds.** `get_page_text { tabId?, max_chars?, max_items? ≤ 500 }`. With two or more `<article>` elements in the document (open shadow roots included; an article inside another is part of it) the page is rendered
+  post by post, in the place of each article's raw text: `[n] <author> · <time[datetime]>`, then the link of the `time` element (its enclosing `<a>`), then the text (the `[data-testid=tweetText]`
+  blocks when there are some, a quoted post after `↳`; else the article's innerText). The author is the text pieces of `[data-testid=User-Name]`, else `[rel=author]`, `[itemprop=author]`, `.author`, `[data-author]`.
+  A post whose text is not found in the root's text (the root is not where the posts are) is added after it; when the root is itself an article, the body is the root. `max_items` keeps the first posts and the answer
+  says how many were left out. A page with a single article is returned as before. **Diagnosis** (15/11/2026 report: no post of an X search or profile): the root (`main, article, [role=main]`) holds the posts, but the tool
+  read the page as soon as the load event fired, when a timeline has drawn only its header or a progress bar (measured on a page built like X's: empty at the load, the header 400 ms later, the posts 1.5 s later); and a
+  list of posts came out as one block of lines with no author, date or link. The page script now says `pending` when it finds a feed's markers (`[role=feed]`, `[aria-label^=Timeline]`, `[aria-busy=true]`,
+  `[role=progressbar]`, `[data-testid=primaryColumn]`) and no post, or an empty script-built root (`#react-root`, `#root`, `#app`, `#__next`); `get_page_text` reads again every 300 ms for up to 5 s and says if the page
+  still looked empty. Not covered: a virtualized timeline only holds the posts near the viewport (scroll with `computer`, read again), and the real X was not tested (it needs a signed-in account).
+  **Downloads.** `downloads { tabId?, url? | ref?, timeout_s? ≤ 90 (default 30) }`: with a `url` or a `ref` it downloads and waits, with neither it lists (`src/agents/downloads.js`, state in `chrome.storage.session`). `chrome.downloads` does not say which tab
+  a download came from, so one is attributed to an agent when it asked for it (`downloads` with a `url` or `ref`: certain), or when it started at most 30 s after the agent last *acted* on a tab (`computer` but the screenshot,
+  `form_input`, `upload_file`, `javascript_exec`, `navigate`, `handle_dialog`, and each poll of `wait_for`; reading is not acting) AND comes from that tab's page: the referrer is the page (score 3), or on the page's
+  site (2), or the file's own address is (1). The best score wins; two agents at the same score, or none, mean nobody is told. `onChanged` keeps the state, name, error and size; `list` asks `downloads.search`
+  again for the running ones. The entries end with the agent's session (`stop`, `stopAll`). The list gives, per download: id, name, state (`in progress`, `complete`, `interrupted: <error> (<why>)`, or waiting for the
+  person when Chrome flagged the file as dangerous), size, final path and the page address without its query (a signed link is not read back). **Limits:** a download the person starts on the same site within
+  30 s of an agent's action on it is the agent's too; one that starts later (a slow export), or from a page whose referrer is stripped to another site, is missed; the person's other downloads and other agents' are never listed.
+  With a `url`, `downloads` takes the address (absolute, or relative to the tab's page) or the `ref` of a link (`refLink`: the `href` of its enclosing link, else the `src` of an image, video, audio or embed) and calls
+  `chrome.downloads.download { saveAs: false, conflictAction: 'uniquify' }` (with the person's cookies; no overwriting). The daemon's schema and the extension both refuse any scheme but http(s); `blob:` and `data:` are named in the
+  error, as they only exist in the page that made them. `access.check` runs on the address and then on `finalUrl` (a redirect): a refused one is cancelled, its file removed and its entry erased. The wait (250 ms polls) ends with the final path,
+  an error for an interruption, or an answer that says it goes on (`Still downloading…`, or `Not started…` when Chrome has not yet begun it: it only answers `download()` once it has the start of the file, which a slow
+  server holds back); the download is recorded as the agent's whenever it begins.
+  **Console and network (debugging a site).** `console_messages { tabId?, level?: 'error'|'warning'|'all' (default all), clear? }` (the newest 100 of the 300 kept; the answer says how many older ones are left out),
+  `network_requests { tabId?, filter?, type?, failed_only? }` (the newest 50 of the 500 kept) and, with an `id` (`'r12'`) and `body?`, the detail of one request, backed by `src/agents/debug.js` (pure, no Chrome API) fed by
+  `cdp.js`, which is still the only `chrome.debugger` user. **Console:** `Runtime.enable` and `Log.enable` are sent on attach (and in every frame session, as for `Page.enable`), so a tab is recorded from its
+  first use by the agent; `Runtime.consoleAPICalled`, `Runtime.exceptionThrown` and `Log.entryAdded` (CSP, CORS, failed loads, deprecations; the `javascript` and `worker` sources are dropped as the Runtime
+  domain already reports them) go to a ring buffer of 300 entries per tab, text cut at 1000 characters, with level (`error` for `error` and `assert`, `warning`, `info`), source (`console.log`, `exception`,
+  `network`, `security`…) and `url:line` (query string removed). Chrome replays its own console buffer on `Runtime.enable`, so a new attachment first empties the copy; `clear: true` also sends
+  `Runtime.discardConsoleEntries`. Oldest first. **Network:** `Network.enable` (with `maxTotalBufferSize` 5 MB and `maxResourceBufferSize` 1 MB) is sent only at the first `network_requests` on a tab, in the
+  page's session and in the sessions of cross-site iframes, because it makes Chrome report every request of the tab; the answer says that recording starts then and that earlier requests are not listed. A tab
+  that records is not idle-detached (a gap in the list would mislead), and a debugger detach (the person closing Chrome's banner) switches the recording off (the next call switches it on again and says so). Requests are
+  keyed by session + `requestId` (the same id in two sessions is two requests); a redirect closes the entry of its hop and opens another. 500 entries per tab, listed newest first as
+  `r12 GET 404 fetch 1.2 KB 85 ms <url> — <error>`; `filter` is matched against the address *as shown* (hidden values cannot be probed), `type` is the CDP resource type in lower case, `failed_only` is a
+  loading failure or a status of 400 and over. The detail gives status, type, size, timing, protocol, request and response headers, and the body the page sent. **Credentials** are replaced by
+  `[hidden]` before they are stored: the headers `Cookie`, `Set-Cookie`, `Authorization`, `Proxy-Authorization`, `WWW-Authenticate`, and any header, query or fragment parameter, whose name contains
+  `token`, `secret`, `passw…`, `session`/`sessid`, `credential`, `bearer`, `signature`, `cookie`, `csrf`, `xsrf`, `apikey`/`api-key`, `jwt`, `auth`/`oauth`, or is exactly `key`, `code`, `sig`, `sign`, `sid`, `otp`, `pin`, `pwd`
+  (`keyword` and `status` are not); the userinfo of an address; JWT-shaped strings and `Bearer` values anywhere (free text, paths); `name=value` / `"name":"value"` pairs and `<input name=… value=…>` in console
+  messages and bodies (for plain text only the unambiguous names, so that "status code: 404" survives). The extra-info events of Chrome, the only ones that carry real cookie values, are never read. The body
+  of the request the page sent (`postData`) is shown only when the address is not a sign-in (`login`, `signin`, `sign_in`, `auth`, `oauth`, `token`, `password`, `session`, `sso`, `2fa`…) and neither the page nor
+  one of its iframes holds a `type=password` field (`hasPasswordField`, open shadow roots included; a frame that cannot be asked counts as holding one), and is scrubbed even then. **Response body:**
+  `body: true` is `Network.getResponseBody` on the request's session, text only (`base64Encoded` is refused), capped at 20 000 characters, scrubbed, and refused for a sign-in address; `index.js` refuses it with
+  `Response bodies are switched off…` unless the person switched JavaScript on in the settings (the same switch as `javascript_exec`, off by default), before anything is fetched. All three tools run
+  `access.check` on the tab and see only the agent's own tabs. Nothing is written to disk: the buffers are emptied when the tab closes (`tabs.onRemoved`), on `stop` and on `stopAll`.
+  **Input in a window behind another one.** An agent's window is often behind the person's. Chrome treats it as occluded and holds each `Input.dispatch*` command until
+  an internal timer (about 5 s) fires: a click took 5 s and a ten-step drag up to a minute. `ensure` therefore sends `Emulation.setFocusEmulationEnabled { enabled: true }` once per attach
+  (measured: the delay was already there before the dialog and drag tools, at 1d077a3b a click made by `upload_file` took 5.1 s; with it a click is below 1 s, a drag below 5 s;
+  `e2e/agents.mjs` fails above those). The extension reads and acts through `chrome.debugger` only
   (`src/agents/cdp.js`: `inPage` runs a page function in an isolated world made with `Page.createIsolatedWorld`, `Input.*` for
   events, `Page.captureScreenshot`), never `chrome.scripting`, so a site needs no host permission. `navigate` with a `url` and no
   tab yet opens the agent's window and tab group first (as `tabs_create` would); the other tools say `No tab yet` and point at

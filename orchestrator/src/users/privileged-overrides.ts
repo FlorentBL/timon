@@ -24,10 +24,12 @@ import { auditRequest } from './audit-actor.js';
 import { isPersonAuth, requestHasPermission, forbidden } from './identity.js';
 import { isDeveloperAccount } from './agent-permissions.js';
 import { userAllows } from './permissions.js';
-import { catalogBackend, catalogClaimsModel, resolvedPermissionModeFor } from '../backends/catalog.js';
+import { catalogBackend, catalogClaimsModel, catalogListIsDiscovered, isPlausibleModelId, modelIsHidden, resolvedPermissionModeFor } from '../backends/catalog.js';
 import { implicitBackendName, defaultBackendName } from '../backends/index.js';
 import { accountInstanceRefusal } from '../backends/account-launch.js';
-import { loadConfig, storedComputerUseApps, storedComputerUseExcludedApps, type AgentConfig } from '../agent-config.js';
+import {
+  computerUseModeRank, isComputerUseMode, loadConfig, storedComputerUseApps, storedComputerUseExcludedApps, type AgentConfig, type ComputerUseMode,
+} from '../agent-config.js';
 import { delegationRefusal } from '../delegation-guard.js';
 import { getMcp, isGoogleMcpServer } from '../mcp.js';
 import { isInjectedMcpServer } from '../injected-mcp.js';
@@ -337,6 +339,13 @@ function backendRefusal(backend: string, authority: OverrideAuthority): string |
 
 function modelRefusal(backend: string, model: string): string | null {
   if (!catalogClaimsModel(backend, model)) {
+    // A discovered list (ACP) is one profile's answer at one moment, so a
+    // well-formed id it lacks may still be served: it is let through, with a
+    // warning. A model the user hid stays refused; fixed catalogues are untouched.
+    if (catalogListIsDiscovered(backend) && isPlausibleModelId(model) && !modelIsHidden(backend, model)) {
+      console.warn(`[models] ${model} is not in the discovered list of backend ${backend}; accepted, the agent decides whether it serves it`);
+      return null;
+    }
     return `model ${model} is not in the catalogue of backend ${backend}`;
   }
   return null;
@@ -599,6 +608,12 @@ export type WideningGrant = {
   computer_use_machine?: string | null;
 } | null;
 
+/** The default mode the agent holds, read as the config reads it: anything unknown is the foreground. */
+function heldMode(granted: WideningGrant): ComputerUseMode {
+  const mode = granted?.computer_use_mode;
+  return isComputerUseMode(mode) ? mode : 'foreground';
+}
+
 /**
  * A malformed screen control field, refused whoever calls: a grant lets a
  * widening through, never a value the config cannot hold.
@@ -617,8 +632,8 @@ function screenShapeRefusal(
     return `${label('computer_use_apps')} must be an array of strings or { app, mode } objects`;
   }
   const mode = wanted.computer_use_mode;
-  if (mode !== undefined && mode !== null && mode !== 'foreground' && mode !== 'background') {
-    return `${label('computer_use_mode')} must be 'foreground' or 'background'`;
+  if (mode !== undefined && mode !== null && !isComputerUseMode(mode)) {
+    return `${label('computer_use_mode')} must be 'foreground', 'virtual' or 'background'`;
   }
   return null;
 }
@@ -664,10 +679,11 @@ export function agentWideningRefusal(
   }
 
   // The applications the agent may act in: an agent's token can keep or narrow the list, never add to it,
-  // and never move an application from background to foreground (foreground takes the user's screen).
+  // and never move an application to a wider mode (background < virtual < foreground: the free pointer
+  // posts events to the application, the foreground takes the user's screen).
   const apps = wanted.computer_use_apps;
   if (Array.isArray(apps)) {
-    const grantedMode = granted?.computer_use_mode === 'background' ? 'background' : 'foreground';
+    const grantedMode = heldMode(granted);
     const held = new Map(storedComputerUseApps({ computer_use_apps: granted?.computer_use_apps as never, computer_use_mode: grantedMode })
       .map((entry) => [entry.app.toLowerCase(), entry.mode]));
     // A bare name inherits the default mode, which an agent cannot change either.
@@ -677,16 +693,16 @@ export function agentWideningRefusal(
         return `${label('computer_use_apps')} adds ${entry.app}: an agent's token cannot widen the applications an agent may control, whatever its account holds, unless its mission runs in bypassPermissions. `
           + 'A person edits the list from the Agents page of the app. Removing entries, or sending the list unchanged, is accepted';
       }
-      if (mode === 'background' && entry.mode === 'foreground') {
-        return `${label('computer_use_apps')} moves ${entry.app} from background to foreground: an agent's token cannot widen how an application is driven, whatever its account holds, unless its mission runs in bypassPermissions. `
-          + 'A person sets the mode from the Agents page of the app. Sending it unchanged, or moving it to background, is accepted';
+      if (computerUseModeRank(entry.mode) > computerUseModeRank(mode)) {
+        return `${label('computer_use_apps')} moves ${entry.app} from ${mode} to ${entry.mode}: an agent's token cannot widen how an application is driven, whatever its account holds, unless its mission runs in bypassPermissions. `
+          + 'A person sets the mode from the Agents page of the app. Sending it unchanged, or moving it to a stricter mode (background), is accepted';
       }
     }
   }
 
   // The mode decides whether the agent may take the user's screen, mouse and keyboard: a person changes it, or a mission in bypassPermissions.
   if (wanted.computer_use_mode !== undefined && wanted.computer_use_mode !== null) {
-    const current = granted?.computer_use_mode === 'background' ? 'background' : 'foreground';
+    const current = heldMode(granted);
     if (wanted.computer_use_mode !== current) {
       return `${label('computer_use_mode')} changes how the agent drives the screen: an agent's token cannot change it, whatever its account holds, unless its mission runs in bypassPermissions. `
         + 'A person sets it from the Agents page of the app. Sending it unchanged is accepted';

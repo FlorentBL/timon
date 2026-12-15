@@ -1,5 +1,5 @@
 {
-  "apiVersion": 24,
+  "apiVersion": 32,
   "members": {
     "accountProvider": {
       "type": "object",
@@ -14,6 +14,11 @@
       "type": "function",
       "arity": 1,
       "since": 15
+    },
+    "accountProvider.confirmEmail": {
+      "type": "function",
+      "arity": 1,
+      "since": 27
     },
     "accountProvider.findByEmail": {
       "type": "function",
@@ -776,6 +781,11 @@
       "arity": 0,
       "since": 10
     },
+    "license.entitled": {
+      "type": "function",
+      "arity": 1,
+      "since": 32
+    },
     "log": {
       "type": "object",
       "since": 1
@@ -1013,6 +1023,11 @@
       "type": "array",
       "since": 1
     },
+    "permissions.request": {
+      "type": "function",
+      "arity": 1,
+      "since": 26
+    },
     "permissionSource": {
       "type": "object",
       "since": 15
@@ -1021,6 +1036,16 @@
       "type": "function",
       "arity": 0,
       "since": 15
+    },
+    "permissionSource.explain": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "permissionSource.explainAll": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
     },
     "permissionSource.register": {
       "type": "function",
@@ -1074,6 +1099,30 @@
       "type": "function",
       "arity": 2,
       "since": 10
+    },
+    "projectMembership": {
+      "type": "object",
+      "since": 31
+    },
+    "projectMembership.access": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "projectMembership.enforced": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
+    },
+    "projectMembership.register": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "projectMembership.roles": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
     },
     "projects": {
       "type": "object",
@@ -1947,6 +1996,25 @@
       "arity": 2,
       "since": 1
     },
+    "storage.secrets": {
+      "type": "object",
+      "since": 31
+    },
+    "storage.secrets.delete": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "storage.secrets.get": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "storage.secrets.set": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
     "system": {
       "type": "object",
       "since": 10
@@ -1965,6 +2033,11 @@
       "type": "function",
       "arity": 1,
       "since": 10
+    },
+    "system.remoteExecution": {
+      "type": "function",
+      "arity": 0,
+      "since": 32
     },
     "traces": {
       "type": "object",
@@ -2264,6 +2337,7 @@
         "permissionsByAgent?": "((profileId: string) => boolean) | undefined",
         "appliesPermissionMode?": "boolean | undefined",
         "supportedPermissionModes?": "readonly string[] | undefined",
+        "unfencedOnlyModes?": "readonly string[] | undefined",
         "nestedSandbox?": "NestedSandboxDeclaration | undefined",
         "fenceUnixSockets?": "(() => boolean) | undefined",
         "thinkingControls?": "readonly (\"levels\" | \"budget\" | \"toggle\")[] | undefined",
@@ -2495,6 +2569,7 @@
         "discoverModels?": "((profile: ProfileRuntime) => Promise<Array<string | DiscoveredModel>>) | undefined",
         "permissionsByAgent?": "((profileId: string) => boolean) | undefined",
         "appliesPermissionMode?": "boolean | undefined",
+        "unfencedOnlyModes?": "readonly string[] | undefined",
         "nestedSandbox?": "NestedSandboxDeclaration | undefined",
         "fenceUnixSockets?": "(() => boolean) | undefined",
         "thinkingControls?": "readonly (\"levels\" | \"budget\" | \"toggle\")[] | undefined",
@@ -3235,6 +3310,11 @@
         "elicitation"
       ],
       "since": 22
+    },
+    "provider.HOST_REQUEST_CANCELLED": {
+      "type": "string",
+      "value": "host_request_cancelled",
+      "since": 27
     }
   },
   "kitTypes": {
@@ -3341,6 +3421,7 @@
         "byAgent?": "boolean | ((profileId: string) => boolean) | undefined",
         "appliesMode?": "boolean | undefined",
         "supportedModes?": "readonly (\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\")[] | undefined",
+        "unfencedOnlyModes?": "readonly (\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\")[] | undefined",
         "nestedSandbox?": "NestedSandboxDeclaration | undefined",
         "fenceUnixSockets?": "(() => boolean) | undefined"
       }
@@ -3957,7 +4038,7 @@
         "env?": "((spawn: BuildSpawnOpts) => Record<string, string>) | undefined",
         "launchArgs?": "((spawn: BuildSpawnOpts) => readonly string[]) | undefined",
         "oneShotEnv?": "Readonly<Record<string, string>> | undefined",
-        "sessionModes?": "Readonly<Partial<Record<\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\", string>>> | undefined",
+        "sessionModes?": "Readonly<Partial<Record<\"plan\" | \"default\" | \"acceptEdits\" | \"auto\" | \"dontAsk\" | \"bypassPermissions\", string | readonly string[]>>> | undefined",
         "extensionRequests?": "Readonly<Record<string, AcpExtensionHandler>> | undefined",
         "mcpHttp?": "\"announced\" | \"always\" | undefined",
         "mcpCatalog?": "\"full\" | \"compact\" | undefined"
@@ -4345,6 +4426,30 @@
         "|0": "\"delayed\"",
         "|1": "\"final-only\"",
         "|2": "\"live\""
+      }
+    }
+  },
+  "standaloneTypes": {
+    "PluginStandaloneDecl": {
+      "since": 30,
+      "signature": "PluginStandaloneDecl",
+      "members": {
+        "enabled": "boolean",
+        "route": "string",
+        "defaultName": "string",
+        "icon": "string",
+        "minSize?": "{ width: number; height: number; } | undefined",
+        "permissions": "PluginStandalonePermission[]"
+      }
+    },
+    "PluginStandalonePermission": {
+      "since": 30,
+      "signature": "PluginStandalonePermission",
+      "members": {
+        "|0": "\"alwaysOnTop\"",
+        "|1": "\"badge\"",
+        "|2": "\"notifications\"",
+        "|3": "\"tray\""
       }
     }
   }

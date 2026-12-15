@@ -7,6 +7,7 @@ import {
   isSelfMergePipeline,
   MAX_BLIND_QUOTA_DEATHS,
   MAX_SYSTEM_REQUEUES,
+  taskProjectOf,
   type MissionRow,
   type TaskInterruptionOutcome,
   type SeriesPlanLandingRecord,
@@ -37,9 +38,15 @@ import { formatBytes } from './storage-failure.js';
 import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
+import { accountBlock, accountHolds } from './users/account-access.js';
+import { isPluginOwner, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
+import { pluginActivity } from './plugins/plugin-activity.js';
+import { pluginInactiveRefusal } from './plugins/plugin-standby-store.js';
+import { projectWorkRefusal } from './users/project-work.js';
+import { permissionSourceHolder } from './users/permission-source.js';
 import { orchestratorForProject } from './main-agent.js';
 import { messageTime } from './message-dates.js';
-import { CONVENTION_ROLES, inheritedLlm, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, type RoleAgentPreview } from './agent-seed.js';
+import { CONVENTION_ROLES, inheritedLlm, judgeNamedAgent, namedAgentBelongs, previewRoleAgent, resolveRoleAgentPreview, roleForTaskType, roleSeedCwd, type RoleAgentPreview } from './agent-seed.js';
 import { evaluateDeps, repairWaitStall, type DepGate } from './merge-gate.js';
 import {
   describeInterruption,
@@ -51,7 +58,7 @@ import {
   type InterruptionDetail,
   type InterruptionReason,
 } from './interruption.js';
-import { MissionFenceBlockedError, MissionFenceRefusedError, profileLimits } from './resources.js';
+import { MissionFenceBlockedError, MissionFenceRefusedError, MissionRemoteExecutionRefusedError, profileLimits } from './resources.js';
 import { fenceMechanismName } from './fence-refusal.js';
 import { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from './code-gate.js';
 import { GIT_MISSING_MESSAGE, GIT_MISSING_REASON, GIT_TASK_TYPES, gitTaskRefusal } from './task-git.js';
@@ -163,6 +170,14 @@ export type TaskRouting = {
   role?: string;
   refusal?: RoleAgentPreview['refusal'];
   heldRole?: string;
+  /**
+   * Set when nobody of the task's project can run it: the named agent works
+   * outside the project and the role's agent neither exists nor can be seeded
+   * (the project has no folder). The dispatcher blocks the task with it rather
+   * than run it in the named agent's folder, where it would leave no diff and
+   * its review and merge would be skipped.
+   */
+  unroutable?: string;
 };
 
 export function resolveTaskRouting(task: TaskRow): TaskRouting {
@@ -183,15 +198,16 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
   const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
   const cfg = loadConfig(task.agent_name);
   const slug = taskProjectSlug(task, cfg);
+  if (task.strict_agent === 1) return strictRouting(task, slug);
   if (!slug) return asNamed;
   const role = roleFromTaskType(task.type);
   if (!CONVENTION_ROLES.has(role)) return asNamed;
 
   const spec = readRoleSpec(slug, task.type);
   const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
-  const projectCwd = dbApi.getProjectRow(slug.toLowerCase())?.cwd;
-  // An explicit workspace is authoritative when seeding a project role.
-  const cwd = (task.project && GIT_TASK_TYPES.includes(task.type) ? projectCwd : null) ?? cfg.cwd ?? projectCwd ?? null;
+  // Every type alike: a research or chore role seeded in a project-less lead's
+  // folder stays there for every later task of the project.
+  const cwd = roleSeedCwd(slug, task.project, cfg);
   // The pilot that assigns work to ITSELF is the case the role system
   // catches, not a choice of agent.
   const avoid = [creator?.agent_name];
@@ -199,14 +215,62 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
     ? resolveRoleAgentPreview(slug, role, { cwd, spec, named: task.agent_name, avoid, inherit: inheritedLlm(task.creator_mission_id) })
     : previewRoleAgent(slug, role, spec, { named: task.agent_name, avoid });
   if (!canonical) return asNamed;
-  // Seeding needs a folder: without one the dispatcher falls back on the named agent.
-  if (seed ? !existsSync(agentDir(canonical.agent)) : !canonical.exists && !cwd) return asNamed;
+  // Seeding needs a folder: without one the dispatcher falls back on the named
+  // agent, unless that agent works outside the project.
+  if (seed ? !existsSync(agentDir(canonical.agent)) : !canonical.exists && !cwd) {
+    const namedExists = existsSync(agentDir(task.agent_name));
+    if (namedExists && namedAgentBelongs(slug, task.project, cfg)) return asNamed;
+    const roleName = role === 'research' ? 'researcher' : role;
+    const named = namedExists ? `${task.agent_name} does not work in that project` : `${task.agent_name} does not exist`;
+    return {
+      ...asNamed,
+      unroutable: cwd
+        ? `The ${roleName} agent ${canonical.agent} of project "${slug}" could not be created, and ${named}. ` +
+          `Assign an agent of the project, then retry the task.`
+        : `Project "${slug}" has no registered folder, so its ${roleName} agent could not be created, and ` +
+          `${named}. Register the project's folder or assign one of its agents, then retry the task.`,
+    };
+  }
   return {
     agent: canonical.agent,
     source: canonical.source,
     role,
     ...(canonical.refusal ? { refusal: canonical.refusal } : {}),
     ...(canonical.heldRole ? { heldRole: canonical.heldRole } : {}),
+  };
+}
+
+/**
+ * A `strict_agent` task (TODO #1383): the agent it names, or nobody. No
+ * roles.json pinning, no role holder, no seeded agent: its author chose that
+ * agent and its tools were judged against it. The named agent must still be
+ * one the role system would honour (an agent of the task's project, neither an
+ * orchestrator nor the holder of another role); otherwise the task is
+ * unroutable and waits for a person to assign it to one.
+ */
+function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
+  const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
+  const fix = slug
+    ? `Assign it to an existing agent of project "${slug}" that can run a ${task.type} task, then retry the task.`
+    : 'Assign it to an existing agent, then retry the task.';
+  if (!existsSync(agentDir(task.agent_name))) {
+    return { ...asNamed, unroutable: `This task must run on ${task.agent_name} (strict agent), which does not exist: no agent is created for it. ${fix}` };
+  }
+  const role = roleFromTaskType(task.type);
+  if (!slug || !CONVENTION_ROLES.has(role)) return asNamed;
+  const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
+  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name]);
+  if ('agent' in verdict) return asNamed;
+  const why = verdict.refusal === 'other_project' ? `it does not belong to project "${slug}"`
+    : verdict.refusal === 'orchestrator' ? 'it is an orchestrator or the task\'s creator'
+    : verdict.refusal === 'other_role' ? `it holds the ${verdict.heldRole ?? 'another'} role`
+    : 'it does not exist';
+  return {
+    ...asNamed,
+    role,
+    refusal: verdict.refusal,
+    ...(verdict.heldRole ? { heldRole: verdict.heldRole } : {}),
+    unroutable: `This task must run on ${task.agent_name} (strict agent), but ${why}: it is not handed to another agent. ${fix}`,
   };
 }
 
@@ -265,14 +329,17 @@ function findOrchestratorName(task?: TaskRow): string | null {
  * halves of the lineage then named different agents, and the wake-loop
  * ping-ponged the series between them (2026-10-01, 14 wake missions).
  */
-export function taskOrchestrator(task: TaskRow): { agent: string | null; missionId: string | null } {
+export function taskOrchestrator(
+  task: TaskRow,
+  linkedMissionId: string | null = null,
+): { agent: string | null; missionId: string | null } {
   const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
-  if (creator) return { agent: creator.agent_name, missionId: creator.id };
+  if (creator && creator.id !== linkedMissionId) return { agent: creator.agent_name, missionId: creator.id };
   // A creator id that names no mission is dropped, not kept: keeping it would
   // pair the fallback agent with a mission of nobody we know, and the two
   // halves of the lineage would disagree again.
   const agent = findOrchestratorName(task);
-  return { agent, missionId: fallbackOrchestratorMission(agent) };
+  return { agent, missionId: fallbackOrchestratorMission(agent, linkedMissionId) };
 }
 
 /**
@@ -281,10 +348,16 @@ export function taskOrchestrator(task: TaskRow): { agent: string | null; mission
  * longer exists: legacy tasks, or created outside an orchestrator mission). Best-effort: the orchestrator's
  * running mission, otherwise its most recent one. Returns null if no
  * mission is known.
+ *
+ * `linkedMissionId` is the mission the lineage is being written for, and is
+ * never a candidate. A task given to the orchestrator agent itself is spawned
+ * BEFORE its lineage is set, so the orchestrator's most recent running mission
+ * is that very mission: picking it made the mission its own parent, and every
+ * delegation downstream was then refused as a cycle.
  */
-function fallbackOrchestratorMission(orchestratorName: string | null): string | null {
+function fallbackOrchestratorMission(orchestratorName: string | null, linkedMissionId: string | null): string | null {
   if (!orchestratorName) return null;
-  const missions = dbApi.listMissions(20, [orchestratorName]);
+  const missions = dbApi.listMissions(20, [orchestratorName]).filter((m) => m.id !== linkedMissionId);
   const running = missions.find((m) => m.status === 'running');
   return (running ?? missions[0])?.id ?? null;
 }
@@ -687,12 +760,44 @@ function reviewWorktreeOf(task: TaskRow): WorktreeInfo | null {
   return null;
 }
 
+function taskProjectCwd(task: TaskRow): string | null {
+  return task.project ? dbApi.getProjectRow(task.project)?.cwd ?? null : null;
+}
+
+/**
+ * Where a code or merge task's worktree may be cut from, best first: the folder
+ * of the agent that RUNS the task when it lies in the task's project, then the
+ * project's root. Never the named agent's alone: a project-less lead that names
+ * itself is rerouted to the project's role agent, and the lead's folder is no
+ * repository, so the task got no worktree and its review and merge were
+ * skipped. A role agent seeded in a wrong folder before that fix still gets a
+ * worktree of its project's repository.
+ */
+function worktreeSources(task: TaskRow, runningAgent: string): string[] {
+  const running = agentCwd(runningAgent);
+  const out: string[] = [];
+  if (running && !taskWorkspaceRefusal({ project: task.project, agent_name: runningAgent }, running)) out.push(running);
+  const projectCwd = taskProjectCwd(task);
+  if (projectCwd && !out.includes(projectCwd)) out.push(projectCwd);
+  return out;
+}
+
+/** The first of {@link worktreeSources} that is a git repository; null when none
+ *  is, or when git did not answer (the task then waits, cf. `probeAgentRepo`). */
+async function worktreeSourceRepo(task: TaskRow, runningAgent: string): Promise<string | null> {
+  for (const cwd of worktreeSources(task, runningAgent)) {
+    if (await probeAgentRepo(task, cwd)) return cwd;
+    if (gitUnreachable.get(task.id) === cwd) return null;
+  }
+  return null;
+}
+
 function worktreeFailure(err: unknown): string {
   const e = err as Error & { stderr?: string };
   return ((e.stderr ?? '').trim() || e.message || 'git worktree add failed').slice(-300);
 }
 
-export async function resolveWorktree(task: TaskRow): Promise<WorktreeInfo | null> {
+export async function resolveWorktree(task: TaskRow, runningAgent: string = task.agent_name): Promise<WorktreeInfo | null> {
   // Reviews always resolve through their parent below, including on retries.
   // If everything is already in DB (re-spawn), rebuild the info without
   // recreating the worktree. sourceRepo = agent's cfg.cwd at re-spawn
@@ -702,8 +807,8 @@ export async function resolveWorktree(task: TaskRow): Promise<WorktreeInfo | nul
   // fall back to normal creation, which reattaches to the branch if it
   // survived and so doesn't lose already-committed work.
   if (task.type !== 'review' && task.worktree_path && task.branch_name && task.base_branch && existsSync(task.worktree_path)) {
-    const cfg = loadConfig(task.agent_name);
-    if (cfg.cwd) {
+    const source = worktreeSources(task, runningAgent)[0] ?? agentCwd(task.agent_name);
+    if (source) {
       // Refresh onto the base BEFORE handing control back to the agent.
       // A worktree is created on the FIRST spawn and reused afterward: a
       // task that iterates (`[iter:2]`, `[iter:3]`) or that gets
@@ -714,27 +819,27 @@ export async function resolveWorktree(task: TaskRow): Promise<WorktreeInfo | nul
       // still preferable to not launching it at all.
       lastRefresh.delete(task.id);
       const outcome = await refreshWorktreeBase(task.worktree_path, task.base_branch);
-      await prepareWorktreeDependencies(cfg.cwd, task.worktree_path);
+      await prepareWorktreeDependencies(source, task.worktree_path);
       recordRefresh(task.id, task.base_branch, outcome);
       return {
         taskId: task.id,
         path: task.worktree_path,
         branch: task.branch_name,
         base: task.base_branch,
-        sourceRepo: cfg.cwd,
+        sourceRepo: source,
       };
     }
   }
 
   if (task.type === 'code') {
-    const cfg = loadConfig(task.agent_name);
-    if (!cfg.cwd || !(await probeAgentRepo(task, cfg.cwd))) return null;
+    const repo = await worktreeSourceRepo(task, runningAgent);
+    if (!repo) return null;
     try {
       // The task's explicit base if it carries one: without it,
       // `createWorktree` falls back on the CURRENT branch of the shared repo, which
       // may be another agent's — and the `code-self` merge then lands
       // on their work (evening of 2026-09-05).
-      const info = await createWorktree(task.id, cfg.cwd, task.base_branch ?? undefined);
+      const info = await createWorktree(task.id, repo, task.base_branch ?? undefined);
       dbApi.setTaskWorktree(task.id, info.path, info.branch, info.base);
       console.log(`[dispatcher] worktree ${info.path} (branch=${info.branch}) for task ${task.id}`);
       return info;
@@ -755,15 +860,15 @@ export async function resolveWorktree(task: TaskRow): Promise<WorktreeInfo | nul
   // 2026-08-20). It now does everything on its own; `main` only advances
   // via a final fast-forward, under lock.
   if (task.type === 'merge') {
-    const cfg = loadConfig(task.agent_name);
-    if (!cfg.cwd || !(await probeAgentRepo(task, cfg.cwd))) return null;
+    const repo = await worktreeSourceRepo(task, runningAgent);
+    if (!repo) return null;
     try {
       // Own base, else the one its code task(s) were created with. The shared
       // repo's active branch is the LAST resort: it is whatever the user is
       // working on, and a merge landing there is a merge on the wrong branch
       // (18/10/2026, SDK API 10 series).
-      const base = task.base_branch ?? inheritedBase(task) ?? (await currentBranch(cfg.cwd)) ?? 'main';
-      const info = await createWorktree(task.id, cfg.cwd, base, `timon/merge/${task.id}`);
+      const base = task.base_branch ?? inheritedBase(task) ?? (await currentBranch(repo)) ?? 'main';
+      const info = await createWorktree(task.id, repo, base, `timon/merge/${task.id}`);
       dbApi.setTaskWorktree(task.id, info.path, info.branch, base);
       // Idempotent: on re-spawn the worktree already exists and may date
       // from an earlier `main` — same refresh as for a coder, reported the same.
@@ -1088,6 +1193,91 @@ function blockTask(task: TaskRow, reason: string, message: DaemonMessage): void 
   dbApi.updateTaskStatus(task.id, 'BLOCKED', { blockedReason: reason, blockedReasonCode: message });
 }
 
+/** The right a task was queued under (`POST /api/tasks`, a routine, a trigger's `task` action). */
+export const TASK_QUEUE_PERMISSION = 'kanban:write';
+
+/** Tasks already reported as waiting for their account, so the log says it once. */
+const ownerWaitLogged = new Set<string>();
+
+function ownerWait(task: TaskRow, why: string): true {
+  if (!ownerWaitLogged.has(task.id)) {
+    ownerWaitLogged.add(task.id);
+    console.log(`[dispatcher] task ${task.id} waiting: ${why}`);
+  }
+  return true;
+}
+
+/**
+ * A task a plugin queued (owner `plugin:<id>`) starts only while that plugin
+ * is active: the check at creation (`tasks-facade.ts`) says nothing about the
+ * moment the task runs, and a plugin disabled or no longer covered by the
+ * licence in between must not keep spending the subscriptions (TODO #1378).
+ * Blocked with `plugin_inactive`, which the plugin's reactivation puts back
+ * in the queue (`plugin-standby.ts`). While the plugins are still loading at
+ * boot, nothing is known: the task waits. `true` when it must not start.
+ */
+export function pluginHold(task: TaskRow): boolean {
+  if (!isPluginOwner(task.owner_user_id)) return false;
+  const pluginId = task.owner_user_id.slice(PLUGIN_OWNER_PREFIX.length);
+  const activity = pluginActivity(pluginId);
+  if (activity === 'active') return false;
+  if (activity === 'loading') return ownerWait(task, 'the plugins are still loading');
+  ownerWaitLogged.delete(task.id);
+  const refusal = pluginInactiveRefusal(pluginId);
+  blockTask(task, refusal.text, refusal.code);
+  return true;
+}
+
+/**
+ * A task queued in an account's name, decided at the moment it would start,
+ * not at the moment it was queued:
+ *  - the account is disabled: blocked, with the reason — a person enables the
+ *    account or hands the task over;
+ *  - it no longer holds the right that queued the task: blocked too;
+ *  - the licence no longer serves it: the task waits, untouched, and starts
+ *    once the licence is back (a suspension preserves everything);
+ *  - no plugin provides rights right now (the Multi-user plugin reloading or
+ *    turned off while the account provider is still held): no right can be
+ *    read, so none was withdrawn — the task waits too, rather than being
+ *    blocked for a person to put back;
+ *  - it may no longer launch work on the task's project (removed from it, or
+ *    lowered to reader): blocked; while no plugin names the members, it waits.
+ * `true` when the task must not start this tick.
+ */
+export function ownerHold(task: TaskRow): boolean {
+  const block = accountBlock(task.owner_user_id);
+  if (block === 'suspended') return ownerWait(task, 'the licence no longer serves the account it runs for');
+  if (block === 'inactive') {
+    ownerWaitLogged.delete(task.id);
+    blockTask(task,
+      'The account this task runs for is disabled: it was not started. Enable the account, or give the task to another account, then put it back in the queue.',
+      daemonMessage('task_owner_inactive'));
+    return true;
+  }
+  if (!accountHolds(task.owner_user_id, TASK_QUEUE_PERMISSION)) {
+    if (permissionSourceHolder() === null) return ownerWait(task, 'no plugin provides account rights right now');
+    ownerWaitLogged.delete(task.id);
+    blockTask(task,
+      `The account this task runs for no longer holds ${TASK_QUEUE_PERMISSION}: it was not started. Give the right back, or give the task to another account, then put it back in the queue.`,
+      daemonMessage('task_owner_lacks_right', { permission: TASK_QUEUE_PERMISSION }));
+    return true;
+  }
+  // Removed from the task's project (or lowered to reader) since the task was
+  // queued: the card stays in the project's history, nothing runs in that
+  // account's name there.
+  const project = projectWorkRefusal(task.owner_user_id, taskProjectOf(task));
+  if (project === 'wait') return ownerWait(task, 'no plugin names the project members right now');
+  if (project === 'left') {
+    ownerWaitLogged.delete(task.id);
+    blockTask(task,
+      'The account this task runs for may no longer launch work on its project: it was not started. Give the account its access to the project back, or give the task to another member, then put it back in the queue.',
+      daemonMessage('task_owner_left_project'));
+    return true;
+  }
+  ownerWaitLogged.delete(task.id);
+  return false;
+}
+
 /**
  * How the chain lands, read up the `deps` like `inheritedBase`: the first task
  * that carries an `integration_mode` or a `base_ref`. A `code-group` final merge
@@ -1359,8 +1549,9 @@ export async function blockIfBaseUnavailable(task: TaskRow): Promise<boolean> {
 /**
  * A `code` or `merge` task of a git repository that got no worktree is BLOCKED
  * (true), never spawned: without `cwdOverride` its mission would run in the
- * agent's folder, the checkout every other agent shares. Both the assigned
- * agent's folder and the one of the agent that will really run it count. When
+ * agent's folder, the checkout every other agent shares. The assigned agent's
+ * folder, the one of the agent that will really run it and the task's project
+ * root all count. When
  * git did not answer in time, it also returns true but leaves the task PENDING.
  */
 export async function blockIfSharedCheckout(
@@ -1371,7 +1562,10 @@ export async function blockIfSharedCheckout(
   const unreachable = gitUnreachable.get(task.id);
   gitUnreachable.delete(task.id);
   if (wt || (task.type !== 'code' && task.type !== 'merge')) { gitWaitLogged.delete(task.id); return false; }
-  const cwds = [...new Set([agentCwd(task.agent_name), agentCwd(runningAgent)])];
+  // The project's root counts too: when both agents sit outside any repository
+  // (a project-less lead, a role agent seeded in its folder), the task would
+  // otherwise start without a worktree and its review and merge be skipped.
+  const cwds = [...new Set([agentCwd(task.agent_name), agentCwd(runningAgent), taskProjectCwd(task)])];
   let inRepository = false;
   let unknownCwd = unreachable;
   for (const cwd of cwds) {
@@ -1387,6 +1581,13 @@ export async function blockIfSharedCheckout(
   if (!inRepository) return false;
   const cause = worktreeFailures.get(task.id) ?? 'no worktree could be prepared';
   worktreeFailures.delete(task.id);
+  // The row this pass read may be stale: another pass, or a person, may have
+  // taken the task meanwhile. Blocking it then would stop a running mission's
+  // task (TODO #1350); this pass only launches nothing.
+  if (dbApi.getTask(task.id)?.status !== 'PENDING') {
+    console.log(`[dispatcher] task ${task.id} skipped: no worktree here (${cause}), and the task is no longer PENDING`);
+    return true;
+  }
   const reason =
     `No worktree for this ${task.type} task (${cause}). It was not started: in the agent's own ` +
     `folder it would write to the checkout every agent shares. Fix the cause, then retry the task.`;
@@ -1423,14 +1624,17 @@ const DISPATCHER_TASK_SKILL = 'timon-task';
  * The author is read from `creator_mission_id`: the task route stores a mission
  * there only for a mission's own token (or one an unrestricted caller names),
  * and the daemon's follow-up tasks inherit it from the task they follow. A task
- * without one was written by a person, a routine or a trigger, and starts as
- * before.
+ * without one was written by a person, a plugin, a routine or a trigger: its
+ * extras were judged at creation against the agent it names, so it starts as
+ * before while that agent runs it. Rerouted, it runs on another agent nobody
+ * judged them against, whoever the author: judged again here (TODO #1383).
  */
 export function taskExtrasRefusal(
-  task: Pick<TaskRow, 'creator_mission_id' | 'extra_allowed_tools' | 'extra_mcp_servers' | 'extra_skills'>,
+  task: Pick<TaskRow, 'creator_mission_id' | 'agent_name' | 'extra_allowed_tools' | 'extra_mcp_servers' | 'extra_skills'>,
   agentName: string,
 ): string | null {
-  if (!task.creator_mission_id) return null;
+  const rerouted = agentName !== task.agent_name;
+  if (!task.creator_mission_id && !rerouted) return null;
   // Stored by the route as a JSON list; a malformed value is read as none,
   // exactly as the spawn below reads it.
   const stored = (raw: string | null): string[] | undefined => {
@@ -1451,7 +1655,7 @@ export function taskExtrasRefusal(
   const refusal = spawnWideningRefusal(extras, config, agentName);
   // The route let a mission in bypassPermissions write them (`bypassMissionGrant`):
   // judged again on that mission's live mode, as the route would judge it now.
-  return refusal && bypassMissionGrant(task.creator_mission_id) ? null : refusal;
+  return refusal && task.creator_mission_id && bypassMissionGrant(task.creator_mission_id) ? null : refusal;
 }
 
 /**
@@ -1462,11 +1666,11 @@ export function taskExtrasRefusal(
 export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
   const refusal = taskExtrasRefusal(task, agentName);
   if (!refusal) return false;
-  const reason = `An agent's mission wrote this task, and its extras would give agent "${agentName}" more than it holds: ${refusal}. `
+  const reason = `The extras of this task would give agent "${agentName}", which runs it, more than it holds: ${refusal}. `
     + `Remove these extras from the task, or grant them to "${agentName}" first, then retry the task.`;
   console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${reason}`);
   dbApi.insertAuditLog({
-    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : null,
+    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : task.owner_user_id ?? null,
     actor: 'api-token',
     action: 'task.override_denied',
     target: `task:${task.id} agent:${agentName} — ${refusal}`,
@@ -1476,6 +1680,42 @@ export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
     blockedReasonCode: daemonMessage('task_extras_widen', { agent: agentName, refusal }),
   });
   return true;
+}
+
+/**
+ * Last check before a task's mission, once its routing and its quota redirect
+ * are settled (TODO #1383): the agent that will run it must not belong to
+ * another project. The routing already keeps to the project for the roles it
+ * manages; this catches what it hands over as named — a doc task, a custom
+ * type, a task written before those rules — whatever path produced it. An
+ * agent with no project is install-wide (the main agent, a librarian across
+ * projects) and passes.
+ */
+export function blockIfAgentOutsideProject(task: TaskRow, agentName: string): boolean {
+  const slug = taskProjectSlug(task, loadConfig(task.agent_name));
+  if (!slug) return false;
+  const agentProject = (() => { try { return loadConfig(agentName).project ?? null; } catch { return null; } })();
+  if (agentProject && agentProject.toLowerCase() !== slug.toLowerCase()) {
+    const reason = `Agent "${agentName}", which would run this task, belongs to project "${agentProject}", not to the task's project "${slug}": `
+      + `the mission was not started. Assign the task to an agent of "${slug}", then retry the task.`;
+    blockTask(task, reason, daemonMessage('task_agent_outside_project', { agent: agentName, agentProject, project: slug }));
+    return true;
+  }
+  // `ownerHold` asked about the task's project; an install-wide agent placed by
+  // its folder works in the project that folder belongs to, which the task's
+  // account must be allowed to launch work on too.
+  const effectiveProject = taskProjectOf({ project: null, agent_name: agentName });
+  if (!effectiveProject || effectiveProject.toLowerCase() === slug.toLowerCase()) return false;
+  const refusal = projectWorkRefusal(task.owner_user_id, effectiveProject);
+  if (refusal === 'wait') return ownerWait(task, 'no plugin names the project members right now');
+  if (refusal === 'left') {
+    blockTask(task,
+      `Agent "${agentName}", which would run this task, works in project "${effectiveProject}", where the account this task runs for may not launch work: `
+        + 'it was not started. Give the task to an agent of its own project, or the account its access back, then retry the task.',
+      daemonMessage('task_owner_left_project'));
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1598,13 +1838,43 @@ function readyIds(candidates: readonly TaskRow[]): string[] {
   return candidates.filter((t) => !isMirrorTask(t) && depsGate(t).ok).map((t) => t.id);
 }
 
-async function dispatch(): Promise<void> {
-  const tick = new DispatchWaitTick();
-  try {
-    await dispatchTick(tick);
-  } finally {
-    tick.publish();
+/** The dispatch pass running, if any, and when it started. */
+let dispatchInFlight: { pass: Promise<void>; startedAt: number } | null = null;
+/** Past this, a pass is taken for stuck and no longer holds the next ones back. */
+export const DISPATCH_PASS_STUCK_MS = 30 * 60_000;
+
+/**
+ * One dispatch pass at a time. A pass awaits git for each task it launches
+ * (worktree checkout, dependency links, a fetch of the integration base), so a
+ * burst of tasks outlasts the interval; the next tick then read the same queue
+ * and prepared the worktree of a task the running pass was preparing, and the
+ * loser blocked it with `task_worktree_unavailable` (TODO #1350). A tick that
+ * finds a pass running joins it: the tick after it picks up what is left.
+ * A pass stuck on an await that never settles must not stop dispatching for
+ * good: past {@link DISPATCH_PASS_STUCK_MS} a new one starts beside it, the
+ * per-task worktree queue and the reservation keeping them apart.
+ */
+export function dispatch(now = Date.now()): Promise<void> {
+  if (dispatchInFlight) {
+    if (now - dispatchInFlight.startedAt < DISPATCH_PASS_STUCK_MS) {
+      console.log('[dispatcher] tick skipped: the previous pass is still running');
+      return dispatchInFlight.pass;
+    }
+    console.warn(`[dispatcher] the pass started ${Math.round((now - dispatchInFlight.startedAt) / 60_000)} min ago has not ended: starting a new one`);
   }
+  const tick = new DispatchWaitTick();
+  const pass = (async () => {
+    try {
+      await dispatchTick(tick);
+    } finally {
+      tick.publish();
+    }
+  })();
+  const entry = { pass, startedAt: now };
+  dispatchInFlight = entry;
+  const release = (): void => { if (dispatchInFlight === entry) dispatchInFlight = null; };
+  void pass.then(release, release);
+  return pass;
 }
 
 async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
@@ -1680,6 +1950,9 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       lastWaitLogged.delete(task.id);
       continue;
     }
+    // Work queued in an account's name runs only while that account may act,
+    // and still holds the right that queued it; a plugin's, while the plugin is active.
+    if (pluginHold(task) || ownerHold(task)) continue;
     // MERGE LOCK: only one merger at a time per repo. Merges all
     // converge onto the same `main`; two in parallel means two agents
     // stepping on each other while integrating, and one ends up
@@ -1735,6 +2008,11 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
     if (blockIfTaskWorkspaceMismatch(task)) continue;
     const brief = `${task.title}${task.description ? '\n\n' + task.description : ''}`;
     const routing = resolveTaskRouting(task);
+    if (routing.unroutable) {
+      console.warn(`[dispatcher] task ${taskId} → BLOCKED: ${routing.unroutable}`);
+      dbApi.updateTaskStatus(taskId, 'BLOCKED', { blockedReason: routing.unroutable });
+      continue;
+    }
     const effectiveAgentName = routing.agent;
     const rerouted = effectiveAgentName !== task.agent_name;
     let claimed: TaskRow | null = null;
@@ -1774,6 +2052,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           planGroup: task.plan_group,
           fromModel: spec.model ?? loadConfig(effectiveAgentName).model ?? null,
           ownerUserId: task.owner_user_id ?? null,
+          declaredOnly: task.strict_agent === 1,
         },
         // Fallback set explicitly on THIS task at creation — takes
         // priority over the series rule and the global setting (cf.
@@ -1792,6 +2071,9 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           `(planned backend ${cooldownReason(spec.backend ?? loadConfig(effectiveAgentName).backend)})`,
         );
       }
+      // Routing and redirect settled: the agent that runs it, not the one it
+      // names, must work in the task's project. Before the worktree exists.
+      if (blockIfAgentOutsideProject(task, effectiveAgentName)) continue;
       // Checked on the FINAL backend (a quota fallback may land on one that
       // cannot) and BEFORE `resolveWorktree`, which creates the worktree and
       // its branch: a refusal after it would leave both behind.
@@ -1813,7 +2095,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       // where it is and how to commit/cleanup properly.
       const currentTask = dbApi.getTask(taskId);
       if (currentTask?.status !== 'PENDING' || worktreeIsDetaching(currentTask.worktree_path)) continue;
-      const wt = await resolveWorktree(currentTask);
+      const wt = await resolveWorktree(currentTask, effectiveAgentName);
       // A git task the dispatcher could not give a worktree would start in the
       // agent's own folder: the shared checkout every other agent writes to.
       if (await blockIfSharedCheckout(task, wt, effectiveAgentName)) continue;
@@ -1920,7 +2202,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       // orchestrator's wake-up will resume with the project's context. The
       // project's orchestrator is only a fallback for tasks with no creator
       // (see taskOrchestrator).
-      const lineage = taskOrchestrator(task);
+      const lineage = taskOrchestrator(task, missionId);
       dbApi.setMissionLineage(missionId, {
         parentMissionId: lineage.missionId,
         parentAgent: lineage.agent,
@@ -1964,6 +2246,13 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       if (err instanceof MissionFenceBlockedError) {
         spawnFailures.delete(taskId);
         blockOnFenceRefusal(task, err);
+        continue;
+      }
+      // Another machine placed it and this one cannot fence it fully: no replay does
+      // better until the machine or its setting changes. A plain block with the cause.
+      if (err instanceof MissionRemoteExecutionRefusedError) {
+        spawnFailures.delete(taskId);
+        blockOnRemoteExecutionRefusal(task, err);
         continue;
       }
       // `enforce` without a fence refuses every launch the same way until
@@ -2027,6 +2316,15 @@ export function blockOnFenceRefusal(task: TaskRow, err: MissionFenceBlockedError
   });
 }
 
+/** The block a remote task this machine cannot fence fully leads to (`remote-execution.ts`). */
+export function blockOnRemoteExecutionRefusal(task: TaskRow, err: MissionRemoteExecutionRefusedError): void {
+  console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${err.message}`);
+  dbApi.updateTaskStatus(task.id, 'BLOCKED', {
+    blockedReason: `${err.message} The mission was not started.`,
+    blockedReasonCode: daemonMessage('task_remote_execution_refused', { reason: err.reason, machine: err.machine }),
+  });
+}
+
 /** The block a spawn refused by the quota guard leads to. Leaves the same way as a
  *  mission that died of it: `requeueBackendBlockedTasks`, or the series moving. */
 function blockOnRefusedSpawn(task: TaskRow, backend: string): void {
@@ -2076,7 +2374,10 @@ function moveOverloadedTask(task: TaskRow): void {
   const from = spec.backend ?? config.backend;
   const target = fallbackFor(
     from,
-    { seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null, ownerUserId: task.owner_user_id ?? null },
+    {
+      seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null,
+      ownerUserId: task.owner_user_id ?? null, declaredOnly: task.strict_agent === 1,
+    },
     { backend: task.fallback_backend_override, model: task.fallback_model_override },
   );
   if (!target) {
@@ -2679,6 +2980,7 @@ export function requeueBackendBlockedTasks(now = Date.now()): number {
           planGroup: task.plan_group,
           fromModel: spec.model ?? cfg.model ?? null,
           ownerUserId: task.owner_user_id ?? null,
+          declaredOnly: task.strict_agent === 1,
         },
         { backend: task.fallback_backend_override, model: task.fallback_model_override },
         reopened ? reopensAt : null,

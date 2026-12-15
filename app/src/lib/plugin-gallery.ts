@@ -357,6 +357,30 @@ export function mediaSlides(plugin: { coverUrl: string | null; screenshots: read
   return out;
 }
 
+/**
+ * A manifest setting carries one `label`, which authors often write as a
+ * sentence plus its fine print ("Google client ID (optional…). Leave empty
+ * to…"). The sheet reads better with the first sentence as the title and the
+ * rest as secondary text. A full stop inside brackets, or in a short Latin
+ * abbreviation, is not a sentence end.
+ */
+export function splitSettingLabel(label: string): { title: string; detail: string | null } {
+  const text = label.trim();
+  let depth = 0;
+  for (let i = 0; i < text.length - 1; i += 1) {
+    const char = text[i];
+    if (char === '(' || char === '[') depth += 1;
+    else if ((char === ')' || char === ']') && depth > 0) depth -= 1;
+    else if (char === '.' && depth === 0 && /\s/.test(text[i + 1] ?? '')) {
+      const before = text.slice(0, i);
+      if (/(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf)$/i.test(before)) continue;
+      const detail = text.slice(i + 1).trim();
+      if (before.trim() && detail) return { title: before.trim(), detail };
+    }
+  }
+  return { title: text.replace(/\.$/, ''), detail: null };
+}
+
 export function containedEntries<T extends { id: string }>(
   contains: readonly string[],
   catalog: readonly T[],

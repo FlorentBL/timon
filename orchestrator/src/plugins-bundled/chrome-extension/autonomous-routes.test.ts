@@ -3,7 +3,7 @@
  * paths that must pass (routing to the profile, the remembered choice, no silent fallback, the deadline).
  * Witness server on 127.0.0.1:0, never :3000.
  */
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -179,6 +179,182 @@ test('autonomous: input is validated, and an unknown tool is refused before anyt
   assert.equal((await call('POST', '/api/chrome-agent/call', { bearer: agentToken, body: { tool: 'tabs_context', extra: 1 } })).status, 400);
   assert.equal((await call('POST', '/api/chrome-extension/autonomous/presence', { bearer: token, body: { label: 'x' } })).status, 400);
   assert.equal(stream.got.length, 0);
+  stream.off();
+});
+
+test('autonomous: handle_dialog and left_click_drag are validated, forwarded as sent, and refused to anonymous callers', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('handle_dialog', {})).status, 400);
+  assert.equal((await agentCall('handle_dialog', { action: 'ignore' })).status, 400);
+  assert.equal((await agentCall('handle_dialog', { action: 'accept', prompt_text: 5 })).status, 400);
+  assert.equal((await agentCall('computer', { action: 'left_click_drag', start_coordinate: [1] })).status, 400);
+  assert.equal((await agentCall('upload_file', { ref: 'ref_1', paths: ['/x'], method: 'teleport' })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'handle_dialog', args: { action: 'accept' } } })).status, 401);
+
+  const answering = agentCall('handle_dialog', { action: 'accept', prompt_text: 'Ada' });
+  const answer = await stream.next();
+  assert.equal(answer?.tool, 'handle_dialog');
+  assert.deepEqual(answer?.args, { action: 'accept', prompt_text: 'Ada' });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: answer!.id, ok: true, data: { content: [{ type: 'text', text: 'Accepted' }] } } });
+  assert.equal((await answering).status, 200);
+
+  const dragging = agentCall('computer', { action: 'left_click_drag', start_coordinate: [1, 2], coordinate: [3, 4] });
+  const drag = await stream.next();
+  assert.deepEqual(drag?.args, { action: 'left_click_drag', start_coordinate: [1, 2], coordinate: [3, 4] });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: drag!.id, ok: true, data: { content: [{ type: 'text', text: 'Dragged' }] } } });
+  assert.equal((await dragging).status, 200);
+  stream.off();
+});
+
+test('autonomous: wait_for needs something to wait for, caps its delay at 60 s, forwards a frame ref as sent, and is refused to anonymous callers', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('wait_for', {})).status, 400);
+  assert.equal((await agentCall('wait_for', { state: 'visible' })).status, 400);
+  assert.equal((await agentCall('wait_for', { text: 'Done', state: 'gone' })).status, 400);
+  assert.equal((await agentCall('wait_for', { text: 'Done', timeout_s: 61 })).status, 400);
+  assert.equal((await agentCall('wait_for', { text: 'Done', timeout_s: -1 })).status, 400);
+  assert.equal((await agentCall('wait_for', { selector: 5 })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'wait_for', args: { text: 'Done' } } })).status, 401);
+
+  const waiting = agentCall('wait_for', { ref: 'ref_f2_15', state: 'hidden', timeout_s: 60 });
+  const sent = await stream.next();
+  assert.equal(sent?.tool, 'wait_for');
+  assert.deepEqual(sent?.args, { ref: 'ref_f2_15', state: 'hidden', timeout_s: 60 });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'Gone' }] } } });
+  assert.equal((await waiting).status, 200);
+
+  // A frame ref goes to the other tools unchanged too: the extension, not the daemon, knows the frames.
+  const clicking = agentCall('computer', { action: 'left_click', ref: 'ref_f2_15' });
+  const click = await stream.next();
+  assert.deepEqual(click?.args, { action: 'left_click', ref: 'ref_f2_15' });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: click!.id, ok: true, data: { content: [{ type: 'text', text: 'Clicked' }] } } });
+  assert.equal((await clicking).status, 200);
+  stream.off();
+});
+
+test('autonomous: console_messages and network_requests (the list, and one request by id) are validated, and anonymous callers are refused', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('console_messages', { level: 'loud' })).status, 400);
+  assert.equal((await agentCall('console_messages', { clear: 'yes' })).status, 400);
+  assert.equal((await agentCall('network_requests', { filter: '' })).status, 400);
+  assert.equal((await agentCall('network_requests', { type: 'xhr; drop' })).status, 400);
+  assert.equal((await agentCall('network_requests', { failed_only: 'true' })).status, 400);
+  assert.equal((await agentCall('network_requests', { id: '12' })).status, 400, 'an id is what the list gave: r12');
+  assert.equal((await agentCall('network_requests', { id: 'r1; x' })).status, 400);
+  assert.equal((await agentCall('network_requests', { id: 'r1', body: 'yes' })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  for (const tool of ['console_messages', 'network_requests']) {
+    assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool, args: { id: 'r1' } } })).status, 401, tool);
+  }
+
+  for (const [tool, args] of [
+    ['console_messages', { tabId: 3, level: 'error', clear: true }],
+    ['console_messages', {}],
+    ['network_requests', { filter: '/api/', type: 'xhr', failed_only: true }],
+    ['network_requests', {}],
+    ['network_requests', { id: 'r12', body: true, tabId: 3 }],
+  ] as const) {
+    const running = agentCall(tool, args);
+    const sent = await stream.next();
+    assert.equal(sent?.tool, tool);
+    assert.deepEqual(sent?.args, args);
+    await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'ok' }] } } });
+    assert.equal((await running).status, 200, tool);
+  }
+  stream.off();
+});
+
+test('autonomous: downloads takes one http(s) address or one ref (or neither, to list), and max_items is validated, and anonymous callers are refused', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  assert.equal((await agentCall('downloads', { url: 'https://a.test/x', ref: 'ref_1' })).status, 400, 'url or ref, not both');
+  assert.equal((await agentCall('downloads', { url: 'blob:https://a.test/3f2a' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'data:text/plain;base64,aGk=' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: ' file:///etc/passwd' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'ftp://a.test/x' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'JavaScript:alert(1)' })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'https://a.test/x', timeout_s: 91 })).status, 400);
+  assert.equal((await agentCall('downloads', { url: 'https://a.test/x', timeout_s: -1 })).status, 400);
+  assert.equal((await agentCall('downloads', { ref: 5 })).status, 400);
+  assert.equal((await agentCall('get_page_text', { max_items: 0 })).status, 400);
+  assert.equal((await agentCall('get_page_text', { max_items: 501 })).status, 400);
+  assert.equal((await agentCall('get_page_text', { max_items: 1.5 })).status, 400);
+  assert.equal((await agentCall('downloads', { tabId: -1 })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  for (const tool of ['downloads']) {
+    assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool, args: { url: 'https://a.test/x' } } })).status, 401, tool);
+  }
+
+  for (const [tool, args] of [
+    ['downloads', { url: 'https://a.test/report.pdf', timeout_s: 90 }],
+    ['downloads', { url: '/export.csv' }],
+    ['downloads', { ref: 'ref_f2_15', tabId: 3 }],
+    ['downloads', { tabId: 3 }],
+    ['get_page_text', { max_items: 20, max_chars: 5000 }],
+  ] as const) {
+    const running = agentCall(tool, args);
+    const sent = await stream.next();
+    assert.equal(sent?.tool, tool);
+    assert.deepEqual(sent?.args, args);
+    await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'ok' }] } } });
+    assert.equal((await running).status, 200, tool);
+  }
+  stream.off();
+});
+
+test('autonomous: upload_file refuses bad paths before Chrome is asked, and sends real paths otherwise', async () => {
+  auto.resetAutonomous();
+  const { id, token } = await authorize();
+  const stream = openStream(id);
+  await presence(token);
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'timon-upload-route-')));
+  const file = join(dir, 'clip.mp4');
+  writeFileSync(file, 'video');
+  for (const paths of [['relative.png'], [join(dir, 'missing.png')], [dir], [join(HOME, 'timon.config.json')]]) {
+    const r = await agentCall('upload_file', { paths });
+    assert.equal(r.status, 422);
+    assert.equal(r.json.code, 'chrome_upload_refused');
+  }
+  assert.equal((await agentCall('upload_file', { paths: [] })).status, 400);
+  assert.equal((await agentCall('upload_file', { paths: Array.from({ length: 11 }, () => file) })).status, 400);
+  assert.equal((await agentCall('upload_file', { ref: 'ref_3' })).status, 400);
+  assert.equal((await agentCall('upload_file', { ref: 'ref_3', selector: '#drop', paths: [file] })).status, 400, 'ref and selector exclude each other');
+  assert.equal((await agentCall('upload_file', { selector: '#drop', coordinate: [1, 2], paths: [file] })).status, 400, 'selector and coordinate exclude each other');
+  assert.equal((await agentCall('upload_file', { ref: 'ref_3', coordinate: [1, 2], paths: [file] })).status, 400, 'ref and coordinate exclude each other');
+  assert.equal((await agentCall('upload_file', { coordinate: [1], paths: [file] })).status, 400);
+  assert.equal((await agentCall('upload_file', { selector: '', paths: [file] })).status, 400);
+  assert.equal(stream.got.length, 0, 'nothing refused reaches Chrome');
+  assert.equal((await call('POST', '/api/chrome-agent/call', { body: { tool: 'upload_file', args: { paths: [file] } } })).status, 401, 'an anonymous request is refused');
+
+  const acting = agentCall('upload_file', { ref: 'ref_3', paths: [file] });
+  const command = await stream.next();
+  assert.equal(command?.tool, 'upload_file');
+  assert.deepEqual(command?.args, { ref: 'ref_3', paths: [file], sizes: [5] });
+  await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: command!.id, ok: true, data: { content: [{ type: 'text', text: 'Attached' }] } } });
+  assert.deepEqual((await acting).json, { content: [{ type: 'text', text: 'Attached' }] });
+
+  // A drop zone with no ref is aimed at by selector or by point; the paths are checked all the same.
+  assert.equal((await agentCall('upload_file', { selector: '#drag-drop-upload', paths: ['relative.png'] })).status, 422);
+  for (const aim of [{ selector: '#drag-drop-upload' }, { coordinate: [120, 80] }]) {
+    const aiming = agentCall('upload_file', { ...aim, paths: [file], method: 'drop' });
+    const sent = await stream.next();
+    assert.deepEqual(sent?.args, { ...aim, paths: [file], method: 'drop', sizes: [5] });
+    await call('POST', '/api/chrome-extension/autonomous/result', { bearer: token, origin: EXT_ORIGIN, body: { command_id: sent!.id, ok: true, data: { content: [{ type: 'text', text: 'Dropped' }] } } });
+    assert.equal((await aiming).status, 200);
+  }
   stream.off();
 });
 

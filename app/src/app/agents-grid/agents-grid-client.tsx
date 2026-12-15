@@ -80,6 +80,7 @@ import {
 import { WorkspaceBar } from './workspace-bar';
 import { chosenSection, inWorkspace, resolveWorkspaceChoice, workspaceBarEntries, WORKSPACE_STORAGE_KEY } from './workspace-filter';
 import { WorkspaceSection, startProjectDrag, type SectionGroup, type SectionStats } from './workspace-section';
+import { sharedGet } from '@/lib/shared-read';
 
 const CORE_POLL_MS = 15_000;
 /** Display order of the secondary roles: the pipeline in reading order (code,
@@ -275,7 +276,7 @@ export function AgentsGridClient() {
       // sort falls back on `projects.last_activity`, less precise but never missing.
       const [pr, ar, wr] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
         fetch('/api/ui/workspaces', { cache: 'no-store' }),
       ]);
       if (pr.ok) {
@@ -430,8 +431,8 @@ export function AgentsGridClient() {
     [visible, poles, now, searching],
   );
   const chosen = workspace === null ? null : chosenSection(laid, workspace);
-  const { sections, resting } = laid;
-  const nothingShown = workspace === null ? sections.length === 0 && resting.length === 0 : chosen === null;
+  const { sections, resting, unsorted } = laid;
+  const nothingShown = workspace === null ? sections.length === 0 && resting.length === 0 && unsorted === null : chosen === null;
 
   const projectsBySlug = useMemo(() => {
     const m = new Map<string, Project>();
@@ -727,6 +728,7 @@ export function AgentsGridClient() {
               <div className="flex flex-col gap-4">
                 {sections.map((section) => renderSection(section))}
                 {resting.map((section) => renderSection(section, { resting: true }))}
+                {unsorted && renderSection(unsorted)}
               </div>
             )}
             </div>

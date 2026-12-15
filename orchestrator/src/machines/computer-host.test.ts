@@ -115,6 +115,11 @@ test('the stricter mode wins, in both directions', () => {
   assert.deepEqual(intersectApps([{ app: 'A', mode: 'foreground' }], [{ app: 'a', mode: 'background' }]), [{ app: 'a', mode: 'background' }]);
   assert.deepEqual(intersectApps([{ app: 'A', mode: 'background' }], [{ app: 'A', mode: 'foreground' }]), [{ app: 'A', mode: 'background' }]);
   assert.deepEqual(intersectApps([{ app: 'A', mode: 'foreground' }], [{ app: 'B', mode: 'foreground' }]), []);
+  // The free pointer sits between: stricter than the foreground, looser than the background.
+  assert.deepEqual(intersectApps([{ app: 'A', mode: 'virtual' }], [{ app: 'A', mode: 'foreground' }]), [{ app: 'A', mode: 'virtual' }]);
+  assert.deepEqual(intersectApps([{ app: 'A', mode: 'virtual' }], [{ app: 'A', mode: 'background' }]), [{ app: 'A', mode: 'background' }]);
+  // The default a list implies is its loosest mode.
+  assert.equal(hostScope({ allowedApps: [{ app: 'A', mode: 'virtual' }, { app: 'B', mode: 'background' }] }, { agent: 'bot', apps: [{ app: 'A', mode: 'virtual' }, { app: 'B', mode: 'background' }] }).mode, 'virtual');
 });
 
 test('"All applications" on either side: exclusions union, the other side\'s list, the stricter mode', () => {
@@ -158,13 +163,56 @@ test('an unlisted application is driven through "All applications" on this compu
   assert.deepEqual(seen[1], { apps: [], allApps: true, excluded: ['Mail', 'Vault'] });
 });
 
+test('open_app goes through the same path: validated, both lists intersected, the desktop judging the result, a path never journaled', async () => {
+  const policy = { share: true, agents: [{ agent: 'bot', apps: [{ app: 'TextEdit', mode: 'foreground' as const }], excludedApps: ['Terminal'] }] };
+  const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };
+  const seen: { command: string; args: Record<string, unknown>; actor: string; apps?: unknown; timeoutMs?: number }[] = [];
+  const stub = async (command: string, args: Record<string, unknown>, actor: string, options?: { allowedApps?: unknown; timeoutMs?: number }) => {
+    seen.push({ command, args, actor, apps: options?.allowedApps, ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
+    return { name: 'TextEdit', launched: true };
+  };
+  const asked = [{ app: 'TextEdit', mode: 'foreground' as const }, { app: 'Terminal', mode: 'foreground' as const }];
+  const ok = await executeHostCommand(machine, { id: 'o1', agent: 'bot', command: 'open_app', args: { app: 'TextEdit' }, allowedApps: asked }, stub);
+  assert.deepEqual(ok, { ok: true, result: { name: 'TextEdit', launched: true } });
+  // Terminal, which this computer does not allow, never reaches the desktop's list: it would refuse to open it.
+  assert.deepEqual(seen[0], { command: 'open_app', args: { app: 'TextEdit' }, actor: 'agent', apps: [{ app: 'TextEdit', mode: 'foreground' }], timeoutMs: 25_000 });
+  const invalid = await executeHostCommand(machine, { id: 'o2', agent: 'bot', command: 'open_app', args: { app: '' }, allowedApps: asked }, stub);
+  assert.equal(invalid.ok === false && invalid.code, 'computer_args_invalid');
+  const stranger = await executeHostCommand(machine, { id: 'o3', agent: 'intruder', command: 'open_app', args: { app: 'TextEdit' }, allowedApps: asked }, stub);
+  assert.equal(stranger.ok === false && stranger.code, 'computer_remote_not_allowed');
+  assert.equal(seen.length, 1, 'neither reached the desktop');
+
+  queue.push(cmd('c5', { command: 'open_app', args: { app: '/Users/someone/Secret/Tool.app' } }));
+  await until(() => results.some((r) => r.id === 'c5'), 'result c5');
+  const logged = dbApi.listComputerJournal('bot').find((e) => e.command === 'open_app')!;
+  assert.deepEqual(logged.args, { app: 'Tool.app', path: true });
+});
+
+test('wait_for on a shared computer: validated, judged by the desktop against the intersected list, with the time a wait needs', async () => {
+  const policy = { share: true, agents: [{ agent: 'bot', apps: [{ app: 'TextEdit', mode: 'foreground' as const }], excludedApps: [] as string[] }] };
+  const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };
+  const seen: { command: string; args: Record<string, unknown>; timeoutMs?: number }[] = [];
+  const stub = async (command: string, args: Record<string, unknown>, _actor: string, options?: { timeoutMs?: number }) => {
+    seen.push({ command, args, ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
+    return { met: false, waitedMs: 3000 };
+  };
+  const ok = await executeHostCommand(machine, { id: 'w1', agent: 'bot', command: 'wait_for', args: { condition: 'window', match: 'Save', timeoutMs: 3000 } }, stub);
+  assert.deepEqual(ok, { ok: true, result: { met: false, waitedMs: 3000 } }, 'a deadline is an answer');
+  assert.deepEqual(seen[0], { command: 'wait_for', args: { condition: 'window', match: 'Save', timeoutMs: 3000 }, timeoutMs: 25_000 });
+  const invalid = await executeHostCommand(machine, { id: 'w2', agent: 'bot', command: 'wait_for', args: { condition: 'window' } }, stub);
+  assert.equal(invalid.ok === false && invalid.code, 'computer_args_invalid');
+  const stranger = await executeHostCommand(machine, { id: 'w3', agent: 'intruder', command: 'wait_for', args: { condition: 'foreground', app: 'Mail' } }, stub);
+  assert.equal(stranger.ok === false && stranger.code, 'computer_remote_not_allowed');
+  assert.equal(seen.length, 1, 'neither reached the desktop');
+});
+
 test('stop comes through for anyone, resume and set-up never do; typed text is not journaled', async () => {
   const policy = machineComputerPolicy(getMachineById(row.id)!);
   const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify(policy.agents) };
   const stub = async (command: string, _a: Record<string, unknown>, actor: string) => ({ command, actor });
   const stop = await executeHostCommand(machine, { id: 's', agent: 'nobody', command: 'stop', args: {} }, stub);
   assert.deepEqual(stop, { ok: true, result: { command: 'stop', actor: 'human' } });
-  for (const command of ['resume', 'request_permissions', 'reset_permission', 'restart_app']) {
+  for (const command of ['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'restart_app']) {
     const refused = await executeHostCommand(machine, { id: 'r', agent: 'bot', command, args: {} }, stub);
     assert.equal(refused.ok === false && refused.code, 'computer_command_user_only');
   }

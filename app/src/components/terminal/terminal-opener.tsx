@@ -49,7 +49,7 @@ export function TerminalOpener(): null {
       // No workspace on this view yet: nothing to show a terminal in.
       if (!present.current) return;
       detail.accepted = true;
-      void openTerminalSession(target.scope, { cwd: detail.cwd, sessionId: detail.sessionId, insert: detail.insert }, {
+      detail.settled = openTerminalSession(target.scope, { cwd: detail.cwd, sessionId: detail.sessionId, insert: detail.insert }, {
         status: () => fetchTerminalStatus(),
         create: (input) => createTerminalSession(input),
         show: (content) => openInIsland(content, { edge: 'float' }),

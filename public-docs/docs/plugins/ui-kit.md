@@ -17,6 +17,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `AnchoredPopover` | Panel anchored to a button and kept inside the window — what a compact widget opens on click (see below). Requires `"apiVersion": 6` |
 | `NativeViewCover` | Brings a portal you mount yourself above the desktop's built-in browser (API 14; see [below](#nativeviewcover)) |
 | `useOpenInNewWindow` | Opens a page of the app in a new desktop window on the same machine; `null` outside the desktop app (API 14; see [below](#useopeninnewwindow)) |
+| `useStandaloneApp` | The window of a standalone app the page is shown in: `id`, `name`, `permissions`, `setTitle`, `setBadge`, `notify`, `mailHandler`; `null` everywhere else (API 30; see [Page](page.md#in-its-window)) |
 | `NavLink` | A `nav.item` entry drawn like the product's own: `href`, `label`, `icon` (a component taking `className`). It folds to its icon with the rail, lights on its route and stays inert while the menu is being customized (API 15) |
 | `useAgentMenuItem` | The agent an `agent.menu.item` entry is rendered for: `{ name, role }`, or `null` outside that slot (API 15) |
 | `useAgentsView` | The Agents page an `agents.view` occupant is painted in: `active` (the key of the view on screen), `views` (`key`, `label`, `icon`, in the selector's order), `select(key)`; `null` outside the page (API 23; see [Slots](slots.md#special-surfaces)) |

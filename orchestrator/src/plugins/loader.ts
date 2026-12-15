@@ -52,6 +52,9 @@ import { registerPluginPublicPaths } from './public-paths.js';
 import { migratePluginDb, openPluginDb, pluginDbFile, pluginSqlFacade, readMigrations, resolveMigrationsDir } from './plugin-db.js';
 import { webhookPublisherOf, type PluginWebhookPublisher } from './webhooks.js';
 import { setPluginSpawnStanding } from './policy.js';
+import { settlePluginTree } from './plugin-activity.js';
+import type { PluginInactiveCause } from './plugin-standby.js';
+import { closePluginMcpAttachRequests, reconcilePluginMcpConsents } from './mcp-attach.js';
 import { currentNodeRuntime, nodeEngineProblem, nodeEngineRange, type NodeRuntimeFacts } from './node-engine.js';
 import { PLUGIN_PUBLIC_KEYS, type PluginPublicKey } from './pubkey.js';
 import { verifyPluginDirectory } from './signature.js';
@@ -221,7 +224,7 @@ export function discoverPlugins(root: string = PLUGINS_DIR, builtins: readonly R
     const declared = json.main ? join(dir, json.main) : join(dir, 'index.js');
     const hostless = !hasHostHalf(dir, json, res.manifest);
     const hostProblem = dictationHostProblem(res.manifest, !hostless) ?? dictationModelsProblem(dir, res.manifest)
-      ?? teamDocumentProblem(dir, res.manifest);
+      ?? teamDocumentProblem(dir, res.manifest) ?? standaloneIconProblem(dir, res.manifest);
     if (hostProblem) {
       out.push({ pkg, dir, version, refusal: { code: 'manifest', message: `plugin \`${res.manifest.id}\`: ${hostProblem}` }, builtin });
       continue;
@@ -282,6 +285,31 @@ export function dictationModelsProblem(dir: string, manifest: Pick<PluginManifes
     if (real.startsWith(root + sep) && statSync(real).isFile()) return null;
   } catch { /* missing: same answer */ }
   return `\`dictation.models\` (\`${declared}\`) is not a file of the package.`;
+}
+
+/** Bound on the `standalone.icon` file: the desktop draws every size of the app's icon from it. */
+export const STANDALONE_ICON_MAX_BYTES = 1024 * 1024;
+
+/**
+ * The `standalone.icon` of a page must be a file of the package once links are
+ * resolved, and a bounded one: the form of the path keeps out `..` and absolute
+ * paths, only the disk tells a link that leads out. Shared by admission, the
+ * install preview and the pre-ship check.
+ */
+export function standaloneIconProblem(dir: string, manifest: Pick<PluginManifest, 'standalone'>): string | null {
+  const declared = manifest.standalone?.icon;
+  if (!declared) return null;
+  try {
+    const root = realpathSync(dir);
+    const real = realpathSync(resolve(dir, declared));
+    const st = statSync(real);
+    if (real.startsWith(root + sep) && st.isFile()) {
+      return st.size > STANDALONE_ICON_MAX_BYTES
+        ? `\`standalone.icon\` (\`${declared}\`) is larger than ${STANDALONE_ICON_MAX_BYTES / 1024 / 1024} MiB.`
+        : null;
+    }
+  } catch { /* missing: same answer */ }
+  return `\`standalone.icon\` (\`${declared}\`) is not a file of the package.`;
 }
 
 /** A team document is a manifest of the agent import: text, capped as the import caps one. */
@@ -390,6 +418,16 @@ export function whiteLabelRefusal(id: string): string {
   return `plugin \`${id}\` replaces the whole interface, which needs a licence that includes White Label`;
 }
 
+/** The features of `license.features` the licence in force does not grant. */
+export function missingLicenseFeatures(manifest: Pick<PluginManifest, 'license'>, entitled: (feature: string) => boolean): string[] {
+  return (manifest.license.features ?? []).filter((feature) => !entitled(feature));
+}
+
+/** What the loader, the gallery and `timon plugin list` say of a plugin held back for want of a feature. */
+export function licenseFeaturesRefusal(id: string, missing: readonly string[]): string {
+  return `plugin \`${id}\` needs a licence that includes ${missing.map((f) => `\`${f}\``).join(', ')}`;
+}
+
 function settingOf(v: ModuleSetting | undefined, offByDefault = false): { enabled: boolean; config: Record<string, unknown> } {
   if (v === undefined || v === 'auto') return { enabled: !offByDefault, config: {} };
   if (typeof v === 'boolean') return { enabled: v, config: {} };
@@ -431,6 +469,16 @@ export type PluginLoaderOptions = {
    */
   onRemoved?: (id: string) => void;
   /**
+   * Called at the end of every pass with the plugins that became active and
+   * the ones that stopped being active (`plugin-activity.ts`): disabled,
+   * unlicensed, removed or failed. Not for a new version replacing the running
+   * one, which stays active across the pass. At the first pass, every
+   * installed plugin that is not active counts as stopped: nothing says what
+   * it was before the restart. The daemon holds or resumes there the work the
+   * plugin queued (`plugin-standby.ts`, TODO #1378).
+   */
+  onActivity?: (change: { activated: string[]; deactivated: Array<{ id: string; cause: PluginInactiveCause }> }) => void;
+  /**
    * Called for every admitted package, enabled or not, before anything of it runs:
    * says which package holds the id. The daemon withdraws there what another
    * package was granted (`package-binding.ts`, TODO #671). A throw keeps it unmounted.
@@ -449,6 +497,13 @@ export type PluginLoaderOptions = {
    * default.
    */
   whiteLabelAllowed?: () => boolean;
+  /**
+   * Whether the licence in force grants one feature a manifest names in
+   * `license.features`, re-read on every update so a licence that gains or
+   * loses it mounts or unmounts the plugin. Absent means `false`: a plugin
+   * that asks for a feature never loads by default.
+   */
+  entitled?: (feature: string) => boolean;
   /**
    * Plugins shipped with the product, re-resolved on every update so a file
    * altered while the daemon runs loses its trust. The daemon passes
@@ -614,6 +669,14 @@ export class PluginLoader {
         records.push({ ...base, state: 'skipped', reason: 'skipped:unlicensed', error: whiteLabelRefusal(id) });
         continue;
       }
+      // Built-ins included: shipping with the release vouches for the files,
+      // not for a right the licence sells.
+      const missing = missingLicenseFeatures(d.manifest, (feature) => this.opts.entitled?.(feature) ?? false);
+      if (missing.length > 0) {
+        await this.unmount(id);
+        records.push({ ...base, state: 'skipped', reason: 'skipped:unlicensed', error: licenseFeaturesRefusal(id, missing) });
+        continue;
+      }
       if (!trusted && d.manifest.license.required) {
         const licensed = this.opts.licensedPlugins?.() ?? [];
         if (licensed !== '*' && !licensed.includes(id)) {
@@ -776,6 +839,12 @@ export class PluginLoader {
     this.bundles.retain(this.mounted.keys());
     this.covers.retain(covered);
 
+    try {
+      for (const server of reconcilePluginMcpConsents()) console.warn(`[plugins] MCP consent withdrawn: ${server}`);
+    } catch (error) {
+      console.warn(`[plugins] could not finish withdrawing MCP consents: ${(error as Error).message}`);
+    }
+
     // By package, not id: a manifest that stops validating is indexed by its
     // npm name, yet the package is still there.
     const onDisk = new Set(discovered.map((d) => d.pkg));
@@ -784,9 +853,30 @@ export class PluginLoader {
     }
 
     this.records = records;
+    this.settleActivity(records);
     this.scheduleDeferred();
     this.emitIfChanged();
     return this.list();
+  }
+
+  /** Tells `plugin-activity.ts` what this pass kept, and the daemon who changed. */
+  private settleActivity(records: readonly PluginStatus[]): void {
+    const change = settlePluginTree(this.mounted.keys(), records.map((r) => r.id));
+    if (change.activated.length === 0 && change.deactivated.length === 0) return;
+    const causeOf = (id: string): PluginInactiveCause => {
+      const record = records.find((r) => r.id === id);
+      if (!record) return 'removed';
+      if (record.state === 'disabled') return 'disabled';
+      return record.reason === 'skipped:unlicensed' ? 'unlicensed' : 'unavailable';
+    };
+    try {
+      this.opts.onActivity?.({
+        activated: change.activated,
+        deactivated: change.deactivated.map((id) => ({ id, cause: causeOf(id) })),
+      });
+    } catch (err) {
+      console.warn(`[plugins] could not hold or resume the work of a plugin that changed: ${(err as Error).message}`);
+    }
   }
 
   /** A provider with a mission in flight on one of its backends. */
@@ -972,6 +1062,8 @@ export class PluginLoader {
     setPluginSpawnStanding(id, {
       trust: builtin ? 'builtin' : publisher.trust === 'signed' ? 'signed' : 'unsigned',
       declaresSpawn: manifest.permissions.includes('missions:spawn'),
+      httpHosts: manifest.permissions.includes('http:outbound') ? manifest.http?.hosts.map(({ host }) => host) : undefined,
+      mcpServers: manifest.permissions.includes('mcp:attach') ? manifest.mcpServers : undefined,
     });
     // Isolated context: even an `inject` that escaped the check resolves no
     // internal service (second line of defense, see P.2).
@@ -991,6 +1083,7 @@ export class PluginLoader {
       // continues; this is the phase's exit criterion.
       this.mounted.delete(id);
       setPluginSpawnStanding(id, null);
+      closePluginMcpAttachRequests(id);
       closeSql?.close();
       closePublicPaths?.();
       if (err instanceof HotUpdateRefusedError) return this.fail(id, 'update-refused', err.message);
@@ -1012,6 +1105,7 @@ export class PluginLoader {
     const m = this.mounted.get(id);
     if (!m) return;
     this.mounted.delete(id);
+    closePluginMcpAttachRequests(id);
     m.pack?.dispose();
     // Closed first: nobody reaches the plugin anonymously while it unloads.
     m.closePublicPaths?.();

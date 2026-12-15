@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdtempSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,8 @@ process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-host-test-'));
 
 const { TimonConfigSchema } = await import('../config/schema.js');
 const { createGenericHost, hiddenWindow, serviceSpawnOptions, unresolvedBinaryPath } = await import('./generic.js');
+const { HOST_CACHE_TTL_MS, setHostCacheClockForTest } = await import('./host-cache.js');
+const { invalidateBackendBinaryAvailability } = await import('../backends/binary-check.js');
 
 const host = createGenericHost(TimonConfigSchema.parse({}));
 
@@ -15,6 +17,47 @@ test('sync exec never reports a process killed by a signal as successful', { ski
   const result = host.exec(process.execPath, ['-e', 'process.kill(process.pid, "SIGKILL")']);
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /SIGKILL/);
+});
+
+// What a name resolves to is kept for one cache window (`host-cache.ts`). A
+// removed binary, a changed PATH or pin, and "Check again" count at once; a
+// binary installed by hand once the window has passed.
+test('a resolved binary follows a removal, a PATH, a pin and a recheck at once, an install within one window', { skip: process.platform === 'win32' }, async (t) => {
+  let now = 10_000;
+  setHostCacheClockForTest(() => now);
+  const path = process.env.PATH;
+  t.after(() => { setHostCacheClockForTest(null); process.env.PATH = path; });
+  const root = mkdtempSync(join(tmpdir(), 'timon-bin-cache-'));
+  const [first, second] = ['first', 'second'].map((name) => join(root, name));
+  for (const dir of [first, second]) mkdirSync(dir);
+  const install = (dir: string, name = 'timon-cache-probe') => {
+    const file = join(dir, name);
+    writeFileSync(file, '#!/bin/sh\n');
+    chmodSync(file, 0o755);
+    return file;
+  };
+  let pins: Record<string, string | null> = {};
+  const live = createGenericHost(TimonConfigSchema.parse({}), {}, () => pins);
+  process.env.PATH = first;
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/);
+  const installed = install(first);
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/, 'installed by hand: within the window, still missing');
+  now += HOST_CACHE_TTL_MS;
+  assert.equal(live.bin('timon-cache-probe'), installed, 'the window passed: found');
+  rmSync(installed);
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/, 'removed: searched again at once');
+  const other = install(second);
+  process.env.PATH = second;
+  assert.equal(live.bin('timon-cache-probe'), other, 'a new PATH: searched at once');
+  const pinned = install(first, 'timon-cache-pinned');
+  pins = { 'timon-cache-probe': pinned };
+  assert.equal(live.bin('timon-cache-probe'), pinned, 'a new pin: resolved at once');
+  pins = {};
+  process.env.PATH = first;
+  assert.throws(() => live.bin('timon-cache-probe'), /not found in PATH/);
+  const again = install(first);
+  invalidateBackendBinaryAvailability();
+  assert.equal(live.bin('timon-cache-probe'), again, '"Check again" or the end of an install: found at once');
 });
 
 test('generic confine keeps the command and its arguments', () => {

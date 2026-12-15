@@ -38,7 +38,7 @@ File edits follow the agent's permission mode: under **Accept edits**, Hermes ed
 
 **Auto** is not offered for Hermes. Timon's Auto hands each action to the CLI's own judge, and Hermes has none Timon can select: its smart approvals (`approvals.mode: smart`) only look at dangerous commands and are a setting of your own Hermes configuration. A Hermes agent set to Auto, or given no mode, runs in **Accept edits**, and new Hermes agents start there.
 
-With the **Accept edits** permission mode, Timon puts Hermes in its own Accept Edits mode: file edits in the working folder and temporary folders no longer ask, while commands and sensitive paths still do. Every other permission mode keeps Hermes asking before edits, and Timon never selects Hermes' allow-all-edits mode.
+With the **Accept edits** permission mode, Timon puts Hermes in its own Accept Edits mode: file edits in the working folder and temporary folders no longer ask, while commands and sensitive paths still do. **Bypass permissions** puts Hermes in its allow-all-edits mode. Every other permission mode keeps Hermes asking before edits, also when a mission reopens a session an earlier mission left in another mode.
 
 Replies stream into the chat, tool calls appear with their results, and Hermes' reasoning — which can be long — shows as a single collapsed **Reasoning** block. **Stop** in a chat ends the current turn and keeps the conversation. After a restart, the mission reopens its Hermes session without replaying the old messages. Timon's own tools (Kanban, questions, missions, memory) and the MCP servers configured for the agent, stdio or HTTP, reach Hermes.
 

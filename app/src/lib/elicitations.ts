@@ -36,10 +36,11 @@ export type ElicitationField = {
   maximum: number | null;
 };
 
-export const ELICITATION_STATUSES = ['pending', 'accepted', 'declined', 'cancelled', 'expired', 'closed', 'gone'] as const;
+export const ELICITATION_STATUSES = ['pending', 'accepted', 'declined', 'cancelled', 'expired', 'closed', 'withdrawn', 'gone'] as const;
 /**
  * `cancelled` = the person cancelled; `expired` = nobody answered in time;
  * `closed` = the turn stopped, its process exited or the mission ended;
+ * `withdrawn` = the agent stopped waiting for it (its tool call was aborted);
  * `gone` = the daemon no longer knows it (restarted since).
  */
 export type ElicitationStatus = (typeof ELICITATION_STATUSES)[number];
@@ -150,6 +151,7 @@ export function parseElicitationResolution(raw: unknown): ElicitationResolution 
   if (raw.action === 'decline') return { id, status: 'declined' };
   if (raw.action !== 'cancel') return null;
   if (raw.origin === 'user') return { id, status: 'cancelled' };
+  if (raw.origin === 'withdrawn') return { id, status: 'withdrawn' };
   return { id, status: raw.origin === 'timeout' ? 'expired' : 'closed' };
 }
 
@@ -321,7 +323,7 @@ export function readForm(fields: readonly ElicitationField[], draft: Elicitation
 
 /* ── Answer ─────────────────────────────────────────────────────────────── */
 
-export type ElicitationAnswerError = 'gone' | 'invalid' | 'forbidden' | 'network';
+export type ElicitationAnswerError = 'gone' | 'withdrawn' | 'invalid' | 'forbidden' | 'network';
 export type ElicitationAnswerOutcome = { ok: true; status: ElicitationStatus } | { ok: false; error: ElicitationAnswerError; message: string | null };
 
 const STATUS_OF: Readonly<Record<ElicitationAction, ElicitationStatus>> = { accept: 'accepted', decline: 'declined', cancel: 'cancelled' };
@@ -349,6 +351,8 @@ export async function answerElicitationRequest(
   const body = (await res.json().catch(() => null)) as { code?: unknown; error?: unknown; message?: unknown } | null;
   const message = typeof body?.message === 'string' ? body.message : typeof body?.error === 'string' ? body.error : null;
   if (res.status === 404) return { ok: false, error: 'gone', message };
+  // The agent gave the request up before this answer: it went nowhere.
+  if (res.status === 409 && body?.code === 'elicitation_withdrawn') return { ok: false, error: 'withdrawn', message };
   if (res.status === 403) return { ok: false, error: 'forbidden', message };
   if (res.status === 400) return { ok: false, error: 'invalid', message };
   return { ok: false, error: 'network', message };

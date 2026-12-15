@@ -51,6 +51,7 @@ const FRAMING_REFUSED: readonly string[] = [
   'plugin-token-key', 'setup-token', 'update-token', 'remote-key', 'remote.db', 'secrets.env',
   'license.jwt', 'license.key', 'license.state.json', 'license.enrollment-secret', 'license.state.json.tmp-7',
   'device-id', 'install-id', 'partner-leads.json', 'partner-leads.json.tmp-7', 'cli-daemons.json',
+  'standalone-apps.json', 'standalone-apps.json.tmp-7-0', 'standalone-apps.json.corrupt-1',
   'timon.db', 'timon.db-wal', 'timon.db-shm', 'timon.db-journal',
   'integrations.db', 'integrations.db-wal', 'integrations.db-shm',
   'timon.config.json', 'timon.config.json.bak-20261025',

@@ -14,7 +14,9 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 
 const { agentConfigRefusal, llmChoiceRefusal, permissionModeRefusal, spawnOverrideRefusal, taskOverrideRefusal, RESTRICTED } = await import('./privileged-overrides.js');
 const { MISSION_TOKEN_PERMISSIONS } = await import('./permissions.js');
-const { catalogBackend, resolvedPermissionModeFor, supportedPermissionModesOf } = await import('../backends/catalog.js');
+const { catalogBackend, resolvedPermissionModeFor, setMissionFenceProbeForTest, supportedPermissionModesOf } = await import('../backends/catalog.js');
+// Judged as on a machine without the fence; the codex case below asks for it explicitly.
+setMissionFenceProbeForTest(() => false);
 const { saveBackendOverlay } = await import('../backends/overlays.js');
 const { inactiveProfiles } = await import('../backends/registry.js');
 const { db } = await import('../db.js');
@@ -78,6 +80,11 @@ test('supportedModes: a backend that declares them runs every other mode in plan
     assert.equal(resolvedPermissionModeFor('codex', mode), mode, `codex ${mode}`);
   }
   assert.equal(resolvedPermissionModeFor('codex', undefined), 'auto');
+  // Under Timon's fence, Auto-review is never asked: codex runs auto, and an unset mode, in acceptEdits.
+  assert.equal(supportedPermissionModesOf('codex', true)?.includes('auto'), false);
+  assert.equal(resolvedPermissionModeFor('codex', 'auto', true), 'acceptEdits');
+  assert.equal(resolvedPermissionModeFor('codex', undefined, true), 'acceptEdits');
+  assert.equal(resolvedPermissionModeFor('codex', 'bypassPermissions', true), 'bypassPermissions');
   // The other providers declare nothing: the mode goes through untouched.
   for (const backend of ['claude', 'unknown-backend']) {
     assert.equal(supportedPermissionModesOf(backend), undefined, backend);

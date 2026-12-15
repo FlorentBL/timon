@@ -24,7 +24,7 @@ const { createDaemonAuthMiddleware, ensureDaemonToken } = await import('./plugin
 const { issueMissionApiToken } = await import('./users/api-tokens.js');
 const { SESSION_COOKIE, hashSessionToken, issueSessionToken } = await import('./users/session.js');
 const { registerRoutes } = await import('./plugins-bundled/missions/routes.js');
-const { listElicitations, routeHostRequest } = await import('./elicitations.js');
+const { listElicitations, routeHostRequest, withdrawHostRequest } = await import('./elicitations.js');
 const { missionHasPendingPermission } = await import('./agent.js');
 type Answer = import('./backends/types.js').HostRequestAnswer;
 
@@ -120,6 +120,19 @@ test.describe('answering an elicitation', { concurrency: false }, () => {
     assert.deepEqual(heard, [{ action: 'accept', content: { confirm: true } }]);
     assert.equal(missionHasPendingPermission('m-self'), false);
     assert.equal((await answer(card.id, ownerBrowser, { action: 'decline' })).status, 404, 'answered once');
+  });
+
+  test('TODO #1310: an answer to a card the agent gave up is a 409 that says so, to its readers only', async () => {
+    const { card, heard } = ask();
+    assert.equal(withdrawHostRequest('m-self', { type: 'host_request_cancelled', requestId: `req-${seq}` }), true);
+    const late = await answer(card.id, ownerBrowser, { action: 'accept', content: { confirm: true } });
+    assert.equal(late.status, 409);
+    const body = await late.json() as { code?: string };
+    assert.equal(body.code, 'elicitation_withdrawn');
+    assert.equal((await answer(card.id, mission, { action: 'decline' })).status, 409);
+    // A caller who cannot read the mission learns nothing more than before.
+    assert.equal((await answer(card.id, strangerBrowser, { action: 'decline' })).status, 404);
+    assert.equal(heard.length, 0);
   });
 
   test('a malformed body or content off the form is a 400, and the card stays', async () => {

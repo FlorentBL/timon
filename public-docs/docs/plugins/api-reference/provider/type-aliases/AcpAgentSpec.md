@@ -130,7 +130,7 @@ request that never comes costs nothing and a guard assumed away would.
 
 ### sessionModes?
 
-> `readonly` `optional` **sessionModes?**: `Readonly`\<`Partial`\<`Record`\<[`PermissionMode`](PermissionMode.md), `string`\>\>\>
+> `readonly` `optional` **sessionModes?**: `Readonly`\<`Partial`\<`Record`\<[`PermissionMode`](PermissionMode.md), `string` \| readonly `string`[]\>\>\>
 
 Which of the agent's own session modes each Timon permission mode selects, by the ids the agent
 announces in `session/new` (`modes.availableModes`, or a `mode` config option): `{ plan: 'plan',
@@ -138,6 +138,10 @@ default: 'default', acceptEdits: 'accept-edits' }`. The session switches to the 
 the agent announced it, through `session/set_mode` (or the config option). A permission mode left
 out, a mode the agent did not announce, or no table at all: the session keeps the mode the agent
 opened it in, and every request it does send still reaches the card and the classifier.
+
+A list of ids is an order of preference: the first one the session announces is selected
+(`{ plan: ['plan', 'ask'] }`), for an agent whose versions name the same mode differently, or a
+table that must hold any agent in whichever restrictive mode it has.
 
 ***
 

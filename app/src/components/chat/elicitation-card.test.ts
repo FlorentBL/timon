@@ -67,6 +67,7 @@ test('an outcome settles the card once, and a card-less audit line settles nothi
   assert.equal(outcome({ action: 'cancel', origin: 'user' }), 'cancelled');
   assert.equal(outcome({ action: 'cancel', origin: 'timeout' }), 'expired');
   assert.equal(outcome({ action: 'cancel', origin: 'interrupted' }), 'closed');
+  assert.equal(outcome({ action: 'cancel', origin: 'withdrawn' }), 'withdrawn');
   assert.equal(parseElicitationResolution({ id: 'el-1', card: false, action: 'decline', origin: 'unattended' }), null);
   const accepted = applyElicitationResolution(view(), { id: 'el-1', status: 'accepted' });
   assert.equal(applyElicitationResolution(accepted, { id: 'el-1', status: 'expired' }).status, 'accepted');
@@ -255,6 +256,14 @@ test('past its deadline, or forgotten by the daemon, the card stops offering ans
   await w.render(view({ id: 'el-2' }));
   await w.click('[data-decision="decline"]');
   await w.until(() => Boolean(document.querySelector('[data-elicitation-state="gone"]')), 'the card to say it no longer waits');
+});
+
+test('TODO #1310: an answer to a request the agent gave up is refused, and the card says why', async (t) => {
+  const w = await mount(t, { status: 409, body: { error: 'the agent stopped waiting for this answer: it was not sent', code: 'elicitation_withdrawn' } });
+  await w.render(view({ id: 'el-3' }));
+  await w.click('[data-decision="decline"]');
+  await w.until(() => Boolean(document.querySelector('[data-elicitation-state="withdrawn"]')), 'the card to say the agent withdrew it');
+  assert.ok(!document.querySelector('[data-decision]'), 'no answer is offered any more');
 });
 
 test('the slot is the product\'s: a third-party plugin cannot take it', async () => {

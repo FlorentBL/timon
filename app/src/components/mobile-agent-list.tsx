@@ -13,6 +13,7 @@ import { STATE_VISUALS, type ActiveState } from '@/lib/agent-state';
 import { AgentAvatar, agentIdentity } from '@/components/agent-avatar';
 import { useProjectMeta } from '@/hooks/use-project-meta';
 import { useAgentLabels } from '@/lib/agent-label';
+import { sharedGet } from '@/lib/shared-read';
 
 /**
  * Mobile-only quick navigator for the agents canvas.
@@ -82,7 +83,7 @@ export function MobileAgentList({ controller }: { controller?: { open: boolean; 
   const refresh = useCallback(async () => {
     try {
       const [rosterRes, activeRes] = await Promise.all([
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
         fetch('/api/ui/agents/active', { cache: 'no-store' }),
       ]);
       const roster = rosterRes.ok ? await rosterRes.json() : { agents: [] };

@@ -52,6 +52,7 @@ const DERIVED_TWINS: Record<string, string> = {
   PluginMissionEventKind: 'plugins/mission-events.ts',
   PluginProjectEventKind: 'plugins/project-events.ts',
   PluginQuestionEventKind: 'plugins/question-events.ts',
+  PluginStandalonePermission: 'plugins/manifest-contract-guards.ts',
   PluginTaskEventKind: 'plugins/task-events.ts',
   PluginTodoEventKind: 'plugins/todo-events.ts',
   PluginUiDocumentEventKind: 'plugins/ui-document-events.ts',

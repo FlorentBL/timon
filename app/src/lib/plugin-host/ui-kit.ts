@@ -107,6 +107,7 @@ import { useProjectSignal } from '@/components/project-signal/project-signal';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
+import { useStandaloneApp } from '@/components/standalone/standalone-app-context';
 
 /** What `@timon/ui` exposes. One object, so `platform-globals` and the served
  *  module cannot list different members. */
@@ -285,6 +286,9 @@ export const UI_KIT = {
   // The signed-in account became another one (client API 20): a module cache of what a
   // plugin read from the daemon empties itself, as the product's own stores do. No id given.
   onAccountChange: onAccountSwitch,
+  // The window of a standalone app (client API 30): the badge on its icon, a
+  // notification, the title after its name; `null` outside such a window.
+  useStandaloneApp,
 };
 
 /**

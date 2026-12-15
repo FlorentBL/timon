@@ -40,6 +40,7 @@ import { forgetChatMission } from '@/lib/chat-mission-cache';
 import { nestMissionRows } from '@/lib/missions-page-groups';
 import { setMissionArchived } from '@/lib/mission-archive';
 import { MissionArchivedBadge, MissionPinnedMark } from '@/components/chat/mission-marks';
+import { sharedGet } from '@/lib/shared-read';
 
 type RawMission = {
   id: string;
@@ -277,7 +278,7 @@ export function MissionsClient() {
         fetch(`/api/ui/missions?${qs}`, { cache: 'no-store' }).then((r) =>
           r.ok ? r.json() : { missions: [] },
         ),
-        fetch('/api/ui/agents', { cache: 'no-store' }).then((r) =>
+        sharedGet('/api/ui/agents').then((r) =>
           r.ok ? r.json() : { agents: [] },
         ),
       ]);

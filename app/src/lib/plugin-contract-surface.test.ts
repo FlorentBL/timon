@@ -20,6 +20,7 @@ import * as select from '../components/ui/select';
 import { HUD_SURFACE } from '../components/cockpit/hud-surface';
 import { NativeViewCover } from './native-view-cover';
 import { useOpenInNewWindow } from './open-window';
+import { useStandaloneApp } from '../components/standalone/standalone-app-context';
 import { useGlassScope } from '../components/glass-scope';
 import { useAgentMenuItem } from '../plugins-client/bots/agent-menu-slot';
 import { useAgentsView } from './agents-views';
@@ -166,6 +167,18 @@ test('V5: UI_KIT opens a page in a new window with the product\'s own hook', () 
   assert.ok(platformModuleExports('ui.js').includes('useOpenInNewWindow'));
   assert.equal(snapshot.modules['ui.js']?.useOpenInNewWindow?.since, 14);
   assert.ok(declarations.includes('export function useOpenInNewWindow(): ((route?: string) => Promise<boolean>) | null;'));
+});
+
+test('API 30: UI_KIT hands the page of a standalone app its window, with the product\'s own hook', () => {
+  const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
+  assert.equal(UI_KIT.useStandaloneApp, useStandaloneApp);
+  assert.ok(platformModuleExports('ui.js').includes('useStandaloneApp'));
+  assert.ok(snapshot.apiVersion >= 30);
+  assert.equal(snapshot.modules['ui.js']?.useStandaloneApp?.since, 30);
+  assert.ok(declarations.includes('export function useStandaloneApp(): StandaloneAppValue | null;'));
+  for (const member of ['setBadge(count: number | null): Promise<boolean>;', 'notify(notification: { title: string; body?: string }): Promise<boolean>;', 'setTitle(title: string | null): void;']) {
+    assert.ok(declarations.includes(member), member);
+  }
 });
 
 test('UI_KIT tells a widget where the frosted glass sits, with the product\'s own hook', () => {

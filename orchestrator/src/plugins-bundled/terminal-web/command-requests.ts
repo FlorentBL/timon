@@ -30,6 +30,7 @@ import { getAgent, missionPermissionModel } from '../../agent.js';
 import type { PermissionModel } from '../../backends/types.js';
 import { agentForbiddenCommand, agentForbiddenKind } from '../../backends/command-policy.js';
 import { bus } from '../../bus.js';
+import { postCardMessage } from '../../chat-post.js';
 import { agentStillListening, deliverLate, LIVE_DELIVERY, type LateDelivery } from '../../late-delivery.js';
 
 export { agentStillListening, deliverLate, type LateDelivery };
@@ -292,6 +293,8 @@ export function createCommandRequest(input: {
   command: string;
   note?: string | null;
   sessionId?: string | null;
+  /** The agent's `message`, posted right above the card (`chat-post.ts`). */
+  message?: string | null;
   /** Of the backend serving the mission: decides whether `allow` is offered. */
   model: PermissionModel | null;
   /** Absent: the mission's agent raised it. A plugin's card offers paste and dismiss only. */
@@ -315,6 +318,7 @@ export function createCommandRequest(input: {
     origin_kind: input.origin ? 'plugin' : 'agent',
     origin_id: input.origin?.id ?? null,
   });
+  if (!input.origin) postCardMessage(mission.id, input.message, 'terminal_propose');
   publish(mission.id, COMMAND_REQUEST_EVENT, commandRequestView(row));
   createNotification({
     type: 'action_required',

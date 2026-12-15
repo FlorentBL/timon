@@ -5,6 +5,7 @@ import { MCP_CLIENT_HOST_HEADER, mcpRelayRewrite } from './lib/ui/mcp-client-pat
 import { clientOrigin } from './lib/client-origin';
 import { SESSION_COOKIE } from './lib/ui/proxy-auth';
 import { URL_HEADER } from './lib/workspace-route';
+import { standaloneAppIdOf, standaloneLoginHref } from './lib/standalone-app';
 
 /**
  * Central gate for the browser: no session cookie → `/login`. API routes
@@ -63,11 +64,17 @@ export function proxy(req: NextRequest): NextResponse {
   if (req.nextUrl.pathname === OAUTH_AUTHORIZE_PATH) {
     return redirectTo(req, `/login?next=${encodeURIComponent(OAUTH_AUTHORIZE_PATH + req.nextUrl.search)}`);
   }
+  // A standalone app's window signs in where it stands, then shows its app again.
+  const app = standaloneAppIdOf(req.nextUrl.pathname);
+  if (app) return redirectTo(req, standaloneLoginHref(app, false));
   return redirectTo(req, '/login');
 }
 
+// A `.webmanifest` stays out of the gate like an image: the manifest of a
+// standalone app answers its own 401, where a redirect would hand the browser
+// the login page as a manifest.
 export const config = {
   matcher: [
-    '/((?!api/|_next/static|_next/image|favicon.ico|logo-|icon-|manifest|sw\\.js|workbox|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|json)$).*)',
+    '/((?!api/|_next/static|_next/image|favicon.ico|logo-|icon-|manifest|sw\\.js|workbox|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|json|webmanifest)$).*)',
   ],
 };

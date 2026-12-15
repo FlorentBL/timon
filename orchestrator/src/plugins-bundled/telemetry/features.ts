@@ -70,7 +70,7 @@ export const API_AREAS = [
   'mcp', 'mcp-apps', 'memory', 'messages', 'mission-titles', 'missions', 'native-browser', 'nav', 'navigate', 'notifications',
   'onboarding', 'orchestrator', 'partners', 'permissions', 'pipelines', 'plugin-connections', 'plugins', 'prefs', 'project-todo',
   'projects', 'push', 'remote-access', 'roles', 'routines', 'secrets', 'series', 'settings', 'setup', 'skill-attachments',
-  'skill-weights', 'skills', 'stats', 'stop', 'stream', 'tasks', 'teams', 'telemetry', 'terminal', 'todo-outcomes',
+  'skill-weights', 'skills', 'standalone-apps', 'stats', 'stop', 'stream', 'tasks', 'teams', 'telemetry', 'terminal', 'todo-outcomes',
   'trace', 'triggers', 'ui-documents', 'update', 'updates', 'uploads', 'usage', 'users', 'vault', 'video-factory',
   'webui-access', 'widgets', 'workflows', 'workspaces', 'other',
 ] as const;
@@ -161,7 +161,7 @@ export const PAGE_SECTIONS = [
   'home', 'activate', 'activity', 'agents', 'agents-grid', 'apps', 'bots', 'brain', 'capabilities', 'chat', 'confirm-email',
   'dashboard', 'dreams', 'edit', 'events', 'groups', 'invite', 'islands', 'kanban', 'license', 'login', 'mcp',
   'memory', 'messages', 'missions', 'multichat', 'notifications', 'oauth', 'onboarding', 'pipelines', 'plugins', 'profile', 'projects',
-  'remote', 'roles', 'secrets', 'settings', 'setup', 'skills', 'terminal', 'trace', 'users', 'verify-email', 'workflows', 'plugin',
+  'remote', 'roles', 'secrets', 'settings', 'setup', 'skills', 'standalone', 'terminal', 'trace', 'users', 'verify-email', 'workflows', 'plugin',
 ] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
 

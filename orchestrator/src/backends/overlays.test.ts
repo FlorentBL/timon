@@ -120,6 +120,30 @@ test('upstream refresh preserves local additions, metadata, hiding and order; ne
   assert.equal(expired[0]?.slug, 'first');
 });
 
+test('a discovered context window ranks last: the window the user typed, then the profile\'s, win over it', () => {
+  const result = mergeModelPreferences(
+    [{ slug: 'profiled', label: 'Profiled', contextWindow: 50_000 }, { slug: 'typed', label: 'Typed' }, { slug: 'bare', label: 'Bare' }],
+    [
+      { slug: 'profiled', label: 'Profiled', contextWindow: 262_100 },
+      { slug: 'typed', label: 'Typed', contextWindow: 184_300 },
+      { slug: 'bare', label: 'Bare', contextWindow: 1_000_000 },
+      { slug: 'reset', label: 'reset', contextWindow: 200_000 },
+    ],
+    [{ slug: 'typed', contextWindow: 190_000 }, { slug: 'profiled', contextWindow: 64_000 }, { slug: 'reset', contextWindow: null }],
+  );
+  const window = (slug: string) => {
+    const model = result.find((m) => m.slug === slug);
+    return [model?.contextWindow, model?.contextWindowDeclared];
+  };
+  assert.deepEqual(window('profiled'), [64_000, true]);
+  assert.deepEqual(window('typed'), [190_000, true]);
+  assert.deepEqual(window('bare'), [1_000_000, undefined]);
+  // `null` takes the user's figure back: the discovered one shows again.
+  assert.deepEqual(window('reset'), [200_000, undefined]);
+  const untouched = mergeModelPreferences([{ slug: 'profiled', label: 'Profiled', contextWindow: 50_000 }], [{ slug: 'profiled', label: 'Profiled', contextWindow: 262_100 }]);
+  assert.equal(untouched[0]?.contextWindow, 50_000);
+});
+
 test('a disabled backend still exposes session metadata so existing missions can be stopped', () => {
   const id = randomUUID();
   dbApi.createMission(id, 'overlay-witness', 'Existing session');

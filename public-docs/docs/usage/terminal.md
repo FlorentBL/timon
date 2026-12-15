@@ -20,7 +20,7 @@ On the **Terminal** page, the buttons next to the title switch between **No proj
 
 ## Commands an agent asks you to run
 
-An agent never types in your terminal, and never opens it. When it needs a command it may not run itself (one with `sudo`, for instance), the command shows as a card in the mission's conversation. **Paste into a terminal** opens the terminal of the mission's project and types the command at its prompt, without Enter: read it, then press Enter yourself. From the multichat grid or the cockpit, it opens the terminal of that conversation's project. On another project's page, the terminal is not opened: the command is copied to your clipboard instead. See [Agent tools](agent-tools.md) for the other choices on the card.
+An agent never types in your terminal, and never opens it. When it needs a command it may not run itself (one with `sudo`, for instance), the command shows as a card in the mission's conversation. **Paste into a terminal** opens the terminal of the mission's project and types the command at its prompt, without Enter: read it, then press Enter yourself. Whatever was left on that line is erased first, so the command never lands after something already typed; the **Connect** button of a provider page works the same way. From the multichat grid or the cockpit, it opens the terminal of that conversation's project. On another project's page, the terminal is not opened: the command is copied to your clipboard instead. See [Agent tools](agent-tools.md) for the other choices on the card.
 
 ## A shell keeps running when you leave
 

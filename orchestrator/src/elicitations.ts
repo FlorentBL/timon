@@ -14,6 +14,9 @@
  *   - nobody answers within `TIMON_ELICITATION_TIMEOUT_MS` → `cancel`; the turn
  *     stopped, the process gone or the mission ended → `cancel` too, and the
  *     card is retired;
+ *   - the CLI gives the request up itself (`host_request_cancelled`) → the card
+ *     is retired with NO answer, nothing reads one any more; a person who
+ *     answers it afterwards is told so (`withdrawn`) instead of a silent loss;
  *   - every elicitation leaves ONE audit line in the mission's events,
  *     `elicitation_resolved`: mission, agent, server, message, mode, action,
  *     origin and the NAMES of the fields sent. The values never leave the answer.
@@ -25,6 +28,8 @@ import { randomUUID } from 'node:crypto';
 import { bus, type BusEvent } from './bus.js';
 import { dbApi } from './db.js';
 import { settingNum } from './settings.js';
+import { createNotification } from './notifications.js';
+import { daemonMessage } from './daemon-message.js';
 import { emitQuestionEvent, type ElicitationSnapshot, type QuestionActor } from './question-bus.js';
 import type { DecisionOrigin } from './permissions.js';
 import type { ElicitationHostRequest, HostRequestAnswer, HostRequestValue } from './backends/types.js';
@@ -87,7 +92,9 @@ export type ElicitationAction = HostRequestAnswer['action'];
 /** Why an elicitation closed, in the audit line. */
 export type ElicitationOrigin =
   | 'user' | 'timeout' | 'interrupted' | 'process_exit' | 'mission_end'
-  | 'unattended' | 'provider_cannot_answer' | 'request_invalid';
+  | 'unattended' | 'provider_cannot_answer' | 'request_invalid'
+  /** The CLI gave the request up: no answer was sent. */
+  | 'withdrawn';
 
 type Pending = {
   view: ElicitationView;
@@ -97,6 +104,14 @@ type Pending = {
 };
 
 const PENDING = new Map<string, Pending>();
+
+/**
+ * Cards the CLI gave up, id → mission, so that a person who answers one from a
+ * page still showing it learns their answer went nowhere. Bounded: past it, the
+ * oldest are forgotten and answer as any card the daemon no longer knows.
+ */
+const WITHDRAWN = new Map<string, string>();
+const MAX_WITHDRAWN = 500;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = MAX_TEXT_CHARS): string | null => (typeof v === 'string' && v.trim() !== '' ? v.slice(0, max) : null);
@@ -336,9 +351,34 @@ export function openElicitation(input: OpenElicitationInput): OpenElicitationRes
   bus.publish({ kind: 'event', missionId, type: 'elicitation_request', timestamp: row.timestamp, payload: view, id: row.id });
   spanOpen(view, row.id, row.timestamp);
   emitQuestionEvent({ type: 'pending', question: snapshotOf(view) });
+  notifyOpened(view);
   pending.timer = setTimeout(() => { close(id, { action: 'cancel' }, 'timeout', { kind: 'system', id: null }); }, view.expiresAt - createdAt);
   pending.timer.unref?.();
   return { status: 'pending', id };
+}
+
+/**
+ * The notification of an open card, like a permission's: the person has
+ * `expiresAt` to notice it, then it is cancelled. Its anchor is the card's id,
+ * which the notification resolver closes on `elicitation_resolved` (answered,
+ * cancelled, expired, withdrawn); `expiresAt` is the net for a card a daemon
+ * restart orphaned. A mission nobody watches never gets here (declined at once).
+ */
+function notifyOpened(view: ElicitationView): void {
+  const mission = dbApi.getMission(view.missionId);
+  createNotification({
+    type: 'action_required',
+    urgent: true,
+    title: `Confirmation requested: ${view.serverName}`,
+    // The server's own message stays on the card: it can run to thousands of characters.
+    body: `Agent ${view.agent} waits for your answer on behalf of ${view.serverName}.`,
+    message: daemonMessage('elicitation_requested', { server: view.serverName, agent: view.agent }),
+    missionId: view.missionId,
+    taskId: dbApi.getTaskByMission(view.missionId)?.id ?? null,
+    anchor: view.id,
+    ownerUserId: mission?.owner_user_id ?? null,
+    expiresAt: view.expiresAt,
+  });
 }
 
 function snapshotOf(view: ElicitationView): ElicitationSnapshot {
@@ -350,6 +390,7 @@ function snapshotOf(view: ElicitationView): ElicitationSnapshot {
 
 function decisionOriginOf(action: ElicitationAction, origin: ElicitationOrigin): DecisionOrigin {
   if (origin === 'timeout') return 'auto_timeout';
+  if (origin === 'withdrawn') return 'client_disconnected';
   if (origin !== 'user') return 'mission_end';
   return action === 'accept' ? 'ui_form_submit' : 'ui_form_cancel';
 }
@@ -360,7 +401,8 @@ function close(id: string, answer: HostRequestAnswer, origin: ElicitationOrigin,
   PENDING.delete(id);
   if (p.timer) clearTimeout(p.timer);
   const { view } = p;
-  safeAnswer(p.answer, answer, view.missionId);
+  // A request the CLI gave up has no reader: an answer would only be noise on its stdin.
+  if (origin !== 'withdrawn') safeAnswer(p.answer, answer, view.missionId);
   const fields = answer.action === 'accept' ? Object.keys(answer.content ?? {}) : [];
   const row = audit(view, answer.action, origin, fields, true);
   spanClose(view, answer.action, origin, row.id, row.timestamp);
@@ -376,7 +418,9 @@ function close(id: string, answer: HostRequestAnswer, origin: ElicitationOrigin,
 
 export type ElicitationAnswerResult =
   | { ok: true }
-  | { ok: false; code: 'not_found' | 'invalid'; message: string };
+  | { ok: false; code: 'not_found' | 'invalid' | 'withdrawn'; message: string };
+
+export const ELICITATION_WITHDRAWN_MESSAGE = 'the agent stopped waiting for this answer: it was not sent';
 
 /**
  * The person's answer. `content` is checked against the form first: a value of
@@ -388,7 +432,11 @@ export function answerElicitation(
   actor: QuestionActor,
 ): ElicitationAnswerResult {
   const p = PENDING.get(id);
-  if (!p) return { ok: false, code: 'not_found', message: 'elicitation not found (already answered or expired)' };
+  if (!p) {
+    return WITHDRAWN.has(id)
+      ? { ok: false, code: 'withdrawn', message: ELICITATION_WITHDRAWN_MESSAGE }
+      : { ok: false, code: 'not_found', message: 'elicitation not found (already answered or expired)' };
+  }
   if (answer.action !== 'accept' && answer.content !== undefined) {
     return { ok: false, code: 'invalid', message: 'only an `accept` carries `content`' };
   }
@@ -423,6 +471,31 @@ export function listElicitations(missionId?: string): ElicitationView[] {
 
 export function getElicitation(id: string): ElicitationView | undefined {
   return PENDING.get(id)?.view;
+}
+
+/** The mission of a card the CLI gave up, while it is remembered; `undefined` otherwise. */
+export function withdrawnElicitationMission(id: string): string | undefined {
+  return WITHDRAWN.get(id);
+}
+
+/**
+ * Generic entry of a `host_request_cancelled` event (cf. `HOST_REQUEST_CANCELLED`):
+ * the CLI of `missionId` no longer waits on its request `requestId`. Its card is
+ * retired without an answer and remembered as withdrawn. `false` when no card
+ * of that mission waits on that id (already answered, declined at once, or the
+ * payload is unreadable).
+ */
+export function withdrawHostRequest(missionId: string, payload: unknown): boolean {
+  const p = isRecord(payload) ? payload : {};
+  const requestId = typeof p.requestId === 'string' && p.requestId !== '' ? p.requestId : null;
+  if (!requestId) return false;
+  const found = [...PENDING].find(([, pending]) => pending.view.missionId === missionId && pending.requestId === requestId);
+  if (!found) return false;
+  const [id] = found;
+  if (!close(id, { action: 'cancel' }, 'withdrawn', { kind: 'system', id: null })) return false;
+  WITHDRAWN.set(id, missionId);
+  if (WITHDRAWN.size > MAX_WITHDRAWN) WITHDRAWN.delete(WITHDRAWN.keys().next().value!);
+  return true;
 }
 
 /** Retires the cards of a mission that ends. Registered at boot. */

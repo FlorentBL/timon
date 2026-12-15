@@ -466,6 +466,31 @@ test('kill lets go of the session: the process ends and the mission is finalised
   assert.equal(dbApi.getMission(missionId)!.status, 'terminated');
 });
 
+test('a task mission killed mid-turn after closing its task ends on one cancelled result, never an error', async () => {
+  agentEnv = {};
+  const taskId = `task-${Math.random().toString(36).slice(2, 10)}`;
+  dbApi.createTask(taskId, 'acp task closed', AGENT, { type: 'review' });
+  const missionId = await spawnAgent(AGENT, 'hello', { channel: 'dispatcher', meta: { task_id: taskId } }, { explicitResume: null });
+  dbApi.assignTaskMission(taskId, missionId);
+  await until(() => results(missionId).length >= 1, 'the first turn');
+  await sendToAgent(missionId, 'slow');
+  await until(() => getTurnState(missionId)?.turnActive === true, 'a turn is active');
+  await tick(50);
+  const child = launches[launches.length - 1]!.child;
+  // What closing the task does a second later (`stopClosedTaskMission`).
+  assert.equal(killAgent(missionId, { source: 'kanban: task closed' }), 'killed');
+  await until(() => child.exitCode !== null || child.signalCode !== null, 'the process is gone');
+  await until(() => dbApi.getMission(missionId)!.status !== 'running', 'the mission is finalised');
+  await tick(50);
+
+  const cut = results(missionId).slice(1);
+  assert.equal(cut.length, 1, 'one result for the cut turn');
+  assert.equal(cut[0]!.payload.subtype, 'cancelled');
+  assert.equal(cut[0]!.payload.is_error, false);
+  assert.equal(results(missionId).some((r) => r.payload.is_error === true), false);
+  assert.equal(dbApi.getMission(missionId)!.status, 'terminated');
+});
+
 test('a dead process is resumed by session id: the agent reopens the stored session', async () => {
   const missionId = await spawnChat('hello', { FAKE_ACP_RESUME: '1' });
   await until(() => results(missionId).length === 1, 'the first result');

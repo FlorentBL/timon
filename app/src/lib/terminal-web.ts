@@ -143,8 +143,18 @@ export type TerminalOpenRequest = {
   insert?: string;
 };
 
-/** The event's detail: the window marks it accepted, synchronously. */
-export type TerminalOpenEventDetail = TerminalOpenRequest & { accepted?: boolean };
+/**
+ * The event's detail: the window marks it accepted, synchronously, and hands
+ * back `settled`, which ends once the shell is found or started and shown.
+ */
+export type TerminalOpenEventDetail = TerminalOpenRequest & { accepted?: boolean; settled?: Promise<unknown> };
+
+function dispatchOpen(request: TerminalOpenRequest): TerminalOpenEventDetail | null {
+  if (request.insert && CONTROL_CHARS.test(request.insert)) return null;
+  const detail: TerminalOpenEventDetail = { ...request };
+  window.dispatchEvent(new CustomEvent<TerminalOpenEventDetail>(TERMINAL_OPEN_EVENT, { detail }));
+  return detail.accepted === true ? detail : null;
+}
 
 /**
  * Opens the terminal: a session of the scope shown as an island of the view's
@@ -155,10 +165,40 @@ export type TerminalOpenEventDetail = TerminalOpenRequest & { accepted?: boolean
  * break would run the command, a tab complete it.
  */
 export function openTerminalWindow(request: TerminalOpenRequest = {}): boolean {
-  if (request.insert && CONTROL_CHARS.test(request.insert)) return false;
-  const detail: TerminalOpenEventDetail = { ...request };
-  window.dispatchEvent(new CustomEvent<TerminalOpenEventDetail>(TERMINAL_OPEN_EVENT, { detail }));
-  return detail.accepted === true;
+  return dispatchOpen(request) !== null;
+}
+
+/**
+ * `openTerminalWindow`, resolved once the terminal is on screen (or failed to
+ * be): a button that types a line holds itself disabled until then, so a
+ * second click cannot type the line a second time.
+ */
+export async function openTerminalWindowSettled(request: TerminalOpenRequest = {}): Promise<boolean> {
+  const detail = dispatchOpen(request);
+  if (!detail) return false;
+  await Promise.resolve(detail.settled).catch(() => undefined);
+  return true;
+}
+
+/**
+ * What empties the line at the shell's prompt before text is typed there, so
+ * the text replaces whatever was left (a line typed by an earlier click, then
+ * not run) instead of being glued to it. Ctrl+U for the POSIX shells (bash,
+ * zsh, fish, sh); PowerShell's PSReadLine binds Ctrl+Home to
+ * BackwardDeleteLine instead — a bare Esc would merge with the next character
+ * into Alt+<char> once it crosses ConPTY. Another Windows shell gets nothing
+ * rather than a key it may print.
+ */
+export function clearLineSequence(shell: string | null | undefined): string {
+  const name = (shell ?? '').split(/[\\/]/).pop()?.toLowerCase() ?? '';
+  if (/^(pwsh|powershell)(\.exe)?$/.test(name)) return '\u001b[1;5H';
+  if (name.endsWith('.exe') || name === 'cmd') return '';
+  return '\u0015';
+}
+
+/** Text to type at a shell's prompt, the current line emptied first. */
+export function typedAtPrompt(shell: string | null | undefined, text: string): string {
+  return clearLineSequence(shell) + text;
 }
 
 /**

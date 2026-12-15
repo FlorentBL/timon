@@ -15,10 +15,15 @@ cookie). One plugin at a time holds it: the first to call it, until unloaded.
 
 ### audit()
 
-> **audit**(`action`, `target?`): `void`
+> **audit**(`action`, `target?`, `detail?`): `void`
 
 Writes an audit line in the plugin's name (`plugin:<id>`), for the account of
-the current request when there is one. An action and a target, never a value.
+the current request when there is one. An action and a target.
+
+API 31 — `detail` adds the gesture's `operationId` and what changed
+(`before` / `after`, e.g. `{ groups: [...] }`), never a secret: see
+`PluginAuditDetail`. A detail that breaks its rules refuses the whole call
+(`invalid`), so nothing half-written reaches the log.
 
 #### Parameters
 
@@ -30,6 +35,10 @@ the current request when there is one. An action and a target, never a value.
 
 `string` \| `null`
 
+##### detail?
+
+[`PluginAuditDetail`](PluginAuditDetail.md)
+
 #### Returns
 
 `void`
@@ -38,19 +47,50 @@ the current request when there is one. An action and a target, never a value.
 
 ### auditLog()
 
-> **auditLog**(`limit?`): [`PluginAuditEntry`](PluginAuditEntry.md)[]
+> **auditLog**(`query?`): [`PluginAuditEntry`](PluginAuditEntry.md)[]
 
 The latest lines of the install's audit log, newest first (1 to 1000, default 200).
+API 31 — a `PluginAuditQuery` narrows them to one operation or one target;
+a number is still the limit.
 
 #### Parameters
 
-##### limit?
+##### query?
 
-`number`
+`number` \| [`PluginAuditQuery`](PluginAuditQuery.md)
 
 #### Returns
 
 [`PluginAuditEntry`](PluginAuditEntry.md)[]
+
+***
+
+### confirmEmail()
+
+> **confirmEmail**(`userId`, `options?`): [`PluginProviderAccount`](PluginProviderAccount.md)
+
+API 27 — confirms the address of an account that is not a superadmin, for when its
+mailed code cannot arrive (an offline install, the mail service down): the
+account's sessions stop being limited to confirming it. Offer it to a
+superadmin only, as a person's gesture. Already confirmed: nothing changes.
+Timon's mail service is not told, so a password reset by email stays refused
+for that address until its owner confirms it with a code. Audited as
+`user.email_confirmed_by_admin`. Absent on an older host: test `typeof` or declare 27.
+API 31 — `options.operationId` is written on that line.
+
+#### Parameters
+
+##### userId
+
+`string`
+
+##### options?
+
+[`PluginAccountOperation`](PluginAccountOperation.md)
+
+#### Returns
+
+[`PluginProviderAccount`](PluginProviderAccount.md)
 
 ***
 
@@ -120,12 +160,14 @@ Called when an account's status changes (disabled, enabled again). Returns the u
 
 ### openSession()
 
-> **openSession**(`userId`, `req`, `res`): `void`
+> **openSession**(`userId`, `req`, `res`, `options?`): `void`
 
 Opens a browser session for an active account that is not a superadmin, as a login would.
 An account whose address was never confirmed by its mailed code (every account
 `provision` creates) gets a session limited to confirming it: until the code is in,
 that account reaches only the core's email-verification routes, even after a new sign-in.
+Audited as `session.open`; from API 31 the line says whether the session is
+limited (`after.emailConfirmationRequired`) and carries `options.operationId`.
 
 #### Parameters
 
@@ -141,6 +183,10 @@ that account reaches only the core's email-verification routes, even after a new
 
 [`PluginSessionResponse`](PluginSessionResponse.md)
 
+##### options?
+
+[`PluginAccountOperation`](PluginAccountOperation.md)
+
 #### Returns
 
 `void`
@@ -149,15 +195,29 @@ that account reaches only the core's email-verification routes, even after a new
 
 ### provision()
 
-> **provision**(`input`): [`PluginProvisionedAccount`](PluginProvisionedAccount.md)
+> **provision**(`input`, `options?`): [`PluginProvisionedAccount`](PluginProvisionedAccount.md)
 
 Creates an account. Never a superadmin. Refused beyond what the licence allows.
+Audited as `user.create`, with the person behind the request when there is one.
+
+API 31 — `options.operationId` ties the creation to its gesture. Called
+again with the same operation for the same e-mail, while nobody ever signed
+in to that account, it finishes the creation instead of refusing a
+duplicate: the name, password and status given now replace the first ones,
+the account's sessions close, the line is `user.create.resume`, and the
+result says `resumed: true`. That is how a gesture cut after the account
+existed (the plugin's own write failed) is retried. Any other existing
+e-mail is still a `duplicate`.
 
 #### Parameters
 
 ##### input
 
 [`PluginProvisionInput`](PluginProvisionInput.md)
+
+##### options?
+
+[`PluginAccountOperation`](PluginAccountOperation.md)
 
 #### Returns
 
@@ -217,9 +277,12 @@ Released with the provider when the plugin unloads.
 
 ### update()
 
-> **update**(`userId`, `patch`): [`PluginProviderAccount`](PluginProviderAccount.md)
+> **update**(`userId`, `patch`, `options?`): [`PluginProviderAccount`](PluginProviderAccount.md)
 
 Changes an account that is not a superadmin; a superadmin is refused whole.
+Each change is one audit line: `user.rename` and `user.enable` / `user.disable`
+keep the value before and after (API 31), `user.set_password` only says it changed.
+API 31 — `options.operationId` is written on those lines.
 
 #### Parameters
 
@@ -230,6 +293,10 @@ Changes an account that is not a superadmin; a superadmin is refused whole.
 ##### patch
 
 [`PluginProviderAccountPatch`](PluginProviderAccountPatch.md)
+
+##### options?
+
+[`PluginAccountOperation`](PluginAccountOperation.md)
 
 #### Returns
 

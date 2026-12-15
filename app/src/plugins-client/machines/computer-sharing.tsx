@@ -16,7 +16,7 @@ import { ExcludedAppsDialog } from '@/components/agent-editor/computer-use-all-a
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { t } from '@/lib/i18n';
-import { DEFAULT_EXCLUDED_APPS, type AllowedApp, type ComputerAppMode } from '@/lib/computer-use';
+import { DEFAULT_EXCLUDED_APPS, computerAppMode, type AllowedApp, type ComputerAppMode } from '@/lib/computer-use';
 import type { FleetMachine } from '@/lib/machines/fleet';
 import {
   answerConsentRequest, fetchConsentRequests, fetchSharingPolicy, saveSharingPolicy, withAgentAllApps, withAgentApps, withoutAgent,
@@ -26,7 +26,10 @@ import {
 const POLL_MS = 5_000;
 const INPUT = 'h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
-const modeLabel = (mode: ComputerAppMode): string => t(mode === 'background' ? 'machines.sharing.modeBackground' : 'machines.sharing.modeForeground');
+const MODE_LABELS: Record<ComputerAppMode, string> = {
+  foreground: 'machines.sharing.modeForeground', virtual: 'machines.sharing.modeVirtual', background: 'machines.sharing.modeBackground',
+};
+const modeLabel = (mode: ComputerAppMode): string => t(MODE_LABELS[mode] ?? MODE_LABELS.foreground);
 
 /** "Notes (foreground), Mail (background)", or the plain "this computer" when it only asked to be let in. */
 export function requestTarget(apps: readonly AllowedApp[], allApps = false): string {
@@ -95,9 +98,10 @@ function AgentRow({ agent, apps, allApps, excluded, onApps, onAllApps, onRemove,
               className="h-6 rounded-md border border-border bg-background px-1 text-[11.5px] [@media_(pointer:coarse)]:text-[16px]"
               value={entry.mode}
               disabled={disabled}
-              onChange={(event) => onApps(apps.map((other) => (other === entry ? { app: entry.app, mode: event.target.value === 'background' ? 'background' : 'foreground' } : other)))}
+              onChange={(event) => onApps(apps.map((other) => (other === entry ? { app: entry.app, mode: computerAppMode(event.target.value) } : other)))}
             >
               <option value="foreground">{modeLabel('foreground')}</option>
+              <option value="virtual">{modeLabel('virtual')}</option>
               <option value="background">{modeLabel('background')}</option>
             </select>
             <button

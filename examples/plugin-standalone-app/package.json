@@ -1,0 +1,36 @@
+{
+  "name": "@timon-ai/plugin-standalone-app",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib", "app-icon.svg", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.32.0"
+  },
+  "timon": {
+    "id": "example-standalone-app",
+    "apiVersion": 30,
+    "kind": "page",
+    "label": "Example app",
+    "description": "A /example-app page a person can install as an app of their system.",
+    "route": "/example-app",
+    "permissions": [],
+    "client": {
+      "slots": ["page"],
+      "external": ["react", "@timon/ui"],
+      "mode": "esm"
+    },
+    "standalone": {
+      "enabled": true,
+      "route": "",
+      "defaultName": "Example App",
+      "icon": "app-icon.svg",
+      "minSize": { "width": 480, "height": 360 },
+      "permissions": ["notifications", "badge"]
+    },
+    "settings": [],
+    "license": { "required": false }
+  }
+}

@@ -153,7 +153,7 @@ function missionBackend(mission: MissionRow): string | null {
 }
 
 /** The first eligible backend: the default one if it can, else any that can. */
-function anyEligibleBackend(): string | null {
+export function anyEligibleBackend(): string | null {
   const preferred = tryDefaultBackendName();
   if (preferred && titleBackendEligibility(preferred).eligible) return preferred;
   return backendNames().find((name) => titleBackendEligibility(name).eligible) ?? null;

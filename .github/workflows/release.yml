@@ -9,9 +9,9 @@
 #
 #   check    reads the version and refuses a bad request in a minute, before
 #            three runners spend an hour each on it; pins the commit.
-#   build    one job per system (build-packages.yml, shared with the nightly
-#            build), in the `release-build` environment, which holds the
-#            Ed25519 release pair: the daemon inside each package is signed
+#   build    one job per system and architecture (build-packages.yml, shared
+#            with the nightly build), in the `release-build` environment, which
+#            holds the Ed25519 release pair: the daemon inside each package is signed
 #            with it, and the packaged app checks that signature at every
 #            start. Channel stable, no expiry. One failed system stops the
 #            release: a channel names one version for every system.
@@ -58,6 +58,10 @@
 #     run npm ci, so the pair is within reach of the locked dependencies'
 #     install scripts; build-package.mjs keeps the key variables out of their
 #     environment, and the key files exist only for the build's duration;
+#   - a macOS leg that runs on a runner hosted by GitHub also gets the five
+#     Apple secrets (Developer ID certificate, notary key), on the one step
+#     that builds; the project's own Mac and the other systems never do, and
+#     build-package.mjs hands them to the signing step only;
 #   - the build also gets Timon's Google agents OAuth client, a desktop-app
 #     pair Google does not hold confidential but asks us to keep to ourselves:
 #     build-package.mjs writes it to a git-ignored file the signed daemon
@@ -190,8 +194,10 @@ jobs:
   # workflow takes no environment nor time limit of its own: the called job
   # declares `release-build` and its 150 minutes. The four secrets are passed
   # by name and resolved there, in that environment: the Ed25519 release pair,
-  # and Timon's Google agents OAuth client, which the package ships and the
-  # repository never holds (none: the package's Google connector says so).
+  # Timon's Google agents OAuth client, which the package ships and the
+  # repository never holds (none: the package's Google connector says so), and
+  # the five Apple secrets (Developer ID certificate, notary key) a macOS leg
+  # on a hosted runner signs and notarizes with (docs/RELEASE-MAC-SIGNING.md).
   build:
     name: build
     needs: check
@@ -215,6 +221,11 @@ jobs:
       TIMON_RELEASE_PUBLIC_KEY: ${{ secrets.TIMON_RELEASE_PUBLIC_KEY }}
       TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID }}
       TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET: ${{ secrets.TIMON_BUILD_GOOGLE_AGENT_CLIENT_SECRET }}
+      TIMON_MAC_CSC_LINK: ${{ secrets.TIMON_MAC_CSC_LINK }}
+      TIMON_MAC_CSC_KEY_PASSWORD: ${{ secrets.TIMON_MAC_CSC_KEY_PASSWORD }}
+      TIMON_MAC_NOTARY_API_KEY: ${{ secrets.TIMON_MAC_NOTARY_API_KEY }}
+      TIMON_MAC_NOTARY_API_KEY_ID: ${{ secrets.TIMON_MAC_NOTARY_API_KEY_ID }}
+      TIMON_MAC_NOTARY_API_ISSUER: ${{ secrets.TIMON_MAC_NOTARY_API_ISSUER }}
 
   # The packages as a user gets them: installed, started, checked. Hosted
   # runners only, no secret, no token. The draft waits for it, so a package
@@ -234,7 +245,7 @@ jobs:
   # Apart from the build: the OIDC token that signs the attestation never
   # shares a job with npm or the built code.
   attest:
-    name: attest · ${{ matrix.os }}
+    name: attest · ${{ matrix.leg }}
     needs: [check, build]
     if: needs.check.outputs.release == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -246,11 +257,12 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [linux, mac, windows]
+        # <os>-<arch>, the suffix of the artifact name build-packages.yml gives.
+        leg: [linux-x64, linux-arm64, mac-arm64, mac-x64, windows-x64]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: timon-${{ needs.check.outputs.version }}-${{ matrix.os }}
+          name: timon-${{ needs.check.outputs.version }}-${{ matrix.leg }}
           path: installers
 
       # Attests only what the build listed and hashed.
@@ -302,12 +314,17 @@ jobs:
           path: downloads
 
       # publish.mjs reads <input>/<version>/<os>/, the layout of the builds.
-      - name: Lay out the three builds
+      # The three legs it has always read keep their folder (linux, mac,
+      # windows); the other architectures sit beside them as <os>-<arch>.
+      - name: Lay out the builds
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir -p "input/$VERSION"
-          for os in linux mac windows; do mv "downloads/timon-$VERSION-$os" "input/$VERSION/$os"; done
+          for leg in linux-x64 linux-arm64 mac-arm64 mac-x64 windows-x64; do
+            case "$leg" in linux-x64|mac-arm64|windows-x64) dir="${leg%-*}" ;; *) dir="$leg" ;; esac
+            mv "downloads/timon-$VERSION-$leg" "input/$VERSION/$dir"
+          done
 
       - name: Create or complete the draft release
         env:
@@ -342,12 +359,16 @@ jobs:
           pattern: timon-${{ needs.check.outputs.version }}-*
           path: downloads
 
-      - name: Lay out the three builds
+      # Same layout as the draft job.
+      - name: Lay out the builds
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir -p "input/$VERSION"
-          for os in linux mac windows; do mv "downloads/timon-$VERSION-$os" "input/$VERSION/$os"; done
+          for leg in linux-x64 linux-arm64 mac-arm64 mac-x64 windows-x64; do
+            case "$leg" in linux-x64|mac-arm64|windows-x64) dir="${leg%-*}" ;; *) dir="$leg" ;; esac
+            mv "downloads/timon-$VERSION-$leg" "input/$VERSION/$dir"
+          done
 
       # Reads the lists in force from the latest published release, after the
       # approval, and checks them with the current key; signs the next ones in

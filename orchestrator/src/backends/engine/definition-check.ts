@@ -160,6 +160,27 @@ export function definitionProblems(definition: unknown): string[] {
         }
       }
     }
+    if (permission.unfencedOnlyModes !== undefined) {
+      const modes = permission.unfencedOnlyModes;
+      // Checked against what the provider honours: a mode it never runs cannot be withdrawn under the fence.
+      const honoured = (Array.isArray(permission.supportedModes) ? permission.supportedModes : PERMISSION_MODES) as readonly unknown[];
+      if (!Array.isArray(modes) || modes.length === 0) {
+        problems.push('`permission.unfencedOnlyModes` must be a non-empty list of permission modes; leave it out when every mode holds under the fence');
+      } else {
+        const foreign = modes.filter((m) => !honoured.includes(m));
+        if (foreign.length) {
+          problems.push(`\`permission.unfencedOnlyModes\` names ${foreign.map((m) => JSON.stringify(m)).join(', ')}, which \`permission.supportedModes\` does not list: only a mode the provider honours can be withdrawn under the fence`);
+        } else if (new Set(modes).size !== modes.length) {
+          problems.push('`permission.unfencedOnlyModes` lists a mode twice');
+        } else if (modes.includes(UNSUPPORTED_MODE_FALLBACK)) {
+          problems.push(`\`permission.unfencedOnlyModes\` cannot list '${UNSUPPORTED_MODE_FALLBACK}': every mode withdrawn under the fence may land in it`);
+        }
+      }
+      // Without a sandbox the fence turns off, the fence changes nothing to the CLI's own judge.
+      if (permission.nestedSandbox === undefined) {
+        problems.push('`permission.unfencedOnlyModes` needs `permission.nestedSandbox`: a mode is lost under the fence only because the fence turns the CLI\'s own sandbox off');
+      }
+    }
     if (permission.nestedSandbox !== undefined) {
       if (remote) problems.push('`permission.nestedSandbox` turns off the sandbox of a CLI the daemon launches: a `remote` provider has no process');
       else problems.push(...nestedSandboxProblems(permission.nestedSandbox));

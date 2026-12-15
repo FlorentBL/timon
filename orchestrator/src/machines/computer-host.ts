@@ -30,8 +30,9 @@ import { z } from 'zod';
 import { apiError } from '../api-error.js';
 import { dbApi } from '../db.js';
 import { DEFAULT_COMPUTER_USE_EXCLUDED_APPS } from '../agent-config.js';
+import { loosestComputerUseMode, stricterComputerUseMode, type ComputerUseMode } from '../computer-use-mode.js';
 import { callNativeComputer, computerErrorBody, NativeComputerError } from '../native-computer-provider.js';
-import { isComputerCommand, journalArgs, SCHEMAS } from '../plugins-bundled/computer-use/routes.js';
+import { commandTimeout, isComputerCommand, journalArgs, SCHEMAS } from '../plugins-bundled/computer-use/routes.js';
 import { machineRequest, type MachineResolver } from './client.js';
 import { pendingConsentAgents, recordConsentRequest } from './computer-consent.js';
 import {
@@ -60,8 +61,9 @@ export type ComputerHostOptions = {
   hostName?: string;
 };
 
-type Mode = 'foreground' | 'background';
+type Mode = ComputerUseMode;
 type AppEntry = { app: string; mode: Mode };
+const MODES = ['foreground', 'virtual', 'background'] as const;
 
 const commandSchema = z.object({
   id: z.string().min(1).max(128),
@@ -69,10 +71,10 @@ const commandSchema = z.object({
   missionId: z.string().max(128).nullable().optional(),
   command: z.string().min(1).max(64),
   args: z.record(z.string(), z.unknown()).optional(),
-  allowedApps: z.array(z.object({ app: z.string().max(200), mode: z.enum(['foreground', 'background']) })).max(200).optional(),
+  allowedApps: z.array(z.object({ app: z.string().max(200), mode: z.enum(MODES) })).max(200).optional(),
   allApps: z.boolean().optional(),
   excludedApps: z.array(z.string().max(200)).max(200).optional(),
-  mode: z.enum(['foreground', 'background']).optional(),
+  mode: z.enum(MODES).optional(),
 }).passthrough();
 type HostCommand = z.infer<typeof commandSchema>;
 
@@ -93,7 +95,7 @@ export function intersectApps(commandApps: readonly AppEntry[], policyApps: read
     const allowed = own.get(key);
     if (!allowed || seen.has(key)) continue;
     seen.add(key);
-    out.push({ app: allowed.app, mode: wanted.mode === 'background' || allowed.mode === 'background' ? 'background' : 'foreground' });
+    out.push({ app: allowed.app, mode: stricterComputerUseMode(wanted.mode, allowed.mode) });
   }
   return out;
 }
@@ -117,7 +119,9 @@ export function hostScope(
   const agentApps = cmd.allowedApps ?? [];
   const agentExcluded = cmd.excludedApps ?? [];
   const hostExcluded = entry.excludedApps ?? [...DEFAULT_COMPUTER_USE_EXCLUDED_APPS];
-  const strict = (a: Mode, b: Mode): Mode => (a === 'background' || b === 'background' ? 'background' : 'foreground');
+  const strict = stricterComputerUseMode;
+  // The default a list implies: the loosest of its modes (bare names never reach this side).
+  const implied = (apps: readonly AppEntry[]): Mode => loosestComputerUseMode(apps.map((one) => one.mode));
   const without = (apps: readonly AppEntry[], excluded: readonly string[]): AppEntry[] => {
     const out = new Set(excluded.map(norm));
     return apps.filter((one) => !out.has(norm(one.app)));
@@ -138,17 +142,17 @@ export function hostScope(
       const own = agentApps.find((one) => norm(one.app) === norm(host.app));
       return { app: host.app, mode: strict(host.mode, own?.mode ?? agentMode) };
     });
-    return { apps, mode: apps.length > 0 && apps.every((a) => a.mode === 'background') ? 'background' : 'foreground', allApps: false, excludedApps: [] };
+    return { apps, mode: implied(apps), allApps: false, excludedApps: [] };
   }
   if (hostAll) {
     const apps = without(agentApps, hostExcluded).map((own) => {
       const host = entry.apps.find((one) => norm(one.app) === norm(own.app));
       return { app: own.app, mode: strict(own.mode, host?.mode ?? 'foreground') };
     });
-    return { apps, mode: apps.length > 0 && apps.every((a) => a.mode === 'background') ? 'background' : 'foreground', allApps: false, excludedApps: [] };
+    return { apps, mode: implied(apps), allApps: false, excludedApps: [] };
   }
   const apps = intersectApps(agentApps, entry.apps);
-  return { apps, mode: apps.length > 0 && apps.every((a) => a.mode === 'background') ? 'background' : 'foreground', allApps: false, excludedApps: [] };
+  return { apps, mode: implied(apps), allApps: false, excludedApps: [] };
 }
 
 function refusal(error: NativeComputerError): HostOutcome {
@@ -157,7 +161,7 @@ function refusal(error: NativeComputerError): HostOutcome {
 
 /** Commands a person may give from the agent daemon: stopping only. The rest of the set-up is this computer's. */
 const REMOTE_PERSON_COMMANDS = new Set(['stop']);
-const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'restart_app', 'a11y_probe_app']);
+const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app']);
 
 /** One command against this computer's policy, run by the local desktop. */
 export async function executeHostCommand(
@@ -206,6 +210,7 @@ export async function executeHostCommand(
       result: await call(cmd.command, args, 'agent', {
         allowedApps: scope.apps, mode: scope.mode, agent: cmd.agent,
         ...(scope.allApps ? { allApps: true, excludedApps: scope.excludedApps } : {}),
+        ...commandTimeout(cmd.command),
       }),
     };
   } catch (error) {

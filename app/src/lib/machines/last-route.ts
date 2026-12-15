@@ -34,8 +34,12 @@ const PROBE_TIMEOUT_MS = 2_500;
  *  be one the route cannot change. */
 const PARSE_BASE = 'http://timon.invalid';
 
-/** Paths that are not a place to land on after a switch. */
-const NOT_A_PLACE = ['/api', '/_next', '/login', '/onboarding', '/setup', '/invite', '/confirm-email', '/verify-email'];
+/**
+ * Paths that are not a place to land on after a switch. `/standalone` is the
+ * window of a standalone app: a main window that came back there would lose
+ * its layout.
+ */
+const NOT_A_PLACE = ['/api', '/_next', '/login', '/onboarding', '/setup', '/invite', '/confirm-email', '/verify-email', '/standalone'];
 /** Query parameters that open an overlay rather than name a page. */
 const OVERLAY_PARAMS = ['settings'];
 

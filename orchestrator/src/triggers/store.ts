@@ -227,7 +227,23 @@ export function disableTriggerRow(id: string): boolean {
     .run(Date.now(), id).changes === 1;
 }
 
-export type UnapprovedTrigger = Pick<TriggerRow, 'id' | 'name' | 'source' | 'owner_user_id' | 'creator_agent'>;
+/**
+ * Switches a trigger (or a routine, a row of this table too) off for a while:
+ * unlike `disableTriggerRow`, it keeps the consent and the schedule, so
+ * `resumeTriggerRow` can put it back as it was (`plugins/plugin-standby.ts`).
+ */
+export function pauseTriggerRow(id: string): boolean {
+  return db.prepare(`UPDATE triggers SET enabled = 0, updated_at = ? WHERE id = ? AND enabled = 1`)
+    .run(Date.now(), id).changes === 1;
+}
+
+/** Switches a paused trigger back on with its next run; `false` when it is already on or gone. */
+export function resumeTriggerRow(id: string, nextRunAt: number | null): boolean {
+  return db.prepare(`UPDATE triggers SET enabled = 1, next_run_at = ?, updated_at = ? WHERE id = ? AND enabled = 0`)
+    .run(nextRunAt, Date.now(), id).changes === 1;
+}
+
+export type UnapprovedTrigger =Pick<TriggerRow, 'id' | 'name' | 'source' | 'owner_user_id' | 'creator_agent'>;
 
 /**
  * Switches off every agent's trigger that runs without a person having

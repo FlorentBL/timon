@@ -18,6 +18,7 @@ import { registerPluginWebhookRoute } from '../../plugins/webhooks.js';
 import { daemonUserConnectionHost } from '../../plugins/user-connections-host.js';
 import { startUserConnections } from '../../plugins/user-connections.js';
 import { registerUserConnectionRoutes } from '../../plugins/user-connections-http.js';
+import { registerStandaloneAppRoutes } from '../../standalone-apps/routes.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/plugins',
@@ -39,4 +40,6 @@ export function apply(ctx: Context): void {
   ctx.effect(() => connections.stop);
   registerUserConnectionRoutes(router, connections.service);
   registerPluginWebhookRoute(router);
+  // The apps a person installs from `page` plugins: they read the loader, which this module serves.
+  registerStandaloneAppRoutes(router);
 }

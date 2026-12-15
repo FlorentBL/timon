@@ -23,6 +23,7 @@ import {
   type Slot,
 } from './types';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
+import { sharedGet } from '@/lib/shared-read';
 
 const LS_KEY = 'timon:multichat:state';
 type PersistedState = { layout: GridLayout; slots: Slot[] };
@@ -138,7 +139,7 @@ export function MultichatClient() {
     (async () => {
       try {
         const [ar, pr] = await Promise.all([
-          fetch('/api/ui/agents', { cache: 'no-store' }),
+          sharedGet('/api/ui/agents'),
           fetch('/api/ui/projects', { cache: 'no-store' }),
         ]);
         if (!ar.ok || !pr.ok) return;

@@ -7,7 +7,7 @@ import '../test-home.js';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync, lstatSync, rmSync, copyFileSync, linkSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync, lstatSync, rmSync, copyFileSync, linkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { getHost } from '../host/index.js';
 import { TIMON_HOME } from '../paths.js';
@@ -130,15 +130,54 @@ for (const method of ['copy', 'hardlink'] as const) {
   });
 }
 
-test('a copied credential refreshed by the CLI survives another turn on the same account', async (t) => {
+const stamped = (day: number) => JSON.stringify({ tokens: { refresh_token: `rt-${day}` }, last_refresh: `2026-12-0${day}T00:00:00Z` });
+
+test('a copied credential refreshed by the CLI survives another turn on the same account, and reaches the account', async (t) => {
   isolate(t);
   const missionId = randomUUID();
   const acct = account();
-  writeFileSync(join(acct.dir, 'auth.json'), '{"initial":true}');
+  writeFileSync(join(acct.dir, 'auth.json'), stamped(1));
   const run = await build(acct.profile, missionId);
   const exposed = join(run.env!.CODEX_HOME!, 'auth.json');
   rmSync(exposed);
-  writeFileSync(exposed, '{"refreshed":true}');
+  writeFileSync(exposed, stamped(2));
   await build(acct.profile, missionId);
-  assert.equal(readFileSync(exposed, 'utf8'), '{"refreshed":true}');
+  assert.equal(readFileSync(exposed, 'utf8'), stamped(2));
+  assert.equal(readFileSync(join(acct.dir, 'auth.json'), 'utf8'), stamped(2), 'the rotated refresh token is not left in the mission');
+});
+
+test('the end of a turn writes a credential the CLI refreshed in the mission back to its source', async (t) => {
+  isolate(t);
+  const missionId = randomUUID();
+  const acct = account();
+  const source = join(acct.dir, 'auth.json');
+  writeFileSync(source, stamped(1));
+  const run = await build(acct.profile, missionId);
+  const exposed = join(run.env!.CODEX_HOME!, 'auth.json');
+  // What the CLI does to persist a refresh: a temporary file renamed over `auth.json`, which
+  // replaces a symbolic link or a hard link as well as a copy.
+  writeFileSync(`${exposed}.tmp`, stamped(2));
+  renameSync(`${exposed}.tmp`, exposed);
+  assert.equal(readFileSync(source, 'utf8'), stamped(1));
+  const dialect = getDialect('codex') as import('../backends/types.js').Dialect;
+  dialect.enrichEvent!({ type: 'result', payload: { type: 'result', subtype: 'success' } }, missionId);
+  assert.equal(readFileSync(source, 'utf8'), stamped(2));
+  assert.equal(statSync(source).nlink, 1);
+});
+
+test('a hard link left by an older version is undone on the next turn', async (t) => {
+  isolate(t);
+  const missionId = randomUUID();
+  const acct = account();
+  const source = join(acct.dir, 'auth.json');
+  writeFileSync(source, stamped(1));
+  const run = await build(acct.profile, missionId);
+  const exposed = join(run.env!.CODEX_HOME!, 'auth.json');
+  rmSync(exposed);
+  linkSync(source, exposed);
+  assert.equal(statSync(source).nlink, 2);
+  await build(acct.profile, missionId);
+  assert.equal(statSync(source).nlink, 1, 'the CLI can persist the sign-in again');
+  assert.equal(readFileSync(exposed, 'utf8'), stamped(1));
+  assert.equal(lstatSync(exposed).isSymbolicLink() || lstatSync(exposed).nlink === 1, true);
 });

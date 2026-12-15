@@ -121,7 +121,7 @@ test('a role on a model whose CLI has no judge shows the mode it runs in, named 
       await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
     }
     assert.match(permission(), /Accept edits/, 'auto shown as what it runs in on that backend');
-    assert.doesNotMatch(permission(), /LLM judge/);
+    assert.doesNotMatch(permission(), /\bAuto\b/);
   } finally {
     await m.unmount();
   }

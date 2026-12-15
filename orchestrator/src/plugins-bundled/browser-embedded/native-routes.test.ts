@@ -4,7 +4,7 @@ import '../../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { dbApi } from '../../db.js';
@@ -33,17 +33,22 @@ dbApi.createMission(mission, 'native-agent', 'test', undefined, alice.id);
 dbApi.setMissionBrowserProfile(mission, profile.id);
 const missionToken = issueMissionApiToken(mission);
 const calls: { id: string; command: Record<string, unknown> }[] = [];
+let holdNavigation: (() => Promise<void>) | undefined;
 let pageOrigin = 'https://login.example';
 let fillRefuses = false;
 let chrome: ChromeDetection = { found: true, binary: { path: '/usr/bin/google-chrome', flavour: 'chrome', name: 'Google Chrome' } };
 const app = express();
 app.use(createDaemonAuthMiddleware({ required: true, token: 'native-test-daemon' }));
 app.use(express.json());
+// Pinned to `shared`: these tests are the proof that the mode keeps the behaviour from before lanes
+// (`native-routes-lanes.test.ts` covers `per-mission`).
 registerNativeBrowserRoutes(app, {
+  laneMode: () => 'shared',
   capabilities: async () => ({ available: true }),
   detectChrome: () => chrome,
   call: async (id, command) => {
     calls.push({ id, command });
+    if (command.action === 'navigate' && command.url === 'https://slow.example.test/') await holdNavigation?.();
     if (command.action === 'screenshot') return { data: 'aW1hZ2U=', mimeType: 'image/jpeg', width: 1366, height: 768 };
     if (command.action === 'fillCredential' && fillRefuses) throw new Error(`page said no to ${String(command.password)}`);
     if (command.action === 'fillCredential') return { filled: true, password: command.password };
@@ -56,11 +61,12 @@ const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 test.after(() => server.close());
 const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/native-browser`;
-async function call(path: string, body?: object, auth: 'user' | 'mission' | 'daemon' | 'anonymous' = 'user') {
+async function call(path: string, body?: object, auth: 'user' | 'mission' | 'daemon' | 'anonymous' | { token: string } = 'user') {
   const headers: Record<string, string> = {};
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'mission') headers.authorization = `Bearer ${missionToken}`;
   if (auth === 'daemon') headers.authorization = 'Bearer native-test-daemon';
+  if (typeof auth === 'object') headers.authorization = `Bearer ${auth.token}`;
   if (body) headers['content-type'] = 'application/json';
   const res = await fetch(`${origin}/${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, json: await res.json() as any, cache: res.headers.get('cache-control') };
@@ -82,6 +88,34 @@ test('native HTTP requires identity, scopes profile ownership and ignores caller
   dbApi.createMission(foreignMission, 'native-other', 'test', undefined, bob.id);
   dbApi.setMissionBrowserProfile(foreignMission, other.id);
   assert.equal((await call(`resolve?mission=${foreignMission}`)).status, 404);
+  assert.deepEqual(resolved.json.profile.owner, { kind: 'you', name: null });
+  assert.equal(resolved.json.missionForeign, undefined);
+});
+
+test('a superadmin who reads a plugin\'s mission gets their own profile for its agent, never the plugin\'s (TODO #1321)', async () => {
+  const admin = createTestAccount(dbApi, { email: 'native-admin@example.test', name: 'Admin', passwordHash: 'unused', isSuperadmin: true });
+  const adminCookie = randomUUID();
+  dbApi.createSession({ tokenHash: hashSessionToken(adminCookie), userId: admin.id, expiresAt: Date.now() + 60_000 });
+  const asAdmin = async (path: string) => {
+    const res = await fetch(`${origin}/${path}`, { headers: { cookie: `${SESSION_COOKIE}=${adminCookie}` } });
+    return { status: res.status, json: await res.json() as any };
+  };
+  const pluginProfile = createBrowserProfile({ name: 'General', owner_user_id: 'plugin:acme-scraper' });
+  const pluginMission = randomUUID();
+  dbApi.createMission(pluginMission, 'native-growth', 'test', undefined, 'plugin:acme-scraper');
+  dbApi.setMissionBrowserProfile(pluginMission, pluginProfile.id);
+  const own = await asAdmin(`resolve?agent=native-growth&mission=${pluginMission}`);
+  assert.equal(own.status, 200);
+  assert.notEqual(own.json.profile.id, pluginProfile.id, 'the plugin\'s sign-ins are never bound to the admin\'s panel');
+  assert.equal(own.json.profile.owner_user_id, admin.id);
+  assert.deepEqual(own.json.profile.owner, { kind: 'you', name: null });
+  assert.equal(own.json.missionForeign, true);
+  assert.equal((await asAdmin(`resolve?agent=native-growth`)).json.profile.id, own.json.profile.id, 'the same profile as the agent\'s own resolution');
+  // Another account's mission too: Alice's sign-ins stay hers.
+  assert.equal((await asAdmin(`resolve?mission=${mission}`)).json.profile.owner_user_id, admin.id);
+  const listed = (await asAdmin('profiles')).json.profiles as Array<{ id: string; owner: unknown }>;
+  assert.deepEqual(listed.find((p) => p.id === pluginProfile.id)?.owner, { kind: 'plugin', name: 'acme-scraper' });
+  assert.deepEqual(listed.find((p) => p.id === profile.id)?.owner, { kind: 'user', name: 'Alice' });
 });
 
 test('mission token cannot select another profile, issue a view ticket, create profiles or impersonate an operator', async () => {
@@ -98,6 +132,37 @@ test('mission token cannot select another profile, issue a view ticket, create p
   assert.equal(calls.at(-1)?.command.profileId, undefined);
   const list = await call('profiles', undefined, 'mission');
   assert.deepEqual(list.json.profiles.map((p: { id: string }) => p.id), [profile.id]);
+});
+
+test('a pending mission navigation leaves a second profile free and accessible only to its own mission', { timeout: 5000 }, async (t) => {
+  const secondProfile = createBrowserProfile({ name: 'Parallel browser', owner_user_id: alice.id });
+  const secondMission = randomUUID();
+  dbApi.createMission(secondMission, 'native-parallel-agent', 'test', undefined, alice.id);
+  dbApi.setMissionBrowserProfile(secondMission, secondProfile.id);
+  const secondAuth = { token: issueMissionApiToken(secondMission) };
+  const gate = new EventEmitter();
+  const entered = once(gate, 'entered');
+  const released = once(gate, 'released');
+  holdNavigation = async () => { gate.emit('entered'); await released; };
+  t.after(() => { holdNavigation = undefined; gate.emit('released'); });
+
+  const pending = call('mission/command', { action: 'navigate', url: 'https://slow.example.test/' }, 'mission');
+  void pending.catch(() => {});
+  await entered;
+  const command = { action: 'navigate', url: 'https://fast.example.test/', profileId: profile.id };
+  const result = await call('mission/command', command, secondAuth);
+  assert.equal(result.status, 200);
+  assert.equal(result.json.result.profileId, secondProfile.id);
+  assert.equal(calls.at(-1)?.id, secondProfile.id);
+
+  const before = calls.length;
+  assert.equal((await call('mission/command', command, 'anonymous')).status, 401);
+  assert.equal((await call('mission/command', command, 'daemon')).status, 403);
+  assert.equal((await call(`${profile.id}/command`, { action: 'screenshot' }, secondAuth)).status, 404);
+  assert.equal(calls.length, before, 'refused callers never reach the provider');
+
+  gate.emit('released');
+  assert.equal((await pending).json.result.profileId, profile.id);
 });
 
 test('the agent never holds the lease: the user and the agent drive the browser together, only a second human client needs a takeover', async () => {

@@ -3,7 +3,8 @@
     "computerUse": {
       "indicator": "Timon is controlling your computer",
       "stop": "Stop",
-      "shortcutHint": "{shortcut} also stops it"
+      "shortcutHint": "{shortcut} also stops it",
+      "screenLocked": "Screen locked: the agent is waiting"
     },
     "menu": {
       "newWindow": "New window",
@@ -19,7 +20,10 @@
       "cut": "Cut",
       "copy": "Copy",
       "paste": "Paste",
-      "selectAll": "Select All"
+      "selectAll": "Select All",
+      "openLink": "Open in browser",
+      "openLinkInTimon": "Open in Timon's browser",
+      "copyLink": "Copy link"
     },
     "tray": {
       "iconMissing": "The notification area icon could not be loaded.",
@@ -258,6 +262,19 @@
         "download": "Download Timon",
         "quit": "Quit"
       }
+    },
+    "standalone": {
+      "notifyAsk": "Allow {name} to show notifications?",
+      "notifyAskDetail": "Timon keeps your answer for this app until its launcher is removed.",
+      "allow": "Allow",
+      "deny": "Don’t allow",
+      "trayOpen": "Open {name}",
+      "trayClose": "Close {name}",
+      "badge": "{count, plural, one {# unread item} other {# unread items}}",
+      "mailAsk": "Open email links with {name}?",
+      "mailAskDetail": "Clicking an email address anywhere on this computer will open a new message in {name}. You can turn this off in {name}, or pick another email app in your system’s settings.",
+      "mailUse": "Use {name}",
+      "mailCancel": "Cancel"
     }
   }
 }

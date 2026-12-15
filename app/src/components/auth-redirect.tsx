@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { shouldRedirectOn401, shouldRedirectToEmailCode, VERIFY_EMAIL_PATH } from '@/lib/auth';
+import { standaloneAppIdOf, standaloneLoginHref } from '@/lib/standalone-app';
 
 function pathOf(input: RequestInfo | URL): string {
   const raw = typeof input === 'string'
@@ -33,7 +34,9 @@ export function AuthRedirect() {
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const res = await orig(input, init);
       if (res.status === 401 && shouldRedirectOn401(pathname, pathOf(input))) {
-        router.replace('/login?reason=expired');
+        // A standalone app's window signs in again in place, then shows its app.
+        const app = standaloneAppIdOf(pathname);
+        router.replace(app ? standaloneLoginHref(app, true) : '/login?reason=expired');
       }
       if (res.status === 403) {
         // Read from a copy: the caller still reads its own body.

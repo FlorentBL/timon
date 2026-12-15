@@ -3,7 +3,7 @@
  * the task to that idea, so the task's closure settles it. Without the link the
  * research ran, finished, and the idea stayed `todo` forever.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import '../test-home.js';
 import '../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
@@ -17,6 +17,8 @@ const { runActions } = await import('./actions.js');
 const { applyTodoClosure } = await import('../todo-closure.js');
 
 const owner = createTestAccount(dbApi, { email: 'todo-link@example.com', name: 'Owner', passwordHash: 'x', isSuperadmin: false });
+// A trigger re-checks its owner's rights at every run.
+grantTestPermissions(dbApi, owner.id, ['kanban:write', 'notify']);
 
 function trigger(actions: TriggerAction[]): Trigger {
   return {

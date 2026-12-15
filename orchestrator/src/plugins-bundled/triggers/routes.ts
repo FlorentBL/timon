@@ -53,6 +53,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { canonicalAgentName, loadConfig } from '../../agent-config.js';
 import { automationOriginOf, emitAutomationEvent } from '../../plugins/automation-events.js';
+import { splitCardMessage } from '../../chat-post.js';
 import { dbApi, type LayoutProposalRow, type LayoutProposalStatus, type MissionRow } from '../../db.js';
 import {
   createLayoutProposal, decideLayoutProposal, layoutProposalView, registerProposalKind,
@@ -431,7 +432,7 @@ function createUnattended(req: Request, def: TriggerDefinition, mission: Mission
  * at once when the mission runs with no safeguards (`createsUnattended`). Never
  * a webhook source: its secret is shown once, never on a chat card.
  */
-function proposeTrigger(req: Request, def: TriggerDefinition, note: string | null): { status: number; body: unknown } {
+function proposeTrigger(req: Request, def: TriggerDefinition, note: string | null, message: string | null): { status: number; body: unknown } {
   if (def.source === 'webhook') {
     return { status: 403, body: apiError('trigger_proposal_webhook_refused', 'an agent cannot propose a webhook that runs a script: ask the user to create it') };
   }
@@ -449,7 +450,7 @@ function proposeTrigger(req: Request, def: TriggerDefinition, note: string | nul
   }
   if (createsUnattended(mission, owner)) return createUnattended(req, def, mission);
   const row = createLayoutProposal({
-    id: randomUUID(), kind: TRIGGER_PROPOSAL_KIND, mission, owner, payload: def, note,
+    id: randomUUID(), kind: TRIGGER_PROPOSAL_KIND, mission, owner, payload: def, note, message,
   });
   return { status: 202, body: { status: 'pending', proposal_id: row.id, message: PROPOSAL_PENDING } };
 }
@@ -506,6 +507,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
   const listensOnLoopback = options.listensOnLoopback ?? unauthenticatedHooksPossible;
   registerProposalKind(TRIGGER_PROPOSAL_KIND, {
     label: 'trigger',
+    tool: 'trigger_create',
     // Everything is checked again, as the approver, inside the claim.
     revalidate: () => [],
     applyOnServer: approveTrigger,
@@ -525,7 +527,10 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
 
   app.post('/api/triggers', (req, res) => {
     if (!manager(req, res)) return;
-    const { secret: rawSecret, note: rawNote, ...rest } = (req.body ?? {}) as Record<string, unknown>;
+    // The agent's `message` is posted above the card, so only a proposal shows it; a direct creation ignores it.
+    const card = splitCardMessage(req.body);
+    if (!card.ok) { res.status(400).json(apiError('trigger_message_invalid', card.defect)); return; }
+    const { secret: rawSecret, note: rawNote, ...rest } = card.rest;
     const parsed = triggerDefinitionSchema.safeParse(rest);
     if (!parsed.success) { res.status(400).json(apiError('trigger_definition_invalid', zodMessage(parsed.error), { detail: zodMessage(parsed.error) })); return; }
     let def = parsed.data;
@@ -535,7 +540,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     if (callerIsAgent(req) && def.actions.some((action) => action.type === 'script')) {
       const note = z.string().max(300).optional().safeParse(rawNote);
       if (!note.success || rawSecret !== undefined) { res.status(400).json(apiError('trigger_note_invalid', 'note: up to 300 characters; no secret on a proposal')); return; }
-      const reply = proposeTrigger(req, def, note.data ?? null);
+      const reply = proposeTrigger(req, def, note.data ?? null, card.message);
       if (reply.status === 202) auditRequest(req, 'trigger.propose', (reply.body as { proposal_id: string }).proposal_id);
       if (reply.status === 201) auditRequest(req, 'trigger.create.unattended', (reply.body as { trigger: { id: string } }).trigger.id);
       res.status(reply.status).json(reply.body);

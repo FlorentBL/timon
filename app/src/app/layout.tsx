@@ -32,9 +32,11 @@ import { Toaster } from '@/components/ui/sonner';
 import { AgentEditorModal } from '@/components/agent-editor/agent-editor-modal';
 import { UnsavedDocumentDialog } from '@/components/chat/unsaved-document-dialog';
 import { ConfirmDialogHost } from '@/components/confirm-dialog/confirm-dialog';
+import { AgentImportFolderPicker } from '@/components/agent-import-folder-picker';
 import { NoticesHost } from '@/components/notices/notices-host';
 import { ComputerUseIndicator } from '@/components/computer-use-indicator';
 import { UpdatePreviewHost } from '@/components/updates/update-preview-host';
+import { MainWindowOnly } from '@/components/standalone/main-window-only';
 import { APPEARANCE_SCOPE, DEFAULT_APPEARANCE, effectiveGlass, readNativeAppearance } from '@/plugins-client/ui-theme-variants';
 import { BACKGROUND_SCOPE } from '@/components/background/background-model';
 import { DEFAULT_USER_PREFS, type ColorScheme } from '@/lib/auth';
@@ -354,11 +356,14 @@ export default async function RootLayout({
               one host for every page, beside the toaster, inside the shell
               so they follow it when the browser panel is pinned. */}
           <NoticesHost />
-          {/* Shown only while an agent controls the mouse and keyboard, with the stop button. */}
-          <ComputerUseIndicator />
-          {/* The update window's preview (`?update-preview=1`): paints
-              nothing unless the address asks for it. */}
-          <UpdatePreviewHost />
+          {/* Shown only while an agent controls the mouse and keyboard, with
+              the stop button. Then the update window's preview
+              (`?update-preview=1`): paints nothing unless the address asks
+              for it. Neither belongs in a standalone app's window. */}
+          <MainWindowOnly>
+            <ComputerUseIndicator />
+            <UpdatePreviewHost />
+          </MainWindowOnly>
           {/* "Save changes?" before a document closes: asked by an island
               tab that may be unmounted, so it lives here, once. */}
           <UnsavedDocumentDialog />
@@ -366,6 +371,10 @@ export default async function RootLayout({
               from handlers and helpers outside any component: one host,
               here, for the same reason. */}
           <ConfirmDialogHost />
+          {/* The folder browser the agent import asks for ("Choose a
+              folder"): its assistant paints on several pages, so one
+              listener, here. */}
+          <AgentImportFolderPicker />
           {/* Agent editor, opened over whatever page you're on. Mounted
               here for the same reason as the toaster: its entry points are
               scattered across layouts that don't share a frame. */}
@@ -387,7 +396,9 @@ export default async function RootLayout({
         {/* Global right-hand rail: mounted outside the pages so the
             built-in browser survives navigation (unmounting = reconnect).
             Suspense required: the component reads useSearchParams to
-            preselect the current chat's project. */}
+            preselect the current chat's project. A standalone app's window
+            opens neither Timon's browser nor its terminal over its page. */}
+        <MainWindowOnly>
         <Suspense fallback={null}>
           <BrowserOpener />
         </Suspense>
@@ -396,6 +407,7 @@ export default async function RootLayout({
         <Suspense fallback={null}>
           <TerminalOpener />
         </Suspense>
+        </MainWindowOnly>
         <RegisterSW />
         <EgressRefusedNotice />
         <RadixPointerEventsReset />

@@ -52,6 +52,8 @@ import { localEnvNames, localEnvReason } from './local-env.js';
 import { accountConfigDir, accountInstance, listBackendAccounts, onBackendAccountsChanged, type BackendAccountRow } from './accounts.js';
 import { getHostSignIn, hostSignInDir, hostSignInId } from './host-sign-in.js';
 import { ACCOUNT_ID_RE, baseBackendId, isAccountInstanceId } from './instance-id.js';
+import { managedDialectReason, managedProfileProblems, unsupportedProfileReason } from './managed-profile.js';
+import { execDeniedReason } from '../plugins/policy.js';
 
 /**
  * The SHAPE of an active profile. No credential lives here: `runtimeFor`
@@ -197,7 +199,7 @@ function settleResolver(id: string, resolver: EnvResolver, reason: string | null
 function checkResolver(id: string, resolver: EnvResolver): Promise<void> {
   const current = resolverHealth.get(id);
   if (current?.pending) return current.pending;
-  const verdict = probeResolver(resolver);
+  const verdict = probeResolver(resolver, managedProfiles.get(id));
   if (!(verdict instanceof Promise)) {
     settleResolver(id, resolver, verdict);
     return Promise.resolve();
@@ -283,6 +285,22 @@ function compute(reasons: readonly (string | null)[], source: BackendProfile[]):
         return [];
       }
     }
+    // A plugin's profile that could never launch, said here rather than by a mission's failure.
+    const unsupported = unsupportedProfiles.get(profile.id);
+    if (unsupported) {
+      inactive.push({ id: profile.id, reason: unsupported });
+      return [];
+    }
+    // A plugin's Responses profile needs the live provider to be the release's, to serve that
+    // protocol, and to let a profile set its variable: known only once the provider is loaded.
+    const managedKey = managedProfiles.get(profile.id);
+    if (managedKey !== undefined) {
+      const refused = managedProfileDialectReason(profile.dialect, dialect, managedKey);
+      if (refused) {
+        inactive.push({ id: profile.id, reason: refused });
+        return [];
+      }
+    }
     const reason = reasons[index];
     if (reason) {
       inactive.push({ id: profile.id, reason });
@@ -306,7 +324,7 @@ function compute(reasons: readonly (string | null)[], source: BackendProfile[]):
         const forEveryone = launch.kind === 'probe';
         let resolved: Awaited<ReturnType<typeof resolveProfileEnv>>;
         try {
-          resolved = await resolveProfileEnv(profile, resolver, target, launch);
+          resolved = await resolveProfileEnv(profile, resolver, target, launch, managedProfiles.get(profile.id));
         } catch (err) {
           // The credential vanished between the last probe and this spawn: the
           // profile leaves the registry NOW, so the next mission is not sent
@@ -573,6 +591,69 @@ const dialectOwners = new Map<string, string>();
 const trustedDialects = new Set<string>();
 /** Profiles a plugin shipped in the release registered: the only plugin profiles the product vouches for. */
 const trustedProfiles = new Set<string>();
+/**
+ * A third party's profiles on an official provider that serves the OpenAI Responses API, by id, with
+ * the one variable their resolver may return (`managed-profile.ts`, issue #243).
+ */
+const managedProfiles = new Map<string, string>();
+/** A third party's profiles that would launch a program no plugin runs, with the diagnostic shown for them. */
+const unsupportedProfiles = new Map<string, string>();
+
+/** What `registerProfile` decided about a third party's profile, beyond its shape. */
+type PluginProfileVerdict = { managedEnvKey?: string; unsupported?: string };
+
+/** The program a profile with no command of its own would run on `dialectId`, when no plugin may run it. */
+function deniedProgramOf(dialectId: string): string | null {
+  const live = dialects.get(dialectId);
+  const names = [
+    ...(live && !isRemoteDialect(live) ? [live.defaultCmd] : []),
+    ...(dialectDeclarations(dialectId)?.binary?.names ?? []),
+    ...(BUILTIN_DECLARATIONS[dialectId]?.binary?.names ?? []),
+  ];
+  return names.find((name) => typeof name === 'string' && execDeniedReason(name) !== null) ?? null;
+}
+
+function managedProfileDialectReason(dialectId: string, dialect: AnyDialect, envKey: string): string | null {
+  const envReason = localEnvReason(dialect, envKey);
+  return managedDialectReason(
+    dialectId, isOfficialDialect(dialectId, dialect), dialectDeclarations(dialectId)?.protocols,
+    envReason ? `\`providerConfig.envKey\`: ${envReason}` : null,
+  );
+}
+
+/**
+ * A third party's profile with no command of its own runs its provider's program. When no plugin may
+ * run that program (`claude`, `codex`), the profile is either a managed Responses profile, or a
+ * diagnostic: thrown for a plugin written against API 28 or later, logged and kept inactive before.
+ */
+function pluginProfileVerdict(profile: RegisteredProfile, strict: boolean): PluginProfileVerdict {
+  if (profile.cmd !== undefined) return {};
+  const program = deniedProgramOf(profile.dialect);
+  if (!program) return {};
+  const problems = managedProfileProblems(profile);
+  if (problems.length === 0) {
+    const envKey = profile.providerConfig!.envKey;
+    const live = dialects.get(profile.dialect);
+    const refused = live ? managedProfileDialectReason(profile.dialect, live, envKey) : null;
+    if (refused && strict) throw new Error(`profile \`${profile.id}\`: ${refused}`);
+    return { managedEnvKey: envKey };
+  }
+  const reason = unsupportedProfileReason(profile.id, profile.dialect, program, problems);
+  if (strict) throw new Error(reason);
+  console.warn(`[backends] ${reason} (refused at registration for plugins declaring apiVersion 28 or later)`);
+  return { unsupported: reason };
+}
+
+/**
+ * Whether the launch of backend `id` is a managed Responses profile's: active, on the live official
+ * registration of its provider, with no command of its own. Only the launch check reads this
+ * (`launch-binary.ts`): it judges that launch as the provider's own, and nothing else changes.
+ */
+export function isManagedProfileLaunch(id: string): boolean {
+  if (!managedProfiles.has(baseBackendId(id))) return false;
+  const entry = activeProfiles().find((candidate) => candidate.profile.id === id);
+  return !!entry && !entry.account && entry.profile.cmd === undefined && isOfficialDialect(entry.profile.dialect, entry.dialect);
+}
 
 /**
  * Whether the product answers for a profile that runs on a registered dialect:
@@ -790,6 +871,7 @@ function assertProfileCredentialDirs(profile: Pick<BackendProfile, 'id' | 'crede
 
 function addProfile(
   owner: string, profile: BackendProfile, resolver?: EnvResolver, deferDialect = false, userFile = false, trusted = false,
+  verdict: PluginProfileVerdict = {},
 ): () => void {
   assertFreeProfileId(profile.id, owner, trusted);
   assertCapabilitiesShape(`profile \`${profile.id}\``, profile.capabilities);
@@ -816,6 +898,9 @@ function addProfile(
   profileTokens.set(profile.id, token);
   if (userFile) fileOwned.add(profile.id); else fileOwned.delete(profile.id);
   if (trusted) trustedProfiles.add(profile.id); else trustedProfiles.delete(profile.id);
+  // Before the resolver's first probe, which reads the variable a managed profile may return.
+  if (verdict.managedEnvKey !== undefined) managedProfiles.set(profile.id, verdict.managedEnvKey); else managedProfiles.delete(profile.id);
+  if (verdict.unsupported !== undefined) unsupportedProfiles.set(profile.id, verdict.unsupported); else unsupportedProfiles.delete(profile.id);
   envResolvers.delete(profile.id);
   settingProbes.delete(profile.id);
   resolverHealth.delete(profile.id);
@@ -834,6 +919,8 @@ function addProfile(
     profileTokens.delete(profile.id);
     fileOwned.delete(profile.id);
     trustedProfiles.delete(profile.id);
+    managedProfiles.delete(profile.id);
+    unsupportedProfiles.delete(profile.id);
     envResolvers.delete(profile.id);
     settingProbes.delete(profile.id);
     resolverHealth.delete(profile.id);
@@ -846,15 +933,18 @@ function addProfile(
  * dialect. It is the common case: a drop-in provider of an already
  * supported CLI requires no parsing line.
  */
-export function registerProfile(owner: string, profile: RegisteredProfile, options: { trusted?: boolean } = {}): () => void {
+export function registerProfile(
+  owner: string, profile: RegisteredProfile, options: { trusted?: boolean; strict?: boolean } = {},
+): () => void {
   const trusted = options.trusted === true;
   assertProfileCredentialDirs(profile, trusted);
+  const verdict = trusted ? {} : pluginProfileVerdict(profile, options.strict === true);
   const { env, ...shape } = profile;
   // The dialect it names may be one the product ships as a plugin (`codex`), loaded before or after this one:
   // the profile sits inactive, with its reason, until the dialect is there (PROVIDERS-SDK § 12 question 3).
   // Any other unknown dialect is a typo, and refused rather than left to vanish.
   const deferred = BUILTIN_DECLARATIONS[profile.dialect] !== undefined;
-  if (typeof env === 'function') return addProfile(owner, shape, env, deferred, false, trusted);
+  if (typeof env === 'function') return addProfile(owner, shape, env, deferred, false, trusted, verdict);
   // An unset value (a setting nobody filled in yet) is dropped, as it always
   // was in effect; anything else that is not a string is a contract error.
   const literals: Record<string, string> = {};
@@ -865,7 +955,7 @@ export function registerProfile(owner: string, profile: RegisteredProfile, optio
     }
     literals[key] = value;
   }
-  return addProfile(owner, { ...shape, ...(env ? { env: literals } : {}) }, undefined, deferred, false, trusted);
+  return addProfile(owner, { ...shape, ...(env ? { env: literals } : {}) }, undefined, deferred, false, trusted, verdict);
 }
 
 /**
@@ -1110,6 +1200,8 @@ setDeclaredBinariesSource((): ProviderBinaryDeclaration[] =>
   [...declarationEntries.values()].flatMap(({ declares }) => (declares.binary ? [declares.binary] : [])));
 setDeclaredCredentialDirsSource((): Record<string, readonly string[]> => Object.fromEntries(
   profiles.flatMap((profile) => {
+    // A plugin's Responses profile authenticates with its own token: its missions keep no sign-in folder.
+    if (managedProfiles.has(profile.id)) return [];
     // A profile that names its own folders keeps THOSE (`ollama-cloud` on `codex` must not spare `.codex`).
     const dirs = profile.credentialDirs ?? dialectDeclarations(profile.dialect)?.credentialDirs;
     return dirs && dirs.length > 0 ? [[profile.id, dirs] as const] : [];

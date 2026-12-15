@@ -1783,6 +1783,7 @@
     "interruptionStopped": "turno interrompido manualmente pelo chat (a conversa pode ser retomada)",
     "interruptionTimeout": "missão encerrada: turno em silêncio por tempo demais",
     "interruptionTurnBudget": "missão interrompida: orçamento de turnos atingido enquanto ainda trabalhava",
+    "interruptionToolLoop": "missão interrompida: o agente repetia a mesma chamada de ferramenta",
     "interruptionCrash": "missão encerrada: parada inesperada",
     "interruptionUnknown": "missão encerrada: causa indeterminada (nenhum sinal utilizável)",
     "interruptionDefault": "missão interrompida",
@@ -2125,7 +2126,6 @@
     "backendModelOfConv": "Backend + modelo desta conversa",
     "currentlyRunning": "atual: {model}",
     "perMissionOverride": "Substituição por missão; não afeta a configuração do agente",
-    "thinkingLevelIcon": "Nível de raciocínio",
     "composerProject": "Projeto {name}",
     "copyMarkdown": "Copiar como Markdown",
     "reply": "Responder",
@@ -2264,6 +2264,7 @@
       "title": "Aparência do chat",
       "flatBubbles": "Balões planos (sem borda)",
       "flatInput": "Campo plano (sem borda)",
+      "showTitle": "Título da conversa",
       "toolCalls": "Chamadas de ferramentas",
       "enterWhileWorking": "Enter enquanto o agente trabalha",
       "enterWhileWorkingMode": {
@@ -2277,7 +2278,6 @@
       },
       "controls": "Controles do campo de mensagem",
       "model": "Modelo",
-      "effort": "Esforço de raciocínio",
       "permission": "Modo de permissão",
       "branch": "Branch do Git",
       "context": "Contexto usado",
@@ -4528,7 +4528,7 @@
       "install": "Reiniciar e instalar",
       "verified": "Baixado e verificado",
       "verifiedWindows": "Baixado e verificado. A instalação leva alguns minutos: o Timon fecha e depois abre de novo sozinho.",
-      "installer": "Baixar o instalador",
+      "installer": "Baixar para este computador",
       "allInstallers": "Todos os instaladores",
       "progress": "Progresso do download"
     }

@@ -186,6 +186,25 @@ test('permission asks use announced call details for omitted or null fields and 
   assert.equal(said(events), 'allow|allow|allow');
 });
 
+test('a permission asked while the arguments stream in shows them, and the call is recorded with its whole input', async () => {
+  const { driver, events, asks } = launch({ decide: async () => ({ allow: true }) });
+  await driver.start();
+  events.length = 0;
+  await driver.prompt('permstream');
+  assert.deepEqual(asks, [{
+    toolCallId: 't12', tool: 'Bash', title: 'Bash', input: { command: 'ls -la' }, kind: 'execute',
+  }]);
+  const uses = events.flatMap((e) => {
+    const content = (e.payload as { message?: { content?: unknown } }).message?.content;
+    return e.type === 'assistant' && Array.isArray(content)
+      ? (content as Array<Record<string, unknown>>).filter((b) => b.type === 'tool_use')
+      : [];
+  });
+  assert.equal(uses.length, 1);
+  assert.deepEqual(uses[0]!.input, { command: 'ls -la' });
+  assert.equal(said(events), 'allow');
+});
+
 test('the same ask refused: Deny selects the reject_once option', async () => {
   const { driver, events } = launch({ decide: async () => ({ allow: false }) });
   await driver.start();
@@ -319,6 +338,20 @@ test('close rejects the turn in flight and calls onClose once', async () => {
   rig.driver.close();
   await assert.rejects(turn);
   assert.equal(rig.closed(), 1);
+});
+
+test('a turn cut by close ends as cancelled, not as an error', async () => {
+  const rig = launch();
+  await rig.driver.start();
+  rig.events.length = 0;
+  const turn = rig.driver.prompt('slow');
+  await new Promise((r) => setTimeout(r, 30));
+  rig.driver.close();
+  await assert.rejects(turn);
+  const r = result(rig.events);
+  assert.equal(r.subtype, 'cancelled');
+  assert.equal(r.is_error, false);
+  assert.equal('error' in r, false);
 });
 
 /* ── Resuming ───────────────────────────────────────────────────────────── */

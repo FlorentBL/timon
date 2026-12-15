@@ -261,6 +261,7 @@
       "stopped": "직접 중지함",
       "timeout": "턴이 너무 오래 응답 없음",
       "turn_budget": "턴 예산 도달",
+      "tool_loop": "같은 도구 호출 반복",
       "crash": "예기치 않은 중지",
       "unknown": "원인 불명"
     },
