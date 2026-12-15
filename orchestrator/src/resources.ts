@@ -93,6 +93,10 @@ import {
   type FenceMode, type FencePolicy, type FenceTarget, type IsolationTarget,
 } from './host/isolation.js';
 import { confinementGuaranteeProblem } from './account-confinement.js';
+import {
+  remoteExecutionCapability, remoteLaunchRefusal, remoteRunsConfined, UNISOLATED_REMOTE_EXECUTION,
+  type RemoteExecutionCapability, type RemoteExecutionRefusal,
+} from './remote-execution.js';
 import type { FenceMechanism, HostFence, HostFenceWitness } from './host/types.js';
 import { fenceMechanismName, fenceRefusalMessage, type FenceRefusal } from './fence-refusal.js';
 import { argsUnderFence, type NestedSandboxDeclaration } from './backends/permission-models.js';
@@ -479,6 +483,24 @@ export class MissionConfinementRequiredError extends MissionFenceRefusedError {
 export type ConfinementMissing = 'off' | 'no_fence' | 'partial_fence' | 'host_sign_in' | 'home_folder';
 
 /**
+ * Another machine caused the mission (`remote-execution.ts`), and this launch
+ * cannot run it inside a fence this machine fully applies. Refused like
+ * `enforce`, whatever `host.isolation.filesystem` says, with the cause the
+ * interface words (`reason`). A Kanban task it was for goes BLOCKED.
+ */
+export class MissionRemoteExecutionRefusedError extends MissionFenceRefusedError {
+  readonly reason: RemoteExecutionRefusal;
+  /** The machine that caused it, as its plugin named it. */
+  readonly machine: string;
+  constructor(reason: RemoteExecutionRefusal, detail: string, machine: string) {
+    super(`Mission refused: another machine (${machine}) caused it, and it runs here only inside a fence this machine fully applies: ${detail}`);
+    this.name = 'MissionRemoteExecutionRefusedError';
+    this.reason = reason;
+    this.machine = machine;
+  }
+}
+
+/**
  * The fence applies, and refuses a path the launch hands the CLI
  * (`fencePreflight`): the CLI would only fail on it, turn after turn. A
  * refusal like `enforce`'s for whoever retries (no launch does better until
@@ -517,6 +539,7 @@ export function missionLaunchErrorBody(err: unknown): { error: string; code?: st
     return { ...apiError('mission_fence_blocked', err.message, { path: display, access, mechanism: fenceMechanismName(mechanism) }) };
   }
   if (err instanceof MissionConfinementRequiredError) return { ...apiError('mission_confinement_required', err.message, { missing: err.missing }) };
+  if (err instanceof MissionRemoteExecutionRefusedError) return { ...apiError('mission_remote_execution_refused', err.message, { reason: err.reason }) };
   if (err instanceof MissionFenceRefusedError) return { ...apiError('mission_fence_refused', err.message) };
   if (err instanceof CwdUnusableError) return { ...apiError('cwd_unusable', err.message, { path: err.path }) };
   return { error: err instanceof Error ? err.message : String(err) };
@@ -739,6 +762,25 @@ export function missionUnixSocketsDenied(
 }
 
 /**
+ * The `remote-execution` capability of this machine, now: what the doctor and
+ * `ctx.system.remoteExecution()` publish. The same reading of the host's fence
+ * as a launch (`fenceMissionCommand`), without what depends on the mission.
+ */
+export function remoteExecutionNow(
+  on: { cfg?: TimonConfig; fence?: HostFence | undefined; platform?: NodeJS.Platform } = {},
+): RemoteExecutionCapability {
+  const cfg = on.cfg ?? config();
+  const fence = 'fence' in on ? on.fence : getHost().fence;
+  const isolation = cfg.host.isolation;
+  return remoteExecutionCapability({
+    platform: on.platform ?? getHost().platform,
+    isolation,
+    status: isolation.filesystem === 'off' ? { state: 'unsupported', reason: 'off', abi: 0 } : hostFenceStatus(fence),
+    mechanism: fence?.mechanism ?? null,
+  });
+}
+
+/**
  * Why a confined mission (`FenceTarget.confined`) may not start inside the
  * fence this machine applies, or `null` when it may: a fence that only partly
  * holds (`confinementGuaranteeProblem`), the backend's own folder in the home
@@ -788,7 +830,31 @@ export function fenceMissionCommand(
   const label = `[resources] mission ${target.missionId?.slice(0, 8) ?? unit}:`;
   const fence = 'fence' in options ? options.fence : getHost().fence;
 
-  const confined = target.confined === true;
+  let confined = target.confined === true;
+  // Another machine caused it: the strict fence, fully applied, or nothing (`remote-execution.ts`).
+  if (target.remote) {
+    const status: FenceStatus = mode === 'off' ? { state: 'unsupported', reason: 'off', abi: 0 } : hostFenceStatus(fence);
+    const isolation = { ...cfg.host.isolation, filesystem: mode };
+    // The exceptions it would get as a local mission, its provider's own need included.
+    const unixSocketsAllowed = !fenceRefusesUnixSockets(cfg, {
+      agent: target.agent, project: target.project, providerUnixSockets: target.providerUnixSockets, unguarded: false,
+    });
+    const problem = status.state === 'ready' && fence ? confinedLaunchProblem(fence.mechanism, status.abi, target, status.fallback) : null;
+    const refusal = remoteLaunchRefusal({
+      platform: target.platform ?? getHost().platform,
+      isolation,
+      status,
+      mechanism: fence?.mechanism ?? null,
+      unguarded: target.unguarded === true,
+      unixSocketsAllowed,
+      confinedProblem: problem && (problem.missing === 'host_sign_in' || problem.missing === 'home_folder')
+        ? { missing: problem.missing, detail: problem.detail }
+        : null,
+    });
+    if (refusal) throw new MissionRemoteExecutionRefusedError(refusal.reason, refusal.detail, target.remote.machine);
+    if (remoteRunsConfined(cfg.host.isolation)) confined = true;
+    else warn(`${label} mission caused by another machine (${target.remote.machine}) launched as ${UNISOLATED_REMOTE_EXECUTION} (host.isolation.remoteExecution is "unisolated")`);
+  }
   const unfenced = (status: FenceStatus): MissionLaunch => {
     // A confined mission never starts unfenced, whatever the mode: the cause, then nothing.
     if (confined) {
@@ -834,7 +900,7 @@ export function fenceMissionCommand(
   const runtime = target.runtime ?? daemonRuntimePaths(nodeRuntime(cfg));
   const policy = resolveFence(
     { ...cfg, host: { ...cfg.host, isolation: { ...cfg.host.isolation, filesystem: mode } } },
-    { ...target, workspace, runtime },
+    { ...target, confined, workspace, runtime },
   );
   for (const { path, reason, config: configured } of policy.ignored) {
     if (reason !== UNRESOLVED_GRANT) warn(`${label} fence grant on ${path} dropped: ${reason}`);

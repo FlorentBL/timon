@@ -34,6 +34,8 @@ import { CONFINED_LANDLOCK_MIN_ABI } from './account-confinement.js';
 import type { TimonConfig } from './config/schema.js';
 import type { FenceStatus } from './host/fence.js';
 import type { FenceMechanism } from './host/types.js';
+import type { RemoteExecutionRefusal as ContractRemoteExecutionRefusal } from './plugins/sdk-contract/system.js';
+import type { Assert, Equals } from './type-equality.js';
 
 /**
  * Why a remote mission is refused. Snake case: the interface selects its
@@ -49,6 +51,8 @@ export type RemoteExecutionRefusal =
   | 'unix_sockets'
   | 'host_sign_in'
   | 'home_folder';
+/** The public contract spells the list out; compilation fails if they part. */
+type _RemoteExecutionRefusalMatchesContract = Assert<Equals<RemoteExecutionRefusal, ContractRemoteExecutionRefusal>>;
 
 /** `host.isolation.remoteExecution`. */
 export type RemoteExecutionPolicy = 'isolated' | 'unisolated';

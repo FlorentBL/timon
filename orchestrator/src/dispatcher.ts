@@ -58,7 +58,7 @@ import {
   type InterruptionDetail,
   type InterruptionReason,
 } from './interruption.js';
-import { MissionFenceBlockedError, MissionFenceRefusedError, profileLimits } from './resources.js';
+import { MissionFenceBlockedError, MissionFenceRefusedError, MissionRemoteExecutionRefusedError, profileLimits } from './resources.js';
 import { fenceMechanismName } from './fence-refusal.js';
 import { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from './code-gate.js';
 import { GIT_MISSING_MESSAGE, GIT_MISSING_REASON, GIT_TASK_TYPES, gitTaskRefusal } from './task-git.js';
@@ -2248,6 +2248,13 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
         blockOnFenceRefusal(task, err);
         continue;
       }
+      // Another machine placed it and this one cannot fence it fully: no replay does
+      // better until the machine or its setting changes. A plain block with the cause.
+      if (err instanceof MissionRemoteExecutionRefusedError) {
+        spawnFailures.delete(taskId);
+        blockOnRemoteExecutionRefusal(task, err);
+        continue;
+      }
       // `enforce` without a fence refuses every launch the same way until
       // someone changes the machine or the setting: retrying is noise.
       const fails = err instanceof MissionFenceRefusedError ? MAX_SPAWN_FAILURES : (spawnFailures.get(taskId) ?? 0) + 1;
@@ -2306,6 +2313,15 @@ export function blockOnFenceRefusal(task: TaskRow, err: MissionFenceBlockedError
       // ICU select keys: `timon_home` is a defect of Timon, `grantable` an exception to add.
       kind: refusal.timonHome ? 'timon_home' : refusal.grantable ? 'grantable' : 'protected',
     }),
+  });
+}
+
+/** The block a remote task this machine cannot fence fully leads to (`remote-execution.ts`). */
+export function blockOnRemoteExecutionRefusal(task: TaskRow, err: MissionRemoteExecutionRefusedError): void {
+  console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${err.message}`);
+  dbApi.updateTaskStatus(task.id, 'BLOCKED', {
+    blockedReason: `${err.message} The mission was not started.`,
+    blockedReasonCode: daemonMessage('task_remote_execution_refused', { reason: err.reason, machine: err.machine }),
   });
 }
 

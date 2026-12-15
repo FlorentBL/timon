@@ -185,6 +185,23 @@ test('the diagnostic says whether other accounts\' missions are confined, refuse
   assert.doesNotMatch(formatDoctor({ ...report, missionIsolation: older }), /other accounts/);
 });
 
+test('the doctor publishes the remote-execution capability, and its line says what a peer gets', () => {
+  const report = diagnose();
+  const remote = report.missionIsolation.remoteExecution;
+  assert.ok(remote, 'the live report carries the capability');
+  assert.ok(['qualified', 'refused', 'unisolated'].includes(remote.state));
+  assert.equal(remote.policy, 'isolated');
+  const with_ = (r: NonNullable<typeof remote>) => formatDoctor({ ...report, missionIsolation: { ...report.missionIsolation, remoteExecution: r } });
+  assert.match(with_({ state: 'qualified', policy: 'isolated', reason: null, detail: null }), /remote execution qualified — .*strict fence/);
+  assert.match(
+    with_({ state: 'refused', policy: 'isolated', reason: 'windows', detail: 'Windows has no mission fence.' }),
+    /remote execution REFUSED \(windows\) — Windows has no mission fence\. No mission another machine causes runs here\./,
+  );
+  assert.match(with_({ state: 'unisolated', policy: 'unisolated', reason: null, detail: 'unisolated execution: x' }), /remote execution UNISOLATED — unisolated execution/);
+  const { remoteExecution: _remote, ...older } = report.missionIsolation;
+  assert.doesNotMatch(formatDoctor({ ...report, missionIsolation: older }), /remote execution/);
+});
+
 /** The refusal reason for a Landlock ABI below the minimum, as `confinementGuaranteeProblem` says it. */
 function confinedReason(abi: RegExp): string {
   const reason = 'the kernel\'s Landlock ABI 2 lets a mission empty files it may only read (ABI 3, Linux 6.2, is required)';
