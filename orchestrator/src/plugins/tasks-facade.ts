@@ -317,6 +317,9 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       planGroup: typeof input.planGroup === 'string' && input.planGroup.trim() ? input.planGroup.trim() : null,
       project: input.project || null,
       silentReturn: input.silentReturn === true,
+      // A job's task was judged against the agent it names, with nobody in
+      // front to see it run elsewhere: it runs there or not at all (TODO #1383).
+      strictAgent: scope.job && input.mirror !== true,
       extraSkills: input.extraSkills,
       extraMcpServers: input.extraMcp,
       extraAllowedTools: input.extraAllowedTools,

@@ -312,6 +312,7 @@ export async function maybeCreateDocTask(task: TaskRow): Promise<void> {
     // A silent task's chain stays silent: its doc would otherwise report up
     // the very thread the trigger kept out of it.
     silentReturn: task.silent_return === 1,
+    strictAgent: task.strict_agent === 1,
   });
 
   console.log(`[doc-task] created doc task ${docTaskId} ← task ${task.id} (${task.type}: ${task.title})`);

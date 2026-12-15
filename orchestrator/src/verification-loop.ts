@@ -324,6 +324,7 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
     groupId: root.group_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
+    strictAgent: task.strict_agent === 1 || root.strict_agent === 1,
   });
   dbApi.setTaskVerificationMeta(reviewId, iteration, rootId);
   console.log(
@@ -407,6 +408,7 @@ async function spawnMergeTask(review: TaskRow): Promise<void> {
     groupId: root.group_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: review.id,
+    strictAgent: review.strict_agent === 1 || root.strict_agent === 1,
   });
   console.log(`[verification] review ${review.id} pass → merge ${mergeId} (merger=${merger})`);
   const created = dbApi.getTask(mergeId);
@@ -524,6 +526,7 @@ async function handleReviewDone(task: TaskRow): Promise<void> {
     seriesId: root.series_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
+    strictAgent: task.strict_agent === 1 || root.strict_agent === 1,
     // The LLM chosen for the job is part of the job, like its worktree: without
     // this, iter:2 silently fell back to the role/agent model mid-job (task
     // 1a25fadc, 2026-09-17). Review and merge children deliberately do NOT
