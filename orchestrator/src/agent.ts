@@ -2651,7 +2651,7 @@ async function spawnTurn(args: {
   onStarted?: () => void;
 }): Promise<void> {
   assertLicensedExecution(licenseState());
-  const { missionId, agentName, message, images, resumeSession, logUser, origin, reattach } = args;
+  const { missionId, agentName, message, images, logUser, origin, reattach } = args;
   const cfg = loadConfig(agentName);
   // Kept before a task's worktree replaces it: the project's checkout stays the mission's ground.
   const agentCwd = cfg.cwd ?? null;
@@ -2708,6 +2708,10 @@ async function spawnTurn(args: {
   // the agent, the mission row, a person. Read at every turn, like the conversion's mark.
   const readOnlyMission = isReadOnlySource(missionRow?.source_meta);
   if (readOnlyMission) cfg.permission_mode = READ_ONLY_PERMISSION_MODE;
+  // Its conversation is its own: the agent's latest session belongs to another person, or, under
+  // a plugin's shared owner (`plugin:<id>`), to another peer's job. Only the session this mission
+  // itself started is resumed, whatever the caller passed.
+  const resumeSession = readOnlyMission && args.resumeSession !== missionRow?.session_id ? null : args.resumeSession;
   // SUBSCRIPTION ACCOUNT (TODO #52). Checked here, on every turn, because this
   // is where every launch path crosses: an account deleted, signed out or
   // taken away from the owner since the last turn stops the mission with its
