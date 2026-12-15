@@ -373,6 +373,18 @@ export const CODEX_SUPPORTED_MODES = Object.freeze(['plan', 'default', 'acceptEd
  */
 export const CODEX_UNFENCED_ONLY_MODES = Object.freeze(['auto']);
 
+/**
+ * The names in an agent's `disallowed_tools` that switch Codex's web tool off: its own, and Claude
+ * Code's web tools, which the daemon refuses a read-only mission by (`READ_ONLY_WEB_TOOLS`). Codex
+ * has one tool for both a search and a page it opens.
+ */
+const WEB_TOOL_NAMES = new Set(['web_search', 'websearch', 'webfetch']);
+
+/** Whether the agent's refusals take the web tool away. */
+export function webSearchDisallowed(disallowedTools) {
+    return (disallowedTools ?? []).some((name) => typeof name === 'string' && WEB_TOOL_NAMES.has(name.toLowerCase()));
+}
+
 /** The arguments that hand the sandbox's refusals to Auto-review: `auto` (or its sandbox name) only. */
 export function autoReviewArgs(permissionMode) {
     return permissionMode === 'auto' || permissionMode === 'workspace-write' ? [...AUTO_REVIEW_ARGS] : [];
@@ -640,6 +652,8 @@ export function createCodexProvider(services, log) {
             else {
                 args.push('--sandbox', runtime.permissions.sandboxLevelForPermissionMode(opts.cfg.permission_mode));
                 args.push(...autoReviewArgs(opts.cfg.permission_mode));
+                if (webSearchDisallowed(opts.cfg.disallowed_tools))
+                    args.push('-c', 'web_search=disabled');
             }
             if (opts.cfg.model)
                 args.push('--model', opts.cfg.model);

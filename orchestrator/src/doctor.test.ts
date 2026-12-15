@@ -40,7 +40,7 @@ test('a pinned binary short-circuits PATH, and a dead pin is not caught', () => 
  */
 test('the no-backend blocker keeps the wording the first-run screen matches', () => {
   const backends = BINARIES.filter((b) => 'backend' in b && b.backend).map((b) => b.name);
-  assert.deepEqual(backends, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'hermes-acp', 'qwen', 'pi', 'agy']);
+  assert.deepEqual(backends, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'hermes-acp', 'qwen', 'pi', 'agy', 'kimi']);
   const blocker = `no LLM backend installed (${backends.join(', ')})`;
   assert.ok(blocker.startsWith('no LLM backend installed'),
     'app/src/lib/setup-plan.ts matches this prefix');
@@ -130,6 +130,84 @@ test('the diagnostic says whether missions are fenced, and why not', async () =>
   assert.deepEqual({ state: off.report.state, enforced: off.report.enforced, blocker: off.blocker }, { state: 'off', enforced: false, blocker: null });
   assert.match(off.report.message, /^NOT enforced — turned off/);
 });
+
+test('a kernel without Landlock reads as a namespace fence, and a kernel with no mechanism as a refusal', async () => {
+  const { missionIsolationReport } = await import('./doctor.js');
+  const fallback = missionIsolationReport(isoInput({
+    status: { state: 'ready', binary: 'landlock', abi: 0, seccomp: true, fallback: 'namespaces' },
+  })).report;
+  assert.deepEqual({ mechanism: fallback.mechanism, enforced: fallback.enforced, launch: fallback.launch, gaps: fallback.gaps },
+    { mechanism: 'namespaces', enforced: true, launch: 'fenced', gaps: [] });
+  assert.equal(fallback.message, "enforced (user, mount and pid namespaces + unix-socket filter; no Landlock on this kernel): missions cannot read Timon's private files.");
+
+  const none = missionIsolationReport(isoInput({
+    status: { state: 'unsupported', reason: 'kernel without Landlock, and without unprivileged user namespaces', abi: 0, noMechanism: true },
+  }));
+  assert.equal(none.report.launch, 'refused');
+  assert.match(none.blocker ?? '', /^Mission refused: it cannot be kept away from Timon's private files/);
+  assert.match(none.report.message, /^NOT enforced — kernel without Landlock, and without unprivileged user namespaces\. Every mission is refused until this is fixed\./);
+  assert.match(none.report.message, /set host\.isolation\.filesystem to "off"/);
+});
+
+test('the diagnostic says whether other accounts\' missions are confined, refused or trusted here', async () => {
+  const { missionIsolationReport } = await import('./doctor.js');
+  const ready = { state: 'ready', binary: '/x/timon-fence', abi: 6, seccomp: true } as const;
+  const accountsOf = (over: Partial<IsoInput>) => missionIsolationReport(isoInput(over)).report.accounts;
+
+  const confined = accountsOf({ status: ready });
+  assert.deepEqual({ ...confined, limits: confined?.limits.length }, { policy: 'confined', launch: 'confined', reason: null, limits: 3 });
+  assert.ok(confined?.limits.some((line) => line.startsWith('network:')), 'the network is said to stay open');
+  // ABI 4 holds for files, not for signals: confined, with one more limit.
+  const abi4 = accountsOf({ status: { ...ready, abi: 4 } });
+  assert.equal(abi4?.launch, 'confined');
+  assert.ok(abi4?.limits.some((line) => line.startsWith('signals: with Landlock ABI 4')));
+  const mac = accountsOf({ status: { ...ready, abi: 0 }, mechanism: 'seatbelt', platform: 'darwin' });
+  assert.equal(mac?.launch, 'confined');
+  assert.ok(mac?.limits.some((line) => line.startsWith('signals and system services')));
+
+  // Refused: a partial fence, no fence, the fence turned off, an altered launcher — whatever the mode.
+  assert.deepEqual(accountsOf({ status: { ...ready, abi: 2 } }), { policy: 'confined', launch: 'refused', reason: confinedReason(/ABI 2/), limits: [] });
+  const namespaces = accountsOf({ status: { ...ready, abi: 0, fallback: 'namespaces' } });
+  assert.equal(namespaces?.launch, 'refused');
+  assert.match(namespaces?.reason ?? '', /no Landlock, and the namespace fence .* not qualified/);
+  assert.equal(accountsOf({ status: { state: 'unsupported', reason: 'no mission fence on this OS', abi: 0 }, mechanism: null, platform: 'win32' })?.reason, 'no mission fence on Windows yet');
+  assert.equal(accountsOf({ configured: 'off', status: null })?.reason, 'host.isolation.filesystem is "off"');
+  assert.match(accountsOf({ status: { state: 'tampered', reason: 'the launcher is missing', abi: 0 } })?.reason ?? '', /altered/);
+
+  // Trusted by the operator: as their own missions, nothing refused.
+  assert.deepEqual(accountsOf({ status: null, configured: 'off', isolation: { ...ISO_DEFAULTS, accounts: 'trusted' } }), { policy: 'trusted', launch: 'trusted', reason: null, limits: [] });
+
+  const report = diagnose();
+  const refused = { ...report, missionIsolation: { ...report.missionIsolation, accounts: { policy: 'confined' as const, launch: 'refused' as const, reason: 'no mission fence on Windows yet', limits: [] } } };
+  assert.match(formatDoctor(refused), /other accounts {3}REFUSED — no mission fence on Windows yet: only a superadmin can start missions here/);
+  // A report built before the field existed still formats.
+  const { accounts: _accounts, ...older } = report.missionIsolation;
+  assert.doesNotMatch(formatDoctor({ ...report, missionIsolation: older }), /other accounts/);
+});
+
+test('the doctor publishes the remote-execution capability, and its line says what a peer gets', () => {
+  const report = diagnose();
+  const remote = report.missionIsolation.remoteExecution;
+  assert.ok(remote, 'the live report carries the capability');
+  assert.ok(['qualified', 'refused', 'unisolated'].includes(remote.state));
+  assert.equal(remote.policy, 'isolated');
+  const with_ = (r: NonNullable<typeof remote>) => formatDoctor({ ...report, missionIsolation: { ...report.missionIsolation, remoteExecution: r } });
+  assert.match(with_({ state: 'qualified', policy: 'isolated', reason: null, detail: null }), /remote execution qualified — .*strict fence/);
+  assert.match(
+    with_({ state: 'refused', policy: 'isolated', reason: 'windows', detail: 'Windows has no mission fence.' }),
+    /remote execution REFUSED \(windows\) — Windows has no mission fence\. No mission another machine causes runs here\./,
+  );
+  assert.match(with_({ state: 'unisolated', policy: 'unisolated', reason: null, detail: 'unisolated execution: x' }), /remote execution UNISOLATED — unisolated execution/);
+  const { remoteExecution: _remote, ...older } = report.missionIsolation;
+  assert.doesNotMatch(formatDoctor({ ...report, missionIsolation: older }), /remote execution/);
+});
+
+/** The refusal reason for a Landlock ABI below the minimum, as `confinementGuaranteeProblem` says it. */
+function confinedReason(abi: RegExp): string {
+  const reason = 'the kernel\'s Landlock ABI 2 lets a mission empty files it may only read (ABI 3, Linux 6.2, is required)';
+  assert.match(reason, abi);
+  return reason;
+}
 
 test('the diagnostic names what the fence leaves open: unix sockets, writable paths, exceptions', async () => {
   const { missionIsolationReport } = await import('./doctor.js');

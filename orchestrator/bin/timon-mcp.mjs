@@ -86,7 +86,8 @@ const TOOLSET = PROFILE ? createToolset({
   save: saveToolset,
   ...(COMPACT ? { listedForm: (tool) => compactTool(tool, TIMON_COMPACT[tool.name]) } : {}),
 }) : null;
-const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT), TOOL_HELP] : TOOLS;
+// Shallow only here: `tool_help` reads back what it leaves out. The profile's core above is not shallow, `tool_get` opens a tool whole.
+const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT, { shallow: true }), TOOL_HELP] : TOOLS;
 
 /** A daemon that does not answer must not hold the first `tools/list` nor a `tool_get`: the core is listed instead. */
 const TOOL_RULES_TIMEOUT_MS = 5_000;

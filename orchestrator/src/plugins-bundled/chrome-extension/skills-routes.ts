@@ -25,6 +25,7 @@ import { insertTrigger, listTriggerRows, parseTrigger, type TriggerRow } from '.
 import { nextScheduleAt } from '../../triggers/engine.js';
 import { scheduleCadenceProblem } from '../../triggers/schema.js';
 import { requestHasPermission } from '../../users/identity.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 
 const ATTEMPTS = 20;
 
@@ -100,6 +101,8 @@ export function registerSkillsRoutes(app: Router): void {
       res.status(404).json(apiError('agent_not_found', 'agent not found'));
       return;
     }
+    // Teaching an agent a skill changes it: `edit` on its project, a 404 outside it.
+    if (rejectIfAgentDenied(req, res, b.agent, 'edit')) return;
     const grant = extensionGrant(req)!;
     let cron: string | null = null;
     if (b.routine) {

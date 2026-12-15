@@ -19,6 +19,8 @@ interface DaemonProof {
 }
 
 const DAEMON_TOKEN = 'daemon-token-of-this-test-home';
+// Short, so the tests below can outlast it.
+const HANDSHAKE_TIMEOUT_MS = 300;
 const CREDENTIAL_PATH = /^\/api\/machines\/([^/]+)\/credential$/;
 let proof: DaemonProof;
 let home = '';
@@ -34,8 +36,14 @@ const daemon = http.createServer((req, res) => {
   res.writeHead(id !== undefined && !proven ? 403 : 404);
   res.end();
 });
+// Upstream sockets of a daemon that never answers (a slow or stuck machine).
+const stalled: net.Socket[] = [];
 daemon.on('upgrade', (req, socket) => {
   seen.push(req.headers);
+  if (req.headers.cookie === 'timon_session=stall') {
+    stalled.push(socket as net.Socket);
+    return;
+  }
   if (req.headers.cookie === 'timon_session=shell-open') {
     // A shell that prints its prompt at once: the prompt rides with the 101.
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n$ ');
@@ -62,13 +70,14 @@ before(async () => {
   proxy = await import('./ui/terminal-ws-proxy.js');
   front.on('upgrade', (req, socket, head) => {
     const id = proxy.matchTerminalWsPath(req.url);
-    if (id) void proxy.handleTerminalUpgrade(id, req, socket, head);
+    if (id) void proxy.handleTerminalUpgrade(id, req, socket, head, HANDSHAKE_TIMEOUT_MS);
     else socket.destroy();
   });
   await new Promise<void>((resolve) => front.listen(0, '127.0.0.1', resolve));
   frontPort = (front.address() as AddressInfo).port;
 });
 after(() => {
+  for (const socket of stalled) socket.destroy();
   front.close();
   daemon.close();
   rmSync(home, { recursive: true, force: true });
@@ -252,4 +261,78 @@ test('what the shell sends with its 101 reaches the browser, not the shell', asy
   });
   assert.match(got, /^HTTP\/1\.1 101 /);
   assert.equal(got.slice(got.indexOf('\r\n\r\n') + 4), '$ echo:ls');
+});
+
+// ---- a handshake that never completes ------------------------------------
+
+// The sample nonce of RFC 6455, section 1.3.
+const RFC_SAMPLE_NONCE = ['dGhlIHNhbXBsZSBub25jZQ', '=='].join('');
+
+function openHandshake(cookie: string): net.Socket {
+  const socket = net.connect(frontPort, '127.0.0.1', () => {
+    socket.write([`GET /api/ui/terminal/web/sessions/${ID}/ws HTTP/1.1`, 'Host: timon.example:3101', 'Origin: https://timon.example:3101', `Cookie: ${cookie}`, 'Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Version: 13', `Sec-WebSocket-Key: ${RFC_SAMPLE_NONCE}`, '', ''].join('\r\n'));
+  });
+  socket.on('error', () => {});
+  return socket;
+}
+
+async function nextStalled(count: number): Promise<net.Socket> {
+  const deadline = Date.now() + 2000;
+  while (stalled.length <= count) {
+    if (Date.now() > deadline) throw new Error('the daemon never received the upgrade');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return stalled[count]!;
+}
+
+/** The peer let go: an http server keeps its half of the socket open, so its
+ *  'end' is the signal, not a 'close'. */
+function closedWithin(socket: net.Socket, ms: number): Promise<boolean> {
+  if (socket.destroyed || socket.readableEnded) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = (): void => { clearTimeout(timer); resolve(true); };
+    socket.once('end', done);
+    socket.once('close', done);
+  });
+}
+
+test('a browser that leaves before the daemon answers drops the upstream request at once', async () => {
+  const count = stalled.length;
+  const browser = openHandshake('timon_session=stall');
+  const upstream = await nextStalled(count);
+  browser.destroy();
+  // Well before the handshake timeout: the departure itself closes it.
+  assert.equal(await closedWithin(upstream, HANDSHAKE_TIMEOUT_MS / 2), true);
+});
+
+test('a daemon that never answers the handshake is given up on, and the browser gets a 502', async () => {
+  const count = stalled.length;
+  const browser = openHandshake('timon_session=stall');
+  let data = '';
+  browser.on('data', (chunk) => { data += chunk.toString(); });
+  const upstream = await nextStalled(count);
+  assert.equal(await closedWithin(upstream, HANDSHAKE_TIMEOUT_MS * 4), true);
+  assert.equal(await closedWithin(browser, 1000), true);
+  assert.match(data, /^HTTP\/1\.1 502/);
+});
+
+test('an established terminal left idle past the handshake timeout stays connected', async () => {
+  const got = await new Promise<string>((resolve, reject) => {
+    const socket = openHandshake('timon_session=shell-open');
+    let data = '';
+    let typed = false;
+    socket.on('data', (chunk) => {
+      data += chunk.toString();
+      if (!typed && data.endsWith('\r\n\r\n$ ')) {
+        typed = true;
+        // Idle well past the handshake timeout, then type.
+        setTimeout(() => socket.write('ls'), HANDSHAKE_TIMEOUT_MS * 3);
+      }
+      if (data.endsWith('echo:ls')) { socket.end(); resolve(data); }
+    });
+    socket.on('close', () => reject(new Error(`closed while idle: ${JSON.stringify(data)}`)));
+    socket.setTimeout(5000, () => { socket.destroy(); reject(new Error(`timeout: ${JSON.stringify(data)}`)); });
+  });
+  assert.match(got, /\$ echo:ls$/);
 });
