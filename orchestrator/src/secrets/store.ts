@@ -485,8 +485,9 @@ export function updateSecret(id: string, patch: UpdateSecretInput): PublicSecret
   });
 
   if (wantedScopes) {
+    // A diff, not "remove all, add all": a grant that stays keeps the date it was opened.
     for (const existing of dbApi.listSecretGrants(id)) {
-      dbApi.removeSecretGrant(id, existing.scope_kind, existing.scope_ref);
+      if (!wantedScopes.grants.some((g) => grantEquals(g, existing))) dbApi.removeSecretGrant(id, existing.scope_kind, existing.scope_ref);
     }
     for (const grant of wantedScopes.grants) dbApi.addSecretGrant(id, grant.scope_kind, grant.scope_ref);
   }

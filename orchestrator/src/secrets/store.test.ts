@@ -36,6 +36,8 @@ import {
   updateSecret,
 } from './store.js';
 
+/** Grants carry the date they were opened; these tests are about their shape. */
+const undated = <T extends { created_at?: number | null }>(rows: readonly T[]) => rows.map(({ created_at: _date, ...rest }) => rest);
 const home = mkdtempSync(join(tmpdir(), 'timon-store-'));
 
 function fakeKeyring(entries: Record<string, string> = {}): Keyring {
@@ -53,7 +55,7 @@ test('the public projection never carries the value, sealed or clear', () => {
   assert.ok(!serialized.includes('super-secret-value'), 'a plaintext value leaked out of the projection');
   assert.ok(!serialized.includes('enc:1:'), 'the sealed envelope leaked out of the projection');
   assert.equal(created.configured, true);
-  assert.deepEqual(created.grants, [{ scope_kind: 'everyone', scope_ref: null }]);
+  assert.deepEqual(undated(created.grants), [{ scope_kind: 'everyone', scope_ref: null }]);
 });
 
 test('the stored row is sealed, and only the daemon reads it back', () => {
@@ -117,7 +119,7 @@ test('updating a secret does not collide with itself', () => {
   const updated = updateSecret(first.id, { note: 'still me', grants: ['global'] });
   assert.equal(updated.id, first.id);
   assert.equal(updated.note, 'still me');
-  assert.deepEqual(updated.grants, [{ scope_kind: 'everyone', scope_ref: null }]);
+  assert.deepEqual(undated(updated.grants), [{ scope_kind: 'everyone', scope_ref: null }]);
 });
 
 test('renaming or expanding grants into an occupied name+scope is refused', () => {
@@ -128,7 +130,7 @@ test('renaming or expanding grants into an occupied name+scope is refused', () =
     (e: unknown) => e instanceof SecretStoreError && e.code === 'duplicate' && e.message.includes(occupied.id),
   );
   assert.equal(getSecret(other.id)?.name, 'OTHER_DUP');
-  assert.deepEqual(getSecret(other.id)?.grants, [{ scope_kind: 'project', scope_ref: 'umbrella' }]);
+  assert.deepEqual(undated(getSecret(other.id)?.grants ?? []), [{ scope_kind: 'project', scope_ref: 'umbrella' }]);
 });
 
 test('the secrets.env import grants nothing and keeps the file', () => {

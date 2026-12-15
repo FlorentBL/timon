@@ -830,6 +830,7 @@ CREATE TABLE IF NOT EXISTS secret_grants (
   secret_id   TEXT NOT NULL,
   scope_kind  TEXT NOT NULL,              -- 'everyone' | 'project' | 'agent' | 'plugin' ('global' and 'backend' are legacy, migrated below)
   scope_ref   TEXT,                       -- project slug, agent name, plugin id, NULL if everyone
+  created_at  INTEGER,                    -- ms epoch the audience was opened (see migrateSecretDates)
   PRIMARY KEY (secret_id, scope_kind, scope_ref),
   FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
 );
@@ -849,6 +850,7 @@ CREATE TABLE IF NOT EXISTS secret_restrictions (
   secret_id TEXT NOT NULL,
   kind      TEXT NOT NULL,                -- 'backend' | 'expires_at'
   ref       TEXT NOT NULL,
+  created_at INTEGER,                     -- ms epoch the condition was set (see migrateSecretDates)
   PRIMARY KEY (secret_id, kind, ref),
   FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
 );
@@ -900,6 +902,31 @@ export function migrateSecretScopes(): void {
   })();
 }
 migrateSecretScopes();
+
+/**
+ * Dates on grants and conditions (secrets refonte, 3b): the mission card says
+ * "opened after the launch" only if the vault knows when a secret was opened.
+ *
+ * Rows that exist before this migration get the `updated_at` of their secret.
+ * That is a deliberately prudent bound, not the real date: a grant is at most
+ * as old as the secret's last change, so a mission started before `updated_at`
+ * may be shown "opened after the launch" for an access that was in fact older
+ * (a false alarm), and a mission is never told an access is older than it is.
+ * The real date of a legacy row is unrecoverable, and inventing an older one
+ * would hide an opening. Idempotent: the column is added once and only rows
+ * still without a date are filled. Exported for its test.
+ */
+export function migrateSecretDates(): void {
+  db.transaction(() => {
+    for (const table of ['secret_grants', 'secret_restrictions']) {
+      const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes('created_at')) db.exec(`ALTER TABLE ${table} ADD COLUMN created_at INTEGER`);
+      db.exec(`UPDATE ${table} SET created_at = COALESCE((SELECT s.updated_at FROM secrets s WHERE s.id = ${table}.secret_id), ${Date.now()})
+        WHERE created_at IS NULL`);
+    }
+  })();
+}
+migrateSecretDates();
 
 // T.1 — ui_layout PK (owner, scope). SQLite cannot widen a PRIMARY KEY, so
 // existing installs rebuild the table once. Rows already stored become the
@@ -10709,20 +10736,20 @@ export const dbApi = {
     const rows = db.prepare(
       `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets ORDER BY name, id`,
     ).all() as SecretRow[];
-    const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref FROM secret_grants`)
+    const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref, created_at FROM secret_grants`)
       .all() as (SecretGrantRow & { secret_id: string })[];
     const bySecret = new Map<string, SecretGrantRow[]>();
     for (const g of grants) {
       const list = bySecret.get(g.secret_id) ?? [];
-      list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref });
+      list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref, created_at: g.created_at });
       bySecret.set(g.secret_id, list);
     }
-    const conditions = db.prepare(`SELECT secret_id, kind, ref FROM secret_restrictions ORDER BY kind, ref`)
+    const conditions = db.prepare(`SELECT secret_id, kind, ref, created_at FROM secret_restrictions ORDER BY kind, ref`)
       .all() as (SecretCondition & { secret_id: string })[];
     const conditionsBySecret = new Map<string, SecretCondition[]>();
     for (const c of conditions) {
       const list = conditionsBySecret.get(c.secret_id) ?? [];
-      list.push({ kind: c.kind, ref: c.ref });
+      list.push({ kind: c.kind, ref: c.ref, created_at: c.created_at });
       conditionsBySecret.set(c.secret_id, list);
     }
     return rows.map((row) => ({
@@ -10839,7 +10866,7 @@ export const dbApi = {
 
   listSecretGrants(secretId: string): SecretGrantRow[] {
     return db.prepare(
-      `SELECT scope_kind, scope_ref FROM secret_grants WHERE secret_id=? ORDER BY scope_kind, scope_ref`,
+      `SELECT scope_kind, scope_ref, created_at FROM secret_grants WHERE secret_id=? ORDER BY scope_kind, scope_ref`,
     ).all(secretId) as SecretGrantRow[];
   },
 
@@ -10863,13 +10890,13 @@ export const dbApi = {
       return;
     }
     db.prepare(
-      `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref) VALUES (?, ?, ?)
+      `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT DO NOTHING`,
-    ).run(secretId, scope.grant.scope_kind, scope.grant.scope_ref);
+    ).run(secretId, scope.grant.scope_kind, scope.grant.scope_ref, Date.now());
   },
 
   listSecretConditions(secretId: string): SecretCondition[] {
-    return db.prepare(`SELECT kind, ref FROM secret_restrictions WHERE secret_id=? ORDER BY kind, ref`)
+    return db.prepare(`SELECT kind, ref, created_at FROM secret_restrictions WHERE secret_id=? ORDER BY kind, ref`)
       .all(secretId) as SecretCondition[];
   },
 
@@ -10879,8 +10906,8 @@ export const dbApi = {
     const value = String(ref ?? '').trim();
     if (!value) throw new Error(`condition ${kind} requires a reference`);
     if (kind === 'expires_at' && !/^\d+$/.test(value)) throw new Error('condition expires_at requires a millisecond timestamp');
-    db.prepare(`INSERT INTO secret_restrictions (secret_id, kind, ref) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`)
-      .run(secretId, kind, value);
+    db.prepare(`INSERT INTO secret_restrictions (secret_id, kind, ref, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+      .run(secretId, kind, value, Date.now());
   },
 
   /** With no `ref`, every condition of that kind. */
@@ -10888,14 +10915,33 @@ export const dbApi = {
     const sql = ref === null
       ? `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=?`
       : `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=? AND ref=?`;
-    return db.prepare(sql).run(...(ref === null ? [secretId, kind] : [secretId, kind, ref])).changes > 0;
+    const removed = db.prepare(sql).run(...(ref === null ? [secretId, kind] : [secretId, kind, ref])).changes > 0;
+    if (removed) this.markSecretOpened(secretId);
+    return removed;
+  },
+
+  /**
+   * Lifting a condition (a backend reservation, an expiry) widens who receives
+   * the secret, which is an opening like a new grant. It is recorded by moving
+   * the date of the secret's grants to now, rather than in a column of its own:
+   * "when did the audience last open" then stays ONE value per grant, read the
+   * same way for a new grant and for a lifted condition, and a later reader
+   * never has to compare two kinds of dates. The cost is prudent, not wrong: a
+   * grant that was already effective is dated as newly opened (a false alarm
+   * for a mission started in between), never as older than it is.
+   */
+  markSecretOpened(secretId: string, at: number = Date.now()): void {
+    db.prepare(`UPDATE secret_grants SET created_at=? WHERE secret_id=?`).run(at, secretId);
   },
 
   /** Replace the expiry of a secret (ms epoch), or lift it with `null`. */
   setSecretExpiry(secretId: string, at: number | null): void {
     db.transaction(() => {
+      const previous = db.prepare(`SELECT ref FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).get(secretId) as { ref: string } | undefined;
       db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).run(secretId);
       if (at !== null) this.addSecretCondition(secretId, 'expires_at', String(Math.trunc(at)));
+      // Lifting the expiry or pushing it later widens the access: an opening.
+      if (previous && (at === null || Math.trunc(at) > Number(previous.ref))) this.markSecretOpened(secretId);
     })();
   },
 

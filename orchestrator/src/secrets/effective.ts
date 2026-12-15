@@ -13,6 +13,7 @@ import {
   isExpired,
   isValidSecretName,
   expiryOf,
+  grantMatches,
   reservedBackends,
   resolveBrokerSecret,
   resolveSecretsFor,
@@ -45,6 +46,11 @@ export interface EffectiveEntry {
   expired: boolean;
   expires_at: number | null;
   last_used_at: number | null;
+  /**
+   * When the grant that wins was opened (ms epoch), `null` for a backend reservation or a row
+   * with no date. A lifted condition counts as an opening (`markSecretOpened`).
+   */
+  granted_at: number | null;
 }
 
 /**
@@ -81,6 +87,16 @@ function winnerOf(mode: SecretMode, name: string, target: SecretTarget, pool: re
   }
   const winner = resolveBrokerSecret({ ...target, name, secrets: pool });
   return winner ? { id: winner.id, scope: winner.scope } : null;
+}
+
+/** The date of the grant that made `row` reach `target` under `via`: the latest when several match. */
+function grantedAt(row: EffectiveRow, via: SecretVia, target: SecretTarget): number | null {
+  let at: number | null = null;
+  for (const grant of row.grants) {
+    if (grant.scope_kind !== via || !grantMatches(grant, target)) continue;
+    if (typeof grant.created_at === 'number' && (at === null || grant.created_at > at)) at = grant.created_at;
+  }
+  return at;
 }
 
 export function computeEffective(input: {
@@ -121,6 +137,7 @@ export function computeEffective(input: {
         expired: isExpired(row, target.now),
         expires_at: expiryOf(row),
         last_used_at: lastUsed.get(first.id) ?? null,
+        granted_at: grantedAt(row, first.scope, target),
       });
     }
   }

@@ -26,6 +26,8 @@ import { readPluginSecret, resetPluginSecretCards } from './plugins.js';
 import { brokerHttpCall, BrokerDeniedError } from './broker.js';
 
 const HOUR = 3_600_000;
+/** Grants and conditions carry the date they were set; these tests are about their shape. */
+const undated = <T extends { created_at?: number | null }>(rows: readonly T[]) => rows.map(({ created_at: _date, ...rest }) => rest);
 const brokerSpec = JSON.stringify({ type: 'http', hosts: ['api.example.test'], inject: { kind: 'header', name: 'Authorization', template: 'Bearer {{value}}' } });
 
 // ── aliases ────────────────────────────────────────────────────────────────
@@ -56,7 +58,7 @@ test('the old spellings are read as the new ones, in strings, objects and parser
   });
   // Output is the new form only; the backend alias landed as a condition.
   assert.deepEqual(row.grants.map((g) => `${g.scope_kind}:${g.scope_ref ?? ''}`).sort(), ['everyone:', 'plugin:objform', 'project:p1']);
-  assert.deepEqual(row.conditions, [{ kind: 'backend', ref: 'claude' }]);
+  assert.deepEqual(undated(row.conditions), [{ kind: 'backend', ref: 'claude' }]);
 
   grantSecret(row.id, 'agent:plugin:late');
   assert.ok(dbApi.getSecret(row.id)!.grants.some((g) => g.scope_kind === 'plugin' && g.scope_ref === 'late'));
@@ -130,7 +132,7 @@ test('an expired secret reaches nobody: not the resolvers, not a backend profile
   assert.equal(live.expired, false);
   assert.equal(live.expires_at, at + HOUR);
   assert.equal(dead.expired, true);
-  assert.deepEqual(dead.conditions, [{ kind: 'expires_at', ref: String(at - 1) }]);
+  assert.deepEqual(undated(dead.conditions), [{ kind: 'expires_at', ref: String(at - 1) }]);
 
   const names = (target: { agent: string; now?: number }) => resolveSecretsFor({ ...target, project: null, secrets: dbApi.listSecrets() }).map((s) => s.name).filter((n) => n.startsWith('EXP_'));
   assert.deepEqual(names({ agent: 'a' }), ['EXP_LIVE']);
@@ -238,6 +240,6 @@ test('what counts as changing the conditions of a secret', () => {
 
   // Dropping the recipients alone never widens: the reservation stays.
   const kept = updateSecret(reserved.id, { grants: [] });
-  assert.deepEqual(kept.conditions, [{ kind: 'backend', ref: 'bk' }]);
+  assert.deepEqual(undated(kept.conditions), [{ kind: 'backend', ref: 'bk' }]);
   dbApi.deleteSecret(reserved.id);
 });
