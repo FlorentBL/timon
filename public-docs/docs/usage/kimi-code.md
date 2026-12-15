@@ -80,4 +80,3 @@ The context window of the current conversation is a separate gauge, filled from 
 ## Limitations
 
 - **No live model switch.** A model change applies from the next session.
-- **Plan usage not yet checked on a real account.** The gauge follows the answer the published Kimi Code 2.10.0 reads; an account whose service answers differently shows no figures until Timon is updated.
