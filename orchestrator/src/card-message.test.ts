@@ -43,6 +43,7 @@ const { registerRoutes: registerSecretRoutes } = await import('./plugins-bundled
 const { registerRoutes: registerUiDocumentRoutes } = await import('./plugins-bundled/ui-documents/routes.js');
 const { registerRoutes: registerWorkflowRoutes } = await import('./plugins-bundled/workflows/routes.js');
 const { registerRoutes: registerTriggerRoutes } = await import('./plugins-bundled/triggers/routes.js');
+const { registerKanbanProposalRoutes } = await import('./plugins-bundled/kanban/kanban-proposal-routes.js');
 
 type CardTool = (typeof CARD_TOOLS)[number];
 
@@ -79,6 +80,7 @@ registerSecretRoutes(app);
 registerUiDocumentRoutes(app, { waitMs: () => 1 });
 registerWorkflowRoutes(app);
 registerTriggerRoutes(app, { listensOnLoopback: () => true });
+registerKanbanProposalRoutes(app);
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -163,6 +165,24 @@ const CASES: Record<CardTool, { args: Record<string, unknown>; isCard: (ev: BusE
       source: 'schedule', name: 'nightly script', config: { cron: '*/5 7-22 * * *' },
       actions: [{ type: 'script', command: process.execPath, args: ['-e', '1'], cwd: projectDir }],
     },
+    isCard: eventOf('layout_proposal'),
+  },
+  kanban_pipeline_propose: {
+    args: {
+      name: 'Card flow',
+      steps: [
+        { id: 'code', kind: 'code', role: 'code', on: { pass: 'merge' } },
+        {
+          id: 'merge', kind: 'merge', role: 'merge', terminal: true,
+          output: { merged_sha: { type: 'git_sha' } }, proof: [{ id: 'merged_sha', field: 'merged_sha' }],
+        },
+      ],
+      rationale: 'code then merge, no review',
+    },
+    isCard: eventOf('layout_proposal'),
+  },
+  kanban_step_propose: {
+    args: { template: { name: 'Card audit', executor: 'agent', kind: 'code', instructions: 'Look for secrets.' }, rationale: 'a security pass' },
     isCard: eventOf('layout_proposal'),
   },
 };
