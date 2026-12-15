@@ -2811,7 +2811,7 @@
       "bearer": "Bearer-token",
       "header": "Eigen header",
       "query": "Queryparameter",
-      "git": "Git-inloggegevens",
+      "git": "GitHub (git)",
       "advanced": "Eigen sjabloon"
     },
     "brokerPresetHint": {
@@ -2819,7 +2819,7 @@
       "header": "Verstuurd als een header die jij een naam geeft, met de opgeslagen waarde als enige inhoud.",
       "query": "Verstuurd als een queryparameter die jij een naam geeft. De agent ziet de waarde nog steeds nooit.",
       "git": "De daemon beantwoordt het credentialprotocol van git in de worktrees van missies.",
-      "advanced": "Schrijf de headernaam en het vervangingssjabloon zelf."
+      "advanced": "Bewerk de specificatie rechtstreeks: type, hosts en hoe de waarde wordt ingevoegd."
     },
     "error": {
       "name": "Ongeldige naam: alleen hoofdletters, cijfers en underscores, beginnend met een letter.",

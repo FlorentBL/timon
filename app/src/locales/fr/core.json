@@ -2711,7 +2711,7 @@
       "bearer": "Jeton Bearer",
       "header": "En-tête personnalisé",
       "query": "Paramètre de requête",
-      "git": "Identifiants git",
+      "git": "GitHub (git)",
       "advanced": "Modèle personnalisé"
     },
     "brokerPresetHint": {
@@ -2719,7 +2719,7 @@
       "header": "Envoyé dans un en-tête que vous nommez, dont le seul contenu est la valeur stockée.",
       "query": "Envoyé en paramètre de requête que vous nommez. L'agent ne voit toujours pas la valeur.",
       "git": "Le daemon répond au protocole de credentials de git dans les worktrees de missions.",
-      "advanced": "Écrivez vous-même le nom d'en-tête et le modèle de substitution."
+      "advanced": "Modifiez directement la spécification : type, hôtes et façon d’injecter la valeur."
     },
     "error": {
       "name": "Nom invalide : majuscules, chiffres et tirets bas uniquement, en commençant par une lettre.",

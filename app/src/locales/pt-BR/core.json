@@ -2811,7 +2811,7 @@
       "bearer": "Token Bearer",
       "header": "Cabeçalho personalizado",
       "query": "Parâmetro de consulta",
-      "git": "Credenciais do Git",
+      "git": "GitHub (git)",
       "advanced": "Modelo personalizado"
     },
     "brokerPresetHint": {
@@ -2819,7 +2819,7 @@
       "header": "Enviado como um cabeçalho com o nome que você definir, tendo o valor armazenado como único conteúdo.",
       "query": "Enviado como um parâmetro de consulta com o nome que você definir. O agente continua sem ver o valor.",
       "git": "O daemon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
-      "advanced": "Escreva você mesmo o nome do cabeçalho e o modelo de substituição."
+      "advanced": "Edite a especificação diretamente: tipo, hosts e como o valor é injetado."
     },
     "error": {
       "name": "Nome inválido: somente letras maiúsculas, dígitos e sublinhados, começando por uma letra.",

@@ -2711,7 +2711,7 @@
       "bearer": "Bearer token",
       "header": "Custom header",
       "query": "Query parameter",
-      "git": "Git credentials",
+      "git": "GitHub (git)",
       "advanced": "Custom template"
     },
     "brokerPresetHint": {
@@ -2719,7 +2719,7 @@
       "header": "Sent as a header you name, with the stored value as its only content.",
       "query": "Sent as a query parameter you name. The agent still never sees the value.",
       "git": "The daemon answers git's credential protocol inside mission worktrees.",
-      "advanced": "Write the header name and substitution template yourself."
+      "advanced": "Edit the specification directly: type, hosts, and how the value is injected."
     },
     "error": {
       "name": "Invalid name: uppercase letters, digits and underscores only, starting with a letter.",

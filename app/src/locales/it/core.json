@@ -2811,7 +2811,7 @@
       "bearer": "Token Bearer",
       "header": "Intestazione personalizzata",
       "query": "Parametro di query",
-      "git": "Credenziali Git",
+      "git": "GitHub (git)",
       "advanced": "Modello personalizzato"
     },
     "brokerPresetHint": {
@@ -2819,7 +2819,7 @@
       "header": "Inviato come intestazione con il nome che scegli, con il valore salvato come unico contenuto.",
       "query": "Inviato come parametro di query con il nome che scegli. L’agente non vede comunque mai il valore.",
       "git": "Il daemon risponde al protocollo di credenziali di git dentro i worktree delle missioni.",
-      "advanced": "Scrivi tu il nome dell’intestazione e il modello di sostituzione."
+      "advanced": "Modifica direttamente la specifica: tipo, host e come viene inserito il valore."
     },
     "error": {
       "name": "Nome non valido: solo lettere maiuscole, cifre e trattini bassi, a partire da una lettera.",

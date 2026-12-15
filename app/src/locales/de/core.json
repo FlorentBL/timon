@@ -2811,7 +2811,7 @@
       "bearer": "Bearer-Token",
       "header": "Eigener Header",
       "query": "Query-Parameter",
-      "git": "Git-Zugangsdaten",
+      "git": "GitHub (git)",
       "advanced": "Eigene Vorlage"
     },
     "brokerPresetHint": {
@@ -2819,7 +2819,7 @@
       "header": "Als von dir benannter Header gesendet, mit dem gespeicherten Wert als einzigem Inhalt.",
       "query": "Als von dir benannter Query-Parameter gesendet. Der Agent sieht den Wert trotzdem nie.",
       "git": "Der Daemon beantwortet das Credential-Protokoll von git in den Worktrees der Missionen.",
-      "advanced": "Header-Name und Ersetzungsvorlage selbst schreiben."
+      "advanced": "Bearbeiten Sie die Spezifikation direkt: Typ, Hosts und wie der Wert eingefügt wird."
     },
     "error": {
       "name": "Ungültiger Name: nur Großbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben.",

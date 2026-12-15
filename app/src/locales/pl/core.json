@@ -2811,7 +2811,7 @@
       "bearer": "Token Bearer",
       "header": "Własny nagłówek",
       "query": "Parametr zapytania",
-      "git": "Dane logowania Git",
+      "git": "GitHub (git)",
       "advanced": "Własny szablon"
     },
     "brokerPresetHint": {
@@ -2819,7 +2819,7 @@
       "header": "Wysyłany jako nagłówek o podanej przez ciebie nazwie, z zapisaną wartością jako jedyną treścią.",
       "query": "Wysyłany jako parametr zapytania o podanej przez ciebie nazwie. Agent nadal nigdy nie widzi wartości.",
       "git": "Demon odpowiada na protokół poświadczeń git wewnątrz worktree misji.",
-      "advanced": "Sam wpisz nazwę nagłówka i szablon podstawienia."
+      "advanced": "Edytuj specyfikację bezpośrednio: typ, hosty i sposób wstrzykiwania wartości."
     },
     "error": {
       "name": "Nieprawidłowa nazwa: tylko wielkie litery, cyfry i podkreślenia, zaczynająca się literą.",
