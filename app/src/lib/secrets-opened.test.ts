@@ -47,7 +47,7 @@ test('openings come oldest first', () => {
   assert.deepEqual(out.map((o) => o.name), ['A', 'B']);
 });
 
-test('the phrase is the exec one only after an exec, and carries the name and the time', () => {
+test('the phrase is the exec one only after an exec, and carries the time (the name is the row title)', () => {
   const base = { secret_id: 's', name: 'API_KEY', at: 2_000 };
   assert.deepEqual(openedPhrase({ ...base, exec: false }, '14:02'), { key: 'secretsViews.opened.line', vars: { name: 'API_KEY', time: '14:02' } });
   assert.equal(openedPhrase({ ...base, exec: true }, '14:02').key, 'secretsViews.opened.lineExec');
@@ -58,6 +58,6 @@ test('every language has the opened-after-launch strings, with their variables',
   for (const tag of readdirSync(localesDir).filter((n) => !n.includes('.'))) {
     const opened = JSON.parse(readFileSync(new URL(`${tag}/secretsViewsOpened.json`, localesDir), 'utf8')).secretsViews.opened as Record<string, string>;
     assert.deepEqual(Object.keys(opened).sort(), ['line', 'lineExec', 'title'], tag);
-    for (const key of ['line', 'lineExec']) assert.ok(opened[key]!.includes('{name}') && opened[key]!.includes('{time}'), `${tag}.${key}`);
+    for (const key of ['line', 'lineExec']) assert.ok(opened[key]!.includes('{time}') && !opened[key]!.includes('{name}'), `${tag}.${key}`);
   }
 });
