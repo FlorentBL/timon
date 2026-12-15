@@ -418,6 +418,21 @@
       "field": "Champ de la décision",
       "passing": "Valeurs de réussite"
     },
+    "projectDefault": {
+      "rowTitle": "Pipeline par défaut",
+      "none": "Aucun",
+      "choose": "Choisir",
+      "change": "Changer le pipeline par défaut de ce projet",
+      "menuLabel": "Pipelines utilisables dans ce projet",
+      "clear": "Aucun : suivre mon réglage par défaut",
+      "hint": "Les nouvelles tâches et séries de ce projet partent dans ce pipeline, sauf si le pilote ou vous en choisissez un autre.",
+      "refused": "Pas appliqué pour l’instant ({reason}) : le nouveau travail suit votre réglage par défaut.",
+      "notFound": "il n’existe plus, ou votre compte ne peut pas l’utiliser",
+      "grouped": "code-group réunit tout un chantier en une fusion, il ne peut pas être un pipeline par défaut",
+      "noRight": "Le changer demande le droit de gérer les projets.",
+      "defaultFor": "{count, plural, one {Pipeline par défaut du projet {projects}} other {Pipeline par défaut des projets {projects}}}",
+      "deleteFallsBack": "{count, plural, one {C’est le pipeline par défaut de {projects} : son nouveau travail suivra le réglage suivant.} other {C’est le pipeline par défaut de {projects} : leur nouveau travail suivra le réglage suivant.}}"
+    },
     "adjust": {
       "rowTitle": "Pipelines de ce projet",
       "rowNone": "Chaque pipeline s'exécute tel qu'il est écrit",

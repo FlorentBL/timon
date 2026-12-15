@@ -418,6 +418,21 @@
       "field": "Decision field",
       "passing": "Passing values"
     },
+    "projectDefault": {
+      "rowTitle": "Default pipeline",
+      "none": "None",
+      "choose": "Choose",
+      "change": "Change this project's default pipeline",
+      "menuLabel": "Pipelines usable in this project",
+      "clear": "None: follow my own default",
+      "hint": "New tasks and series of this project start in this pipeline, unless the pilot or you pick another.",
+      "refused": "Not applied for now ({reason}): new work follows your own default.",
+      "notFound": "it no longer exists, or your account cannot use it",
+      "grouped": "code-group gathers a whole job in one merge, it cannot be a default pipeline",
+      "noRight": "Changing it needs the right to manage projects.",
+      "defaultFor": "{count, plural, one {Default pipeline of the project {projects}} other {Default pipeline of the projects {projects}}}",
+      "deleteFallsBack": "{count, plural, one {It is the default pipeline of {projects}: its new work will follow the next default.} other {It is the default pipeline of {projects}: their new work will follow the next default.}}"
+    },
     "adjust": {
       "rowTitle": "Pipelines for this project",
       "rowNone": "Each pipeline runs as written",

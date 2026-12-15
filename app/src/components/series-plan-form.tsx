@@ -45,8 +45,9 @@ import {
   type BlocChoice, type BlocPicks, type PlanBloc, type PlanReceipt,
 } from '@/lib/series-plan-blocs';
 import {
-  DEFAULT_PLAN_PIPELINE, PLAN_GROUP_ROLES, groupPipelineChoices, planGroupRoles, planPipelineOptions, resolvePlanPipeline, stepDefault, unavailableText,
-  type PipelineAvailability, type PlanPipelineListState, type PlanPipelineOption, type StepDefault,
+  DEFAULT_PLAN_PIPELINE, PLAN_GROUP_ROLES, groupPipelineChoices, planGroupRoles, planPipelineOptions, projectDefaultRefusalText, resolvePlanPipeline,
+  stepDefault, unavailableText,
+  type PipelineAvailability, type PlanPipelineListState, type PlanPipelineOption, type ProjectDefaultRefusal, type StepDefault,
 } from '@/lib/series-plan-pipelines';
 import {
   answerLandings, branchChanged, defaultOverride, landsByPr, overrideBranch, overrideChanged, pipelineBranchPlans,
@@ -139,6 +140,9 @@ export type SeriesPlanBlocProposal = {
   /** Set by the daemon: the pipeline the pilot proposed that this account
    *  does not have; `destination` is then what the bloc fell back to. */
   not_found?: string;
+  /** Set by the daemon: nobody named its pipeline, `destination` is the
+   *  project's default pipeline. */
+  project_default?: true;
 };
 
 export type SeriesPlanFormPayload = {
@@ -162,6 +166,9 @@ export type SeriesPlanFormPayload = {
   /** Per bloc, what the pilot proposed (set by the daemon on every card since
    *  slice 12). */
   blocs?: Record<string, SeriesPlanBlocProposal>;
+  /** Set by the daemon when the job's project has a default pipeline: its id,
+   *  and why it could not be used (the blocs then fell to the next default). */
+  project_default?: { pipeline: string; refusal?: ProjectDefaultRefusal };
   /** A later round of the series: its number and how many tasks earlier
    *  rounds launched. Absent on the first round. */
   round?: { number: number; earlier_tasks: number };
@@ -1396,9 +1403,10 @@ function CrewTip({ label, name, lines, children }: { label: string; name: string
  * faces between the Pipeline menu and the Customise button. Read-only; each
  * face is reachable by keyboard and named for a screen reader with what its
  * tooltip says. A face whose model a change for this series touches wears the
- * accent ring, the signal of the Customised dot.
+ * accent ring, the signal of the Customised dot. A project's default
+ * pipeline shows its crew the same way (`project-default-pipeline-setting.tsx`).
  */
-function CrewStack({ bloc, faces }: { bloc: string; faces: readonly CrewFace[] }) {
+export function CrewStack({ bloc, faces }: { bloc: string; faces: readonly CrewFace[] }) {
   if (faces.length === 0) return null;
   const folds = faces.length > CREW_SHOWN;
   const shown = folds ? faces.slice(0, CREW_SHOWN - 1) : faces;
@@ -1445,19 +1453,21 @@ function crewStepLabel(ref: CrewStepRef): string {
 /**
  * The faces of a bloc's crew: each member's name, a line per step with the
  * model it runs with (the bloc's pick, else what the Models tab inherits),
- * and whether a change for this series touches it.
+ * and whether a change for this series touches it. `model` null: the lines
+ * name the steps only (no series, no model picked yet).
  */
-function crewFaces(
+export function crewFaces(
   members: readonly CrewMember[],
   identityOf: (name: string) => AgentIdentity,
-  model: (role: SeriesPlanRole) => string,
+  model: (role: SeriesPlanRole) => string | null,
   changedRole: (role: SeriesPlanRole) => boolean,
 ): CrewFace[] {
   return members.map((m) => {
     const changed = memberRoles(m).some(changedRole);
     const lines = m.steps.map((s) => {
       if (m.type === 'person') return t('taskForm.seriesPlan.crew.personStep', { step: crewStepLabel(s) });
-      const line = s.role ? t('taskForm.seriesPlan.crew.step', { step: crewStepLabel(s), model: model(s.role) }) : crewStepLabel(s);
+      const runs = s.role ? model(s.role) : null;
+      const line = runs ? t('taskForm.seriesPlan.crew.step', { step: crewStepLabel(s), model: runs }) : crewStepLabel(s);
       return s.shared > 1 ? t('taskForm.seriesPlan.crew.shared', { line, count: s.shared }) : line;
     });
     if (changed) lines.push(t('taskForm.seriesPlan.crew.changed'));
@@ -1480,8 +1490,10 @@ function crewFaces(
  *  surface, its Pipeline menu with the Customise button beside it, and the
  *  Customise panel (tabs Models and Integration) open under that row. */
 function BlocCard({
-  bloc, choice, onChoice, pipelines, resolved, notFound, rows, changed, open, onOpen, note, onNote, models, integration, crew, disabled,
+  bloc, choice, onChoice, pipelines, resolved, notFound, projectDefault, rows, changed, open, onOpen, note, onNote, models, integration, crew, disabled,
 }: {
+  /** It opened on the project's default pipeline, and the person kept it. */
+  projectDefault: boolean;
   bloc: PlanBloc;
   /** Who will run the bloc: none for a bloc done here or held back. */
   crew: readonly CrewFace[];
@@ -1596,6 +1608,11 @@ function BlocCard({
         {notFound && !resolved.missing && (
           <div role="status" className="px-0.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid="bloc-pipeline-not-found">
             {t('taskForm.seriesPlan.blocs.notFound', notFound)}
+          </div>
+        )}
+        {projectDefault && !resolved.missing && (
+          <div className="px-0.5 text-[11px] leading-snug text-muted-foreground" data-testid="bloc-project-default">
+            {t('taskForm.seriesPlan.blocs.projectDefault')}
           </div>
         )}
         {integration?.prRefusal && (
@@ -1982,11 +1999,18 @@ export function SeriesPlanForm({
   // Only the daemon's receipt: it may still refuse a plan it received, and a
   // receipt built here would then show tasks that never left.
   const shownReceipt = !pending ? receipt : null;
+  // The project's default could not be used: the blocs nobody named fell to the next default.
+  const defaultRefused = form.project_default?.refusal ? projectDefaultRefusalText(form.project_default.refusal) : null;
   const header = (
     <div>
       <div className="text-[12.5px] text-muted-foreground">{t('taskForm.seriesPlan.heading')}</div>
       <div className="mt-0.5 text-[13.5px] font-medium leading-snug">{form.chantier}</div>
       <RoundLine round={shownReceipt?.round ?? form.round?.number} earlier={shownReceipt?.earlierTasks ?? form.round?.earlier_tasks} />
+      {!shownReceipt && defaultRefused && form.project_default && (
+        <div role="status" className="mt-1 text-[11.5px] leading-snug text-amber-700 dark:text-amber-300" data-testid="plan-project-default-refused">
+          {t('taskForm.seriesPlan.blocs.projectDefaultRefused', { id: form.project_default.pipeline, reason: t(defaultRefused.key, defaultRefused.vars) })}
+        </div>
+      )}
     </div>
   );
   if (shownReceipt) {
@@ -2064,6 +2088,7 @@ export function SeriesPlanForm({
               pipelines={menuPipelines}
               resolved={resolved}
               notFound={bloc.notFound && choice === proposed[bloc.name] ? { id: bloc.notFound, fallback: choiceName(choice) } : null}
+              projectDefault={bloc.projectDefault === true && choice === proposed[bloc.name]}
               rows={rows}
               changed={changed}
               open={openPanel[bloc.name] ?? null}

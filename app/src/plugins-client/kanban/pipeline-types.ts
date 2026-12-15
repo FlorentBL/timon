@@ -185,6 +185,14 @@ export type KanbanPipelineView = {
   /** Why it cannot run in the project the list was asked about
    *  (`?project=`); absent when it can, or when none was asked. */
   unavailable?: PipelineUnavailable;
+  /** The projects whose stored default pipeline it is (set by the daemon). */
+  default_for?: string[];
+  /** Who would run each step in the project the list was asked about
+   *  (`?project=`), in the shape of the planner card's crew. */
+  crew?: Array<{
+    step: string; kind: string; agents: string[]; agentType?: string;
+    person?: { name: string | null; avatar_url: string | null; you: boolean };
+  }>;
   /** Only on a draft opened from an agent's proposal of a change: the
    *  creation date of the stored pipeline it was proposed against, sent with
    *  its save so that one deleted and created again under its id is refused. */

@@ -108,6 +108,18 @@ export function unavailableText(u: PipelineUnavailable): { key: string; vars: Re
   return { key: 'taskForm.pipelineUnavailable.noAgent', vars: { kind: u.kind } };
 }
 
+/** Why a project's default pipeline is not applied, as the daemon says it
+ *  (`orchestrator/src/project-default-pipeline.ts`). */
+export type ProjectDefaultRefusal =
+  | { pipeline: string; reason: 'not_found' | 'grouped' }
+  | { pipeline: string; reason: 'unavailable'; unavailable: PipelineUnavailable };
+
+/** That reason, as a dictionary key and its values. */
+export function projectDefaultRefusalText(r: ProjectDefaultRefusal): { key: string; vars: Record<string, string> } {
+  if (r.reason === 'unavailable') return unavailableText(r.unavailable);
+  return { key: r.reason === 'grouped' ? 'kanbanPipelines.projectDefault.grouped' : 'kanbanPipelines.projectDefault.notFound', vars: {} };
+}
+
 /**
  * The card's list: the built-ins first (always, even when the daemon's list
  * could not be read), then the person's own pipelines by name.

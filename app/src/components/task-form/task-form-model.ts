@@ -187,7 +187,31 @@ export type TaskPipelineListed = {
   builtin: boolean;
   /** Why a task on the chosen agent cannot run it (the list read with `?agent=`). */
   unavailable?: PipelineUnavailable;
+  /** Its steps, the first of which says what its root task is. */
+  steps?: ReadonlyArray<{ kind: string }>;
 };
+
+/** The list read with `?agent=`: and the default of the agent's project, when it has one. */
+export type TaskPipelineList = {
+  pipelines?: TaskPipelineListed[];
+  /** `pipeline` when a task created there without one would start in it. */
+  project_default?: { pipeline: string | null };
+};
+
+/**
+ * What a new code task's pipeline menu opens on: the project's default when
+ * a code task can start in it (listed, able to run there, a code step first),
+ * else `full`, as the daemon applies it to a task created without one.
+ */
+export function projectDefaultChoice(listed: readonly TaskPipelineListed[], projectDefault: TaskPipelineList['project_default']): string {
+  const id = projectDefault?.pipeline;
+  if (!id) return 'full';
+  if (isBuiltinTaskPipeline(id)) return id;
+  const found = listed.find((p) => p.id === id);
+  const entry = found?.steps?.[0]?.kind;
+  const choreRoot = entry === 'chore' || entry === 'human';
+  return found && !found.unavailable && !choreRoot ? id : 'full';
+}
 
 /** One choice of the pipeline menu: a built-in by its translation key, a
  *  pipeline of the person's own by the name they gave it. */

@@ -735,6 +735,31 @@ test('a bloc proposed on a pipeline that was not found says so and names what it
   } finally { await r.unmount(); }
 });
 
+test('a bloc that opened on the project\'s default says so until the person picks another; an unusable default is told once', async () => {
+  const r = await mount({
+    ...planned,
+    blocs: { Card: { destination: 'code-self', project_default: true }, Engine: { destination: 'full' }, Order: { destination: 'full' } },
+    project_default: { pipeline: 'code-self' },
+  });
+  try {
+    const mark = (name: string) => bloc(name).querySelector('[data-testid="bloc-project-default"]');
+    assert.equal(mark('Card')!.textContent, 'The project\'s default pipeline');
+    assert.ok(!mark('Engine'), 'a bloc the pilot named is not marked');
+    assert.ok(!document.querySelector('[data-testid="plan-project-default-refused"]'));
+    await r.select(menu('Card'), 'full');
+    assert.ok(!mark('Card'));
+  } finally { await r.unmount(); }
+
+  const refused = await mount({
+    ...planned,
+    project_default: { pipeline: 'ui-flow', refusal: { pipeline: 'ui-flow', reason: 'unavailable', unavailable: { step: 'review', kind: 'review', reason: 'no_agent_type', agentType: 'reviewer' } } },
+  });
+  try {
+    assert.match(document.querySelector('[data-testid="plan-project-default-refused"]')!.textContent ?? '',
+      /^This project's default pipeline “ui-flow” could not be used \(.+\): the blocs nobody named follow your own default instead\.$/);
+  } finally { await refused.unmount(); }
+});
+
 test('an answer that launched nothing shows a receipt that says so, with the message and each bloc\'s pick and note', async () => {
   const receipt = planReceiptOf({
     behavior: 'allow',

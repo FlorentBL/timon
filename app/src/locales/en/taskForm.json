@@ -205,6 +205,8 @@
         "reply": "Reply",
         "replyHint": "Sends this message and the notes of the blocs not ready to the pilot. Launches nothing.",
         "notFound": "The pilot proposed the pipeline “{id}”, which was not found: this bloc follows {fallback} instead.",
+        "projectDefault": "The project's default pipeline",
+        "projectDefaultRefused": "This project's default pipeline “{id}” could not be used ({reason}): the blocs nobody named follow your own default instead.",
         "nothing": "Nothing to launch",
         "receipt": {
           "launched": "Launched this round",

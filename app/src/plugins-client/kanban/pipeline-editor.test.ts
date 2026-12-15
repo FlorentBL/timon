@@ -973,6 +973,32 @@ test('a new pipeline is created through POST; deleting one asks first', async ()
   }
 });
 
+test('a pipeline says which projects start in it by default, and its deletion tells them they fall back', async () => {
+  const { answerConfirmsForTests } = await import('@/components/confirm-dialog/confirm-dialog-context');
+  const asked: Array<{ title: string; description?: string }> = [];
+  answerConfirmsForTests((request) => { asked.push(request); return false; });
+  const m = await mount([], {
+    can: true,
+    respond: ({ url, method }) => (url === '/api/ui/kanban/pipelines' && method === 'GET'
+      ? Response.json({ pipelines: [...m.builtins, { ...userPipeline(), default_for: ['acme', 'shop'] }] })
+      : undefined),
+  });
+  try {
+    await m.render();
+    await m.until(() => !!document.querySelector('[data-pipeline-item="review-twice"]'), 'the list');
+    await m.click(document.querySelector('[data-pipeline-item="review-twice"]'));
+    await m.until(() => !!document.querySelector('[data-pipeline-default-for]'), 'the read-only line');
+    assert.equal(document.querySelector('[data-pipeline-default-for]')!.textContent, 'Default pipeline of the projects acme, shop');
+    await m.click(document.querySelector('[data-pipeline-delete]'));
+    await m.until(() => asked.length === 1, 'the question');
+    assert.match(asked[0]!.description ?? '', /It is the default pipeline of acme, shop: their new work will follow the next default\.$/);
+    assert.equal(m.sent.some((s) => s.method === 'DELETE'), false);
+  } finally {
+    answerConfirmsForTests(null);
+    await m.unmount();
+  }
+});
+
 test('a pipeline never saved offers Cancel, not Delete; Cancel asks only once it holds steps', async () => {
   const { answerConfirmsForTests } = await import('@/components/confirm-dialog/confirm-dialog-context');
   let answer = false;
