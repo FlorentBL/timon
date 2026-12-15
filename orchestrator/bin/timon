@@ -25,9 +25,9 @@
 // reviewer trying to post a long done_comment via file would die without a
 // verdict, and its task would go BLOCKED (incident 07/30, task afe70839).
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { homedir, hostname, userInfo } from 'node:os';
+import { constants as osConstants, homedir, hostname, userInfo } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { addAbortSignal } from 'node:stream';
 import { isLocalDaemonUrl, resolveApiUrl, updateApiUrl } from './cli-api.mjs';
@@ -1199,6 +1199,10 @@ Secrets vault (write-only: no command ever prints a stored value):
   timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
       who receives what: the secrets this target gets, which one wins on a name,
       and the project's secrets that do not reach it, with the reason. No value.
+  timon secret exec NAME [NAME…] -- <command> [args…]
+      inside a mission: runs the command with those secrets in its environment,
+      resolved now (a secret opened after your launch works; an expired one is
+      refused). A brokered secret is refused: use timon_http_call.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant
@@ -5790,6 +5794,50 @@ async function cmdSecretEffective(argv) {
   }
 }
 
+/**
+ * `timon secret exec NAME [NAME…] -- <command> [args…]`: runs a command with
+ * secrets added to ITS environment, resolved by the daemon now (rights and
+ * expiry judged at the call), for the mission this process runs in.
+ *
+ * The values come back in one response body, go into the child's environment
+ * and nowhere else: not argv, not a file, not this process's own output. The
+ * child's exit code is ours; a signal becomes 128 + its number, like a shell.
+ */
+async function cmdSecretExec(argv) {
+  const split = argv.indexOf('--');
+  const names = (split === -1 ? argv : argv.slice(0, split)).filter((a) => a !== '');
+  const command = split === -1 ? [] : argv.slice(split + 1);
+  if (!names.length || !command.length) {
+    process.stderr.write('usage: timon secret exec NAME [NAME…] -- <command> [args…]\n');
+    process.exit(64);
+  }
+  if (!process.env.TIMON_MISSION_ID) {
+    process.stderr.write('timon secret exec: it runs inside a mission (TIMON_MISSION_ID is not set); outside one, use the Secrets page.\n');
+    process.exit(64);
+  }
+  const r = await httpRaw('POST', '/api/secrets/exec', { names });
+  if (!r.ok) {
+    const body = r.body && typeof r.body === 'object' ? r.body : {};
+    const denied = Array.isArray(body.denied) && body.denied.length ? body.denied : null;
+    if (denied) {
+      for (const d of denied) process.stderr.write(`timon secret exec: ${d.name}: ${d.message} [${d.code}]\n`);
+    } else {
+      process.stderr.write(`timon secret exec: ${typeof body.error === 'string' ? body.error : `refused (${r.status})`}${typeof body.code === 'string' ? ` [${body.code}]` : ''}\n`);
+    }
+    process.exit(2);
+  }
+  const env = { ...process.env, ...(r.body && typeof r.body === 'object' && r.body.env ? r.body.env : {}) };
+  const child = spawn(command[0], command.slice(1), { stdio: 'inherit', env });
+  child.on('error', (err) => {
+    process.stderr.write(`timon secret exec: cannot run ${command[0]}: ${err.code === 'ENOENT' ? 'command not found' : err.code || 'failed'}\n`);
+    process.exit(127);
+  });
+  child.on('exit', (code, signal) => {
+    if (signal) process.exit(128 + (osConstants.signals[signal] ?? 0));
+    process.exit(code ?? 1);
+  });
+}
+
 async function cmdSecretRm(argv) {
   const name = argv.shift();
   if (!name) {
@@ -6051,6 +6099,8 @@ async function cmdSecret(argv) {
       return cmdSecretGrant(rest, true);
     case 'effective':
       return cmdSecretEffective(rest);
+    case 'exec':
+      return cmdSecretExec(rest);
     case 'rm':
     case 'delete':
       return cmdSecretRm(rest);
@@ -6059,7 +6109,7 @@ async function cmdSecret(argv) {
     case 'import-env':
       return cmdSecretImportEnv(rest);
     default:
-      process.stderr.write('usage: timon secret <list|set|grant|revoke|effective|rm|rekey|import-env> …\n');
+      process.stderr.write('usage: timon secret <list|set|grant|revoke|effective|exec|rm|rekey|import-env> …\n');
       process.exit(64);
   }
 }
@@ -6820,7 +6870,8 @@ async function main() {
         });
         break;
       case 'secret':
-        await cmdSecret(rest);
+        // `exec NAME -- <command>`: the `--` is the command's own boundary, not an end of options to drop.
+        await cmdSecret(args[0] === 'exec' ? args : rest);
         break;
       case 'auth':
         await cmdAuth(rest);
