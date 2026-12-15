@@ -143,7 +143,7 @@ test('a permission keeps its line unless the manifest names what it uses (TODO #
   const secret = (mode: 'read' | 'broker') => ({ name: 'ACME', mode, why: null, present: true, otherMode: false, state: 'grantable' as const });
   const host = { host: 'api.acme.com', why: null, allowedBy: null };
   const keys = (p: string[], secrets: ReturnType<typeof secret>[], hosts: (typeof host)[]) =>
-    vaultConsentLines(p, { scope: 'agent:plugin:acme', secrets, hosts }).map((l) => `${l.key.split('.').pop()}${l.warn ? '!' : ''}`);
+    vaultConsentLines(p, { scope: 'plugin:acme', secrets, hosts }).map((l) => `${l.key.split('.').pop()}${l.warn ? '!' : ''}`);
   assert.deepEqual(keys(all, [secret('read'), secret('broker')], [host]), []);
   assert.deepEqual(keys(all, [secret('read')], []), ['broker', 'network']);
   assert.deepEqual(keys(all, [secret('broker')], []), ['read', 'network']);
@@ -187,7 +187,7 @@ test('every vault line of the sheet is translated in both locales', async () => 
 });
 
 const NAMED = {
-  scope: 'agent:plugin:acme',
+  scope: 'plugin:acme',
   secrets: [
     { name: 'ACME_TOKEN', mode: 'read' as const, why: 'Reads your Acme issues', present: true, otherMode: false, state: 'grantable' as const },
     { name: 'ACME_OLD', mode: 'read' as const, why: null, present: true, otherMode: false, state: 'granted' as const },
@@ -339,7 +339,7 @@ const VAULT_CHILD = {
   id: 'acme-mail', pkg: '@acme/mail', version: '2.0.0', label: 'Acme mail', state: 'install' as const, permissions: ['secrets:read'],
   signature: { state: 'signed' as const, keyId: 'k' }, provider: null,
   vault: {
-    scope: 'agent:plugin:acme-mail',
+    scope: 'plugin:acme-mail',
     secrets: [
       { name: 'MAIL_TOKEN', mode: 'read' as const, why: null, present: true, otherMode: false, state: 'grantable' as const },
       { name: 'MAIL_OLD', mode: 'read' as const, why: null, present: true, otherMode: false, state: 'granted' as const },
