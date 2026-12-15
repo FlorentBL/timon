@@ -128,7 +128,7 @@ import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHand
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
-import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, readOnlyBackendRefusal } from './read-only-mission.js';
+import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal } from './read-only-mission.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -2802,7 +2802,8 @@ async function spawnTurn(args: {
   if (readOnlyMission) {
     cfg.mcp_servers = [];
     cfg.computer_use = false;
-    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode'])];
+    // The web is a way out: a fetched URL or a search query carries what the mission read.
+    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode', ...READ_ONLY_WEB_TOOLS])];
   }
   // Least-privilege for EXTERNAL claude.ai connectors (Gmail, Drive, a
   // notes connector…) on TASK missions. These connectors are enabled-by-default on
