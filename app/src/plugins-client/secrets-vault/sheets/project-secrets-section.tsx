@@ -17,6 +17,7 @@ import {
   hasNoRecipient,
   openSecretTo,
   recipientsPhrase,
+  withoutShadowedByProject,
   type AudienceSecret,
 } from '@/lib/secrets-effective';
 import { ReadState, SecretList, SecretRow, SheetNote, tr, untilLabel, useSecretsRead } from './sheet-parts';
@@ -47,7 +48,7 @@ export function ProjectSecretsSection({ slug, agents }: { slug: string; agents: 
     return by !== undefined && by !== null && agents.includes(by);
   });
   const treatIds = new Set(toTreat.map((s) => s.id));
-  const rest = secrets
+  const rest = withoutShadowedByProject(secrets, slug)
     .filter((s) => !treatIds.has(s.id) && concernsProject(s, slug, agents))
     .sort((a, b) => a.name.localeCompare(b.name));
 
