@@ -655,6 +655,8 @@
     "secret_request_session_required": "A secret request is answered from your signed-in browser.",
     "secret_request_value_invalid": "The value must be 1 to 16384 characters long.",
     "secret_reveal_session_required": "Showing a secret's value needs your signed-in browser.",
+    "secret_source_session_required": "Deleting secrets.env needs your signed-in browser.",
+    "secret_source_not_in_vault": "The vault does not hold every key of secrets.env yet: {missing}.",
     "password_required": "Enter your password.",
     "terminal_session_required": "The terminal opens from your signed-in browser.",
     "terminal_forbidden": "This account may not open a terminal.",

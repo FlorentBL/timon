@@ -21,6 +21,12 @@ import { db, dbApi, type SecretWithGrants } from '../db.js';
 import { portablePath } from '../paths.js';
 import { SECRETS_FILE, parseEnvFile } from '../secrets.js';
 import { generateSecretValue, type GenerateAlphabet } from './generate.js';
+import {
+  PLUGIN_CONNECTION_KV_PREFIX,
+  PLUGIN_OWN_SECRET_KV_PREFIX,
+  PLUGIN_SETTING_KV_PREFIX,
+  rotatingPluginKvPrefixes,
+} from './holders.js';
 import { replaceSealedColumnRows, sealedColumnRows } from './sealed-columns.js';
 import { ENVELOPE_PREFIX, MASTER_KEY_BYTES, isSealed, open, seal, type SecretIdentity } from './box.js';
 import {
@@ -129,18 +135,12 @@ export function resetRotationCheck(): void {
   rotationChecked = false;
 }
 
-/** Prefix of `plugin_kv` keys that hold manifest settings. Same marker as
- *  `SETTINGS_PREFIX` in `plugins/context.ts` — sealed envelopes live only
- *  there; a plugin's free storage is opaque JSON and is never a witness. */
-export const PLUGIN_SETTING_KV_PREFIX = '@settings/';
-/** Secrets a user deposited for a plugin connection (`plugins/user-connections.ts`). */
-export const PLUGIN_CONNECTION_KV_PREFIX = '@connections/';
-/** A plugin's own secrets (`ctx.storage.secrets`, API 31): a token it received, sealed like a setting. */
-export const PLUGIN_OWN_SECRET_KV_PREFIX = '@secrets/';
+// The prefixes live with the registry of holders, which says what a rotation walks.
+export { PLUGIN_CONNECTION_KV_PREFIX, PLUGIN_OWN_SECRET_KV_PREFIX, PLUGIN_SETTING_KV_PREFIX };
 
 /** Every sealed `plugin_kv` row a rotation must carry to the new key. */
 function sealedPluginKv(): { plugin_id: string; key: string; value: string }[] {
-  return [PLUGIN_SETTING_KV_PREFIX, PLUGIN_CONNECTION_KV_PREFIX, PLUGIN_OWN_SECRET_KV_PREFIX].flatMap((prefix) => dbApi.pluginKvListSealed(ENVELOPE_PREFIX, prefix));
+  return rotatingPluginKvPrefixes().flatMap((prefix) => dbApi.pluginKvListSealed(ENVELOPE_PREFIX, prefix));
 }
 
 export function pluginKvIdentity(pluginId: string, kvKey: string): SecretIdentity {
@@ -838,4 +838,46 @@ export function importSecretsEnvAtBoot(file: string = SECRETS_FILE): ImportEnvRe
     );
   }
   return result;
+}
+
+export type SourceFileState = { exists: boolean; keys: string[]; missing: string[] };
+
+/**
+ * What `secrets.env` holds that the vault does not (§5.6): every key of the
+ * file must exist as a secret of the same name with NO recipient (what the
+ * daemon reads, `daemon-secret.ts`) and the same value. Names only, never a value.
+ */
+export function sourceFileState(file: string = SECRETS_FILE): SourceFileState {
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch {
+    return { exists: false, keys: [], missing: [] };
+  }
+  const missing: string[] = [];
+  const keys: string[] = [];
+  for (const [name, value] of Object.entries(parseEnvFile(raw))) {
+    // An empty value holds nothing worth keeping, and the import skips it.
+    if (value.length === 0) continue;
+    keys.push(name);
+    const same = dbApi.getSecretsByName(name).some((row) => {
+      if (row.grants.length > 0) return false;
+      try { return openRow(row, vaultKey()) === value; } catch { return false; }
+    });
+    if (!same) missing.push(name);
+  }
+  return { exists: true, keys, missing };
+}
+
+export type SourceFileResult =
+  | { ok: true; deleted: boolean; keys: string[] }
+  | { ok: false; missing: string[] };
+
+/** Deletes `secrets.env` only when the vault holds all of it; otherwise refuses with the missing names. */
+export function deleteSourceFile(file: string = SECRETS_FILE): SourceFileResult {
+  const state = sourceFileState(file);
+  if (!state.exists) return { ok: true, deleted: false, keys: [] };
+  if (state.missing.length) return { ok: false, missing: state.missing };
+  rmSync(file, { force: true });
+  return { ok: true, deleted: true, keys: state.keys };
 }
