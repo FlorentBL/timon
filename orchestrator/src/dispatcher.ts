@@ -1497,14 +1497,17 @@ const DISPATCHER_TASK_SKILL = 'timon-task';
  * The author is read from `creator_mission_id`: the task route stores a mission
  * there only for a mission's own token (or one an unrestricted caller names),
  * and the daemon's follow-up tasks inherit it from the task they follow. A task
- * without one was written by a person, a routine or a trigger, and starts as
- * before.
+ * without one was written by a person, a plugin, a routine or a trigger: its
+ * extras were judged at creation against the agent it names, so it starts as
+ * before while that agent runs it. Rerouted, it runs on another agent nobody
+ * judged them against, whoever the author: judged again here (TODO #1383).
  */
 export function taskExtrasRefusal(
-  task: Pick<TaskRow, 'creator_mission_id' | 'extra_allowed_tools' | 'extra_mcp_servers' | 'extra_skills'>,
+  task: Pick<TaskRow, 'creator_mission_id' | 'agent_name' | 'extra_allowed_tools' | 'extra_mcp_servers' | 'extra_skills'>,
   agentName: string,
 ): string | null {
-  if (!task.creator_mission_id) return null;
+  const rerouted = agentName !== task.agent_name;
+  if (!task.creator_mission_id && !rerouted) return null;
   // Stored by the route as a JSON list; a malformed value is read as none,
   // exactly as the spawn below reads it.
   const stored = (raw: string | null): string[] | undefined => {
@@ -1525,7 +1528,7 @@ export function taskExtrasRefusal(
   const refusal = spawnWideningRefusal(extras, config, agentName);
   // The route let a mission in bypassPermissions write them (`bypassMissionGrant`):
   // judged again on that mission's live mode, as the route would judge it now.
-  return refusal && bypassMissionGrant(task.creator_mission_id) ? null : refusal;
+  return refusal && task.creator_mission_id && bypassMissionGrant(task.creator_mission_id) ? null : refusal;
 }
 
 /**
@@ -1536,11 +1539,11 @@ export function taskExtrasRefusal(
 export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
   const refusal = taskExtrasRefusal(task, agentName);
   if (!refusal) return false;
-  const reason = `An agent's mission wrote this task, and its extras would give agent "${agentName}" more than it holds: ${refusal}. `
+  const reason = `The extras of this task would give agent "${agentName}", which runs it, more than it holds: ${refusal}. `
     + `Remove these extras from the task, or grant them to "${agentName}" first, then retry the task.`;
   console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${reason}`);
   dbApi.insertAuditLog({
-    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : null,
+    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : task.owner_user_id ?? null,
     actor: 'api-token',
     action: 'task.override_denied',
     target: `task:${task.id} agent:${agentName} — ${refusal}`,
