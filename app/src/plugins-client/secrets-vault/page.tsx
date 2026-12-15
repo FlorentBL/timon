@@ -1,6 +1,7 @@
 'use client';
 
 import { SecretsClient } from './secrets-page';
+import { ElsewhereLink } from './elsewhere';
 import { t } from '@/lib/i18n';
 
 export function SecretsPage(): React.ReactElement {
@@ -15,6 +16,7 @@ export function SecretsPage(): React.ReactElement {
         </div>
       </div>
       <SecretsClient />
+      <ElsewhereLink />
     </div>
   );
 }
