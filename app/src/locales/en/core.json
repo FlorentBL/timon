@@ -2656,22 +2656,24 @@
   },
   "secretsPage": {
     "title": "Secrets",
-    "subtitle": "API keys and tokens, encrypted at rest, handed to agents only where you grant them.",
-    "writeOnlyNotice": "A stored value is never shown by default. To read it again, use Show (account password required); to change it, replace it.",
-    "new": "New secret",
-    "refresh": "Refresh",
-    "empty": "No secret yet. The daemon still reads ~/.timon/secrets.env, but nothing is scoped to an agent.",
+    "subtitle": "What your agents receive, and what Timon keeps for itself.",
+    "new": "New",
+    "search": "Search, or filter: project acme, agent acme.coder…",
+    "all": "All",
+    "more": "{count} more",
+    "empty": "No secret yet. Create one, then open it to the agents that need it.",
+    "noMatch": "No secret matches.",
+    "gone": "There is no secret named {name}.",
     "saved": "Secret saved.",
     "confirmDelete": "Delete {name}? Agents that rely on it will lose access.",
-    "configured": "configured",
+    "confirmDeleteValue": "Delete this value of {name}?",
     "notConfigured": "not configured",
-    "daemonOnly": "daemon only",
-    "updatedAt": "updated {date}",
-    "edit": "Edit",
-    "delete": "Delete",
-    "editTitle": "Edit secret",
     "newTitle": "New secret",
-    "keepValue": "Keep the stored value",
+    "newHint": "Nobody receives it until you open it to a project, an agent or a plugin.",
+    "create": "Create",
+    "replace": "Replace",
+    "replaceValue": "Replace the value",
+    "replaceTitle": "Replace the value of {name}",
     "reveal": {
       "title": "Show {name}",
       "askPassword": "Confirm your account password to display this secret.",
@@ -2690,60 +2692,34 @@
       "close": "Close",
       "button": "Show"
     },
-    "search": "Search a secret",
-    "filterProject": "Filter by project",
-    "filterProjectHint": "Only the secrets this project can access: global ones and those granted to the project.",
-    "allProjects": "All projects",
-    "noMatch": "No secret matches.",
-    "valueHidden": "Stored, never displayed.",
-    "replace": "Replace",
-    "grantsHint": "Scopes add up. Without any scope, the secret stays with the daemon and no agent ever receives it. Global reaches every agent but no plugin: a plugin receives only a secret granted to it by name.",
-    "backendReservationHint": "Backend only is not one more audience, it narrows the key: it enters that backend's process and nothing else, no other backend, no agent tool, no plugin. The other scopes then say which of its missions receive it; with none, all of them. Removing it opens the key to every mission those scopes name, on any backend.",
-    "removeGrant": "Remove this scope",
-    "addGrant": "Add scope",
-    "noScopeRef": "none available",
-    "pluginGrant": {
-      "title": "Grant a secret to a plugin",
-      "ask": "Give the plugin {plugin} the secret {name}?",
-      "inject": "The plugin will be able to read its value. Only this plugin receives it: global sharing never reaches plugins.",
-      "broker": "The plugin will be able to call {hosts} with it, without ever seeing the value. The call also needs the http:outbound permission in its manifest and the host open to it, in pluginPolicy.http.allow or pluginPolicy.http.byPlugin.",
-      "revoke": "You can withdraw it at any time from the secret's editor.",
-      "missing": "There is no secret named {name} in the vault. Create it, then grant it to the plugin from its editor.",
-      "already": "The plugin {plugin} already receives {name}.",
-      "choose": "Several secrets are named {name}. Choose the one to grant:",
-      "grant": "Grant",
-      "done": "{name} granted to {plugin}."
-    },
     "field": {
       "name": "Name",
       "nameHint": "Environment variable identifier: uppercase, digits and underscores, starting with a letter.",
       "value": "Value",
       "valuePlaceholder": "Paste the value",
-      "mode": "Mode",
-      "grants": "Scopes",
       "note": "Note",
       "brokerPreset": "How the daemon uses this secret",
       "brokerHosts": "Allowed hosts",
       "brokerHostsHint": "One hostname per line. Required: without an allowlist any agent could have the daemon send the key anywhere. Exact hostname or .domain suffix, no scheme and no path.",
       "brokerHeader": "Header name",
       "brokerQuery": "Query parameter name",
-      "brokerTemplate": "Header value",
-      "brokerTemplateHint": "'{{value}}' is where the stored secret is substituted, inside the daemon."
+      "brokerJson": "Specification (JSON)"
     },
-    "scope": {
-      "global": "global",
-      "project": "project",
-      "agent": "agent",
-      "plugin": "plugin",
-      "backend": "backend only"
+    "brokerSpecKept": "Broker configuration kept as stored.",
+    "brokerSpecEdit": "Change it",
+    "brokerPreset": {
+      "bearer": "Bearer token",
+      "header": "Custom header",
+      "query": "Query parameter",
+      "git": "GitHub (git)",
+      "advanced": "Custom template"
     },
-    "mode": {
-      "inject": "inject",
-      "broker": "broker"
-    },
-    "modeHint": {
-      "inject": "The agent receives the key in its environment.",
-      "broker": "The agent only gets the result of the call, never the key."
+    "brokerPresetHint": {
+      "bearer": "Sent as an Authorization header: Bearer plus the stored value.",
+      "header": "Sent as a header you name, with the stored value as its only content.",
+      "query": "Sent as a query parameter you name. The agent still never sees the value.",
+      "git": "The daemon answers git's credential protocol inside mission worktrees.",
+      "advanced": "Edit the specification directly: type, hosts, and how the value is injected."
     },
     "error": {
       "name": "Invalid name: uppercase letters, digits and underscores only, starting with a letter.",
@@ -2753,23 +2729,126 @@
       "brokerHeader": "The header name is required.",
       "brokerQuery": "The query parameter name is required.",
       "brokerTemplate": "The header value must contain '{{value}}'.",
-      "brokerReserved": "A brokered secret cannot be reserved to a backend: no request could use it. Remove the backend scope or switch to injection."
+      "brokerJson": "This JSON is not a valid broker specification."
     },
-    "brokerSpecKept": "Broker configuration kept as stored.",
-    "brokerSpecEdit": "Change it",
-    "brokerPreset": {
-      "bearer": "Bearer token",
-      "header": "Custom header",
-      "query": "Query parameter",
-      "git": "Git credentials",
-      "advanced": "Custom template"
+    "pluginGrant": {
+      "title": "Grant a secret to a plugin",
+      "broker": "The plugin will be able to call {hosts} with it, without ever seeing the value. The call also needs the http:outbound permission in its manifest and the host open to it, in pluginPolicy.http.allow or pluginPolicy.http.byPlugin.",
+      "choose": "Several secrets are named {name}. Choose the one to grant:",
+      "grant": "Grant",
+      "ask": "Open {name} to {plugin}?",
+      "already": "{plugin} already receives {name}.",
+      "done": "{name} opened to {plugin}.",
+      "inject": "The plugin will be able to read its value. Only this plugin receives it: opening a secret to all agents never reaches plugins.",
+      "revoke": "You can withdraw it at any time from the secret’s sheet.",
+      "missing": "There is no secret named {name} in the vault. Create it, then open it to the plugin from its sheet."
     },
-    "brokerPresetHint": {
-      "bearer": "Sent as an Authorization header: Bearer plus the stored value.",
-      "header": "Sent as a header you name, with the stored value as its only content.",
-      "query": "Sent as a query parameter you name. The agent still never sees the value.",
-      "git": "The daemon answers git's credential protocol inside mission worktrees.",
-      "advanced": "Write the header name and substitution template yourself."
+    "tab": {
+      "access": "Access",
+      "usage": "Use",
+      "history": "History"
+    },
+    "attention": {
+      "title": "To handle",
+      "unopened": "Created by {agent} {when}. No agent receives it.",
+      "expiring": "{count, plural, one {Expires in # day.} other {Expires in # days.}}",
+      "expired": "Ended on {date}.",
+      "open": "Open to…",
+      "extend": "Extend"
+    },
+    "phrase": {
+      "everyone": "All agents",
+      "daemonOnly": "Timon only",
+      "theAgents": "the agents",
+      "withOwnValue": "{base} · a separate value for {who}",
+      "withOwnValues": "{base} · {count} separate values",
+      "allOnBackend": "Every mission on {backend}",
+      "onlyOn": "Only on {backend}",
+      "usedByTimonFor": "Used by Timon for {who}",
+      "usedByTimonForOn": "Used by Timon for {who} on {backend}",
+      "neverShown": "never shown",
+      "until": "Until {date}",
+      "expiredOn": "Ended on {date}"
+    },
+    "summary": {
+      "general": "Every agent receives the general value.",
+      "apartAndGeneral": "Their own value goes to {who}. Every other agent receives the general value.",
+      "apartOnly": "Received by {who}. No other agent receives it.",
+      "nobody": "Nobody receives it: only Timon holds it.",
+      "onBackend": "Only on {backend}.",
+      "until": "Until {date}.",
+      "expired": "No longer delivered since {date}."
+    },
+    "usage": {
+      "inject": "Environment variable",
+      "injectHint": "The agent receives the value in its environment.",
+      "broker": "Used by Timon, never shown",
+      "brokerHint": "Timon makes the call in the agent’s place, to these hosts only.",
+      "variable": "The variable is named"
+    },
+    "brokerAdvanced": "Advanced mode (JSON)",
+    "brokerSimple": "Back to templates",
+    "recipient": {
+      "everyone": "All agents",
+      "project": "Project",
+      "agent": "Agent",
+      "plugin": "Plugin",
+      "projectNamed": "Project {name}",
+      "agentNamed": "Agent {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "the project {name}",
+      "theAgent": "the agent {name}",
+      "thePlugin": "the plugin {name}",
+      "kindLabel": "Recipient",
+      "refLabel": "Which one",
+      "none": "none available"
+    },
+    "access": {
+      "general": "General value",
+      "apart": "Separate values",
+      "conditions": "Conditions",
+      "receivedBy": "Received by",
+      "modify": "Modify",
+      "noGeneral": "None",
+      "addApart": "+ A separate value for a project, an agent or a plugin",
+      "addCondition": "+ Add a condition",
+      "remove": "Remove",
+      "openToEveryone": "Open to all agents",
+      "addRecipient": "Add",
+      "deleteValue": "Delete this value",
+      "deleteSecret": "Delete this secret"
+    },
+    "apart": {
+      "title": "A separate value",
+      "hint": "Same name, {name}, but a value of its own for one recipient.",
+      "add": "Add the value"
+    },
+    "condition": {
+      "addTitle": "Add a condition",
+      "extendTitle": "Extend",
+      "backendKind": "Only on a backend",
+      "expiryKind": "Until a date",
+      "backendHint": "The secret reaches only the processes of this backend.",
+      "expiryHint": "After this day nobody receives it.",
+      "forValue": "For which value",
+      "add": "Add",
+      "extend": "Extend",
+      "onlyOn": "Only on {backend}",
+      "until": "Until {date}"
+    },
+    "history": {
+      "empty": "Nobody has received or used this secret yet.",
+      "denied": "refused",
+      "mission": "mission",
+      "kind": {
+        "inject": "Received in the environment",
+        "broker": "Call made by Timon",
+        "reveal": "Value shown",
+        "create": "Created",
+        "request": "Requested",
+        "erase": "Erased",
+        "fill": "Typed into the browser"
+      }
     }
   },
   "pluginsPage": {
