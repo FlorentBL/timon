@@ -236,7 +236,7 @@ import { classifyAddress } from './net-guard.js';
  *
  * 32 — `license.features` and `ctx.license.entitled(feature)`: a plugin names
  * the licence features it needs, loads only while the licence includes them,
- * and can check one at any time (docs/SDK-COMPAT.md §166). A daemon before it
+ * and can check one at any time (docs/SDK-COMPAT.md §171). A daemon before it
  * would drop the block and load the plugin ungated, hence the floor.
  */
 export const PLUGIN_API_VERSION = 32;
