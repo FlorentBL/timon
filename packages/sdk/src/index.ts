@@ -49,7 +49,7 @@ export type {
   PluginSyncEffect,
 } from './contract/effects.js';
 export type { PluginEventKind } from './contract/events.js';
-export type { PluginMissionInput } from './contract/missions.js';
+export type { PluginMissionInput, PluginRemoteOrigin } from './contract/missions.js';
 export type { PluginSecrets } from './contract/secrets.js';
 export type {
   PluginTodo,
@@ -404,6 +404,7 @@ export type { PluginBrowserSession } from './contract/browser.js';
 export type { PluginDocHit } from './contract/docs.js';
 export type {
   PluginDoctorReport, PluginLogKind, PluginLogsOptions, PluginSystemHealth,
+  PluginRemoteExecution, RemoteExecutionRefusal,
 } from './contract/system.js';
 export type { PluginEdition } from './contract/edition.js';
 export type {

@@ -35,7 +35,7 @@ import type { PluginQuestionEventKind, PluginQuestionEventMap } from './question
 import type { PluginRealtime } from './realtime.js';
 import type { PluginSecrets } from './secrets.js';
 import type { PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput, PluginSeriesRule } from './series.js';
-import type { PluginDoctorReport, PluginLogsOptions, PluginSystemHealth } from './system.js';
+import type { PluginDoctorReport, PluginLogsOptions, PluginRemoteExecution, PluginSystemHealth } from './system.js';
 import type { PluginTaskEventKind, PluginTaskEventMap, PluginTask, PluginTaskDoneInput, PluginTaskFilter, PluginTaskInput, PluginTaskLink, PluginTaskLinkInput, PluginTaskPatch } from './tasks.js';
 import type { PluginTodoEventKind, PluginTodoEventMap, PluginTodos } from './todos.js';
 import type { PluginUiDocumentEventKind, PluginUiDocumentEventMap } from './ui-documents.js';
@@ -630,6 +630,13 @@ export type PluginContext = {
         health(): Promise<PluginSystemHealth>;
         doctor(): Promise<PluginDoctorReport>;
         logs(options?: PluginLogsOptions): Promise<string[]>;
+        /**
+         * API 32 — the `remote-execution` capability of this machine, read live:
+         * the light part of `doctor` a fleet publishes to its peers. `system:read`;
+         * a job or an authenticated request, never an anonymous one: publish it
+         * from a job rather than from a peer's public route.
+         */
+        remoteExecution(): Promise<PluginRemoteExecution>;
     };
     /** `backup:read` / `backup:manage`. `status` and `enable` are a superadmin's request, or a job; there is no `disable`. */
     backup: {
