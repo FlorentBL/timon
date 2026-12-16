@@ -16,6 +16,8 @@ import { manifestBackend } from './manifest.js';
  */
 export const NO_TOOLS_ARGS = Object.freeze(['--tools=', '--strict-mcp-config']);
 
+const STRUCTURED_OUTPUT_TOOL = 'StructuredOutput';
+
 function minimalArgs(opts, scratch) {
     scratch.writeFile('system-prompt.md', opts.systemPrompt);
     scratch.writeFile('mcp-config.json', '{"mcpServers":{}}');
@@ -25,11 +27,14 @@ function minimalArgs(opts, scratch) {
         autoMemoryEnabled: false,
         forceLoginMethod: 'claudeai',
     }));
-    return ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
         '--append-system-prompt-file', scratch.resolve('system-prompt.md'),
         '--setting-sources=', '--settings', scratch.resolve('minimal-settings.json'),
         '--no-session-persistence', '--disable-slash-commands', '--max-turns', '1', '--permission-mode', 'plan',
         ...NO_TOOLS_ARGS, '--mcp-config', scratch.resolve('mcp-config.json'), '--model', opts.cfg.model];
+    if (opts.outputSchema)
+        args.push('--json-schema', JSON.stringify(opts.outputSchema));
+    return args;
 }
 
 /**
@@ -498,6 +503,7 @@ const legacy = {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
+            ...(opts.minimalContext && opts.outputSchema ? { structuredOutputTool: STRUCTURED_OUTPUT_TOOL } : {}),
             env: opts.minimalContext ? {
                 ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
                 ...(opts.maxOutputTokensPerRequest !== undefined ? {

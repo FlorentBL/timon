@@ -233,7 +233,7 @@ export type BuildSpawnOpts = {
     oneShot?: boolean;
     /** Fresh subscription-only launch without project instructions or session history. */
     minimalContext?: boolean;
-    /** Validated JSON Schema a minimal launch can hand to its CLI from a scratch file. */
+    /** Validated JSON Schema a minimal launch can hand to its CLI. */
     outputSchema?: Record<string, unknown>;
     /** Per-model-request output limit for a minimal launch. Only dialects with a native limit use it. */
     maxOutputTokensPerRequest?: number;
@@ -255,6 +255,9 @@ export type SpawnResult = {
      *  this to inject the first stream-json user message; Codex passes the
      *  prompt as argv and returns null here. */
     initialStdin: string | null;
+    /** Name of the CLI's response-only tool, enabled by a native schema for this launch.
+     *  It has no external effects. The normalized result carries its value as `structured_output`. */
+    structuredOutputTool?: string;
 };
 /**
  * How the CLI arbitrates tool uses.

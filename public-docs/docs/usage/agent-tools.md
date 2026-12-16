@@ -347,7 +347,7 @@ When the project's roles will hand the task to another agent than the
 | `prompt` | The task, up to 128,000 characters |
 | `tools` | `none`, the default. Requests for file reading, code editing, a working directory, or a worktree are refused. |
 | `format` | `text` for a short answer, `list` for a JSON array of strings, or `json` to supply an `output_schema` |
-| `output_schema` | For `json`, use `type` and optional `description` or scalar `enum`. Objects also accept `properties`, `required` and `additionalProperties: false`. Arrays take a single `items` schema. The daemon checks the returned JSON against the schema. |
+| `output_schema` | For `json`, use `type` and optional `description` or scalar `enum`. Objects also accept `properties`, `required` and `additionalProperties: false`. Arrays take a single `items` schema. Claude Code and Codex receive a native schema for closed objects with every property required. For other shapes, Timon asks the model for JSON in its text response. Timon validates the returned value in both cases. |
 | `images` | Up to four inline PNG or JPEG entries with `media_type` and base64 `data`, totalling at most 4 MB in base64 |
 | `timeout_ms` | Time allowed including the queue, 60,000 ms by default and at most 240,000 ms |
 | `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit. |

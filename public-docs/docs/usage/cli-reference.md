@@ -196,6 +196,8 @@ Tasks (Kanban backlog):
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
 
   timon backends [--json]                      backends and models actually available
+  timon subagent run < request.json            run one tool-free prompt on a CLI subscription
+                                               optional JSON field max_accepted_output_tokens checks reported usage
 
 Series fallback plan (quota exhausted during a project):
   timon series fallback list [--series ID]     rules in effect (default: THIS mission's series)
@@ -1400,4 +1402,11 @@ usage: timon daemon list
 
 ```text
 usage: timon --daemon <url|name> <command> …
+```
+
+### timon subagent run  request.json
+
+```text
+usage: timon subagent run < request.json
+Optional JSON field max_accepted_output_tokens checks reported output tokens after the call.
 ```

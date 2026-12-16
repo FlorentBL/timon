@@ -97,17 +97,21 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
               const quota = rateLimitFromEvent(event.type, payload);
               if (quota && !quota.pending) { terminate(quotaRefused()); return; }
             }
-            if (event.type === 'system' && payload.subtype === 'init'
-                && [payload.tools, payload.mcp_servers].some((value) => Array.isArray(value) && value.length)) {
-              terminate(new SubagentError(502, 'subagent_refused', 'The CLI reported unexpected tools or MCP servers.'));
-              return;
+            if (event.type === 'system' && payload.subtype === 'init') {
+              const unexpectedTools = Array.isArray(payload.tools)
+                && payload.tools.some((name) => name !== spec.structuredOutputTool);
+              const hasMcp = Array.isArray(payload.mcp_servers) && payload.mcp_servers.length > 0;
+              if (unexpectedTools || hasMcp) {
+                terminate(new SubagentError(502, 'subagent_refused', 'The CLI reported unexpected tools or MCP servers.'));
+                return;
+              }
             }
             if (event.type === 'assistant') {
               const blocks = record(payload.message).content;
               if (!Array.isArray(blocks)) continue;
               for (const value of blocks) {
                 const block = record(value);
-                if (block.type === 'tool_use') {
+                if (block.type === 'tool_use' && (spec.structuredOutputTool === undefined || block.name !== spec.structuredOutputTool)) {
                   terminate(new SubagentError(502, 'subagent_refused', 'The CLI reported an unexpected tool call.'));
                   return;
                 }
@@ -129,8 +133,13 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
         onLine('\n');
         if (error) { reject(error); return; }
         if (!outcome || outcome.is_error || (!backend.persistentProcess && code !== 0)) { reject(failed()); return; }
+        // The final result is the CLI's validated value. Intermediate tool inputs can fail validation.
+        const response = input.outputSchema && Object.hasOwn(outcome, 'structured_output')
+          ? JSON.stringify(outcome.structured_output)
+          : text.trim();
+        if (response.length > MAX_SUBAGENT_OUTPUT_CHARS) { reject(outputLimit()); return; }
         const usage = record(outcome.usage);
-        resolve({ text: text.trim(), usage: {
+        resolve({ text: response, usage: {
           input_tokens: count(usage.input_tokens), output_tokens: count(usage.output_tokens),
           cache_read_input_tokens: count(usage.cache_read_input_tokens), cache_creation_input_tokens: count(usage.cache_creation_input_tokens),
         } });

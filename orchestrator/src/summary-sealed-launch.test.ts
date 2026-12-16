@@ -22,7 +22,7 @@ import type { BackendEvent, BuildSpawnOpts, Dialect } from './backends/types.js'
 await import('../tests/helpers/paid-license.js');
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 
-const { mountOfficialProviders } = await import('../tests/helpers/official-providers.js');
+const { mountOfficialProviders, stubCliBinaries, stubCodexSignIn } = await import('../tests/helpers/official-providers.js');
 await mountOfficialProviders();
 const { installedProgram } = await import('../tests/helpers/witness-cli.js');
 // The provider's CLI is installed and authorized: a third party's launch is compared with what was (TODO #531).
@@ -30,6 +30,7 @@ installedProgram('acme-oneshot-cli');
 const { getHost } = await import('./host/index.js');
 const { oneShotPrompt } = await import('./summary.js');
 const { runMinimalPrompt } = await import('./plugins-bundled/missions/subagent-runner.js');
+const { createSubagentRunner } = await import('./plugins-bundled/missions/subagents.js');
 const { sealFor, SealedEnvError } = await import('./backends/launch-seal.js');
 const { registerDialect, registerProfile } = await import('./backends/registry.js');
 const { readManifest } = await import('./plugins/manifest.js');
@@ -159,6 +160,86 @@ test('a disposable prompt refuses an unexpected tool catalogue and kills its pro
     await assert.rejects(runMinimalPrompt({ backend: 'claude', model: 'haiku', prompt: 'A prompt.', instructions: 'Return a string.' }, new AbortController().signal), { code: 'subagent_refused' });
     assert.equal(existsSync(claudeScratch(spawned[0]!.args)), false);
   }, true);
+});
+
+const subagentCaller = { key: 'test-mission', ownerId: null, stillAllowed: () => true };
+const runSubagent = createSubagentRunner({ resolveBackend: (name) => name });
+const verdictSchema = {
+  type: 'object', additionalProperties: false, required: ['verdict'],
+  properties: { verdict: { type: 'string', enum: ['accept', 'reject'] } },
+};
+const verdictRequest = {
+  backend: 'claude', model: 'haiku', prompt: 'Return a verdict.', format: 'json', output_schema: verdictSchema,
+};
+const structuredOutputInit = { type: 'system', subtype: 'init', tools: ['StructuredOutput'], mcp_servers: [] };
+const structuredOutputCall = { type: 'assistant', message: { content: [
+  { type: 'text', text: '{"verdict":"reject"}' },
+  { type: 'tool_use', name: 'StructuredOutput', id: 'toolu_format', input: { verdict: 'accept' } },
+] } };
+const structuredOutputResult = { type: 'result', subtype: 'success', is_error: false, result: '',
+  structured_output: { verdict: 'accept' }, usage: { output_tokens: 9 } };
+
+test('a disposable prompt passes a compatible schema to Claude and validates its native result', async () => {
+  const rows = [structuredOutputInit, structuredOutputCall, structuredOutputResult];
+  const signal = new AbortController().signal;
+  await withFakeCli(rows.map((row) => JSON.stringify(row)), async (spawned) => {
+    const reply = await runSubagent(subagentCaller, verdictRequest, signal);
+    const { args } = spawned[0]!;
+    assert.deepEqual(JSON.parse(args[args.indexOf('--json-schema') + 1]!), verdictSchema);
+    assert.ok(args.includes('--tools=') && args.includes('--strict-mcp-config'));
+    assert.deepEqual(reply.data, { verdict: 'accept' });
+    assert.equal(reply.kind, 'untrusted_data');
+    assert.equal(reply.usage.output_tokens, 9);
+  });
+  rows[2] = { ...structuredOutputResult, structured_output: { verdict: 'invalid' } };
+  await withFakeCli(rows.map((row) => JSON.stringify(row)), async () => {
+    await assert.rejects(runSubagent(subagentCaller, verdictRequest, signal), { code: 'subagent_format_invalid' });
+  });
+});
+
+test('a schema that needs the text path still works without the native formatter', async () => {
+  const rows = [
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'true' }] } },
+    { type: 'result', subtype: 'success', is_error: false },
+  ];
+  await withFakeCli(rows.map((row) => JSON.stringify(row)), async (spawned) => {
+    const reply = await runSubagent(subagentCaller, { ...verdictRequest, output_schema: { type: 'boolean' } }, new AbortController().signal);
+    assert.equal(spawned[0]!.args.includes('--json-schema'), false);
+    assert.equal(reply.data, true);
+  });
+});
+
+test('a native response formatter does not authorize any other tool', async () => {
+  const unexpectedCall = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read' }] } };
+  const rows = [structuredOutputInit, unexpectedCall];
+  await withFakeCli(rows.map((row) => JSON.stringify(row)), async () => {
+    await assert.rejects(runSubagent(subagentCaller, verdictRequest, new AbortController().signal), { code: 'subagent_refused' });
+  }, true);
+});
+
+test('a completed Codex turn reports missing usage separately from an explicit zero', async () => {
+  await stubCliBinaries('codex');
+  await stubCodexSignIn();
+  const input = { backend: 'codex', model: 'gpt-5.5', prompt: 'Reply briefly.' };
+  const signal = new AbortController().signal;
+  const answer = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', id: 'item_1', text: 'OK' } });
+  for (const usage of [undefined, { input_tokens: 5 }]) {
+    const completed = JSON.stringify({ type: 'turn.completed', usage });
+    await withFakeCli([answer, completed], async () => {
+      const reply = await runSubagent(subagentCaller, input, signal);
+      assert.equal(reply.data, 'OK');
+      assert.equal(reply.usage.output_tokens, null);
+      await assert.rejects(runSubagent(subagentCaller, { ...input, max_accepted_output_tokens: 4 }, signal), {
+        code: 'subagent_output_limit',
+      });
+    });
+  }
+  const completed = JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 0, cached_input_tokens: 0 } });
+  await withFakeCli([answer, completed], async () => {
+    const reply = await runSubagent(subagentCaller, { ...input, max_accepted_output_tokens: 4 }, signal);
+    assert.equal(reply.data, 'OK');
+    assert.equal(reply.usage.output_tokens, 0);
+  });
 });
 
 /* ── A provider plugin of a third party: every way a one-shot can end ───── */
