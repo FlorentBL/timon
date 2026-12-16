@@ -71,6 +71,11 @@ export const TASK_CREATE_FIELDS = {
    *  shared repository — another agent's, depending on the moment. */
   base: override,
   trace_id: absent(z.string().max(255)),
+  /** The task runs on `agent_name` or not at all: never rerouted to the
+   *  role's holder, no agent seeded, its chain's tasks only on the project's
+   *  existing agents, a quota fallback only where one was declared. Fixed at
+   *  creation, inherited by the review, merge, doc and iterations. */
+  strict_agent: absent(z.boolean()),
   /** TO DO idea this task implements: closed automatically when the chain
    *  lands (todo-closure.ts). Must be visible to the caller; shape left to
    *  `parseTodoLink`. */

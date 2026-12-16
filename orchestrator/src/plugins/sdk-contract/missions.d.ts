@@ -9,6 +9,15 @@ export type MissionTitleOrigin = Readonly<{
 }>;
 /** Where a mission's title comes from, by decreasing authority. */
 export type MissionTitleSource = 'manual' | 'preset' | 'native' | 'generated';
+/**
+ * API 32 — the work comes from another machine (a paired peer, a Room): its
+ * brief was written where this machine's operator cannot read it. `machine`
+ * names that machine for the audit and the refusals (printable, one line,
+ * at most 200 characters).
+ */
+export type PluginRemoteOrigin = {
+    machine: string;
+};
 export type PluginMissionInput = {
     agent: string;
     mission: string;
@@ -16,6 +25,28 @@ export type PluginMissionInput = {
     meta?: unknown;
     /** Display name of the mission (`title_source = 'preset'`, ≤ 200 characters); absent, Timon generates one for a user conversation. */
     title?: string;
+    /**
+     * API 32 — first-turn image input, also available with `readOnly`. Up to six
+     * PNG, JPEG, WebP or GIF images of at most 8 MiB each, as standard padded
+     * base64 without a data URL prefix. If the provider reports that it cannot
+     * receive images, Timon sends the brief with a notice instead.
+     */
+    images?: readonly {
+        media_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+        data: string;
+    }[];
+    /**
+     * API 32 — the mission is caused by another machine. Timon marks it remote
+     * for its whole life, and for whatever it starts in turn: it runs only
+     * inside the strict fence, whoever owns it, and its Timon token only reads
+     * and notifies. Where this machine cannot apply that fence fully (Windows,
+     * no fence, Landlock below ABI 3, isolation off, an agent in
+     * `bypassPermissions`, a Unix socket exception), the spawn is refused with
+     * `remote_execution_refused`, never run unfenced. Check
+     * `ctx.system.remoteExecution()` before offering the machine to a peer. The
+     * mark only tightens: nothing in `meta` can set or lift it.
+     */
+    remote?: PluginRemoteOrigin;
 } & PluginMissionSpawnOverrides;
 /** `ctx.mcp.issueToken` input. `ttl` in milliseconds, 60 s to 24 h, default 1 h. */
 export type PluginMcpTokenInput = {
@@ -36,7 +67,9 @@ export type PluginMcpToken = {
     scopes: string[];
     path: string;
 };
-export type PluginMissionErrorCode = 'invalid' | 'not_found' | 'forbidden' | 'not_running' | 'turn_in_progress' | 'backend_exhausted' | 'override_denied' | 'failed';
+export type PluginMissionErrorCode = 'invalid' | 'not_found' | 'forbidden' | 'not_running' | 'turn_in_progress' | 'backend_exhausted' | 'override_denied' | 'failed'
+/** API 32 — a `remote` spawn this machine cannot run under the strict fence. */
+ | 'remote_execution_refused';
 export type PluginMissionSendResult = {
     /** `true` when the process had died and the mission was resumed in place (same id, same session). */
     resumed: boolean;
@@ -84,6 +117,18 @@ export type PluginTraceOptions = {
     /** Span payloads (tool inputs and outputs); only honoured with `missions:transcript`. */
     payload?: boolean;
 };
+/** API 32 — a read-only mission's explicit exception for GitHub CLI issue operations. */
+export type PluginReadOnlyMissionOptions = {
+    githubIssues: {
+        /** A GitHub.com repository in owner/name form. The model cannot change it. */
+        repository: string;
+        operations: readonly ('list' | 'view' | 'create' | 'comment')[];
+        /** Absolute path of the operator's GitHub CLI configuration directory. */
+        configDir: string;
+        /** Only this GitHub account may run the commands. */
+        login: string;
+    };
+};
 /** Overrides a plugin may ask `missions.spawn` for, beyond agent and brief. */
 export type PluginMissionSpawnOverrides = {
     model?: string;
@@ -91,6 +136,22 @@ export type PluginMissionSpawnOverrides = {
     extraSkills?: string[];
     extraMcp?: string[];
     allow?: string[];
+    /**
+     * API 31 — the mission reads, it never writes: it runs in the agent's
+     * read-only permission mode (`plan`: Claude Code's plan mode, Codex's
+     * read-only sandbox) at every turn, whatever its agent, a person or a quota
+     * fallback asks later, with no MCP server, no connector and no pre-allowed
+     * tool. A backend that cannot guarantee it (a CLI that runs every tool
+     * unguarded, a remote agent, a third-party dialect) is refused with
+     * `override_denied`, never run writable instead. Not combinable with
+     * `extraMcp` or `allow` (`invalid`). Meant for a mission that reads text
+     * nobody vouches for. From API 32, the object form exposes only the listed
+     * GitHub issue operations as structured tools. Other commands and file
+     * writes remain unavailable. A backend without support for this exception
+     * refuses the spawn, and so does a mission another machine causes
+     * (`invalid`).
+     */
+    readOnly?: boolean | PluginReadOnlyMissionOptions;
 };
 export type PluginMissionEventKind = 'mission_started' | 'turn_complete' | 'mission_title_changed' | 'event' | 'event_delta';
 /** Who caused the mission: `user` (account id), `plugin` (plugin id), or the spawn channel (`agent`, `fork`, `routine`…). */

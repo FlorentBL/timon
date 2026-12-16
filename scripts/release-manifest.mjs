@@ -42,6 +42,24 @@ const KEY_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const OS_FORMATS = { linux: ['appimage', 'deb'], mac: ['pkg', 'dmg'], win: ['nsis'] };
 const ARTIFACT_KEY = /^(linux|mac|win)-(x64|arm64|universal)-(appimage|deb|pkg|dmg|nsis)$/;
 
+/**
+ * The installers every release publishes, by manifest key: one per system and
+ * architecture the product ships on. The updater and the one-line installers
+ * look their own up by exact key, so a release missing one leaves those
+ * machines with no offer (a Mac Intel never gets the Apple Silicon pkg, nor a
+ * Linux ARM machine the x64 deb). Enforced when a release is composed
+ * (scripts/release/publish.mjs), never when a list is verified: the lists
+ * already published predate the later architectures and stay valid.
+ */
+export const REQUIRED_ARTIFACT_KEYS = Object.freeze([
+  'linux-x64-appimage', 'linux-x64-deb', 'linux-arm64-appimage', 'linux-arm64-deb',
+  'mac-arm64-pkg', 'mac-x64-pkg',
+  'win-x64-nsis',
+]);
+
+/** The required keys `artifacts` (an object keyed by manifest key) does not carry. */
+export const missingArtifactKeys = (artifacts) => REQUIRED_ARTIFACT_KEYS.filter((key) => !Object.hasOwn(artifacts, key));
+
 function versionParts(value) {
   const match = typeof value === 'string' && value.match(VERSION);
   return match ? [BigInt(match[1]), BigInt(match[2]), BigInt(match[3]), match[4] === undefined ? null : BigInt(match[4])] : null;

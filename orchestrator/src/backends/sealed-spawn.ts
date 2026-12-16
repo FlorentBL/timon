@@ -16,8 +16,12 @@ import type { Backend, BuildSpawnOpts, SpawnResult } from './types.js';
  */
 const PINS = new WeakMap<SpawnResult, LaunchPin>();
 
-export async function buildSealedSpawn(backend: Backend, spawnOpts: BuildSpawnOpts, seal: LaunchSeal | null): Promise<SpawnResult> {
+export async function buildSealedSpawn(
+  backend: Backend, spawnOpts: BuildSpawnOpts, seal: LaunchSeal | null,
+  restrict?: (built: SpawnResult) => SpawnResult,
+): Promise<SpawnResult> {
   let built: SpawnResult = await backend.buildSpawn(spawnOpts);
+  if (restrict) built = restrict(built);
   // The program is chosen by the dialect's code at launch: held to the plugin policy before anything starts.
   assertLaunchBinary(backend.name, built.cmd);
   // A third party's program is the file the operator authorized, checked at EVERY launch (a resume, a

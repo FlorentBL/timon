@@ -179,6 +179,24 @@ test('a revoked token is refused at once', async () => {
   assert.equal((await call('GET', '/api/chrome-extension/me', { bearer: token })).status, 401);
 });
 
+test('a licence that stops serving an account stops its extension token, and gives it back with the licence', async () => {
+  const { setLicenseState } = await import('../../license/runtime.js');
+  const { unlicensed } = await import('../../license/license.js');
+  const { paidTestLicense } = await import('../../../tests/helpers/paid-license.js');
+  const member = await authorize(bob);
+  const owner = await authorize(robin);
+  try {
+    setLicenseState(unlicensed('missing'));
+    const refused = await call('GET', '/api/chrome-extension/me', { bearer: member.token });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.json.code, 'free_account_restricted');
+    assert.equal((await call('GET', '/api/chrome-extension/me', { bearer: owner.token })).status, 200, 'the first superadmin keeps theirs');
+  } finally {
+    setLicenseState(paidTestLicense());
+  }
+  assert.equal((await call('GET', '/api/chrome-extension/me', { bearer: member.token })).status, 200, 'the same token works again');
+});
+
 test('listing never shows the token or its hash', async () => {
   await authorize(robin);
   const res = await call('GET', '/api/chrome-extension/tokens', { cookie: robin });

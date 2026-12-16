@@ -16,14 +16,20 @@ export function fixedComposition(state: LicenseState): boolean {
 export const WHITE_LABEL_FEATURE = 'whitelabel';
 
 /**
- * May a plugin replace the whole interface (slot `root`)? Only a valid paid
- * licence whose signed `features` names the right exactly. No licence never
- * has it, nor does a beta-locked install (`features: []`). No plan id grants it
+ * Does the licence in force grant this feature? Only a valid paid licence
+ * whose signed `features` names it exactly: no wildcard, no prefix. No licence,
+ * Free, an expired or revoked one (all `unlicensed()`, `localFree`) never do,
+ * nor does a beta-locked install (`features: []`). No plan id grants a feature
  * by name: the server decides, through the claim, which plans include it.
  */
-export function whiteLabelAllowed(state: LicenseState): boolean {
+export function entitledTo(state: LicenseState, feature: string): boolean {
   return state.status === 'valid' && state.localFree !== true
-    && state.features?.includes(WHITE_LABEL_FEATURE) === true;
+    && state.features?.includes(feature) === true;
+}
+
+/** May a plugin replace the whole interface (slot `root`)? */
+export function whiteLabelAllowed(state: LicenseState): boolean {
+  return entitledTo(state, WHITE_LABEL_FEATURE);
 }
 
 export function singleSuperadmin(state: LicenseState): boolean {

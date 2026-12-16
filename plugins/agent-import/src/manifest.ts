@@ -17,6 +17,8 @@ export const MANIFEST_FORMAT = 'timon-agent-import';
 export const MANIFEST_VERSION = 1;
 /** Name of the manifest at the root of an import archive. */
 export const MANIFEST_FILE = 'timon-agent-import.json';
+/** What an archive no source recognises is told, shared so every reader says it alike. */
+export const NO_AGENT_EXPORT = `The archive holds no ${MANIFEST_FILE} at its root, nor an agent export Timon recognises`;
 
 /** Stable key of an agent in its source; the base of its Timon name. */
 export const SOURCE_KEY_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;

@@ -53,6 +53,8 @@ bundled.get('/after-headers', async (_req, res) => {
   throw new Error('late failure');
 });
 bundled.get('/ok', (_req, res) => void res.json({ ok: true }));
+bundled.get('/invite/:token', async () => { throw new Error('invite failure'); });
+bundled.get('/files/*', async () => { throw new Error('wildcard failure'); });
 bundled.route('/chained').get(async () => { throw new Error('chained'); });
 bundled.get('/handled', async () => { throw new Error('first'); });
 bundled.use(async (err: unknown, _req: Request, _res: Response, _next: NextFunction) => {
@@ -67,6 +69,7 @@ const manifested = readManifest({ timon: { id: 'witness-async', apiVersion: 12, 
 if (!manifested.ok) throw new Error(manifested.message);
 const plugin = createPluginContext(new Context(), { manifest: manifested.manifest, version: '1.0.0' }, daemonHost(root));
 plugin.router().get('/boom', async () => { throw new Error('plugin failure'); });
+plugin.router().get('/invite/:token', async () => { throw new Error('plugin invite failure'); });
 
 // A route set on the app itself, outside any module shell.
 app.get('/api/bare', async () => { throw new Error('bare'); });
@@ -121,6 +124,25 @@ test('a third-party plugin route that rejects is logged under the plugin and ans
   assert.ok(logged.some((line) => line.includes('plugin:witness-async')), `log names the plugin: ${logged.join(' | ')}`);
   await settle();
   assert.deepEqual(escaped, []);
+});
+
+test('a failure is logged under the route\'s parameter names, never the secret a link carried', async () => {
+  const LINK_SECRET = 'inv-witness-secret-0123456789';
+  logged.length = 0;
+  assert.equal((await get(`/api/witness/invite/${LINK_SECRET}?lang=fr`)).status, 500);
+  assert.equal((await get(`/api/plugins/witness-async/invite/${LINK_SECRET}`)).status, 500);
+  assert.ok(logged.some((line) => line.includes('GET /api/witness/invite/:token failed')), logged.join(' | '));
+  assert.ok(logged.some((line) => line.includes('GET /api/plugins/witness-async/invite/:token failed')), logged.join(' | '));
+  assert.ok(logged.every((line) => !line.includes(LINK_SECRET)), 'the token never reaches the log');
+  assert.ok(logged.every((line) => !line.includes('lang=fr')), 'nor the query');
+});
+
+test('a route without parameters, or one with a pattern, keeps its concrete path', async () => {
+  logged.length = 0;
+  await get('/api/witness/boom');
+  await get('/api/witness/files/a/b');
+  assert.ok(logged.some((line) => line.includes('GET /api/witness/boom failed')), logged.join(' | '));
+  assert.ok(logged.some((line) => line.includes('GET /api/witness/files/a/b failed')), logged.join(' | '));
 });
 
 test('a rejection without a reason still fails the request', async () => {

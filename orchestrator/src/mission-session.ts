@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { isLineSessionDriver } from './backends/engine/index.js';
 import type {
   ApprovalScope, ImageAttachment, NormalizedEvent, PermissionDecision as SessionDecision, PermissionRequest, PermissionWait,
-  SessionAskOutcome, SessionAskRequest, SessionDriver, SessionHost,
+  SessionAskOutcome, SessionAskRequest, SessionDriver, SessionHost, SessionInfo,
 } from './backends/index.js';
 import { askRequestProblem, askUserInput, readSessionAnswers } from './backends/session-questions.js';
 
@@ -48,11 +48,9 @@ export class MissionSession {
 
   /** Handshake, then the first turn. Returns at once: the runner's spawn must
    *  not wait for an agent that may take seconds to start. */
-  begin(text: string, images?: ImageAttachment[]): void {
+  begin(text: string, images?: ImageAttachment[], reportUnsupportedImages = false): void {
     if (this.writesAtOnce) { this.promptNow(text, images); return; }
-    this.enqueue(async () => {
-      await this.driver.start();
-    }, text, images);
+    this.enqueue(() => this.driver.start(), text, images, reportUnsupportedImages);
   }
 
   /** A follow-up turn. Turns sent while one runs wait for it, in order — a
@@ -142,11 +140,17 @@ export class MissionSession {
     this.observeResult();
   }
 
-  private enqueue(before: () => Promise<void>, text: string, images?: ImageAttachment[]): void {
+  private enqueue(
+    before: () => Promise<SessionInfo | void>, text: string, images?: ImageAttachment[], reportUnsupportedImages = false,
+  ): void {
     this.run(async () => {
-      await before();
+      const session = await before();
       if (this.dead) return;
       this.deps.onTurnStart();
+      if (reportUnsupportedImages && images?.length && session?.capabilities.image === false) {
+        await this.driver.prompt(`The selected backend cannot receive images. Files listed as attached images are unavailable in this turn.\n\n${text}`);
+        return;
+      }
       await this.driver.prompt(text, images);
     });
   }

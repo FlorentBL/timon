@@ -9,6 +9,7 @@ import { deleteMemoryRuleAndFence, reviseMemoryRule } from './memory-session-fen
 import { listProjects } from './projects.js';
 import { settingNum } from './settings.js';
 import { scopedDb } from './users/scoped-db.js';
+import { placeVisibility } from './users/agent-access.js';
 import type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/memory.js';
 export type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/memory.js';
 
@@ -19,7 +20,11 @@ const SEARCH_SNIPPET = 240;
 
 export function memoryOverview(viewer: DbViewer | null): MemoryOverview {
   const c = dbApi.memoryCounts();
-  const pending = scopedDb(viewer).listPendingProposals();
+  // Project sharing: a proposal about a project the viewer may not see, or
+  // about one of its agents, is not shown, nor that project counted.
+  const sees = placeVisibility(viewer);
+  const pending = scopedDb(viewer).listPendingProposals().filter((p) => sees === null || sees(p));
+  const projects = sees === null ? listProjects() : listProjects().filter((slug) => sees({ project: slug }));
   // `hash` = stringified id → keeps the contract of the accept/reject route
   // (the UI POSTing to /proposals/:hash keeps working unchanged).
   const proposals = pending.map((p) => ({
@@ -28,16 +33,22 @@ export function memoryOverview(viewer: DbViewer | null): MemoryOverview {
     ts: new Date(p.created_at).toISOString(),
   }));
   return {
-    counts: { facts: c.learnings, pitfalls: c.pitfalls, rules: c.rules, pending: pending.length, projects: listProjects().length },
+    counts: { facts: c.learnings, pitfalls: c.pitfalls, rules: c.rules, pending: pending.length, projects: projects.length },
     proposals,
   };
 }
 
-/** `onlySource` restricts the hits to the rules carrying that `source` (a plugin's own). */
-export function searchMemoryHits(rawQuery: string, onlySource?: string): MemorySearchResult {
+/**
+ * `onlySource` restricts the hits to the rules carrying that `source` (a
+ * plugin's own). `viewer` bounds them by project sharing: a hit about a
+ * project it may not see, or one of its agents, is left out.
+ */
+export function searchMemoryHits(rawQuery: string, onlySource?: string, viewer: DbViewer | null = null): MemorySearchResult {
   const q = String(rawQuery ?? '').trim();
   if (!q) return { q: '', count: 0, hits: [] };
-  const hits = dbApi.searchMemory(q, settingNum('TIMON_MEMORY_SEARCH_CAP'), onlySource);
+  const sees = placeVisibility(viewer);
+  const hits = dbApi.searchMemory(q, settingNum('TIMON_MEMORY_SEARCH_CAP'), onlySource)
+    .filter((h) => sees === null || sees(h));
   const out = hits.map((h) => ({
     scope: h.scope, id: h.id, file: h.file, kind: h.kind,
     text: h.text.length > SEARCH_SNIPPET ? h.text.slice(0, SEARCH_SNIPPET) + '…' : h.text,

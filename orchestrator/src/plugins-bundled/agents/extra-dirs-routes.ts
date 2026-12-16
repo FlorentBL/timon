@@ -36,6 +36,7 @@ import { agentDir } from '../../paths.js';
 import { existsSync } from 'node:fs';
 import { rejectIfDenied, rejectUnlessAny, requestHasPermission } from '../../users/identity.js';
 import { PRIVILEGED_CONFIG_PERMISSION, rejectOverride } from '../../users/privileged-overrides.js';
+import { rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
 
 const restartField = { restart: z.boolean().optional() };
 const putSchema = z.object({ extra_dirs: extraDirsSchema, ...restartField }).strict();
@@ -120,6 +121,9 @@ export function registerExtraDirsRoutes(app: express.IRouter): void {
       }
       throw err;
     }
+    // Project sharing: a folder added here must not open another project's files.
+    const kept = new Set(before.map((d) => resolve(d.path)));
+    if (rejectIfFolderOutOfReach(req, res, dirs.filter((d) => !kept.has(resolve(d.path))).map((d) => d.path))) return;
     const stored = setAgentExtraDirs(agent, dirs);
     if (JSON.stringify(before) !== JSON.stringify(stored)) publishAgentUpdated(agent, ['extra_dirs']);
     const restarted = restart ? killRunningForAgent(agent) : 0;
