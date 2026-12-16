@@ -146,6 +146,16 @@ If the push succeeds but the pull request cannot be created, run the command aga
 
 Once the pull request is open, a card in your notifications gives its link, and the conversation that planned the job gets a message with it, unless the job's own final task opened it: that task's report already says so.
 
+### Adopt a pull request opened on GitHub
+
+When a pull request for the job's branch was opened or merged directly on GitHub instead of through `timon pr open`, reconcile the job from a terminal:
+
+```bash
+timon pr reconcile <task-id|series-id|job>
+```
+
+Agents with the permission to manage projects use the `pr_reconcile` tool. Timon checks that `gh` signs in as the project's account, looks up the pull request on the project's repository for the job's branch and target, and verifies that it belongs to this job (created since the job's branch, or sharing its commits). An open pull request is recorded so Timon watches it and the job's final merge task can close as done; a merged pull request concludes the job at once, closing its TO DO ideas and creating its documentation task. When no matching pull request exists, Timon changes nothing and refuses the call.
+
 ## Once the pull request is merged
 
 Timon checks every few minutes whether the pull request was merged, by looking for its branch in the remote's target branch. Once it was, the job's TO DO ideas close, its documentation task is created, a card in your notifications says the pull request was merged, and the conversation that planned the job gets a message listing what closed. A pull request closed without a merge closes nothing and keeps the branches: the card is an alert, and the job's conversation is asked what comes next. This holds for a pull request you opened yourself on the forge, without the final task or `timon pr open`: once every task of the job is done and the branch, with everything the job merged into it, is in the remote's target branch, the job lands the same way. Timon watches such a branch for 7 days after the job's last task closed; past that, or without access to the forge, `timon task mark-merged <task> --sha <merge commit>` on a task of the job does the same by hand. If the conversation that planned the job no longer exists, the card is the only notice.
