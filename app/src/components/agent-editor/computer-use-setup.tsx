@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
   COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, repairComputerPermissions, requestComputerPermissions, resetComputerPermission, restartComputerApp, runComputerCuaGesture,
-  type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
+  type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerEngine, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
 import { ComputerUseCursor } from './computer-use-cursor';
@@ -46,6 +46,28 @@ function Line({ label, state, children }: { label: string; state: ComputerCheck;
         {!ok && children}
       </div>
     </li>
+  );
+}
+
+/**
+ * The engine that drives the computer right now, so that the limits of the legacy one are known before a
+ * task rather than met in the middle of it. The install itself stays on the Cua Driver line below.
+ */
+function EngineLine({ engine, cua }: { engine: ComputerEngine; cua: ComputerSetup['cua'] }): React.ReactElement {
+  const onCua = engine === 'cua';
+  const name = onCua
+    ? (cua?.version ? t('computerSetup.engineCua', { version: cua.version }) : t('computerSetup.engineCuaNoVersion'))
+    : t('computerSetup.engineLegacy');
+  // Installed and recent enough, yet not driving: it did not answer, and the next action starts it again.
+  const cuaDown = !onCua && !!cua?.installed && cua.versionOk;
+  return (
+    <div data-computer-engine={engine} className="mt-1.5 rounded-md bg-card px-2.5 py-1.5 dark:bg-background/70">
+      <div className="text-[12.5px]">
+        <span className="text-muted-foreground">{t('computerSetup.engine')}</span> <span className="font-medium">{name}</span>
+      </div>
+      {!onCua && <p className="text-[11.5px] text-muted-foreground">{t('computerSetup.engineLegacyHint')}</p>}
+      {cuaDown && <p className="text-[11.5px] text-muted-foreground" data-computer-engine-down>{t('computerSetup.engineCuaDown')}</p>}
+    </div>
   );
 }
 
@@ -121,6 +143,7 @@ export function ComputerUseSetupView({
     <div data-computer-use-setup className="mt-2 rounded-lg bg-muted/30 px-3.5 py-3">
       <div className="text-[13px] font-medium">{remoteName ? t('computerSetup.titleRemote', { name: remoteName }) : t('computerSetup.title')}</div>
       {remoteName && <p className="mt-0.5 text-[11.5px] text-muted-foreground">{t('computerSetup.remoteHint', { name: remoteName })}</p>}
+      {setup.reachable && setup.engine && <EngineLine engine={setup.engine} cua={cua} />}
       <ul className="mt-1.5">
         {rows.map((key) => {
           const state = setup.checks[key]!;

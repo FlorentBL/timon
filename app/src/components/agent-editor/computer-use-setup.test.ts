@@ -309,6 +309,39 @@ test('working mode: two choices, the stored one is checked, picking the other re
   });
 });
 
+test('the card names the engine in use before any task, and the legacy one says what it cannot do', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseSetupView } = await import('./computer-use-setup');
+    const cua = (extra: Partial<NonNullable<ComputerSetup['cua']>>): NonNullable<ComputerSetup['cua']> =>
+      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: null, screenRecording: null, ownerOk: null, ready: true, ...extra });
+    const render = (setup: ComputerSetup) => React.act(async () => {
+      root.render(React.createElement(ComputerUseSetupView, { setup, busy: false, onAllow: () => {}, onRestart: () => {}, onCuaInstall: () => {} }));
+    });
+    const windows = (extra: Partial<ComputerSetup>): ComputerSetup => ({ reachable: true, platform: 'win32', available: true, needsRestart: false, checks: { desktop: 'ok' }, ...extra });
+    const engine = () => doc.querySelector('[data-computer-engine]');
+
+    await render(windows({ engine: 'cua', cua: cua({}) }));
+    assert.equal(engine()?.getAttribute('data-computer-engine'), 'cua');
+    assert.match(engine()?.textContent ?? '', /Engine in use: Cua Driver 0\.73\.7/);
+    assert.doesNotMatch(engine()?.textContent ?? '', /cannot open applications/);
+
+    // Not installed: the legacy engine is named with its limits, and the install is offered on the Cua line.
+    await render(windows({ engine: 'legacy', cua: cua({ installed: false, version: null, versionOk: false, ready: false }) }));
+    assert.equal(engine()?.getAttribute('data-computer-engine'), 'legacy');
+    assert.match(engine()?.textContent ?? '', /Legacy engine.*cannot open applications/);
+    assert.ok(!doc.querySelector('[data-computer-engine-down]'));
+    assert.ok(doc.querySelector('[data-computer-cua-install]'));
+
+    // Installed and recent, but not answering: the card says the next action starts it again.
+    await render(windows({ engine: 'legacy', cua: cua({}) }));
+    assert.ok(doc.querySelector('[data-computer-engine-down]'));
+
+    // Nothing is named while the desktop app does not answer.
+    await render({ reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, engine: 'legacy' });
+    assert.equal(engine(), null);
+  });
+});
+
 test('with Cua Driver the card names Cua, offers install, update and grant, and never acts by itself', async () => {
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseSetupView } = await import('./computer-use-setup');
