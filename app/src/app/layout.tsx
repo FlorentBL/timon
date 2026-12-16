@@ -223,24 +223,35 @@ export default async function RootLayout({
       </html>
     );
   }
-  // Second wave: it needs the owner the first one just resolved, and the seeds
-  // need the workspace the second one resolves. Three waves on the server, on
-  // a loopback socket, instead of two in the browser with a repaint between
-  // each — that waterfall is what was being watched at every reload.
+  // Resolve account rows in parallel with the project-dependent branch.
+  // Both are still server seeds so the browser need not repaint each wave.
   // The scopes are hashed with the account the ACTIVE machine sees: on a
   // remote one, the device's account there, not the local session's — the
   // rows that machine's agents and its own interface read (TODO #646).
   const owner = workspaceOwner(me.owner, machine);
   const previousOwner = previousLayoutOwner(me.owner, owner);
-  const initialWorkspace = await resolveWorkspace(owner, previousOwner);
-  // The rail's pinned state is per account: seeded with the canvas, so a
-  // reload paints a pinned rail pinned instead of widening it after hydration.
-  // On a remote machine, from the row its rail had before when it holds none yet.
-  const navScope = owner ? { owner, scope: await sharedNavScope(owner) } : null;
-  const navHandover = rowHandover(previousOwner ? await sharedNavScope(previousOwner) : null);
-  const seeds = owner
-    ? await resolveLayoutSeeds(initialWorkspace, navScope ? [BACKGROUND_SCOPE, { scope: navScope.scope, legacy: navHandover }] : [BACKGROUND_SCOPE])
-    : {};
+  // The account background and pinned rail do not depend on the agent.
+  // Both branches start only after the account, target and licence checks.
+  const [{ initialWorkspace, workspaceSeeds }, { navScope, accountSeeds }] = await Promise.all([
+    (async () => {
+      const initialWorkspace = await resolveWorkspace(owner, previousOwner);
+      const workspaceSeeds: Record<string, unknown> = initialWorkspace && owner
+        ? await resolveLayoutSeeds(initialWorkspace, []) : {};
+      return { initialWorkspace, workspaceSeeds };
+    })(),
+    (async () => {
+      if (!owner) return { navScope: null, accountSeeds: {} as Record<string, unknown> };
+      const [scope, previous] = await Promise.all([
+        sharedNavScope(owner), previousOwner ? sharedNavScope(previousOwner) : null,
+      ]);
+      const navScope = { owner, scope };
+      const accountSeeds = await resolveLayoutSeeds(null, [
+        BACKGROUND_SCOPE, { scope, legacy: rowHandover(previous) },
+      ]);
+      return { navScope, accountSeeds };
+    })(),
+  ]);
+  const seeds: Record<string, unknown> = { ...accountSeeds, ...workspaceSeeds };
   const navPinned = !!navScope && navPinnedOf(seeds[navScope.scope]);
   return (
     <html
