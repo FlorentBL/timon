@@ -27,11 +27,14 @@ dbApi.createSession({ tokenHash: hashSessionToken(cookie), userId: alice.id, exp
 
 /** `channel`: what launched the mission (`routine` is one nobody watches); absent = a person's conversation. */
 function agentWith(name: string, config: object, channel?: string): string {
+  return agentMission(name, config, channel).token;
+}
+function agentMission(name: string, config: object, channel?: string): { mission: string; token: string } {
   mkdirSync(agentDir(name), { recursive: true });
   writeFileSync(agentConfig(name), JSON.stringify(config));
   const mission = randomUUID();
   dbApi.createMission(mission, name, 'test', channel ? { channel } : undefined, alice.id);
-  return issueMissionApiToken(mission);
+  return { mission, token: issueMissionApiToken(mission) };
 }
 const enabledToken = agentWith('computer-on', { computer_use: true });
 const disabledToken = agentWith('computer-off', {});
@@ -800,6 +803,27 @@ test('minimising Timon is refused in a mission nobody watches, to a person, the 
   assert.equal((await post('minimize_timon', {}, 'disabled')).json.code, 'computer_use_disabled');
   assert.equal((await post('minimize_timon', { force: true })).json.code, 'computer_args_invalid');
   assert.equal(calls.length, before);
+});
+
+test('minimising Timon is refused to a token whose account does not read the mission, before and while the card is open', async () => {
+  const bob = createTestAccount(dbApi, { email: 'computer-bob@example.test', name: 'Bob', passwordHash: 'unused' });
+  const before = calls.length;
+  // A mission that changed hands: its token still speaks for Alice, who no longer reads it.
+  const foreign = agentMission('computer-foreign', { computer_use: true });
+  dbApi.setMissionOwner(foreign.mission, bob.id);
+  const { status, json } = await post('minimize_timon', {}, { token: foreign.token });
+  assert.equal(status, 403);
+  assert.equal(json.code, 'computer_use_disabled');
+  assert.equal(listPending().some((entry) => entry.tool_name === 'computer_minimize_timon'), false, 'no card for a mission the caller does not read');
+
+  // The mission changes hands while the card is open: even a yes does not minimise.
+  const moving = agentWith('computer-moving', { computer_use: true });
+  const response = post('minimize_timon', {}, { token: moving });
+  const card = await minimizeCard();
+  dbApi.setMissionOwner(card.mission_id, bob.id);
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), true);
+  assert.equal((await response).json.code, 'computer_timon_minimize_declined');
+  assert.equal(calls.length, before, 'nothing reached the desktop');
 });
 
 test('Timon comes back when the turn that minimised it ends, and a Timon page stays refused afterwards', async () => {

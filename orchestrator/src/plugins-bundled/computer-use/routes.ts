@@ -278,9 +278,12 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
 /** How long the person has to approve minimising Timon: the call waits for them, then gives up. */
 export const MINIMIZE_CARD_MS = 30_000;
 
-/** Someone is in front of the conversation to answer: a running mission that no machine launched. */
-function watchedMission(missionId: string): boolean {
-  const mission = dbApi.getMission(missionId);
+/**
+ * Someone is in front of the conversation to answer: a running mission that no machine launched. Read through the
+ * caller's viewer, like `actorOf`: a token whose account no longer reads the mission learns nothing and raises no card.
+ */
+function watchedMission(req: Pick<Request, 'auth'>, missionId: string): boolean {
+  const mission = scopedDb(viewerFromRequest(req)).getMission(missionId);
   return !!mission && mission.status === 'running' && !isAutonomousMission(mission);
 }
 
@@ -289,10 +292,10 @@ function watchedMission(missionId: string): boolean {
  * (a Kanban task, a routine, a sub-mission), or the person at a shared computer. `open_app` on Timon itself keeps
  * its own text: there, nothing is in front to move.
  */
-function withTimonPageAdvice(error: unknown, ctx: { missionId: string } | null, machine?: string): unknown {
+function withTimonPageAdvice(req: Pick<Request, 'auth'>, error: unknown, ctx: { missionId: string } | null, machine?: string): unknown {
   if (!(error instanceof NativeComputerError) || error.body.code !== 'computer_timon_page' || !ctx) return error;
   if (error.body.error.startsWith('Timon itself')) return error;
-  const watched = watchedMission(ctx.missionId);
+  const watched = watchedMission(req, ctx.missionId);
   return new NativeComputerError(apiError('computer_timon_page', timonPageMessage({ watched, ...(machine ? { machine } : {}) })), error.status);
 }
 
@@ -301,8 +304,8 @@ function withTimonPageAdvice(error: unknown, ctx: { missionId: string } | null, 
  * call (30 s), offers no remembered approval and that no agent, device or daemon token can answer. Never asked in
  * a conversation nobody watches.
  */
-async function confirmMinimize(res: Response, ctx: { agent: string; missionId: string }): Promise<void> {
-  if (!watchedMission(ctx.missionId)) {
+async function confirmMinimize(req: Pick<Request, 'auth'>, res: Response, ctx: { agent: string; missionId: string }): Promise<void> {
+  if (!watchedMission(req, ctx.missionId)) {
     refuse(apiError('computer_timon_minimize_unattended', 'Nobody is watching this conversation, so Timon is not minimised and nobody can be asked. '
       + 'Work in another window by its windowId without bringing it to the front, or give up this step and report that Timon was in front.'), 403);
   }
@@ -315,7 +318,7 @@ async function confirmMinimize(res: Response, ctx: { agent: string; missionId: s
       mission_id: ctx.missionId, agent: ctx.agent, tool_name: 'computer_minimize_timon', input: {},
       tool_use_id: randomUUID(), signal, retireAtOnce: true, personOnly: { expiresAt: Date.now() + MINIMIZE_CARD_MS },
     });
-    if (signal.aborted || decision.behavior !== 'allow' || !watchedMission(ctx.missionId)) {
+    if (signal.aborted || decision.behavior !== 'allow' || !watchedMission(req, ctx.missionId)) {
       refuse(apiError('computer_timon_minimize_declined', 'The user did not approve minimising Timon in time, or declined it: Timon stays where it is. '
         + 'Do not ask again in a loop: work in another window by its windowId, or stop this step and say so.'), 403);
     }
@@ -453,7 +456,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
           const name = hostLabel(machine);
           refuse(apiError('computer_timon_minimize_remote', `Timon cannot be minimised on ${name} from here: ask the person at ${name} to move it out of the way, then try again.`, { machine: name }), 409);
         }
-        await confirmMinimize(res, ctx);
+        await confirmMinimize(req, res, ctx);
         // Computer use may have been turned off while the card was open.
         actorOf(req, command);
         const done = await call('minimize_timon', {}, 'agent', { ...(scope ?? {}), ...(agent ? { agent } : {}) });
@@ -485,7 +488,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
         throw error;
       }
     } catch (caught) {
-      const error = withTimonPageAdvice(caught, ctx, machineName);
+      const error = withTimonPageAdvice(req, caught, ctx, machineName);
       result = computerErrorBody(error).code;
       res.status(error instanceof NativeComputerError ? error.status : 400).json(computerErrorBody(error));
     } finally {
