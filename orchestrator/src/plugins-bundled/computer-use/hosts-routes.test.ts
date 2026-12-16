@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { dbApi } from '../../db.js';
+import { config, setConfig } from '../../config/load.js';
 import { agentConfig, agentDir } from '../../paths.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { issuePairingCode, redeemPairingCode } from '../../users/devices.js';
@@ -119,8 +120,15 @@ test('next answers 204 when nothing arrives', async () => {
   assert.equal((await call('GET', '/hosts/next?wait=0', 'mac')).status, 204);
 });
 
-test('an agent aimed at a host sends its command through the host\'s queue and gets the answer', async () => {
+test('a remote click reaches the host queue only with an explicit rule', async (t) => {
   await hello();
+  const denied = await call('POST', '/click', 'remote', { x: 3, y: 4 });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.code, 'computer_action_denied');
+  assert.equal((await call('GET', '/hosts/next?wait=0', 'mac')).status, 204);
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'click', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
   const poll = call('GET', '/hosts/next?wait=5', 'mac');
   const sent = call('POST', '/click', 'remote', { x: 3, y: 4 });
   const next = await poll;
