@@ -39,6 +39,8 @@ function person(name: string, isSuperadmin: boolean) {
 const root = person('root', true);
 const bob = person('bob', false);
 const ada = person('ada', false);
+// Own holder for the cross-site test: an account holds at most 3 pending requests, and Bob's are used by the others.
+const eve = person('eve', false);
 dbApi.createApiToken({ tokenHash: hashSessionToken(MISSION_TOKEN), userId: bob.user.id, scope: 'mission', label: 'test' });
 
 const daemonAuth = createDaemonAuthMiddleware({ token: TOKEN, required: true });
@@ -89,10 +91,10 @@ test('every route refuses an anonymous caller, the daemon token, a mission\'s to
 });
 
 test('a page of another site cannot answer or end a link with the holder\'s cookie', async () => {
-  const link = request(bob.user.id);
-  const crossSite = { ...bob.headers, 'sec-fetch-site': 'cross-site' };
+  const link = request(eve.user.id);
+  const crossSite = { ...eve.headers, 'sec-fetch-site': 'cross-site' };
   // No Sec-Fetch-Site: the Origin is compared to the host the request reached (127.0.0.1 here).
-  const foreignOrigin = { cookie: bob.headers.cookie, origin: 'https://evil.example' };
+  const foreignOrigin = { cookie: eve.headers.cookie, origin: 'https://evil.example' };
   for (const headers of [crossSite, foreignOrigin]) {
     for (const action of ['accept', 'decline', 'revoke']) {
       const res = await call(`${BASE}/${link.id}/${action}`, 'POST', headers);
