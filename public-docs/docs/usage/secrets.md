@@ -87,15 +87,15 @@ The page is laid out like a password manager, in three columns.
 **Folders**, on the left:
 
 - **All secrets**;
-- **To check**: what needs you. A secret an agent created and nobody can use yet, a secret whose access ends within a week or has ended, a secret used by Timon that is also reserved to a backend, which nothing can use;
+- **To check**: what needs you. A secret an agent created and nobody can use yet, a secret whose access ends within a week or has ended, a secret used by Timon that is also reserved to a backend, which nothing can use. Then two pieces of advice: a secret given to agents that none of them has used for 30 days (or never used, 30 days after it was added), and a value that has not changed for six months;
 - under **Who can use it**: **All agents**, one folder per project, **Plugins** when a plugin has one, and **No agent**. A secret given to an agent is filed under that agent's project; a secret an agent created and nobody can use yet, under the project of that agent; a secret reserved to a backend, under **No agent**.
 
-**The list**, in the middle: one item per value, with its name and one line saying who can use it ("All agents", "Project acme", "Agent acme.coder", "Codex only", "No agent"). A word on the right says what needs you: `to open`, `ends in 3 days`, `ended`, `unusable`. Type in the search box (or press **/**) to filter by name, note or that line, for example `project acme`. **New** creates a secret: give it a name (capital letters, digits and underscores, starting with a letter, as for an environment variable) and a value, then open it.
+**The list**, in the middle: one item per value, with its name and one line saying who can use it ("All agents", "Project acme", "Agent acme.coder", "Codex only", "No agent"). A word on the right says what needs you: `to open`, `ends in 3 days`, `ended`, `unusable`, and, more quietly, `unused · 45 d`, `never used` or `to renew`. Type in the search box (or press **/**) to filter by name, note or that line, for example `project acme`. **New** creates a secret: give it a name (capital letters, digits and underscores, starting with a letter, as for an environment variable) and a value, then open it. The button beside it imports a `.env` file (see [Import a .env file](#import-a-env-file)).
 
 **The sheet** of the selected value, on the right:
 
-- first, what needs you, with one button: **Give access to** the agent that created it, **Extend** an end date, or **Remove the reservation** of a secret nothing can use;
-- **Value**: hidden. The eye shows it, the pencil replaces it;
+- first, what needs you, with one button: **Give access to** the agent that created it, **Extend** an end date, **Remove the reservation** of a secret nothing can use, **Delete this secret** when no agent uses it any more, or **Replace the value** when it has not changed for six months (renewing a key now and then limits the harm if it ever leaked: make a new one where it comes from, then paste it here);
+- **Value**: hidden. The eye shows it, the pencil replaces it. **Changed** gives the date the value itself last changed; changing who can use it does not move that date;
 - **Who can use it**, in words, with **Change access** to add or remove a recipient;
 - **Last use** (the arrow opens the journal, see [What is recorded](#what-is-recorded)) and the creation date;
 - **Advanced**, folded: the end of access, the backend it is reserved to, how agents use it (variable or used by Timon, with the hosts and the template), and another value of the same name for a project, an agent or a plugin;
@@ -104,6 +104,21 @@ The page is laid out like a password manager, in three columns.
 **Show** reveals the value: only a superadmin signed in from a browser, who confirms their password. The value hides again after a few seconds and every reveal is logged.
 
 In **Settings → Secrets**, the page shows one column at a time; opening a secret there goes to the full page.
+
+### Import a .env file
+
+The button beside **New** opens **Import a .env file**. Choose the file, or paste its content. Timon reads it in your browser, with the same rules as `secrets.env`: empty lines and `#` comments are skipped, an `export ` prefix is dropped, one pair of quotes around a value is taken off, and a `#` inside a value is kept. Each variable is listed by name, never by value, with a box to untick the ones to leave out. A variable that cannot come in says why, and stays unticked:
+
+- **name not accepted**: the name is not capital letters, digits and underscores starting with a letter;
+- **empty value**;
+- **already in the vault**: an import never replaces a value; open that secret and replace it there;
+- **repeated further down**: the last line of the file wins.
+
+Then choose who can use them: **Nobody for now** (you open them one by one later), or all agents, a project or an agent. **Import** creates one secret per ticked variable.
+
+### Told before a secret ends
+
+When a secret has an end of access, Timon tells you in the notifications a week before, then the day before, then once it has ended; the secret is also listed under **To check** on the page. Each step is said once, and the card of a later step replaces the earlier one. Moving the date further away, or deleting the secret, closes the card.
 
 ## In the agent, project and mission sheets
 
