@@ -124,9 +124,12 @@ async function chatDom() {
     onPostCommitFiberRoot() {},
     onCommitFiberUnmount() {},
   });
-  install('fetch', async (url: string) => {
+  const posts: string[] = [];
+  install('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(THREAD);
+    if (url.startsWith('/api/ui/skills')) return Response.json({ skills: [{ id: 'indigo-notes', title: 'Indigo notes', source: 'timon' }] });
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
   });
   const React = await import('react');
@@ -159,8 +162,15 @@ async function chatDom() {
   return {
     React,
     commits,
+    posts,
     textarea,
     settle,
+    /** A key pressed in the field; true when the composer took it. */
+    async press(key: string) {
+      const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      await React.act(async () => { textarea().dispatchEvent(event); });
+      return event.defaultPrevented;
+    },
     /** Types one character at the end, as the browser does: value, then `input`. */
     async type(char: string) {
       const ta = textarea();
@@ -210,6 +220,51 @@ test('a keystroke renders the composer, never the chat page nor its thread', asy
     assert.equal(totals.get('ChatClient'), undefined, 'the page did not render');
     assert.equal(totals.get('Message'), undefined, 'no bubble rendered');
     assert.ok(totals.get('ChatComposer'), 'the composer did');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('the page sends what was typed, then the field and its stored draft are empty', async () => {
+  const chat = await chatDom();
+  try {
+    for (const char of 'Prune') await chat.type(char);
+    assert.equal(localStorage.length > 0, true, 'the draft is stored while typed');
+    assert.equal(await chat.press('Enter'), true, 'Enter sends');
+    await chat.settle();
+    assert.ok(chat.posts.some((body) => body.includes('Prune')), 'the turn carries the typed text');
+    assert.equal(chat.textarea().value, '');
+    assert.equal([...Array(localStorage.length).keys()].some((i) => (localStorage.getItem(localStorage.key(i)!) ?? '').includes('Prune')), false,
+      'sending leaves no draft behind');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('the slash menu follows the caret and Enter picks the skill instead of sending', async () => {
+  const chat = await chatDom();
+  try {
+    const offered = () => Array.from(document.querySelectorAll('li button')).some((b) => (b.textContent ?? '').startsWith('/indigo-notes'));
+    for (const char of 'Sable /indi') await chat.type(char);
+    assert.ok(offered(), 'the menu offers the skill');
+    assert.equal(await chat.press('Enter'), true);
+    await chat.settle();
+    assert.equal(chat.textarea().value, 'Sable /indigo-notes ');
+    assert.equal(chat.posts.some((body) => body.includes('indigo')), false, 'nothing was sent');
+    assert.equal(offered(), false, 'the menu closed');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('the field grows with the draft', async () => {
+  const chat = await chatDom();
+  try {
+    const ta = chat.textarea();
+    // jsdom lays nothing out: the content height follows the text length here.
+    Object.defineProperty(ta, 'scrollHeight', { configurable: true, get: () => 20 + ta.value.length });
+    for (const char of 'Cannelle') await chat.type(char);
+    assert.equal(ta.style.height, `${20 + 'Cannelle'.length}px`);
   } finally {
     await chat.close();
   }
