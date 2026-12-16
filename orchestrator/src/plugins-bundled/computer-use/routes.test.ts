@@ -1,7 +1,7 @@
 import { createTestAccount } from '../../../tests/helpers/accounts.js';
 import '../../test-home.js';
 import '../../../tests/helpers/paid-license.js';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -21,6 +21,7 @@ import { agentWideningRefusal } from '../../users/privileged-overrides.js';
 import { config, setConfig } from '../../config/load.js';
 import { listPending, resolvePermission } from '../../permissions.js';
 import { computerActionDecision } from './action-rules.js';
+import type { ComputerActionRule } from '../../config/schema.js';
 
 const alice = createTestAccount(dbApi, { email: 'computer-alice@example.test', name: 'Alice', passwordHash: 'unused' });
 const cookie = randomUUID();
@@ -72,6 +73,12 @@ async function post(command: string, body: object = {}, auth: 'user' | 'enabled'
   return { status: res.status, json: await res.json() as any };
 }
 
+function allowActions(t: TestContext, ...commands: ComputerActionRule['command'][]): void {
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: commands.map((command) => ({ command, decision: 'allow' })) } });
+  t.after(() => setConfig(original));
+}
+
 test('an anonymous request is refused', async () => {
   assert.equal((await post('status', {}, 'anonymous')).status, 401);
   assert.equal(calls.length, 0);
@@ -101,7 +108,8 @@ test('an unknown command is refused with 400, invalid arguments too', async () =
   assert.equal(calls.length, 0);
 });
 
-test('the actor comes from the authentication, never the body', async () => {
+test('the actor comes from the authentication, never the body', async (t) => {
+  allowActions(t, 'click');
   const res = await post('click', { x: 1, y: 2, button: 'right' });
   assert.equal(res.status, 200);
   assert.deepEqual(res.json, { ok: true, result: { command: 'click' } });
@@ -252,7 +260,8 @@ async function getJournal(agent: string, auth: 'user' | 'enabled' | 'disabled' |
   return { status: res.status, json: await res.json() as any };
 }
 
-test('the journal records a successful command with reduced arguments and a duration', async () => {
+test('the journal records a successful command with reduced arguments and a duration', async (t) => {
+  allowActions(t, 'click');
   await post('click', { x: 3, y: 4, button: 'left' });
   const { json } = await getJournal('computer-on', 'user');
   const entry = json.entries[0];
@@ -305,7 +314,8 @@ test('the journal is bounded to its last 5000 rows', () => {
   assert.equal(dbApi.listComputerJournal('computer-on', 500).length, 0, 'the oldest rows were purged');
 });
 
-test('the agent\'s allowed applications travel with its commands, never a person\'s or the body\'s', async () => {
+test('the agent\'s allowed applications travel with its commands, never a person\'s or the body\'s', async (t) => {
+  allowActions(t, 'click');
   const listed = agentWith('computer-apps', { computer_use: true, computer_use_apps: ['TextEdit', ' ', 3, { app: 'Notes', mode: 'background' }, { app: 'textedit', mode: 'background' }] });
   const listedRes = await fetch(`${base}/click`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${listed}` }, body: JSON.stringify({ x: 1, y: 2 }) });
   assert.equal(listedRes.status, 200);
@@ -357,7 +367,8 @@ test('a11y_probe_app is a person\'s command: an agent\'s token and an anonymous 
   assert.equal((await post('a11y_probe_app', {}, 'user')).json.code, 'computer_args_invalid');
 });
 
-test('a11y_tree and a11y_action validate their arguments and are refused to anonymous callers and to people', async () => {
+test('a11y_tree and a11y_action validate their arguments and are refused to anonymous callers and to people', async (t) => {
+  allowActions(t, 'a11y_action');
   const before = calls.length;
   assert.equal((await post('a11y_tree', {}, 'anonymous')).status, 401);
   assert.equal((await post('a11y_tree', {}, 'user')).json.code, 'computer_mission_token_required');
@@ -378,7 +389,8 @@ test('a11y_tree and a11y_action validate their arguments and are refused to anon
   assert.equal(forwarded.at(-1)?.allowedApps.length, 0);
 });
 
-test('the journal keeps the length of a set value, never the value', async () => {
+test('the journal keeps the length of a set value, never the value', async (t) => {
+  allowActions(t, 'a11y_action');
   const secret = 'a11y-secret-value';
   await post('a11y_action', { id: '10:1#0.2', action: 'set_value', value: secret });
   desktop = 'echo';
@@ -638,7 +650,8 @@ test('the journal keeps the command, its condition and how long it waited', asyn
   assert.equal(typeof entry.duration_ms, 'number');
 });
 
-test('click by number: marks on a capture, a mark instead of x and y, never both, and nothing invalid reaches the desktop', async () => {
+test('click by number: marks on a capture, a mark instead of x and y, never both, and nothing invalid reaches the desktop', async (t) => {
+  allowActions(t, 'click', 'double_click', 'a11y_action');
   const before = calls.length;
   for (const [command, body] of [
     ['screenshot', { marks: 'yes' }], ['screenshot', { maxMarks: 10 }], ['screenshot', { marks: true, maxMarks: 0 }], ['screenshot', { marks: true, maxMarks: 201 }],
@@ -703,7 +716,40 @@ test('rules use normalized shortcuts, match in order, and refuse ambiguous keys'
     { command: 'key', shortcut: 'cmd+shift+delete', decision: 'deny' },
     { command: 'key', decision: 'allow' },
   ]), 'deny');
-  assert.equal(computerActionDecision('a11y_action', { action: 'set_value' }, [{ command: 'a11y_action', action: 'press', decision: 'deny' }]), 'allow');
+  assert.equal(computerActionDecision('a11y_action', { action: 'set_value' }, [{ command: 'a11y_action', action: 'press', decision: 'allow' }]), 'deny');
+});
+
+test('ambiguous mutations are refused before local or remote dispatch without an explicit rule', async () => {
+  const before = calls.length;
+  const remoteToken = agentWith('computer-remote-rules', { computer_use: true, computer_use_machine: 'shared-host' });
+  const mutations = [
+    ['click', { x: 1, y: 2 }],
+    ['double_click', { mark: 1 }],
+    ['drag', { fromX: 1, fromY: 2, toX: 3, toY: 4 }],
+    ['a11y_action', { id: '1:2#0', action: 'press' }],
+    ['a11y_action', { id: '1:2#0', action: 'set_value', value: 'sample' }],
+    ['a11y_action', { mark: 1, action: 'select' }],
+  ] as const;
+  for (const token of [enabledToken, remoteToken]) {
+    for (const [command, args] of mutations) {
+      const res = await fetch(`${base}/${command}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(args),
+      });
+      assert.equal(res.status, 403, command);
+      assert.equal((await res.json() as { code: string }).code, 'computer_action_denied', command);
+    }
+  }
+  assert.equal(calls.length, before);
+});
+
+test('an explicit rule can allow a mutation while a different action on the same element is refused', async (t) => {
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'a11y_action', action: 'press', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
+  const before = calls.length;
+  assert.equal((await post('a11y_action', { id: '1:2#0', action: 'press' })).status, 200);
+  assert.equal((await post('a11y_action', { id: '1:2#0', action: 'set_value', value: 'sample' })).json.code, 'computer_action_denied');
+  assert.equal(calls.length, before + 1);
 });
 
 test('a configured action denial is returned and journaled before forwarding', async () => {

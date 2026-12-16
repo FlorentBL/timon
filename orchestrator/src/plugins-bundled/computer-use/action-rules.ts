@@ -12,9 +12,9 @@ const NAVIGATION = new Set(['escape', 'tab', 'up', 'down', 'left', 'right', 'hom
 const KNOWN_KEYS = new Set([...NAVIGATION, 'enter', 'space', 'backspace', 'delete']);
 const ROUTINE_SHORTCUTS = new Set(['a', 'b', 'c', 'f', 'i', 'n', 's', 'u', 'v', 'z']);
 const SENSITIVE_SHORTCUTS = new Set(['q', 'w', 'x']);
-const STANDARD_COMMANDS = new Set([
+const DEFAULT_ALLOWED_COMMANDS = new Set([
   'status', 'screenshot', 'list_windows', 'cursor_position', 'wait', 'wait_for', 'a11y_tree',
-  'click', 'double_click', 'move', 'drag', 'scroll', 'type', 'a11y_action', 'focus_window', 'open_app',
+  'move', 'scroll', 'type', 'focus_window', 'open_app',
 ]);
 
 function shortcutOf(raw: unknown): { name: string; key: string; modifiers: string[] } | null {
@@ -40,7 +40,11 @@ export function computerActionDecision(command: string, args: Record<string, unk
     && (r.action === undefined || r.action === args.action)
     && (r.shortcut === undefined || shortcutOf(r.shortcut)?.name === shortcut?.name));
   if (rule) return rule.decision;
-  if (!shortcut) return STANDARD_COMMANDS.has(command) ? 'allow' : 'deny';
+  if (!shortcut) {
+    // A coordinate, mark or element ID does not tell us what activating or changing it will do.
+    if (command === 'a11y_action') return args.action === 'focus' || args.action === 'scroll_into_view' ? 'allow' : 'deny';
+    return DEFAULT_ALLOWED_COMMANDS.has(command) ? 'allow' : 'deny';
+  }
   const { key, modifiers } = shortcut;
   if (modifiers.length === 0) {
     if (key === 'delete' || key === 'enter') return 'confirm';

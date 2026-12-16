@@ -382,10 +382,11 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       const parsed = SCHEMAS[command].safeParse(req.body ?? {});
       if (!parsed.success) refuse(apiError('computer_args_invalid', 'Invalid arguments for this computer command.'), 400);
       const args = parsed.data as Record<string, unknown>;
-      if (actor === 'agent' && ctx) {
+      if (actor === 'agent') {
         const decision = computerActionDecision(command, args, config().computerUse.actionRules);
         if (decision === 'deny') refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
         if (decision === 'confirm') {
+          if (!ctx) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
           await confirmAction(res, ctx, command, args, machine);
           // Permission to act may have changed while the card was open.
           const current = actorOf(req, command);
