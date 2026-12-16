@@ -13,6 +13,7 @@
  * (`home-permissions-boot.test.ts` checks it).
  */
 import { mkdirSync } from 'node:fs';
+import { traceBootStep } from './boot-trace.js';
 import { hardenHomePermissions } from './home-permissions.js';
 import { TIMON_HOME } from './paths.js';
 
@@ -21,4 +22,7 @@ try {
 } catch (error) {
   console.warn(`[perms] cannot create ${TIMON_HOME}: ${(error as Error).message}`);
 }
+// On Windows this step waits for PowerShell; elsewhere it is a few `stat`.
+traceBootStep('home permissions: checking');
 hardenHomePermissions(TIMON_HOME);
+traceBootStep('home permissions: checked');

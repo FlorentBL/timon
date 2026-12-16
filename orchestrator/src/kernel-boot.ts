@@ -69,6 +69,7 @@ import { inspectListenPort } from './host/listen-port.js';
 import { endRecordedMissionProcesses, missionProcessDir, sweepOpsFor } from './host/mission-processes.js';
 import { bus } from './bus.js';
 import { markHttpListening } from './http-ready.js';
+import { traceBootStep } from './boot-trace.js';
 import { backendNames, onBackendsChanged, onCatalogModelsChanged, primeModelDiscovery } from './backends/index.js';
 import { onProviderSignInChanged, primeProviderSignIn, setSignInEnv } from './backends/sign-in-state.js';
 import { mainAgentAuthEnv } from './doctor.js';
@@ -415,6 +416,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
         server.on('upgrade', (req, socket, head) => ctx.http.handleUpgrade(req, socket, head));
       }
       console.log(`[timon] orchestrator (kernel) listening on http://localhost:${port}`);
+      traceBootStep('listening');
       markHttpListening();
       // The app and the browser host start beside the daemon: give them time to offer the browser.
       setTimeout(() => {
@@ -488,6 +490,8 @@ installDaemonShutdown({
   signals: stopSignalsFor(process.platform),
   release: async () => { await root?.fiber.dispose(); },
 });
+// Every module of the daemon is evaluated by now, `db.ts` and its migrations included.
+traceBootStep('modules loaded, database open');
 try {
   root = await boot();
 } catch (err) {
