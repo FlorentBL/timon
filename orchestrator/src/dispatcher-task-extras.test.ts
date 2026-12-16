@@ -93,12 +93,24 @@ test('a refused task is BLOCKED with a reason that sends the user to the app, an
   assert.equal(blockIfExtrasWiden(t, 'acme.coder'), true);
   const after = dbApi.getTask(t.id)!;
   assert.equal(after.status, 'BLOCKED');
-  assert.match(after.blocked_reason ?? '', /An agent's mission wrote this task/);
+  assert.match(after.blocked_reason ?? '', /The extras of this task would give agent/);
   assert.match(after.blocked_reason ?? '', /Agents page of the app/);
   assert.match(after.blocked_reason ?? '', /acme\.coder/);
   const audit = dbApi.listAuditLog().find((row) => row.target?.startsWith(`task:${t.id}`));
   assert.equal(audit?.action, 'task.override_denied');
   assert.equal(audit?.actor, 'api-token');
+});
+
+test('extras a person or a plugin wrote are judged again once the task is rerouted', () => {
+  // No creator mission: judged at creation against the agent it names, which
+  // holds Bash. The dispatcher hands it to the coder, which does not (TODO #1383).
+  const t = task('acme.shell', { tools: ['Bash'] }, null);
+  assert.equal(taskExtrasRefusal(t, 'acme.shell'), null);
+  assert.match(taskExtrasRefusal(t, 'acme.coder') ?? '', /extra_allowed_tools adds Bash/);
+  assert.equal(blockIfExtrasWiden(t, 'acme.coder'), true);
+  const after = dbApi.getTask(t.id)!;
+  assert.equal(after.status, 'BLOCKED');
+  assert.equal(JSON.parse(after.blocked_reason_code ?? '{}').code, 'task_extras_widen');
 });
 
 test('a malformed stored list grants nothing and is read as none', () => {

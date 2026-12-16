@@ -14,6 +14,7 @@ import { guardPluginPublicRequest, matchPluginPublicPath } from '../../plugins/p
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { DAEMON_TOKEN_FILE } from '../../paths.js';
 import { dbApi } from '../../db.js';
@@ -35,7 +36,7 @@ import { isDeviceToken, lookupDevice } from '../../users/devices.js';
 import { rejectConversionRoute } from '../../users/conversion-mission.js';
 import { auditDeadDeviceUse, deviceTransportAllowed, noteDeviceUse, sendDeviceRequiresTls } from '../../users/devices-http.js';
 import { apiError } from '../../api-error.js';
-import { gateChromeExtension, isChromeExtensionTokenPath } from '../../chrome-extension/auth.js';
+import { extensionStillGranted, gateChromeExtension, isChromeExtensionTokenPath } from '../../chrome-extension/auth.js';
 import { daemonHostPolicy, hostAllowed, type HostPolicy } from '../../http-host.js';
 
 export { DAEMON_TOKEN_FILE };
@@ -311,6 +312,75 @@ export function relayedPluginRouteAuth(missionId: string, pluginId: string): Req
   };
   if (!thirdPartyPluginVisible(account, pluginId)) return auth;
   return { ...auth, permissions: [...auth.permissions, `plugin:${pluginId}`] };
+}
+
+/** `null`: the connection's access ended. Otherwise its identity now (`undefined`: anonymous, first-run only). */
+export type ReauthResult = { auth: RequestAuth | undefined } | null;
+
+/**
+ * The identity the credential of an OPEN connection gives right now, read again
+ * from the request that opened it: the same checks as the middleware above (a
+ * live row, the account active, a licence that serves it, its address
+ * confirmed), without what the middleware does for a new request — no session
+ * or token touched, no renewed cookie, no audit row. A long-lived connection (event stream, terminal) calls it at every
+ * sweep (`users/live-connections.ts`) and closes when it answers `null`.
+ *
+ * The credential must be the very one that opened the connection: a stream
+ * opened with one session does not live on through another account's cookie
+ * sent later on the same socket. The daemon-token is the operator's and is not
+ * revoked by any account change: it stays.
+ */
+export function reauthenticate(
+  req: { headers?: IncomingHttpHeaders },
+  original: RequestAuth | undefined,
+): ReauthResult {
+  const headers = req.headers ?? {};
+  if (!original) return dbApi.countUsers() === 0 ? { auth: undefined } : null;
+  if (original.kind === 'daemon-token') {
+    return { auth: { kind: 'daemon-token', user: dbApi.getActiveSuperadmin() ?? null, isSuperadmin: true } };
+  }
+  const bearer = typeof headers.authorization === 'string'
+    ? /^Bearer\s+(\S+)/i.exec(headers.authorization)?.[1]
+    : undefined;
+  const served = (userId: string): boolean => freeAccountAllowed(userId) && !emailCodePending(userId);
+  switch (original.kind) {
+    case 'session': {
+      const raw = readCookie(typeof headers.cookie === 'string' ? headers.cookie : undefined, SESSION_COOKIE);
+      const live = raw ? dbApi.getLiveSession(hashSessionToken(raw)) : undefined;
+      if (!live || live.user.id !== original.user?.id || !served(live.user.id)) return null;
+      return { auth: { kind: 'session', user: live.user, isSuperadmin: live.user.is_superadmin } };
+    }
+    case 'device': {
+      if (!bearer || !isDeviceToken(bearer)) return null;
+      const found = lookupDevice(bearer);
+      if (found.kind !== 'live' || found.device.id !== original.deviceId || !served(found.user.id)) return null;
+      return { auth: { kind: 'device', user: found.user, isSuperadmin: found.user.is_superadmin, deviceId: found.device.id } };
+    }
+    case 'api-token': {
+      if (!bearer) return null;
+      const live = dbApi.getLiveApiToken(hashSessionToken(bearer));
+      if (!live || (live.user && !served(live.user.id))) return null;
+      if ((live.user?.id ?? null) !== (original.user?.id ?? null)) return null;
+      return { auth: apiTokenAuth(live) };
+    }
+    case 'chrome-extension': {
+      const grant = extensionStillGranted({ headers }, original.extensionTokenId);
+      if (!grant) return null;
+      return { auth: { kind: 'chrome-extension', user: grant.user, isSuperadmin: grant.user.is_superadmin, extensionTokenId: grant.token.id } };
+    }
+  }
+}
+
+/**
+ * What a viewer may see, as one string: two equal keys see the same rows. An
+ * open stream compares the key it opened with to the one its credential gives
+ * now; a difference (a right removed, a superadmin flag dropped) closes it, and
+ * the client's reconnection opens one cut to the new rights.
+ */
+export function viewerAccessKey(auth: RequestAuth | undefined): string {
+  const viewer = viewerFromRequest({ auth });
+  if (!viewer) return 'anonymous';
+  return `${viewer.id}|${viewer.isSuperadmin ? 1 : 0}|${[...(viewer.permissions ?? [])].sort().join(',')}`;
 }
 
 export function createDaemonAuthMiddleware(opts: {

@@ -30,6 +30,8 @@ import { deleteMemoryRule, memoryOverview, searchMemoryHits } from '../memory-qu
 import { MemoryRuleError, RULE_KINDS, RULE_SCOPES, addMemoryRule } from '../memory-rule-add.js';
 import { pluginRuleOrigin } from '../memory-rule-origin.js';
 import { agentDir } from '../paths.js';
+import { agentProjectAccess, placeVisibility, type SharedPlace } from '../users/agent-access.js';
+import { projectAllows, type ProjectAction } from '../users/project-access.js';
 
 import type {
   PluginMemoryRule, PluginMemoryRuleInput, PluginMemoryRuleFilter, PluginMemoryFileInfo,
@@ -124,12 +126,33 @@ export function memoryFor(scope: MemoryCallerScope): ScopedMemory {
     status: r.status, text: r.text, createdAt: r.created_at, source: r.source, mine: r.source === origin,
   });
 
+  // Project sharing bounds a request by its account: a rule, a hit or a file
+  // about a project it may not see, or one of its agents, answers like a
+  // missing one. A job has no account and stays bounded by its plugin.
+  const sees = scope.job ? null : placeVisibility(scope.viewer);
+  const hidden = (place: SharedPlace): boolean => sees !== null && !sees(place);
+
   /** The agent an `agent`-scoped file or rule targets, resolved for THIS caller. */
-  const agentTarget = (name: string): string => {
+  const agentTarget = (name: string, action: ProjectAction = 'view'): string => {
     const found = agentConfigOf(name);
     // A job sees only the agents its plugin created: another's answers like a missing one.
-    if (!found || (scope.job && found.createdBy !== origin)) throw new PluginMemoryError('not_found', `agent not found: ${name}`);
+    if (!found || (scope.job && found.createdBy !== origin) || hidden({ agent: found.name })) {
+      throw new PluginMemoryError('not_found', `agent not found: ${name}`);
+    }
+    const reach = scope.job ? null : agentProjectAccess(scope.viewer, found.name);
+    if (reach && !reach.access.actions.includes(action)) {
+      throw new PluginMemoryError('forbidden', `the caller's role on project ${reach.project} does not allow this`);
+    }
     return found.name;
+  };
+
+  /** A project the request reaches, by project sharing; else it answers like a missing one. */
+  const projectTarget = (slug: string, action: ProjectAction): void => {
+    if (scope.job) return;
+    if (!projectAllows(scope.viewer, slug, 'view')) throw new PluginMemoryError('not_found', `project not found: ${slug}`);
+    if (!projectAllows(scope.viewer, slug, action)) {
+      throw new PluginMemoryError('forbidden', `the caller's role on project ${slug} does not allow this`);
+    }
   };
 
 
@@ -152,6 +175,7 @@ export function memoryFor(scope: MemoryCallerScope): ScopedMemory {
       } else {
         // A project has no creator to bound a job by: a job reads none.
         if (scope.job || !dbApi.getProjectRow(t.id)) throw new PluginMemoryError('not_found', `project not found: ${t.id}`);
+        projectTarget(t.id, 'view');
         if (t.file === undefined) result = listProjectMemory(t.id);
         else {
           const content = readProjectMemory(t.id, t.file);
@@ -179,11 +203,16 @@ export function memoryFor(scope: MemoryCallerScope): ScopedMemory {
         if (ruleScope === 'agent') {
           // Required by `addMemoryRule`; checked against this caller's view first.
           if (!fields.agent) throw new PluginMemoryError('invalid', "scope 'agent' needs `agent`");
-          body.agent = agentTarget(fields.agent);
+          body.agent = agentTarget(fields.agent, 'edit');
         } else if (ruleScope === 'project' || ruleScope === 'role') {
           if (scope.job) throw new PluginMemoryError('forbidden', `a job writes rules to its own agents only, not to a ${ruleScope}`);
           if (ruleScope === 'project' && fields.project && !dbApi.getProjectRow(fields.project)) {
             throw new PluginMemoryError('invalid', `unknown project: ${fields.project}`);
+          }
+          if (ruleScope === 'project' && fields.project) {
+            // One the account may not see is as unknown as one that does not exist.
+            if (hidden({ project: fields.project })) throw new PluginMemoryError('invalid', `unknown project: ${fields.project}`);
+            projectTarget(fields.project, 'edit');
           }
           if (ruleScope === 'role' && fields.role && !getRole(fields.role)) {
             throw new PluginMemoryError('invalid', `unknown role: ${fields.role}`);
@@ -200,14 +229,20 @@ export function memoryFor(scope: MemoryCallerScope): ScopedMemory {
       async list(filter = {}) {
         const f = parse(FilterSchema, filter);
         const rows = dbApi.listRules({ ...f, ...(scope.job ? { source: origin } : {}) });
-        return rows.map(view);
+        return rows.filter((r) => !hidden(r)).map(view);
       },
 
       async rm(id) {
         if (!Number.isInteger(id)) throw new PluginMemoryError('invalid', 'invalid rule id');
         const row = dbApi.getRule(id);
         // A job sees only its own rules: another's answers like a missing one.
-        if (!row || (scope.job && row.source !== origin)) throw new PluginMemoryError('not_found', `rule not found: ${id}`);
+        if (!row || (scope.job && row.source !== origin) || hidden(row)) throw new PluginMemoryError('not_found', `rule not found: ${id}`);
+        if (row.project && dbApi.getProjectRow(row.project)) projectTarget(row.project, 'edit');
+        // The agent may be gone: its rule stays removable, its project's role decides only while it exists.
+        const reach = row.agent && !scope.job ? agentProjectAccess(scope.viewer, row.agent) : null;
+        if (reach && !reach.access.actions.includes('edit')) {
+          throw new PluginMemoryError('forbidden', `the caller's role on project ${reach.project} does not allow this`);
+        }
         if (!scope.superadmin && row.source !== origin) {
           throw new PluginMemoryError('forbidden', `rule ${id} was not written by this plugin`);
         }
@@ -219,7 +254,7 @@ export function memoryFor(scope: MemoryCallerScope): ScopedMemory {
 
     async search(query) {
       const q = parse(QuerySchema, query);
-      return searchMemoryHits(q, scope.job ? origin : undefined);
+      return searchMemoryHits(q, scope.job ? origin : undefined, scope.job ? null : scope.viewer);
     },
 
     async overview() {

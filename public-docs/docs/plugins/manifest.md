@@ -30,6 +30,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `migrations` | Package-relative folder of the migrations of the plugin's own database: `001-name.sql`, `002-name.sql`… Needs `storage:sql` and `apiVersion: 15` ([below](#database-and-migrations)) |
 | `routes.publicPaths` | Routes of the plugin that anyone may call without a session: `{ method, path }`, `GET` or `POST`, at most 10. Needs `http:public` and `apiVersion: 15` ([below](#routes-reachable-without-a-session)) |
 | `license.required` | Whether the licence must explicitly permit the plugin; default `false` |
+| `license.features` | Licence features the plugin needs, exact names (lowercase letters, digits, `.`, `_`, `-`; no wildcard; at most 16). The plugin loads only while the licence in force includes all of them, and `ctx.license.entitled` answers for these names only. Needs `apiVersion: 32` ([Licence features](administration.md#licence-features)) |
 
 Slot names have lowercase alphanumeric dot-separated segments beginning with a letter. Routes start with `/`, use lowercase alphanumeric or hyphenated segments and contain no query or traversal. Covers and screenshots are confined to the package and accept PNG, WebP, JPG, JPEG or SVG paths.
 

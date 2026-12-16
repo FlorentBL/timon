@@ -11,6 +11,7 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 
+await import('../../../tests/helpers/paid-license.js');
 const missionRoutes = await import('./routes.js');
 const { dbApi } = await import('../../db.js');
 type ForkRunner = import('./routes.js').ForkRunner;
@@ -35,13 +36,13 @@ beforeEach(() => { calls = []; });
 async function call(
   method: 'GET' | 'POST',
   path: string,
-  opts: { anonymous?: boolean; body?: unknown } = {},
+  opts: { anonymous?: boolean; body?: unknown; actor?: string } = {},
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   const app = express();
   app.use(express.json());
   if (!opts.anonymous) {
     app.use((req, _res, next) => {
-      req.auth = { kind: 'api-token', user: null, isSuperadmin: false, actorId: OWNER, permissions: ['missions:read'], missionId: null } as never;
+      req.auth = { kind: 'api-token', user: null, isSuperadmin: false, actorId: opts.actor ?? OWNER, permissions: ['missions:read'], missionId: null } as never;
       next();
     });
   }
@@ -108,4 +109,38 @@ test('the list carries the link to the source and its name, within the viewer\'s
   // A source the viewer cannot see lends no name.
   assert.deepEqual([row(orphan)?.forked_from, row(orphan)?.forked_from_title], [theirs, null]);
   assert.equal(row(mine)?.forked_from, null);
+});
+
+// Last: registering a membership source turns the install members-only for good.
+test('members-only: the target agent needs `launch` on its project, a hidden one answers 404', async () => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { AGENTS_DIR } = await import('../../paths.js');
+  const { createProject } = await import('../../projects.js');
+  const { registerProjectMembershipSource } = await import('../../users/project-access.js');
+  createProject('fork-x', { name: 'Fork X' });
+  createProject('fork-y', { name: 'Fork Y' });
+  for (const [name, project] of [['fork-x.dev', 'fork-x'], ['fork-y.dev', 'fork-y']] as const) {
+    mkdirSync(join(AGENTS_DIR, name), { recursive: true });
+    writeFileSync(join(AGENTS_DIR, name, 'config.json'), JSON.stringify({ project }));
+  }
+  // A real account: the operator (no account) reaches every project.
+  const { createTestAccount } = await import('../../../tests/helpers/accounts.js');
+  const dave = createTestAccount(dbApi, { email: 'fork-dave@test.local', name: 'Dave', passwordHash: 'unused' });
+  const source = 'mission-fork-dave';
+  dbApi.createMission(source, 'acme.main', 'chat', undefined, dave.id);
+  const handle = registerProjectMembershipSource('fork-team', (userId) => (
+    userId === dave.id ? [{ project: 'fork-x', role: 'reader' }] : []
+  ));
+  const fork = (body?: unknown) => call('POST', `/api/missions/${source}/fork`, { actor: dave.id, body });
+  try {
+    assert.equal((await fork({ agent: 'fork-y.dev' })).status, 404);
+    assert.equal((await fork({ agent: 'fork-x.dev' })).status, 403);
+    assert.deepEqual(calls, [], 'a refused fork runs nothing');
+    // An agent attached to no project stays open, as for the spawn.
+    assert.equal((await fork()).status, 200);
+    assert.equal(calls.length, 1);
+  } finally {
+    handle.release();
+  }
 });

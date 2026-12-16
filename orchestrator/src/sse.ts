@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { bus, busEventListenerCount, type BusEvent } from './bus.js';
 import { trackDeviceConnection } from './users/device-connections.js';
-import { dbApi, type MissionRow } from './db.js';
+import { dbApi, missionsUnbounded, type MissionRow } from './db.js';
 import { viewerFromRequest } from './users/identity.js';
 import { viewerSeesAll } from './users/owned.js';
 import { scopedDb } from './users/scoped-db.js';
@@ -11,10 +11,19 @@ import { integrationVisibleTo } from './integration-visibility.js';
 import { loadConfig } from './agent-config.js';
 import { projectFromRegisteredCwd } from './task-project.js';
 import { invalidateGitReads } from './git-read-cache.js';
+import { missionAccess, onMissionShareWithdrawn, readMission } from './users/mission-shares.js';
+import { trackLiveConnection } from './users/live-connections.js';
+import { projectAllows } from './users/project-access.js';
+import { reauthenticate, viewerAccessKey } from './plugins-bundled/http/auth.js';
 
 // Defence in depth: if for some unforeseen reason `seen` grew
 // beyond the replay window, it is purged rather than left to leak.
 const SEEN_HARD_CAP = 50_000;
+
+// How stale a shared reader's right may get on a busy stream before it is read
+// again: a token stream must not cost a few queries per fragment. A withdrawal
+// does not wait for it (`onMissionShareWithdrawn`).
+const SHARE_RECHECK_MS = 5_000;
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -141,6 +150,8 @@ export function turnDoneStamp(ev: object): number {
  */
 const PERMISSION_STATE_TYPES: ReadonlySet<string> = new Set([
   'permission_request', 'permission_resolved', 'permission_expired', 'permission_timeout_adapted',
+  // An MCP elicitation stops a mission on a person like a card does.
+  'elicitation_request', 'elicitation_resolved',
 ]);
 const permissionAliases = new WeakMap<object, object>();
 function permissionAlias(ev: { type: string; missionId: string }): object {
@@ -170,16 +181,22 @@ export function sseHandler(req: Request, res: Response): void {
   const filter = typeof missionId === 'string' && missionId.length > 0 ? missionId : null;
   const viewer = viewerFromRequest(req);
   const scope = scopedDb(viewer);
-  const seesAllMissions = !viewer || viewerSeesAll(viewer, 'missions');
+  const seesAllMissions = missionsUnbounded(viewer);
 
   // Per-mission stream: a signed-in non-owner must not learn that the
   // mission exists (404, not 403). Superadmin / :all / anonymous loopback
   // keep the historical open stream — same rule as the other read routes.
+  // A conversation shared with the viewer opens read-only too
+  // (`users/mission-shares.ts`): the stream only carries what the mission's
+  // own page shows, and ends when the share no longer holds.
+  let sharedRead = false;
   if (filter && !seesAllMissions) {
-    if (!scope.getMission(filter)) {
+    const reached = missionAccess(filter, viewer);
+    if (!reached) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
     }
+    sharedRead = reached.access === 'read';
   }
 
   // Replace before counting: a window re-opening its stream must never be
@@ -223,6 +240,8 @@ export function sseHandler(req: Request, res: Response): void {
     unreadSince = null;
   };
   let untrackDevice: (() => void) | null = null;
+  let untrackShare: (() => void) | null = null;
+  let untrackAccess: (() => void) | null = null;
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -233,6 +252,8 @@ export function sseHandler(req: Request, res: Response): void {
     bus.off('event', send);
     if (streamKey && namedStreams.get(streamKey) === evict) namedStreams.delete(streamKey);
     untrackDevice?.();
+    untrackShare?.();
+    untrackAccess?.();
   };
   res.on('drain', onDrain);
 
@@ -253,6 +274,43 @@ export function sseHandler(req: Request, res: Response): void {
   if (req.auth?.kind === 'device' && req.auth.deviceId) {
     untrackDevice = trackDeviceConnection(req.auth.deviceId, 'events', evict);
   }
+  // A stream opened through a share ends with it: at once on a withdrawal,
+  // within `SHARE_RECHECK_MS` when the reader leaves the project, the account
+  // stops or the mission changes hands (re-read before writing an event and
+  // at each ping).
+  let shareCheckedAt = Date.now();
+  const shareStillHolds = (): boolean => {
+    if (!sharedRead || !filter) return true;
+    const now = Date.now();
+    if (now - shareCheckedAt < SHARE_RECHECK_MS) return true;
+    shareCheckedAt = now;
+    return readMission(filter, viewer) !== undefined;
+  };
+  if (sharedRead && filter && viewer) {
+    const readerId = viewer.id;
+    untrackShare = onMissionShareWithdrawn((missionId, userId) => {
+      if (missionId === filter && userId === readerId) evict();
+    });
+  }
+  // Rights are read once, here: the stream ends when its credential dies or
+  // what it may see changes (`users/live-connections.ts`), and the client's
+  // reconnection gets a stream cut to the rights of that moment, or a refusal.
+  const opened = req.auth;
+  const openedKey = viewerAccessKey(opened);
+  untrackAccess = trackLiveConnection({
+    kind: 'events',
+    userId: opened && opened.kind !== 'daemon-token' ? opened.user?.id ?? null : null,
+    stillAllowed: () => {
+      const now = reauthenticate(req, opened);
+      if (!now || viewerAccessKey(now.auth) !== openedKey) return false;
+      // A mission's own stream also ends when that mission left the viewer's
+      // rows; one opened through a share, when the share no longer holds.
+      if (!filter || seesAllMissions) return true;
+      const viewerNow = viewerFromRequest({ auth: now.auth });
+      return Boolean(sharedRead ? readMission(filter, viewerNow) : scopedDb(viewerNow).getMission(filter));
+    },
+    close: evict,
+  });
 
   // `shared`: `body` is the bus event itself, identical for every client.
   const writeEvent = (kind: string, body: object, shared = false): boolean => {
@@ -308,14 +366,18 @@ export function sseHandler(req: Request, res: Response): void {
   // (`/api/stream`) sees every bus event; a getMission per push would
   // hammer sqlite from every open tab. `mission_start` drops the entry
   // so a row created after we first saw the id is re-checked.
-  const owned = new Map<string, boolean>();
+  // An answer is kept `SHARE_RECHECK_MS` at most: a viewer removed from a
+  // project stops receiving its missions' events within that delay, the open
+  // stream itself staying up for the rest.
+  const owned = new Map<string, { ok: boolean; at: number }>();
   const missionVisible = (id: string, invalidate = false): boolean => {
     if (seesAllMissions) return true;
     if (invalidate) owned.delete(id);
+    const now = Date.now();
     const cached = owned.get(id);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && now - cached.at < SHARE_RECHECK_MS) return cached.ok;
     const ok = Boolean(scope.getMission(id));
-    owned.set(id, ok);
+    owned.set(id, { ok, at: now });
     return ok;
   };
 
@@ -341,6 +403,8 @@ export function sseHandler(req: Request, res: Response): void {
       if (viewer && !viewerSeesAll(viewer, 'notifications')) {
         if (ev.ownerUserId !== viewer.id) return;
       }
+      // A new notification about a project out of the viewer's reach is no news to it.
+      if (viewer && ev.notificationId && !scope.getNotification(ev.notificationId)) return;
       writeEvent('notifications_changed', ev, true);
       return;
     }
@@ -349,6 +413,8 @@ export function sseHandler(req: Request, res: Response): void {
     if (ev.kind === 'forge_proposals_changed') {
       if (filter) return;
       if (!viewer || !viewerAllows(viewer, 'projects:manage')) return;
+      // The slug itself names the project: only for a viewer who sees it.
+      if (!projectAllows(viewer, ev.project, 'view')) return;
       writeEvent('forge_proposals_changed', { kind: ev.kind, project: ev.project, proposalId: ev.proposalId });
       return;
     }
@@ -394,7 +460,9 @@ export function sseHandler(req: Request, res: Response): void {
     // more than "it closed".
     if (ev.kind === 'task_done' || ev.kind === 'task_blocked') {
       if (filter) return;
-      if (viewer && !viewerSeesAll(viewer, 'tasks') && !scope.getTask(ev.taskId)) return;
+      // The scoped read alone: it already grants `:read:all`, and bounds it by
+      // project once projects are shared.
+      if (viewer && !scope.getTask(ev.taskId)) return;
       writeEvent(ev.kind, { kind: ev.kind, taskId: ev.taskId });
       return;
     }
@@ -432,6 +500,10 @@ export function sseHandler(req: Request, res: Response): void {
     // tab, for nothing.
     if (!filter && ev.kind === 'event_delta') return;
     if (filter && ev.missionId !== filter) return;
+    if (!shareStillHolds()) {
+      evict();
+      return;
+    }
     const started = ev.kind === 'event' && ev.type === 'mission_start';
     if (!filter && !missionVisible(ev.missionId, started)) return;
     if (draining) {
@@ -524,7 +596,7 @@ export function sseHandler(req: Request, res: Response): void {
           id: row.id,
         });
       }
-      const mission = scope.getMission(filter);
+      const mission = sharedRead ? readMission(filter, viewer) : scope.getMission(filter);
       if (mission && mission.status !== 'running') {
         writeEvent('mission_complete', {
           kind: 'mission_complete',
@@ -546,6 +618,11 @@ export function sseHandler(req: Request, res: Response): void {
   // now would never be cleared.
   if (cleanedUp) return;
   ping = setInterval(() => {
+    // A quiet conversation still ends for a reader who lost it.
+    if (!shareStillHolds()) {
+      evict();
+      return;
+    }
     const backlog = queued();
     if (backlog === 0) {
       unreadSince = null;

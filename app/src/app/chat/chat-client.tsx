@@ -225,6 +225,7 @@ import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
 import { draftKey, textWithQuotes, useComposerDraft, useComposerQuotes } from '@/lib/composer-draft';
+import { useComposerFiles, useComposerImages } from '@/lib/composer-attachments';
 import {
   attachmentPreviewUrl,
   attachmentsForTurn,
@@ -297,6 +298,7 @@ import { ReplyQuote } from '@/components/chat/reply-quote';
 import type { SetupAvatarRequest } from '@/components/chat/setup-avatar-card';
 import { DelegationsBar } from '@/components/chat/delegations-bar';
 import { ComposerTrays, composerTrayClass } from '@/components/chat/composer-trays';
+import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { useDelegations } from '@/hooks/use-delegations';
 import { COMPOSER_MAX_HEIGHT, fitTextarea } from '@/lib/textarea-autosize';
 import { copyToClipboard } from '@/lib/clipboard';
@@ -1253,6 +1255,7 @@ export function ChatClient({
   contextPrefix,
   onMissionChange,
   onConversationShown,
+  onTitleChange,
   keepInView,
   onAgentSpoke,
   onSetupTrouble,
@@ -1307,6 +1310,9 @@ export function ChatClient({
    *  belongs to: a mission picked from the rail may be another agent's
    *  (TODO #460). An island keeps both in its params (TIM-0140). */
   onConversationShown?: (missionId: string, agent: string) => void;
+  /** The title of the conversation on screen (empty while it has none),
+   *  on every change: the island's tab names itself with it. */
+  onTitleChange?: (title: string) => void;
   /** The page's chat in a split view (`PageChat`): keeps a conversation of
    *  another agent in the page's panel, `true` when it did. The view then
    *  keeps its agent and the URL only names the mission (TIM-0140). */
@@ -1668,8 +1674,10 @@ export function ChatClient({
   /** Images pasted from the clipboard (or attached via the paperclip).
    *  Stored as base64 + media type so they can be POSTed inline with the
    *  next user turn. `previewUrl` is a transient blob:// for the
-   *  composer thumbnail row — revoked when the image is removed. */
-  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+   *  composer thumbnail row — revoked when the image is removed. Kept per
+   *  conversation like the text draft: opening another one and coming back
+   *  finds them again. */
+  const [pendingImages, setPendingImages] = useComposerImages(draftOwner);
   /** Read by the add callbacks to know what the message already carries,
    *  without recreating them at every change. */
   const pendingImagesRef = useRef<PendingImage[]>([]);
@@ -1721,8 +1729,9 @@ export function ChatClient({
   /** Everything that is NOT an image: the model has no inline block for a
    *  PDF or a .pptx, so those travel as bytes the daemon writes to disk and
    *  the agent opens with its own tools. Same row also holds the long
-   *  clipboard pastes pulled out of the input. */
-  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+   *  clipboard pastes pulled out of the input. Kept per conversation, as the
+   *  images above. */
+  const [pendingFiles, setPendingFiles] = useComposerFiles(draftOwner);
   const pendingFilesRef = useRef<PendingFile[]>([]);
   pendingFilesRef.current = pendingFiles;
   /** Does the backend of the next turn take files other than images? Kept in a
@@ -2347,6 +2356,14 @@ export function ChatClient({
   const browserPanelOpen = useBrowserPanelOpen();
   const { dragging: widgetDragging, editing: layoutEditing, widgetsOf } = useWidgetHost();
   const appearance = useChatAppearance();
+  // The stored title only: a conversation nobody named yet shows no header,
+  // rather than the first line of its brief the rail falls back to.
+  const conversationTitle = useMemo(() => {
+    if (!currentMissionId) return '';
+    const row = [missions, missionPins, missionAncestors].flat().find((m) => m.id === currentMissionId);
+    return (row?.title ?? '').replace(/\s+/g, ' ').trim();
+  }, [currentMissionId, missions, missionPins, missionAncestors]);
+  useEffect(() => { onTitleChange?.(conversationTitle); }, [conversationTitle, onTitleChange]);
   // Physical order and collapse of the two columns. Collapsing a column is the
   // most useful gesture with the browser side panel open: with three columns
   // the chat no longer has the width of a real thread. Persisted by the daemon
@@ -2390,6 +2407,11 @@ export function ChatClient({
    * Starts true: a freshly opened conversation opens at its end.
    */
   const stickToBottom = useRef(true);
+  /** Re-arms autoscroll and covers the smooth jump so it never toggles the mobile header. */
+  const jumpToLatest = useCallback(() => {
+    stickToBottom.current = true;
+    programmaticUntil.current = performance.now() + 600;
+  }, []);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -6526,6 +6548,21 @@ export function ChatClient({
               <ThreadHandles onChange={(largeur, persist) => setThreadWidth(largeur, persist)} onReset={() => setThreadWidth(null)} />
             </div>
           )}
+          {appearance.showTitle && conversationTitle && (
+            <div className={cn(
+              'relative z-10 flex min-w-0 shrink-0 justify-center pt-1',
+              !dense && 'mx-auto w-[calc(100%-var(--chat-pad)*2)]',
+              !dense && !larg && 'max-w-[calc(var(--chat-col,780px)+48px)]',
+            )}>
+              <h2
+                title={conversationTitle}
+                data-testid="chat-conversation-title"
+                className="min-w-0 max-w-full truncate px-3 text-center text-[12.5px] font-medium text-muted-foreground"
+              >
+                {conversationTitle}
+              </h2>
+            </div>
+          )}
           <div ref={scrollRef} className={cn(
             // The bar appears under the pointer and nowhere else. Hidden
             // outright, it read cleanly but left no way to jump to a precise
@@ -6654,6 +6691,14 @@ export function ChatClient({
             </ChatDocumentHostProvider>
             </BlockResizeContext.Provider>
           </div>
+
+          <JumpToLatest
+            key={currentMissionId ?? 'fresh'}
+            scrollRef={scrollRef}
+            followSlack={FOLLOW_SLACK}
+            onJump={jumpToLatest}
+            compact={dense}
+          />
 
           {llmProgress && <LlmSwitchProgressBar progress={llmProgress} compact={dense} />}
 

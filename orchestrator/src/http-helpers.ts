@@ -26,8 +26,10 @@ import {
   type SkippedAttachment,
 } from './chat-attachments.js';
 import { defaultBackendName } from './backends/index.js';
+import { redirectIfStillDry, type FallbackTarget } from './backend-fallback.js';
 import { attachmentsRefusal } from './backends/capabilities.js';
 import { rejectIfDenied } from './users/identity.js';
+import { rejectIfAgentDenied } from './users/sharing-gate.js';
 import { launchErrorStatus, missionLaunchErrorBody } from './resources.js';
 import { isPrivilegedCaller, overrideAuthority, rejectOverride, type SpawnOverrides, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
 import { apiError } from './api-error.js';
@@ -130,6 +132,33 @@ export function spawnHasContent(body: Pick<SpawnBody, 'mission' | 'input' | 'pas
   return text.trim().length > 0 || carried(body.pasted) || carried(body.attachments);
 }
 
+/**
+ * Quota fallback for a fresh mission launched through the spawn route (#434).
+ * Wakes, tasks and `send` already move to the fallback when their backend is
+ * dry; without this, a spawn on a cooling-down backend was born
+ * failed/rate_limit. An explicit backend or model from the caller is never
+ * overridden (it keeps failing loudly), and a `none` rule or an unusable
+ * fallback leaves the launch as it was.
+ */
+export async function spawnFallbackTarget(
+  body: Pick<SpawnBody, 'backend_override' | 'model_override' | 'source_meta'>,
+  agentConfig: { backend?: string | null; model?: string | null } | null,
+  ownerUserId: string | null,
+): Promise<FallbackTarget | null> {
+  if (body.backend_override || body.model_override) return null;
+  const meta = body.source_meta && typeof body.source_meta === 'object'
+    ? body.source_meta as Record<string, unknown> : null;
+  const parent = typeof meta?.parent_mission_id === 'string' ? meta.parent_mission_id : null;
+  let seriesId: string | null = null;
+  try { seriesId = parent ? dbApi.seriesIdForMission(parent) : null; } catch { /* no series */ }
+  return redirectIfStillDry(agentConfig?.backend ?? defaultBackendName(), {
+    seriesId,
+    scope: 'orchestrator',
+    fromModel: agentConfig?.model ?? null,
+    ownerUserId,
+  });
+}
+
 const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
   if (rejectIfDenied(req, res, 'missions:spawn')) return;
   const body = req.body as SpawnBody;
@@ -160,6 +189,9 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
     res.status(403).json(apiError('orchestration_denied', `spawn refused: ${orchestrationRefusal}`, { detail: orchestrationRefusal }));
     return;
   }
+  // Project sharing: launching an agent of a project needs `launch` there; one
+  // of a project the caller may not see answers like an unknown agent.
+  if (rejectIfAgentDenied(req, res, agent, 'launch')) return;
   // secu-4: the body may widen what an admin granted to the target agent
   // (tools, MCP servers, backend). Checked BEFORE any side effect, against
   // that agent's own config — an override that stays inside it is a no-op.
@@ -225,6 +257,10 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
   // a spawn that did not happen frees the files.
   let started = false;
   try {
+    const redirect = await spawnFallbackTarget(body, agentConfig, ownerUserId);
+    if (redirect) {
+      console.warn(`[fallback] spawn ${agent} redirected to ${redirect.backend} (backend exhausted)`);
+    }
     await spawnAgent(agent, mission, source, {
       missionId,
       // 'resume_session_id' must be present on the parsed object to count as
@@ -236,9 +272,9 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
       extraSkills: body.extra_skills,
       extraMcpServers: body.extra_mcp_servers,
       extraAllowedTools: body.extra_allowed_tools,
-      modelOverride: body.model_override ?? null,
+      modelOverride: redirect?.model ?? body.model_override ?? null,
       reasoningEffort: body.reasoning_effort ?? null,
-      backendOverride: body.backend_override ?? null,
+      backendOverride: redirect?.backend ?? body.backend_override ?? null,
       // Owner BEFORE the child starts: the injected `TIMON_API_TOKEN` is
       // issued from `missions.owner_user_id` (M.5). Setting it after spawn
       // left the process running as the daemon.
