@@ -212,6 +212,46 @@ test('remove forgets the webhook secrets of the plugin and of the children it ta
 });
 
 /**
+ * A holder accepted THIS package acting for their account: removing it revokes
+ * every link it held, waiting or accepted, for the children it takes too, so a
+ * reinstallation (or another package under the id) starts with none. A
+ * pre-existing child and a stranger keep theirs.
+ */
+test('remove revokes the account links of the plugin and the children it takes, never anyone else\'s', async () => {
+  const { getAccountLinkRow, insertAccountLinkRequest } = await import('./account-links-store.js');
+  const { db } = await import('../db.js');
+  const f = fixture();
+  await addPlugin(WIDGET, f.root, { npm: f.npm, config: f.config });
+  await addPlugin(BUNDLE, f.root, { npm: f.npm, config: f.config });
+  const link = (pluginId: string, accepted: boolean) => {
+    const row = insertAccountLinkRequest({
+      pluginId, userId: randomUUID(), subject: 'peer', actions: ['missions.kill'], days: 7, reason: null, requestedBy: 'someone',
+    });
+    if (accepted) db.prepare(`UPDATE plugin_account_links SET state = 'active', accepted_by = user_id, accepted_at = ? WHERE id = ?`).run(Date.now(), row.id);
+    return row.id;
+  };
+  const bundle = link('example-bundle', true);
+  const page = link('example-page', false);
+  const widget = link('example-widget', true);
+  const stranger = link('someone-else', true);
+
+  const removed = await removePlugin('example-bundle', f.root, { npm: f.npm, config: f.config });
+  assert.deepEqual(removed.accountLinks.sort(), [`example-bundle/${bundle}`, `example-page/${page}`].sort());
+  assert.deepEqual(removed.accountLinksFailed, []);
+  for (const id of [bundle, page]) {
+    assert.equal(getAccountLinkRow(id)?.state, 'revoked');
+    assert.equal(getAccountLinkRow(id)?.end_reason, 'plugin_removed');
+  }
+  assert.equal(getAccountLinkRow(widget)?.state, 'active', 'a pre-existing child keeps its own');
+  assert.equal(getAccountLinkRow(stranger)?.state, 'active');
+
+  const alone = await removePlugin('example-widget', f.root, { npm: f.npm, config: f.config });
+  assert.deepEqual(alone.accountLinks, [`example-widget/${widget}`]);
+  assert.equal(getAccountLinkRow(stranger)?.state, 'active');
+  cleanup(f);
+});
+
+/**
  * TODO #659: a vault grant `agent:plugin:<id>` names the id, not the package.
  * Removing the plugin withdraws it — for the children it takes too — so that a
  * package republished under the same id, by anyone, reads nothing it was not
