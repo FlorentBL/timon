@@ -218,15 +218,19 @@ Cua Driver only does the work. Everything that decides what an agent may do stay
 
 ### Install Cua Driver
 
-Version **0.73.7 or newer** is required. Timon looks for the program in the folders where its installer puts it, and in the file named by the `TIMON_CUA_DRIVER` environment variable.
+Version **0.73.7 or newer** is required. The simplest way is the setup card of the desktop app: press **Install Cua Driver**. Timon then runs Cua's official installer for your system, with Cua's own connection to other agents and its post-install test turned off, and switches its usage statistics off. Nothing is installed before you press the button.
+
+You do not have to keep a terminal open or start anything yourself: Timon starts the Cua Driver background process when an agent needs it, and starts it again if it stops. On macOS it opens it through `CuaDriver.app`, so the permissions belong to Cua Driver.
+
+If you prefer to install it yourself, or if the card reports that the installer did not finish, run the official installer:
 
 | System | Install | Where Timon looks |
 |---|---|---|
 | macOS | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, which installs `CuaDriver.app` | `/Applications/CuaDriver.app`, `~/Applications/CuaDriver.app`, `~/.local/bin/cua-driver` |
-| Windows | Follow the Windows instructions in the [Cua repository](https://github.com/trycua/cua) | `%LOCALAPPDATA%\Programs\cua-driver`, `%LOCALAPPDATA%\cua-driver`, `%USERPROFILE%\.local\bin` |
-| Linux | Follow the Linux instructions in the [Cua repository](https://github.com/trycua/cua) | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
+| Windows | In PowerShell: `irm https://cua.ai/driver/install.ps1 \| iex` | `%LOCALAPPDATA%\Programs\cua-driver`, `%LOCALAPPDATA%\cua-driver`, `%USERPROFILE%\.local\bin` |
+| Linux | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"` | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
 
-To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
+The program can also be named by the `TIMON_CUA_DRIVER` environment variable. To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, press **Update Cua Driver** on the card, or run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
 
 ### Allow Cua Driver
 
@@ -236,7 +240,7 @@ To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, r
 | Windows | Nothing to grant. As elsewhere on Windows, an application running as administrator cannot be driven unless Cua Driver runs as administrator too. |
 | Linux | It depends on the desktop. Run `cua-driver doctor` on the machine: it lists what is missing. Wayland desktops have their own rules for capturing the screen; read the Linux guide with `cua-driver call --text get_guide '{"topic":"overview"}'`. |
 
-Timon does not install Cua Driver and does not approve its prompts for you.
+Timon installs Cua Driver only when you ask on the setup card, and never approves its permission prompts for you.
 
 ### Limits on Linux (GNOME, X11)
 
