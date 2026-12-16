@@ -929,6 +929,29 @@ test('a minimising whose call went away cannot be approved afterwards', async ()
   assert.equal(calls.length, before);
 });
 
+test('minimising Timon goes through the action rules: a deny rule refuses it before any card, any other decision keeps the card', async (t) => {
+  assert.equal(computerActionDecision('minimize_timon', {}, []), 'confirm', 'no rule: its own card is the confirmation');
+  assert.equal(computerActionDecision('minimize_timon', {}, [{ command: 'minimize_timon', decision: 'deny' }]), 'deny');
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'minimize_timon', decision: 'deny' }] } });
+  t.after(() => setConfig(original));
+  const before = calls.length;
+  const { status, json } = await post('minimize_timon');
+  assert.equal(status, 403);
+  assert.equal(json.code, 'computer_action_denied');
+  assert.equal(listPending().some((entry) => entry.tool_name === 'computer_minimize_timon'), false, 'no card for a refused action');
+  assert.equal(calls.length, before);
+
+  // A rule set to deny while the card is open wins over the person's yes.
+  setConfig({ ...original, computerUse: { actionRules: [] } });
+  const response = post('minimize_timon');
+  const card = await minimizeCard();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'minimize_timon', decision: 'deny' }] } });
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), true);
+  assert.equal((await response).json.code, 'computer_action_denied');
+  assert.equal(calls.length, before, 'nothing reached the desktop');
+});
+
 test('minimising Timon is refused in a mission nobody watches, to a person, the daemon, an anonymous caller and a token without a mission', async () => {
   const before = calls.length;
   const unattended = agentWith('computer-routine-min', { computer_use: true }, 'routine');

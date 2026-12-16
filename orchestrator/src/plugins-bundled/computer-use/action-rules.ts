@@ -40,6 +40,8 @@ export function computerActionDecision(command: string, args: Record<string, unk
     && (r.shortcut === undefined || shortcutOf(r.shortcut)?.name === shortcut?.name));
   if (rule) return rule.decision;
   if (!shortcut) {
+    // Its own person-only card is the confirmation; only a deny rule refuses it before that card.
+    if (command === 'minimize_timon') return 'confirm';
     // A coordinate, mark or element ID does not tell us what activating or changing it will do.
     if (command === 'a11y_action') return args.action === 'focus' || args.action === 'scroll_into_view' ? 'allow' : 'deny';
     // Native typing can translate these into the same key events as Enter and Space.

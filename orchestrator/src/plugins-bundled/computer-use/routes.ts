@@ -519,9 +519,16 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
           const name = hostLabel(machine);
           refuse(apiError('computer_timon_minimize_remote', `Timon cannot be minimised on ${name} from here: ask the person at ${name} to move it out of the way, then try again.`, { machine: name }), 409);
         }
+        // The action rules apply here too; any decision but deny still ends on the person's own card.
+        if (computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
+          refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+        }
         await confirmMinimize(req, res, ctx);
-        // Computer use may have been turned off while the card was open.
+        // Computer use, or the rules, may have changed while the card was open.
         actorOf(req, command);
+        if (computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
+          refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+        }
         const done = await call('minimize_timon', {}, 'agent', { ...(scope ?? {}), ...(agent ? { agent } : {}) });
         const answer = minimizedNote(done);
         if (answer.minimized !== 0) minimizedBy.set(ctx.missionId, agent ?? ctx.agent);

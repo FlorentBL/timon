@@ -434,7 +434,7 @@ export const GoogleSchema = z.object({
 });
 
 const ComputerActionRuleSchema = z.object({
-  command: z.enum(['click', 'double_click', 'move', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app']),
+  command: z.enum(['click', 'double_click', 'move', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app', 'minimize_timon']),
   shortcut: z.string().trim().min(1).max(100).optional(),
   action: z.enum(['press', 'focus', 'set_value', 'select', 'expand', 'collapse', 'show_menu', 'scroll_into_view']).optional(),
   decision: z.enum(['allow', 'confirm', 'deny']),
