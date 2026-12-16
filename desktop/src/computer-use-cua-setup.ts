@@ -12,7 +12,7 @@
  *
  * Effects go through {@link CuaDeps}, so the tests run a scripted CLI.
  */
-import { CuaError, MIN_CUA_VERSION, cuaVersionAtLeast, findCuaDriver, parseCuaPermissions, parseCuaVersion, realCuaDeps, type CuaDeps, type CuaPermissions } from './computer-use-cua.js';
+import { CuaError, MIN_CUA_VERSION, cuaVersionAtLeast, findCuaDriver, parseCuaPermissions, parseCuaVersion, realCuaDeps, type CuaDeps, type CuaErrorCode, type CuaPermissions } from './computer-use-cua.js';
 
 export const CUA_INSTALL_SH_URL = 'https://cua.ai/driver/install.sh';
 export const CUA_INSTALL_PS1_URL = 'https://cua.ai/driver/install.ps1';
@@ -165,9 +165,11 @@ export interface CuaSetupSummary {
   screenRecording: boolean | null;
   ownerOk: boolean | null;
   ready: boolean;
+  /** Why the engine could not be used at its last try; absent while it answers or before any try. */
+  problem?: CuaEngineProblem;
 }
 
-export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platform): CuaSetupSummary {
+export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platform, problem: CuaEngineProblem | null = null): CuaSetupSummary {
   const p = state.permissions;
   const mac = platform === 'darwin';
   const grantsOk = !mac || (!!p && p.accessibility && p.screenRecording && p.owner !== 'other');
@@ -180,6 +182,57 @@ export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platfor
     accessibility: mac ? (p ? p.accessibility : false) : null,
     screenRecording: mac ? (p ? p.screenRecording : false) : null,
     ownerOk: mac && p ? p.owner !== 'other' : null,
-    ready: state.installed && state.versionOk && state.telemetry !== 'enabled' && grantsOk,
+    ready: state.installed && state.versionOk && state.telemetry !== 'enabled' && grantsOk && !problem,
+    ...(problem ? { problem } : {}),
   };
+}
+
+// ── Why the engine is down ──────────────────────────────────────────────────
+
+/**
+ * The last reason Cua Driver could not be used, kept by the service so that the agent and the setup card
+ * name the real cause (a binary not found, a version too old, a daemon that does not start) instead of a
+ * vague "not running".
+ */
+export interface CuaEngineProblem {
+  code: CuaErrorCode;
+  message: string;
+  hint?: string;
+  /** `absent`: every path the binary was looked for at. */
+  searched?: string[];
+}
+
+export function cuaEngineProblem(error: unknown): CuaEngineProblem {
+  if (!(error instanceof CuaError)) return { code: 'protocol', message: 'Cua Driver could not be prepared.' };
+  return {
+    code: error.code,
+    message: error.message,
+    ...(error.detail.hint ? { hint: error.detail.hint } : {}),
+    ...(error.detail.searched ? { searched: [...error.detail.searched] } : {}),
+  };
+}
+
+const SETUP_CARD = 'the Computer use setup card of the agent\'s settings, in the Timon desktop app';
+
+/**
+ * What an agent is told about the engine when a command needed it. Sentences, ending with a full stop; a
+ * request to the user that the agent can relay as it is. No problem known: the driver simply is not running.
+ */
+export function cuaProblemSentence(problem: CuaEngineProblem | null): string {
+  if (!problem) return 'Cua Driver is not running.';
+  switch (problem.code) {
+    case 'absent': {
+      const where = problem.searched?.length ? ` Looked for it at: ${problem.searched.join(', ')}.` : '';
+      return `Cua Driver is not installed: no cua-driver program was found.${where} `
+        + `Ask the user to press "Install Cua Driver" on ${SETUP_CARD}, or to set TIMON_CUA_DRIVER to the program's path.`;
+    }
+    case 'version':
+      return `${problem.message} Ask the user to press "Update Cua Driver" on ${SETUP_CARD}, or to run \`cua-driver update --apply\`.`;
+    case 'daemon_lost':
+    case 'timeout':
+      return `Cua Driver is installed, but its background process does not start or does not answer (${problem.message}). `
+        + 'Ask the user to run `cua-driver doctor` in a terminal: it says what is wrong.';
+    default:
+      return `Cua Driver cannot be used: ${problem.message}${problem.hint ? ` ${problem.hint}` : ''}`;
+  }
 }

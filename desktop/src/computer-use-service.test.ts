@@ -4,6 +4,7 @@ import { ComputerCommandError, parseComputerCommand, type AllowedApp } from './c
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 import { parseBundleId, type SystemCommand } from './computer-use-input.js';
+import { CuaError } from './computer-use-cua.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
 
@@ -574,6 +575,43 @@ test('Cua Driver setup: status carries the summary, gestures are a person\'s onl
   await run('cua_update', {}, 'human');
   await run('cua_grant', {}, 'human');
   assert.deepEqual(gestures, ['install', 'update', 'grant']);
+});
+
+test('Cua Driver setup: the card is told why the engine is down, and the cause clears once it answers', async () => {
+  const clock = { now: 1_000_000 };
+  let failure: CuaError | null = new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' });
+  const installed = { installed: true, binary: 'C:\\cua\\cua-driver.exe', version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, telemetry: 'disabled' as const, permissions: null };
+  const { run } = setup({
+    platform: 'win32', now: () => clock.now,
+    cua: { ready: async () => { if (failure) throw failure; return 'cua-driver'; }, session: () => { throw new Error('never reached'); } },
+    cuaSetup: { read: async () => installed, install: async () => {}, update: async () => {}, grant: async () => {} },
+  });
+  type Status = { engine?: string; cua?: { installed: boolean; ready: boolean; problem?: { code: string; message: string; hint?: string } } };
+  const down = await run('status', {}, 'human') as Status;
+  assert.equal(down.cua?.installed, true);
+  assert.equal(down.cua?.ready, false, 'installed but not answering is not ready');
+  assert.deepEqual(down.cua?.problem, { code: 'daemon_lost', message: 'Cua Driver daemon did not start.', hint: 'Run `cua-driver doctor`.' });
+  assert.equal(down.engine, undefined);
+
+  failure = null;
+  clock.now += 60_000;
+  const up = await run('status', {}, 'human') as Status;
+  assert.equal(up.engine, 'cua');
+  assert.equal(up.cua?.ready, true);
+  assert.equal(up.cua?.problem, undefined);
+});
+
+test('Cua Driver setup: a binary not found reaches the card with the folders searched', async () => {
+  const searched = ['/h/.local/bin/cua-driver', '/usr/local/bin/cua-driver', '/usr/bin/cua-driver'];
+  const { run } = setup({
+    platform: 'linux', env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' },
+    cua: { ready: async () => { throw new CuaError('absent', 'Cua Driver is not installed (no cua-driver binary found).', { searched }); }, session: () => { throw new Error('never reached'); } },
+    cuaSetup: { read: async () => ({ installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown' as const, permissions: null }), install: async () => {}, update: async () => {}, grant: async () => {} },
+  });
+  const status = await run('status', {}, 'human') as { cua?: { ready: boolean; problem?: { code: string; searched?: string[] } } };
+  assert.equal(status.cua?.ready, false);
+  assert.equal(status.cua?.problem?.code, 'absent');
+  assert.deepEqual(status.cua?.problem?.searched, searched);
 });
 
 test('Cua Driver setup: a failing gesture is a coded error, and a build without the port refuses', async () => {

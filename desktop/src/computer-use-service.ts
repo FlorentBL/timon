@@ -14,7 +14,7 @@ import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import { CuaError } from './computer-use-cua.js';
 import { drawMarks, type DrawnMark } from './computer-use-marks-draw.js';
-import { summariseCuaSetup, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
+import { cuaEngineProblem, cuaProblemSentence, summariseCuaSetup, type CuaEngineProblem, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
 import { AgentCursor, AgentDisplay, DEFAULT_CURSOR_SETTINGS, type AgentCursorSettings } from './computer-use-cua-cursor.js';
 import {
   appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindowEntries, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
@@ -26,7 +26,7 @@ import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type Exec, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
 import {
-  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
+  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaLaunchedWindows, cuaPackagedAumid, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
   type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
@@ -127,6 +127,8 @@ const ACTION_THUMB_TIMEOUT_MS = 2_000;
 const CUA_RETRY_MS = 15_000;
 /** `list_apps` is read at most this often: it names the bundle behind each process. */
 const CUA_APPS_TTL_MS = 30_000;
+/** How long a Store application has to show a window after Cua activated it (a cold start of Paint takes a few seconds). */
+const CUA_OPEN_WINDOW_MS = 10_000;
 /** What the Cua branch takes: the commands that read or act on another application's window. */
 const CUA_ROUTED = new Set(['list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'screenshot', 'move', 'click', 'double_click', 'drag', 'type', 'key', 'scroll']);
 
@@ -143,7 +145,11 @@ function cuaAim(command: ComputerCommand): { x: number; y: number } | null {
  * Why an application cannot be opened, for this system and this engine. Cua Driver lists and launches
  * applications on macOS only for now, and the usual path has no safe resolution of a launcher name elsewhere.
  */
-export function openUnsupportedMessage(platform: InputPlatform, cuaUp: boolean): string {
+export function openUnsupportedMessage(platform: InputPlatform, cuaUp: boolean, problem: CuaEngineProblem | null = null): string {
+  // A known cause is said as it is: "not running" sent a tester to start the daemon by hand when the binary was simply not found.
+  if (!cuaUp && problem) {
+    return `Opening an application needs Cua Driver, and it cannot be used. ${cuaProblemSentence(problem)} Until then, ask the user to open the application.`;
+  }
   if (platform === 'darwin') return 'Opening an application is unavailable: Cua Driver does not answer. Ask the user to open it.';
   const system = platform === 'win32' ? 'Windows' : 'Linux';
   return `Opening an application is not available on ${system} yet (${cuaUp ? 'Cua Driver cannot list or launch applications there' : 'Cua Driver is not running, and nothing else opens applications there'}). Ask the user to open it.`;
@@ -293,8 +299,10 @@ export class ComputerUseService {
   private cuaUp = false;
   /** When Cua last failed to start; 0 when it has not. */
   private cuaDownAt = 0;
+  /** Why Cua could not be used at its last try, so that refusals and the setup card name the cause; null once it answers. */
+  private cuaProblem: CuaEngineProblem | null = null;
   private cuaStates = new Map<string, CuaState>();
-  private cuaSetupCache: { at: number; summary: CuaSetupSummary } | null = null;
+  private cuaSetupCache: { at: number; state: CuaSetupState | null } | null = null;
 
   private readonly a11y: A11yBackend;
   /** Every system call: the injected executor. */
@@ -445,16 +453,20 @@ export class ComputerUseService {
     };
   }
 
-  /** The setup card's view of Cua Driver, read at most every few seconds: the reads run its CLI. */
+  /**
+   * The setup card's view of Cua Driver. Its install state is read at most every few seconds (the reads run its
+   * CLI); the engine's last problem is the live one, so a daemon that does not start shows at once.
+   */
   private async cuaSetupSummary(): Promise<CuaSetupSummary | null> {
     const port = this.deps.cuaSetup;
     if (!port) return null;
-    if (this.cuaSetupCache && this.now() - this.cuaSetupCache.at < CUA_SETUP_TTL_MS) return this.cuaSetupCache.summary;
-    let summary: CuaSetupSummary | null = null;
-    try { summary = summariseCuaSetup(await port.read(), this.deps.platform); } catch { /* an unreadable driver reads as absent below */ }
-    summary ??= summariseCuaSetup({ installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown', permissions: null }, this.deps.platform);
-    this.cuaSetupCache = { at: this.now(), summary };
-    return summary;
+    if (!this.cuaSetupCache || this.now() - this.cuaSetupCache.at >= CUA_SETUP_TTL_MS) {
+      let state: CuaSetupState | null = null;
+      try { state = await port.read(); } catch { /* an unreadable driver reads as absent below */ }
+      this.cuaSetupCache = { at: this.now(), state };
+    }
+    const state = this.cuaSetupCache.state ?? { installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown' as const, permissions: null };
+    return summariseCuaSetup(state, this.deps.platform, this.cuaProblem);
   }
 
   /** Install, update or grant: a person's gesture only, run once; the next status reads the result afresh. */
@@ -713,8 +725,9 @@ export class ComputerUseService {
    */
   private requireVirtualInput(app: AppIdentity | null): never {
     const name = app?.name || app?.exe || app?.bundle || 'This application';
+    const why = this.cuaProblem ? ` ${cuaProblemSentence(this.cuaProblem)}` : '';
     throw new ComputerCommandError(
-      `${name} is set to "Foreground, free pointer", but Cua Driver is not running, and nothing else can send events to one application. `
+      `${name} is set to "Foreground, free pointer", but Cua Driver ${this.cuaProblem ? 'cannot be used' : 'is not running'}, and nothing else can send events to one application.${why} `
       + 'Nothing was done, and the real pointer was not used instead. '
       + 'Ask the user to set this application to Foreground in the agent\'s allowed applications, then try again.',
       422, 'computer_virtual_input_unsupported', this.refusedApp(app, 'foreground'));
@@ -878,7 +891,7 @@ export class ComputerUseService {
       return await openApp(platform, this.exec, spec, app, sleep);
     } catch (error) {
       if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
-      if (error.kind === 'unsupported') throw new ComputerCommandError(openUnsupportedMessage(platform, this.cuaUp), 501, 'open_app_unsupported');
+      if (error.kind === 'unsupported') throw new ComputerCommandError(openUnsupportedMessage(platform, this.cuaUp, this.cuaProblem), 501, 'open_app_unsupported');
       if (error.kind === 'not_found') {
         throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
       }
@@ -1203,8 +1216,14 @@ export class ComputerUseService {
     const cua = this.deps.cua;
     if (!cua) return false;
     if (this.cuaDownAt && this.now() - this.cuaDownAt < CUA_RETRY_MS) return false;
-    try { await cua.ready(); this.cuaDownAt = 0; return true; }
-    catch { this.cuaDownAt = this.now() || 1; return false; }
+    try { await cua.ready(); this.cuaDownAt = 0; this.cuaProblem = null; return true; }
+    catch (error) { this.cuaDown(error); return false; }
+  }
+
+  /** Cua could not be used: wait before the next try, and keep why for the refusals and the setup card. */
+  private cuaDown(error: unknown): void {
+    this.cuaDownAt = this.now() || 1;
+    this.cuaProblem = cuaEngineProblem(error);
   }
 
   private cuaState(): CuaState {
@@ -1308,7 +1327,7 @@ export class ComputerUseService {
   private cuaFail(error: unknown, fallback: string): ComputerCommandError {
     const out = cuaCommandError(error, fallback, SCREEN_LOCKED_MESSAGE);
     if (out.code === 'computer_screen_locked') { this.screenLocked = true; this.publish(); }
-    if (error instanceof CuaError && (error.code === 'daemon_lost' || error.code === 'timeout')) this.cuaDownAt = this.now() || 1;
+    if (error instanceof CuaError && (error.code === 'daemon_lost' || error.code === 'timeout')) this.cuaDown(error);
     return out;
   }
 
@@ -1335,7 +1354,7 @@ export class ComputerUseService {
       }
     } catch (error) {
       // The driver went away before anything was sent: the usual path answers instead.
-      if (error instanceof CuaError && (error.code === 'absent' || error.code === 'version')) { this.cuaDownAt = this.now() || 1; this.cuaUp = false; return LEGACY; }
+      if (error instanceof CuaError && (error.code === 'absent' || error.code === 'version')) { this.cuaDown(error); this.cuaUp = false; return LEGACY; }
       if (error instanceof ComputerCommandError) {
         if (error.code === 'computer_screen_locked') { this.screenLocked = true; this.publish(); }
         throw error;
@@ -1435,16 +1454,38 @@ export class ComputerUseService {
       }
       mode = this.requireDrivable(identity, access, 'That application');
     }
+    const packaged = cuaPackagedAumid(found, this.deps.platform) !== null;
     const launched = (await state.session.call('launch_app', cuaLaunchArgs(found, this.deps.platform))).data;
-    const windows = parseCuaWindows({ windows: launched?.windows });
+    const pid = typeof launched?.pid === 'number' && launched.pid > 0 ? launched.pid : found.pid;
+    let windows = cuaLaunchedWindows(launched, pid, found.name);
+    if (packaged && !windows.length) windows = await this.cuaAwaitWindow(actor, state, found.name, pid);
     const windowId = windows[0]?.id;
     if (windowId) state.current = windowId;
     if (windows[0]) state.touched = windows[0];
-    const pid = typeof launched?.pid === 'number' ? launched.pid : found.pid;
     return {
-      name: typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
+      // Cua names a packaged launch by its activation id: the name the list gave is the one the agent knows.
+      name: !packaged && typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
       ...(pid ? { pid } : {}), ...(windowId ? { windowId } : {}), ...(mode === 'virtual' ? { virtual: true } : {}),
     };
+  }
+
+  /**
+   * A Store application's windows, once its activation answered without one. Windows may start it a moment after the
+   * activation returns, so a short wait for a window of its process stands between the call and the answer. No window
+   * in time, or no process at all: it did not start, and the agent is told so rather than "launched".
+   */
+  private async cuaAwaitWindow(actor: ComputerActor, state: CuaState, name: string, pid: number | undefined): Promise<CuaWindow[]> {
+    const failed = (): ComputerCommandError => new ComputerCommandError(`${name} could not be started: no window of it appeared.`, 502, 'app_launch_failed');
+    if (!pid) throw failed();
+    const clock: PollClock = { now: () => this.now(), sleep: this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))) };
+    const { found } = await pollUntil(clock, CUA_OPEN_WINDOW_MS, WAIT_FOR_POLL_MS, async () => {
+      const wins = parseCuaWindows((await state.session.call('list_windows')).data).filter((w) => w.pid === pid && w.onScreen);
+      return wins.length ? wins : null;
+    }, () => {
+      if (actor === 'agent' && this.stopped) throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
+    });
+    if (!found) throw failed();
+    return found;
   }
 
   /** The screen-size-independent part of `wait_for`: a window, the application in front, or an element, through Cua's reads. */

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CuaError, type CuaDeps } from './computer-use-cua.js';
-import { cuaInstallerCommand, grantCuaPermissions, installCua, readCuaSetup, readUpdate, summariseCuaSetup, updateCua } from './computer-use-cua-setup.js';
+import { cuaEngineProblem, cuaInstallerCommand, cuaProblemSentence, grantCuaPermissions, installCua, readCuaSetup, readUpdate, summariseCuaSetup, updateCua } from './computer-use-cua-setup.js';
 
 const BIN = '/Applications/CuaDriver.app/Contents/MacOS/cua-driver';
 
@@ -116,4 +116,28 @@ test('the summary is ready only with every grant on macOS, and needs none elsewh
   const linuxState = await readCuaSetup(fake({ platform: 'linux' }).deps);
   const linux = summariseCuaSetup(linuxState, 'linux');
   assert.equal(linux.accessibility, null);
+});
+
+test('an engine problem makes an installed driver not ready, and is carried as it is', async () => {
+  const state = await readCuaSetup(fake({ platform: 'win32' }).deps);
+  const problem = cuaEngineProblem(new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' }));
+  const summary = summariseCuaSetup({ ...state, installed: true, versionOk: true }, 'win32', problem);
+  assert.equal(summary.ready, false);
+  assert.deepEqual(summary.problem, { code: 'daemon_lost', message: 'Cua Driver daemon did not start.', hint: 'Run `cua-driver doctor`.' });
+  assert.equal(summariseCuaSetup({ ...state, installed: true, versionOk: true }, 'win32').problem, undefined);
+  assert.equal(cuaEngineProblem(new Error('boom')).code, 'protocol', 'an unexpected failure is never echoed');
+});
+
+test('each cause reads as its own sentence for the agent', () => {
+  assert.equal(cuaProblemSentence(null), 'Cua Driver is not running.');
+  const absent = cuaProblemSentence(cuaEngineProblem(new CuaError('absent', 'x', { searched: ['C:\\a\\cua-driver.exe', 'C:\\b\\cua-driver.exe'] })));
+  assert.match(absent, /no cua-driver program was found\. Looked for it at: C:\\a\\cua-driver\.exe, C:\\b\\cua-driver\.exe\./);
+  assert.match(absent, /"Install Cua Driver"/);
+  const version = cuaProblemSentence(cuaEngineProblem(new CuaError('version', 'Cua Driver 0.70.0 is older than the required 0.73.7.')));
+  assert.match(version, /^Cua Driver 0\.70\.0 is older than the required 0\.73\.7\. Ask the user to press "Update Cua Driver"/);
+  const lost = cuaProblemSentence(cuaEngineProblem(new CuaError('daemon_lost', 'Cua Driver daemon did not start.')));
+  assert.match(lost, /background process does not start or does not answer \(Cua Driver daemon did not start\.\)/);
+  assert.match(lost, /cua-driver doctor/);
+  const refused = cuaProblemSentence(cuaEngineProblem(new CuaError('refused', 'Cua Driver telemetry could not be switched off; refusing to use it.')));
+  assert.match(refused, /^Cua Driver cannot be used: Cua Driver telemetry could not be switched off/);
 });
