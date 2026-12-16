@@ -575,24 +575,60 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
   const [content, setContent] = useState('');
   const [original, setOriginal] = useState('');
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  // Editable only once the file is read: a keystroke before would be replaced
+  // by the read, and a failed read must never be saved over the file as empty.
+  const [read, setRead] = useState<'loading' | 'ready' | 'failed'>('loading');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The text still waiting for its delayed save, sent at once if the editor
+  // goes away first (another project, another view): leaving never drops it.
+  const pending = useRef<{ url: string; body: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setRead('loading');
     (async () => {
-      const r = await fetch(getUrl, { cache: 'no-store' });
-      const t = r.ok ? await r.text() : '';
-      if (cancelled) return;
-      setContent(t); setOriginal(t); setSaved('idle');
+      try {
+        const r = await fetch(getUrl, { cache: 'no-store' });
+        // 404: the file does not exist yet, an empty editor creates it.
+        if (!r.ok && r.status !== 404) throw new Error(String(r.status));
+        const t = r.ok ? await r.text() : '';
+        if (cancelled) return;
+        setContent(t); setOriginal(t); setSaved('idle'); setRead('ready');
+      } catch {
+        if (!cancelled) setRead('failed');
+      }
     })();
     return () => { cancelled = true; };
   }, [getUrl]);
 
+  useEffect(() => () => {
+    const left = pending.current;
+    pending.current = null;
+    if (!left) return;
+    void fetch(left.url, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: left.body })
+      .then(async (r) => { if (!r.ok) throw new Error(t('memoryPage.saveError', { title, error: await responseErrorMessage(r) })); })
+      .catch((e) => { toast.error(String((e as Error).message || e)); });
+  }, [title]);
+
   useEffect(() => {
-    if (content === original) return;
+    if (saved !== 'saving') return;
+    const hold = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', hold);
+    return () => { window.removeEventListener('beforeunload', hold); };
+  }, [saved]);
+
+  useEffect(() => {
+    if (content === original) {
+      // Typed back to the saved text: nothing is waiting any more.
+      pending.current = null;
+      setSaved((s) => (s === 'saving' ? 'idle' : s));
+      return;
+    }
+    pending.current = { url: putUrl, body: content };
     setSaved('saving');
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
+      pending.current = null;
       try {
         const r = await fetch(putUrl, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: content });
         if (!r.ok) throw new Error(t('memoryPage.saveError', { title, error: await responseErrorMessage(r) }));
@@ -607,14 +643,17 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
       <div className="mb-2 flex items-center gap-2">
         <span className="text-[12px] font-semibold">{title}</span>
         <span className="text-[10.5px] text-muted-foreground">
-          {saved === 'saving' ? t('memoryPage.saving') : saved === 'saved' ? t('memoryPage.saved') : saved === 'error' ? t('memoryPage.saveFailed') : ''}
+          {read === 'loading' ? t('memoryPage.loading') : read === 'failed' ? t('memoryPage.readFailed')
+            : saved === 'saving' ? t('memoryPage.saving') : saved === 'saved' ? t('memoryPage.saved') : saved === 'error' ? t('memoryPage.saveFailed') : ''}
         </span>
       </div>
       <div className="grid gap-px overflow-hidden rounded-lg border border-border md:grid-cols-2">
         <textarea
           value={content}
+          readOnly={read !== 'ready'}
           onChange={(e) => setContent(e.target.value)}
-          placeholder={placeholder}
+          // A file that could not be read is not "missing": no invitation to write it.
+          placeholder={read === 'ready' ? placeholder : undefined}
           spellCheck={false}
           /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50 [@media_(pointer:coarse)]:text-[16px]"
         />
