@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ComputerCommandError, parseComputerCommand, parseComputerRequest, type AllowedApp } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
+import { A11yError, type A11yActArgs, type A11yRawNode } from './computer-use-a11y.js';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 import { parseBundleId, type SystemCommand } from './computer-use-input.js';
 
@@ -77,6 +78,42 @@ test('a native pointer approval expires when its capture is replaced at the same
   calls.length = 0;
   await assert.rejects(run('confirmed_action', { ...request, approval }), { code: 'computer_action_target_changed' });
   assert.ok(calls.every(({ args }) => !args.at(4)?.includes('"t":"down"')));
+});
+
+const FIELD: A11yRawNode = { path: '0.0', role: 'textfield', name: 'Name', value: 'initial', enabled: true, actions: ['focus', 'set_value'] };
+const FIELD_WINDOW: A11yRawNode = { path: '0', role: 'window', name: 'Untitled', enabled: true, actions: [] };
+const writeField = { command: 'a11y_action', args: { id: '10:1#0.0', action: 'set_value', value: 'approved' } };
+
+test('a confirmed value write requests the native setter only and never focuses or types on failure', async () => {
+  const a11y = createFakeA11yBackend({ '10:1': [FIELD_WINDOW, FIELD] });
+  const attempts: A11yActArgs[] = [];
+  a11y.act = async (args) => {
+    attempts.push(args);
+    throw new A11yError('failed', 'The native setter refused.');
+  };
+  const { run, calls } = setup({ a11y });
+  const { approval } = await run('prepare_action', writeField) as { approval: string };
+  assert.deepEqual(attempts, []);
+  await assert.rejects(run('confirmed_action', { ...writeField, approval }), { code: 'a11y_failed' });
+  assert.deepEqual(attempts.map(({ action, noKeyboard }) => ({ action, noKeyboard })), [{ action: 'set_value', noKeyboard: true }]);
+  assert.ok(calls.every(({ args }) => !args.at(4)?.startsWith('[{"t":')));
+});
+
+test('a native control replaced at the same path invalidates approval without a fresh tree read', async () => {
+  const a11y = createFakeA11yBackend({ '10:1': [FIELD_WINDOW, FIELD] });
+  const { run } = setup({ a11y });
+  await run('a11y_tree', { windowId: '10:1' });
+  for (const nodes of [[{ ...FIELD }], [FIELD, { ...FIELD }]]) {
+    const { approval } = await run('prepare_action', writeField) as { approval: string };
+    a11y.setTree('10:1', [FIELD_WINDOW, ...nodes]);
+    await assert.rejects(run('confirmed_action', { ...writeField, approval }), { code: 'computer_action_target_changed' });
+    assert.deepEqual(a11y.acts, []);
+    assert.equal(a11y.reads.length, 1, 'the cached tree was never replaced');
+    a11y.setTree('10:1', [FIELD_WINDOW, FIELD]);
+  }
+  const { approval } = await run('prepare_action', writeField) as { approval: string };
+  assert.deepEqual(await run('confirmed_action', { ...writeField, approval }), { ok: true });
+  assert.equal(a11y.acts.length, 1);
 });
 
 test('a wide capture goes out with a reduced copy for the conversation card, a small one without', async () => {

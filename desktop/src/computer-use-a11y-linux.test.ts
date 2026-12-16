@@ -295,8 +295,10 @@ class _Acc:
     def __init__(self, spec, parent):
         self.spec, self.parent = spec, parent
         self.kids = [_Acc(child, self) for child in spec.get('children', [])]
+        self.path = spec.get('path')
+        self.app = type('Application', (), {'bus_name': ':1.23'})()
     def get_state_set(self): return _States(self.spec.get('states', ['SHOWING', 'VISIBLE', 'ENABLED']))
-    def get_interfaces(self): return ['Component']
+    def get_interfaces(self): return self.spec.get('interfaces', ['Component'])
     def get_role_name(self): return self.spec.get('role', 'push button')
     def get_name(self): return self.spec.get('name', '')
     def get_child_count(self): return len(self.kids)
@@ -311,6 +313,13 @@ class _Component:
     @staticmethod
     def get_extents(acc, coord):
         return _Rect(*acc.spec[coord.lower()])
+    @staticmethod
+    def grab_focus(acc): raise SystemExit('unexpected focus')
+class _EditableText:
+    @staticmethod
+    def set_text_contents(acc, text): return acc.spec['write']
+    @staticmethod
+    def insert_text(*args): raise SystemExit('unexpected insertion')
 class _Action:
     @staticmethod
     def get_n_actions(acc): return 0
@@ -319,13 +328,14 @@ class Atspi:
     StateType = _Names()
     Component = _Component
     Action = _Action
+    EditableText = _EditableText
     @staticmethod
     def get_desktop(index): return _DESKTOP
 _DESKTOP = _Acc(json.loads(os.environ['FAKE_ATSPI_DESKTOP']), None)
 `;
 
 /** Runs the embedded reader against the fake Atspi; null when python3 is not installed. */
-function readTree(desktop: unknown, request: Record<string, unknown>): { nodes: { name: string; bounds?: unknown }[] } | null {
+function readFake<T>(desktop: unknown, request: Record<string, unknown>): T | null {
   const { calls, backend } = setup({ ok: true });
   void backend.probe();
   const script = calls[0]!.args[1]!;
@@ -339,11 +349,35 @@ function readTree(desktop: unknown, request: Record<string, unknown>): { nodes: 
     });
     if (run.error) return null;
     assert.equal(run.status, 0, run.stderr.toString());
-    return JSON.parse(run.stdout.toString()) as { nodes: { name: string; bounds?: unknown }[] };
+    return JSON.parse(run.stdout.toString()) as T;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+const readTree = (desktop: unknown, request: Record<string, unknown>) => readFake<{ nodes: { name: string; bounds?: unknown }[] }>(desktop, request);
+
+test('AT-SPI checks the D-Bus object again and leaves focus alone when a confirmed write fails', (t) => {
+  const field = { name: 'Search', role: 'entry', path: '/test/field', interfaces: ['Component', 'EditableText'], write: false };
+  const makeWindow = (control = field) => ({ name: 'Calculator', path: '/test/window', children: [control] });
+  const desktop = (...windows: ReturnType<typeof makeWindow>[]) => ({ children: [{ pid: 1234, children: windows }] });
+  const path = { pid: 1234, path: '0.0' };
+  const prepared = readFake<{ identity: string }>(desktop(makeWindow()), { op: 'prepare', ...path });
+  if (!prepared) { t.skip('python3 is not installed'); return; }
+  assert.ok(prepared.identity);
+  const request = { ...path, op: 'act', action: 'set_value', value: 'sample', identity: prepared.identity, noKeyboard: true };
+  assert.deepEqual(readFake(desktop(makeWindow()), request), { error: 'failed' });
+  assert.deepEqual(readFake(desktop(makeWindow({ ...field, write: true })), request), { ok: true });
+  assert.deepEqual(readFake(desktop(makeWindow({ ...field, path: '/test/replacement', write: true })), request), { error: 'stale' });
+  assert.equal((readFake<{ error: string }>(desktop(makeWindow(), makeWindow()), request))?.error, 'stale');
+});
+
+test('the AT-SPI adapter sends the approval and keyboard restriction to its reader', async () => {
+  const { backend, calls } = setup({ ok: true, identity: 'native-object' });
+  assert.equal(await backend.prepareTarget({ windowId: '42', pid: 1234, path: '0.1' }), 'native-object');
+  assert.deepEqual(request(calls), { op: 'prepare', pid: 1234, title: 'Form', path: '0.1' });
+  await backend.act({ windowId: '42', path: '0.1', action: 'set_value', value: '', approval: { pid: 1234, identity: 'native-object' }, noKeyboard: true });
+  assert.deepEqual(request(calls), { op: 'act', pid: 1234, title: 'Form', path: '0.1', action: 'set_value', value: '', noKeyboard: true, identity: 'native-object' });
+});
 
 const display = { width: 1000, height: 1000, scaleFactor: 1 };
 const asTree = (out: A11yRawTree, args: { maxDepth: number; maxNodes: number; query?: string }) => buildTree({ id: '42', title: '', app: '' }, out, args, display, { width: 1000, height: 1000 });

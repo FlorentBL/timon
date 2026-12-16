@@ -68,7 +68,7 @@ function sameBox(a, b) {
 
 export const MAC_PICK_WINDOW_JS = `
 ${MAC_AX_WINDOW_JS}
-function pickWindow(app, pid, number) {
+function pickWindow(app, pid, number, strict) {
   const infos = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, 0))) || [];
   const box = (info) => info && info.kCGWindowBounds ? { x: info.kCGWindowBounds.X, y: info.kCGWindowBounds.Y, w: info.kCGWindowBounds.Width, h: info.kCGWindowBounds.Height } : null;
   const floating = infos.filter((info) => info.kCGWindowOwnerPID === pid && info.kCGWindowLayer !== 0).map(box);
@@ -79,6 +79,13 @@ function pickWindow(app, pid, number) {
   const targets = all.filter((w) => { const b = axBox(w); return !floating.some((f) => sameBox(f, b)); });
   if (targets.length === 0) return null;
   const mine = infos.find((info) => info.kCGWindowNumber === number);
+  if (strict) {
+    if (!mine || mine.kCGWindowOwnerPID !== pid || mine.kCGWindowLayer !== 0) return null;
+    const wanted = box(mine);
+    const windows = infos.filter((info) => info.kCGWindowOwnerPID === pid && info.kCGWindowLayer === 0 && sameBox(box(info), wanted));
+    const matches = targets.filter((w) => sameBox(axBox(w), wanted));
+    return windows.length === 1 && matches.length === 1 ? matches[0] : null;
+  }
   if (mine) {
     const wanted = box(mine);
     const byBox = targets.find((w) => sameBox(axBox(w), wanted));

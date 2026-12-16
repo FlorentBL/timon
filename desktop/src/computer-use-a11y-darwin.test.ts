@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createContext, runInContext } from 'node:vm';
 import { A11yError } from './computer-use-a11y.js';
 import { MAC_A11Y_SCRIPT, darwinA11yBackend, macRole } from './computer-use-a11y-darwin.js';
 import type { SystemCommand } from './computer-use-input.js';
@@ -76,4 +77,53 @@ test('act sends the value as data and maps the answers', async () => {
     (e: unknown) => e instanceof A11yError && e.kind === 'unsupported' && e.actions.join() === 'press',
   );
   await assert.rejects(setup('{"error":"failed","code":-25200}').backend.act({ windowId: '7:8', path: '0.1', action: 'press' }), (e: unknown) => e instanceof A11yError && e.kind === 'failed');
+});
+
+test('the AX worker compares live controls and refuses a replacement before the action', async () => {
+  const original = {};
+  const win = {};
+  let control = original;
+  let uniqueWindow = true;
+  let actions = 0;
+  const context = createContext({
+    ObjC: { import() {}, unwrap: (value: string) => value },
+    $: Object.assign((value: string) => value, {
+      AXUIElementCreateApplication() {}, AXUIElementSetAttributeValue() {},
+      AXUIElementGetPid(_element: unknown, owner: number[]) { owner[0] = 7; return 0; },
+      NSUUID: { UUID: { UUIDString: 'ax-ticket' } },
+      CFEqual: Object.is,
+    }),
+    Ref: () => [],
+    liveWindow: () => uniqueWindow ? win : null,
+    liveControl: () => control,
+    role: () => 'AXTextField',
+    apply: () => { actions++; return '{"ok":true}'; },
+  });
+  const { backend, calls } = setup('{"identity":"ax-ticket","ok":true}');
+  const identity = await backend.prepareTarget({ windowId: '7:8', pid: 7, path: '0.1' });
+  const value = 'caf\u00e9';
+  await backend.act({ windowId: '7:8', path: '0.1', action: 'set_value', value, approval: { identity, pid: 7 }, noKeyboard: true });
+  const prepare = calls[0]!.worker!;
+  const confirmed = calls[1]!.worker!;
+  assert.deepEqual(confirmed.args, prepare.args);
+  assert.deepEqual(JSON.parse(confirmed.input), { op: 'act', pid: 7, number: 8, path: '0.1', action: 'set_value', value, identity });
+  assert.match(confirmed.input, /^[\x00-\x7f]+$/);
+  runInContext(prepare.args[3]!, context);
+  runInContext('pickWindow = liveWindow; walk = liveControl; str = role; act = apply;', context);
+  const run = runInContext('((req, approvals) => runRequest(JSON.parse(req), approvals))', context) as (request: string, approvals?: Map<string, unknown>) => string;
+  const held = new Map<string, unknown>();
+  const stale = '{"error":"stale"}';
+  assert.equal(run(confirmed.input), stale, 'a one-shot process holds no approval');
+  assert.equal(run(prepare.input, held), '{"identity":"ax-ticket"}');
+  control = {};
+  assert.equal(run(confirmed.input, held), stale);
+  control = original;
+  run(prepare.input, held);
+  uniqueWindow = false;
+  assert.equal(run(confirmed.input, held), stale);
+  assert.equal(actions, 0);
+  uniqueWindow = true;
+  run(prepare.input, held);
+  assert.equal(run(confirmed.input, held), '{"ok":true}');
+  assert.equal(actions, 1);
 });

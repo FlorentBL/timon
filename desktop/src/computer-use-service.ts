@@ -10,7 +10,7 @@ import {
   COMPUTER_DEFAULT_MAX_WIDTH, ComputerCommandError, FRONT_WINDOW, type AllAppsScope, type RefusedApp, type AllowedApp, type ComputerActor, type ComputerUseMode, type ComputerCommand, type ComputerRequest, type PermissionKind, type ComputerUnavailableReason,
 } from './computer-use-protocol.js';
 import { clipToDisplay, imageToPoints, pointsToImage, screenshotSize, type DisplayInfo, type Frame, type ImageSize, type Region } from './computer-use-geometry.js';
-import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds, type A11yTree } from './computer-use-a11y.js';
+import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds, type A11yTargetApproval, type A11yTree } from './computer-use-a11y.js';
 import { MarkStaleError, resolveMark, selectMarks, type MarkSnapshot, type ScreenMark } from './computer-use-marks.js';
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
@@ -42,6 +42,7 @@ type ActionTarget = {
   engine: 'native' | 'driver';
   app: AppIdentity;
   window?: { id: string; pid?: number; title: string };
+  a11yApproval?: A11yTargetApproval;
   detail?: unknown;
 };
 type PreparedAction = {
@@ -903,13 +904,27 @@ export class ComputerUseService {
       throw new ComputerCommandError('Focusing an element would take the user\'s focus while the driver works in the background.', 422, 'a11y_action_unsupported');
     }
     const background = mode === 'background' || window !== undefined;
+    let a11yApproval: A11yTargetApproval | undefined;
+    if (this.confirmation === 'prepare') {
+      if (!entry.pid) throw actionTargetChanged();
+      try {
+        const identity = await this.a11y.prepareTarget({ ...target, pid: entry.pid });
+        a11yApproval = { pid: entry.pid, identity };
+      } catch { throw actionTargetChanged(); }
+    } else if (this.confirmation) {
+      a11yApproval = this.confirmation.target.a11yApproval;
+      if (!a11yApproval) throw actionTargetChanged();
+    }
     this.confirmTarget({ engine: window ? 'driver' : 'native', app, window: { id: entry.id, pid: entry.pid, title },
-      detail: { id, background } }, [marks, this.bounds.get(entry.id)]);
+      a11yApproval, detail: { id, background } }, [marks, this.bounds.get(entry.id)]);
     if (display) this.frameElement(display, target.windowId, target.path);
     try {
-      await this.a11y.act({ windowId: target.windowId, path: target.path, action: command.action, ...(command.value === undefined ? {} : { value: command.value }), ...(background ? { background: true } : {}) });
+      await this.a11y.act({ ...target, action: command.action, ...(command.value === undefined ? {} : { value: command.value }),
+        ...(background ? { background: true } : {}), ...(a11yApproval ? { approval: a11yApproval } : {}),
+        ...(a11yApproval && command.action === 'set_value' ? { noKeyboard: true } : {}) });
     } catch (error) {
-      if (background && command.action === 'set_value' && error instanceof A11yError && error.kind === 'failed') {
+      if (a11yApproval && error instanceof A11yError && (error.kind === 'target_changed' || error.kind === 'stale')) throw actionTargetChanged();
+      if (!a11yApproval && background && command.action === 'set_value' && error instanceof A11yError && error.kind === 'failed') {
         throw new ComputerCommandError('This field refused the value through accessibility, and an application allowed in the background only may not be typed into with the keyboard. Try another element, or ask the user to allow this application in the foreground mode.', 502, 'a11y_failed');
       }
       // Some toolkits refuse to write a field's text through accessibility (Chromium under Linux did,

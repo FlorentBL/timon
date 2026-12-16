@@ -15,6 +15,7 @@ import { WINDOWS_MSAA_LIB } from './computer-use-a11y-win32-msaa.js';
  */
 export const WINDOWS_UIA_LIB = WINDOWS_MSAA_LIB + String.raw`
 $script:uiaReady = $false
+$script:uiaApprovals = @{}
 function Initialize-TimonUia {
   if ($script:uiaReady) { return }
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -158,7 +159,7 @@ function Get-TimonMsaaTarget($msaa, $steps, [int]$k) {
   for ($m = $k + 1; $m -lt $steps.Length; $m++) { [void]$rest.Add([int]$steps[$m]) }
   return @{ msaaRoot = $msaa; steps = @($rest) }
 }
-function Get-TimonUiaElement($id, [string]$path) {
+function Get-TimonUiaElement($id, [string]$path, [bool]$strict = $false) {
   $el = Get-TimonUiaRoot $id
   if ($null -eq $el) { return $null }
   $steps = $path.Split('.')
@@ -166,13 +167,13 @@ function Get-TimonUiaElement($id, [string]$path) {
     $want = [int]$steps[$k]
     # The same choice as the walk: a Chromium web area whose MSAA root answers is an MSAA path.
     if (Test-TimonChromiumWebArea $el) {
-      $msaa = Get-TimonMsaaRoot $el
+      $msaa = Get-TimonMsaaRoot $el $strict
       if ($null -ne $msaa) { return (Get-TimonMsaaTarget $msaa $steps $k) }
     }
     $first = Get-TimonUiaFirstChild $el
     if ($null -eq $first) {
       # No UIA children: the rest of the path, if any, is an MSAA path under this web area.
-      $msaa = Get-TimonMsaaRoot $el
+      $msaa = Get-TimonMsaaRoot $el $strict
       if ($null -eq $msaa) { return $null }
       return (Get-TimonMsaaTarget $msaa $steps $k)
     }
@@ -190,11 +191,55 @@ function Invoke-TimonUiaTree($q) {
   Add-TimonUiaNode $root '0' 0 $state
   return @{ truncated = $state.truncated; nodes = @($state.nodes) }
 }
-function Invoke-TimonUiaAct($q) {
+function Invoke-TimonA11yTarget($q) {
   Initialize-TimonUia
-  $el = Get-TimonUiaElement $q.id ([string]$q.path)
+  $prepare = $q.q -eq 'a11y_prepare'
+  if ($prepare -and -not $script:timonPersistent) { return @{ stale = $true } }
+  $held = $null
+  if ($null -ne $q.identity) {
+    $held = $script:uiaApprovals[[string]$q.identity]
+    $script:uiaApprovals.Remove([string]$q.identity)
+    if ($null -eq $held -or $held.until -le [DateTime]::UtcNow) { return @{ stale = $true } }
+  }
+  $strict = $prepare -or $null -ne $held
+  if ($strict -and [TimonInput]::Pid([long]$q.id) -ne [int]$q.pid) { return @{ stale = $true } }
+  try { $el = Get-TimonUiaElement $q.id ([string]$q.path) $strict }
+  catch [System.Windows.Automation.ElementNotAvailableException] { return @{ stale = $true } }
   if ($null -eq $el) { return @{ stale = $true } }
-  if ($el -is [hashtable]) { return Invoke-TimonMsaaAct $q $el.msaaRoot $el.steps }
+  $msaa = $el -is [hashtable]
+  if ($msaa) {
+    $el = [TimonMsaa]::Resolve($el.msaaRoot, [int[]]@($el.steps))
+    if ($null -eq $el) { return @{ stale = $true } }
+  }
+  if ($prepare) {
+    if ($msaa -and $el.Id -ne 0) { return @{ stale = $true } }
+    if (-not $msaa -and $el.GetRuntimeId().Length -eq 0) { return @{ stale = $true } }
+    $now = [DateTime]::UtcNow
+    foreach ($key in @($script:uiaApprovals.Keys)) {
+      if ($script:uiaApprovals[$key].until -le $now) { $script:uiaApprovals.Remove($key) }
+    }
+    if ($script:uiaApprovals.Count -ge 64) { return @{ stale = $true } }
+    $id = [Guid]::NewGuid().ToString()
+    $script:uiaApprovals[$id] = @{ el = $el; msaa = $msaa; until = $now.AddSeconds(45) }
+    return @{ identity = $id }
+  }
+  if ($null -ne $held) {
+    if ($held.msaa -ne $msaa) { return @{ stale = $true } }
+    if ($msaa) {
+      if (-not [TimonMsaa]::SameControl($held.el, $el)) { return @{ stale = $true } }
+    } else {
+      # A RuntimeId can be reused. Require the original reference to still answer a live query.
+      try {
+        [void]$held.el.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::ProcessIdProperty)
+        if (-not $held.el.Equals($el)) { return @{ stale = $true } }
+      } catch { return @{ stale = $true } }
+    }
+    if ($held.until -le [DateTime]::UtcNow) { return @{ stale = $true } }
+  }
+  if ($msaa) { return Invoke-TimonMsaaAct $q $el }
+  return Invoke-TimonUiaAct $q $el
+}
+function Invoke-TimonUiaAct($q, $el) {
   $possible = Get-TimonUiaActions $el
   $unsupported = @{ unsupported = $true; actions = @($possible) }
   try {

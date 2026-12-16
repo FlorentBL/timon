@@ -9,7 +9,7 @@
  * (xdotool) and client-side shadow (xprop) place the elements of toolkits that only know positions
  * inside their window, as GTK4 does.
  */
-import { A11yError, type A11yActArgs, type A11yBackend, type A11yCheck, type A11yRawTree, type A11yTreeArgs } from './computer-use-a11y.js';
+import { A11yError, requireA11yIdentity, type A11yActArgs, type A11yBackend, type A11yCheck, type A11yRawTree, type A11yTargetPath, type A11yTreeArgs } from './computer-use-a11y.js';
 import type { SystemCommand } from './computer-use-input.js';
 import type { Exec } from './computer-use-windows.js';
 
@@ -209,6 +209,10 @@ def find_window(req, seen):
             names.append(win.get_name() or '')
         seen.append({'app': app.get_name() or '', 'pid': app_pid(app), 'frames': names[:8]})
     exact = [f for f in frames if title and (f[1].get_name() or '') == title]
+    if req.get('op') == 'prepare' or 'identity' in req:
+        # A confirmation cannot use the ordinary title or foreground heuristics.
+        matches = [win for app, win in exact if app_pid(app) == pid]
+        return matches[0] if len(matches) == 1 else None
     if exact:
         for app, win in exact:
             if pid is not None and app_pid(app) == pid:
@@ -242,6 +246,17 @@ def at_path(win, path):
         if acc is None:
             return None
     return acc
+
+def native_identity(win, acc):
+    try:
+        if has(acc.get_state_set(), Atspi.StateType.DEFUNCT):
+            return None
+        window_bus, object_bus = win.app.bus_name, acc.app.bus_name
+        if not window_bus or not window_bus.startswith(':') or not object_bus or not object_bus.startswith(':') or not win.path or not acc.path:
+            return None
+        return json.dumps([window_bus, win.path, object_bus, acc.path], separators=(',', ':'))
+    except Exception:
+        return None
 
 # What a name or a value keeps: the tree caps text at 200 characters, one more marks the cut.
 CLIP = 201
@@ -360,7 +375,7 @@ def walk(win, max_depth, max_nodes, query=None, deadline_ms=10000, max_visits=10
         out['timedOut'] = True
     return out
 
-def write_text(acc, text, background=False):
+def write_text(acc, text, no_focus=False):
     """EditableText.set_text_contents first; when the toolkit refuses, focus the field and replace
     its text by deleting then inserting."""
     try:
@@ -368,7 +383,7 @@ def write_text(acc, text, background=False):
             return True
     except Exception:
         pass
-    if background:
+    if no_focus:
         # Moving the focus could raise the window over the user's work.
         return False
     try:
@@ -383,6 +398,10 @@ def write_text(acc, text, background=False):
 def act(win, req):
     acc = at_path(win, req['path'])
     if acc is None:
+        return {'error': 'stale'}
+    if req['op'] == 'prepare':
+        return {'identity': native_identity(win, acc)}
+    if 'identity' in req and native_identity(win, acc) != req['identity']:
         return {'error': 'stale'}
     action = req['action']
     parent = acc.get_parent()
@@ -401,7 +420,7 @@ def act(win, req):
     elif action == 'focus':
         ok = Atspi.Component.grab_focus(acc)
     elif action == 'set_value':
-        ok = write_text(acc, req.get('value') or '', bool(req.get('background')))
+        ok = write_text(acc, req.get('value') or '', bool(req.get('background') or req.get('noKeyboard') or 'identity' in req))
     elif action == 'select':
         index = acc.get_index_in_parent()
         if 'Selection' in parent_ifaces:
@@ -475,6 +494,12 @@ export function linuxA11yBackend(exec: Exec): A11yBackend {
     return ref;
   }
 
+  async function approvedWindowRef(windowId: string, pid: number) {
+    const ref = await windowRef(windowId);
+    if (ref.pid !== pid || !ref.title) throw new A11yError('target_changed', 'The accessibility window could not be identified.');
+    return ref;
+  }
+
   /**
    * Where the window sits, for the toolkits that give element positions only relative to it (GTK4):
    * its X11 geometry, and the client-side shadow drawn inside it. Each part is left out when unread;
@@ -538,9 +563,17 @@ export function linuxA11yBackend(exec: Exec): A11yBackend {
       if (!Array.isArray(out.nodes)) throw new A11yError('failed', 'The accessibility reader answered something unreadable.');
       return { truncated: out.truncated === true || out.timedOut === true, nodes: out.nodes as A11yRawTree['nodes'], ...(out.timedOut === true ? { timedOut: true } : {}) };
     },
+    async prepareTarget({ windowId, pid, path }: A11yTargetPath): Promise<string> {
+      const out = await run({ op: 'prepare', ...await approvedWindowRef(windowId, pid), path });
+      return requireA11yIdentity(out.identity);
+    },
     async act(args: A11yActArgs): Promise<void> {
-      const ref = await windowRef(args.windowId);
-      refuse(await run({ op: 'act', ...ref, path: args.path, action: args.action, ...(args.value === undefined ? {} : { value: args.value }), ...(args.background ? { background: true } : {}) }));
+      const ref = args.approval ? await approvedWindowRef(args.windowId, args.approval.pid) : await windowRef(args.windowId);
+      const out = await run({ op: 'act', ...ref, path: args.path, action: args.action,
+        ...(args.value === undefined ? {} : { value: args.value }), ...(args.background ? { background: true } : {}),
+        ...(args.noKeyboard ? { noKeyboard: true } : {}), ...(args.approval ? { identity: args.approval.identity } : {}) });
+      refuse(out);
+      if (out.ok !== true) throw new A11yError('failed', 'The accessibility action failed.');
     },
   };
 }
