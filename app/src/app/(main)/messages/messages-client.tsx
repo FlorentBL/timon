@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Copy, Search, X } from 'lucide-react';
 import {
@@ -308,8 +308,12 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
   // usually sits in the other agent's inbox). `null` = looked up, not found.
   const [parent, setParent] = useState<{ id: string; msg: Message | null } | null>(null);
 
+  // Only the latest read may fill the list: an answer for an inbox or a filter
+  // left behind (or an older poll) that comes back late is dropped.
+  const latestRead = useRef(0);
   const fetchMessages = useCallback(async () => {
     if (!agent) return;
+    const read = ++latestRead.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams({ to: agent, limit: '200' });
@@ -317,11 +321,11 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
       const r = await fetch(`/api/ui/messages?${qs.toString()}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = (await r.json()) as { messages?: Message[] };
-      setMessages(j.messages ?? []);
+      if (read === latestRead.current) setMessages(j.messages ?? []);
     } catch (err) {
-      toast.error((err as Error).message);
+      if (read === latestRead.current) toast.error((err as Error).message);
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [agent, status]);
 
