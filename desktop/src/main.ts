@@ -1194,7 +1194,8 @@ function openLayout(url: string, begin: 'service' | 'interface'): void {
 }
 
 function showWindow(url: string): void {
-  if (releasePending) { releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
+  // Within its first 200 ms the frame is not open yet: the click opens it at once.
+  if (releasePending) { startupFrame?.show(); releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
   if (updateWindow) { updateWindow.window.show(); updateWindow.window.focus(); return; }
   openPendingLink();
   standalone?.resume();
@@ -1339,7 +1340,8 @@ function buildTray(cfg: DesktopConfig, uiUrl: string): void {
 /** "About Timon" (TODO #582): version and the speech-model licences, opened by the tray, the macOS menu bar or Settings › System. */
 function openAbout(): void {
   // The menu bar exists before the release is verified, and no other window opens until then (TODO #439).
-  if (releasePending) { releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
+  // Within its first 200 ms the frame is not open yet: the click opens it at once.
+  if (releasePending) { startupFrame?.show(); releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
   showAboutWindow({
     version: app.getVersion(),
     electron: process.versions.electron ?? '',
