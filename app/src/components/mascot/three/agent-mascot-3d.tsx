@@ -18,6 +18,7 @@ import { isMascotState, STATES, type MascotState } from '../mascot-states';
 import { baseExpression } from './eyes';
 import type { Mascot3DEngine } from './engine';
 import { createSim, fpsFor, settle } from './sim';
+import { watchOnScreen } from '../use-on-screen';
 import { createTile, drawFlat, mascot3DEngine, mascot3DEngineNow, tilePixels, type Tile } from './tile';
 
 /** The whole head only; `fit` is ignored too: the camera always frames the head with its accessory. */
@@ -75,7 +76,11 @@ export function AgentMascot3D({
   const flat = useRef(paintFlat);
   flat.current = paintFlat;
 
-  // Mount: one tile per canvas, registered with the engine for its lifetime.
+  // Mount: one tile per canvas, registered with the engine while its canvas is on screen. A list of hundreds
+  // of heads (the conversation rail) otherwise has the engine draw every one of them on the main thread, the
+  // ones scrolled out of view included, right when a chat opens and the person starts typing. Off screen, a
+  // head keeps the bitmap it has and costs nothing; back on screen, it is drawn again. A screen that copies
+  // heads it keeps out of view (`data-mascot-offscreen`, the onboarding's avalanche) has them all drawn.
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -85,10 +90,24 @@ export function AgentMascot3D({
     tileRef.current = t;
     apply.current(t, true);
     let gone = false;
+    let onScreen = true;
+    const sync = (): void => {
+      const e = engineRef.current;
+      if (!e) return;
+      if (onScreen) e.add(t);
+      else e.remove(t);
+    };
+    const stopWatching = canvas.closest('[data-mascot-offscreen]') ? null : watchOnScreen(canvas, (visible) => {
+      if (visible === onScreen) return;
+      onScreen = visible;
+      sync();
+    });
+    // Watched: nothing is drawn before the observer's first report, which comes with the next frame.
+    if (stopWatching) onScreen = false;
     const attach = (e: Mascot3DEngine | null): void => {
       if (gone || !e) return;
       engineRef.current = e;
-      e.add(t);
+      sync();
     };
     const now = mascot3DEngineNow();
     if (now) attach(now);
@@ -98,6 +117,7 @@ export function AgentMascot3D({
     }
     return () => {
       gone = true;
+      stopWatching?.();
       engineRef.current?.remove(t);
       engineRef.current = null;
       tileRef.current = null;

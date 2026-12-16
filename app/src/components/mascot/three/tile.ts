@@ -117,6 +117,12 @@ export function mascot3DEngine(): Promise<Mascot3DEngine | null> {
   return engine;
 }
 
+/** Stands an engine in for the real one (a test DOM has no WebGL2); `null` forgets it. */
+export function setMascot3DEngineForTests(e: Mascot3DEngine | null): void {
+  ready = e;
+  engine = e ? Promise.resolve(e) : null;
+}
+
 /** The engine if it is already up, without loading anything: a mascot mounted after the first skips the flat head. */
 export function mascot3DEngineNow(): Mascot3DEngine | null {
   return ready;
