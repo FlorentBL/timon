@@ -70,7 +70,7 @@ export const API_AREAS = [
   'mcp', 'mcp-apps', 'memory', 'messages', 'mission-titles', 'missions', 'native-browser', 'nav', 'navigate', 'notifications',
   'onboarding', 'orchestrator', 'partners', 'permissions', 'pipelines', 'plugin-connections', 'plugins', 'prefs', 'project-todo',
   'projects', 'push', 'remote-access', 'roles', 'routines', 'secrets', 'series', 'settings', 'setup', 'skill-attachments',
-  'skill-weights', 'skills', 'standalone-apps', 'stats', 'stop', 'stream', 'tasks', 'teams', 'telemetry', 'terminal', 'todo-outcomes',
+  'skill-weights', 'skills', 'standalone-apps', 'stats', 'stop', 'stream', 'subagents', 'tasks', 'teams', 'telemetry', 'terminal', 'todo-outcomes',
   'trace', 'triggers', 'ui-documents', 'update', 'updates', 'uploads', 'usage', 'users', 'vault', 'video-factory',
   'webui-access', 'widgets', 'workflows', 'workspaces', 'other',
 ] as const;

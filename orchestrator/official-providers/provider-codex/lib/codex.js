@@ -637,9 +637,18 @@ export function createCodexProvider(services, log) {
             }
             const { scratch, authSource } = await ensureCodexHome(opts, profile, { useAuthFile: !apiKey && !profile.providerConfig, accountAuth });
             const imagePaths = writeTurnImages(scratch, opts.images);
-            remember(opts.missionId, { home: scratch.path, since: Date.now(), authSource });
+            remember(opts.missionId, { home: scratch.path, since: Date.now(), authSource, minimalContext: opts.minimalContext });
             await assertCliVersion(profile.cmd, profile.minCliVersion);
             const args = ['exec', '--json', '--skip-git-repo-check'];
+            if (opts.minimalContext) {
+                args.push('--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'project_doc_max_bytes=0',
+                    '-c', 'forced_login_method="chatgpt"', '-c', 'memories.use_memories=false', '-c', 'memories.generate_memories=false',
+                    '--disable', 'multi_agent', '--disable', 'goals', '--disable', 'hooks');
+                if (opts.outputSchema) {
+                    scratch.writeFile('output-schema.json', JSON.stringify(opts.outputSchema));
+                    args.push('--output-schema', scratch.resolve('output-schema.json'));
+                }
+            }
             // exec-level options: they must come before the `resume` subcommand.
             if (opts.readOnlyTools) {
                 // No shell, no write and no file read, whatever the agent's mode: the read-only sandbox
@@ -828,6 +837,9 @@ export function createCodexProvider(services, log) {
             /** Forgets what is held in memory for the mission. The per-mission folder (config.toml + rollout)
              *  is the daemon's: it outlives a kill, so the thread stays resumable (TIM-0111). */
             dispose(missionId) {
+                const turn = turns.get(missionId);
+                // Disposable launches skip enrichment and remove the home as soon as the process exits.
+                if (turn?.minimalContext) returnSignIn(turn.home, turn.authSource);
                 turns.delete(missionId);
             },
             /** A turn's `result` gains the context snapshot its summed usage cannot give: `context_tokens`

@@ -16,6 +16,27 @@ import { manifestBackend } from './manifest.js';
  */
 export const NO_TOOLS_ARGS = Object.freeze(['--tools=', '--strict-mcp-config']);
 
+const STRUCTURED_OUTPUT_TOOL = 'StructuredOutput';
+
+function minimalArgs(opts, scratch) {
+    scratch.writeFile('system-prompt.md', opts.systemPrompt);
+    scratch.writeFile('mcp-config.json', '{"mcpServers":{}}');
+    scratch.writeFile('minimal-settings.json', JSON.stringify({
+        disableClaudeAiConnectors: true,
+        disableAllHooks: true,
+        autoMemoryEnabled: false,
+        forceLoginMethod: 'claudeai',
+    }));
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+        '--append-system-prompt-file', scratch.resolve('system-prompt.md'),
+        '--setting-sources=', '--settings', scratch.resolve('minimal-settings.json'),
+        '--no-session-persistence', '--disable-slash-commands', '--max-turns', '1', '--permission-mode', 'plan',
+        ...NO_TOOLS_ARGS, '--mcp-config', scratch.resolve('mcp-config.json'), '--model', opts.cfg.model];
+    if (opts.outputSchema)
+        args.push('--json-schema', JSON.stringify(opts.outputSchema));
+    return args;
+}
+
 /**
  * The agent's extra folders (`opts.extraDirs`, checked by the daemon) as Claude reads them:
  * `--add-dir` for each, so its tools reach the folder without a card, and for a `read` one an
@@ -487,9 +508,17 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
-        const spawnEnv = withToolSearchEnv(withThinkingEnv(env, thinking.env));
+        // A minimal-context launch (a tool-free sub-agent) runs on the subscription only, with no tool and no MCP server.
+        const spawnEnv = opts.minimalContext ? {
+            ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+            ...(opts.maxOutputTokensPerRequest !== undefined ? {
+                CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
+            } : {}),
+        } : withToolSearchEnv(withThinkingEnv(env, thinking.env));
         // After the environment: the endpoint it names decides the toolset of the `timon` server and the connectors.
-        const args = await buildArgs(opts, thinking.args, { toolset: claudeToolset(spawnEnv), thirdParty: thirdPartyEndpoint(spawnEnv) });
+        const args = opts.minimalContext
+            ? minimalArgs(opts, await services.scratch.mission(opts))
+            : await buildArgs(opts, thinking.args, { toolset: claudeToolset(spawnEnv), thirdParty: thirdPartyEndpoint(spawnEnv) });
         if (opts.resumeSession)
             args.push('--resume', opts.resumeSession);
         // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
@@ -506,6 +535,7 @@ const legacy = {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
+            ...(opts.minimalContext && opts.outputSchema ? { structuredOutputTool: STRUCTURED_OUTPUT_TOOL } : {}),
             env: spawnEnv,
             initialStdin: streamJsonUser(opts.message, opts.images),
         };

@@ -46,6 +46,20 @@ const opts = (over: Partial<BuildSpawnOpts> = {}): BuildSpawnOpts => ({
 
 const THREAD = '019fc6ca-1a40-7dc3-86c1-c279fdd1b9ab';
 const row = (type: string, payload: unknown): string => JSON.stringify({ type, payload });
+
+test('a minimal launch ignores local context and requires subscription authentication', async () => {
+  const outputSchema = { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' } }, required: ['answer'] };
+  const spawn = await provider.launch(opts({ minimalContext: true, readOnlyTools: true, timonMcp: false, outputSchema }), PROFILE);
+  for (const arg of ['--ephemeral', '--ignore-user-config', '--ignore-rules', 'read-only', 'project_doc_max_bytes=0',
+    'forced_login_method="chatgpt"', 'memories.use_memories=false', 'memories.generate_memories=false', 'web_search=disabled',
+    'multi_agent', 'goals', 'hooks']) {
+    assert.ok(spawn.args.includes(arg), arg);
+  }
+  assert.ok(!spawn.args.includes('resume'));
+  assert.deepEqual(JSON.parse(readFileSync(spawn.args[spawn.args.indexOf('--output-schema') + 1]!, 'utf8')), outputSchema);
+  assert.match(spawn.initialStdin!, /sp.*m/s);
+  assert.equal(spawn.env?.CODEX_API_KEY, undefined);
+});
 const userMessage = (text: string): string => row('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const COMPACTED = row('compacted', { message: '', replacement_history: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'summary' }] }] });
 

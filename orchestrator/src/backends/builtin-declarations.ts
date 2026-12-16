@@ -109,6 +109,8 @@ export type BuiltinDeclarations = Omit<ProviderDeclarations, 'binary'> & {
    * unconfined. A security claim the product makes for its own code, so never a plugin's.
    */
   readonly readOnlyTools?: true;
+  /** The shipped CLI wrapper can start an ephemeral, subscription-only prompt. */
+  readonly minimalContext?: true;
   /** The vendor's installation page: what the onboarding links to when it cannot run an installer here. */
   readonly installDocs?: string;
   /**
@@ -171,6 +173,7 @@ const ProductBackendSchema = z.object({
   setupCard: z.object({ label: LABEL, order: z.number().int(), suggested: z.literal(true).optional() }).strict().optional(),
   modelBrands: z.array(z.object({ match: LABEL, brand: LABEL }).strict()).max(16).optional(),
   readOnlyTools: z.literal(true).optional(),
+  minimalContext: z.literal(true).optional(),
   installDocs: HTTPS_URL.optional(),
   updateCheck: z.object({
     latest: z.union([z.object({ npm: NPM_PACKAGE }).strict(), z.object({ text: HTTPS_URL }).strict()]),

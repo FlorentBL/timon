@@ -29,6 +29,25 @@ test('Claude keeps its persistent process, session controls, login and model con
   assert.deepEqual(definition.reasoning.controls, ['levels', 'budget', 'toggle']);
   assert.deepEqual(ctx.provider.runtime.check.definitionProblems(definition), []);
 });
+
+test('a minimal launch uses only the response instructions and prompt, with no tool or project setting source', async () => {
+  const launch = await dialect.buildSpawn({
+    agentName: 'test', missionId: 'minimal-claude-test', cfg: { model: 'haiku', cwd: scratch.path },
+    systemPrompt: 'Use JSON.', message: 'Return true.', resumeSession: null,
+    timonMcp: false, oneShot: true, readOnlyTools: true, minimalContext: true,
+  }, { id: 'claude', cmd: 'claude', env: {} });
+  for (const flag of ['--tools=', '--strict-mcp-config', '--setting-sources=', '--no-session-persistence', '--disable-slash-commands']) {
+    assert.ok(launch.args.includes(flag));
+  }
+  const file = (flag: string) => readFileSync(launch.args[launch.args.indexOf(flag) + 1]!, 'utf8');
+  assert.equal(file('--append-system-prompt-file'), 'Use JSON.');
+  assert.deepEqual(JSON.parse(file('--mcp-config')), { mcpServers: {} });
+  assert.deepEqual(JSON.parse(file('--settings')), {
+    disableClaudeAiConnectors: true, disableAllHooks: true, autoMemoryEnabled: false, forceLoginMethod: 'claudeai',
+  });
+  assert.match(launch.initialStdin!, /Return true\./);
+  assert.equal(launch.env?.ANTHROPIC_API_KEY, '');
+});
 test('fenced, Claude Code\'s own sandbox is kept off by command-line settings, which outrank the user\'s and the project\'s', () => {
   const declaration = { offArgs: ['--settings', '{"sandbox":{"enabled":false}}'] };
   assert.deepEqual(definition.permission.nestedSandbox, declaration);

@@ -108,6 +108,7 @@
           ],
           "seedsMainAgent": true,
           "readOnlyTools": true,
+          "minimalContext": true,
           "signInCommand": "codex login",
           "installDocs": "https://developers.openai.com/codex/cli",
           "updateCheck": {
