@@ -7814,8 +7814,8 @@ export const dbApi = {
     const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
     if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
     try {
-      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
-      if (typeof p.tool_name !== 'string') return null;
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown; person_only?: unknown };
+      if (typeof p.tool_name !== 'string' || p.person_only === true) return null;
       return {
         tool_name: p.tool_name, input: p.input,
         tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
