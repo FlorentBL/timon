@@ -224,13 +224,23 @@ export interface HistoryPrelude {
 
 const TODO_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskStop'] as const;
 
-/** Card requests and what settles them; ids are the payload's `id`. */
-const CARD_REQUESTS = ['permission_request', 'command_request', 'ui_document', 'layout_proposal', 'setup_avatar_request', 'secret_request', 'secret_opening', 'fence_refused', 'elicitation_request'] as const;
+/**
+ * Card requests and what settles them; ids are the payload's `id`, or its
+ * `run_id` for a disposable subagent (`plugins-bundled/missions/subagent-lifecycle.ts`):
+ * a run still going is not a card, but it is open state a reload must find
+ * the same way, and its finish settles it.
+ */
+const SUBAGENT_STARTED = 'subagent_started';
+const CARD_REQUESTS = ['permission_request', 'command_request', 'ui_document', 'layout_proposal', 'setup_avatar_request', 'secret_request', 'secret_opening', 'fence_refused', 'elicitation_request', SUBAGENT_STARTED] as const;
 const CARD_RESOLUTIONS = [
   'permission_resolved', 'permission_expired', 'permission_late_answered', 'command_request_resolved',
   'ui_document_resolved', 'layout_proposal_resolved', 'setup_avatar_answered',
   'secret_request_resolved', 'secret_opening_resolved', 'fence_grant_resolved', 'elicitation_resolved',
+  'subagent_finished',
 ] as const;
+/** SQL of a card's id: no card payload carries both keys. */
+const CARD_ID_SQL = `COALESCE(json_extract(payload, '$.id'), json_extract(payload, '$.run_id'))`;
+const cardId = (payload: Json | null): unknown => payload?.id ?? payload?.run_id;
 /** Updates that move a card without settling it. */
 const CARD_UPDATES = ['permission_timeout_adapted'] as const;
 const ANNOTATION_STATUS = 'annotation_status';
@@ -448,17 +458,20 @@ export function clearPreludeFolds(): void {
 
 /** Cards requested before `cut` and settled nowhere in the journal, with their updates. */
 function pendingCards(missionId: string, cut: number): EventRow[] {
-  type Req = { id: number; type: string; card: string | null; status: string | null; offer: string | null };
+  type Req = { id: number; type: string; card: string | null; status: string | null; offer: string | null; deadline: number | null };
   const requests = scan<Req>(missionId, `id < ? AND type IN (${sqlList(CARD_REQUESTS)})`, [cut], 'ASC', {
-    columns: `id, type, json_extract(payload, '$.id') AS card, json_extract(payload, '$.status') AS status,
-      json_extract(payload, '$.grant.path') AS offer`,
+    columns: `id, type, ${CARD_ID_SQL} AS card, json_extract(payload, '$.status') AS status,
+      json_extract(payload, '$.grant.path') AS offer, json_extract(payload, '$.deadline_at') AS deadline`,
   });
+  const now = Date.now();
   // A fence refusal is a card only when it offers a folder: the others are a notice, never waiting.
+  // A subagent past its deadline was cut by a daemon restart: its finish will never come.
   const open = requests.filter((r) => typeof r.card === 'string' && (r.status === null || r.status === 'pending')
-    && (r.type !== 'fence_refused' || typeof r.offer === 'string'));
+    && (r.type !== 'fence_refused' || typeof r.offer === 'string')
+    && (r.type !== SUBAGENT_STARTED || (typeof r.deadline === 'number' && r.deadline > now)));
   if (!open.length) return [];
   const settled = new Set(scan<{ card: unknown }>(missionId, `type IN (${sqlList(CARD_RESOLUTIONS)})`, [], 'ASC', {
-    columns: `id, json_extract(payload, '$.id') AS card`,
+    columns: `id, ${CARD_ID_SQL} AS card`,
   }).map((r) => r.card));
   const waiting = open.filter((r) => !settled.has(r.card));
   if (!waiting.length) return [];
@@ -545,9 +558,9 @@ export function readLaterResolutions(missionId: string, page: readonly EventRow[
   if (newest === undefined) return [];
   const cards = new Set<unknown>();
   for (const row of page) {
-    if ((CARD_REQUESTS as readonly string[]).includes(row.type)) cards.add(parse(row.payload)?.id);
+    if ((CARD_REQUESTS as readonly string[]).includes(row.type)) cards.add(cardId(parse(row.payload)));
   }
   const types = cards.size ? [...CARD_RESOLUTIONS, ...CARD_UPDATES, ANNOTATION_STATUS] : [ANNOTATION_STATUS];
   return scan<EventRow>(missionId, `id > ? AND type IN (${sqlList(types)})`, [newest], 'ASC', { limit: 1000 })
-    .filter((row) => row.type === ANNOTATION_STATUS || cards.has(parse(row.payload)?.id));
+    .filter((row) => row.type === ANNOTATION_STATUS || cards.has(cardId(parse(row.payload))));
 }

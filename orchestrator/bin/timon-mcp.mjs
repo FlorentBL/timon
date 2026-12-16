@@ -78,6 +78,7 @@ const COMPACT = compactRequested();
 const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT, { shallow: true }), TOOL_HELP] : TOOLS;
 
 const rl = readline.createInterface({ input: process.stdin });
+const subagents = new Map();
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\n');
@@ -100,6 +101,10 @@ rl.on('line', async (line) => {
   }
 
   if (msg.method === 'notifications/initialized') return;
+  if (msg.method === 'notifications/cancelled') {
+    subagents.get(msg.params?.requestId)?.abort();
+    return;
+  }
 
   if (msg.method === 'tools/list') {
     return send({ jsonrpc: '2.0', id, result: { tools: LISTED } });
@@ -108,13 +113,17 @@ rl.on('line', async (line) => {
   if (msg.method === 'tools/call') {
     const name = msg.params?.name;
     const args = msg.params?.arguments || {};
+    const controller = name === 'subagent_run' ? new AbortController() : undefined;
+    if (controller) subagents.set(id, controller);
     try {
-      const result = COMPACT && name === TOOL_HELP.name ? toolHelp(TOOLS, args.name) : await runTool(name, args, stdioContext());
+      const result = COMPACT && name === TOOL_HELP.name ? toolHelp(TOOLS, args.name) : await runTool(name, args, stdioContext(controller?.signal));
+      if (controller?.signal.aborted) return;
       return send({
         jsonrpc: '2.0', id,
         result: { content: [{ type: 'text', text: result instanceof TextResult ? result.text : JSON.stringify(result) }] },
       });
     } catch (err) {
+      if (controller?.signal.aborted) return;
       return send({
         jsonrpc: '2.0', id,
         result: {
@@ -122,6 +131,8 @@ rl.on('line', async (line) => {
           content: [{ type: 'text', text: String(err?.message || err) }],
         },
       });
+    } finally {
+      if (controller) subagents.delete(id);
     }
   }
 
