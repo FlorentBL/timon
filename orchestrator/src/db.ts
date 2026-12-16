@@ -68,12 +68,14 @@ import { extractSearchFragments, toMissionFtsQuery } from './mission-search.js';
 import { missionOriginSql, type MissionOrigin, type MissionOriginFilter } from './mission-origin.js';
 import type { MissionTitleOrigin, MissionTitleSource } from './mission-title-source.js';
 import {
+  canonicalScope,
+  isSecretConditionKind,
   isSecretMode,
-  isSecretScopeKind,
   isValidSecretName,
+  type SecretCondition,
+  type SecretConditionKind,
   type SecretGrant,
   type SecretMode,
-  type SecretScopeKind,
 } from './secrets/resolve.js';
 import { parseBrokerSpec } from './secrets/broker-spec.js';
 import { renameAgentInEventFilter } from './triggers/filter.js';
@@ -1083,11 +1085,12 @@ CREATE INDEX IF NOT EXISTS idx_secrets_name ON secrets(name);
 -- Who may receive a secret. NO row at all = the daemon alone, which is the
 -- default and the correct state for the VAPID key or the remote master (§5.2).
 -- Grants add up: project:x AND agent:y on the same secret both open access.
--- Except 'backend': a reservation, intersected with the others (secrets/resolve.ts).
+-- Grants are the audience only; the conditions on it live in secret_restrictions.
 CREATE TABLE IF NOT EXISTS secret_grants (
   secret_id   TEXT NOT NULL,
-  scope_kind  TEXT NOT NULL,              -- 'global' | 'project' | 'agent' | 'backend'
-  scope_ref   TEXT,                       -- project slug, agent name, backend id, NULL if global
+  scope_kind  TEXT NOT NULL,              -- 'everyone' | 'project' | 'agent' | 'plugin' ('global' and 'backend' are legacy, migrated below)
+  scope_ref   TEXT,                       -- project slug, agent name, plugin id, NULL if everyone
+  created_at  INTEGER,                    -- ms epoch the audience was opened (see migrateSecretDates)
   PRIMARY KEY (secret_id, scope_kind, scope_ref),
   FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
 );
@@ -1096,6 +1099,21 @@ CREATE TABLE IF NOT EXISTS secret_grants (
 -- per click on the UI. COALESCE gives NULL a comparable value.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_secret_grants
   ON secret_grants(secret_id, scope_kind, COALESCE(scope_ref, ''));
+
+-- Conditions on a secret's audience, a separate axis from who it is for
+-- (secrets/resolve.ts). 'backend': the key reaches only that backend's process,
+-- ref = backend id. 'expires_at': ref = ms epoch after which nobody receives it.
+-- The date lives in the ref column rather than a column of secrets so that every
+-- condition is one row of one table, added and withdrawn the same way, and a
+-- later kind needs no schema change.
+CREATE TABLE IF NOT EXISTS secret_restrictions (
+  secret_id TEXT NOT NULL,
+  kind      TEXT NOT NULL,                -- 'backend' | 'expires_at'
+  ref       TEXT NOT NULL,
+  created_at INTEGER,                     -- ms epoch the condition was set (see migrateSecretDates)
+  PRIMARY KEY (secret_id, kind, ref),
+  FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
+);
 
 -- Access journal (SECRETS-VAULT.md §8). One row per injection resolution and
 -- per broker call, answering the two questions the vault exists for: who read
@@ -1111,13 +1129,64 @@ CREATE TABLE IF NOT EXISTS secret_access (
   mission_id TEXT,
   agent      TEXT,
   at         INTEGER NOT NULL,
-  kind       TEXT NOT NULL,             -- 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill'
+  kind       TEXT NOT NULL,             -- 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec'
   outcome    TEXT NOT NULL,             -- 'ok' | 'denied'
   detail     TEXT                       -- why it was denied; never a value
 );
 CREATE INDEX IF NOT EXISTS idx_secret_access_secret ON secret_access(secret_id, at DESC);
 CREATE INDEX IF NOT EXISTS idx_secret_access_at ON secret_access(at);
 `);
+
+// Secrets refonte, model with two axes: `global` becomes `everyone`,
+// `agent:plugin:<id>` becomes `plugin:<id>`, and a `backend:<id>` grant becomes
+// a `backend` condition. Idempotent (a second run finds nothing to move), and
+// the old spellings stay accepted on every write path, which migrates them on
+// the way in. UPDATE OR IGNORE then DELETE: a row whose converted form already
+// exists is simply dropped, the access it gave is already given.
+/**
+ * Run at boot, below, and again by the migration's own test on rows written in
+ * the old spelling.
+ */
+export function migrateSecretScopes(): void {
+  db.transaction(() => {
+    db.exec(`
+      INSERT OR IGNORE INTO secret_restrictions (secret_id, kind, ref)
+        SELECT secret_id, 'backend', scope_ref FROM secret_grants WHERE scope_kind = 'backend' AND scope_ref IS NOT NULL AND scope_ref <> '';
+      DELETE FROM secret_grants WHERE scope_kind = 'backend';
+      UPDATE OR IGNORE secret_grants SET scope_kind = 'everyone', scope_ref = NULL WHERE scope_kind = 'global';
+      DELETE FROM secret_grants WHERE scope_kind = 'global';
+      UPDATE OR IGNORE secret_grants SET scope_kind = 'plugin', scope_ref = substr(scope_ref, 8)
+        WHERE scope_kind = 'agent' AND scope_ref LIKE 'plugin:_%';
+      DELETE FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref LIKE 'plugin:%';
+    `);
+  })();
+}
+migrateSecretScopes();
+
+/**
+ * Dates on grants and conditions (secrets refonte, 3b): the mission card says
+ * "opened after the launch" only if the vault knows when a secret was opened.
+ *
+ * Rows that exist before this migration get the `updated_at` of their secret.
+ * That is a deliberately prudent bound, not the real date: a grant is at most
+ * as old as the secret's last change, so a mission started before `updated_at`
+ * may be shown "opened after the launch" for an access that was in fact older
+ * (a false alarm), and a mission is never told an access is older than it is.
+ * The real date of a legacy row is unrecoverable, and inventing an older one
+ * would hide an opening. Idempotent: the column is added once and only rows
+ * still without a date are filled. Exported for its test.
+ */
+export function migrateSecretDates(): void {
+  db.transaction(() => {
+    for (const table of ['secret_grants', 'secret_restrictions']) {
+      const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes('created_at')) db.exec(`ALTER TABLE ${table} ADD COLUMN created_at INTEGER`);
+      db.exec(`UPDATE ${table} SET created_at = COALESCE((SELECT s.updated_at FROM secrets s WHERE s.id = ${table}.secret_id), ${Date.now()})
+        WHERE created_at IS NULL`);
+    }
+  })();
+}
+migrateSecretDates();
 
 // T.1 — ui_layout PK (owner, scope). SQLite cannot widen a PRIMARY KEY, so
 // existing installs rebuild the table once. Rows already stored become the
@@ -1685,6 +1754,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS mission_prelude_fold (
   updated_at INTEGER NOT NULL
 )`);
 
+// The tools the `timon` MCP server lists for a mission served its core toolset
+// (`bin/mcp-toolset.mjs`), in the order listed: a JSON array of tool names. The
+// server dies with its CLI (an idle reap, a new process per turn) while the
+// conversation goes on, and its history names the tools `tool_get` opened: the
+// next process replays this list instead of starting again from the core. Kept
+// for the mission's whole life (it can be resumed after it ended); its own table
+// so that it never reaches an API answer read with `SELECT *` on `missions`.
+db.exec(`CREATE TABLE IF NOT EXISTS mission_mcp_toolset (
+  mission_id TEXT PRIMARY KEY REFERENCES missions(id) ON DELETE CASCADE,
+  names TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+
 // Phase M.1 — accounts and sessions. Additive: CREATE TABLE IF NOT EXISTS so a
 // database that already has everything else keeps working. `is_superadmin` is a
 // flag, not a role (`docs/MULTI-USER.md` §3). Sessions store a hash of the
@@ -2034,6 +2116,19 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
 {
   const cols = (db.prepare(`PRAGMA table_info(secrets)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('created_by')) db.exec(`ALTER TABLE secrets ADD COLUMN created_by TEXT`);
+}
+
+// When the VALUE of a secret was last written (ms epoch), apart from
+// `updated_at`, which a note, a mode or a rename also move: the Secrets page
+// advises replacing a value that has not changed for a long time. A row that
+// predates the column takes its `updated_at`, the latest instant its value can
+// have been written at, so the advice never comes too early.
+{
+  const cols = (db.prepare(`PRAGMA table_info(secrets)`).all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('value_set_at')) {
+    db.exec(`ALTER TABLE secrets ADD COLUMN value_set_at INTEGER`);
+    db.exec(`UPDATE secrets SET value_set_at = updated_at WHERE value_set_at IS NULL`);
+  }
 }
 
 // M.1c / M.3 — owned tables (`docs/MULTI-USER.md` §5). NULL = system row
@@ -4310,6 +4405,11 @@ const upsertPreludeFoldStmt = db.prepare(
      version = excluded.version, up_to = excluded.up_to, state = excluded.state, updated_at = excluded.updated_at`,
 );
 const getPreludeFoldStmt = db.prepare(`SELECT version, up_to, state FROM mission_prelude_fold WHERE mission_id = ?`);
+const upsertMcpToolsetStmt = db.prepare(
+  `INSERT INTO mission_mcp_toolset (mission_id, names, updated_at) VALUES (?, ?, ?)
+   ON CONFLICT(mission_id) DO UPDATE SET names = excluded.names, updated_at = excluded.updated_at`,
+);
+const getMcpToolsetStmt = db.prepare(`SELECT names FROM mission_mcp_toolset WHERE mission_id = ?`);
 const markZombieFailedStmt = db.prepare(
   `UPDATE missions SET status = 'failed', ended_at = ?, exit_code = -1,
                        interrupted_reason = COALESCE(interrupted_reason, 'crash')
@@ -5750,6 +5850,8 @@ export interface SecretRow {
   note: string | null;
   created_at: number;
   updated_at: number;
+  /** When the value itself was last written; `updated_at` when unknown. */
+  value_set_at?: number | null;
 }
 
 export type SecretGrantRow = SecretGrant;
@@ -5760,9 +5862,10 @@ export type SecretGrantRow = SecretGrant;
  * `create` = an agent deposited a new secret through `/api/secrets/provision`,
  * `request` = the user typed a value an agent asked for (`secret_request`),
  * `erase` = such a value was destroyed at the end of its lifetime (used once, mission over),
- * `fill` = such a value was put into a browser page (`fill_credential`).
+ * `fill` = such a value was put into a browser page (`fill_credential`),
+ * `exec` = a mission asked for its secrets at call time (`timon secret exec`), one line per name.
  */
-export type SecretAccessKind = 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill';
+export type SecretAccessKind = 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec';
 export type SecretAccessOutcome = 'ok' | 'denied';
 
 /** A journal line (§8). There is deliberately no `value` field to forget to omit. */
@@ -5791,7 +5894,7 @@ export type SecretAccessInput = {
 };
 
 /** What the resolver consumes: a row plus the grants attached to it. */
-export type SecretWithGrants = SecretRow & { grants: SecretGrantRow[] };
+export type SecretWithGrants = SecretRow & { grants: SecretGrantRow[]; conditions: SecretCondition[] };
 
 export const USER_STATUSES = ['invited', 'active', 'disabled'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
@@ -7729,8 +7832,8 @@ export const dbApi = {
     const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
     if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
     try {
-      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
-      if (typeof p.tool_name !== 'string') return null;
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown; person_only?: unknown };
+      if (typeof p.tool_name !== 'string' || p.person_only === true) return null;
       return {
         tool_name: p.tool_name, input: p.input,
         tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
@@ -7846,6 +7949,20 @@ export const dbApi = {
   },
   setMissionPreludeFold(missionId: string, version: number, upTo: number, state: string): void {
     upsertPreludeFoldStmt.run(missionId, version, upTo, state, Date.now());
+  },
+  /** The tools the `timon` MCP server listed for a mission, in order; null when it never opened one. */
+  getMissionMcpToolset(missionId: string): string[] | null {
+    const row = getMcpToolsetStmt.get(missionId) as { names: string } | undefined;
+    if (!row) return null;
+    try {
+      const names: unknown = JSON.parse(row.names);
+      return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : null;
+    } catch {
+      return null;
+    }
+  },
+  setMissionMcpToolset(missionId: string, names: readonly string[]): void {
+    upsertMcpToolsetStmt.run(missionId, JSON.stringify(names), Date.now());
   },
   /** The newest `limit` rows of a mission's chat view, oldest first (bounded
    *  SSE replay): no per-token noise, only the last `init` / `rate_limit_event`. */
@@ -11127,28 +11244,48 @@ export const dbApi = {
   // No accessor here ever decrypts: `value_enc` goes in and out sealed. The
   // callers that need the plaintext open it themselves, at the last moment.
 
-  /** Every secret, grants attached — the input shape of `resolveSecretsFor`. */
+  /** Every secret, grants and conditions attached — the input shape of `resolveSecretsFor`. */
   listSecrets(): SecretWithGrants[] {
     const rows = db.prepare(
-      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets ORDER BY name, id`,
+      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at FROM secrets ORDER BY name, id`,
     ).all() as SecretRow[];
-    const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref FROM secret_grants`)
+    const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref, created_at FROM secret_grants`)
       .all() as (SecretGrantRow & { secret_id: string })[];
     const bySecret = new Map<string, SecretGrantRow[]>();
     for (const g of grants) {
       const list = bySecret.get(g.secret_id) ?? [];
-      list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref });
+      list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref, created_at: g.created_at });
       bySecret.set(g.secret_id, list);
     }
-    return rows.map((row) => ({ ...row, grants: bySecret.get(row.id) ?? [] }));
+    const conditions = db.prepare(`SELECT secret_id, kind, ref, created_at FROM secret_restrictions ORDER BY kind, ref`)
+      .all() as (SecretCondition & { secret_id: string })[];
+    const conditionsBySecret = new Map<string, SecretCondition[]>();
+    for (const c of conditions) {
+      const list = conditionsBySecret.get(c.secret_id) ?? [];
+      list.push({ kind: c.kind, ref: c.ref, created_at: c.created_at });
+      conditionsBySecret.set(c.secret_id, list);
+    }
+    return rows.map((row) => ({
+      ...row,
+      grants: bySecret.get(row.id) ?? [],
+      conditions: conditionsBySecret.get(row.id) ?? [],
+    }));
   },
 
   getSecret(id: string): SecretWithGrants | undefined {
     const row = db.prepare(
-      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets WHERE id=?`,
+      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at FROM secrets WHERE id=?`,
     ).get(id) as SecretRow | undefined;
     if (!row) return undefined;
-    return { ...row, grants: this.listSecretGrants(id) };
+    return { ...row, grants: this.listSecretGrants(id), conditions: this.listSecretConditions(id) };
+  },
+
+  /** When each secret last served a mission or the broker (ms epoch), from the journal. Never a value. */
+  secretLastUsed(): Map<string, number> {
+    const rows = db.prepare(
+      `SELECT secret_id, MAX(at) AS at FROM secret_access WHERE outcome = 'ok' AND kind IN ('inject', 'broker') GROUP BY secret_id`,
+    ).all() as { secret_id: string; at: number }[];
+    return new Map(rows.map((r) => [r.secret_id, r.at]));
   },
 
   /** `plugin:<id>` when a plugin deposited this secret, `null` for any other. Never part of `SecretRow`. */
@@ -11186,19 +11323,21 @@ export const dbApi = {
     const id = input.id ?? randomUUID();
     const at = input.at ?? Date.now();
     db.prepare(
-      `INSERT INTO secrets (id, name, value_enc, mode, broker_spec, note, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, input.name, input.value_enc, input.mode, input.broker_spec ?? null, input.note ?? null, at, at);
+      `INSERT INTO secrets (id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, input.name, input.value_enc, input.mode, input.broker_spec ?? null, input.note ?? null, at, at, at);
     // §7: unconditionally, without checking whether the ciphertext moved. Being
     // wrong here means the value just stored is the one that keeps leaking.
     invalidateRedactionCache();
     return this.getSecret(id)!;
   },
 
-  /** Partial update; `updated_at` always moves, which is what settles ties (§5.3). */
+  /** Partial update; `updated_at` always moves, which is what settles ties (§5.3).
+   *  `valueSet` says the operator wrote a new value: a rename reseals the same
+   *  value and must not make it look fresh. */
   updateSecret(
     id: string,
-    patch: { name?: string; value_enc?: string; mode?: SecretMode; broker_spec?: string | null; note?: string | null },
+    patch: { name?: string; value_enc?: string; mode?: SecretMode; broker_spec?: string | null; note?: string | null; valueSet?: boolean },
     at: number = Date.now(),
   ): SecretWithGrants | undefined {
     const before = this.getSecret(id);
@@ -11213,12 +11352,16 @@ export const dbApi = {
       patch.broker_spec !== undefined ? patch.broker_spec : before.broker_spec,
     );
     const sets: string[] = [];
-    const args: (string | null)[] = [];
+    const args: (string | number | null)[] = [];
     for (const key of ['name', 'value_enc', 'mode', 'broker_spec', 'note'] as const) {
       const value = patch[key];
       if (value === undefined) continue;
       sets.push(`${key}=?`);
       args.push(value);
+    }
+    if (patch.valueSet) {
+      sets.push('value_set_at=?');
+      args.push(at);
     }
     if (sets.length) {
       db.prepare(`UPDATE secrets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...args, at, id);
@@ -11232,6 +11375,7 @@ export const dbApi = {
   deleteSecret(id: string): boolean {
     const tx = db.transaction((secretId: string) => {
       db.prepare(`DELETE FROM secret_grants WHERE secret_id=?`).run(secretId);
+      db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=?`).run(secretId);
       return db.prepare(`DELETE FROM secrets WHERE id=?`).run(secretId).changes;
     });
     const deleted = tx(id) > 0;
@@ -11241,22 +11385,83 @@ export const dbApi = {
 
   listSecretGrants(secretId: string): SecretGrantRow[] {
     return db.prepare(
-      `SELECT scope_kind, scope_ref FROM secret_grants WHERE secret_id=? ORDER BY scope_kind, scope_ref`,
+      `SELECT scope_kind, scope_ref, created_at FROM secret_grants WHERE secret_id=? ORDER BY scope_kind, scope_ref`,
     ).all(secretId) as SecretGrantRow[];
   },
 
-  /** Idempotent: re-granting an existing scope is a no-op, not a duplicate row. */
-  addSecretGrant(secretId: string, scopeKind: SecretScopeKind, scopeRef: string | null = null): void {
-    if (!isSecretScopeKind(scopeKind)) throw new Error(`invalid secret scope: ${scopeKind}`);
+  /**
+   * Idempotent: re-granting an existing scope is a no-op, not a duplicate row.
+   * The legacy spellings are understood here, so no caller can store one:
+   * `global` is `everyone`, `agent:plugin:<id>` is `plugin:<id>`, and
+   * `backend:<id>` becomes a backend condition instead of a grant.
+   */
+  addSecretGrant(secretId: string, scopeKind: string, scopeRef: string | null = null): void {
     // A `project`/`agent` grant without a reference would name nobody, and
     // `secretScopeFor` ignores it — so refuse it here rather than store a row
     // that can never match.
-    const ref = scopeKind === 'global' ? null : (scopeRef ?? '').trim();
-    if (scopeKind !== 'global' && !ref) throw new Error(`scope ${scopeKind} requires a reference`);
+    const scope = canonicalScope(String(scopeKind), scopeRef);
+    if (!scope) {
+      const known = ['project', 'agent', 'plugin', 'backend'].includes(String(scopeKind).trim());
+      throw new Error(known ? `scope ${String(scopeKind)} requires a reference` : `invalid secret scope: ${String(scopeKind)}`);
+    }
+    if ('condition' in scope) {
+      this.addSecretCondition(secretId, scope.condition.kind, scope.condition.ref);
+      return;
+    }
     db.prepare(
-      `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref) VALUES (?, ?, ?)
+      `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT DO NOTHING`,
-    ).run(secretId, scopeKind, ref);
+    ).run(secretId, scope.grant.scope_kind, scope.grant.scope_ref, Date.now());
+  },
+
+  listSecretConditions(secretId: string): SecretCondition[] {
+    return db.prepare(`SELECT kind, ref, created_at FROM secret_restrictions WHERE secret_id=? ORDER BY kind, ref`)
+      .all(secretId) as SecretCondition[];
+  },
+
+  /** Idempotent. `expires_at` is single-valued: use `setSecretExpiry` to move it. */
+  addSecretCondition(secretId: string, kind: SecretConditionKind, ref: string): void {
+    if (!isSecretConditionKind(kind)) throw new Error(`invalid secret condition: ${String(kind)}`);
+    const value = String(ref ?? '').trim();
+    if (!value) throw new Error(`condition ${kind} requires a reference`);
+    if (kind === 'expires_at' && !/^\d+$/.test(value)) throw new Error('condition expires_at requires a millisecond timestamp');
+    db.prepare(`INSERT INTO secret_restrictions (secret_id, kind, ref, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+      .run(secretId, kind, value, Date.now());
+  },
+
+  /** With no `ref`, every condition of that kind. */
+  removeSecretCondition(secretId: string, kind: SecretConditionKind, ref: string | null = null): boolean {
+    const sql = ref === null
+      ? `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=?`
+      : `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=? AND ref=?`;
+    const removed = db.prepare(sql).run(...(ref === null ? [secretId, kind] : [secretId, kind, ref])).changes > 0;
+    if (removed) this.markSecretOpened(secretId);
+    return removed;
+  },
+
+  /**
+   * Lifting a condition (a backend reservation, an expiry) widens who receives
+   * the secret, which is an opening like a new grant. It is recorded by moving
+   * the date of the secret's grants to now, rather than in a column of its own:
+   * "when did the audience last open" then stays ONE value per grant, read the
+   * same way for a new grant and for a lifted condition, and a later reader
+   * never has to compare two kinds of dates. The cost is prudent, not wrong: a
+   * grant that was already effective is dated as newly opened (a false alarm
+   * for a mission started in between), never as older than it is.
+   */
+  markSecretOpened(secretId: string, at: number = Date.now()): void {
+    db.prepare(`UPDATE secret_grants SET created_at=? WHERE secret_id=?`).run(at, secretId);
+  },
+
+  /** Replace the expiry of a secret (ms epoch), or lift it with `null`. */
+  setSecretExpiry(secretId: string, at: number | null): void {
+    db.transaction(() => {
+      const previous = db.prepare(`SELECT ref FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).get(secretId) as { ref: string } | undefined;
+      db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).run(secretId);
+      if (at !== null) this.addSecretCondition(secretId, 'expires_at', String(Math.trunc(at)));
+      // Lifting the expiry or pushing it later widens the access: an opening.
+      if (previous && (at === null || Math.trunc(at) > Number(previous.ref))) this.markSecretOpened(secretId);
+    })();
   },
 
   /**
@@ -11288,12 +11493,15 @@ export const dbApi = {
     return replaced;
   },
 
-  removeSecretGrant(secretId: string, scopeKind: SecretScopeKind, scopeRef: string | null = null): boolean {
-    const ref = scopeKind === 'global' ? null : scopeRef;
+  removeSecretGrant(secretId: string, scopeKind: string, scopeRef: string | null = null): boolean {
+    const scope = canonicalScope(String(scopeKind), scopeRef);
+    if (!scope) return false;
+    if ('condition' in scope) return this.removeSecretCondition(secretId, scope.condition.kind, scope.condition.ref);
+    const ref = scope.grant.scope_ref;
     const sql = ref === null
       ? `DELETE FROM secret_grants WHERE secret_id=? AND scope_kind=? AND scope_ref IS NULL`
       : `DELETE FROM secret_grants WHERE secret_id=? AND scope_kind=? AND scope_ref=?`;
-    const args = ref === null ? [secretId, scopeKind] : [secretId, scopeKind, ref];
+    const args = ref === null ? [secretId, scope.grant.scope_kind] : [secretId, scope.grant.scope_kind, ref];
     return db.prepare(sql).run(...args).changes > 0;
   },
 
@@ -11306,7 +11514,7 @@ export const dbApi = {
     return db.prepare(`DELETE FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref = ?`).run(agent).changes;
   },
 
-  /** The distinct names agent-scope grants point at, plugin addresses included. */
+  /** The distinct names agent-scope grants point at. */
   listSecretGrantAgents(): string[] {
     return (db.prepare(`SELECT DISTINCT scope_ref FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref IS NOT NULL`)
       .all() as Array<{ scope_ref: string }>).map((r) => r.scope_ref);
@@ -11371,6 +11579,14 @@ export const dbApi = {
       `SELECT id, secret_id, name, mission_id, agent, at, kind, outcome, detail
          FROM secret_access WHERE secret_id=? ORDER BY at DESC, id DESC LIMIT ?`,
     ).all(secretId, Math.max(1, Math.min(limit, 1000))) as SecretAccessRow[];
+  },
+
+  /** The journal of one mission, oldest first — what `GET /api/secrets/missions/:id/access` serves. */
+  listSecretAccessForMission(missionId: string, limit = 500): SecretAccessRow[] {
+    return db.prepare(
+      `SELECT id, secret_id, name, mission_id, agent, at, kind, outcome, detail
+         FROM secret_access WHERE mission_id=? ORDER BY at ASC, id ASC LIMIT ?`,
+    ).all(missionId, Math.max(1, Math.min(limit, 2000))) as SecretAccessRow[];
   },
 
   /**

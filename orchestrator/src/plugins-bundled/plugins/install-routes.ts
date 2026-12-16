@@ -224,7 +224,7 @@ export function registerInstallRoutes(router: Router): void {
         refused: heldBack ? 'skipped:unlicensed' : result.refused,
         signature: result.signature.ok ? { state: 'signed', keyId: result.signature.keyId } : { state: result.signature.code },
         children: result.children.map((c) => ({ id: c.id, state: c.state })),
-        /** Secrets granted to `agent:plugin:<id>` and hosts opened to it by this click. */
+        /** Secrets granted to `plugin:<id>` and hosts opened to it by this click. */
         vault: result.vaultGranted,
         /** Child by child, what this click granted — or why it granted nothing. `null` without `vaultChildren`. */
         vaultChildren: result.vaultChildren,

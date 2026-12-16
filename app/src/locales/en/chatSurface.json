@@ -32,6 +32,8 @@
     },
     "permission": "permission",
     "permissionToUse": "The agent asks permission to use {tool}",
+    "minimizeTimonHeading": "Minimise Timon so the agent can take over the screen?",
+    "minimizeTimonIntent": "Timon goes down to the taskbar or the Dock while the agent works in the window behind it. Click Timon there to bring it back; it also comes back when the agent's turn ends or when you press Stop. The agent still cannot click or type in Timon.",
     "lateAnswerHint": "Expired — you can still answer; your answer reaches the agent as a new message",
     "lateAnswerSent": "Answer sent to the agent as a new message.",
     "lateAnswerNotified": "The task is closed: your answer was not sent to the agent, you were notified instead.",

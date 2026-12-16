@@ -1,17 +1,18 @@
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 import en from '../locales/en/core.json';
 import {
+  ACCESS_KIND_KEYS,
   BROKER_ERROR_KEYS,
   BROKER_PRESET_HINT_KEYS,
   BROKER_PRESET_LABEL_KEYS,
-  CONFIGURED_LABEL_KEYS,
   MODE_HINT_KEYS,
   MODE_LABEL_KEYS,
-  SCOPE_CHOICE_LABEL_KEYS,
-  SCOPE_KIND_LABEL_KEYS,
+  RECIPIENT_LABEL_KEYS,
+  RECIPIENT_NAMED_KEYS,
+  RECIPIENT_THE_KEYS,
 } from './secrets';
 
 /**
@@ -29,10 +30,12 @@ function has(dict: Dict, key: string): boolean {
   return typeof found === 'string';
 }
 
+// Every file of the page, and the model whose sentences it prints.
+const DIR = new URL('../plugins-client/secrets-vault/', import.meta.url);
 const SOURCES = [
-  new URL('../plugins-client/secrets-vault/secrets-page.tsx', import.meta.url),
-  new URL('../plugins-client/secrets-vault/page.tsx', import.meta.url),
-  new URL('../plugins-client/secrets-vault/plugin-grant-dialog.tsx', import.meta.url),
+  new URL('./secrets.ts', import.meta.url),
+  new URL('./secrets-vault-view.ts', import.meta.url),
+  ...readdirSync(DIR).filter((f) => /\.tsx?$/.test(f)).map((f) => new URL(f, DIR)),
 ];
 
 test('the navigation names the secrets page', () => {
@@ -41,11 +44,12 @@ test('the navigation names the secrets page', () => {
 
 test('keys built by template resolve in English', () => {
   const templated = [
-    ...Object.values(SCOPE_KIND_LABEL_KEYS),
-    ...Object.values(SCOPE_CHOICE_LABEL_KEYS),
+    ...Object.values(RECIPIENT_LABEL_KEYS),
+    ...Object.values(RECIPIENT_NAMED_KEYS),
+    ...Object.values(RECIPIENT_THE_KEYS),
+    ...Object.values(ACCESS_KIND_KEYS),
     ...Object.values(MODE_LABEL_KEYS),
     ...Object.values(MODE_HINT_KEYS),
-    ...Object.values(CONFIGURED_LABEL_KEYS),
     ...Object.values(BROKER_PRESET_LABEL_KEYS),
     ...Object.values(BROKER_PRESET_HINT_KEYS),
     ...BROKER_ERROR_KEYS,
@@ -53,6 +57,22 @@ test('keys built by template resolve in English', () => {
   for (const key of templated) {
     assert.equal(has(en as Dict, key), true, `missing in en: ${key}`);
   }
+});
+
+test('no key of the page is left without a user', () => {
+  const sources = SOURCES.map((url) => readFileSync(url, 'utf8')).join('\n');
+  const page = (en as Dict)['secretsPage'] as Dict;
+  const keys: string[] = [];
+  const walk = (node: Dict, prefix: string): void => {
+    for (const [k, v] of Object.entries(node)) {
+      const path = `${prefix}.${k}`;
+      if (typeof v === 'string') keys.push(path);
+      else walk(v as Dict, path);
+    }
+  };
+  walk(page, 'secretsPage');
+  const unused = keys.filter((key) => !sources.includes(`'${key}'`) && !sources.includes(`\`${key}\``));
+  assert.deepEqual(unused, []);
 });
 
 test('every literal key used by the page exists in English', () => {
@@ -65,7 +85,7 @@ test('every literal key used by the page exists in English', () => {
       if (m[1]) used.add(m[1]);
     }
   }
-  assert.ok(used.size > 10, 'no i18n call found — did the page move?');
+  assert.ok(used.size > 60, 'no i18n call found — did the page move?');
   for (const key of used) {
     assert.equal(has(en as Dict, key), true, `missing in en: ${key}`);
   }

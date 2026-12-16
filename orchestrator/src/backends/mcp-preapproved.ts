@@ -138,6 +138,9 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   // of the mission token (a name that never existed, no grant, value never
   // returned) — an Allow/Deny card would resolve into a refusal in an autonomous mission.
   'mcp__timon__secret_create',
+  // Listing what the mission itself receives: a read of its own slice, names only,
+  // computed by the daemon for the mission the token names.
+  'mcp__timon__secret_list',
   // Asking the USER for a secret: the request is a card the owner answers (or
   // refuses), and the value never comes back. That card IS the guard; an
   // unattended mission is refused by the daemon, not by an Allow/Deny card.

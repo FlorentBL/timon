@@ -32,7 +32,20 @@
     "slide": "第 {n} 张幻灯片",
     "untitledSlide": "（无标题）",
     "moreSlides": "仅显示前 {count} 张幻灯片。",
-    "sheets": "工作表"
+    "sheets": "工作表",
+    "print": "打印",
+    "printFailed": "无法从此处打印此 PDF。请使用 PDF 查看器的打印按钮。",
+    "openWithApp": "用系统应用打开",
+    "openWithAppFailed": "无法用对应的应用打开此文件。",
+    "openRemote": "此文件在另一台机器上：请下载后在此打开。",
+    "find": "在文档中查找",
+    "findShortcut": "在文档中查找 (Ctrl+F)",
+    "findPlaceholder": "查找",
+    "findPrevious": "上一个匹配",
+    "findNext": "下一个匹配",
+    "findClose": "关闭查找",
+    "findCount": "{index} / {total}",
+    "findNone": "无结果"
   },
   "fileEditor": {
     "view": "查看",

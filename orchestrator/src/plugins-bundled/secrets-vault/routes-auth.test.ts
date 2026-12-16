@@ -225,26 +225,39 @@ test('secrets:manage may still edit a secret, resending or dropping the grants i
   assert.deepEqual((drop.json as { grants: { scope_ref: string }[] }).grants.map((g) => g.scope_ref), ['alpha']);
 });
 
-// TODO #600: `backend:X` + `project:P` without its reservation enters every
-// mission of `P`, on any backend. The page offers the gesture one click away.
-test('secrets:manage cannot reserve a key to a backend, nor lift a reservation', async () => {
+// TODO #600: a backend reservation + `project:P` without its reservation enters
+// every mission of `P`, on any backend. The reservation is a CONDITION now, a
+// separate axis: adding, moving or withdrawing one is the superadmin's, and
+// narrowing the audience stays open.
+test('secrets:manage cannot set a condition on a key, nor lift one', async () => {
+  const reservation = [{ kind: 'backend', ref: 'opencode' }];
   const created = await call('POST', '/api/secrets', {
     bearer: TOKEN,
-    body: { name: 'RESERVED_KEY', value: 'v', grants: ['backend:opencode', 'project:alpha'] },
+    body: { name: 'RESERVED_KEY', value: 'v', grants: ['project:alpha'], conditions: reservation },
   });
   assert.equal(created.status, 201);
   const id = (created.json as { id: string }).id;
-  const grants = (): string[] => dbApi.getSecret(id)!.grants.map((g) => `${g.scope_kind}:${g.scope_ref}`).sort();
-  const held = ['backend:opencode', 'project:alpha'];
+  const audience = (): string[] => dbApi.getSecret(id)!.grants.map((g) => `${g.scope_kind}:${g.scope_ref}`).sort();
+  const conditions = (): string[] => dbApi.getSecret(id)!.conditions.map((c) => `${c.kind}:${c.ref}`).sort();
+  const held = ['backend:opencode'];
 
-  const reserve = await call('PUT', `/api/secrets/${seededId}`, { cookie: managerCookie, body: { grants: ['backend:opencode'] } });
-  assert.equal(reserve.status, 403, 'reserving is a grant decision');
+  const reserve = await call('PUT', `/api/secrets/${seededId}`, { cookie: managerCookie, body: { conditions: reservation } });
+  assert.equal(reserve.status, 403, 'reserving is a decision');
   assertForbidden(reserve.json);
+  const legacyReserve = await call('PUT', `/api/secrets/${seededId}`, { cookie: managerCookie, body: { grants: ['backend:opencode'] } });
+  assert.equal(legacyReserve.status, 403, 'the old spelling is the same decision');
 
-  const lift = await call('PUT', `/api/secrets/${id}`, { cookie: managerCookie, body: { grants: ['project:alpha'] } });
+  const lift = await call('PUT', `/api/secrets/${id}`, { cookie: managerCookie, body: { conditions: [] } });
   assert.equal(lift.status, 403, 'PUT: the project would get the key on every backend');
   assertForbidden(lift.json);
-  assert.deepEqual(grants(), held);
+  assert.deepEqual(conditions(), held);
+
+  // Resending what is there is not a decision; dropping the grants list entry is not a lift either.
+  const resend = await call('PUT', `/api/secrets/${id}`, { cookie: managerCookie, body: { note: 'ok', conditions: reservation } });
+  assert.equal(resend.status, 200);
+  const regrant = await call('PUT', `/api/secrets/${id}`, { cookie: managerCookie, body: { grants: ['project:alpha'] } });
+  assert.equal(regrant.status, 200);
+  assert.deepEqual(conditions(), held, 'a grants list leaves the conditions alone');
 
   const revoke = await call('DELETE', `/api/secrets/${id}/grants?scope=backend:opencode`, { cookie: managerCookie });
   assert.equal(revoke.status, 403, 'DELETE: the same widening by the other door');
@@ -254,27 +267,38 @@ test('secrets:manage cannot reserve a key to a backend, nor lift a reservation',
     body: { scope: { scope_kind: 'backend', scope_ref: 'opencode' } },
   });
   assert.equal(bodyRevoke.status, 403, 'the same scope in a body');
-  assert.deepEqual(grants(), held);
+  const withdraw = await call('DELETE', `/api/secrets/${id}/conditions?kind=backend&ref=opencode`, { cookie: managerCookie });
+  assert.equal(withdraw.status, 403);
+  const expiry = await call('POST', `/api/secrets/${id}/conditions`, { cookie: managerCookie, body: { kind: 'expires_at', ref: String(Date.now() + 60_000) } });
+  assert.equal(expiry.status, 403, 'an expiry is a condition too');
+  assert.deepEqual(conditions(), held);
 
-  const anon = await call('DELETE', `/api/secrets/${id}/grants?scope=backend:opencode`);
+  const anon = await call('DELETE', `/api/secrets/${id}/conditions?kind=backend&ref=opencode`);
   assert.equal(anon.status, 401);
-  assert.deepEqual(grants(), held);
+  assert.deepEqual(conditions(), held);
 
   // Narrowing stays open: the audience, or every grant at once.
   const narrow = await call('DELETE', `/api/secrets/${id}/grants?scope=project:alpha`, { cookie: managerCookie });
   assert.equal(narrow.status, 200, 'the key still enters that backend alone');
-  assert.deepEqual(grants(), ['backend:opencode']);
+  assert.deepEqual(audience(), []);
+  assert.deepEqual(conditions(), held);
   const all = await call('PUT', `/api/secrets/${id}`, { cookie: managerCookie, body: { grants: [] } });
   assert.equal(all.status, 200, 'no grant at all: the key stays with the daemon');
-  assert.deepEqual(grants(), []);
 
-  // The superadmin may lift one.
-  const again = await call('POST', '/api/secrets', {
-    bearer: TOKEN,
-    body: { name: 'RESERVED_KEY_2', value: 'v', grants: ['backend:opencode', 'project:alpha'] },
-  });
-  const liftedBy = await call('PUT', `/api/secrets/${(again.json as { id: string }).id}`, { bearer: TOKEN, body: { grants: ['project:alpha'] } });
+  // The superadmin may set, move and lift one.
+  const at = String(Date.now() + 3_600_000);
+  const set = await call('POST', `/api/secrets/${id}/conditions`, { bearer: TOKEN, body: { kind: 'expires_at', ref: at } });
+  assert.equal(set.status, 200);
+  assert.deepEqual(conditions(), ['backend:opencode', `expires_at:${at}`].sort());
+  const later = String(Date.now() + 7_200_000);
+  const moved = await call('POST', `/api/secrets/${id}/conditions`, { bearer: TOKEN, body: { kind: 'expires_at', ref: later } });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(conditions(), ['backend:opencode', `expires_at:${later}`].sort(), 'one expiry at a time');
+  const bad = await call('POST', `/api/secrets/${id}/conditions`, { bearer: TOKEN, body: { kind: 'expires_at', ref: 'tomorrow' } });
+  assert.equal(bad.status, 400);
+  const liftedBy = await call('PUT', `/api/secrets/${id}`, { bearer: TOKEN, body: { conditions: [] } });
   assert.equal(liftedBy.status, 200);
+  assert.deepEqual(conditions(), []);
 });
 
 test('the superadmin grants a plugin by name, and its consent card closes at once', async () => {
@@ -512,4 +536,111 @@ test('generated values honour the alphabet and differ', () => {
     assert.notEqual(a, generateSecretValue(64, alphabet as keyof typeof GENERATE_ALPHABETS));
   }
   assert.throws(() => generateSecretValue(3));
+});
+
+// ── GET /api/secrets/effective: who receives what ──────────────────────────
+
+test('effective: a human with secrets:manage reads any target, a mission only its own, nobody a value', async () => {
+  const { issueMissionApiToken } = await import('../../users/api-tokens.js');
+  const VALUE = 'effective-must-never-carry-this-value';
+  const seed = async (name: string, body: Record<string, unknown>) => {
+    const res = await call('POST', '/api/secrets', { bearer: TOKEN, body: { name, value: VALUE, ...body } });
+    assert.equal(res.status, 201, res.text);
+    return (res.json as { id: string }).id;
+  };
+  await seed('EFF_EVERYONE', { grants: ['everyone'] });
+  await seed('EFF_ALPHA', { grants: ['project:alpha'] });
+  await seed('EFF_BETA', { grants: ['project:beta'] });
+  await seed('EFF_RESERVED', { grants: ['project:alpha'], conditions: [{ kind: 'backend', ref: 'opencode' }] });
+  await seed('EFF_LAPSED', { grants: ['project:alpha'], conditions: [{ kind: 'expires_at', ref: String(Date.now() - 1000) }] });
+
+  // A mission of project alpha, through its task.
+  dbApi.createTask('t-eff-alpha', 'eff', 'eff.coder', { project: 'alpha' });
+  dbApi.createMission('m-eff-alpha', 'eff.coder', 'eff');
+  dbApi.setMissionLineage('m-eff-alpha', { taskId: 't-eff-alpha' });
+  const missionToken = issueMissionApiToken('m-eff-alpha');
+
+  type Answer = {
+    effective: { name: string; via: string; usage: string; secret_id: string; shadowed: unknown[]; configured: boolean; expired: boolean; last_used_at: number | null }[];
+    not_received: { name: string; reason: string }[];
+  };
+  const names = (a: Answer) => a.effective.map((e) => e.name).filter((n) => n.startsWith('EFF_')).sort();
+
+  // The human: any target, here beta's.
+  const beta = await call('GET', '/api/secrets/effective?agent=someone&project=beta', { cookie: managerCookie });
+  assert.equal(beta.status, 200);
+  assert.deepEqual(names(beta.json as Answer), ['EFF_BETA', 'EFF_EVERYONE']);
+  const alpha = await call('GET', '/api/secrets/effective?agent=someone&project=alpha', { bearer: TOKEN });
+  assert.deepEqual(names(alpha.json as Answer), ['EFF_ALPHA', 'EFF_EVERYONE']);
+  const missing = (alpha.json as Answer).not_received.map((m) => `${m.name}:${m.reason}`).sort();
+  assert.deepEqual(missing, ['EFF_LAPSED:expired', 'EFF_RESERVED:backend_condition']);
+  const onBackend = await call('GET', '/api/secrets/effective?agent=someone&project=alpha&backend=opencode', { bearer: TOKEN });
+  assert.ok(names(onBackend.json as Answer).includes('EFF_RESERVED'));
+  const entry = (alpha.json as Answer).effective.find((e) => e.name === 'EFF_ALPHA')!;
+  assert.deepEqual([entry.usage, entry.via, entry.configured, entry.expired, entry.shadowed], ['inject', 'project', true, false, []]);
+  assert.deepEqual(Object.keys(entry).sort(), ['configured', 'expired', 'expires_at', 'granted_at', 'last_used_at', 'name', 'secret_id', 'shadowed', 'usage', 'via']);
+
+  assert.equal(typeof (entry as { granted_at?: unknown }).granted_at, 'number', 'the date the winning grant was opened');
+
+  // A plugin target.
+  await seed('EFF_PLUGIN', { grants: ['agent:plugin:acme'] });
+  const plugin = await call('GET', '/api/secrets/effective?plugin=acme', { bearer: TOKEN });
+  assert.deepEqual(names(plugin.json as Answer), ['EFF_PLUGIN'], 'everyone does not reach a plugin');
+  assert.equal((await call('GET', '/api/secrets/effective?plugin=acme&agent=a', { bearer: TOKEN })).status, 400);
+
+  // The mission: its own target, whatever it asks for.
+  const own = await call('GET', '/api/secrets/effective?project=beta&agent=someone&backend=opencode', { bearer: missionToken });
+  assert.equal(own.status, 200, own.text);
+  assert.deepEqual(names(own.json as Answer), ['EFF_ALPHA', 'EFF_EVERYONE'], 'parameters are ignored: it is project alpha');
+  const ownMissing = (own.json as Answer).not_received.map((m) => m.name);
+  assert.ok(!ownMissing.includes('EFF_BETA'), 'the secrets of another project are never named to it');
+  assert.deepEqual(ownMissing.sort(), ['EFF_LAPSED', 'EFF_RESERVED'], 'its own project, with the reasons');
+  const pluginAsMission = await call('GET', '/api/secrets/effective?plugin=acme', { bearer: missionToken });
+  assert.ok(!names(pluginAsMission.json as Answer).includes('EFF_PLUGIN'), 'a mission cannot read a plugin\'s target either');
+
+  // Who may not.
+  assert.equal((await call('GET', '/api/secrets/effective')).status, 401);
+  const noRight = await call('GET', '/api/secrets/effective?project=alpha', { cookie: adaCookie });
+  assert.equal(noRight.status, 403);
+  assertForbidden(noRight.json);
+  assert.equal((await call('GET', '/api/secrets/effective?project=alpha', { cookie: brokerCookie })).status, 403, 'brokering is not reading who receives what');
+
+  // Never a value, never an envelope — in any answer.
+  for (const r of [beta, alpha, onBackend, plugin, own, pluginAsMission]) {
+    assert.ok(!r.text.includes(VALUE), 'the value came back');
+    assert.ok(!r.text.includes('enc:1:'), 'an envelope came back');
+    assert.ok(!/value_enc|"value"/.test(r.text), 'a value field came back');
+  }
+});
+
+test('mission journal: secrets:manage reads one mission\'s lines, a mission token and anonymous callers are refused, never a value', async () => {
+  const { issueMissionApiToken } = await import('../../users/api-tokens.js');
+  const VALUE = 'mission-journal-must-never-carry-this-value';
+  const seeded = await call('POST', '/api/secrets', { bearer: TOKEN, body: { name: 'JOURNAL_TOKEN', value: VALUE, grants: ['everyone'] } });
+  assert.equal(seeded.status, 201, seeded.text);
+  const id = (seeded.json as { id: string }).id;
+  // The card sits in a conversation its reader can open: the mission is theirs.
+  dbApi.createMission('m-journal', 'journal.coder', 'journal', undefined, managerId);
+  dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-journal', agent: 'journal.coder', at: 2000, kind: 'broker', outcome: 'ok' });
+  dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-journal', agent: 'journal.coder', at: 1000, kind: 'inject', outcome: 'ok' });
+  dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-other', agent: 'journal.coder', at: 1500, kind: 'inject', outcome: 'ok' });
+
+  const read = await call('GET', '/api/secrets/missions/m-journal/access', { cookie: managerCookie });
+  assert.equal(read.status, 200, read.text);
+  const body = read.json as { mission_id: string; access: { mission_id: string; kind: string }[] };
+  assert.equal(body.mission_id, 'm-journal');
+  assert.deepEqual(body.access.map((r) => r.kind), ['inject', 'broker'], 'oldest first, this mission only');
+  const dated = read.json as { started_at: number | null; granted: { name: string; granted_at: number | null }[] };
+  assert.equal(typeof dated.started_at, 'number', 'the card needs the launch time');
+  assert.equal(typeof dated.granted.find((g) => g.name === 'JOURNAL_TOKEN')?.granted_at, 'number', 'and the date each secret reached the mission');
+  assert.ok(body.access.every((r) => r.mission_id === 'm-journal'));
+  assert.ok(!read.text.includes(VALUE) && !/value_enc|"value"/.test(read.text), 'a value came back');
+
+  assert.equal((await call('GET', '/api/secrets/missions/m-journal/access')).status, 401, 'anonymous');
+  const noRight = await call('GET', '/api/secrets/missions/m-journal/access', { cookie: adaCookie });
+  assert.equal(noRight.status, 403);
+  assertForbidden(noRight.json);
+  assert.equal((await call('GET', '/api/secrets/missions/m-journal/access', { cookie: brokerCookie })).status, 403, 'brokering is not reading the journal');
+  const missionToken = issueMissionApiToken('m-journal');
+  assert.equal((await call('GET', '/api/secrets/missions/m-journal/access', { bearer: missionToken })).status, 403, 'a mission does not read the journal');
 });

@@ -46,6 +46,20 @@ const opts = (over: Partial<BuildSpawnOpts> = {}): BuildSpawnOpts => ({
 
 const THREAD = '019fc6ca-1a40-7dc3-86c1-c279fdd1b9ab';
 const row = (type: string, payload: unknown): string => JSON.stringify({ type, payload });
+
+test('a minimal launch ignores local context and requires subscription authentication', async () => {
+  const outputSchema = { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' } }, required: ['answer'] };
+  const spawn = await provider.launch(opts({ minimalContext: true, readOnlyTools: true, timonMcp: false, outputSchema }), PROFILE);
+  for (const arg of ['--ephemeral', '--ignore-user-config', '--ignore-rules', 'read-only', 'project_doc_max_bytes=0',
+    'forced_login_method="chatgpt"', 'memories.use_memories=false', 'memories.generate_memories=false', 'web_search=disabled',
+    'multi_agent', 'goals', 'hooks']) {
+    assert.ok(spawn.args.includes(arg), arg);
+  }
+  assert.ok(!spawn.args.includes('resume'));
+  assert.deepEqual(JSON.parse(readFileSync(spawn.args[spawn.args.indexOf('--output-schema') + 1]!, 'utf8')), outputSchema);
+  assert.match(spawn.initialStdin!, /sp.*m/s);
+  assert.equal(spawn.env?.CODEX_API_KEY, undefined);
+});
 const userMessage = (text: string): string => row('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const COMPACTED = row('compacted', { message: '', replacement_history: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'summary' }] }] });
 
@@ -97,6 +111,71 @@ test('a preamble that changed since it was sent goes out as its new lines only, 
 test('a preamble that mostly changed is sent whole again (#316)', async () => {
   const rewritten = 'another agent\nanother role\nanother memory';
   assert.equal(await resumeWith([userMessage(PREAMBLE)], rewritten), `# Instructions\n${rewritten}\n\n# Task\nm`);
+});
+
+const RESULT_OK = { type: 'result', payload: { type: 'result', subtype: 'success', is_error: false } } as const;
+const RESULT_FAILED = { type: 'result', payload: { type: 'result', subtype: 'error', is_error: true, error: 'stream disconnected' } } as const;
+const RETRY = 'Your previous turn was cut by a transient provider error (stream disconnected). This is Timon\'s automatic retry 1/3: resume the latest request above where you left off and finish it.';
+
+/**
+ * A mission run turn after turn the way the daemon runs it: each launch's stdin lands in the
+ * thread's rollout as codex writes it, each turn ends on a `result` the provider sees.
+ */
+async function mission(turns: Array<{ systemPrompt: string; message: string; result: typeof RESULT_OK | typeof RESULT_FAILED }>): Promise<string[]> {
+  const missionId = `mission-${Math.random().toString(36).slice(2, 10)}`;
+  const rollout: string[] = [row('session_meta', {})];
+  const sent: string[] = [];
+  for (const [i, turn] of turns.entries()) {
+    const spec = await provider.launch(opts({ missionId, systemPrompt: turn.systemPrompt, message: turn.message, resumeSession: i === 0 ? null : THREAD }), PROFILE);
+    const stdin = spec.initialStdin ?? '';
+    sent.push(stdin);
+    rollout.push(userMessage(stdin));
+    const dir = join(spec.env!.CODEX_HOME!, 'sessions', '2026', '12', '14');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `rollout-2026-12-14T10-00-00-${THREAD}.jsonl`), `${rollout.join('\n')}\n`);
+    provider.lifecycle?.enrich?.(turn.result, missionId);
+  }
+  return sent;
+}
+
+test('the replay of a cut turn sends the message alone; the next turn carries the lines it held back (#1367)', async () => {
+  const base = 'rule one\nrule two\nrule three\nrule four';
+  const [, replay, next] = await mission([
+    { systemPrompt: base, message: 'first', result: RESULT_FAILED },
+    // The rules recalled for the retry's own text: noise the replay must not carry.
+    { systemPrompt: `${base}\nrecalled for the retry`, message: RETRY, result: RESULT_OK },
+    { systemPrompt: `${base}\nrecalled for the work`, message: 'second', result: RESULT_OK },
+  ]);
+  assert.equal(replay, RETRY);
+  assert.match(next ?? '', /^# Instructions update\n/);
+  assert.match(next ?? '', /\nrecalled for the work\n\n# Task\nsecond$/);
+});
+
+test('a replay into a thread that lost its preamble still gets it whole (#1367)', async () => {
+  const base = opts({ resumeSession: THREAD });
+  const home = (await provider.launch({ ...base, resumeSession: null }, PROFILE)).env!.CODEX_HOME!;
+  const dir = join(home, 'sessions', '2026', '12', '14');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `rollout-2026-12-14T10-00-00-${THREAD}.jsonl`), `${[userMessage(PREAMBLE), COMPACTED].join('\n')}\n`);
+  provider.lifecycle?.enrich?.(RESULT_FAILED, base.missionId);
+  assert.equal((await provider.launch({ ...base, message: RETRY }, PROFILE)).initialStdin, `# Instructions\nsp\n\n# Task\n${RETRY}`);
+});
+
+test('a mission of many turns, automatic retries included, holds its preamble once (#1367)', async () => {
+  // The preamble the daemon rebuilds at every turn: same rules, a recalled line that moves.
+  const preamble = (recall: string): string => `${Array.from({ length: 40 }, (_, i) => `rule ${i}`).join('\n')}\n${recall}`;
+  const sent = await mission([
+    { systemPrompt: preamble('recall a'), message: 'first', result: RESULT_OK },
+    { systemPrompt: preamble('recall a'), message: 'follow-up 1', result: RESULT_FAILED },
+    { systemPrompt: preamble('recall retry 1'), message: RETRY, result: RESULT_FAILED },
+    { systemPrompt: preamble('recall retry 2'), message: RETRY.replace('1/3', '2/3'), result: RESULT_OK },
+    { systemPrompt: preamble('recall a'), message: 'follow-up 2', result: RESULT_OK },
+    { systemPrompt: preamble('recall b'), message: 'follow-up 3', result: RESULT_OK },
+  ]);
+  assert.equal(sent.filter((s) => s.startsWith('# Instructions\n')).length, 1, sent.join('\n---\n'));
+  assert.deepEqual(sent.slice(1, 5), ['follow-up 1', RETRY, RETRY.replace('1/3', '2/3'), 'follow-up 2']);
+  // The only extra instructions of the whole mission: the one line recalled for the work.
+  assert.match(sent[5] ?? '', /^# Instructions update\n[\s\S]*\n\nrecall b\n\n# Task\nfollow-up 3$/);
 });
 
 test('an unreadable or missing rollout falls back to the preamble (#316)', async () => {

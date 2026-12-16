@@ -161,7 +161,8 @@ function refusal(error: NativeComputerError): HostOutcome {
 
 /** Commands a person may give from the agent daemon: stopping only. The rest of the set-up is this computer's. */
 const REMOTE_PERSON_COMMANDS = new Set(['stop']);
-const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app']);
+// Minimising Timon needs the approval of the person in front of it: the agent daemon's card is not theirs.
+const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app', 'minimize_timon', 'restore_timon']);
 
 /** One command against this computer's policy, run by the local desktop. */
 export async function executeHostCommand(

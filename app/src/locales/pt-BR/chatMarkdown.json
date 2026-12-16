@@ -32,7 +32,20 @@
     "slide": "Slide {n}",
     "untitledSlide": "(sem título)",
     "moreSlides": "Somente os primeiros {count} slides são exibidos.",
-    "sheets": "Planilhas"
+    "sheets": "Planilhas",
+    "print": "Imprimir",
+    "printFailed": "Não foi possível imprimir este PDF daqui. Use o botão de impressão do visualizador de PDF.",
+    "openWithApp": "Abrir com o aplicativo do sistema",
+    "openWithAppFailed": "Não foi possível abrir o arquivo com o aplicativo dele.",
+    "openRemote": "Este arquivo está em outra máquina: baixe-o para abri-lo aqui.",
+    "find": "Pesquisar no documento",
+    "findShortcut": "Pesquisar no documento (Ctrl+F)",
+    "findPlaceholder": "Pesquisar",
+    "findPrevious": "Resultado anterior",
+    "findNext": "Próximo resultado",
+    "findClose": "Fechar a pesquisa",
+    "findCount": "{index} / {total}",
+    "findNone": "Nenhum resultado"
   },
   "fileEditor": {
     "view": "Ver",

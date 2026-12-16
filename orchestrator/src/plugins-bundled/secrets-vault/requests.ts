@@ -47,6 +47,7 @@ import {
 } from '../../secrets/requests.js';
 import { createSecret, SecretStoreError } from '../../secrets/store.js';
 import { proposalOrigin } from '../terminal-web/command-requests.js';
+import { raiseOpeningCard } from './agent-path.js';
 
 export const SECRET_REQUEST_EVENT = 'secret_request';
 export const SECRET_REQUEST_RESOLVED_EVENT = 'secret_request_resolved';
@@ -342,6 +343,11 @@ export function provideSecretRequest(id: string, userId: string, value: string, 
   });
   const done = getSecretRequest(row.id)!;
   settled(done, deliver);
+  // A persistent value outlives the mission and has no recipient: the card says
+  // so and offers to open it. A lent value (`once`, `mission`) is for this
+  // mission alone and has nothing to open.
+  const mission = dbApi.getMission(row.mission_id);
+  if (row.lifetime === 'persistent' && mission) raiseOpeningCard({ id: secretId, name: row.name }, mission, now);
   return { ok: true, request: secretRequestView(done) };
 }
 

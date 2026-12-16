@@ -51,7 +51,7 @@ async function withDom(run: (env: {
 }
 
 const VAULT: Vault = {
-  scope: 'agent:plugin:acme-todo',
+  scope: 'plugin:acme-todo',
   secrets: [
     { name: 'ACME_TOKEN', mode: 'read', why: 'Lit vos tickets Acme', present: true, otherMode: false, state: 'grantable' },
     { name: 'ACME_OLD', mode: 'read', why: null, present: true, otherMode: false, state: 'granted' },
@@ -151,7 +151,7 @@ test('named sheet: a box per grantable secret and per host, every line sent back
 test('named sheet: a secret existing only for the other use says so, and a broker without network still warns', async () => {
   await withDom(async ({ React, root, dialog }) => {
     const { PluginInstallDialog } = await import('./plugin-install-dialog');
-    const p = preview({ scope: 'agent:plugin:acme-todo', secrets: [{ name: 'ACME_NEW', mode: 'broker', why: null, present: false, otherMode: true, state: 'missing' }], hosts: [] });
+    const p = preview({ scope: 'plugin:acme-todo', secrets: [{ name: 'ACME_NEW', mode: 'broker', why: null, present: false, otherMode: true, state: 'missing' }], hosts: [] });
     p.permissions = ['secrets:broker'];
     await React.act(async () => root.render(React.createElement(PluginInstallDialog, {
       preview: p, open: true, busy: false, onOpenChange: () => {}, onInstall: () => {},
