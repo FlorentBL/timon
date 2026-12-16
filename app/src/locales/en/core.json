@@ -4224,6 +4224,7 @@
     "restoreFailed": "Could not restore the mission",
     "noArchives": "No archived missions.",
     "archivesLoading": "Loading the archives…",
+    "listLoading": "Loading the missions…",
     "delete": "Delete",
     "deleted": "Mission deleted",
     "deleteFailed": "Could not delete the mission",

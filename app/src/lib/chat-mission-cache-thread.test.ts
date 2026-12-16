@@ -130,7 +130,7 @@ async function visited() {
   const chat = await chatDom();
   await chat.mount();
   await chat.settle();
-  assert.deepEqual(chat.reads, ['?tail=300']);
+  assert.deepEqual(chat.reads, ['?tail=40']);
   await chat.unmount();
   assert.ok(hasCachedChatMission('m1'), 'leaving the chat caches its conversation');
   chat.reads.length = 0;
@@ -173,7 +173,7 @@ test('a reset answer reads the tail page and rebuilds the thread from it', async
       : Response.json(detail({ has_more: false, oldest_event_id: 200, events: [userSays(200, 'rebuilt question'), agentSays(201, 'rebuilt answer')] }))));
     await chat.mount();
     await chat.settle();
-    assert.deepEqual(chat.reads, ['?after=102', '?tail=300']);
+    assert.deepEqual(chat.reads, ['?after=102', '?tail=40']);
     assert.match(chat.text(), /rebuilt answer/);
     assert.doesNotMatch(chat.text(), /second answer/, 'the cached thread is replaced, not added to');
   } finally {
@@ -186,7 +186,7 @@ test('a daemon that ignores the cursor counts as a reset', async () => {
   try {
     await chat.mount();
     await chat.settle();
-    assert.deepEqual(chat.reads, ['?after=102', '?tail=300'], 'the whole journal came back without newest_event_id');
+    assert.deepEqual(chat.reads, ['?after=102', '?tail=40'], 'the whole journal came back without newest_event_id');
     assert.equal(chat.count('first answer'), 1, 'not replayed over the cached thread');
   } finally {
     await chat.close();
@@ -227,7 +227,7 @@ test('a forgotten mission (killed) opens on its tail page again', async () => {
     forgetChatMission('m1');
     await chat.mount();
     await chat.settle();
-    assert.deepEqual(chat.reads, ['?tail=300']);
+    assert.deepEqual(chat.reads, ['?tail=40']);
     assert.match(chat.text(), /second answer/);
   } finally {
     await chat.close();
@@ -307,7 +307,7 @@ test('a conversation holding Google content is read again from the daemon, not f
     })));
     await chat.mount();
     await chat.settle();
-    assert.deepEqual(chat.reads, ['?tail=300'], 'the tail page, where the disconnect erased it');
+    assert.deepEqual(chat.reads, ['?tail=40'], 'the tail page, where the disconnect erased it');
     await openGoogleCall(chat);
     assert.doesNotMatch(chat.text(), /Invoice from ACME/);
     assert.match(chat.text(), /Google content expired \(30-day rule\)/);

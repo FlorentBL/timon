@@ -22,6 +22,9 @@ export async function GET(req: Request): Promise<Response> {
   // `1`: the person's pins older than the first page, under `pinned_missions`.
   const pinned = url.searchParams.get('pinned');
   if (pinned) qs.set('pinned', pinned);
+  // Only the rows that fill a screen, `partial: true` when some were held back.
+  const first = url.searchParams.get('first');
+  if (first) qs.set('first', first);
   return proxyJson('GET', `/api/missions?${qs}`);
 }
 
