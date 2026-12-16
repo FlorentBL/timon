@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { A11yError } from './computer-use-a11y.js';
 import { win32A11yBackend } from './computer-use-a11y-win32.js';
+import { WINDOWS_MSAA_LIB } from './computer-use-a11y-win32-msaa.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import type { SystemCommand } from './computer-use-input.js';
 
@@ -15,6 +17,7 @@ function recorder(answer: unknown | (() => never)) {
   return { seen, exec };
 }
 const request = (c: SystemCommand): Record<string, unknown> => JSON.parse(c.worker?.input ?? '{}');
+const workerScript = (command: SystemCommand): string => Object.values(command.worker!.env!).join('\n');
 
 test('a tree request travels as JSON to the persistent worker and the answer is read as raw nodes', async () => {
   const { seen, exec } = recorder({
@@ -62,6 +65,58 @@ test('set_value sends its value; other actions send none', async () => {
   assert.ok(!('value' in request(seen[1])));
 });
 
+test('confirmed Windows actions carry a worker identity and forbid the keyboard for a value write', async () => {
+  const { seen, exec } = recorder({ identity: 'native-ticket', ok: true });
+  const backend = win32A11yBackend(exec);
+  const target = { windowId: '7', path: '0.1', pid: 19 };
+  const identity = await backend.prepareTarget(target);
+  await backend.act({ ...target, action: 'set_value', value: 'sample', approval: { pid: target.pid, identity }, noKeyboard: true });
+  assert.deepEqual(request(seen[0]), { q: 'a11y_prepare', id: '7', path: '0.1', pid: 19 });
+  assert.deepEqual(request(seen[1]), { q: 'a11y_act', id: '7', path: '0.1', pid: 19, action: 'set_value', value: 'sample', identity: 'native-ticket', noKeyboard: true });
+  assert.deepEqual(seen[0]!.worker!.env, seen[1]!.worker!.env, 'the same worker keeps the native reference');
+  await assert.rejects(win32A11yBackend(recorder({ stale: true }).exec).prepareTarget(target), { kind: 'target_changed' });
+  const fallback = WINDOWS_MSAA_LIB.slice(WINDOWS_MSAA_LIB.indexOf('if (-not $done) {'));
+  assert.match(fallback, /if \(\$q\.noKeyboard -eq \$true[^\n]*\{ return @\{ failed = \$true \} \}/);
+  assert.ok(fallback.indexOf('$q.noKeyboard') < fallback.indexOf('[TimonMsaa]::Select($node, 1)'));
+});
+
+test('the MSAA helper refuses a confirmed write if setting or reading back the value fails', (t) => {
+  const fixture = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @"
+using System;
+public class TimonMsaa {
+    public static bool Refuse, Matches;
+    public static int Focus, Writes;
+    public static object[] Describe(object node) { return new object[] { 42, "Name", "", 0, 0, 0, 0, 0, "" }; }
+    public static void SetValue(object node, string value) {
+        Writes++;
+        if (Refuse) throw new InvalidOperationException();
+    }
+    public static bool ValueMatches(object node, string value) { return Matches; }
+    public static void Select(object node, int how) { Focus++; }
+}
+"@
+$script:keystrokes = 0
+function Invoke-TimonSteps($steps) { $script:keystrokes++ }
+function Start-Sleep {}
+$q = @{ action = 'set_value'; value = 'sample'; noKeyboard = $true }
+[TimonMsaa]::Refuse = $true
+$setterFailed = Invoke-TimonMsaaAct $q ([object]::new())
+[TimonMsaa]::Refuse = $false
+$readbackDiffers = Invoke-TimonMsaaAct $q ([object]::new())
+[TimonMsaa]::Matches = $true
+$success = Invoke-TimonMsaaAct $q ([object]::new())
+ConvertTo-Json -Compress @($setterFailed, $readbackDiffers, $success, [TimonMsaa]::Writes, [TimonMsaa]::Focus, $script:keystrokes)
+`;
+  const result = spawnSync(process.platform === 'win32' ? 'powershell.exe' : 'pwsh',
+    ['-NoProfile', '-NonInteractive', '-Command', 'Invoke-Expression ([Console]::In.ReadToEnd())'],
+    { input: WINDOWS_MSAA_LIB + fixture, encoding: 'utf8', timeout: 10_000 });
+  if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') { t.skip('PowerShell is not installed'); return; }
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [{ failed: true }, { failed: true }, { ok: true }, 3, 0, 0]);
+});
+
 test('probe reports ok when the worker loads UI Automation, missing otherwise', async () => {
   assert.equal(await win32A11yBackend(recorder({ ok: true }).exec).probe(), 'ok');
   assert.equal(await win32A11yBackend(recorder({ ok: false }).exec).probe(), 'missing');
@@ -72,7 +127,7 @@ test('probe reports ok when the worker loads UI Automation, missing otherwise', 
 test('the worker script carries the UI Automation functions the requests need', async () => {
   const { seen, exec } = recorder({ ok: true });
   await win32A11yBackend(exec).probe();
-  const script = seen[0].worker!.env!.TIMON_CU_SCRIPT!;
+  const script = workerScript(seen[0]!);
   for (const needle of ['UIAutomationClient', 'ControlViewWalker', 'CacheRequest', 'InvokePattern', 'ValuePattern', 'SelectionItemPattern', 'ExpandCollapsePattern', 'ScrollItemPattern', 'SetFocus', 'oleacc.dll', 'AccessibleObjectFromWindow', 'AccessibleChildren', 'accDoDefaultAction', 'set_accValue', 'Chrome_RenderWidgetHostHWND', "'a11y_tree'", "'a11y_act'"]) {
     assert.ok(script.includes(needle), needle);
   }
@@ -98,7 +153,7 @@ test('MSAA children come back as nodes whose paths continue the UIA path, and a 
 test('a Chromium web area is read through MSAA even when UI Automation shows children, in the walk and in act', async () => {
   const { seen, exec } = recorder({ ok: true });
   await win32A11yBackend(exec).probe();
-  const script = seen[0].worker!.env!.TIMON_CU_SCRIPT!;
+  const script = workerScript(seen[0]!);
   // Older Chromium showed nothing under its web area over UIA; MSAA reaches it there.
   assert.match(script, /function Test-TimonChromiumWebArea\(\$el\) \{\s*\[string\]\(Get-TimonUiaCached \$el \(\[System\.Windows\.Automation\.AutomationElement\]::ClassNameProperty\)\) -eq 'Chrome_RenderWidgetHostHWND'/);
   const walk = script.slice(script.indexOf('function Add-TimonUiaNode'), script.indexOf('function Test-TimonChromiumWebArea'));
@@ -110,7 +165,7 @@ test('a Chromium web area is read through MSAA even when UI Automation shows chi
 test('Add-TimonMsaaNodes returns a boolean, so every call consumes it and nothing leaks into the tree answer', async () => {
   const { seen, exec } = recorder({ ok: true });
   await win32A11yBackend(exec).probe();
-  const script = seen[0].worker!.env!.TIMON_CU_SCRIPT!;
+  const script = workerScript(seen[0]!);
   const calls = [...script.matchAll(/^.*Add-TimonMsaaNodes \$el.*$/gm)].map((m) => m[0]).filter((line) => !line.trimStart().startsWith('function '));
   assert.equal(calls.length, 2);
   for (const line of calls) assert.match(line, /if \(Add-TimonMsaaNodes|\[void\]\(Add-TimonMsaaNodes/, line);
@@ -119,7 +174,7 @@ test('Add-TimonMsaaNodes returns a boolean, so every call consumes it and nothin
 test('the NotSupported sentinel is matched by reference, never with -eq, which turns it into $true next to a boolean', async () => {
   const { seen, exec } = recorder({ ok: true });
   await win32A11yBackend(exec).probe();
-  const script = seen[0].worker!.env!.TIMON_CU_SCRIPT!;
+  const script = workerScript(seen[0]!);
   // With -eq every true IsInvokePatternAvailable, IsKeyboardFocusable or IsPassword read as absent (CI run 46146143920).
   assert.doesNotMatch(script, /-(eq|ne) \[System\.Windows\.Automation\.AutomationElement\]::NotSupported/);
   assert.match(script, /\[object\]::ReferenceEquals\(\$v, \[System\.Windows\.Automation\.AutomationElement\]::NotSupported\)/);

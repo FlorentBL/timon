@@ -1,10 +1,11 @@
 import { createTestAccount } from '../../../tests/helpers/accounts.js';
 import '../../test-home.js';
 import '../../../tests/helpers/paid-license.js';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -17,9 +18,11 @@ import { journalArgs, registerComputerRoutes } from './routes.js';
 import { callNativeComputer, computerUnavailableHint, NativeComputerError } from '../../native-computer-provider.js';
 import { apiError } from '../../api-error.js';
 import { agentWideningRefusal } from '../../users/privileged-overrides.js';
+import { config, setConfig } from '../../config/load.js';
 import { listPending, resolvePermission } from '../../permissions.js';
 import { bus } from '../../bus.js';
-import { setTimeout as delay } from 'node:timers/promises';
+import { computerActionDecision } from './action-rules.js';
+import type { ComputerActionRule } from '../../config/schema.js';
 
 const alice = createTestAccount(dbApi, { email: 'computer-alice@example.test', name: 'Alice', passwordHash: 'unused' });
 const cookie = randomUUID();
@@ -38,6 +41,8 @@ function agentMission(name: string, config: object, channel?: string): { mission
 }
 const enabledToken = agentWith('computer-on', { computer_use: true });
 const disabledToken = agentWith('computer-off', {});
+const autonomousToken = agentWith('computer-autonomous', { computer_use: true }, 'routine');
+const approval = randomUUID();
 
 const forwarded: ({ allowedApps: { app: string; mode: string }[] } | undefined)[] = [];
 const everything: ({ allApps?: boolean; excludedApps?: readonly string[] } | undefined)[] = [];
@@ -62,6 +67,7 @@ registerComputerRoutes(app, {
       throw new NativeComputerError(apiError('computer_timon_page', 'The window in front shows a Timon page.'), 403);
     }
     if (command === 'minimize_timon') return { minimized: 1 };
+    if (command === 'prepare_action') return { approval, application: 'TextEdit', window: 'Draft', windowId: '44:2' };
     return { command };
   },
 });
@@ -70,15 +76,22 @@ await once(server, 'listening');
 test.after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer`;
 /** `auth` is a kind of caller, or a mission token of its own. */
-async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'daemon' | 'anonymous' | { token: string } = 'enabled', signal?: AbortSignal) {
+async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'autonomous' | 'daemon' | 'anonymous' | { token: string } = 'enabled', signal?: AbortSignal) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'enabled') headers.authorization = `Bearer ${enabledToken}`;
   if (auth === 'disabled') headers.authorization = `Bearer ${disabledToken}`;
+  if (auth === 'autonomous') headers.authorization = `Bearer ${autonomousToken}`;
   if (auth === 'daemon') headers.authorization = 'Bearer computer-test-daemon';
   if (typeof auth === 'object') headers.authorization = `Bearer ${auth.token}`;
   const res = await fetch(`${base}/${command}`, { method: 'POST', headers, body: JSON.stringify(body), signal });
   return { status: res.status, json: await res.json() as any };
+}
+
+function allowActions(t: TestContext, ...commands: ComputerActionRule['command'][]): void {
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: commands.map((command) => ({ command, decision: 'allow' })) } });
+  t.after(() => setConfig(original));
 }
 
 test('an anonymous request is refused', async () => {
@@ -107,10 +120,13 @@ test('an unknown command is refused with 400, invalid arguments too', async () =
   assert.equal((await post('click', { x: 'a', y: 2 })).json.code, 'computer_args_invalid');
   assert.equal((await post('type', { text: 'x'.repeat(2001) })).status, 400);
   assert.equal((await post('click', { x: 1, y: 2, actor: 'human' })).status, 400);
+  assert.equal((await post('prepare_action', { command: 'key', args: { keys: 'Space' } })).status, 400);
+  assert.equal((await post('confirmed_action', { command: 'key', args: { keys: 'Space' }, approval })).status, 400);
   assert.equal(calls.length, 0);
 });
 
-test('the actor comes from the authentication, never the body', async () => {
+test('the actor comes from the authentication, never the body', async (t) => {
+  allowActions(t, 'click');
   const res = await post('click', { x: 1, y: 2, button: 'right' });
   assert.equal(res.status, 200);
   assert.deepEqual(res.json, { ok: true, result: { command: 'click' } });
@@ -261,7 +277,8 @@ async function getJournal(agent: string, auth: 'user' | 'enabled' | 'disabled' |
   return { status: res.status, json: await res.json() as any };
 }
 
-test('the journal records a successful command with reduced arguments and a duration', async () => {
+test('the journal records a successful command with reduced arguments and a duration', async (t) => {
+  allowActions(t, 'click');
   await post('click', { x: 3, y: 4, button: 'left' });
   const { json } = await getJournal('computer-on', 'user');
   const entry = json.entries[0];
@@ -314,7 +331,8 @@ test('the journal is bounded to its last 5000 rows', () => {
   assert.equal(dbApi.listComputerJournal('computer-on', 500).length, 0, 'the oldest rows were purged');
 });
 
-test('the agent\'s allowed applications travel with its commands, never a person\'s or the body\'s', async () => {
+test('the agent\'s allowed applications travel with its commands, never a person\'s or the body\'s', async (t) => {
+  allowActions(t, 'click');
   const listed = agentWith('computer-apps', { computer_use: true, computer_use_apps: ['TextEdit', ' ', 3, { app: 'Notes', mode: 'background' }, { app: 'textedit', mode: 'background' }] });
   const listedRes = await fetch(`${base}/click`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${listed}` }, body: JSON.stringify({ x: 1, y: 2 }) });
   assert.equal(listedRes.status, 200);
@@ -366,7 +384,8 @@ test('a11y_probe_app is a person\'s command: an agent\'s token and an anonymous 
   assert.equal((await post('a11y_probe_app', {}, 'user')).json.code, 'computer_args_invalid');
 });
 
-test('a11y_tree and a11y_action validate their arguments and are refused to anonymous callers and to people', async () => {
+test('a11y_tree and a11y_action validate their arguments and are refused to anonymous callers and to people', async (t) => {
+  allowActions(t, 'a11y_action');
   const before = calls.length;
   assert.equal((await post('a11y_tree', {}, 'anonymous')).status, 401);
   assert.equal((await post('a11y_tree', {}, 'user')).json.code, 'computer_mission_token_required');
@@ -387,7 +406,8 @@ test('a11y_tree and a11y_action validate their arguments and are refused to anon
   assert.equal(forwarded.at(-1)?.allowedApps.length, 0);
 });
 
-test('the journal keeps the length of a set value, never the value', async () => {
+test('the journal keeps the length of a set value, never the value', async (t) => {
+  allowActions(t, 'a11y_action');
   const secret = 'a11y-secret-value';
   await post('a11y_action', { id: '10:1#0.2', action: 'set_value', value: secret });
   desktop = 'echo';
@@ -648,7 +668,8 @@ test('the journal keeps the command, its condition and how long it waited', asyn
   assert.equal(typeof entry.duration_ms, 'number');
 });
 
-test('click by number: marks on a capture, a mark instead of x and y, never both, and nothing invalid reaches the desktop', async () => {
+test('click by number: marks on a capture, a mark instead of x and y, never both, and nothing invalid reaches the desktop', async (t) => {
+  allowActions(t, 'click', 'double_click', 'a11y_action');
   const before = calls.length;
   for (const [command, body] of [
     ['screenshot', { marks: 'yes' }], ['screenshot', { maxMarks: 10 }], ['screenshot', { marks: true, maxMarks: 0 }], ['screenshot', { marks: true, maxMarks: 201 }],
@@ -703,6 +724,125 @@ test('the cursor settings are a person\'s: an agent and an anonymous caller are 
   assert.deepEqual(calls.at(-1), { command: 'cursor_settings', args: body, actor: 'human' });
 });
 
+test('rules use normalized shortcuts, match in order, and refuse ambiguous keys', () => {
+  for (const keys of ['Control+A', 'Control+S', 'Command+V', 'Right', 'Space', 'Shift+A']) {
+    assert.equal(computerActionDecision('key', { keys }, []), 'confirm', keys);
+  }
+  assert.equal(computerActionDecision('key', { keys: 'Shift+Tab' }, []), 'allow');
+  assert.equal(computerActionDecision('key', { keys: 'alt+f4' }, []), 'confirm');
+  assert.equal(computerActionDecision('key', { keys: 'meta+alt+delete' }, []), 'deny');
+  assert.equal(computerActionDecision('key', { keys: 'ctrl+key missing' }, []), 'deny');
+  assert.equal(computerActionDecision('key', { keys: 'Control+A' }, [{ command: 'key', shortcut: 'missing key', decision: 'deny' }]), 'deny');
+  assert.equal(computerActionDecision('key', { keys: 'Shift+Command+Del' }, [
+    { command: 'key', shortcut: 'cmd+shift+delete', decision: 'deny' },
+    { command: 'key', decision: 'allow' },
+  ]), 'deny');
+  assert.equal(computerActionDecision('a11y_action', { action: 'set_value' }, [{ command: 'a11y_action', action: 'press', decision: 'allow' }]), 'deny');
+});
+
+test('Space requires a person in an autonomous mission unless an exact rule allows it', async (t) => {
+  const before = calls.length;
+  assert.equal((await post('key', { keys: 'Space' }, 'autonomous')).json.code, 'computer_action_confirmation_required');
+  for (const text of [' ', 'text\n']) {
+    assert.equal((await post('type', { text }, 'autonomous')).json.code, 'computer_action_confirmation_required');
+  }
+  assert.equal(calls.length, before, 'an unattended call never reaches even the target lookup');
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'key', shortcut: 'space', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
+  assert.equal((await post('key', { keys: 'Space' }, 'autonomous')).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'key', args: { keys: 'Space' }, actor: 'agent' });
+  assert.equal((await post('key', { keys: 'Enter' }, 'autonomous')).json.code, 'computer_action_confirmation_required');
+});
+
+test('ambiguous mutations are refused before local or remote dispatch without an explicit rule', async () => {
+  const before = calls.length;
+  const remoteToken = agentWith('computer-remote-rules', { computer_use: true, computer_use_machine: 'shared-host' });
+  const mutations = [
+    ['click', { x: 1, y: 2 }],
+    ['double_click', { mark: 1 }],
+    ['drag', { fromX: 1, fromY: 2, toX: 3, toY: 4 }],
+    ['a11y_action', { id: '1:2#0', action: 'press' }],
+    ['a11y_action', { id: '1:2#0', action: 'set_value', value: 'sample' }],
+    ['a11y_action', { mark: 1, action: 'select' }],
+  ] as const;
+  for (const token of [enabledToken, remoteToken]) {
+    for (const [command, args] of mutations) {
+      const res = await fetch(`${base}/${command}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(args),
+      });
+      assert.equal(res.status, 403, command);
+      assert.equal((await res.json() as { code: string }).code, 'computer_action_denied', command);
+    }
+  }
+  assert.equal(calls.length, before);
+});
+
+test('an explicit rule can allow a mutation while a different action on the same element is refused', async (t) => {
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'a11y_action', action: 'press', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
+  const before = calls.length;
+  assert.equal((await post('a11y_action', { id: '1:2#0', action: 'press' })).status, 200);
+  assert.equal((await post('a11y_action', { id: '1:2#0', action: 'set_value', value: 'sample' })).json.code, 'computer_action_denied');
+  assert.equal(calls.length, before + 1);
+});
+
+test('a configured action denial is returned and journaled before forwarding', async () => {
+  const before = calls.length;
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'type', decision: 'deny' }] } });
+  try {
+    assert.equal((await post('type', { text: 'private' })).json.code, 'computer_action_denied');
+    assert.equal((await post('key', { keys: 'ctrl+alt+delete' })).json.code, 'computer_action_denied');
+    assert.equal(calls.length, before);
+    const journal = dbApi.listComputerJournal('computer-on', 10);
+    assert.ok(journal.some((entry) => entry.command === 'type' && entry.result === 'computer_action_denied'));
+  } finally { setConfig(original); }
+});
+
+test('a guarded command goes through only after a fresh confirmation', async () => {
+  const before = calls.length;
+  for (const behavior of ['allow', 'deny'] as const) {
+    const response = post('key', { keys: 'Delete' });
+    let card = listPending().find((entry) => entry.tool_name === 'computer_key');
+    for (let attempt = 0; !card && attempt < 50; attempt++) {
+      await delay(10);
+      card = listPending().find((entry) => entry.tool_name === 'computer_key');
+    }
+    assert.ok(card);
+    assert.deepEqual(card.input, { machine: (await import('node:os')).hostname(), application: 'TextEdit', window: 'Draft', windowId: '44:2', keys: 'Delete' });
+    assert.equal(card.scopes, undefined);
+    assert.equal(calls.length, before + (behavior === 'allow' ? 1 : 3));
+    assert.deepEqual(calls.at(-1), { command: 'prepare_action', args: { command: 'key', args: { keys: 'Delete' } }, actor: 'agent' });
+    assert.equal(resolvePermission(card.id, { behavior: 'allow' }), false);
+    assert.equal(resolvePermission(card.id, behavior === 'allow' ? { behavior } : { behavior, message: 'Declined.' }, 'unknown', { kind: 'user', id: alice.id }), true);
+    assert.equal((await response).status, behavior === 'allow' ? 200 : 403);
+  }
+  assert.equal(calls.length, before + 3);
+  assert.deepEqual(calls[before + 1], { command: 'confirmed_action', args: { command: 'key', args: { keys: 'Delete' }, approval }, actor: 'agent' });
+});
+
+test('a disconnected confirmation cannot be approved or answered late', async () => {
+  const before = calls.length;
+  const controller = new AbortController();
+  const response = post('key', { keys: 'Delete' }, 'enabled', controller.signal);
+  const aborted = assert.rejects(response, { name: 'AbortError' });
+  let card = listPending().find((entry) => entry.tool_name === 'computer_key');
+  for (let attempt = 0; !card && attempt < 50; attempt++) {
+    await delay(10);
+    card = listPending().find((entry) => entry.tool_name === 'computer_key');
+  }
+  assert.ok(card);
+  controller.abort();
+  await aborted;
+  for (let attempt = 0; listPending(card.mission_id).length && attempt < 50; attempt++) await delay(10);
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), false);
+  assert.equal(dbApi.findUnsettledPermission(card.mission_id, card.id), null);
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1)?.command, 'prepare_action');
+});
+
 // ── Timon in front of the window an agent needs ──────────────────────────────────
 
 /** The card `computer_minimize_timon` raised, once it is open. */
@@ -719,7 +859,7 @@ async function minimizeCard() {
 test('a Timon page in front: the agent is told to ask the person, with the three answers, and never to minimise alone', async () => {
   desktop = 'timon';
   try {
-    const { status, json } = await post('click', { x: 1, y: 2 });
+    const { status, json } = await post('move', { x: 1, y: 2 });
     assert.equal(status, 403);
     assert.equal(json.code, 'computer_timon_page');
     for (const words of [/question tool/, /Keep control, work in another window/, /Minimise Timon and take over/, /"Cancel"/, /never minimise Timon yourself/, /computer_minimize_timon/, /30 seconds/]) {
@@ -732,7 +872,7 @@ test('a Timon page in front of a mission nobody watches: a plain refusal, no que
   const unattended = agentWith('computer-routine', { computer_use: true }, 'routine');
   desktop = 'timon';
   try {
-    const { status, json } = await post('click', { x: 1, y: 2 }, { token: unattended });
+    const { status, json } = await post('move', { x: 1, y: 2 }, { token: unattended });
     assert.equal(status, 403);
     assert.equal(json.code, 'computer_timon_page');
     assert.match(json.error, /Nobody is watching this conversation/);
@@ -789,6 +929,29 @@ test('a minimising whose call went away cannot be approved afterwards', async ()
   assert.equal(calls.length, before);
 });
 
+test('minimising Timon goes through the action rules: a deny rule refuses it before any card, any other decision keeps the card', async (t) => {
+  assert.equal(computerActionDecision('minimize_timon', {}, []), 'confirm', 'no rule: its own card is the confirmation');
+  assert.equal(computerActionDecision('minimize_timon', {}, [{ command: 'minimize_timon', decision: 'deny' }]), 'deny');
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'minimize_timon', decision: 'deny' }] } });
+  t.after(() => setConfig(original));
+  const before = calls.length;
+  const { status, json } = await post('minimize_timon');
+  assert.equal(status, 403);
+  assert.equal(json.code, 'computer_action_denied');
+  assert.equal(listPending().some((entry) => entry.tool_name === 'computer_minimize_timon'), false, 'no card for a refused action');
+  assert.equal(calls.length, before);
+
+  // A rule set to deny while the card is open wins over the person's yes.
+  setConfig({ ...original, computerUse: { actionRules: [] } });
+  const response = post('minimize_timon');
+  const card = await minimizeCard();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'minimize_timon', decision: 'deny' }] } });
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), true);
+  assert.equal((await response).json.code, 'computer_action_denied');
+  assert.equal(calls.length, before, 'nothing reached the desktop');
+});
+
 test('minimising Timon is refused in a mission nobody watches, to a person, the daemon, an anonymous caller and a token without a mission', async () => {
   const before = calls.length;
   const unattended = agentWith('computer-routine-min', { computer_use: true }, 'routine');
@@ -833,8 +996,8 @@ test('Timon comes back when the turn that minimised it ends, and a Timon page st
   assert.equal((await response).status, 200);
   desktop = 'timon';
   try {
-    // The rule does not relax after a yes: the desktop still refuses a click on a window showing Timon.
-    assert.equal((await post('click', { x: 1, y: 2 })).json.code, 'computer_timon_page');
+    // The rule does not relax after a yes: the desktop still refuses a pointer action on a window showing Timon.
+    assert.equal((await post('move', { x: 1, y: 2 })).json.code, 'computer_timon_page');
     const before = calls.length;
     bus.publish({ kind: 'turn_complete', missionId: card.mission_id, outcome: 'completed' });
     for (let attempt = 0; calls.length === before && attempt < 100; attempt++) await delay(10);
@@ -842,6 +1005,6 @@ test('Timon comes back when the turn that minimised it ends, and a Timon page st
     bus.publish({ kind: 'turn_complete', missionId: card.mission_id, outcome: 'completed' });
     await delay(30);
     assert.equal(calls.length, before + 1, 'put back once');
-    assert.equal((await post('click', { x: 1, y: 2 })).json.code, 'computer_timon_page');
+    assert.equal((await post('move', { x: 1, y: 2 })).json.code, 'computer_timon_page');
   } finally { desktop = 'up'; }
 });

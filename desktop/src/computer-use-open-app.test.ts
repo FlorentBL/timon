@@ -38,7 +38,7 @@ function scripted(resolver: (spec: string) => unknown, windows: unknown[] = [], 
   return async (command: SystemCommand) => {
     const script = command.args[3] ?? '';
     if (command.file === 'osascript' && script.includes('fullPathForApplication')) return { stdout: JSON.stringify(resolver(JSON.parse(command.args.at(-1) ?? '""') as string)) };
-    if (command.file === 'osascript' && script.includes('frontmostApplication') && !script.includes('CGWindowList')) return { stdout: JSON.stringify(FRONT) };
+    if (command.file === 'osascript' && script.includes('const win = axGet($.AXUIElementCreateApplication(pid)')) return { stdout: JSON.stringify(FRONT) };
     if (command.file === 'osascript' && script.includes('kCGWindowListOptionOnScreenOnly')) return { stdout: JSON.stringify(windows) };
     if (command.file === 'open' && openFails) throw Object.assign(new Error('open failed'), { code: openFails.code });
     return { stdout: 'true' };
