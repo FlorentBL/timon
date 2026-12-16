@@ -224,8 +224,10 @@ Version **0.73.7 or newer** is required. Timon looks for the program in the fold
 | System | Install | Where Timon looks |
 |---|---|---|
 | macOS | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, which installs `CuaDriver.app` | `/Applications/CuaDriver.app`, `~/Applications/CuaDriver.app`, `~/.local/bin/cua-driver` |
-| Windows | Follow the Windows instructions in the [Cua repository](https://github.com/trycua/cua) | `%LOCALAPPDATA%\Programs\cua-driver`, `%LOCALAPPDATA%\cua-driver`, `%USERPROFILE%\.local\bin` |
+| Windows | In PowerShell: `$env:CUA_DRIVER_NO_CONNECT = '1'; irm https://cua.ai/driver/install.ps1 \| iex` | `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe`, and `%LOCALAPPDATA%\Programs\trycua\cua-driver-rs\bin\cua-driver.exe` for installs older than Cua Driver 0.2.14 |
 | Linux | Follow the Linux instructions in the [Cua repository](https://github.com/trycua/cua) | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
+
+The official installers end by running `cua-driver connect`, which hands Cua's tools to Claude Code, Codex and Cursor. Timon does not need it: set `CUA_DRIVER_NO_CONNECT=1` before installing, as in the Windows line above (on macOS, put `CUA_DRIVER_NO_CONNECT=1` before `/bin/bash`). If you install the driver somewhere else (with `CUA_DRIVER_RS_INSTALL_DIR` on Windows, for example), set `TIMON_CUA_DRIVER` to the program, then restart Timon.
 
 To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
 
