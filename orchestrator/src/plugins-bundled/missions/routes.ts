@@ -262,7 +262,29 @@ const MissionListQuerySchema = z.object({
    * filters. A pin must head the list however long ago the mission ran.
    */
   pinned: z.enum(['0', '1']).optional().transform((v) => v === '1'),
+  /**
+   * Only the `first` rows of the page the chat rail shows on top (latest
+   * activity first, `missionsShownFirst`), flagged `partial: true` when rows
+   * were held back: what fills a screen comes at once, the whole page in a
+   * second read. An older daemon ignores it and sends the whole page.
+   */
+  first: z.coerce.number().int().min(1).max(MISSION_LIST_MAX).optional(),
 });
+
+/**
+ * The `first` rows of a page in the chat rail's order: latest activity
+ * (`last_event_at`, else `started_at`) first, ties kept in page order, as the
+ * rail's stable sort keeps them. So the rows of a partial page are the top of
+ * the full one, and completing it only adds rows below.
+ */
+export function missionsShownFirst<R extends { started_at: number; last_event_at: number | null }>(rows: readonly R[], first: number): R[] {
+  return rows
+    .map((row, index) => ({ row, index, at: row.last_event_at ?? row.started_at }))
+    .sort((a, b) => b.at - a.at || a.index - b.index)
+    .slice(0, first)
+    .sort((a, b) => a.index - b.index)
+    .map(({ row }) => row);
+}
 
 /** How many pinned missions `?pinned=1` returns past the page: pins are a handful, not a list. */
 export const MISSION_PINNED_MAX = 100;
@@ -750,12 +772,13 @@ export function registerRoutes(
       archived: req.query.archived,
       ancestors: req.query.ancestors,
       pinned: req.query.pinned,
+      first: req.query.first,
     });
     if (!query.success) {
       res.status(400).json({ ...apiError('invalid_query', 'invalid query'), issues: query.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) });
       return;
     }
-    const { limit, task_id: taskFilter, before, archived, ancestors: withAncestors, pinned: withPinned } = query.data;
+    const { limit, task_id: taskFilter, before, archived, ancestors: withAncestors, pinned: withPinned, first } = query.data;
     const archivedFor = archiveOwner(req) ?? undefined;
     const projectFilter = typeof req.query.project === 'string' ? req.query.project : null;
     const agentFilter = typeof req.query.agent === 'string' ? req.query.agent : null;
@@ -789,12 +812,16 @@ export function registerRoutes(
         : undefined;
     const fetched = scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page);
     const hasMore = fetched.length > limit;
-    const rows = hasMore ? fetched.slice(0, limit) : fetched;
-    const last = rows[rows.length - 1];
+    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const last = pageRows[pageRows.length - 1];
+    // The cursor and `has_more` describe the whole page, partial or not.
     const nextCursor = hasMore && last ? missionListCursor(last) : null;
+    const partial = first !== undefined && first < pageRows.length;
+    const rows = partial ? missionsShownFirst(pageRows, first) : pageRows;
     // The person's pins the first page does not carry, read with its filters
     // (scope, project, status, origin, archive). A later page adds none: the
-    // first one already did.
+    // first one already did. A partial page returns here the pins it held
+    // back, so the rail heads with all of them from the start.
     const pageIds = new Set(rows.map((m) => m.id));
     const pinnedRows = withPinned && !before && archivedFor
       ? scope.listMissions(MISSION_PINNED_MAX, agentNames, statusFilter ?? undefined, originFilter, { ...page, pinnedOnly: true })
@@ -931,6 +958,7 @@ export function registerRoutes(
       missions,
       has_more: hasMore,
       next_cursor: nextCursor,
+      ...(partial ? { partial: true } : {}),
       ...(withAncestors ? { ancestors: ancestorRows.map(shape) } : {}),
       ...(withPinned ? { pinned_missions: pinnedRows.map(shape) } : {}),
     };
