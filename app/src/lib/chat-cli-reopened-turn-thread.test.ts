@@ -112,7 +112,8 @@ async function openChat(mission: Mission, older?: Mission) {
     }
     if (url.startsWith('/api/ui/missions/m1?')) {
       const reply = new URL(url, 'http://localhost').searchParams.has('before') ? older : mission;
-      return Response.json({ running: true, ...reply });
+      // The detail names its agent, as the daemon's does: the chat sends only once it knows who answers.
+      return Response.json({ running: true, agent_name: 'sable', ...reply });
     }
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
   });
