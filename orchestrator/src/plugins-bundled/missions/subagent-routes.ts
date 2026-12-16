@@ -4,10 +4,14 @@ import { dbApi } from '../../db.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { requireAuth } from '../../users/identity.js';
 import { isReadOnlySource } from '../../read-only-mission.js';
+import { reauthenticate } from '../http/auth.js';
 import { runSubagent } from './subagents.js';
 import { SubagentError } from './subagent-runner.js';
 
 function missionCanRun(missionId: string, ownerId: string): boolean {
+  // Remote mission tokens are capped to reads and notifications. The local
+  // communication exception must never restore the owner's launch rights.
+  if (dbApi.missionRemoteOrigin(missionId)) return false;
   const mission = dbApi.getMission(missionId);
   const owner = dbApi.getUserById(ownerId);
   return mission?.status === 'running' && mission.owner_user_id === ownerId
@@ -23,8 +27,11 @@ function authorize(req: Request) {
   if (auth?.kind === 'api-token' && auth.missionId && auth.user) {
     const missionId = auth.missionId;
     const ownerId = auth.user.id;
-    const stillAllowed = () => missionCanRun(missionId, ownerId);
-    if (stillAllowed()) return {
+    const stillAllowed = (): boolean => {
+      const live = reauthenticate(req, auth)?.auth;
+      return live?.missionId === missionId && missionCanRun(missionId, ownerId);
+    };
+    if (missionCanRun(missionId, ownerId)) return {
       key: JSON.stringify([ownerId, missionId]), ownerId, stillAllowed,
       seriesFallback(backend: string) {
         const task = dbApi.getTaskByMission(missionId);
@@ -41,11 +48,11 @@ function authorize(req: Request) {
 
 export function registerSubagentRoutes(router: Pick<Router, 'post'>, run = runSubagent): void {
   router.post('/api/subagents', async (req, res) => {
-    // Only the local CLI's daemon credential or a token bound to a running owned mission can launch.
+    // Only the local CLI's daemon credential or a token bound to a running local owned mission can launch.
     if (!requireAuth(req, res)) return;
     const caller = authorize(req);
     if (!caller) {
-      res.status(403).json({ error: 'subagent_refused', message: 'A running owned mission or a CLI credential is required.' });
+      res.status(403).json({ error: 'subagent_refused', message: 'A running local owned mission or a CLI credential is required.' });
       return;
     }
     const controller = new AbortController();

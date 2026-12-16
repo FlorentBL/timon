@@ -364,7 +364,7 @@ The CLI accepts the same JSON request on standard input.
 timon subagent run < request.json
 ```
 
-Both transports use `POST /api/subagents`, authenticated by the token of a running owned mission or the local CLI credential. Custom API-key profiles, browser credentials and backends without a compatible ephemeral CLI launch are refused.
+Both transports use `POST /api/subagents`, authenticated by the token of a running, owned local mission or the local CLI credential. The mission owner must allow agent communication and delegation. Missions started by another machine and their descendants are refused, as are custom API-key profiles, browser credentials and backends without a compatible ephemeral CLI launch.
 
 ### Pipelines and routines
 

@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import express from 'express';
 import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
 import { dbApi } from '../../db.js';
-import { issueMissionApiToken } from '../../users/api-tokens.js';
+import { REMOTE_MISSION_TOKEN_PERMISSIONS, sourceMetaWithRemoteOrigin } from '../../remote-origin.js';
+import { hashApiToken, issueMissionApiToken } from '../../users/api-tokens.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { registerSubagentRoutes } from './subagent-routes.js';
 import { createSubagentRunner } from './subagents.js';
@@ -131,12 +132,18 @@ test('a series fallback is explicit, uses the selected account and never resends
   }, signal), { code: 'subagent_quota' });
 });
 
-test('the HTTP route refuses anonymous and browser daemon-token requests and validates network input', async (t) => {
+test('the HTTP route enforces local mission authorization and validates network input', async (t) => {
   const app = express();
   const token = 'test-subagent-daemon-token';
   app.use(createDaemonAuthMiddleware({ token, required: false }));
   app.use(express.json());
-  const run = createSubagentRunner({ resolveBackend, execute: async () => answer('OK') });
+  let started = 0;
+  let revokeOnAnswer: string | undefined;
+  const run = createSubagentRunner({ resolveBackend, execute: async () => {
+    started++;
+    if (revokeOnAnswer) dbApi.revokeApiToken(revokeOnAnswer);
+    return answer('OK');
+  } });
   registerSubagentRoutes(app, run);
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
@@ -159,9 +166,42 @@ test('the HTTP route refuses anonymous and browser daemon-token requests and val
   const owner = createTestAccount(dbApi, { email: 'admin@example.test', name: 'Admin', passwordHash: 'test', isSuperadmin: true });
   const mission = randomUUID();
   dbApi.createMission(mission, 'test-agent', 'test request', undefined, owner.id);
-  const tokenForMission = { authorization: `Bearer ${issueMissionApiToken(mission)}` };
+  const tokenFor = (id: string) => ({ authorization: `Bearer ${issueMissionApiToken(id)}` });
+  const tokenForMission = tokenFor(mission);
   assert.equal((await post(input, tokenForMission)).status, 200);
   assert.equal((await post({ ...input, tools: 'read' }, tokenForMission)).status, 403);
+
+  const remote = randomUUID();
+  const origin = { machine: 'test-peer' };
+  dbApi.createMission(remote, 'test-agent', 'test request', {
+    channel: 'api', meta: sourceMetaWithRemoteOrigin(undefined, origin),
+  }, owner.id);
+  const descendant = randomUUID();
+  dbApi.createMission(descendant, 'test-agent', 'test request', undefined, owner.id);
+  const descendantToken = issueMissionApiToken(descendant);
+  const descendantHeaders = { authorization: `Bearer ${descendantToken}` };
+  assert.equal((await post(input, descendantHeaders)).status, 200);
+  dbApi.setMissionLineage(descendant, { parentMissionId: remote });
+  assert.equal(dbApi.getMission(descendant)?.source_meta, null);
+  assert.deepEqual(dbApi.missionRemoteOrigin(descendant), origin);
+  const capped = dbApi.getLiveApiToken(hashApiToken(descendantToken));
+  assert.equal(capped?.isSuperadmin, false);
+  assert.deepEqual(new Set(capped?.permissions), new Set(REMOTE_MISSION_TOKEN_PERMISSIONS));
+  for (const headers of [tokenFor(remote), descendantHeaders]) {
+    const refused = await post(input, headers);
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json()).error, 'subagent_refused');
+  }
+
   grantTestPermissions(dbApi, owner.id, ['-agents:communicate']);
   assert.equal((await post(input, tokenForMission)).status, 403);
+  assert.equal(started, 3);
+
+  grantTestPermissions(dbApi, owner.id, []);
+  const revokedToken = issueMissionApiToken(mission);
+  revokeOnAnswer = hashApiToken(revokedToken);
+  const revoked = await post(input, { authorization: `Bearer ${revokedToken}` });
+  assert.equal(revoked.status, 403);
+  assert.equal((await revoked.json()).error, 'subagent_refused');
+  assert.equal(started, 4);
 });
