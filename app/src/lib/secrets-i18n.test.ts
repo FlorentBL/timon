@@ -34,6 +34,7 @@ function has(dict: Dict, key: string): boolean {
 const DIR = new URL('../plugins-client/secrets-vault/', import.meta.url);
 const SOURCES = [
   new URL('./secrets.ts', import.meta.url),
+  new URL('./secrets-vault-view.ts', import.meta.url),
   ...readdirSync(DIR).filter((f) => /\.tsx?$/.test(f)).map((f) => new URL(f, DIR)),
 ];
 

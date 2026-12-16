@@ -2655,13 +2655,74 @@
     "legendColumns": "one column = one wave of parallelism"
   },
   "secretsPage": {
+    "vault": {
+      "folders": "Folders",
+      "folder": {
+        "all": "All secrets",
+        "todo": "To check",
+        "plugins": "Plugins"
+      },
+      "whoCanUse": "Who can use it",
+      "who": {
+        "everyone": "All agents",
+        "project": "Project {name}",
+        "agent": "Agent {name}",
+        "plugin": "Plugin {name}",
+        "nobody": "No agent",
+        "backendOnly": "{backend} only",
+        "except": "{base} · except {names}",
+        "brokered": "{base} · without seeing the value"
+      },
+      "hint": {
+        "backend": "Timon hands it to that backend; no agent sees it.",
+        "nobody": "Timon keeps it and gives it to nobody.",
+        "ownValue": "Its own value, instead of the one all agents receive.",
+        "brokered": "Timon makes the call in their place; they never see the value."
+      },
+      "tag": {
+        "expiring": "{count, plural, one {ends in # day} other {ends in # days}}",
+        "expired": "ended",
+        "unopened": "to open",
+        "unusable": "unusable"
+      },
+      "alert": {
+        "unopened": "{agent} created it and is waiting for it.",
+        "unopenedDetail": "No agent can use it yet.",
+        "grant": "Give {agent} access",
+        "expiring": "Access ends on {date}.",
+        "expired": "Access ended on {date}.",
+        "expiryDetail": "After that date, nobody receives it.",
+        "extend": "Extend",
+        "unusable": "Nothing can use it as it is.",
+        "unusableDetail": "Timon makes the call with it, but it is reserved to the {backend} backend, which the call never reaches.",
+        "unreserve": "Remove the reservation"
+      },
+      "field": {
+        "value": "Value",
+        "note": "Note",
+        "lastUse": "Last use",
+        "created": "Created",
+        "end": "End of access",
+        "backend": "Reserved to",
+        "usage": "How agents use it"
+      },
+      "hidden": "Hidden value",
+      "editAccess": "Change access",
+      "history": "History",
+      "never": "Never",
+      "advanced": "Advanced",
+      "change": "Change",
+      "set": "Set",
+      "remove": "Remove",
+      "none": "None",
+      "addApart": "+ Another value for a project, an agent or a plugin",
+      "delete": "Delete this secret",
+      "close": "Close",
+      "search": "Search",
+      "pick": "Pick a secret to see who can use it."
+    },
     "title": "Secrets",
-    "subtitle": "What your agents receive, and what Timon keeps for itself.",
     "new": "New",
-    "search": "Search a secret, a project, an agent…",
-    "all": "All",
-    "others": "Others",
-    "more": "{count} more",
     "empty": "No secret yet. Create one, then open it to the agents that need it.",
     "noMatch": "No secret matches.",
     "gone": "There is no secret named {name}.",
@@ -2740,21 +2801,6 @@
       "revoke": "You can withdraw it at any time from the secret’s sheet.",
       "missing": "There is no secret named {name} in the vault. Create it, then open it to the plugin from its sheet."
     },
-    "tab": {
-      "access": "Access",
-      "usage": "Use",
-      "history": "History"
-    },
-    "attention": {
-      "title": "To handle",
-      "unopened": "Created by {agent} {when}. No agent receives it.",
-      "expiring": "{count, plural, one {Expires in # day.} other {Expires in # days.}}",
-      "expired": "Ended on {date}.",
-      "unusable": "Cannot be used: it goes through the broker, which never serves a secret reserved to {backend}. Remove the condition or switch to an environment variable.",
-      "fix": "Fix",
-      "open": "Open to…",
-      "extend": "Extend"
-    },
     "phrase": {
       "everyone": "All agents",
       "daemonOnly": "Timon only",
@@ -2803,19 +2849,10 @@
       "none": "none available"
     },
     "access": {
-      "general": "General value",
-      "apart": "Separate values",
-      "conditions": "Conditions",
       "receivedBy": "Received by",
-      "modify": "Modify",
-      "noGeneral": "None",
-      "addApart": "+ A separate value for a project, an agent or a plugin",
-      "addCondition": "+ Add a condition",
       "remove": "Remove",
-      "openToEveryone": "Open to all agents",
       "addRecipient": "Add",
-      "deleteValue": "Delete this value",
-      "deleteSecret": "Delete this secret"
+      "deleteValue": "Delete this value"
     },
     "apart": {
       "title": "A separate value",
@@ -2831,9 +2868,7 @@
       "expiryHint": "After this day nobody receives it.",
       "forValue": "For which value",
       "add": "Add",
-      "extend": "Extend",
-      "onlyOn": "{backend} credentials only",
-      "until": "Until {date}"
+      "extend": "Extend"
     },
     "history": {
       "empty": "Nobody has received or used this secret yet.",

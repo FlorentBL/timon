@@ -2756,12 +2756,7 @@
   },
   "secretsPage": {
     "title": "Segredos",
-    "subtitle": "O que seus agentes recebem e o que o Timon guarda para si.",
     "new": "Novo",
-    "search": "Buscar um segredo, um projeto, um agente…",
-    "all": "Todos",
-    "others": "Outros",
-    "more": "Mais {count}",
     "empty": "Nenhum segredo ainda. Crie um e abra-o aos agentes que precisam dele.",
     "noMatch": "Nenhum segredo encontrado.",
     "gone": "Não há nenhum segredo chamado {name}.",
@@ -2840,21 +2835,6 @@
       "revoke": "Você pode retirá-lo a qualquer momento na ficha do segredo.",
       "missing": "Não há nenhum segredo chamado {name} no cofre. Crie-o e depois abra-o ao plugin pela ficha dele."
     },
-    "tab": {
-      "access": "Acesso",
-      "usage": "Uso",
-      "history": "Histórico"
-    },
-    "attention": {
-      "title": "A tratar",
-      "unopened": "Criado por {agent} {when}. Nenhum agente o recebe.",
-      "expiring": "{count, plural, one {Expira em # dia.} other {Expira em # dias.}}",
-      "expired": "Expirou em {date}.",
-      "unusable": "Inutilizável: passa pelo intermediário, que nunca serve um segredo reservado a {backend}. Remova a condição ou mude para variável de ambiente.",
-      "fix": "Corrigir",
-      "open": "Abrir a…",
-      "extend": "Prolongar"
-    },
     "phrase": {
       "everyone": "Todos os agentes",
       "daemonOnly": "Somente o Timon",
@@ -2903,19 +2883,10 @@
       "none": "nenhum disponível"
     },
     "access": {
-      "general": "Valor geral",
-      "apart": "Valores à parte",
-      "conditions": "Condições",
       "receivedBy": "Recebido por",
-      "modify": "Modificar",
-      "noGeneral": "Nenhum",
-      "addApart": "+ Um valor à parte para um projeto, um agente ou um plugin",
-      "addCondition": "+ Adicionar uma condição",
       "remove": "Remover",
-      "openToEveryone": "Abrir a todos os agentes",
       "addRecipient": "Adicionar",
-      "deleteValue": "Excluir este valor",
-      "deleteSecret": "Excluir este segredo"
+      "deleteValue": "Excluir este valor"
     },
     "apart": {
       "title": "Um valor à parte",
@@ -2931,9 +2902,7 @@
       "expiryHint": "Depois deste dia, ninguém o recebe.",
       "forValue": "Para qual valor",
       "add": "Adicionar",
-      "extend": "Prolongar",
-      "onlyOn": "Só credenciais de {backend}",
-      "until": "Até {date}"
+      "extend": "Prolongar"
     },
     "history": {
       "empty": "Ninguém recebeu nem usou este segredo ainda.",

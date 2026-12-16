@@ -1,4 +1,4 @@
 ---
 type: changed
 ---
-The Secrets page now shows one line per name, in plain words: who receives it, when it was last used, and what needs your attention first (a secret an agent created that nobody receives yet, an end date within a week). Each secret has its own sheet with Access, Use and History, where a value of its own for a project, an agent or a plugin, a condition on a backend, or an end date are set in one place.
+The Secrets page is now laid out like a password manager: folders on the left (all secrets, those to check, all agents, one per project, no agent), the secrets in the middle with one line saying who can use them, and the selected secret on the right with its value, who can use it, its last use, and an Advanced section for an end date, a backend reservation, the way agents use it, or another value for a project. What needs you comes first on the secret itself, with one button: give access to the agent that created it, or extend its end date.

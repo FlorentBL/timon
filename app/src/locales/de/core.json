@@ -2756,12 +2756,7 @@
   },
   "secretsPage": {
     "title": "Geheimnisse",
-    "subtitle": "Was Ihre Agenten erhalten und was Timon für sich behält.",
     "new": "Neu",
-    "search": "Ein Geheimnis, ein Projekt, einen Agenten suchen …",
-    "all": "Alle",
-    "others": "Weitere",
-    "more": "{count} weitere",
     "empty": "Noch kein Geheimnis. Legen Sie eines an und öffnen Sie es für die Agenten, die es brauchen.",
     "noMatch": "Kein passendes Geheimnis.",
     "gone": "Es gibt kein Geheimnis namens {name}.",
@@ -2840,21 +2835,6 @@
       "revoke": "Sie können dies jederzeit in der Detailansicht des Geheimnisses zurücknehmen.",
       "missing": "Im Tresor gibt es kein Geheimnis namens {name}. Legen Sie es an und öffnen Sie es dann in seiner Detailansicht für das Plugin."
     },
-    "tab": {
-      "access": "Zugriff",
-      "usage": "Verwendung",
-      "history": "Verlauf"
-    },
-    "attention": {
-      "title": "Zu erledigen",
-      "unopened": "Angelegt von {agent} {when}. Kein Agent erhält es.",
-      "expiring": "{count, plural, one {Läuft in # Tag ab.} other {Läuft in # Tagen ab.}}",
-      "expired": "Abgelaufen am {date}.",
-      "unusable": "Nicht nutzbar: Es läuft über den Broker, der ein für {backend} reserviertes Secret nie ausliefert. Entferne die Bedingung oder wechsle zu einer Umgebungsvariable.",
-      "fix": "Beheben",
-      "open": "Öffnen für …",
-      "extend": "Verlängern"
-    },
     "phrase": {
       "everyone": "Alle Agenten",
       "daemonOnly": "Nur Timon",
@@ -2903,19 +2883,10 @@
       "none": "keiner verfügbar"
     },
     "access": {
-      "general": "Allgemeiner Wert",
-      "apart": "Eigene Werte",
-      "conditions": "Bedingungen",
       "receivedBy": "Erhalten von",
-      "modify": "Ändern",
-      "noGeneral": "Keiner",
-      "addApart": "+ Ein eigener Wert für ein Projekt, einen Agenten oder ein Plugin",
-      "addCondition": "+ Bedingung hinzufügen",
       "remove": "Entfernen",
-      "openToEveryone": "Für alle Agenten öffnen",
       "addRecipient": "Hinzufügen",
-      "deleteValue": "Diesen Wert löschen",
-      "deleteSecret": "Dieses Geheimnis löschen"
+      "deleteValue": "Diesen Wert löschen"
     },
     "apart": {
       "title": "Ein eigener Wert",
@@ -2931,9 +2902,7 @@
       "expiryHint": "Nach diesem Tag erhält es niemand mehr.",
       "forValue": "Für welchen Wert",
       "add": "Hinzufügen",
-      "extend": "Verlängern",
-      "onlyOn": "Nur Zugangsdaten von {backend}",
-      "until": "Bis {date}"
+      "extend": "Verlängern"
     },
     "history": {
       "empty": "Dieses Geheimnis wurde noch nicht erhalten oder verwendet.",

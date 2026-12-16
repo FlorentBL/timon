@@ -2756,12 +2756,7 @@
   },
   "secretsPage": {
     "title": "シークレット",
-    "subtitle": "エージェントが受け取るもの、Timonだけが保管するもの。",
     "new": "新規",
-    "search": "シークレット、プロジェクト、エージェントを検索…",
-    "all": "すべて",
-    "others": "その他",
-    "more": "ほか {count} 件",
     "empty": "シークレットはまだありません。作成して、必要なエージェントに公開してください。",
     "noMatch": "一致するシークレットはありません。",
     "gone": "{name} という名前のシークレットはありません。",
@@ -2840,21 +2835,6 @@
       "revoke": "シークレットの詳細からいつでも取り消せます。",
       "missing": "金庫に {name} というシークレットはありません。作成してから、その詳細でプラグインに公開してください。"
     },
-    "tab": {
-      "access": "アクセス",
-      "usage": "使い方",
-      "history": "履歴"
-    },
-    "attention": {
-      "title": "要対応",
-      "unopened": "{agent} が{when}に作成。受け取るエージェントはいません。",
-      "expiring": "{count, plural, other {あと # 日で期限切れ。}}",
-      "expired": "{date} に期限切れ。",
-      "unusable": "使用できません：ブローカー経由ですが、ブローカーは {backend} 専用のシークレットを提供しません。条件を外すか、環境変数に切り替えてください。",
-      "fix": "修正",
-      "open": "公開先…",
-      "extend": "延長"
-    },
     "phrase": {
       "everyone": "すべてのエージェント",
       "daemonOnly": "Timonのみ",
@@ -2903,19 +2883,10 @@
       "none": "選択肢がありません"
     },
     "access": {
-      "general": "共通の値",
-      "apart": "別の値",
-      "conditions": "条件",
       "receivedBy": "受け取り先",
-      "modify": "変更",
-      "noGeneral": "なし",
-      "addApart": "+ プロジェクト、エージェント、プラグイン用の別の値",
-      "addCondition": "+ 条件を追加",
       "remove": "削除",
-      "openToEveryone": "すべてのエージェントに公開",
       "addRecipient": "追加",
-      "deleteValue": "この値を削除",
-      "deleteSecret": "このシークレットを削除"
+      "deleteValue": "この値を削除"
     },
     "apart": {
       "title": "別の値",
@@ -2931,9 +2902,7 @@
       "expiryHint": "この日を過ぎると、誰も受け取りません。",
       "forValue": "対象の値",
       "add": "追加",
-      "extend": "延長",
-      "onlyOn": "{backend} の認証情報のみ",
-      "until": "{date} まで"
+      "extend": "延長"
     },
     "history": {
       "empty": "このシークレットはまだ誰にも受け取られても使われてもいません。",

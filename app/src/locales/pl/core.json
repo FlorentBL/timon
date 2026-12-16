@@ -2756,12 +2756,7 @@
   },
   "secretsPage": {
     "title": "Sekrety",
-    "subtitle": "Co dostają Twoi agenci, a co Timon zatrzymuje dla siebie.",
     "new": "Nowy",
-    "search": "Szukaj sekretu, projektu, agenta…",
-    "all": "Wszystkie",
-    "others": "Pozostałe",
-    "more": "Jeszcze {count}",
     "empty": "Brak sekretów. Utwórz jeden i udostępnij agentom, którzy go potrzebują.",
     "noMatch": "Żaden sekret nie pasuje.",
     "gone": "Nie ma sekretu o nazwie {name}.",
@@ -2840,21 +2835,6 @@
       "revoke": "Możesz to wycofać w dowolnej chwili z karty sekretu.",
       "missing": "W sejfie nie ma sekretu o nazwie {name}. Utwórz go, a potem udostępnij pluginowi z jego karty."
     },
-    "tab": {
-      "access": "Dostęp",
-      "usage": "Użycie",
-      "history": "Historia"
-    },
-    "attention": {
-      "title": "Do załatwienia",
-      "unopened": "Utworzony przez {agent} {when}. Żaden agent go nie dostaje.",
-      "expiring": "{count, plural, one {Wygasa za # dzień.} few {Wygasa za # dni.} many {Wygasa za # dni.} other {Wygasa za # dnia.}}",
-      "expired": "Wygasł {date}.",
-      "unusable": "Nie można go użyć: idzie przez brokera, który nigdy nie udostępnia sekretu zarezerwowanego dla {backend}. Usuń warunek albo przełącz na zmienną środowiskową.",
-      "fix": "Napraw",
-      "open": "Udostępnij…",
-      "extend": "Przedłuż"
-    },
     "phrase": {
       "everyone": "Wszyscy agenci",
       "daemonOnly": "Tylko Timon",
@@ -2903,19 +2883,10 @@
       "none": "brak dostępnych"
     },
     "access": {
-      "general": "Wartość ogólna",
-      "apart": "Osobne wartości",
-      "conditions": "Warunki",
       "receivedBy": "Dostają",
-      "modify": "Zmień",
-      "noGeneral": "Brak",
-      "addApart": "+ Osobna wartość dla projektu, agenta lub pluginu",
-      "addCondition": "+ Dodaj warunek",
       "remove": "Usuń",
-      "openToEveryone": "Udostępnij wszystkim agentom",
       "addRecipient": "Dodaj",
-      "deleteValue": "Usuń tę wartość",
-      "deleteSecret": "Usuń ten sekret"
+      "deleteValue": "Usuń tę wartość"
     },
     "apart": {
       "title": "Osobna wartość",
@@ -2931,9 +2902,7 @@
       "expiryHint": "Po tym dniu nikt go nie dostaje.",
       "forValue": "Dla której wartości",
       "add": "Dodaj",
-      "extend": "Przedłuż",
-      "onlyOn": "Tylko dane uwierzytelniające {backend}",
-      "until": "Do {date}"
+      "extend": "Przedłuż"
     },
     "history": {
       "empty": "Nikt jeszcze nie dostał ani nie użył tego sekretu.",

@@ -2655,13 +2655,74 @@
     "legendColumns": "une colonne = une vague de parallélisme"
   },
   "secretsPage": {
+    "vault": {
+      "folders": "Dossiers",
+      "folder": {
+        "all": "Tous les secrets",
+        "todo": "À vérifier",
+        "plugins": "Plugins"
+      },
+      "whoCanUse": "Qui peut l’utiliser",
+      "who": {
+        "everyone": "Tous les agents",
+        "project": "Projet {name}",
+        "agent": "Agent {name}",
+        "plugin": "Plugin {name}",
+        "nobody": "Aucun agent",
+        "backendOnly": "{backend} uniquement",
+        "except": "{base} · sauf {names}",
+        "brokered": "{base} · sans voir la valeur"
+      },
+      "hint": {
+        "backend": "Timon le donne à ce backend, aucun agent ne le voit.",
+        "nobody": "Timon le garde sans le donner à personne.",
+        "ownValue": "Sa propre valeur, à la place de celle de tous les agents.",
+        "brokered": "Timon fait l’appel à leur place, ils ne voient jamais la valeur."
+      },
+      "tag": {
+        "expiring": "expire dans {count} j",
+        "expired": "expiré",
+        "unopened": "à ouvrir",
+        "unusable": "inutilisable"
+      },
+      "alert": {
+        "unopened": "{agent} l’a créé et l’attend.",
+        "unopenedDetail": "Aucun agent ne peut encore l’utiliser.",
+        "grant": "Donner l’accès à {agent}",
+        "expiring": "Fin d’accès le {date}.",
+        "expired": "Accès terminé le {date}.",
+        "expiryDetail": "Après cette date, plus personne ne le reçoit.",
+        "extend": "Prolonger",
+        "unusable": "Rien ne peut l’utiliser en l’état.",
+        "unusableDetail": "Timon fait l’appel avec, mais il est réservé au backend {backend}, que l’appel n’atteint jamais.",
+        "unreserve": "Retirer la réservation"
+      },
+      "field": {
+        "value": "Valeur",
+        "note": "Note",
+        "lastUse": "Dernier usage",
+        "created": "Créé le",
+        "end": "Fin d’accès",
+        "backend": "Réservé à",
+        "usage": "Comment les agents l’utilisent"
+      },
+      "hidden": "Valeur masquée",
+      "editAccess": "Modifier l’accès",
+      "history": "Historique",
+      "never": "Jamais",
+      "advanced": "Avancé",
+      "change": "Changer",
+      "set": "Définir",
+      "remove": "Retirer",
+      "none": "Aucune",
+      "addApart": "+ Une autre valeur pour un projet, un agent ou un plugin",
+      "delete": "Supprimer ce secret",
+      "close": "Fermer",
+      "search": "Rechercher",
+      "pick": "Choisissez un secret pour voir qui peut l’utiliser."
+    },
     "title": "Secrets",
-    "subtitle": "Ce que vos agents reçoivent, et ce que Timon garde pour lui.",
     "new": "Nouveau",
-    "search": "Rechercher un secret, un projet, un agent…",
-    "all": "Tous",
-    "others": "Les autres",
-    "more": "{count} autres",
     "empty": "Aucun secret pour l’instant. Créez-en un, puis ouvrez-le aux agents qui en ont besoin.",
     "noMatch": "Aucun secret ne correspond.",
     "gone": "Aucun secret ne s’appelle {name}.",
@@ -2740,21 +2801,6 @@
       "revoke": "Vous pouvez le retirer à tout moment depuis la fiche du secret.",
       "missing": "Il n’y a pas de secret nommé {name} dans le coffre. Créez-le, puis ouvrez-le au plugin depuis sa fiche."
     },
-    "tab": {
-      "access": "Accès",
-      "usage": "Utilisation",
-      "history": "Historique"
-    },
-    "attention": {
-      "title": "À traiter",
-      "unopened": "Créé par {agent} {when}. Aucun agent ne le reçoit.",
-      "expiring": "{count, plural, one {Expire dans # jour.} other {Expire dans # jours.}}",
-      "expired": "Expiré depuis le {date}.",
-      "unusable": "Inutilisable : il passe par le relais, qui ne sert jamais un secret réservé à {backend}. Retirez la condition ou passez en variable d’environnement.",
-      "fix": "Corriger",
-      "open": "Ouvrir à…",
-      "extend": "Prolonger"
-    },
     "phrase": {
       "everyone": "Tous les agents",
       "daemonOnly": "Timon seulement",
@@ -2803,19 +2849,10 @@
       "none": "aucun disponible"
     },
     "access": {
-      "general": "Valeur générale",
-      "apart": "Valeurs à part",
-      "conditions": "Conditions",
       "receivedBy": "Reçu par",
-      "modify": "Modifier",
-      "noGeneral": "Aucune",
-      "addApart": "+ Une valeur à part pour un projet, un agent ou un plugin",
-      "addCondition": "+ Ajouter une condition",
       "remove": "Retirer",
-      "openToEveryone": "Ouvrir à tous les agents",
       "addRecipient": "Ajouter",
-      "deleteValue": "Supprimer cette valeur",
-      "deleteSecret": "Supprimer ce secret"
+      "deleteValue": "Supprimer cette valeur"
     },
     "apart": {
       "title": "Une valeur à part",
@@ -2831,9 +2868,7 @@
       "expiryHint": "Après ce jour, plus personne ne le reçoit.",
       "forValue": "Pour quelle valeur",
       "add": "Ajouter",
-      "extend": "Prolonger",
-      "onlyOn": "Identifiants {backend} seulement",
-      "until": "Jusqu’au {date}"
+      "extend": "Prolonger"
     },
     "history": {
       "empty": "Personne n’a encore reçu ni utilisé ce secret.",

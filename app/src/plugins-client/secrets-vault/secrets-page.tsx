@@ -17,19 +17,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
-import { refreshBackendCatalog } from '@/lib/backends';
 import { t } from '@/lib/i18n';
 import { sharedGet } from '@/lib/shared-read';
 import {
   grantableBackends,
   groupSecrets,
   pluginGrantRequest,
-  type AttentionItem,
-  type SecretGroup,
   type SecretSummary,
 } from '@/lib/secrets';
-import { deleteRow, listBackendRows, listSecretRows } from './api';
+import {
+  buildItems,
+  inFolder,
+  searchItems,
+  whoLine,
+  type FolderId,
+  type VaultItem,
+} from '@/lib/secrets-vault-view';
+import { listBackendRows, listSecretRows } from './api';
 import { ApartDialog } from './apart-dialog';
 import { ConditionDialog, type ConditionRequest } from './condition-dialog';
 import { EMPTY_ENV, type VaultEnv } from './env';
@@ -37,17 +41,18 @@ import { NewSecretDialog } from './new-secret-dialog';
 import { PluginGrantDialog } from './plugin-grant-dialog';
 import { ReplaceDialog } from './replace-dialog';
 import { RevealDialog } from './reveal-dialog';
-import { SecretList } from './secret-list';
+import { SecretFolders, SecretItems } from './secret-list';
 import { SecretSheet, valueTitle } from './secret-sheet';
 import { useRun } from './use-run';
 import { ValueDialog } from './value-dialog';
 
 type Project = { slug: string; name?: string };
-type Agent = { name: string };
+type Agent = { name: string; project?: string | null };
 type Plugin = { id: string; label: string | null };
 
-/** `footer` ends the list (not a secret's sheet), in the list's own column. */
-export function SecretsClient({ footer }: { footer?: React.ReactNode } = {}): React.ReactElement {
+/** `footer` ends the folders column. `compact` (Settings, a narrow column) shows
+ *  one column at a time: folders and items, or the sheet of one value. */
+export function SecretsClient({ footer, compact = false }: { footer?: React.ReactNode; compact?: boolean } = {}): React.ReactElement {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
   const [env, setEnv] = useState<VaultEnv>(EMPTY_ENV);
   const [loading, setLoading] = useState(true);
@@ -96,7 +101,7 @@ export function SecretsClient({ footer }: { footer?: React.ReactNode } = {}): Re
       const names = new Map(backends.map((b) => [b.value, b.label]));
       setEnv({
         projects: jp.projects ?? [],
-        agents: ja.agents ?? [],
+        agents: (ja.agents ?? []).map((a) => ({ name: a.name, project: a.project ?? null })),
         // Bundled modules are product code: they never ask the vault by grant.
         plugins: (jg.plugins ?? [])
           .filter((p) => p.source === 'third-party')
@@ -108,27 +113,32 @@ export function SecretsClient({ footer }: { footer?: React.ReactNode } = {}): Re
   }, []);
 
   const groups = useMemo(() => groupSecrets(secrets), [secrets]);
-  const group: SecretGroup | null = selected ? groups.find((g) => g.name === selected) ?? null : null;
+  const items = useMemo(() => buildItems(groups, env.agents), [groups, env.agents]);
+  const [folder, setFolder] = useState<FolderId>('all');
+  const [query, setQuery] = useState('');
   const rowById = (id: string | null): SecretSummary | null => secrets.find((s) => s.id === id) ?? null;
+  // `?id=<row>` opens one value; `?secret=<NAME>` (links from chats and sheets) opens its shared value, else its first.
+  const selectedId = searchParams?.get('id') ?? null;
+  const item: VaultItem | null =
+    (selectedId ? items.find((i) => i.row.id === selectedId) : null) ??
+    (selected ? items.find((i) => i.row.name === selected && i.row === i.group.general) ?? items.find((i) => i.row.name === selected) : null) ??
+    null;
+  const sentence = (i: VaultItem): string => whoLine(i, t, env.backendName);
+  const shown = useMemo(
+    () => searchItems(items.filter((i) => inFolder(i, folder)), query, (i) => whoLine(i, t, env.backendName)),
+    [items, folder, query, env.backendName],
+  );
+  const folderTitle =
+    folder === 'all' ? t('secretsPage.vault.folder.all')
+      : folder === 'todo' ? t('secretsPage.vault.folder.todo')
+        : folder === 'everyone' ? t('secretsPage.vault.who.everyone')
+          : folder === 'none' ? t('secretsPage.vault.who.nobody')
+            : folder === 'plugins' ? t('secretsPage.vault.folder.plugins')
+              : t('secretsPage.vault.who.project', { name: folder.slice('project:'.length) });
 
-  const open = (name: string): void => router.push(`/secrets?secret=${encodeURIComponent(name)}`);
+  const openItem = (i: VaultItem): void => router.push(`/secrets?id=${encodeURIComponent(i.row.id)}`);
+  const openName = (name: string): void => router.push(`/secrets?secret=${encodeURIComponent(name)}`);
   const back = (): void => router.push('/secrets');
-
-  async function deleteGroup(target: SecretGroup): Promise<void> {
-    const ok = await confirmAction({
-      title: t('secretsPage.confirmDelete', { name: target.name }),
-      confirmLabel: t('confirmDialog.delete'),
-      destructive: true,
-    });
-    if (!ok) return;
-    const done = await run.run(async () => {
-      for (const row of target.rows) await deleteRow(row.id);
-    });
-    if (done) {
-      refreshBackendCatalog();
-      back();
-    }
-  }
 
   const conditionRequest = useMemo<ConditionRequest | null>(() => {
     const target = condition ? groups.find((g) => g.name === condition.name) : undefined;
@@ -136,31 +146,53 @@ export function SecretsClient({ footer }: { footer?: React.ReactNode } = {}): Re
     return { group: target, kind: condition.kind, row: target.rows.find((r) => r.id === condition.rowId) };
   }, [condition, groups]);
 
-  const extend = (item: AttentionItem): void => setCondition({ name: item.group.name, kind: 'expires_at', rowId: item.row.id });
+  // While a sheet is open, the other columns stay on a wide page and give way elsewhere.
+  const hideWide = compact ? 'hidden' : 'hidden lg:block';
 
   return (
-    <div className="mt-2">
-      {selected && !loading && !group ? (
-        <p className="mx-auto max-w-3xl text-[13.5px] text-muted-foreground">
-          {t('secretsPage.gone', { name: selected })}{' '}
-          <button type="button" className="text-primary hover:underline" onClick={back}>{t('secretsPage.title')}</button>
-        </p>
-      ) : group ? (
-        <SecretSheet
-          group={group}
-          env={env}
-          run={run}
-          onBack={back}
-          onReplace={(row) => setReplacing({ id: row.id, name: row.name, label: valueTitle(row) })}
-          onReveal={(row) => setRevealing({ id: row.id, name: row.name })}
-          onEditRow={(row) => setEditingId(row.id)}
-          onAddApart={() => setApart(group.name)}
-          onAddCondition={(request) => setCondition({ name: request.group.name, kind: request.kind })}
-          onDelete={() => void deleteGroup(group)}
-        />
-      ) : (
-        <SecretList groups={groups} env={env} loading={loading} onOpen={open} onNew={() => setCreating(true)} onExtend={extend} footer={footer} />
-      )}
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Folders, items, the sheet of one value: a password manager's three columns. Narrow, the sheet replaces the rest. */}
+      <div className={`grid min-h-0 flex-1 gap-3 ${compact ? '' : 'lg:grid-cols-[13rem_minmax(0,1fr)_minmax(22rem,26rem)]'}`}>
+        <div className={`min-w-0 ${item ? hideWide : ''}`}>
+          <h1 className="m-0 mb-4 px-2.5 text-[18px] font-semibold">{t('secretsPage.title')}</h1>
+          <SecretFolders items={items} folder={folder} onFolder={setFolder} />
+          {footer ? <div className="mt-8 px-2.5" data-secrets-footer>{footer}</div> : null}
+        </div>
+        <div className={`min-h-0 min-w-0 overflow-auto rounded-2xl bg-card ${item ? hideWide : ''}`}>
+          <SecretItems
+            items={shown}
+            title={folderTitle}
+            query={query}
+            onQuery={setQuery}
+            selected={item?.row.id ?? null}
+            loading={loading}
+            empty={!loading && secrets.length === 0}
+            onOpen={openItem}
+            onNew={() => setCreating(true)}
+            sentence={sentence}
+          />
+        </div>
+        <aside className={`min-h-0 min-w-0 overflow-auto rounded-2xl bg-card px-5 py-5 ${item ? '' : compact ? 'hidden' : 'hidden lg:block'}`} data-secret-panel>
+          {item ? (
+            <SecretSheet
+              item={item}
+              env={env}
+              run={run}
+              onClose={back}
+              onReplace={(row) => setReplacing({ id: row.id, name: row.name, label: valueTitle(row) })}
+              onReveal={(row) => setRevealing({ id: row.id, name: row.name })}
+              onEditAccess={(row) => setEditingId(row.id)}
+              onCondition={(request) => setCondition({ name: request.group.name, kind: request.kind, rowId: request.row?.id })}
+              onAddApart={(g) => setApart(g.name)}
+              onDeleted={back}
+            />
+          ) : (selected || selectedId) && !loading ? (
+            <p className="m-0 text-[13.5px] text-muted-foreground">{t('secretsPage.gone', { name: selected ?? '' })}</p>
+          ) : (
+            <p className="m-0 text-[13px] text-muted-foreground">{t('secretsPage.vault.pick')}</p>
+          )}
+        </aside>
+      </div>
 
       <NewSecretDialog
         open={creating}
@@ -168,7 +200,7 @@ export function SecretsClient({ footer }: { footer?: React.ReactNode } = {}): Re
         onClose={() => setCreating(false)}
         onCreated={(name) => {
           setCreating(false);
-          open(name);
+          openName(name);
         }}
       />
       <ReplaceDialog target={replacing} run={run} onClose={() => setReplacing(null)} />

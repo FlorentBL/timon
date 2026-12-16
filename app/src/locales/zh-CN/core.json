@@ -2818,12 +2818,7 @@
   },
   "secretsPage": {
     "title": "机密",
-    "subtitle": "智能体能收到什么，以及 Timon 自己保管什么。",
     "new": "新建",
-    "search": "搜索机密、项目、智能体…",
-    "all": "全部",
-    "others": "其他",
-    "more": "还有 {count} 个",
     "empty": "还没有密钥。创建一个，再开放给需要它的智能体。",
     "noMatch": "没有匹配的机密。",
     "gone": "没有名为 {name} 的密钥。",
@@ -2902,21 +2897,6 @@
       "revoke": "你可以随时在密钥详情中撤回。",
       "missing": "保险库中没有名为 {name} 的密钥。请先创建，再在其详情中开放给该插件。"
     },
-    "tab": {
-      "access": "访问",
-      "usage": "用法",
-      "history": "历史"
-    },
-    "attention": {
-      "title": "待处理",
-      "unopened": "由 {agent} 于{when}创建。没有智能体能收到它。",
-      "expiring": "{count, plural, other {# 天后到期。}}",
-      "expired": "已于 {date} 到期。",
-      "unusable": "无法使用：它经由代理调用，而代理从不提供限定到 {backend} 的密钥。请移除该条件，或改为环境变量。",
-      "fix": "修复",
-      "open": "开放给…",
-      "extend": "延期"
-    },
     "phrase": {
       "everyone": "所有智能体",
       "daemonOnly": "仅 Timon",
@@ -2965,19 +2945,10 @@
       "none": "无可选项"
     },
     "access": {
-      "general": "通用值",
-      "apart": "单独的值",
-      "conditions": "条件",
       "receivedBy": "接收方",
-      "modify": "修改",
-      "noGeneral": "无",
-      "addApart": "+ 为项目、智能体或插件设置单独的值",
-      "addCondition": "+ 添加条件",
       "remove": "移除",
-      "openToEveryone": "开放给所有智能体",
       "addRecipient": "添加",
-      "deleteValue": "删除此值",
-      "deleteSecret": "删除此密钥"
+      "deleteValue": "删除此值"
     },
     "apart": {
       "title": "单独的值",
@@ -2993,9 +2964,7 @@
       "expiryHint": "过了这一天，没有人再能收到。",
       "forValue": "针对哪个值",
       "add": "添加",
-      "extend": "延期",
-      "onlyOn": "仅限 {backend} 的凭据",
-      "until": "直到 {date}"
+      "extend": "延期"
     },
     "history": {
       "empty": "还没有人收到或使用过这个密钥。",

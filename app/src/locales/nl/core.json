@@ -2756,12 +2756,7 @@
   },
   "secretsPage": {
     "title": "Geheimen",
-    "subtitle": "Wat uw agents ontvangen en wat Timon voor zichzelf houdt.",
     "new": "Nieuw",
-    "search": "Zoek een geheim, een project, een agent…",
-    "all": "Alle",
-    "others": "Overige",
-    "more": "{count} meer",
     "empty": "Nog geen geheim. Maak er een en open het voor de agents die het nodig hebben.",
     "noMatch": "Geen geheim gevonden.",
     "gone": "Er is geen geheim met de naam {name}.",
@@ -2840,21 +2835,6 @@
       "revoke": "U kunt dit op elk moment intrekken via de kaart van het geheim.",
       "missing": "Er is geen geheim met de naam {name} in de kluis. Maak het aan en open het daarna voor de plugin via zijn kaart."
     },
-    "tab": {
-      "access": "Toegang",
-      "usage": "Gebruik",
-      "history": "Geschiedenis"
-    },
-    "attention": {
-      "title": "Af te handelen",
-      "unopened": "Aangemaakt door {agent} {when}. Geen enkele agent ontvangt het.",
-      "expiring": "{count, plural, one {Verloopt over # dag.} other {Verloopt over # dagen.}}",
-      "expired": "Verlopen op {date}.",
-      "unusable": "Onbruikbaar: het loopt via de broker, die nooit een aan {backend} voorbehouden secret levert. Verwijder de voorwaarde of schakel over op een omgevingsvariabele.",
-      "fix": "Herstellen",
-      "open": "Openen voor…",
-      "extend": "Verlengen"
-    },
     "phrase": {
       "everyone": "Alle agents",
       "daemonOnly": "Alleen Timon",
@@ -2903,19 +2883,10 @@
       "none": "geen beschikbaar"
     },
     "access": {
-      "general": "Algemene waarde",
-      "apart": "Aparte waarden",
-      "conditions": "Voorwaarden",
       "receivedBy": "Ontvangen door",
-      "modify": "Wijzigen",
-      "noGeneral": "Geen",
-      "addApart": "+ Een aparte waarde voor een project, een agent of een plugin",
-      "addCondition": "+ Voorwaarde toevoegen",
       "remove": "Verwijderen",
-      "openToEveryone": "Openen voor alle agents",
       "addRecipient": "Toevoegen",
-      "deleteValue": "Deze waarde verwijderen",
-      "deleteSecret": "Dit geheim verwijderen"
+      "deleteValue": "Deze waarde verwijderen"
     },
     "apart": {
       "title": "Een aparte waarde",
@@ -2931,9 +2902,7 @@
       "expiryHint": "Na deze dag ontvangt niemand het meer.",
       "forValue": "Voor welke waarde",
       "add": "Toevoegen",
-      "extend": "Verlengen",
-      "onlyOn": "Alleen inloggegevens van {backend}",
-      "until": "Tot {date}"
+      "extend": "Verlengen"
     },
     "history": {
       "empty": "Niemand heeft dit geheim al ontvangen of gebruikt.",

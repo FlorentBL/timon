@@ -118,14 +118,16 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
     await until(() => document.querySelector('[role="dialog"]') === null, 'no dialog for a malformed request');
     assert.equal(posts.length, 1, 'nothing else was granted');
 
-    // The list: one line per name, a sentence saying who receives it.
+    // The vault: one item per value, each saying who can use it in words.
     await render('');
     await until(() => document.body.textContent?.includes('API_KEY') === true, 'the list to show');
     const text = () => document.body.textContent ?? '';
-    assert.match(text(), /GH_TOKEN/);
-    assert.match(text(), /All agents · a separate value for the project alpha/);
-    assert.match(text(), /Used by Timon for the plugin acme · never shown/);
-    assert.equal(document.querySelectorAll('[data-secrets-section="all"] li').length, 2, 'two names, not three rows');
+    const items = () => Array.from(document.querySelectorAll('[data-secret-item]'));
+    assert.equal(items().length, 3, 'one item per value: GH_TOKEN twice, API_KEY once');
+    assert.match(text(), /All agents · except alpha/);
+    assert.match(text(), /Project alpha/);
+    assert.match(text(), /Plugin acme · without seeing the value/);
+    assert.doesNotMatch(text(), /separate value|General value|Timon only/, 'the stored model never shows as such');
 
     // A new secret is created with no recipient, then its sheet opens.
     const button = (label: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
@@ -145,14 +147,14 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
     assert.deepEqual(posts.at(-1)?.body, { name: 'OPENCODE_KEY', mode: 'inject', note: null, grants: [], value: 'sk-test' });
     await until(() => pushed.includes('/secrets?secret=OPENCODE_KEY'), 'the sheet of the new secret to open');
 
-    // The sheet: the values, the conditions, and one sentence that adds them up.
+    // The sheet of the shared value: the value, who can use it, and the rest under "Advanced".
     await render('secret=GH_TOKEN');
-    await until(() => document.querySelector('[data-secret-summary]') !== null, 'the sheet to open');
-    assert.match(text(), /Replace the value/);
-    assert.match(text(), /General value/);
-    assert.match(text(), /Project alpha/);
-    assert.match(document.querySelector('[data-secret-summary]')?.textContent ?? '', /Their own value goes to the project alpha\. Every other agent receives the general value\./);
-    await click(button('+ A separate value for a project, an agent or a plugin')!);
+    await until(() => document.querySelector('[data-secret-advanced]') !== null, 'the sheet to open');
+    const panel = () => document.querySelector('[data-secret-panel]')?.textContent ?? '';
+    assert.match(panel(), /Who can use it/);
+    assert.match(panel(), /All agents · except alpha/);
+    assert.match(panel(), /Change access/);
+    await click(button('+ Another value for a project, an agent or a plugin')!);
     await until(() => dialogText().includes('A separate value'), 'the own-value dialog to open');
   } finally {
     await React.act(async () => { root.unmount(); });

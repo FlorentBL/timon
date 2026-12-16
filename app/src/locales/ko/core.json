@@ -2756,12 +2756,7 @@
   },
   "secretsPage": {
     "title": "시크릿",
-    "subtitle": "에이전트가 받는 것과 Timon이 직접 보관하는 것.",
     "new": "새로 만들기",
-    "search": "시크릿, 프로젝트, 에이전트 검색…",
-    "all": "전체",
-    "others": "기타",
-    "more": "{count}개 더",
     "empty": "아직 시크릿이 없습니다. 하나 만들고 필요한 에이전트에게 열어 주세요.",
     "noMatch": "일치하는 시크릿이 없습니다.",
     "gone": "{name} 이라는 시크릿이 없습니다.",
@@ -2840,21 +2835,6 @@
       "revoke": "시크릿 상세 화면에서 언제든 철회할 수 있습니다.",
       "missing": "금고에 {name} 시크릿이 없습니다. 만든 뒤 상세 화면에서 플러그인에 열어 주세요."
     },
-    "tab": {
-      "access": "접근",
-      "usage": "사용",
-      "history": "기록"
-    },
-    "attention": {
-      "title": "처리할 항목",
-      "unopened": "{agent}이(가) {when} 만들었습니다. 받는 에이전트가 없습니다.",
-      "expiring": "{count, plural, other {# 일 후 만료됩니다.}}",
-      "expired": "{date}에 만료되었습니다.",
-      "unusable": "사용할 수 없음: 브로커를 거치지만 브로커는 {backend} 전용 시크릿을 제공하지 않습니다. 조건을 제거하거나 환경 변수로 전환하세요.",
-      "fix": "수정",
-      "open": "열기…",
-      "extend": "연장"
-    },
     "phrase": {
       "everyone": "모든 에이전트",
       "daemonOnly": "Timon만",
@@ -2903,19 +2883,10 @@
       "none": "사용 가능한 항목 없음"
     },
     "access": {
-      "general": "일반 값",
-      "apart": "별도 값",
-      "conditions": "조건",
       "receivedBy": "받는 대상",
-      "modify": "수정",
-      "noGeneral": "없음",
-      "addApart": "+ 프로젝트, 에이전트 또는 플러그인용 별도 값",
-      "addCondition": "+ 조건 추가",
       "remove": "제거",
-      "openToEveryone": "모든 에이전트에게 열기",
       "addRecipient": "추가",
-      "deleteValue": "이 값 삭제",
-      "deleteSecret": "이 시크릿 삭제"
+      "deleteValue": "이 값 삭제"
     },
     "apart": {
       "title": "별도 값",
@@ -2931,9 +2902,7 @@
       "expiryHint": "이 날 이후에는 아무도 받지 않습니다.",
       "forValue": "대상 값",
       "add": "추가",
-      "extend": "연장",
-      "onlyOn": "{backend} 자격 증명만",
-      "until": "{date}까지"
+      "extend": "연장"
     },
     "history": {
       "empty": "아직 이 시크릿을 받거나 사용한 곳이 없습니다.",
