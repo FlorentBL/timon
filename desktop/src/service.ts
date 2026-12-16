@@ -92,7 +92,7 @@ function macService(home: string, mac: MacServiceSeams): { kind: 'daemon' | 'age
  *  `windowsServiceFiles` (orchestrator `host/service-install.ts`): the two
  *  packages build separately, `packaging.test.ts` holds them together. */
 export const WINDOWS_TASK = 'TimonOrchestrator';
-export const WINDOWS_SERVICE_REVISION = '6';
+export const WINDOWS_SERVICE_REVISION = '7';
 export function windowsServiceRevisionFile(home: string): string { return join(home, 'run', 'service-revision'); }
 export function windowsLegacyLauncher(home: string): string { return join(home, 'run', 'timon-service.vbs'); }
 export function windowsRepairDeclinedFile(home: string): string { return join(home, 'run', 'service-repair-declined'); }
