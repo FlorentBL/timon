@@ -135,6 +135,21 @@ test('Hermes read from the daemon\'s disk fails in its own words, not those of a
   assert.deepEqual(failureOf('hermes/stage', 429, { error: 'x', code: 'too_many' }), { key: 'errors.too_many' });
 });
 
+test('a picked folder fails in its own words, without naming any product', async () => {
+  const messages = (await import('../../../plugins/agent-import/src/messages.json', { with: { type: 'json' } })).default as Record<string, Record<string, string>>;
+  for (const code of ['not_found', 'too_large', 'archive_changed']) {
+    const failure = failureOf('folder/stage', 404, { error: 'x', code }) as { key: string };
+    assert.equal(failure.key, `errors.folder.${code}`, code);
+    for (const lang of Object.keys(messages)) assert.ok(messages[lang]![failure.key], `${lang} ${failure.key}`);
+  }
+  assert.deepEqual(failureOf('folder/stage', 400, { error: 'x', code: 'invalid' }), { key: 'errors.invalid' });
+  assert.deepEqual(failureOf('folder/stage', 403, { error: 'x', code: 'forbidden' }), { key: 'errors.folder.forbidden' });
+  for (const lang of Object.keys(messages)) assert.ok(messages[lang]!['errors.folder.forbidden'], lang);
+  const folderText = Object.entries(messages.en!).filter(([key]) => /^(folder|errors\.folder|folderHint|pickFolder)/.test(key));
+  assert.ok(folderText.length > 0);
+  for (const [key, text] of folderText) assert.doesNotMatch(text, /claude|crewai|cursor|anthropic|openai|hermes|grok/i, key);
+});
+
 test('an empty or oversized file is refused before it is sent', () => {
   assert.deepEqual(fileFailure({ size: 0 }), { key: 'errors.empty' });
   assert.equal(fileFailure({ size: UPLOAD_MAX_BYTES }), null);

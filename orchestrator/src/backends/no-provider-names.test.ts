@@ -43,6 +43,7 @@ type Exemption = { reason: string; until: string };
 const EXEMPT: Record<string, Exemption> = {
   'orchestrator/src/plugins/policy.ts': { reason: 'E13 — EXEC_DENIED / isSubscriptionCli: a plugin may not run the subscription CLIs for its own account; a denylist read from manifests would shrink when one is missing or altered, so it is written here, fail-closed', until: 'stays (security policy, lists names on purpose)' },
   'app/src/components/brand-mark.tsx': { reason: 'the logo registry: keys are logo names (a brand can outlive or precede a provider), not providers', until: 'stays (logo assets)' },
+  'orchestrator/src/read-only-mission.ts': { reason: 'a read-only mission scoped to a few commands is built from one CLI\'s own launch flags and MCP allowlist, so it is offered on that backend only and refused on the others, fail-closed', until: 'a provider capability declares scoped read-only launches' },
 };
 
 function exemption(file: string): string | undefined {

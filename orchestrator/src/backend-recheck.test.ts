@@ -131,6 +131,43 @@ test('no probe answer: one trial spawn, then the next waits for its outcome', as
   assert.ok(dbApi.getBackendCooldown('codex'), 'only a turn that succeeds lifts the record');
 });
 
+/** A probe that answers only once released, so concurrent callers share it. */
+function heldProbe(): { release: (answer: Awaited<ReturnType<typeof usageVerdict>>) => void } {
+  let release: (answer: Awaited<ReturnType<typeof usageVerdict>>) => void = () => {};
+  const gate = new Promise<Awaited<ReturnType<typeof usageVerdict>>>((resolve) => { release = resolve; });
+  setUsageProbeForTest(() => gate);
+  return { release: (answer) => release(answer) };
+}
+
+test('no probe answer: two spawns waiting on the same probe get one trial between them', async () => {
+  sideline('codex', STALE);
+  const probe = heldProbe();
+  const spawns = [backendStillDry('codex', { claimTrial: true }), backendStillDry('codex', { claimTrial: true })];
+  probe.release(null);
+  assert.deepEqual((await Promise.all(spawns)).sort(), [false, true]);
+  dbApi.clearBackendCooldown('codex');
+});
+
+test('a shared probe that shows the quota open lets every waiting spawn through', async () => {
+  sideline('codex', STALE);
+  const probe = heldProbe();
+  const spawns = [backendStillDry('codex', { claimTrial: true }), backendStillDry('codex', { claimTrial: true })];
+  probe.release({ state: 'open' });
+  assert.deepEqual(await Promise.all(spawns), [false, false]);
+  assert.equal(dbApi.getBackendCooldown('codex'), undefined);
+});
+
+test('no probe answer: each sidelined backend gets its own trial', async () => {
+  sideline('codex', STALE);
+  sideline('claude', STALE);
+  const probe = heldProbe();
+  const spawns = [backendStillDry('codex', { claimTrial: true }), backendStillDry('claude', { claimTrial: true })];
+  probe.release(null);
+  assert.deepEqual(await Promise.all(spawns), [false, false]);
+  dbApi.clearBackendCooldown('codex');
+  dbApi.clearBackendCooldown('claude');
+});
+
 test('402 and circuit breaker are not settled by a usage window: the spawn is the test', async () => {
   for (const kind of ['exhausted', 'unavailable'] as const) {
     sideline('codex', STALE, kind);

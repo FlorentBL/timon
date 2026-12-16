@@ -5,7 +5,7 @@
  * reads beyond that only the projects the operator granted; overrides never
  * widen what the assigned agent holds; and a mirror task is data, not work.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +36,8 @@ const PLUGIN_ID = 'acme-sync';
 const ada = createTestAccount(dbApi, { email: 'ada@example.com', name: 'Ada', passwordHash: await hashPassword('ada-secret'), isSuperadmin: false });
 const bob = createTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', passwordHash: await hashPassword('bob-secret'), isSuperadmin: false });
 const root = createTestAccount(dbApi, { email: 'root@example.com', name: 'Root', passwordHash: await hashPassword('root-secret'), isSuperadmin: true });
+// Writing a task takes `kanban:write` on the account, as on the routes (TODO #1379).
+for (const user of [ada, bob]) grantTestPermissions(dbApi, user.id, ['kanban:write']);
 
 function identityOf(user: { id: string; email: string; name: string }, superadmin = false) {
   return {
@@ -235,6 +237,55 @@ test('an anonymous request may not delete, close or link, and ensure writes noth
   }
   assert.equal(taskCount(), before);
   assert.ok(dbApi.getTask(mine.id));
+  await dispose();
+});
+
+test('a write in a request needs kanban:write on the calling account, as the routes do (TODO #1379)', async () => {
+  const { identityFromRequest } = await import('./als.js');
+  const { intersectMissionTokenPermissions } = await import('../users/permissions.js');
+  const { plugin, dispose } = await pluginWith(ALL);
+  // Reads the board, writes nothing on it.
+  const reader = createTestAccount(dbApi, { email: 'reader@example.com', name: 'Reader', passwordHash: 'unused', isSuperadmin: false });
+  grantTestPermissions(dbApi, reader.id, ['kanban:read']);
+  const viaRoute = <T>(auth: Record<string, unknown> | undefined, fn: () => Promise<T>) =>
+    runPluginRequest(identityFromRequest({ auth } as never), fn);
+  const session = (user: typeof ada) => ({ kind: 'session', user, isSuperadmin: false });
+  // A mission's token is its launcher's rights under the cap: the reader's mission writes nothing either.
+  const readerMission = {
+    kind: 'api-token', user: reader, isSuperadmin: false, missionId: 'm-reader', actorId: reader.id,
+    permissions: intersectMissionTokenPermissions(reader, dbApi.listPermissionsForUser(reader.id)),
+  };
+
+  const mine = await asAda(() => plugin.kanban.add({ title: 'Ada', agent: 'worker' }));
+  const before = taskCount();
+  const writes = [
+    () => plugin.kanban.add({ title: 'escalate', agent: 'worker' }),
+    () => plugin.kanban.update(mine.id, { title: 'hijack' }),
+    () => plugin.kanban.ensure({ title: 't', agent: 'worker' }, [{ provider: 'gh', ref: ref() }]),
+    () => plugin.kanban.done(mine.id, { comment: 'c' }),
+    () => plugin.kanban.block(mine.id, 'r'),
+    () => plugin.kanban.delete(mine.id),
+    () => plugin.kanban.refs.set(mine.id, { provider: 'gh', ref: ref() }),
+    () => plugin.kanban.refs.remove(mine.id, 'gh', 'x'),
+  ];
+  for (const [who, auth] of [['reader', session(reader)], ['mission token', readerMission], ['anonymous', undefined]] as const) {
+    for (const attempt of writes) {
+      assert.equal((await codeOf(() => viaRoute(auth, attempt)))?.code, 'forbidden', who);
+    }
+  }
+  assert.equal(taskCount(), before);
+  assert.equal(dbApi.getTask(mine.id)?.title, 'Ada');
+  assert.equal(dbApi.getTask(mine.id)?.status, 'PENDING');
+
+  // The account that holds the right writes, through a route as through a callback.
+  const added = await viaRoute(session(ada), () => plugin.kanban.add({ title: 'Ada again', agent: 'worker' }));
+  const edited = await viaRoute(session(ada), () => plugin.kanban.update(added.id, { title: 'Ada edited' }));
+  assert.equal(edited.title, 'Ada edited');
+  // A job acts as the plugin: no account is asked.
+  const job = await plugin.kanban.add({ title: 'job', agent: 'worker', mirror: true } as never);
+  assert.equal((await plugin.kanban.update(job.id, { title: 'job edited' })).title, 'job edited');
+  // The later tests count the plugin's own tasks.
+  await plugin.kanban.delete(job.id);
   await dispose();
 });
 

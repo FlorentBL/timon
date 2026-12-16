@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { dbApi } from '../../db.js';
 import { latestTurnWindow } from '../../chrome-extension/turn-origin.js';
-import { extensionGrant } from '../../chrome-extension/auth.js';
+import { extensionGrant, trackExtensionStream } from '../../chrome-extension/auth.js';
 import {
   AUTONOMOUS_TIMEOUT_MS, AutonomousError, announceConnection, completeCommand, dispatchAgentCommand,
   listProfilesText, subscribeConnection, switchProfile, AUTONOMOUS_TOOLS, type ExtensionTool,
@@ -173,7 +173,9 @@ export function registerAutonomousRoutes(app: Router): void {
       if (!res.writableEnded && !res.destroyed) res.write(`event: autonomous-command\ndata: ${JSON.stringify(command)}\n\n`);
     });
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
-    res.on('close', () => { unsubscribe(); clearInterval(ping); });
+    // The Chrome an account lends stops taking orders once that account's access ends.
+    const untrackAccess = trackExtensionStream(req, res);
+    res.on('close', () => { unsubscribe(); clearInterval(ping); untrackAccess(); });
   });
 
   app.post('/api/chrome-extension/autonomous/presence', (req, res) => {

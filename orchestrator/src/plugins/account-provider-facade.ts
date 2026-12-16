@@ -25,11 +25,14 @@ import {
   claimAccountProvider, clearAccountDirectory, releaseAccountProvider, setAccountDirectory, type DirectoryServerFn,
 } from '../users/account-provider-state.js';
 import type {
-  PluginAccountChange, PluginAccountProvider, PluginAuditEntry, PluginDirectoryEntry, PluginDirectoryViewer,
-  PluginLegacyAccountTable, PluginProviderAccount,
+  PluginAccountChange, PluginAccountOperation, PluginAccountProvider, PluginAuditDetail, PluginAuditEntry, PluginAuditQuery,
+  PluginDirectoryEntry, PluginDirectoryViewer, PluginLegacyAccountTable, PluginProviderAccount,
   PluginProviderAccountPatch, PluginProvisionedAccount, PluginProvisionInput, PluginSessionRequest, PluginSessionResponse,
 } from './sdk-contract/accounts.js';
 import { LEGACY_ACCOUNT_TABLES } from '../db.js';
+import {
+  AuditDetailError, AuditOperationId, decodeAuditDetail, encodeAuditDetail, parseAuditDetail, type AuditValues,
+} from '../users/audit-detail.js';
 
 /** Same floor as the core's own forms. */
 export const PROVISION_MIN_PASSWORD = 8;
@@ -71,6 +74,33 @@ function auditText(value: unknown, what: string): string {
   return value.trim();
 }
 
+/** The operation a call belongs to, checked before anything is written. */
+function operationOf(options: PluginAccountOperation | undefined): string | null {
+  if (options === undefined || options === null) return null;
+  if (typeof options !== 'object') throw new AccountProviderError('invalid', 'options is an object');
+  if (options.operationId === undefined) return null;
+  const parsed = AuditOperationId.safeParse(options.operationId);
+  if (!parsed.success) {
+    throw new AccountProviderError('invalid', 'operationId is 1 to 64 letters, digits, `.`, `_`, `:` or `-`');
+  }
+  return parsed.data;
+}
+
+const AuditQuery = z.object({
+  limit: z.number().int().min(1).max(AUDIT_LOG_MAX).optional(),
+  operationId: AuditOperationId.optional(),
+  target: z.string().trim().min(1).max(AUDIT_TEXT_MAX).optional(),
+}).strict();
+
+function detailOf(before: AuditValues | undefined, after: AuditValues | undefined): string | null {
+  try {
+    return encodeAuditDetail(before, after);
+  } catch (err) {
+    if (err instanceof AuditDetailError) throw new AccountProviderError('invalid', err.message);
+    throw err;
+  }
+}
+
 export function createAccountProviderFacade(opts: {
   pluginId: string;
   /** Asserts the manifest permission, like every facade. */
@@ -83,6 +113,11 @@ export function createAccountProviderFacade(opts: {
   declared?: boolean;
   /** The account behind the current request, `null` for a job or an anonymous caller. */
   callerUserId?: () => string | null;
+  /**
+   * The current request comes from a mission or the daemon token. Jobs and
+   * anonymous visitors (an invitation link) are not delegated callers.
+   */
+  delegatedCaller?: () => boolean;
 }): PluginAccountProvider {
   const { pluginId } = opts;
   const unsubscribes = new Set<() => void>();
@@ -101,12 +136,50 @@ export function createAccountProviderFacade(opts: {
     if (!opts.trusted) {
       throw new AccountProviderError('not_trusted', `plugin \`${pluginId}\` is not signed: it cannot provide accounts`);
     }
+    // A mission (even a superadmin's) or the daemon token never creates,
+    // changes or opens a session for an account: that is a person's gesture.
+    if (opts.delegatedCaller?.()) {
+      throw new AccountProviderError('refused', 'accounts are administered by a signed-in person, not by a mission or a service');
+    }
     claim(pluginId);
   };
 
+  /**
+   * A creation retried under the operation that made the account: the gesture
+   * was cut after the account existed (the plugin's directory write failed,
+   * the process stopped), and the retry must finish it rather than fail on
+   * the e-mail it wrote itself. Only while nobody ever signed in to the
+   * account: past that, it belongs to its owner and a retry is a duplicate.
+   */
+  const resumeCreation = (
+    operationId: string, email: string, name: string, password: string, status: 'active' | 'invited',
+  ): PluginProvisionedAccount | null => {
+    const user = dbApi.getUserByEmail(email);
+    if (!user || user.is_superadmin || user.status === 'disabled' || user.last_login_at !== null) return null;
+    const target = `user:${user.id}`;
+    const created = dbApi.listAuditLog(1000, { operationId, target })
+      .some((row) => row.action === 'user.create' && row.actor === `plugin:${pluginId}`);
+    if (!created) return null;
+    const before: AuditValues = { name: user.name, status: user.status };
+    if (name !== user.name) dbApi.setUserName(user.id, name);
+    dbApi.setUserPassword(user.id, hashPasswordSync(password));
+    // Both states hold a seat, so moving between them needs no licence check.
+    if (status !== user.status) dbApi.setUserStatus(user.id, status);
+    // The first attempt may have handed out a session: the new password closes it.
+    dbApi.revokeUserAccess(user.id);
+    dbApi.insertAuditLog({
+      userId: opts.callerUserId?.() ?? null, actor: `plugin:${pluginId}`, action: 'user.create.resume', target, ip: null,
+      operationId, detail: detailOf(before, { name, status }),
+    });
+    return { id: user.id, email: user.email, name, status, resumed: true };
+  };
+
   return {
-    provision(input: PluginProvisionInput): PluginProvisionedAccount {
+    // `options` has a default so the function keeps the arity the contract
+    // recorded: a plugin written for an older host sees the same member.
+    provision(input: PluginProvisionInput, options: PluginAccountOperation = {}): PluginProvisionedAccount {
       enter();
+      const operationId = operationOf(options);
       const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
       const name = typeof input?.name === 'string' ? input.name.trim() : '';
       const status = input?.status ?? 'active';
@@ -116,17 +189,23 @@ export function createAccountProviderFacade(opts: {
         throw new AccountProviderError('invalid', `the password must be at least ${PROVISION_MIN_PASSWORD} characters`);
       }
       if (status !== 'active' && status !== 'invited') throw new AccountProviderError('invalid', 'status is `active` or `invited`');
+      const actor = `plugin:${pluginId}`;
+      const by = opts.callerUserId?.() ?? null;
       let user;
       try {
         user = dbApi.createUser({
           email, name, passwordHash: hashPasswordSync(input.password), status, isSuperadmin: false, source: 'provider',
         });
       } catch (err) {
-        if (err instanceof DuplicateEmailError) throw new AccountProviderError('duplicate', 'an account already uses this e-mail');
+        if (err instanceof DuplicateEmailError) {
+          const resumed = operationId ? resumeCreation(operationId, email, name, input.password, status) : null;
+          if (resumed) return resumed;
+          throw new AccountProviderError('duplicate', 'an account already uses this e-mail');
+        }
         // The licence funnel counts it here, where every account provider's
         // creation is refused, whatever route of the plugin asked.
         if (err instanceof LicenseCapabilityError && (err.code === 'user_limit' || err.code === 'single_superadmin_required')) {
-          bus.publish({ kind: 'account_limit_reached', userId: opts.callerUserId?.() ?? null });
+          bus.publish({ kind: 'account_limit_reached', userId: by });
         }
         // The licence quota and the composition refusals carry their own message.
         throw new AccountProviderError('refused', (err as Error).message);
@@ -136,7 +215,12 @@ export function createAccountProviderFacade(opts: {
       // only to an address it saw confirmed, so the owner is offered the
       // mailed code from their profile (`docs/EMAIL-CODES.md`).
       dbApi.setUserEmailUnverified(user.id, true);
-      dbApi.insertAuditLog({ userId: null, actor: `plugin:${pluginId}`, action: 'user.create', target: `user:${user.id}`, ip: null });
+      // The person who asked, when a person did: an invitation accepted
+      // anonymously has none, its operation id ties it to who issued it.
+      dbApi.insertAuditLog({
+        userId: by, actor, action: 'user.create', target: `user:${user.id}`, ip: null, operationId,
+        detail: detailOf(undefined, { email: user.email, name: user.name, status }),
+      });
       return { id: user.id, email: user.email, name: user.name, status };
     },
 
@@ -158,8 +242,9 @@ export function createAccountProviderFacade(opts: {
       return user ? view(user) : undefined;
     },
 
-    update(userId: string, patch: PluginProviderAccountPatch): PluginProviderAccount {
+    update(userId: string, patch: PluginProviderAccountPatch, options: PluginAccountOperation = {}): PluginProviderAccount {
       enter();
+      const operationId = operationOf(options);
       const user = typeof userId === 'string' ? dbApi.getUserById(userId) : undefined;
       if (!user) throw new AccountProviderError('invalid', 'no such account');
       // The superadmin is the operator's own account: a plugin never changes it.
@@ -192,42 +277,70 @@ export function createAccountProviderFacade(opts: {
       const target = `user:${user.id}`;
       if (name !== undefined && name !== user.name) {
         dbApi.setUserName(user.id, name);
-        dbApi.insertAuditLog({ userId: by, actor, action: 'user.rename', target, ip: null });
+        dbApi.insertAuditLog({
+          userId: by, actor, action: 'user.rename', target, ip: null, operationId,
+          detail: detailOf({ name: user.name }, { name }),
+        });
       }
       if (patch.password !== undefined) {
         dbApi.setUserPassword(user.id, hashPasswordSync(patch.password));
         // A new password ends the sessions opened with the old one.
         dbApi.revokeUserAccess(user.id);
-        dbApi.insertAuditLog({ userId: by, actor, action: 'user.set_password', target, ip: null });
+        // The line says it changed; no value of it, old or new, is ever written.
+        dbApi.insertAuditLog({ userId: by, actor, action: 'user.set_password', target, ip: null, operationId });
       }
       if (status !== undefined && status !== user.status) {
         dbApi.setUserStatus(user.id, status);
         if (status === 'disabled') dbApi.revokeUserAccess(user.id);
-        dbApi.insertAuditLog({ userId: by, actor, action: status === 'disabled' ? 'user.disable' : 'user.enable', target, ip: null });
+        dbApi.insertAuditLog({
+          userId: by, actor, action: status === 'disabled' ? 'user.disable' : 'user.enable', target, ip: null, operationId,
+          detail: detailOf({ status: user.status }, { status }),
+        });
       }
       return view(dbApi.getUserById(user.id)!);
     },
 
-    audit(action: string, target?: string | null): void {
+    audit(action: string, target?: string | null, detail: PluginAuditDetail = {}): void {
       enter();
       const at = auditText(action, 'action');
       const on = target === undefined || target === null ? null : auditText(target, 'target');
-      dbApi.insertAuditLog({ userId: opts.callerUserId?.() ?? null, actor: `plugin:${pluginId}`, action: at, target: on, ip: null });
-    },
-
-    auditLog(limit?: number): PluginAuditEntry[] {
-      enter();
-      const n = limit ?? 200;
-      if (!Number.isInteger(n) || n < 1 || n > AUDIT_LOG_MAX) {
-        throw new AccountProviderError('invalid', `limit is an integer between 1 and ${AUDIT_LOG_MAX}`);
+      let parsed;
+      try {
+        parsed = parseAuditDetail(detail);
+      } catch (err) {
+        if (err instanceof AuditDetailError) throw new AccountProviderError('invalid', err.message);
+        throw err;
       }
-      return dbApi.listAuditLog(n).map((row) => ({
-        id: row.id, at: row.at, userId: row.user_id, actor: row.actor, action: row.action, target: row.target,
-      }));
+      dbApi.insertAuditLog({
+        userId: opts.callerUserId?.() ?? null, actor: `plugin:${pluginId}`, action: at, target: on, ip: null,
+        operationId: parsed.operationId ?? null, detail: detailOf(parsed.before, parsed.after),
+      });
     },
 
-    openSession(userId: string, req: PluginSessionRequest, res: PluginSessionResponse): void {
+    auditLog(query?: number | PluginAuditQuery): PluginAuditEntry[] {
       enter();
+      // A number is the limit, as before API 31.
+      const asked = typeof query === 'number' ? { limit: query } : query ?? {};
+      const parsed = AuditQuery.safeParse(asked);
+      if (!parsed.success) {
+        throw new AccountProviderError('invalid',
+          `limit is an integer between 1 and ${AUDIT_LOG_MAX}; operationId and target are short strings`);
+      }
+      const { limit = 200, operationId, target } = parsed.data;
+      return dbApi.listAuditLog(limit, { operationId, target }).map((row) => {
+        const change = decodeAuditDetail(row.detail);
+        return {
+          id: row.id, at: row.at, userId: row.user_id, actor: row.actor, action: row.action, target: row.target,
+          operationId: row.operation_id,
+          ...(change.before ? { before: change.before } : {}),
+          ...(change.after ? { after: change.after } : {}),
+        };
+      });
+    },
+
+    openSession(userId: string, req: PluginSessionRequest, res: PluginSessionResponse, options: PluginAccountOperation = {}): void {
+      enter();
+      const operationId = operationOf(options);
       const user = typeof userId === 'string' ? dbApi.getUserById(userId) : undefined;
       if (!user) throw new AccountProviderError('invalid', 'no such account');
       // A plugin opening a session as the superadmin would hold the install.
@@ -239,7 +352,12 @@ export function createAccountProviderFacade(opts: {
       // then (`users/email-code-gate.ts`). A confirmed address opens in full.
       dbApi.requireUserEmailCode(user.id);
       setSession(res as unknown as Response, user.id, req.header('user-agent') ?? undefined);
-      dbApi.insertAuditLog({ userId: user.id, actor: `plugin:${pluginId}`, action: 'session.open', target: `user:${user.id}`, ip: null });
+      dbApi.insertAuditLog({
+        userId: user.id, actor: `plugin:${pluginId}`, action: 'session.open', target: `user:${user.id}`, ip: null, operationId,
+        // Whether this session is limited to confirming the address: what a
+        // reader needs to tell a full sign-in from a pending one.
+        detail: detailOf(undefined, { emailConfirmationRequired: dbApi.userEmailUnverified(user.id) }),
+      });
     },
 
     readLegacy(table: PluginLegacyAccountTable): Record<string, unknown>[] {
@@ -266,8 +384,9 @@ export function createAccountProviderFacade(opts: {
       return () => { clearAccountDirectory(pluginId, server); };
     },
 
-    confirmEmail(userId: string): PluginProviderAccount {
+    confirmEmail(userId: string, options: PluginAccountOperation = {}): PluginProviderAccount {
       enter();
+      const operationId = operationOf(options);
       const id = AccountId.safeParse(userId);
       const user = id.success ? dbApi.getUserById(id.data) : undefined;
       if (!user) throw new AccountProviderError('invalid', 'no such account');
@@ -279,7 +398,8 @@ export function createAccountProviderFacade(opts: {
       dbApi.setUserEmailUnverified(user.id, false);
       dbApi.insertAuditLog({
         userId: opts.callerUserId?.() ?? null, actor: `plugin:${pluginId}`, action: 'user.email_confirmed_by_admin',
-        target: `user:${user.id}`, ip: null,
+        target: `user:${user.id}`, ip: null, operationId,
+        detail: detailOf({ emailConfirmationRequired: true }, { emailConfirmationRequired: false }),
       });
       return view(dbApi.getUserById(user.id)!);
     },

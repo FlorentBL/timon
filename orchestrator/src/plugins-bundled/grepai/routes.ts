@@ -6,7 +6,8 @@
  * Routes extracted verbatim from `index.ts` (step 1.4).
  */
 import type { Router } from 'express';
-import { rejectIfDenied, rejectUnlessAny } from '../../users/identity.js';
+import { rejectIfDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
 import { getStatus as getGrepaiStatus, initProject as initGrepaiProject, listStatuses as listGrepaiStatuses, rebuildProject as rebuildGrepaiProject, startWatcher as startGrepaiWatcher, stopWatcher as stopGrepaiWatcher, tailWatcherLog as tailGrepaiLog } from '../../grepai.js';
 import { apiError } from '../../api-error.js';
 
@@ -20,7 +21,9 @@ const READ_GREPAI = ['projects:manage', 'widget:grepai', 'plugin:@timon/grepai',
 export function registerRoutes(app: Router): void {
   app.get('/api/grepai', (req, res) => {
     if (rejectUnlessAny(req, res, READ_GREPAI)) return;
-    try { res.json({ watchers: listGrepaiStatuses() }); }
+    // Project sharing: one watcher per project, only those the caller sees.
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    try { res.json({ watchers: listGrepaiStatuses().filter((w) => visible === null || visible.has(w.slug)) }); }
     catch (err) { res.status(500).json(apiError('grepai_status_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 
