@@ -129,11 +129,15 @@ export type PluginAccountLink = {
 /**
  * Why a link refused. `invalid`: the input is not what the contract accepts
  * (an unknown field, such as `model`, included). `forbidden`: the caller may
- * not do this (see `request`), or the plugin is not signed. `link_not_found`:
- * no link of this plugin has this id. `link_pending`: the holder has not
- * accepted it. `link_expired`, `link_revoked`, `link_suspended`: as named.
- * `account_inactive`: the account cannot act here now. `action_not_granted`:
- * the link does not carry this action. `account_right_missing`: the account
+ * not do this (see `request`), the plugin is not signed, or the operator has
+ * not approved the plugin's spawns (`missions.spawn`, `kanban.add`).
+ * `link_not_found`: no link of this plugin has this id; a link of another
+ * plugin answers the same. `link_pending`: the holder has not accepted it.
+ * `link_expired`, `link_revoked`: as named, final. `link_suspended`: the
+ * plugin is inactive. `account_inactive`: the account cannot act here now
+ * (disabled, suspended by the licence, or no longer allowed to use this
+ * plugin): the link reads `suspended` meanwhile. `action_not_granted`: the
+ * link does not carry this action. `account_right_missing`: the account
  * itself lacks the right (`missions:spawn`, `kanban:write`), or has no
  * subscription to run the agent on (a link never borrows someone else's).
  * `quota_exceeded`: too many requests wait for an answer, a ceiling of the
@@ -142,6 +146,30 @@ export type PluginAccountLink = {
  * `PluginAccountActionOptions`); nothing happened.
  */
 export type PluginAccountLinkErrorCode = 'invalid' | 'forbidden' | 'link_not_found' | 'link_pending' | 'link_expired' | 'link_revoked' | 'link_suspended' | 'account_inactive' | 'action_not_granted' | 'account_right_missing' | 'quota_exceeded' | 'duplicate';
+/**
+ * The error a link refuses with. The class lives in the daemon, so a plugin
+ * cannot `instanceof` it: it tells it by `name`, then reads `code`.
+ *
+ * ```ts
+ * try {
+ *   await ctx.accountLinks.actFor(linkId).missions.spawn(input, { idempotencyKey });
+ * } catch (err) {
+ *   const e = err as PluginAccountLinkError;
+ *   if (e.name === 'PluginAccountLinkError' && e.code === 'duplicate' && 'result' in e) return e.result as string;
+ *   throw err;
+ * }
+ * ```
+ */
+export interface PluginAccountLinkError extends Error {
+    readonly name: 'PluginAccountLinkError';
+    readonly code: PluginAccountLinkErrorCode;
+    /**
+     * `duplicate` only: what the first call with the same key and the same
+     * input returned. Absent when that input differed, or the first call is
+     * still running.
+     */
+    readonly result?: unknown;
+}
 /**
  * A mission started for the account. The agent runs with its own
  * configuration: the caller chooses no model, backend, permission mode, tool,

@@ -22,13 +22,15 @@ import { freeAccountAllowed } from '../users/free-access.js';
 import { userAllows } from '../users/permissions.js';
 import { pluginActivity } from './plugin-activity.js';
 import { readStoredRemoteOrigin, type RemoteOrigin } from '../remote-origin.js';
+import type { Assert, Equals } from '../type-equality.js';
 
 import type {
-  PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason, PluginAccountLinkErrorCode,
-  PluginAccountLinkLimits, PluginAccountLinkStatus,
+  PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason, PluginAccountLinkError as ContractPluginAccountLinkError,
+  PluginAccountLinkErrorCode, PluginAccountLinkLimits, PluginAccountLinkStatus,
 } from './sdk-contract/account-links.js';
 
 export class PluginAccountLinkError extends Error {
+  override readonly name: 'PluginAccountLinkError';
   /**
    * `duplicate` only: what the first call with the same key and the same
    * input returned. Absent when that input differed, or the first call is
@@ -41,6 +43,8 @@ export class PluginAccountLinkError extends Error {
     if ('result' in opts) this.result = opts.result;
   }
 }
+/** The SDK publishes this class's shape (`contract/account-links.ts`); it cannot drift from it. */
+type _AccountLinkErrorMatchesContract = Assert<Equals<PluginAccountLinkError, ContractPluginAccountLinkError>>;
 
 export const ACCOUNT_LINK_ACTIONS = [
   'questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add',
