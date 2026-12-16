@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-Plugins targeting API 33 can finish pairing in a superadmin’s browser session without opening Settings. Developers can also test pairing with unsigned plugins in developer mode.
+Plugins targeting plugin API 33 can finish pairing a connection from a superadmin's browser session without sending them to Settings, and unsigned plugins can test it in developer mode.
