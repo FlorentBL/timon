@@ -228,6 +228,8 @@ Version **0.73.7 or newer** is required. Timon looks for the program in the fold
 
 To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
 
+The setup card names the engine in use at its top: **Cua Driver** and its version, or the **Legacy engine**, which moves your own mouse and keyboard and cannot open applications. Check it before giving the agent a task. When Cua Driver is missing or too old, **Install Cua Driver** or **Update Cua Driver** on the card runs its official installer, only after you click, without connecting it to other AI tools and with its statistics off. On Windows the card installs and updates it without the `cua-driver-serve` scheduled task that its installer otherwise registers to start it as administrator at every sign-in, so no Windows permission prompt appears: Timon starts its own Cua Driver process when an agent needs it. A `cua-driver-serve` task you registered yourself is kept.
+
 ### Allow Cua Driver
 
 | System | What to do |
@@ -236,7 +238,7 @@ To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, r
 | Windows | Nothing to grant. As elsewhere on Windows, an application running as administrator cannot be driven unless Cua Driver runs as administrator too. |
 | Linux | It depends on the desktop. Run `cua-driver doctor` on the machine: it lists what is missing. Wayland desktops have their own rules for capturing the screen; read the Linux guide with `cua-driver call --text get_guide '{"topic":"overview"}'`. |
 
-Timon does not install Cua Driver and does not approve its prompts for you.
+Timon installs Cua Driver only when you click **Install Cua Driver**, and does not approve its prompts for you.
 
 ### Limits on Linux (GNOME, X11)
 
