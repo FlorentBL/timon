@@ -21,7 +21,7 @@ export const LINUX_A11Y_HINT =
 
 /** Fixed text: read it, never build it from input. */
 const SCRIPT = String.raw`
-import sys, json, time
+import sys, json, re, time
 from collections import deque
 import gi
 gi.require_version('Atspi', '2.0')
@@ -247,14 +247,24 @@ def at_path(win, path):
             return None
     return acc
 
+# GTK 4 assigns a fresh UUID each time an accessibility context is realized. AT-SPI's
+# AccessibleId can be a reused builder ID, and other toolkits may recycle D-Bus paths.
+GTK4_CONTEXT = re.compile(r'(?:/[A-Za-z0-9_]+)+/a11y/[0-9a-f]{8}_[0-9a-f]{4}_4[0-9a-f]{3}_[89ab][0-9a-f]{3}_[0-9a-f]{12}')
+
 def native_identity(win, acc):
     try:
-        if has(acc.get_state_set(), Atspi.StateType.DEFUNCT):
+        app = win.get_application()
+        if app.get_toolkit_name() != 'GTK' or not app.get_toolkit_version().startswith('4.'):
             return None
-        window_bus, object_bus = win.app.bus_name, acc.app.bus_name
-        if not window_bus or not window_bus.startswith(':') or not object_bus or not object_bus.startswith(':') or not win.path or not acc.path:
+        bus = app.app.bus_name
+        if not bus or not bus.startswith(':'):
             return None
-        return json.dumps([window_bus, win.path, object_bus, acc.path], separators=(',', ':'))
+        for obj in (win, acc):
+            if obj.app.bus_name != bus or not GTK4_CONTEXT.fullmatch(obj.path):
+                return None
+            if has(obj.get_state_set(), Atspi.StateType.DEFUNCT):
+                return None
+        return json.dumps([bus, win.path, acc.path], separators=(',', ':'))
     except Exception:
         return None
 
@@ -399,10 +409,14 @@ def act(win, req):
     acc = at_path(win, req['path'])
     if acc is None:
         return {'error': 'stale'}
-    if req['op'] == 'prepare':
-        return {'identity': native_identity(win, acc)}
-    if 'identity' in req and native_identity(win, acc) != req['identity']:
-        return {'error': 'stale'}
+    confirmed = 'identity' in req
+    if req['op'] == 'prepare' or confirmed:
+        identity = native_identity(win, acc)
+        if req['op'] == 'prepare':
+            return {'identity': identity}
+        if identity is None or identity != req['identity']:
+            return {'error': 'stale'}
+        acc.clear_cache_single()
     action = req['action']
     parent = acc.get_parent()
     states = acc.get_state_set()
@@ -410,7 +424,8 @@ def act(win, req):
     parent_ifaces = interfaces(parent) if parent is not None else set()
     # The same kind as the tree computed: with an empty one an editable text field never offered
     # set_value here although the tree had announced it (CI run 46005658583).
-    kind = kind_of(acc, acc.get_role_name().lower(), ifaces, states)
+    role = acc.get_role_name().lower()
+    kind = kind_of(acc, role, ifaces, states)
     can = possible(acc, kind, ifaces, states, parent_ifaces)
     if action not in can:
         return {'error': 'unsupported', 'actions': can}
@@ -420,7 +435,18 @@ def act(win, req):
     elif action == 'focus':
         ok = Atspi.Component.grab_focus(acc)
     elif action == 'set_value':
-        ok = write_text(acc, req.get('value') or '', bool(req.get('background') or req.get('noKeyboard') or 'identity' in req))
+        text = req.get('value') or ''
+        ok = write_text(acc, text, bool(req.get('background') or req.get('noKeyboard') or confirmed))
+        if ok and confirmed and role != 'password text' and 'Text' in ifaces:
+            try:
+                # The setter can report success when the field rejected or truncated the text.
+                # Read only this object, and check its role again in case the write protected it.
+                acc.clear_cache_single()
+                ok = bool(role and acc.get_role_name().lower() == role
+                          and Atspi.Text.get_character_count(acc) == len(text)
+                          and Atspi.Text.get_text(acc, 0, len(text)) == text)
+            except Exception:
+                ok = False
     elif action == 'select':
         index = acc.get_index_in_parent()
         if 'Selection' in parent_ifaces:
