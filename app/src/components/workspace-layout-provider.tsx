@@ -8,6 +8,7 @@ import { workspaceKeys } from '@/lib/workspace-scope';
 import { WORKSPACE_LAYOUT_ROWS, workspaceRoute, workspaceRowHandover, type InitialWorkspace, type WorkspaceRoute } from '@/lib/workspace-route';
 import { forgetStoredLayouts, peekStoredLayout, preloadStoredLayout } from '@/hooks/use-stored-layout';
 import { announceAccount } from '@/lib/account-change';
+import { watchAccountStorage } from '@/lib/account-private-storage';
 import { previousLayoutOwnerOf, workspaceOwnerOf } from '@/lib/machines/acting-account';
 import { SWITCH_BUDGET_MS } from '@/lib/chat-mission-preload';
 
@@ -44,6 +45,8 @@ type Resolved = Workspace & { route: string };
  * once in this document does not have to be asked for again.
  */
 const resolvedRoutes = new Map<string, Resolved>();
+// The account announced below also owns what the browser stores: another one forgets it.
+watchAccountStorage();
 /** Account the memory above belongs to. */
 let memoryOwner: string | null = null;
 /**

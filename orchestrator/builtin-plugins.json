@@ -33,6 +33,10 @@
       "source": "official-providers/provider-kimi"
     },
     {
+      "pkg": "@timon-ai/provider-kimi-code",
+      "source": "official-providers/provider-kimi-code"
+    },
+    {
       "pkg": "@timon-ai/provider-pi",
       "source": "official-providers/provider-pi"
     },

@@ -24,6 +24,7 @@ import { apiError } from '../../api-error.js';
 // The notebook's tile shows the count: tell the client the idea moved.
 import { publishTodoChanged } from './todo-api.js';
 import { rejectCrossProject } from './project-fence.js';
+import { rejectProjectRole, rejectTaskProjectRole } from './project-role.js';
 
 const READ_PERMISSIONS = ['kanban:read', 'kanban:write'] as const;
 
@@ -41,6 +42,7 @@ function visibleTask(req: Request, res: Response, access: 'read' | 'write'): Tas
   const task = scopedDb(viewerFromRequest(req)).getTask(params.data.id);
   if (!task) { res.status(404).json(apiError('task_not_found', 'Task not found.')); return null; }
   if (access === 'write' && rejectCrossProject(req, res, task)) return null;
+  if (access === 'write' && rejectTaskProjectRole(req, res, task, 'edit')) return null;
   return task;
 }
 
@@ -52,6 +54,7 @@ function visibleTodo(req: Request, res: Response, access: 'read' | 'write'): Pro
   if (!params.success) { res.status(400).json(apiError('invalid_id', 'invalid id')); return null; }
   const todo = scopedDb(viewerFromRequest(req)).getProjectTodo(params.data.id);
   if (!todo) { res.status(404).json(apiError('todo_not_found', 'project-todo item not found')); return null; }
+  if (access === 'write' && rejectProjectRole(req, res, todo.project, 'edit')) return null;
   return todo;
 }
 
