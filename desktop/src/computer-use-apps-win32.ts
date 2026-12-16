@@ -20,7 +20,7 @@ export interface AppxApp { family: string; id: string; exe: string }
 /** A package family name: `<name>_<publisher id>`, the publisher id being 13 base32 characters. */
 const FAMILY = /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}_[a-z0-9]{13}$/;
 /** How Cua launches a Store application: `shell:appsFolder\<family>!<application id>`. */
-const APPS_FOLDER = /^shell:appsfolder\\([^!\\]+)!([A-Za-z0-9._-]{1,64})$/i;
+const APPS_FOLDER = /^shell:appsfolder\\+([^!\\]+)!([A-Za-z0-9._-]{1,64})$/i;
 
 /** The Store package and application a launch path names, or null for anything else. */
 export function appxTarget(launchPath: string | undefined): { family: string; id: string } | null {

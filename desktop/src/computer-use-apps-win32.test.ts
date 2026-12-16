@@ -132,14 +132,14 @@ test('Windows: Paint allowed as mspaint.exe opens as Paint and as mspaint.exe, l
     assert.equal(opened.windowId, '55', app);
     assert.equal(opened.bundleId, 'Microsoft.Paint_8wekyb3d8bbwe', app);
   }
-  assert.deepEqual(launches(), Array(4).fill({ bundle_id: 'Microsoft.Paint_8wekyb3d8bbwe' }));
+  assert.deepEqual(launches(), Array(4).fill({ aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' }));
 });
 
 test('Windows: Paint allowed by its Start menu name or its package opens as mspaint.exe', async () => {
   for (const allowed of ['Paint', 'Microsoft.Paint_8wekyb3d8bbwe']) {
     const { run, launches } = setup([{ app: allowed, mode: 'foreground' }]);
     await run('mspaint.exe');
-    assert.deepEqual(launches(), [{ bundle_id: 'Microsoft.Paint_8wekyb3d8bbwe' }], allowed);
+    assert.deepEqual(launches(), [{ aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' }], allowed);
   }
 });
 
@@ -168,7 +168,7 @@ test('Windows: an exclusion naming the process holds when the application is ope
   const { run, launches } = setup([], { everything: { mode: 'foreground', excluded: ['mspaint.exe'] } });
   await assert.rejects(run('Paint'), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_app_excluded');
   await run('Snipping Tool');
-  assert.deepEqual(launches(), [{ bundle_id: 'Microsoft.ScreenSketch_8wekyb3d8bbwe' }]);
+  assert.deepEqual(launches(), [{ aumid: 'Microsoft.ScreenSketch_8wekyb3d8bbwe!App' }]);
 });
 
 test('Windows: one process behind two applications is refused, not picked; an unknown name gets a Windows hint', async () => {
