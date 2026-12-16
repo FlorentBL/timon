@@ -197,6 +197,49 @@ test('the deadline wins during preparation and shutdown while the executor keeps
   await next;
 });
 
+test('the CLI stopping at the per-request output cap is an output limit, any other error result a failure', async (t) => {
+  await stubCliBinaries('claude');
+  await mountOfficialProviders();
+  const backend = getBackend('claude');
+  t.mock.method(backend, 'buildSpawn', ({ message }: BuildSpawnOpts) => Promise.resolve({ cmd: 'claude', args: [message], initialStdin: null }));
+  const children: ChildProcessWithoutNullStreams[] = [];
+  const spawn = t.mock.method(getHost(), 'spawn', () => {
+    const child = new EventEmitter() as ChildProcessWithoutNullStreams;
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => true;
+    children.push(child);
+    return child;
+  });
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const run = createSubagentRunner({ resolveBackend });
+  const signal = new AbortController().signal;
+  const notice = "API Error: Claude's response exceeded the 10 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.";
+  // What Claude Code prints once CLAUDE_CODE_MAX_OUTPUT_TOKENS stops the answer.
+  const capped = [
+    { type: 'assistant', error: 'max_output_tokens', message: { role: 'assistant', content: [{ type: 'text', text: notice }] } },
+    { type: 'result', subtype: 'success', is_error: true, result: notice, usage: { input_tokens: 9, output_tokens: 10 } },
+  ];
+  const broken = [{ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Something else went wrong.'] }];
+  const launch = async (lines: Record<string, unknown>[], prompt: string) => {
+    const pending = run(caller, { ...input, backend: backend.name, prompt, max_accepted_output_tokens: 10 }, signal);
+    const before = children.length;
+    for (let i = 0; i < 50 && children.length === before; i++) await flush();
+    assert.equal(children.length, before + 1);
+    const child = children[before]!;
+    child.stdout.write(lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+    await flush();
+    child.emit('close', 1);
+    return pending;
+  };
+
+  await assert.rejects(launch(capped, 'Write a 300 word essay about the sea.'), { code: 'subagent_output_limit' });
+  await assert.rejects(launch(capped.slice(1), 'Without the flagged message.'), { code: 'subagent_output_limit' });
+  await assert.rejects(launch(broken, 'Fail for another reason.'), { code: 'subagent_failed' });
+  assert.equal(spawn.mock.callCount(), 3);
+});
+
 test('a series fallback is explicit, uses the selected account and never resends images', async () => {
   const run = createSubagentRunner({ resolveBackend, execute: async ({ backend }) => {
     if (backend === input.backend) throw quotaRefused();

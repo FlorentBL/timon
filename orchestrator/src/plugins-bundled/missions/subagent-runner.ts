@@ -49,6 +49,26 @@ function count(value: unknown): number | null {
 
 export const MAX_SUBAGENT_OUTPUT_CHARS = 32_768;
 
+/** Claude Code's closing notice, "API Error: Claude's response exceeded the 10 output token maximum. …". */
+const OUTPUT_TOKEN_MAXIMUM = /\bexceeded the \d+ output token maximum\b/i;
+
+/**
+ * Whether this event says the CLI stopped on its per-request output cap.
+ *
+ * Claude Code has no result subtype for it (2.1.340 knows `error_max_turns`,
+ * `error_max_budget_usd`, `error_max_structured_output_retries` and
+ * `error_during_execution` only): it ends with an assistant message flagged
+ * `error: "max_output_tokens"`, then an error result whose text is the notice
+ * above. Both shapes are read, so a CLI that drops one still lands here.
+ */
+function reportsOutputTokenLimit(type: string, payload: Record<string, unknown>): boolean {
+  if (type === 'assistant') return payload.error === 'max_output_tokens';
+  if (type !== 'result' || payload.is_error !== true) return false;
+  if (payload.stop_reason === 'max_tokens') return true;
+  const texts = [payload.result, payload.error, ...(Array.isArray(payload.errors) ? payload.errors : [])];
+  return texts.some((value) => typeof value === 'string' && OUTPUT_TOKEN_MAXIMUM.test(value));
+}
+
 /** As for the daemon's summaries, there is no mission identity or token to pass to the process. */
 export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal): Promise<PromptResult> {
   signal.throwIfAborted();
@@ -82,6 +102,7 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
       let text = '';
       let error: unknown;
       let outcome: Record<string, unknown> | undefined;
+      let outputCapped = false;
       const terminate = (why?: unknown): void => {
         error ??= why;
         child.kill('SIGKILL');
@@ -97,6 +118,7 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
         try {
           for (const event of backend.parseLine(line)) {
             const payload = record(event.payload);
+            if (reportsOutputTokenLimit(event.type, payload)) outputCapped = true;
             if (event.type === 'rate_limit_event' || (event.type === 'result' && payload.is_error === true)) {
               const quota = rateLimitFromEvent(event.type, payload);
               if (quota && !quota.pending) { terminate(quotaRefused()); return; }
@@ -136,7 +158,11 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
         signal.removeEventListener('abort', abort);
         onLine('\n');
         if (error) { reject(error); return; }
-        if (!outcome || outcome.is_error || (!backend.persistentProcess && code !== 0)) { reject(failed()); return; }
+        if (!outcome || outcome.is_error || (!backend.persistentProcess && code !== 0)) {
+          // The cap is the caller's own `max_accepted_output_tokens`: a 502 would read as a broken CLI.
+          reject(outputCapped ? outputLimit('The CLI stopped at the per-request output token limit.') : failed());
+          return;
+        }
         // The final result is the CLI's validated value. Intermediate tool inputs can fail validation.
         const response = input.outputSchema && Object.hasOwn(outcome, 'structured_output')
           ? JSON.stringify(outcome.structured_output)
