@@ -61,7 +61,7 @@ export function OfficePreview({ url, kind }: { url: string; kind: OfficeKind }) 
   if (state.status === 'error') return <Notice>{state.message}</Notice>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="bg-muted/30 px-4 py-1 text-[11px] text-muted-foreground">
+      <div data-print-hide data-find-skip className="bg-muted/30 px-4 py-1 text-[11px] text-muted-foreground">
         {i18n('filePreview.officeNote')}
       </div>
       {state.data.kind === 'docx' && <DocxView blocks={state.data.blocks} truncated={state.data.truncated} />}
@@ -195,7 +195,7 @@ function XlsxView({ book }: { book: XlsxPreview }) {
             : sheet.rows.length === 0 ? <Notice>{i18n('filePreview.emptySheet')}</Notice>
               : (
                 <table className="border-collapse tabular-nums text-[12px]">
-                  <thead>
+                  <thead data-find-skip>
                     <tr>
                       <th className="sticky left-0 top-0 z-20 border border-border bg-muted px-2 py-0.5" />
                       {Array.from({ length: sheet.columns }, (_, c) => (
@@ -206,7 +206,7 @@ function XlsxView({ book }: { book: XlsxPreview }) {
                   <tbody>
                     {sheet.rows.map((row, r) => (
                       <tr key={r}>
-                        <th className="sticky left-0 border border-border bg-muted px-2 py-0.5 text-right font-medium text-muted-foreground">{r + 1}</th>
+                        <th data-find-skip className="sticky left-0 border border-border bg-muted px-2 py-0.5 text-right font-medium text-muted-foreground">{r + 1}</th>
                         {Array.from({ length: sheet.columns }, (_, c) => (
                           <td key={c} className="max-w-[320px] truncate border border-border px-2 py-0.5" title={row[c] ?? ''}>{row[c] ?? ''}</td>
                         ))}
@@ -222,7 +222,7 @@ function XlsxView({ book }: { book: XlsxPreview }) {
         )}
       </div>
       {book.sheetNames.length > 1 && (
-        <div role="tablist" aria-label={i18n('filePreview.sheets')} className="flex shrink-0 gap-1 overflow-x-auto bg-muted/30 px-2 py-1">
+        <div data-print-hide data-find-skip role="tablist" aria-label={i18n('filePreview.sheets')} className="flex shrink-0 gap-1 overflow-x-auto bg-muted/30 px-2 py-1">
           {book.sheetNames.map((name, i) => (
             <button
               key={i}

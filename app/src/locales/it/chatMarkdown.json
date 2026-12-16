@@ -32,7 +32,20 @@
     "slide": "Diapositiva {n}",
     "untitledSlide": "(senza titolo)",
     "moreSlides": "Vengono mostrate solo le prime {count} diapositive.",
-    "sheets": "Fogli"
+    "sheets": "Fogli",
+    "print": "Stampa",
+    "printFailed": "Questo PDF non può essere stampato da qui. Usa il pulsante di stampa del visualizzatore PDF.",
+    "openWithApp": "Apri con l'applicazione di sistema",
+    "openWithAppFailed": "Impossibile aprire il file con la sua applicazione.",
+    "openRemote": "Questo file si trova su un'altra macchina: scaricalo per aprirlo qui.",
+    "find": "Cerca nel documento",
+    "findShortcut": "Cerca nel documento (Ctrl+F)",
+    "findPlaceholder": "Cerca",
+    "findPrevious": "Risultato precedente",
+    "findNext": "Risultato successivo",
+    "findClose": "Chiudi la ricerca",
+    "findCount": "{index} / {total}",
+    "findNone": "Nessun risultato"
   },
   "fileEditor": {
     "view": "Visualizza",

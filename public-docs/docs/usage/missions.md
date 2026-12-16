@@ -319,7 +319,14 @@ Click a file in the **Files** widget of a chat to open it, read-only, without le
 - **images**: PNG, JPEG, GIF, WebP, AVIF;
 - **videos**: MP4, WebM, MOV, Ogg, with the player's controls;
 - **PDF**, in your browser's own viewer;
-- **Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`)**, as text: headings, paragraphs, lists and tables for Word, the cells of each sheet (first 1,000 rows) for Excel, the text of each slide for PowerPoint. Pictures, charts and page layout are not drawn; use **Download** to open the file in its own application.
+- **Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`)**, as text: headings, paragraphs, lists and tables for Word, the cells of each sheet (first 1,000 rows) for Excel, the text of each slide for PowerPoint. Pictures, charts and page layout are not drawn; use **Open with the system application** or **Download** to see the file in its own application.
+
+The buttons above the file act on it:
+
+- **Find** (magnifying glass), in a Word, Excel or PowerPoint preview: type a word and the viewer highlights every match and shows how many there are ("2 / 7"). **Enter** goes to the next match, **Shift+Enter** to the previous one, **Escape** closes the search. Case and accents do not matter. In Excel, the search covers the sheet on screen. `Ctrl+F` (`⌘F` on macOS) opens it too while the preview has the focus. In a PDF, use the find of the browser's viewer.
+- **Print**: prints the file, not the rest of Timon. A Word, Excel or PowerPoint file prints as the preview shows it (for Excel, the sheet on screen), a picture on its own page, a PDF with all its pages. `Ctrl+P` (`⌘P`) does the same while the preview has the focus. Videos cannot be printed.
+- **Open with the system application**, in the Timon desktop app only: opens the file in the application your computer uses for it, Excel for an `.xlsx` for instance. It opens the file itself, in the agent's folder, so what you save there changes the agent's file. A browser cannot start an application, so the button is not shown there; in a desktop window showing another machine, the file is on that machine: use **Download**.
+- **Download** saves a copy on your computer.
 
 When a folder holds several pictures, the viewer lets you browse them: the **left** and **right arrow** keys, or the arrow buttons on each side of the picture, show the previous and next picture of that folder, in the order the folder is listed, and a counter such as "3 / 12" shows where you are. It stops at the first and the last picture instead of starting over. Only the pictures of the folder you opened are browsed, not those of its subfolders.
 
