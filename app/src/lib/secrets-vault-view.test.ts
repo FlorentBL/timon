@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import en from '../locales/en/core.json';
 import { groupSecrets, type SecretSummary } from './secrets';
-import { alertOf, buildItems, foldersOf, inFolder, projectFolders, searchItems, tileOf, userNote, whoLine } from './secrets-vault-view';
+import { alertOf, buildItems, folderGroups, foldersOf, groupOpen, inFolder, projectFolders, searchItems, tileOf, userNote, whoLine } from './secrets-vault-view';
 
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
@@ -92,6 +92,32 @@ test('a value unchanged for six months is worth renewing; access changes do not 
   assert.deepEqual(alertOf(g.rows[0]!, g, NOW), { kind: 'stale', months: 6, since: NOW - 200 * DAY });
   const fresh = groupSecrets([row({ id: 'w', name: 'W', grants: [everyone], created_at: NOW - 400 * DAY, value_set_at: NOW - 20 * DAY, last_used_at: NOW })])[0]!;
   assert.equal(alertOf(fresh.rows[0]!, fresh, NOW), null);
+});
+
+test('project folders group by workspace, the projects without one last; none at all stays flat', () => {
+  const items = buildItems(
+    groupSecrets([
+      row({ id: 'a', name: 'A', grants: [{ scope_kind: 'project', scope_ref: 'api' }] }),
+      row({ id: 'b', name: 'B', grants: [{ scope_kind: 'project', scope_ref: 'web' }, { scope_kind: 'project', scope_ref: 'api' }] }),
+      row({ id: 'c', name: 'C', grants: [{ scope_kind: 'project', scope_ref: 'blog' }] }),
+      row({ id: 'd', name: 'D', grants: [{ scope_kind: 'project', scope_ref: 'loose' }] }),
+    ]),
+    [],
+    NOW,
+  );
+  const spaces = [{ slug: 'perso', name: 'Personal' }, { slug: 'prod', name: 'Product' }];
+  const where = new Map([['api', 'prod'], ['web', 'prod'], ['blog', 'perso'], ['loose', null]]);
+  const groups = folderGroups(items, where, spaces)!;
+  assert.deepEqual(
+    groups.map((g) => [g.workspace?.name ?? null, g.projects, g.count]),
+    [['Personal', ['blog'], 1], ['Product', ['api', 'web'], 2], [null, ['loose'], 1]],
+  );
+  assert.equal(folderGroups(items, new Map(), spaces), null);
+  // Folded past FOLD_PAST unless chosen; the group of the open folder always shows.
+  assert.equal(groupOpen(groups[1]!, 'all', {}, 3), true);
+  assert.equal(groupOpen(groups[1]!, 'all', {}, 12), false);
+  assert.equal(groupOpen(groups[1]!, 'all', { prod: true }, 12), true);
+  assert.equal(groupOpen(groups[1]!, 'project:web', { prod: false }, 12), true);
 });
 
 test('the search reads the name, the note and the sentence', () => {

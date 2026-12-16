@@ -2660,7 +2660,8 @@
       "folder": {
         "all": "Tous les secrets",
         "todo": "À vérifier",
-        "plugins": "Plugins"
+        "plugins": "Plugins",
+        "unsorted": "À ranger"
       },
       "whoCanUse": "Qui peut l’utiliser",
       "who": {

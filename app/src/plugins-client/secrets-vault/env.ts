@@ -1,6 +1,10 @@
+import type { WorkspaceRef } from '@/lib/secrets-vault-view';
+
 /** What the pickers of the Secrets page offer, loaded once by the page. */
 export type VaultEnv = {
-  projects: { slug: string; name?: string }[];
+  /** With its workspace: the folder column groups the projects by it. */
+  projects: { slug: string; name?: string; workspace?: string | null }[];
+  workspaces: WorkspaceRef[];
   /** With its project: the table groups and filters by it. */
   agents: { name: string; project?: string | null }[];
   /** A third-party plugin: the only kind that reads the vault by name. */
@@ -12,6 +16,7 @@ export type VaultEnv = {
 
 export const EMPTY_ENV: VaultEnv = {
   projects: [],
+  workspaces: [],
   agents: [],
   plugins: [],
   backends: [],

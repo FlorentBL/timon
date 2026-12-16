@@ -143,6 +143,69 @@ export function projectFolders(items: readonly VaultItem[]): string[] {
   return [...slugs].sort(compareText);
 }
 
+/** A workspace of the instance, as `/api/ui/workspaces` gives it. */
+export type WorkspaceRef = { slug: string; name: string; color?: string | null };
+
+/** One workspace in the folder column: its project folders and how many items they hold. */
+export type FolderGroup = {
+  /** null: the projects that belong to no workspace ("To sort"). */
+  workspace: WorkspaceRef | null;
+  projects: string[];
+  /** Items in at least one of these projects, each counted once. */
+  count: number;
+};
+
+/** Past this many project folders, the workspaces start folded. */
+export const FOLD_PAST = 8;
+
+/**
+ * The project folders grouped by workspace, in the workspaces' order, the
+ * projects without one last. Null when no project folder has a workspace:
+ * the column then lists the projects flat, as before workspaces existed.
+ */
+export function folderGroups(
+  items: readonly VaultItem[],
+  projectWorkspace: ReadonlyMap<string, string | null | undefined>,
+  workspaces: readonly WorkspaceRef[],
+): FolderGroup[] | null {
+  const slugs = projectFolders(items);
+  const known = new Map(workspaces.map((w) => [w.slug, w]));
+  const bySpace = new Map<string | null, string[]>();
+  for (const slug of slugs) {
+    const ws = projectWorkspace.get(slug) ?? null;
+    const key = ws !== null && known.has(ws) ? ws : null;
+    bySpace.set(key, [...(bySpace.get(key) ?? []), slug]);
+  }
+  if (bySpace.size === 0 || (bySpace.size === 1 && bySpace.has(null))) return null;
+  const count = (projects: string[]): number =>
+    items.filter((i) => projects.some((p) => i.folders.includes(`project:${p}`))).length;
+  const groups: FolderGroup[] = [];
+  for (const w of workspaces) {
+    const projects = bySpace.get(w.slug);
+    if (projects) groups.push({ workspace: w, projects, count: count(projects) });
+  }
+  const loose = bySpace.get(null);
+  if (loose) groups.push({ workspace: null, projects: loose, count: count(loose) });
+  return groups;
+}
+
+/** The key a group is folded under in the browser; "-" for the projects without workspace. */
+export function groupKey(group: FolderGroup): string {
+  return group.workspace?.slug ?? '-';
+}
+
+/**
+ * Whether a group shows its projects. What the operator chose wins; otherwise
+ * a long column starts folded. The group of the open folder is always open:
+ * the operator must see where they are.
+ */
+export function groupOpen(group: FolderGroup, folder: FolderId, chosen: Readonly<Record<string, boolean>>, projectCount: number): boolean {
+  if (folder.startsWith('project:') && group.projects.includes(folder.slice('project:'.length))) return true;
+  const own = chosen[groupKey(group)];
+  if (own !== undefined) return own;
+  return projectCount <= FOLD_PAST;
+}
+
 /** Search over the name, the note and the sentence; every word must match. */
 export function searchItems(items: readonly VaultItem[], query: string, sentence: (item: VaultItem) => string): VaultItem[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

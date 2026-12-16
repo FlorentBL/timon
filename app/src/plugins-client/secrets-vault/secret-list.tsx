@@ -5,18 +5,23 @@
  * items of the open folder, one per value, each saying who can use it. Colour
  * is the theme's tokens only; `primary` marks what asks for an action.
  */
-import { useEffect, useRef } from 'react';
-import { AlertCircle, Ban, FileUp, Folder, Lock, Plus, Puzzle, Search, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Ban, ChevronRight, FileUp, Folder, Lock, Plus, Puzzle, Search, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
+import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import {
+  groupKey,
+  groupOpen,
   inFolder,
   projectFolders,
   tileOf,
+  type FolderGroup,
   type FolderId,
   type ItemAlert,
   type VaultItem,
 } from '@/lib/secrets-vault-view';
+import { SELECT_CLASS } from './recipient-picker';
 
 export function Tile({ name, large = false }: { name: string; large?: boolean }): React.ReactElement {
   return (
@@ -48,34 +53,107 @@ export function alertTone(alert: ItemAlert): string {
   return 'text-primary';
 }
 
+/** The name of a folder, as its entry and the list's title say it. */
+export function folderLabel(folder: FolderId): string {
+  if (folder === 'all') return t('secretsPage.vault.folder.all');
+  if (folder === 'todo') return t('secretsPage.vault.folder.todo');
+  if (folder === 'everyone') return t('secretsPage.vault.who.everyone');
+  if (folder === 'none') return t('secretsPage.vault.who.nobody');
+  if (folder === 'plugins') return t('secretsPage.vault.folder.plugins');
+  return folder.slice('project:'.length);
+}
+
+const FOLDS_KEY = 'timon.secrets.folder-folds';
+
+/** What the operator folded or unfolded, kept in this browser for this machine. */
+function useFolds(): [Record<string, boolean>, (key: string, open: boolean) => void] {
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  // Read after mounting: there is no `localStorage` during the server render.
+  useEffect(() => {
+    try {
+      const raw = machineScopedStorage(window.localStorage).getItem(FOLDS_KEY);
+      if (raw) setChosen(JSON.parse(raw) as Record<string, boolean>);
+    } catch {
+      /* an unreadable choice falls back to the default */
+    }
+  }, []);
+  const set = (key: string, open: boolean): void => {
+    setChosen((prev) => {
+      const next = { ...prev, [key]: open };
+      try {
+        machineScopedStorage(window.localStorage).setItem(FOLDS_KEY, JSON.stringify(next));
+      } catch {
+        /* private browsing: the fold holds until the page closes */
+      }
+      return next;
+    });
+  };
+  return [chosen, set];
+}
+
+/** The folders whose entry shows: every one that holds something, plus "all" and "All agents". */
+function shown(items: readonly VaultItem[], id: FolderId): boolean {
+  return id === 'all' || id === 'everyone' || items.some((i) => inFolder(i, id));
+}
+
 export function SecretFolders({
   items,
+  groups,
   folder,
   onFolder,
 }: {
   items: VaultItem[];
+  /** The project folders by workspace, or null to list them flat. */
+  groups: FolderGroup[] | null;
   folder: FolderId;
   onFolder: (folder: FolderId) => void;
 }): React.ReactElement {
+  const [chosen, setFold] = useFolds();
+  const projectCount = projectFolders(items).length;
   const count = (f: FolderId): number => items.filter((i) => inFolder(i, f)).length;
-  const entry = (id: FolderId, icon: React.ReactNode, label: string): React.ReactElement | null => {
-    const n = count(id);
-    if (n === 0 && id !== 'all' && id !== 'everyone') return null;
+  const entry = (id: FolderId, icon: React.ReactNode, label: string, inset = false): React.ReactElement | null => {
+    if (!shown(items, id)) return null;
     return (
       <button
         key={id}
         type="button"
         onClick={() => onFolder(id)}
         aria-current={folder === id ? 'page' : undefined}
-        className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] ${
+        className={`flex h-8 w-full items-center gap-2.5 rounded-lg text-left text-[13px] ${inset ? 'pl-7 pr-2.5' : 'px-2.5'} ${
           folder === id ? 'bg-card font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
         }`}
         data-secrets-folder={id}
       >
         <span className="shrink-0 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="text-[12px] tabular-nums text-muted-foreground">{n}</span>
+        <span className="text-[12px] tabular-nums text-muted-foreground">{count(id)}</span>
       </button>
+    );
+  };
+  const group = (g: FolderGroup): React.ReactElement => {
+    const key = groupKey(g);
+    const open = groupOpen(g, folder, chosen, projectCount);
+    const name = g.workspace?.name ?? t('secretsPage.vault.folder.unsorted');
+    return (
+      <div key={key} data-secrets-workspace={key}>
+        <button
+          type="button"
+          onClick={() => setFold(key, !open)}
+          aria-expanded={open}
+          className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+        >
+          <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden />
+          <span
+            aria-hidden
+            className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50"
+            // The workspace's own colour, as on the Projects page.
+            style={g.workspace?.color ? { backgroundColor: g.workspace.color } : undefined}
+          />
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span className="text-[12px] tabular-nums">{g.count}</span>
+        </button>
+        {open ? g.projects.map((slug) => entry(`project:${slug}`, <Folder />, slug, true)) : null}
+      </div>
     );
   };
   return (
@@ -84,10 +162,57 @@ export function SecretFolders({
       {entry('todo', <AlertCircle />, t('secretsPage.vault.folder.todo'))}
       <div className="mx-2.5 mb-1 mt-5 text-[11.5px] font-medium text-muted-foreground">{t('secretsPage.vault.whoCanUse')}</div>
       {entry('everyone', <Users />, t('secretsPage.vault.who.everyone'))}
-      {projectFolders(items).map((slug) => entry(`project:${slug}`, <Folder />, slug))}
+      {groups ? groups.map(group) : projectFolders(items).map((slug) => entry(`project:${slug}`, <Folder />, slug))}
       {entry('plugins', <Puzzle />, t('secretsPage.vault.folder.plugins'))}
       {entry('none', <Ban />, t('secretsPage.vault.who.nobody'))}
     </nav>
+  );
+}
+
+/**
+ * The same folders as one native select, where a column would push the list
+ * down: a phone, or the one-column page of Settings.
+ */
+export function FolderSelect({
+  items,
+  groups,
+  folder,
+  onFolder,
+}: {
+  items: VaultItem[];
+  groups: FolderGroup[] | null;
+  folder: FolderId;
+  onFolder: (folder: FolderId) => void;
+}): React.ReactElement {
+  const option = (id: FolderId): React.ReactElement | null =>
+    shown(items, id) ? (
+      <option key={id} value={id}>
+        {`${folderLabel(id)} (${items.filter((i) => inFolder(i, id)).length})`}
+      </option>
+    ) : null;
+  const projects = (slugs: string[]): (React.ReactElement | null)[] => slugs.map((s) => option(`project:${s}`));
+  return (
+    <select
+      className={`${SELECT_CLASS} w-full`}
+      aria-label={t('secretsPage.vault.folders')}
+      value={folder}
+      onChange={(e) => onFolder(e.target.value as FolderId)}
+      data-secrets-folder-select
+    >
+      {option('all')}
+      {option('todo')}
+      <optgroup label={t('secretsPage.vault.whoCanUse')}>
+        {option('everyone')}
+        {groups ? null : projects(projectFolders(items))}
+        {option('plugins')}
+        {option('none')}
+      </optgroup>
+      {groups?.map((g) => (
+        <optgroup key={groupKey(g)} label={g.workspace?.name ?? t('secretsPage.vault.folder.unsorted')}>
+          {projects(g.projects)}
+        </optgroup>
+      ))}
+    </select>
   );
 }
 
@@ -103,6 +228,8 @@ export function SecretItems({
   onNew,
   onImport,
   sentence,
+  picker,
+  pickerOnly = false,
 }: {
   items: VaultItem[];
   title: string;
@@ -117,6 +244,10 @@ export function SecretItems({
   onNew: () => void;
   onImport: () => void;
   sentence: (item: VaultItem) => string;
+  /** The folders as a select, shown where the folder column is not. */
+  picker?: React.ReactNode;
+  /** No folder column at any width (Settings): the select always shows. */
+  pickerOnly?: boolean;
 }): React.ReactElement {
   const search = useRef<HTMLInputElement>(null);
   // `/` puts the cursor in the search box.
@@ -168,7 +299,8 @@ export function SecretItems({
           {t('secretsPage.new')}
         </Button>
       </div>
-      <div className="px-6 pb-2 pt-1.5 text-[12px] text-muted-foreground">
+      {picker ? <div className={`px-4 pb-2 pt-0.5 ${pickerOnly ? '' : 'lg:hidden'}`}>{picker}</div> : null}
+      <div className={`px-6 pb-2 pt-1.5 text-[12px] text-muted-foreground ${picker ? (pickerOnly ? 'hidden' : 'hidden lg:block') : ''}`}>
         {title} · <span className="tabular-nums">{items.length}</span>
       </div>
       {loading ? (

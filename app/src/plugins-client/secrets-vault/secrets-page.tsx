@@ -27,11 +27,13 @@ import {
 } from '@/lib/secrets';
 import {
   buildItems,
+  folderGroups,
   inFolder,
   searchItems,
   whoLine,
   type FolderId,
   type VaultItem,
+  type WorkspaceRef,
 } from '@/lib/secrets-vault-view';
 import { listBackendRows, listSecretRows } from './api';
 import { ApartDialog } from './apart-dialog';
@@ -42,12 +44,12 @@ import { NewSecretDialog } from './new-secret-dialog';
 import { PluginGrantDialog } from './plugin-grant-dialog';
 import { ReplaceDialog } from './replace-dialog';
 import { RevealDialog } from './reveal-dialog';
-import { SecretFolders, SecretItems } from './secret-list';
+import { FolderSelect, SecretFolders, SecretItems } from './secret-list';
 import { SecretSheet, valueTitle } from './secret-sheet';
 import { useRun } from './use-run';
 import { ValueDialog } from './value-dialog';
 
-type Project = { slug: string; name?: string };
+type Project = { slug: string; name?: string; workspace?: string | null };
 type Agent = { name: string; project?: string | null };
 type Plugin = { id: string; label: string | null };
 
@@ -90,19 +92,23 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
 
   useEffect(() => {
     void (async () => {
-      const [rp, ra, rg, backendRows] = await Promise.all([
+      const [rp, ra, rg, backendRows, rw] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
         sharedGet('/api/ui/agents'),
         fetch('/api/ui/plugins', { cache: 'no-store' }),
         listBackendRows(),
+        // Only groups the folders: a refusal leaves them flat.
+        fetch('/api/ui/workspaces', { cache: 'no-store' }).catch(() => null),
       ]);
       const jp = rp.ok ? ((await rp.json()) as { projects?: Project[] }) : {};
+      const jw = rw?.ok ? ((await rw.json().catch(() => ({}))) as { workspaces?: WorkspaceRef[] }) : {};
       const ja = ra.ok ? ((await ra.json()) as { agents?: Agent[] }) : {};
       const jg = rg.ok ? ((await rg.json()) as { plugins?: (Plugin & { source?: string })[] }) : {};
       const backends = grantableBackends(backendRows.installed, backendRows.catalogue);
       const names = new Map(backends.map((b) => [b.value, b.label]));
       setEnv({
         projects: jp.projects ?? [],
+        workspaces: (jw.workspaces ?? []).map((w) => ({ slug: w.slug, name: w.name, color: w.color ?? null })),
         agents: (ja.agents ?? []).map((a) => ({ name: a.name, project: a.project ?? null })),
         // Bundled modules are product code: they never ask the vault by grant.
         plugins: (jg.plugins ?? [])
@@ -116,6 +122,10 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
 
   const groups = useMemo(() => groupSecrets(secrets), [secrets]);
   const items = useMemo(() => buildItems(groups, env.agents), [groups, env.agents]);
+  const folderTree = useMemo(
+    () => folderGroups(items, new Map(env.projects.map((p) => [p.slug, p.workspace ?? null])), env.workspaces),
+    [items, env.projects, env.workspaces],
+  );
   const existingNames = useMemo(() => new Set(groups.map((g) => g.name)), [groups]);
   const [folder, setFolder] = useState<FolderId>('all');
   const [query, setQuery] = useState('');
@@ -155,10 +165,14 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Folders, items, the sheet of one value: a password manager's three columns. Narrow, the sheet replaces the rest. */}
-      <div className={`grid min-h-0 flex-1 gap-3 ${compact ? '' : 'lg:grid-cols-[13rem_minmax(0,1fr)_minmax(22rem,26rem)]'}`}>
+      {/* Stacked, the rows keep their own height: a short list leaves no gap above it. */}
+      <div className={`grid min-h-0 flex-1 content-start gap-3 ${compact ? '' : 'lg:content-normal lg:grid-cols-[13rem_minmax(0,1fr)_minmax(22rem,26rem)]'}`}>
         <div className={`min-w-0 ${item ? hideWide : ''}`}>
           <h1 className="m-0 mb-4 px-2.5 text-[18px] font-semibold">{t('secretsPage.title')}</h1>
-          <SecretFolders items={items} folder={folder} onFolder={setFolder} />
+          {/* Narrow, the folders are the select at the top of the list. */}
+          <div className={compact ? 'hidden' : 'hidden lg:block'}>
+            <SecretFolders items={items} groups={folderTree} folder={folder} onFolder={setFolder} />
+          </div>
           {footer ? <div className="mt-8 px-2.5" data-secrets-footer>{footer}</div> : null}
         </div>
         <div className={`min-h-0 min-w-0 overflow-auto rounded-2xl bg-card ${item ? hideWide : ''}`}>
@@ -174,6 +188,8 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
             onNew={() => setCreating(true)}
             onImport={() => setImporting(true)}
             sentence={sentence}
+            picker={<FolderSelect items={items} groups={folderTree} folder={folder} onFolder={setFolder} />}
+            pickerOnly={compact}
           />
         </div>
         <aside className={`min-h-0 min-w-0 overflow-auto rounded-2xl bg-card px-5 py-5 ${item ? '' : compact ? 'hidden' : 'hidden lg:block'}`} data-secret-panel>
