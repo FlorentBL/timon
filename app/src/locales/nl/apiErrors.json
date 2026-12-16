@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "Deze pluginkoppeling bestaat niet of is niet van jou.",
+    "account_link_already_accepted": "Dit verzoek is al geaccepteerd.",
+    "account_link_ended": "Dit verzoek is ingetrokken of al beantwoord.",
+    "account_link_expired": "Dit verzoek is verlopen: de plugin moet het opnieuw vragen.",
+    "account_link_account_inactive": "Je account kan een plugin hier nu niet namens zich laten handelen.",
+    "account_link_quota_exceeded": "Deze plugin heeft al zoveel koppelingen als toegestaan.",
+    "account_link_invalid": "De pluginkoppeling is ongeldig.",
+    "account_link_refused": "Timon weigerde deze pluginkoppeling te wijzigen.",
+    "account_link_failed": "De pluginkoppeling kon niet worden gewijzigd. Probeer het opnieuw.",
     "unknown": "Er ging iets mis.",
     "http_status": "HTTP {status}",
     "module_unavailable": "Deze functie is niet beschikbaar op deze installatie: de module die haar levert is uitgeschakeld of niet geïnstalleerd.",

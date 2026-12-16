@@ -789,7 +789,9 @@
     "passwordSaving": "Zapisywanie…",
     "account": "Konto",
     "profile": "Profil",
-    "license": "Licencja"
+    "license": "Licencja",
+    "pluginLinks": "Wtyczki działające w twoim imieniu",
+    "pluginLinksWaiting": "{count, plural, one {# prośba czeka} few {# prośby czekają} many {# próśb czeka} other {# prośby czeka}}"
   },
   "profile": {
     "eyebrow": "Konto",

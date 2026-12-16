@@ -789,7 +789,9 @@
     "passwordSaving": "保存中…",
     "account": "アカウント",
     "profile": "プロフィール",
-    "license": "ライセンス"
+    "license": "ライセンス",
+    "pluginLinks": "あなたの代わりに操作するプラグイン",
+    "pluginLinksWaiting": "{count, plural, other {# 件のリクエストが回答待ち}}"
   },
   "profile": {
     "eyebrow": "アカウント",

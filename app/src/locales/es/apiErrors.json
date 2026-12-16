@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "Este vínculo de plugin no existe o no es tuyo.",
+    "account_link_already_accepted": "Esta solicitud ya se aceptó.",
+    "account_link_ended": "Esta solicitud se retiró o ya se respondió.",
+    "account_link_expired": "Esta solicitud caducó: el plugin debe volver a pedirla.",
+    "account_link_account_inactive": "Tu cuenta no puede dejar que un plugin actúe por ella aquí ahora.",
+    "account_link_quota_exceeded": "Este plugin ya tiene tantos vínculos como puede.",
+    "account_link_invalid": "El vínculo de plugin no es válido.",
+    "account_link_refused": "Timon se negó a cambiar este vínculo de plugin.",
+    "account_link_failed": "No se pudo cambiar el vínculo de plugin. Inténtalo de nuevo.",
     "unknown": "Algo salió mal.",
     "http_status": "HTTP {status}",
     "module_unavailable": "Esta función no está disponible en esta instalación: el módulo que la ofrece está desactivado o no está instalado.",

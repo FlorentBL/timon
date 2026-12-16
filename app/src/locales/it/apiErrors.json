@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "Questo collegamento del plugin non esiste o non è tuo.",
+    "account_link_already_accepted": "Questa richiesta è già stata accettata.",
+    "account_link_ended": "Questa richiesta è stata ritirata o ha già ricevuto risposta.",
+    "account_link_expired": "Questa richiesta è scaduta: il plugin deve chiedere di nuovo.",
+    "account_link_account_inactive": "Il tuo account non può lasciare che un plugin agisca per lui qui ora.",
+    "account_link_quota_exceeded": "Questo plugin ha già tutti i collegamenti consentiti.",
+    "account_link_invalid": "Il collegamento del plugin non è valido.",
+    "account_link_refused": "Timon ha rifiutato di modificare questo collegamento del plugin.",
+    "account_link_failed": "Impossibile modificare il collegamento del plugin. Riprova.",
     "unknown": "Qualcosa è andato storto.",
     "http_status": "HTTP {status}",
     "module_unavailable": "Questa funzione non è disponibile su questa installazione: il modulo che la fornisce è disattivato o non installato.",

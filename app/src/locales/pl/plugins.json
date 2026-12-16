@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "Przejrzyj",
+    "revoke": "Odwołaj",
+    "revoking": "Odwoływanie…",
+    "withdrawRequest": "Wycofaj prośbę",
+    "revokeOf": "Odwołaj {name}",
+    "withdrawOf": "Wycofaj prośbę: {name}",
+    "reviewOf": "Przejrzyj prośbę: {name}",
+    "actions": {
+      "questionsResolve": "Odpowiadać na pytania twoich misji",
+      "missionsSend": "Wysyłać wiadomości do twoich misji",
+      "missionsKill": "Zatrzymywać twoje misje",
+      "missionsSpawn": "Uruchamiać misje w twoim imieniu",
+      "kanbanAdd": "Tworzyć zadania w twoim imieniu"
+    },
+    "status": {
+      "pending": "Czeka na odpowiedź do {date}",
+      "active": "Aktywne do {date}",
+      "suspended": "Zawieszone: {reason}",
+      "expired": "Wygasło {date}",
+      "revoked": "Zakończone {date}: {reason}"
+    },
+    "reasons": {
+      "declined": "odrzucone",
+      "holder": "odwołane przez posiadacza",
+      "superadmin": "odwołane przez administratora",
+      "plugin": "wycofane przez wtyczkę",
+      "replaced": "zastąpione nowszym powiązaniem",
+      "pluginRemoved": "wtyczka została usunięta",
+      "pluginInactive": "wtyczka jest wyłączona",
+      "accountInactive": "konto nie może teraz tu działać",
+      "pluginAccessWithdrawn": "konto nie może już używać wtyczki"
+    },
+    "dialog": {
+      "requestTitle": "Wtyczka prosi o działanie w twoim imieniu",
+      "requestDescription": "Sprawdź, co by robiła i jak długo. Możesz to w każdej chwili odwołać w ustawieniach.",
+      "detailTitle": "Wtyczka działająca w imieniu konta",
+      "detailDescription": "Na co to powiązanie pozwala wtyczce i do kiedy.",
+      "loading": "Ładowanie…",
+      "unavailable": "Ta prośba nie czeka już na twoją odpowiedź.",
+      "close": "Zamknij",
+      "allow": "Zezwól",
+      "allowing": "Zezwalanie…",
+      "refuse": "Odmów",
+      "refusing": "Odmawianie…"
+    },
+    "facts": {
+      "account": "Konto",
+      "subject": "Dla",
+      "remote": "Z innego komputera: {machine}",
+      "status": "Stan",
+      "actions": "Mogłaby",
+      "duration": "Czas trwania",
+      "days": "{days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} od twojej odpowiedzi",
+      "daysUntil": "{days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, do {date}",
+      "limits": "Limity",
+      "limitsValue": "{spawns} uruchomień i {sends} wiadomości na godzinę, {running} misji jednocześnie"
+    },
+    "settings": {
+      "title": "Autoryzacje",
+      "empty": "Żadna wtyczka nie działa w twoim imieniu."
+    },
+    "rights": {
+      "title": "Działa w imieniu kont",
+      "active": "Aktywne: {count}",
+      "pending": "Oczekujące: {count}",
+      "suspended": "Zawieszone: {count}",
+      "none": "Brak obowiązującego powiązania",
+      "show": "Pokaż",
+      "dialogTitle": "{plugin} działa w imieniu tych kont",
+      "dialogDescription": "Każde konto odpowiada na własne prośby. Odwołanie natychmiast kończy powiązanie.",
+      "revokeAll": "Odwołaj wszystkie"
+    },
+    "errors": {
+      "signIn": "Twoja sesja wygasła. Zaloguj się ponownie.",
+      "load": "Nie udało się wczytać powiązań wtyczek. Spróbuj ponownie.",
+      "answer": "Timon nie mógł potwierdzić odpowiedzi. Otwórz powiązanie ponownie, aby sprawdzić jego stan."
+    }
+  },
   "pluginsPage": {
     "kind": {
       "widget": "Widżet",

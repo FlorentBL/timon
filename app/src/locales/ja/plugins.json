@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "確認",
+    "revoke": "取り消す",
+    "revoking": "取り消し中…",
+    "withdrawRequest": "リクエストを取り下げる",
+    "revokeOf": "{name} を取り消す",
+    "withdrawOf": "{name} のリクエストを取り下げる",
+    "reviewOf": "{name} のリクエストを確認",
+    "actions": {
+      "questionsResolve": "あなたのミッションの質問に回答する",
+      "missionsSend": "あなたのミッションにメッセージを送る",
+      "missionsKill": "あなたのミッションを停止する",
+      "missionsSpawn": "あなたの名前でミッションを開始する",
+      "kanbanAdd": "あなたの名前でタスクを作成する"
+    },
+    "status": {
+      "pending": "{date} まで回答待ち",
+      "active": "{date} まで有効",
+      "suspended": "一時停止中：{reason}",
+      "expired": "{date} に期限切れ",
+      "revoked": "{date} に終了：{reason}"
+    },
+    "reasons": {
+      "declined": "拒否されました",
+      "holder": "所有者が取り消しました",
+      "superadmin": "管理者が取り消しました",
+      "plugin": "プラグインが取り下げました",
+      "replaced": "新しいリンクに置き換えられました",
+      "pluginRemoved": "プラグインが削除されました",
+      "pluginInactive": "プラグインがオフになっています",
+      "accountInactive": "このアカウントは現在ここで操作できません",
+      "pluginAccessWithdrawn": "このアカウントはもうプラグインを使用できません"
+    },
+    "dialog": {
+      "requestTitle": "プラグインがあなたの代わりに操作することを求めています",
+      "requestDescription": "何を、どのくらいの期間行うかを確認してください。設定からいつでも取り消せます。",
+      "detailTitle": "アカウントの代わりに操作するプラグイン",
+      "detailDescription": "このリンクでプラグインに許可されることと、その期限。",
+      "loading": "読み込み中…",
+      "unavailable": "このリクエストはもうあなたの回答を待っていません。",
+      "close": "閉じる",
+      "allow": "許可",
+      "allowing": "許可中…",
+      "refuse": "拒否",
+      "refusing": "拒否中…"
+    },
+    "facts": {
+      "account": "アカウント",
+      "subject": "対象",
+      "remote": "別のマシンから：{machine}",
+      "status": "状態",
+      "actions": "できること",
+      "duration": "期間",
+      "days": "回答から {days, plural, other {# 日間}}",
+      "daysUntil": "{days, plural, other {# 日間}}、{date} まで",
+      "limits": "上限",
+      "limitsValue": "1 時間あたり開始 {spawns} 件とメッセージ {sends} 件、同時に {running} 件のミッション"
+    },
+    "settings": {
+      "title": "承認",
+      "empty": "あなたの代わりに操作するプラグインはありません。"
+    },
+    "rights": {
+      "title": "アカウントの代わりに操作",
+      "active": "有効 {count} 件",
+      "pending": "回答待ち {count} 件",
+      "suspended": "一時停止 {count} 件",
+      "none": "有効なリンクはありません",
+      "show": "表示",
+      "dialogTitle": "{plugin} はこれらのアカウントの代わりに操作します",
+      "dialogDescription": "各アカウントが自分のリクエストに回答します。取り消すとリンクはすぐに終了します。",
+      "revokeAll": "すべて取り消す"
+    },
+    "errors": {
+      "signIn": "セッションの有効期限が切れました。もう一度サインインしてください。",
+      "load": "プラグインのリンクを読み込めませんでした。もう一度お試しください。",
+      "answer": "Timon は回答を確認できませんでした。リンクを開き直して状態を確認してください。"
+    }
+  },
   "pluginsPage": {
     "kind": {
       "widget": "ウィジェット",
