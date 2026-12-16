@@ -232,7 +232,7 @@ import { QueuedTurnsPanel } from '@/components/chat/queued-turns-panel';
 import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
-import { draftKey, textWithQuotes, useComposerDraft, useComposerQuotes } from '@/lib/composer-draft';
+import { draftKey, textWithQuotes, useComposerDraftStore, useComposerQuotes } from '@/lib/composer-draft';
 import { useComposerFiles, useComposerImages } from '@/lib/composer-attachments';
 import {
   attachmentPreviewUrl,
@@ -316,7 +316,6 @@ import {
 import { ComposerTrays, composerTrayClass } from '@/components/chat/composer-trays';
 import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { useDelegations } from '@/hooks/use-delegations';
-import { COMPOSER_MAX_HEIGHT, fitTextarea } from '@/lib/textarea-autosize';
 import { copyToClipboard } from '@/lib/clipboard';
 import { sseOn, streamClientQuery } from '@/lib/sse-stream';
 import { RAIL_FALLBACK_POLL_MS, RAIL_FRAMES, RAIL_REFRESH_DEBOUNCE_MS, railFrameMatters } from '@/lib/mission-rail-refresh';
@@ -341,7 +340,6 @@ import type {
   RateLimitInfo,
   SkillItem,
 } from '@/components/chat/chat-types';
-import { useSlashMenu } from '@/components/chat/use-slash-menu';
 import { machineLocalStorage, machineScopedStorage } from '@/lib/machines/machine-storage';
 import { startChatBind } from '@/lib/chat-bind-timing';
 import { compactStore, useCompactSettled, type CompactSettled } from '@/lib/mission-compact';
@@ -1475,7 +1473,10 @@ export function ChatClient({
   // A draft belongs to the conversation on screen: the bound mission, or the
   // pinned one while binding, else the agent's not-yet-started conversation.
   const draftOwner = draftKey(agentId, currentMissionId ?? forcedMission);
-  const [input, setInput] = useComposerDraft(draftOwner);
+  // The page reads the draft when it acts (send, dictation) and never
+  // subscribes to it: a keystroke renders the composer, not the conversation.
+  const composerDraft = useComposerDraftStore(draftOwner);
+  const setInput = composerDraft.set;
   const [quotes, setQuotes] = useComposerQuotes(draftOwner);
   const [recording, setRecording] = useState(false);
   /** Which recognizer dictates (lib/dictation/recognition): Web Speech in a
@@ -1486,13 +1487,12 @@ export function ChatClient({
   const dictationUnavailable = dictationRoute === 'unavailable-desktop';
   /** The draft's owner and revision, captured when a dictation starts
    *  (lib/dictation/draft-contract): a late transcript never overwrites an
-   *  edit, nor lands in another conversation. The two live refs are what the
-   *  recognizer's callbacks compare against — state would be a render late. */
+   *  edit, nor lands in another conversation. The live ref and the draft
+   *  store are what the recognizer's callbacks compare against — state would
+   *  be a render late. */
   const dictationDraftRef = useRef<DictationDraft | null>(null);
   const draftOwnerRef = useRef(draftOwner);
   draftOwnerRef.current = draftOwner;
-  const liveInputRef = useRef(input);
-  liveInputRef.current = input;
   const [audioLevels, setAudioLevels] = useState<number[]>(() => Array.from({ length: 16 }, () => 0.08));
   /** False when the audio level isn't measurable — on mobile, the mic
    *  belongs to the recognition engine. Frozen bars read as a dead
@@ -2261,8 +2261,6 @@ export function ChatClient({
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [allMcp, setAllMcp] = useState<McpItem[]>([]);
 
-  const { setCaret, slashOpen, slashSuggestions, slashSel, setSlashSel, setSlashDismissed, acceptSlash } =
-    useSlashMenu(input, setInput, allSkills, taRef);
   // Compact-and-fork dialog. Opened from the status line "Compact"
   // button once the context window crosses 40 %.
   /** LLM picker modal. A single state for both uses: choosing the LLM of
@@ -3565,15 +3563,6 @@ export function ChatClient({
     programmaticUntil.current = performance.now() + 250;
     el.scrollTop = el.scrollHeight;
   }, [streamText]);
-
-  const lastInputLen = useRef(0);
-  function autoresize() {
-    const t = taRef.current;
-    if (!t) return;
-    fitTextarea(t, COMPOSER_MAX_HEIGHT, input.length < lastInputLen.current);
-    lastInputLen.current = input.length;
-  }
-  useEffect(autoresize, [input]);
 
   function fmtTimeAt(ms?: number) {
     if (!ms) return nowTime();
@@ -5145,7 +5134,7 @@ export function ChatClient({
     // draft (TODO #468): its text after the user's words, its images with
     // theirs.
     const boxed = keepDraft ? [] : listPendingAttachments(draftOwner);
-    const draftText = keepDraft ? (replay ?? spoken ?? '') : textWithQuotes(input, quotes);
+    const draftText = keepDraft ? (replay ?? spoken ?? '') : textWithQuotes(composerDraft.get(), quotes);
     const fromBox = attachmentsForTurn(draftText.trim(), boxed);
     const txt = fromBox.text;
     const imgs: PendingImage[] = edited ? edited.images.map((image) => ({
@@ -5487,7 +5476,7 @@ export function ChatClient({
     // deps, a fallback spawn would restart on a stale value — exactly the
     // downgrade we're trying to prevent.
   }, [
-    input, quotes, setQuotes, pendingImages, pendingFiles, draftOwner, agentId, currentSessionId, refreshMissions,
+    composerDraft, quotes, setQuotes, pendingImages, pendingFiles, draftOwner, agentId, currentSessionId, refreshMissions,
     pendingModelOverride, pendingBackendOverride, pendingReasoningEffort,
     missionModel, missionBackend, missionReasoningEffort, contextPrefix, acceptsFiles, effBackend, thinking,
   ]);
@@ -5560,8 +5549,8 @@ export function ChatClient({
      *  desktop's engine an `audio-capture` is a real capture failure. */
     const webSpeech = dictationRoute === 'web-speech';
     manualStopRef.current = false;
-    dictationBaseRef.current = input;
-    dictationDraftRef.current = beginDictationDraft(draftOwner, input);
+    dictationBaseRef.current = composerDraft.get();
+    dictationDraftRef.current = beginDictationDraft(draftOwner, dictationBaseRef.current);
     texteSessionRef.current = '';
     dicteeFataleRef.current = false;
     sttOkRef.current = false;
@@ -5610,7 +5599,7 @@ export function ChatClient({
       const next = composeDictation(dictationBaseRef.current, text);
       const draft = dictationDraftRef.current;
       const written = draft
-        ? writeDictationDraft(draft, { owner: draftOwnerRef.current, text: liveInputRef.current }, next)
+        ? writeDictationDraft(draft, { owner: draftOwnerRef.current, text: composerDraft.get() }, next)
         : null;
       if (!written) {
         // The user typed in the field, or left for another conversation: the
@@ -5623,7 +5612,6 @@ export function ChatClient({
         return;
       }
       dictationDraftRef.current = written;
-      liveInputRef.current = next;
       sttOkRef.current = true;
       derniereActiviteRef.current = Date.now();
       armSilenceTimer();
@@ -5711,7 +5699,7 @@ export function ChatClient({
     // recognition engine requires exclusive access to the mic (cf.
     // lib/stt-mic-exclusif). The local engine opens it from `onstart`.
     if (webSpeech) void startAudioVisualiser();
-  }, [clearDictationTimers, dictationRoute, dictationUnavailable, draftOwner, input, recording, startAudioVisualiser, stopAudioVisualiser]);
+  }, [clearDictationTimers, dictationRoute, dictationUnavailable, draftOwner, composerDraft, recording, startAudioVisualiser, stopAudioVisualiser]);
   /** The post-conflict relaunch originates from a recognition callback,
    *  which can't capture a fresh `toggleDictation` closure. */
   const toggleDictationRef = useRef(toggleDictation);
@@ -5780,7 +5768,7 @@ export function ChatClient({
       stopAudioVisualiser();
       const draft = dictationDraftRef.current;
       dictationDraftRef.current = null;
-      const restored = draft ? cancelDictationDraft(draft, { owner: draftOwnerRef.current, text: liveInputRef.current }) : null;
+      const restored = draft ? cancelDictationDraft(draft, { owner: draftOwnerRef.current, text: composerDraft.get() }) : null;
       if (restored !== null) setInput(restored);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -6758,7 +6746,7 @@ export function ChatClient({
               applyReasoningEffort,
               dense,
               narrow: larg,
-              input,
+              draft: composerDraft,
               setInput,
               quotes,
               setQuotes,
@@ -6775,13 +6763,7 @@ export function ChatClient({
               addAnyFiles,
               attachmentBox: draftOwner,
               capturePastedText,
-              setCaret,
-              slashOpen,
-              slashSuggestions,
-              slashSel,
-              setSlashSel,
-              setSlashDismissed,
-              acceptSlash,
+              allSkills,
               recording,
               toggleDictation,
               dictationUnavailable,

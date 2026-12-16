@@ -23,6 +23,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -87,9 +88,10 @@ import { useAfterConversation } from '@/lib/load-priority';
 import { agentGitId, useGit } from '@/lib/git-store';
 import { projectSlugOf } from '@/lib/project-slug';
 import { GitBranchPicker } from '@/plugins-client/git/git-branch-picker';
-import { COMPOSER_MAX_HEIGHT, observeTextareaWidth } from '@/lib/textarea-autosize';
+import { COMPOSER_MAX_HEIGHT, fitTextarea, observeTextareaWidth } from '@/lib/textarea-autosize';
 import { canRecallPrompt, isTextareaWrapped, usePromptHistory } from '@/lib/prompt-history';
-import { textWithQuotes, type ComposerDraftSetter, type ComposerQuote } from '@/lib/composer-draft';
+import { textWithQuotes, useDraftText, type ComposerDraftSetter, type ComposerDraftStore, type ComposerQuote } from '@/lib/composer-draft';
+import { useSlashMenu } from './use-slash-menu';
 import type {
   Agent,
   LiveStats,
@@ -103,9 +105,10 @@ import { apiErrorMessage } from '@/lib/api-error';
 /**
  * What the page used to pass to the composer as props.
  *
- * A single object, mounted at the level where the state lives (the page): the
- * composer re-renders at every keystroke anyway, since `input` is page state;
- * splitting it into several contexts would save no render.
+ * A single object, built by the slot host from what the page gives it
+ * (`ChatComposerPageValue`) plus the draft's text: the composer re-renders at
+ * every keystroke anyway, so splitting it into several contexts would save no
+ * render.
  */
 export type ChatComposerValue = {
   agent: Agent;
@@ -190,6 +193,17 @@ export type ChatComposerValue = {
 
 export type ComposerColumnToggles = { left?: ReactNode; right?: ReactNode };
 
+/**
+ * What the page hands the slot. The draft's text, the caret and the slash
+ * menu that follows them are derived under the page, in the slot host: a
+ * keystroke then renders the composer only, never the conversation around it.
+ */
+export type ChatComposerPageValue =
+  Omit<ChatComposerValue, 'input' | keyof ReturnType<typeof useSlashMenu>> & {
+    draft: ComposerDraftStore;
+    allSkills: SkillItem[];
+  };
+
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
 
 /** The input: only one per chat, hence a `single` slot. */
@@ -255,8 +269,19 @@ export function mountComposerSlot(): () => void {
  * alongside what the component reads. Replacing the input thus needs no
  * change here.
  */
-export function ChatComposerSlot({ value, variant }: { value: ChatComposerValue; variant?: 'setup' }) {
+export function ChatComposerSlot({ value: page, variant }: { value: ChatComposerPageValue; variant?: 'setup' }) {
   useEffect(() => mountComposerSlot(), []);
+  const input = useDraftText(page.draft);
+  const slash = useSlashMenu(input, page.setInput, page.allSkills, page.taRef);
+  const { taRef } = page;
+  const lastInputLen = useRef(0);
+  useEffect(() => {
+    const t = taRef.current;
+    if (!t) return;
+    fitTextarea(t, COMPOSER_MAX_HEIGHT, input.length < lastInputLen.current);
+    lastInputLen.current = input.length;
+  }, [input, taRef]);
+  const value: ChatComposerValue = { ...page, input, ...slash };
   // The first-run conversation: nothing but the model, the voice and send. A
   // variant of THIS slot's host rather than a second occupant — the occupant
   // is the product's, and a plugin may still replace it everywhere else.

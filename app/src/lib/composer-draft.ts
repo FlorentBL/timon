@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { machineLocalStorage } from '@/lib/machines/machine-storage';
 
 const PREFIX = 'timon.composer-draft.v1:';
@@ -47,30 +47,62 @@ export function saveDraft(key: string, text: string): void {
 export type ComposerDraftSetter = (value: SetStateAction<string>, opts?: { store?: boolean }) => void;
 
 /**
+ * The composer's text outside React state: whoever holds it reads it with
+ * `get()` when it acts (send, dictation) and only the component that paints
+ * it subscribes. The chat page holds it, so a keystroke no longer re-renders
+ * the whole conversation.
+ */
+export type ComposerDraftStore = {
+  get: () => string;
+  set: ComposerDraftSetter;
+  subscribe: (listener: () => void) => () => void;
+};
+
+/**
  * The composer's text, kept across unmounts (page or window switch, reload).
  * Starts empty and hydrates in an effect so the server render and the first
  * client render agree; the write is synchronous so a draft typed right before
  * the page goes away is already stored.
  */
+export function useComposerDraftStore(key: string): ComposerDraftStore {
+  const [store] = useState(() => {
+    let text = '';
+    let owner = key;
+    const listeners = new Set<() => void>();
+    const emit = () => { for (const listener of listeners) listener(); };
+    return {
+      get: () => text,
+      set: ((value, opts) => {
+        const next = typeof value === 'function' ? value(text) : value;
+        text = next;
+        emit();
+        if (opts?.store !== false) saveDraft(owner, next);
+      }) as ComposerDraftSetter,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      load: (next: string) => {
+        owner = next;
+        text = loadDraft(next);
+        emit();
+      },
+    };
+  });
+
+  useEffect(() => store.load(key), [store, key]);
+
+  return store;
+}
+
+/** The draft's text as React state, for the component that paints it. */
+export function useDraftText(store: ComposerDraftStore): string {
+  return useSyncExternalStore(store.subscribe, store.get, () => '');
+}
+
 export function useComposerDraft(key: string): [string, ComposerDraftSetter] {
-  const [text, setText] = useState('');
-  const textRef = useRef('');
-  const keyRef = useRef(key);
-
-  useEffect(() => {
-    keyRef.current = key;
-    textRef.current = loadDraft(key);
-    setText(textRef.current);
-  }, [key]);
-
-  const setDraft = useCallback<ComposerDraftSetter>((value, opts) => {
-    const next = typeof value === 'function' ? value(textRef.current) : value;
-    textRef.current = next;
-    setText(next);
-    if (opts?.store !== false) saveDraft(keyRef.current, next);
-  }, []);
-
-  return [text, setDraft];
+  const store = useComposerDraftStore(key);
+  return [useDraftText(store), store.set];
 }
 
 export type ComposerQuote = {

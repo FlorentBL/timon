@@ -15,8 +15,9 @@ import {
   CHAT_COMPOSER_ACTION_SLOT,
   CHAT_COMPOSER_SLOT,
   mountComposerSlot,
-  type ChatComposerValue,
+  type ChatComposerPageValue,
 } from '@/components/chat/composer';
+import { useComposerDraftStore } from './composer-draft';
 
 const Plugin = () => React.createElement('p', null, 'composer du plugin');
 
@@ -117,7 +118,9 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
   const quote = { id: 'q1', eventId: 1, author: 'Nova', excerpt: 'Selected passage', markdown: '**Selected passage**' };
   const question = 'Can you explain this?';
   function Fixture({ initialInput }: { initialInput: string }) {
-    const [input, setInput] = React.useState(initialInput);
+    const draft = useComposerDraftStore('fixture');
+    const setInput = draft.set;
+    React.useEffect(() => { setInput(initialInput, { store: false }); }, [setInput, initialInput]);
     const [quotes, setQuotes] = React.useState([quote]);
     const value = {
       agent: { name: 'nova', model: 'sonnet', kind: 'live', status: 'idle' },
@@ -125,7 +128,7 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
       currentMissionId: null,
       effBackend: 'claude',
       effModel: 'sonnet',
-      input, setInput, quotes, setQuotes,
+      draft, setInput, quotes, setQuotes, allSkills: [],
       placeholder: 'Write a message',
       send: () => { setInput(''); setQuotes([]); },
       taRef: React.useRef<HTMLTextAreaElement>(null),
@@ -134,10 +137,8 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
       pendingImages: [],
       pendingFiles: [],
       audioLevels: [],
-      setCaret: () => {},
-      setSlashDismissed: () => {},
       gptLive: null,
-    } as unknown as ChatComposerValue;
+    } as unknown as ChatComposerPageValue;
     return React.createElement(ChatComposerSlot, { value });
   }
   const mount = (key: string, initialInput = question) => React.act(async () => {
