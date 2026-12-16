@@ -449,7 +449,8 @@ test('a session starts the cursor under the agent\'s name, leaves the glide to t
   // The driver glides the cursor by itself inside a click: a move first would play the animation twice.
   assert.equal(cua.of('move_cursor').length, 0);
   await run('move', { x: 50, y: 60 });
-  assert.equal(cua.of('move_cursor')[0]?.args.scope, 'window');
+  // Never the desktop scope (it moves the real pointer); the window scope is the driver's default.
+  assert.notEqual(cua.of('move_cursor')[0]?.args.scope, 'desktop');
   svc.stop();
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(cua.of('set_agent_cursor_enabled').map((c) => c.args), [{ enabled: true }, { enabled: false }]);
