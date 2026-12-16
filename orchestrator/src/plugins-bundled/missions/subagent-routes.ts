@@ -4,6 +4,7 @@ import { dbApi } from '../../db.js';
 import { isLoopbackPeer } from '../../http-peer.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { requireAuth } from '../../users/identity.js';
+import { scopedDb } from '../../users/scoped-db.js';
 import { isReadOnlySource } from '../../read-only-mission.js';
 import { reauthenticate } from '../http/auth.js';
 import { runSubagent } from './subagents.js';
@@ -13,7 +14,9 @@ function missionCanRun(missionId: string, ownerId: string): boolean {
   // Remote mission tokens are capped to reads and notifications. The local
   // communication exception must never restore the owner's launch rights.
   if (dbApi.missionRemoteOrigin(missionId)) return false;
-  const mission = dbApi.getMission(missionId);
+  // Read as the owner, never unscoped: a mission its owner can no longer see
+  // (project access withdrawn) loses its launch right with it.
+  const mission = scopedDb({ id: ownerId, isSuperadmin: false, permissions: [] }).getMission(missionId);
   const owner = dbApi.getUserById(ownerId);
   return mission?.status === 'running' && mission.owner_user_id === ownerId
     && !isReadOnlySource(mission.source_meta) && owner?.status === 'active'
