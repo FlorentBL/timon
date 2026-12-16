@@ -5135,9 +5135,17 @@ export function ChatClient({
 
   const send = useCallback(async (mode?: WorkingEnterMode) => {
     // Before the conversation and its agent are known, a send would spawn a
-    // new mission instead of writing into the one opening: everything stays
-    // where it is (draft, voice turn, retry) until then.
-    if (!sendReadyRef.current) return;
+    // new mission instead of writing into the one opening. The draft stays in
+    // the field; a retry, edit or voice turn asked for meanwhile is dropped,
+    // or the next Enter would send its text in place of the draft.
+    if (!sendReadyRef.current) {
+      editedTurn.current = null;
+      replayTurnText.current = null;
+      voiceTurnText.current = null;
+      voiceTurnContext.current = '';
+      toast(i18n('chatPage.sendWhenLoaded'));
+      return;
+    }
     // A GPT-Live turn arrives here with its own words: it must leave the
     // draft and its attachments exactly where the user left them.
     // Retry after the provider gave up (TODO #459): the same words again, with
@@ -6258,6 +6266,8 @@ export function ChatClient({
   const submitEdit = useCallback(async (eventId: number, text: string): Promise<boolean> => {
     const missionId = activeMissionId.current;
     if (!missionId) return false;
+    // Not before the send could follow: the thread would be cut with nothing put back.
+    if (!sendReadyRef.current) { toast(i18n('chatPage.sendWhenLoaded')); return false; }
     const r = await fetch(`/api/ui/missions/${encodeURIComponent(missionId)}/rewind`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

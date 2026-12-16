@@ -89,7 +89,8 @@ const THREAD = {
   ]).flat(),
 };
 
-async function chatDom() {
+/** `agentRead` holds the agent's details back: the chat stays not ready to send until it resolves. */
+async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void> } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/chat?mission=m1', pretendToBeVisual: true });
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -128,7 +129,8 @@ async function chatDom() {
   install('fetch', async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
-    if (url.startsWith('/api/ui/missions/m1?')) return Response.json(THREAD);
+    if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
+    if (url.startsWith('/api/ui/agents/')) await opts.agentRead;
     if (url.startsWith('/api/ui/skills')) return Response.json({ skills: [{ id: 'indigo-notes', title: 'Indigo notes', source: 'timon' }] });
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
   });
@@ -237,6 +239,36 @@ test('the page sends what was typed, then the field and its stored draft are emp
     assert.equal([...Array(localStorage.length).keys()].some((i) => (localStorage.getItem(localStorage.key(i)!) ?? '').includes('Prune')), false,
       'sending leaves no draft behind');
   } finally {
+    await chat.close();
+  }
+});
+
+test('a retry asked for before the chat is ready is dropped: the next Enter sends the draft, not the old turn', async () => {
+  let release!: () => void;
+  const agentRead = new Promise<void>((resolve) => { release = resolve; });
+  const thread = {
+    ...THREAD,
+    events: [userSays(1, 'Old question from Alex'), ev(2, 'turn_retry_abandoned', { type: 'turn_retry_abandoned', reason: 'unreachable' })],
+  };
+  const chat = await chatDom({ thread, agentRead });
+  try {
+    const retry = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Retry');
+    assert.ok(retry, 'the exhausted turn offers a retry');
+    assert.equal(document.querySelector<HTMLElement>('[data-composer-dock]')?.dataset.sendReady, 'false');
+    await chat.React.act(async () => { retry.click(); });
+    await chat.settle();
+    assert.equal(chat.posts.length, 0, 'nothing leaves before ready');
+
+    release();
+    await chat.settle();
+    assert.equal(document.querySelector<HTMLElement>('[data-composer-dock]')?.dataset.sendReady, 'true');
+    for (const char of 'Mousse') await chat.type(char);
+    assert.equal(await chat.press('Enter'), true);
+    await chat.settle();
+    assert.ok(chat.posts.some((body) => body.includes('Mousse')), 'the draft goes out');
+    assert.equal(chat.posts.some((body) => body.includes('Old question')), false, 'the refused retry does not');
+  } finally {
+    release();
     await chat.close();
   }
 });
