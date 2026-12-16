@@ -3789,7 +3789,6 @@
     "promptPlaceholder": "What the agent should do on each tick",
     "agent": "Agent *",
     "taskType": "Task type",
-    "cron": "Cron expression *",
     "project": "Project (slug, optional)",
     "enabled": "Enabled",
     "mcpServers": "MCP servers for each task",
@@ -3803,28 +3802,8 @@
     "updated": "Routine updated",
     "created": "Routine created",
     "failed": "Failed: {status}",
-    "toggleFailed": "Could not switch the routine on or off",
-    "deleteConfirm": "Delete this routine?",
-    "deleted": "Routine deleted",
-    "deleteFailed": "Could not delete the routine",
     "conversionFailed": "Conversion failed",
-    "workflowCreated": "Workflow created",
-    "newButton": "+ New routine",
-    "count": "{count, plural, one {# routine} other {# routines}}",
-    "empty": "No routines configured. Create one to have a cron regularly push a task into the Kanban.",
-    "disable": "Click to disable",
-    "enable": "Click to enable",
-    "next": "next: {date}",
-    "last": "last: {date}",
-    "delete": "delete",
-    "presets": {
-      "every5": "Every 5 min",
-      "hourly": "Every hour",
-      "daily9": "Daily 9am",
-      "daily2": "Daily 2am (night)",
-      "monday9": "Monday 9am",
-      "monthly": "1st of month 9am"
-    }
+    "workflowCreated": "Workflow created"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3833,37 +3812,13 @@
       "owner_cannot_use_plugin": "The account that owns this trigger is not allowed to use this plugin, so it cannot receive its events."
     },
     "title": "Triggers",
-    "subtitle": "A source — a schedule, a webhook or an internal event — runs actions: a TO DO idea, a task for an agent, a notification.",
-    "tabsLabel": "Trigger sources",
-    "tabs": {
-      "routines": "Routines",
-      "webhooks": "Webhooks",
-      "events": "Events"
-    },
-    "tabHints": {
-      "routines": "Schedules (cron): each tick runs its actions at a fixed time.",
-      "webhooks": "An outside service calls an address of Timon, signed with a secret.",
-      "events": "Something happens inside Timon: a task closes, a mission ends, an agent writes, a notification arrives."
-    },
-    "redirecting": "The Routines page is now the Routines tab of Triggers…",
+    "redirecting": "The routines now live on the Triggers page…",
     "loopback": {
-      "body": "The daemon listens on this machine only (loopback). A webhook is reachable from outside only through a tunnel or a reverse proxy you set up yourself: Timon opens nothing on its own.",
       "none": "A route without authentication only answers calls made on this machine, straight to the daemon: never expose it through a tunnel."
     },
-    "scheduleTriggers": "Schedule triggers",
-    "scheduleTriggersHint": "A schedule that creates a TO DO idea, sends a notification or hands a templated task to an agent.",
     "loading": "Loading…",
     "forbidden": "Your account cannot manage triggers (permission triggers:manage).",
     "loadFailed": "Could not load the triggers: {error}",
-    "count": "{count, plural, one {# trigger} other {# triggers}}",
-    "empty": {
-      "schedule": "No schedule trigger yet.",
-      "webhook": "No webhook yet. Create one to let a service (GitHub, GitLab, a bot…) drop work into Timon.",
-      "event": "No event trigger yet."
-    },
-    "enable": "Click to enable",
-    "disable": "Click to disable",
-    "delete": "delete",
     "deleteConfirm": "Delete the trigger \"{name}\"? Its journal goes with it.",
     "deleted": "Trigger deleted",
     "copyUrl": "Copy the webhook address",
@@ -3899,16 +3854,9 @@
       "webhook": "webhook",
       "event": "event"
     },
-    "new": {
-      "schedule": "+ New schedule trigger",
-      "webhook": "+ New webhook",
-      "event": "+ New event trigger"
-    },
     "saved": "Trigger saved",
-    "rotate": "new secret",
     "rotateConfirm": "Give \"{name}\" a new secret? The current one stops working at once: the sender must be updated.",
     "rotateFailed": "The daemon did not return a secret",
-    "rotateOutbound": "new signing secret",
     "rotateOutboundConfirm": "Give \"{name}\" a new signing secret? The receiver refuses its calls until it has the new one.",
     "scriptApproval": {
       "unapproved": "Script not approved",
@@ -3939,14 +3887,6 @@
     "editor": {
       "newTitle": "New {source} trigger",
       "editTitle": "Edit {source} trigger",
-      "steps": {
-        "source": "Source",
-        "filter": "Filter",
-        "action": "Action"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Next",
-      "back": "Back",
       "create": "Create trigger",
       "refused": "Refused by the daemon: {error}",
       "discardPrompt": "Discard your changes to this trigger?",
@@ -3958,7 +3898,6 @@
         "webhook": "GitHub issues",
         "event": "Alert on blocked tasks"
       },
-      "cron": "Cron expression *",
       "tz": "Time zone (optional)",
       "tzHint": "IANA name. Empty: the daemon's time zone.",
       "slug": "Route name *",
@@ -4088,7 +4027,6 @@
       "dry_run": "dry run"
     },
     "test": {
-      "open": "send an example",
       "title": "Send an example — {name}",
       "payload": "Payload (JSON, pasted)",
       "headers": "Headers (JSON, optional)",
@@ -4103,7 +4041,6 @@
       "done": "created ({id})"
     },
     "journal": {
-      "open": "journal",
       "title": "Journal — {name}",
       "hint": "The last calls: received, ignored by the filter, error, duplicate (replay or retry already seen)…",
       "refresh": "Refresh",
