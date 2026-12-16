@@ -21,6 +21,7 @@ import {
   type AppIdentity, type ScreenPoint, type WindowBounds, type WindowEntry,
 } from './computer-use-windows.js';
 import { isOwnProcess, isTimonApp, isTimonPage } from './computer-use-timon-page.js';
+import type { MinimizedWindows } from './computer-use-timon-windows.js';
 import { AppOpenError, openApp, resolveApp } from './computer-use-apps.js';
 import { appxCommand, appxFamiliesOf, findByExe, listedWindowsApps, parseAppx, windowsExeOf, type AppxApp } from './computer-use-apps-win32.js';
 import {
@@ -114,6 +115,11 @@ export interface ComputerUseDeps {
    * change applies to the next session; `write` stores a person's change. Absent: the defaults, unchangeable.
    */
   cursorSettings?: { read: () => AgentCursorSettings; write: (patch: Partial<AgentCursorSettings>) => void };
+  /**
+   * Minimises Timon's own windows for `minimize_timon`, and gives back how to put them back. Absent where this
+   * app has none to minimise (tests, a run without windows): the command is then refused as unavailable.
+   */
+  minimizeTimon?: () => MinimizedWindows;
 }
 
 /** A capture of one window: the crop of the screen it covers. */
@@ -308,10 +314,15 @@ function actionPoints(action: InputAction): ScreenPoint[] {
   return [];
 }
 
+/**
+ * The daemon words the agent's message (it knows whether a person watches the conversation); this one is
+ * what a direct caller of the desktop reads, with the same rule: ask, never decide or minimise alone.
+ */
 function timonPageRefusal(subject: string): ComputerCommandError {
   return new ComputerCommandError(
     `${subject} shows a Timon page. An agent never clicks, types or acts in Timon: approving a card or a permission there is for the user alone. `
-    + 'Bring another window to the front, or ask the user to do this step themselves.', 403, 'computer_timon_page');
+    + 'Do not decide alone and never minimise Timon yourself: ask the user whether they keep control while you work in another window, '
+    + 'or whether you may minimise Timon and take over; or work in another window.', 403, 'computer_timon_page');
 }
 
 export class ComputerUseService {
@@ -345,6 +356,8 @@ export class ComputerUseService {
   private cuaProblem: CuaEngineProblem | null = null;
   private cuaStates = new Map<string, CuaState>();
   private cuaSetupCache: { at: number; state: CuaSetupState | null } | null = null;
+  /** How to put back what `minimize_timon` took down: one per call still to undo, all undone together. */
+  private timonMinimized: MinimizedWindows[] = [];
 
   private readonly a11y: A11yBackend;
   /** Every system call: the injected executor. */
@@ -385,6 +398,8 @@ export class ComputerUseService {
   stop(): void {
     this.stopped = true;
     this.stops++;
+    // The person takes back their screen: Timon comes back as it was before an agent minimised it.
+    this.restoreTimon();
     this.cuaEndOverlays();
     if (this.activeTimer) { clearTimeout(this.activeTimer); this.activeTimer = null; }
     this.screenLocked = false;
@@ -684,7 +699,14 @@ export class ComputerUseService {
       if (command.command === 'stop') this.stop(); else this.resume();
       return { stopped: this.stopped };
     }
+    // Putting Timon back is always safe, even after a stop: it gives the person their screen.
+    if (command.command === 'restore_timon') return { restored: this.restoreTimon() };
     this.refuseStopped(lane, actor);
+    if (command.command === 'minimize_timon') {
+      // It changes the window in front: not while another agent's click or key on the real screen is under way.
+      await this.hold(lane, actor, [SCREEN]);
+      return this.minimizeTimon();
+    }
     const reason = await this.unavailableReason(lane);
     if (reason) {
       if (reason === 'permission-screen' || reason === 'permission-accessibility') await this.askPermission(reason);
@@ -770,6 +792,29 @@ export class ComputerUseService {
       if (!isTimonPage(window.title, origins)) return;
     }
     throw timonPageRefusal(subject);
+  }
+
+  /**
+   * Minimises Timon's windows. The daemon sends it only once a signed-in person approved it on a card, for this
+   * call; the guard on Timon's pages is not touched: whatever window shows Timon afterwards is refused as before.
+   * `minimized: 0` when nothing could be (Timon open in a browser, a window already down).
+   */
+  private minimizeTimon(): { minimized: number } {
+    const minimize = this.deps.minimizeTimon;
+    if (!minimize) throw new ComputerCommandError('Minimising Timon is not available here: ask the user to move Timon out of the way.', 501, 'computer_timon_minimize_unavailable');
+    const done = minimize();
+    if (done.count > 0) this.timonMinimized.push(done);
+    return { minimized: done.count };
+  }
+
+  /** Puts back what `minimize_timon` took down; the number of minimisings undone. */
+  private restoreTimon(): number {
+    const undo = this.timonMinimized;
+    this.timonMinimized = [];
+    for (const done of undo) {
+      try { done.restore(); } catch { /* a window closing meanwhile */ }
+    }
+    return undo.length;
   }
 
   /** The application must be allowed in any mode (reading and acting through accessibility). */

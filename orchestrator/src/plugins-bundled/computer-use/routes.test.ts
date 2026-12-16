@@ -17,16 +17,20 @@ import { journalArgs, registerComputerRoutes } from './routes.js';
 import { callNativeComputer, computerUnavailableHint, NativeComputerError } from '../../native-computer-provider.js';
 import { apiError } from '../../api-error.js';
 import { agentWideningRefusal } from '../../users/privileged-overrides.js';
+import { listPending, resolvePermission } from '../../permissions.js';
+import { bus } from '../../bus.js';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const alice = createTestAccount(dbApi, { email: 'computer-alice@example.test', name: 'Alice', passwordHash: 'unused' });
 const cookie = randomUUID();
 dbApi.createSession({ tokenHash: hashSessionToken(cookie), userId: alice.id, expiresAt: Date.now() + 60_000 });
 
-function agentWith(name: string, config: object): string {
+/** `channel`: what launched the mission (`routine` is one nobody watches); absent = a person's conversation. */
+function agentWith(name: string, config: object, channel?: string): string {
   mkdirSync(agentDir(name), { recursive: true });
   writeFileSync(agentConfig(name), JSON.stringify(config));
   const mission = randomUUID();
-  dbApi.createMission(mission, name, 'test', undefined, alice.id);
+  dbApi.createMission(mission, name, 'test', channel ? { channel } : undefined, alice.id);
   return issueMissionApiToken(mission);
 }
 const enabledToken = agentWith('computer-on', { computer_use: true });
@@ -37,7 +41,7 @@ const everything: ({ allApps?: boolean; excludedApps?: readonly string[] } | und
 const modes: (string | undefined)[] = [];
 const agents: (string | undefined)[] = [];
 const calls: { command: string; args: Record<string, unknown>; actor: string; timeoutMs?: number }[] = [];
-let desktop: 'up' | 'down' | 'stopped' | 'echo' = 'up';
+let desktop: 'up' | 'down' | 'stopped' | 'echo' | 'timon' = 'up';
 const app = express();
 app.use(createDaemonAuthMiddleware({ required: true, token: 'computer-test-daemon' }));
 app.use(express.json());
@@ -51,6 +55,10 @@ registerComputerRoutes(app, {
     if (desktop === 'down') throw new NativeComputerError(apiError('computer_unavailable', 'down'), 503);
     if (desktop === 'stopped') throw new NativeComputerError(apiError('computer_stopped', 'stopped'), 409);
     if (desktop === 'echo') throw new Error(`driver rejected ${String(args.text)}`);
+    if (desktop === 'timon' && command !== 'minimize_timon' && command !== 'restore_timon') {
+      throw new NativeComputerError(apiError('computer_timon_page', 'The window in front shows a Timon page.'), 403);
+    }
+    if (command === 'minimize_timon') return { minimized: 1 };
     return { command };
   },
 });
@@ -58,13 +66,15 @@ const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 test.after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer`;
-async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'daemon' | 'anonymous' = 'enabled') {
+/** `auth` is a kind of caller, or a mission token of its own. */
+async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'daemon' | 'anonymous' | { token: string } = 'enabled', signal?: AbortSignal) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'enabled') headers.authorization = `Bearer ${enabledToken}`;
   if (auth === 'disabled') headers.authorization = `Bearer ${disabledToken}`;
   if (auth === 'daemon') headers.authorization = 'Bearer computer-test-daemon';
-  const res = await fetch(`${base}/${command}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (typeof auth === 'object') headers.authorization = `Bearer ${auth.token}`;
+  const res = await fetch(`${base}/${command}`, { method: 'POST', headers, body: JSON.stringify(body), signal });
   return { status: res.status, json: await res.json() as any };
 }
 
@@ -496,7 +506,8 @@ test('a Timon page refusal from the desktop keeps its own code and never echoes 
       assert.equal(error.status, 403);
       assert.equal(error.body.code, 'computer_timon_page');
       assert.match(error.body.error, /Timon page/);
-      assert.match(error.body.error, /Do not work around it/);
+      assert.match(error.body.error, /question tool/);
+      assert.match(error.body.error, /never minimise Timon yourself/);
       assert.doesNotMatch(error.body.error, /secret title/);
       return true;
     });
@@ -687,4 +698,126 @@ test('the cursor settings are a person\'s: an agent and an anonymous caller are 
   assert.equal(calls.length, before);
   assert.equal((await post('cursor_settings', body, 'user')).status, 200);
   assert.deepEqual(calls.at(-1), { command: 'cursor_settings', args: body, actor: 'human' });
+});
+
+// ── Timon in front of the window an agent needs ──────────────────────────────────
+
+/** The card `computer_minimize_timon` raised, once it is open. */
+async function minimizeCard() {
+  let card = listPending().find((entry) => entry.tool_name === 'computer_minimize_timon');
+  for (let attempt = 0; !card && attempt < 100; attempt++) {
+    await delay(10);
+    card = listPending().find((entry) => entry.tool_name === 'computer_minimize_timon');
+  }
+  assert.ok(card, 'the card is open');
+  return card;
+}
+
+test('a Timon page in front: the agent is told to ask the person, with the three answers, and never to minimise alone', async () => {
+  desktop = 'timon';
+  try {
+    const { status, json } = await post('click', { x: 1, y: 2 });
+    assert.equal(status, 403);
+    assert.equal(json.code, 'computer_timon_page');
+    for (const words of [/question tool/, /Keep control, work in another window/, /Minimise Timon and take over/, /"Cancel"/, /never minimise Timon yourself/, /computer_minimize_timon/, /30 seconds/]) {
+      assert.match(json.error, words);
+    }
+  } finally { desktop = 'up'; }
+});
+
+test('a Timon page in front of a mission nobody watches: a plain refusal, no question to ask', async () => {
+  const unattended = agentWith('computer-routine', { computer_use: true }, 'routine');
+  desktop = 'timon';
+  try {
+    const { status, json } = await post('click', { x: 1, y: 2 }, { token: unattended });
+    assert.equal(status, 403);
+    assert.equal(json.code, 'computer_timon_page');
+    assert.match(json.error, /Nobody is watching this conversation/);
+    assert.match(json.error, /another window/);
+    assert.match(json.error, /give up this step/);
+    assert.doesNotMatch(json.error, /question tool/);
+    assert.doesNotMatch(json.error, /computer_minimize_timon/);
+  } finally { desktop = 'up'; }
+});
+
+test('Timon is minimised only after a signed-in person\'s fresh yes on its card', async () => {
+  const before = calls.length;
+  for (const behavior of ['allow', 'deny'] as const) {
+    const response = post('minimize_timon');
+    const card = await minimizeCard();
+    assert.deepEqual(card.input, {});
+    assert.equal(card.scopes, undefined, 'no remembered approval is offered');
+    assert.equal(calls.length, before + (behavior === 'allow' ? 0 : 1), 'nothing reached the desktop while the card is open');
+    // Neither an agent, nor a device, nor the daemon answers it: only a signed-in person.
+    assert.equal(resolvePermission(card.id, { behavior: 'allow' }), false);
+    assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'plugin', id: 'some-plugin' }), false);
+    assert.equal(resolvePermission(card.id, behavior === 'allow' ? { behavior } : { behavior, message: 'Declined.' }, 'unknown', { kind: 'user', id: alice.id }), true);
+    const { status, json } = await response;
+    if (behavior === 'allow') {
+      assert.equal(status, 200);
+      assert.equal(json.result.minimized, 1);
+      assert.match(json.result.note, /try your action again/);
+      assert.deepEqual(calls.at(-1), { command: 'minimize_timon', args: {}, actor: 'agent' });
+    } else {
+      assert.equal(status, 403);
+      assert.equal(json.code, 'computer_timon_minimize_declined');
+    }
+  }
+  assert.equal(calls.length, before + 1, 'one minimising, for the one yes');
+  // Each call asks again: the yes was for that call only.
+  const again = post('minimize_timon');
+  const card = await minimizeCard();
+  assert.equal(resolvePermission(card.id, { behavior: 'deny', message: 'No.' }, 'unknown', { kind: 'user', id: alice.id }), true);
+  assert.equal((await again).json.code, 'computer_timon_minimize_declined');
+  assert.equal(calls.length, before + 1);
+});
+
+test('a minimising whose call went away cannot be approved afterwards', async () => {
+  const before = calls.length;
+  const controller = new AbortController();
+  const response = post('minimize_timon', {}, 'enabled', controller.signal);
+  const aborted = assert.rejects(response, { name: 'AbortError' });
+  const card = await minimizeCard();
+  controller.abort();
+  await aborted;
+  for (let attempt = 0; listPending(card.mission_id).length && attempt < 100; attempt++) await delay(10);
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), false);
+  assert.equal(dbApi.findUnsettledPermission(card.mission_id, card.id), null, 'not answerable late either');
+  assert.equal(calls.length, before);
+});
+
+test('minimising Timon is refused in a mission nobody watches, to a person, the daemon, an anonymous caller and a token without a mission', async () => {
+  const before = calls.length;
+  const unattended = agentWith('computer-routine-min', { computer_use: true }, 'routine');
+  const { status, json } = await post('minimize_timon', {}, { token: unattended });
+  assert.equal(status, 403);
+  assert.equal(json.code, 'computer_timon_minimize_unattended');
+  assert.match(json.error, /another window/);
+  assert.equal(listPending().some((entry) => entry.tool_name === 'computer_minimize_timon'), false, 'no card where nobody can answer');
+  assert.equal((await post('minimize_timon', {}, 'user')).json.code, 'computer_mission_token_required');
+  assert.equal((await post('minimize_timon', {}, 'daemon')).json.code, 'computer_mission_token_required');
+  assert.equal((await post('minimize_timon', {}, 'anonymous')).status, 401);
+  assert.equal((await post('minimize_timon', {}, 'disabled')).json.code, 'computer_use_disabled');
+  assert.equal((await post('minimize_timon', { force: true })).json.code, 'computer_args_invalid');
+  assert.equal(calls.length, before);
+});
+
+test('Timon comes back when the turn that minimised it ends, and a Timon page stays refused afterwards', async () => {
+  const response = post('minimize_timon');
+  const card = await minimizeCard();
+  resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id });
+  assert.equal((await response).status, 200);
+  desktop = 'timon';
+  try {
+    // The rule does not relax after a yes: the desktop still refuses a click on a window showing Timon.
+    assert.equal((await post('click', { x: 1, y: 2 })).json.code, 'computer_timon_page');
+    const before = calls.length;
+    bus.publish({ kind: 'turn_complete', missionId: card.mission_id, outcome: 'completed' });
+    for (let attempt = 0; calls.length === before && attempt < 100; attempt++) await delay(10);
+    assert.deepEqual(calls.at(-1), { command: 'restore_timon', args: {}, actor: 'agent' });
+    bus.publish({ kind: 'turn_complete', missionId: card.mission_id, outcome: 'completed' });
+    await delay(30);
+    assert.equal(calls.length, before + 1, 'put back once');
+    assert.equal((await post('click', { x: 1, y: 2 })).json.code, 'computer_timon_page');
+  } finally { desktop = 'up'; }
 });
