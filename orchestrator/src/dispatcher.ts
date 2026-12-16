@@ -785,10 +785,16 @@ function worktreeSources(task: TaskRow, runningAgent: string): string[] {
 /** The first of {@link worktreeSources} that is a git repository; null when none
  *  is, or when git did not answer (the task then waits, cf. `probeAgentRepo`). */
 async function worktreeSourceRepo(task: TaskRow, runningAgent: string): Promise<string | null> {
-  for (const cwd of worktreeSources(task, runningAgent)) {
+  const sources = worktreeSources(task, runningAgent);
+  for (const cwd of sources) {
     if (await probeAgentRepo(task, cwd)) return cwd;
     if (gitUnreachable.get(task.id) === cwd) return null;
   }
+  // Without it the task was blocked with "no worktree could be prepared", which
+  // names neither the folders tried nor what to fix.
+  worktreeFailures.set(task.id, sources.length > 0
+    ? `no git repository to cut it from in ${sources.join(', ')}, the folder of ${runningAgent} or of the task's project`
+    : `no folder to cut it from: ${runningAgent} has no folder inside the task's project, and the project has no root`);
   return null;
 }
 
@@ -1578,7 +1584,7 @@ export async function blockIfSharedCheckout(
   // the next pass tries again, rather than a BLOCKED task and an urgent alert.
   if (unknownCwd) { worktreeFailures.delete(task.id); logGitWait(task, unknownCwd); return true; }
   gitWaitLogged.delete(task.id);
-  if (!inRepository) return false;
+  if (!inRepository) { worktreeFailures.delete(task.id); return false; }
   const cause = worktreeFailures.get(task.id) ?? 'no worktree could be prepared';
   worktreeFailures.delete(task.id);
   // The row this pass read may be stale: another pass, or a person, may have
