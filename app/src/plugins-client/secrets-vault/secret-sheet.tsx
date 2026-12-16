@@ -256,7 +256,7 @@ export function SecretSheet({
         {row.configured && changed !== null ? (
           <Field label={t('secretsPage.vault.field.valueSet')}>
             {day(changed)}
-            <span className="text-muted-foreground"> · {formatRelativeTime(changed)}</span>
+            <span className="text-muted-foreground"> · {formatRelativeTime(changed, Date.now(), 'long')}</span>
           </Field>
         ) : null}
         {userNote(row.note) ? <Field label={t('secretsPage.vault.field.note')}>{userNote(row.note)}</Field> : null}
