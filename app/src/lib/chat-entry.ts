@@ -40,7 +40,9 @@ export async function resolveChatAgent(
   if (explicit) return explicit;
   const mission = params.get('mission');
   if (mission) {
-    const owner = missionOwnerAgent(await readJson(fetcher, '/api/ui/missions/' + encodeURIComponent(mission)));
+    // Only the owner is needed. The default view may send an entire journal.
+    const path = '/api/ui/missions/' + encodeURIComponent(mission);
+    const owner = missionOwnerAgent(await readJson(fetcher, path + '?view=status'));
     if (owner) return owner;
   }
   const task = params.get('task');
