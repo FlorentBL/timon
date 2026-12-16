@@ -37,6 +37,11 @@ function detailOf(toolName: string, input: unknown): string {
 }
 
 export function permissionRequestText(toolName: string, input: unknown): PermissionRequestText {
+  // The card a person approves before an agent minimises Timon: a question about their screen, not a tool's
+  // name, and what happens next (how Timon comes back, what stays refused).
+  if (toolName === 'computer_minimize_timon') {
+    return { heading: t('chatSurface.minimizeTimonHeading'), intent: t('chatSurface.minimizeTimonIntent'), rawName: toolName };
+  }
   const label = toolLabel(toolName);
   // An MCP tool's generic sentence is its server and action again: the
   // heading already says them.

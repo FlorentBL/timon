@@ -515,7 +515,7 @@
     },
     "TIMON_BRAIN_VAULT": {
       "label": "Obsidian 仓库文件夹",
-      "description": "留空则在常用位置自动检测。"
+      "description": "第一个仓库的路径。留空则不使用：不会自动检测。更多仓库可在“大脑”视图中添加。"
     },
     "TIMON_VAULT_MCP_SERVER": {
       "label": "为任务智能体保留的笔记连接器",

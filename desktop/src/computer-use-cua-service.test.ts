@@ -247,6 +247,57 @@ test('open_app on Linux sends Cua the launch path, never the desktop id it ignor
   assert.deepEqual(cua.of('launch_app')[3]!.args, { name: 'Notes' }, 'no launch path: the name');
 });
 
+// What Cua 0.73 lists on Windows 11: a Store app's bundle_id is its family name alone, its launch path holds the full id.
+const WIN_APPS = { apps: [
+  { name: 'Paint', bundle_id: 'Microsoft.Paint_8wekyb3d8bbwe', kind: 'uwp', running: false, launch_path: 'shell:appsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App' },
+  { name: 'Notepad++', bundle_id: null, kind: 'desktop', running: false, launch_path: 'C:\\Program Files\\Notepad++\\notepad++.exe' },
+] };
+const PAINT_ALLOWED = [{ app: 'Paint', mode: 'foreground' as const }, { app: 'Notepad++', mode: 'foreground' as const }];
+
+test('open_app on Windows activates a Store application by its full id, never by its family name, which Explorer opens as a folder', async () => {
+  // Cua's own answer to an activation: the windows carry neither the process nor the application.
+  const cua = fakeCua({ list_apps: () => ok(WIN_APPS), launch_app: () => ok({ pid: 11028, name: 'Microsoft.Paint_8wekyb3d8bbwe!App', windows: [{ window_id: 197008, title: 'Untitled - Paint', is_on_screen: true, layer: 0, z_index: 0 }] }) });
+  const { run } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+  for (const app of ['Paint', 'Microsoft.Paint_8wekyb3d8bbwe']) {
+    const opened = await run('open_app', { app }) as { name: string; windowId?: string; pid?: number; launched: boolean };
+    assert.deepEqual([opened.name, opened.windowId, opened.pid, opened.launched], ['Paint', '197008', 11028, true], app);
+  }
+  assert.deepEqual(cua.of('launch_app').map((c) => c.args), Array(2).fill({ aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' }));
+});
+
+test('open_app on Windows waits for a Store application\'s window when the activation answers before it', async () => {
+  let looks = 0;
+  const paint = { window_id: 197008, pid: 11028, app_name: 'PaintApp.exe', title: 'Untitled - Paint', is_on_screen: true, layer: 0, z_index: 3 };
+  const cua = fakeCua({
+    list_apps: () => ok(WIN_APPS),
+    launch_app: () => ok({ pid: 11028, name: 'Microsoft.Paint_8wekyb3d8bbwe!App', windows: [] }),
+    list_windows: () => { looks += 1; return ok({ windows: looks < 3 ? [CALC] : [CALC, paint] }); },
+  });
+  const { run } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+  const opened = await run('open_app', { app: 'Paint' }) as { windowId?: string };
+  assert.equal(opened.windowId, '197008');
+  assert.equal(looks, 3);
+});
+
+test('open_app on Windows answers app_launch_failed, not launched, when no window of the Store application appears', async () => {
+  for (const launched of [{ pid: 11028, windows: [] }, { pid: 0, name: 'Microsoft.Paint_8wekyb3d8bbwe', windows: [] }]) {
+    const cua = fakeCua({ list_apps: () => ok(WIN_APPS), launch_app: () => ok(launched) });
+    const { run, clock } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+    const started = clock.now;
+    await assert.rejects(run('open_app', { app: 'Paint' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'app_launch_failed' && /Paint could not be started/.test(e.message));
+    assert.ok(clock.now - started <= 10_000, 'the wait is bounded');
+  }
+});
+
+test('open_app on Windows still starts a classic application by its path, without waiting for a window', async () => {
+  const cua = fakeCua({ list_apps: () => ok(WIN_APPS), launch_app: () => ok({ pid: 5120, name: 'notepad++.exe', windows: [] }) });
+  const { run } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+  const opened = await run('open_app', { app: 'Notepad++' }) as { name: string; pid?: number; windowId?: string };
+  assert.deepEqual(cua.of('launch_app')[0]!.args, { name: 'C:\\Program Files\\Notepad++\\notepad++.exe' });
+  assert.deepEqual([opened.name, opened.pid, opened.windowId], ['notepad++.exe', 5120, undefined]);
+  assert.equal(cua.of('list_windows').length, 0);
+});
+
 test('wait_for window and element poll through Cua', async () => {
   let n = 0;
   const cua = fakeCua({ get_window_state: () => { n += 1; return ok(n < 2 ? { snapshot_id: 's00000001', elements: [] } : ELEMENTS); } });
@@ -570,4 +621,150 @@ test('a11y_action and a plain move: the press carries a picture, the move none',
   await run('screenshot', { windowId: '1726' });
   const moved = await run('move', { x: 10, y: 10 }) as { thumbData?: string };
   assert.equal(moved.thumbData, undefined);
+});
+
+// ── Several agents at once ─────────────────────────────────────────────────
+
+const PAINT = { window_id: 1800, pid: 7000, app_name: 'Paint', title: 'Untitled - Paint', bounds: { x: 400, y: 100, width: 600, height: 500 }, is_on_screen: true, on_current_space: true, layer: 0, z_index: 4 };
+const PAINT_APP = { name: 'Paint', bundle_id: 'com.example.paint', pid: 7000, running: true, launch_path: '/Applications/Paint.app' };
+const BOTH: readonly AllowedApp[] = [{ app: 'Calculator', mode: 'foreground' }, { app: 'Paint', mode: 'foreground' }];
+/** How long a capture or a click takes on the simulated driver, in real time. */
+const LATENCY_MS = 60;
+const SLOW = new Set(['get_window_state', 'click']);
+
+/**
+ * A driver with one session per agent, whose captures and clicks take `LATENCY_MS`: every call with the session
+ * that made it, and the most captures and clicks seen in flight at once, overall and on one window.
+ * It proves what Timon itself lets overlap. The real driver adds a rule of its own: one daemon runs one action
+ * (click, set_value, type_text…) at a time for every session, the cursor's glide included (its `DesktopLane`),
+ * so on a real machine two agents' reads overlap and their actions take turns.
+ */
+function slowCua() {
+  const calls: Array<{ session: string; tool: string; args: Record<string, unknown> }> = [];
+  let inFlight = 0;
+  let most = 0;
+  let clicking = 0;
+  let mostClicks = 0;
+  const onWindow = new Map<number, number>();
+  let mostOnOneWindow = 0;
+  const port: CuaPort = {
+    ready: async () => 'cua-driver',
+    session: (id): CuaSessionPort => ({
+      async call(tool, args = {}) {
+        calls.push({ session: id, tool, args });
+        if (SLOW.has(tool)) {
+          const win = Number(args.window_id);
+          const click = tool === 'click';
+          inFlight += 1;
+          most = Math.max(most, inFlight);
+          if (click) { clicking += 1; mostClicks = Math.max(mostClicks, clicking); }
+          onWindow.set(win, (onWindow.get(win) ?? 0) + 1);
+          mostOnOneWindow = Math.max(mostOnOneWindow, onWindow.get(win)!);
+          try { await new Promise((resolve) => setTimeout(resolve, LATENCY_MS)); } finally {
+            inFlight -= 1;
+            if (click) clicking -= 1;
+            onWindow.set(win, onWindow.get(win)! - 1);
+          }
+        }
+        switch (tool) {
+          case 'list_windows': return ok({ windows: [CALC, PAINT] });
+          case 'list_apps': return ok({ apps: [...APPS.apps, PAINT_APP] });
+          case 'check_permissions': return ok({ accessibility: true, screen_recording: true });
+          case 'get_window_state': return ok({ screenshot_png_b64: PNG, screenshot_width: 400, screenshot_height: 300, screenshot_mime_type: 'image/png' });
+          default: return ok();
+        }
+      },
+      async end() {},
+    }),
+  };
+  return {
+    port, calls, most: () => most, mostClicks: () => mostClicks, mostOnOneWindow: () => mostOnOneWindow,
+    of: (session: string, tool: string) => calls.filter((c) => c.session === session && c.tool === tool),
+  };
+}
+
+/** The commands of one agent, by its name, with `allowed` as its list. */
+function agentOf(svc: ComputerUseService, name: string, allowed: readonly AllowedApp[] = BOTH) {
+  return (command: string, args: Record<string, unknown> = {}) => svc.handle('agent', parseComputerCommand(command, args), allowed, 'foreground', null, name);
+}
+
+/** A capture of `windowId`, then two clicks in it: three slow calls. */
+async function burst(run: ReturnType<typeof agentOf>, windowId: string): Promise<void> {
+  await run('screenshot', { windowId });
+  await run('click', { x: 10, y: 10 });
+  await run('click', { x: 20, y: 20 });
+}
+
+test('two agents in two windows run at once: the time of both is well under the sum, and nothing of one reaches the other', async () => {
+  const alone = slowCua();
+  const one = setup(alone.port, {}, BOTH);
+  let started = Date.now();
+  await burst(agentOf(one.svc, 'alpha'), '1726');
+  const single = Date.now() - started;
+
+  const cua = slowCua();
+  const { svc } = setup(cua.port, {}, BOTH);
+  started = Date.now();
+  await Promise.all([burst(agentOf(svc, 'alpha'), '1726'), burst(agentOf(svc, 'beta'), '1800')]);
+  const both = Date.now() - started;
+  assert.equal(cua.most(), 2, 'a capture or a click of each agent was in flight at the same time');
+  assert.ok(both < single * 1.6, `both took ${both} ms, one alone ${single} ms`);
+  // Each session acted in its own window, with its own capture, under its own cursor.
+  assert.deepEqual(cua.of('alpha', 'click').map((c) => c.args.window_id), [1726, 1726]);
+  assert.deepEqual(cua.of('beta', 'click').map((c) => c.args.window_id), [1800, 1800]);
+  assert.equal(cua.of('alpha', 'set_agent_cursor_enabled').length, 1);
+  assert.equal(cua.of('beta', 'set_agent_cursor_enabled').length, 1);
+  assert.deepEqual(new Set(cua.calls.map((c) => c.session)), new Set(['alpha', 'beta']), 'one Cua session per agent, none shared');
+});
+
+test('two agents in the same window take turns: never two of their captures or clicks there at once', async () => {
+  const cua = slowCua();
+  const { svc } = setup(cua.port, {}, BOTH);
+  const started = Date.now();
+  await Promise.all([burst(agentOf(svc, 'alpha'), '1726'), burst(agentOf(svc, 'beta'), '1726')]);
+  assert.equal(cua.mostOnOneWindow(), 1);
+  assert.ok(Date.now() - started >= 6 * LATENCY_MS - 10, 'the six slow calls ran one after the other');
+  assert.deepEqual([cua.of('alpha', 'click').length, cua.of('beta', 'click').length], [2, 2]);
+});
+
+test('Linux X11: two agents in the Foreground mode take turns even in two windows; with a free pointer they run at once', async () => {
+  const linux = { platform: 'linux' as const, env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' } };
+  const cua = slowCua();
+  const { svc } = setup(cua.port, linux, BOTH);
+  await Promise.all([burst(agentOf(svc, 'alpha'), '1726'), burst(agentOf(svc, 'beta'), '1800')]);
+  assert.equal(cua.of('alpha', 'click').length + cua.of('beta', 'click').length, 4);
+  assert.equal(cua.mostClicks(), 1, 'the real events of two agents never interleave');
+  assert.equal(cua.most(), 2, 'captures of two windows still run at once');
+  const free: readonly AllowedApp[] = [{ app: 'Calculator', mode: 'virtual' }, { app: 'Paint', mode: 'virtual' }];
+  const freeCua = slowCua();
+  const other = setup(freeCua.port, linux, free);
+  await Promise.all([burst(agentOf(other.svc, 'alpha', free), '1726'), burst(agentOf(other.svc, 'beta', free), '1800')]);
+  assert.equal(freeCua.mostClicks(), 2, 'with a free pointer no real event is used');
+});
+
+test('a person\'s stop stops every agent: the commands queued or waiting for a window are refused and reach no session', async () => {
+  const cua = slowCua();
+  const { svc } = setup(cua.port, {}, BOTH);
+  const alpha = agentOf(svc, 'alpha');
+  const beta = agentOf(svc, 'beta');
+  const gamma = agentOf(svc, 'gamma');
+  await Promise.all([alpha('screenshot', { windowId: '1726' }), beta('screenshot', { windowId: '1800' })]);
+  const firstClicks = [alpha('click', { x: 1, y: 1 }), beta('click', { x: 1, y: 1 })];
+  const queued = [alpha('click', { x: 2, y: 2 }), beta('click', { x: 2, y: 2 })];
+  while (cua.calls.filter((c) => c.tool === 'click').length < 2) await new Promise((resolve) => setTimeout(resolve, 2));
+  // Gamma wants alpha's window, held by alpha's click.
+  const waiting = gamma('screenshot', { windowId: '1726' });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(await svc.handle('human', parseComputerCommand('stop', {})), { stopped: true });
+  // A gesture already sent stays done; nothing sent before the stop runs after it.
+  await Promise.all(firstClicks);
+  for (const refused of [...queued, waiting]) {
+    await assert.rejects(refused, (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_stopped');
+  }
+  assert.equal(cua.calls.filter((c) => c.tool === 'click').length, 2);
+  assert.equal(cua.of('gamma', 'get_window_state').length, 0);
+  // A resume lets the agents work again, each on its own.
+  await svc.handle('human', parseComputerCommand('resume', {}));
+  await Promise.all([alpha('click', { x: 3, y: 3 }), beta('click', { x: 3, y: 3 })]);
+  assert.deepEqual([cua.of('alpha', 'click').length, cua.of('beta', 'click').length], [2, 2]);
 });

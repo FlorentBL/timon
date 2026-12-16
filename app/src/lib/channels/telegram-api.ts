@@ -14,7 +14,7 @@ export type TelegramUpdate = {
 export type TelegramMessage = {
   message_id: number;
   chat: { id: number };
-  from?: { id: number; username?: string };
+  from?: { id: number; username?: string; language_code?: string };
   date: number;
   text?: string;
   caption?: string;
@@ -34,6 +34,14 @@ export async function getUpdates(
   const json = (await res.json()) as { ok: boolean; result: TelegramUpdate[] };
   if (!json.ok) throw new Error('telegram getUpdates: ok=false');
   return json.result;
+}
+
+/** The bot's own username, to tell `/new@thisbot` from a command for another bot. */
+export async function getBotUsername(token: string): Promise<string | undefined> {
+  const res = await fetch(`${TG(token)}/getMe`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`telegram getMe ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; result?: { username?: string } };
+  return json.ok ? json.result?.username : undefined;
 }
 
 export type DeliveryProgress = { startPart?: number; onPart?: (nextPart: number) => void };

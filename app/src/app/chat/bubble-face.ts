@@ -27,7 +27,7 @@ export type BubbleMsg = {
 };
 
 /** The roles drawn on the agent's side, with its avatar. */
-const AGENT_SIDE: ReadonlySet<string> = new Set(['agent', 'permission', 'command', 'proposal', 'avatar', 'ui', 'secret', 'elicitation']);
+const AGENT_SIDE: ReadonlySet<string> = new Set(['agent', 'permission', 'command', 'proposal', 'avatar', 'ui', 'secret', 'secret_opening', 'elicitation']);
 
 /** A card that waits for the person's answer — what `awaitingUser` counts. */
 export function isPendingCard(m: BubbleMsg): boolean {

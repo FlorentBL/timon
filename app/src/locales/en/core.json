@@ -2655,23 +2655,119 @@
     "legendColumns": "one column = one wave of parallelism"
   },
   "secretsPage": {
+    "vault": {
+      "folders": "Folders",
+      "folder": {
+        "all": "All secrets",
+        "todo": "To check",
+        "plugins": "Plugins",
+        "unsorted": "To sort"
+      },
+      "whoCanUse": "Who can use it",
+      "who": {
+        "everyone": "All agents",
+        "project": "Project {name}",
+        "agent": "Agent {name}",
+        "plugin": "Plugin {name}",
+        "nobody": "No agent",
+        "backendOnly": "{backend} only",
+        "except": "{base} · except {names}",
+        "brokered": "{base} · without seeing the value"
+      },
+      "hint": {
+        "backend": "Timon hands it to that backend; no agent sees it.",
+        "nobody": "Timon keeps it and gives it to nobody.",
+        "ownValue": "Its own value, instead of the one all agents receive.",
+        "brokered": "Timon makes the call in their place; they never see the value."
+      },
+      "tag": {
+        "expiring": "{count, plural, one {ends in # day} other {ends in # days}}",
+        "expired": "ended",
+        "unopened": "to open",
+        "unusable": "unusable",
+        "unused": "unused · {count} d",
+        "neverUsed": "never used",
+        "stale": "to renew"
+      },
+      "alert": {
+        "unopened": "{agent} created it and is waiting for it.",
+        "unopenedDetail": "No agent can use it yet.",
+        "grant": "Give {agent} access",
+        "expiring": "Access ends on {date}.",
+        "expired": "Access ended on {date}.",
+        "expiryDetail": "After that date, nobody receives it.",
+        "extend": "Extend",
+        "unusable": "Nothing can use it as it is.",
+        "unusableDetail": "Timon makes the call with it, but it is reserved to the {backend} backend, which the call never reaches.",
+        "unreserve": "Remove the reservation",
+        "unused": "No agent has used it for {count, plural, one {# day} other {# days}}.",
+        "neverUsed": "No agent has used it since it was added, {count, plural, one {# day} other {# days}} ago.",
+        "unusedDetail": "If nothing needs it any more, delete it: a secret that no longer serves is one more that could leak.",
+        "stale": "This value has not changed for {count, plural, one {# month} other {# months}}.",
+        "staleDetail": "Renewing a key now and then limits the harm if it ever leaked: make a new one where it comes from, then paste it here."
+      },
+      "field": {
+        "value": "Value",
+        "valueSet": "Changed",
+        "note": "Note",
+        "lastUse": "Last use",
+        "created": "Created",
+        "end": "End of access",
+        "backend": "Reserved to",
+        "usage": "How agents use it"
+      },
+      "hidden": "Hidden value",
+      "editAccess": "Change access",
+      "history": "History",
+      "never": "Never",
+      "advanced": "Advanced",
+      "change": "Change",
+      "set": "Set",
+      "remove": "Remove",
+      "none": "None",
+      "addApart": "+ Another value for a project, an agent or a plugin",
+      "delete": "Delete this secret",
+      "close": "Close",
+      "search": "Search",
+      "pick": "Pick a secret to see who can use it."
+    },
+    "import": {
+      "button": "Import a .env file",
+      "title": "Import a .env file",
+      "hint": "Pick the file or paste its content. The values go straight into the vault; they are never shown here.",
+      "pickFile": "Choose a file…",
+      "orPaste": "or paste it below",
+      "paste": "Content of the .env file",
+      "found": "{count, plural, one {# variable} other {# variables}} in {file}",
+      "another": "Another file",
+      "line": "line {line}",
+      "problem": {
+        "name": "name not accepted",
+        "empty": "empty value",
+        "exists": "already in the vault",
+        "repeated": "repeated further down"
+      },
+      "nobody": "Nobody for now: I open them one by one",
+      "give": "Give them to",
+      "submit": "{count, plural, =0 {Import} one {Import # secret} other {Import # secrets}}",
+      "done": "{count, plural, one {# secret imported.} other {# secrets imported.}}",
+      "failed": "{count, plural, one {# secret could not be imported} other {# secrets could not be imported}}: {names}."
+    },
     "title": "Secrets",
-    "subtitle": "API keys and tokens, encrypted at rest, handed to agents only where you grant them.",
-    "writeOnlyNotice": "A stored value is never shown by default. To read it again, use Show (account password required); to change it, replace it.",
-    "new": "New secret",
-    "refresh": "Refresh",
-    "empty": "No secret yet. The daemon still reads ~/.timon/secrets.env, but nothing is scoped to an agent.",
+    "new": "New",
+    "empty": "No secret yet. Create one, then open it to the agents that need it.",
+    "noMatch": "No secret matches.",
+    "gone": "There is no secret named {name}.",
     "saved": "Secret saved.",
     "confirmDelete": "Delete {name}? Agents that rely on it will lose access.",
-    "configured": "configured",
+    "confirmDeleteValue": "Delete this value of {name}?",
     "notConfigured": "not configured",
-    "daemonOnly": "daemon only",
-    "updatedAt": "updated {date}",
-    "edit": "Edit",
-    "delete": "Delete",
-    "editTitle": "Edit secret",
     "newTitle": "New secret",
-    "keepValue": "Keep the stored value",
+    "newHint": "Nobody receives it until you open it to a project, an agent or a plugin.",
+    "create": "Create",
+    "replace": "Replace",
+    "replaceValue": "Replace the value",
+    "replaceTitle": "Replace the value of {name}",
     "reveal": {
       "title": "Show {name}",
       "askPassword": "Confirm your account password to display this secret.",
@@ -2690,60 +2786,31 @@
       "close": "Close",
       "button": "Show"
     },
-    "search": "Search a secret",
-    "filterProject": "Filter by project",
-    "filterProjectHint": "Only the secrets this project can access: global ones and those granted to the project.",
-    "allProjects": "All projects",
-    "noMatch": "No secret matches.",
-    "valueHidden": "Stored, never displayed.",
-    "replace": "Replace",
-    "grantsHint": "Scopes add up. Without any scope, the secret stays with the daemon and no agent ever receives it. Global reaches every agent but no plugin: a plugin receives only a secret granted to it by name.",
-    "backendReservationHint": "Backend only is not one more audience, it narrows the key: it enters that backend's process and nothing else, no other backend, no agent tool, no plugin. The other scopes then say which of its missions receive it; with none, all of them. Removing it opens the key to every mission those scopes name, on any backend.",
-    "removeGrant": "Remove this scope",
-    "addGrant": "Add scope",
-    "noScopeRef": "none available",
-    "pluginGrant": {
-      "title": "Grant a secret to a plugin",
-      "ask": "Give the plugin {plugin} the secret {name}?",
-      "inject": "The plugin will be able to read its value. Only this plugin receives it: global sharing never reaches plugins.",
-      "broker": "The plugin will be able to call {hosts} with it, without ever seeing the value. The call also needs the http:outbound permission in its manifest and the host open to it, in pluginPolicy.http.allow or pluginPolicy.http.byPlugin.",
-      "revoke": "You can withdraw it at any time from the secret's editor.",
-      "missing": "There is no secret named {name} in the vault. Create it, then grant it to the plugin from its editor.",
-      "already": "The plugin {plugin} already receives {name}.",
-      "choose": "Several secrets are named {name}. Choose the one to grant:",
-      "grant": "Grant",
-      "done": "{name} granted to {plugin}."
-    },
     "field": {
       "name": "Name",
       "nameHint": "Environment variable identifier: uppercase, digits and underscores, starting with a letter.",
       "value": "Value",
       "valuePlaceholder": "Paste the value",
-      "mode": "Mode",
-      "grants": "Scopes",
       "note": "Note",
-      "brokerPreset": "How the daemon uses this secret",
+      "brokerPreset": "How Timon uses this secret",
       "brokerHosts": "Allowed hosts",
-      "brokerHostsHint": "One hostname per line. Required: without an allowlist any agent could have the daemon send the key anywhere. Exact hostname or .domain suffix, no scheme and no path.",
+      "brokerHostsHint": "One hostname per line. Required: without an allowlist any agent could have Timon send the key anywhere. Exact hostname or .domain suffix, no scheme and no path.",
       "brokerHeader": "Header name",
-      "brokerQuery": "Query parameter name",
-      "brokerTemplate": "Header value",
-      "brokerTemplateHint": "'{{value}}' is where the stored secret is substituted, inside the daemon."
+      "brokerJson": "Specification (JSON)"
     },
-    "scope": {
-      "global": "global",
-      "project": "project",
-      "agent": "agent",
-      "plugin": "plugin",
-      "backend": "backend only"
+    "brokerSpecKept": "Broker configuration kept as stored.",
+    "brokerSpecEdit": "Change it",
+    "brokerPreset": {
+      "bearer": "Bearer token",
+      "header": "Custom header",
+      "git": "GitHub (git)",
+      "advanced": "Custom template"
     },
-    "mode": {
-      "inject": "inject",
-      "broker": "broker"
-    },
-    "modeHint": {
-      "inject": "The agent receives the key in its environment.",
-      "broker": "The agent only gets the result of the call, never the key."
+    "brokerPresetHint": {
+      "bearer": "Sent as an Authorization header: Bearer plus the stored value.",
+      "header": "Sent as a header you name, with the stored value as its only content.",
+      "git": "Timon answers git's credential protocol inside mission worktrees.",
+      "advanced": "Edit the specification directly: type, hosts, and how the value is injected."
     },
     "error": {
       "name": "Invalid name: uppercase letters, digits and underscores only, starting with a letter.",
@@ -2751,25 +2818,103 @@
       "brokerHosts": "A broker needs at least one allowed host.",
       "brokerHostFormat": "A host is a hostname alone: no scheme, no port, no path, no wildcard.",
       "brokerHeader": "The header name is required.",
-      "brokerQuery": "The query parameter name is required.",
       "brokerTemplate": "The header value must contain '{{value}}'.",
-      "brokerReserved": "A brokered secret cannot be reserved to a backend: no request could use it. Remove the backend scope or switch to injection."
+      "brokerJson": "This JSON is not a valid broker specification."
     },
-    "brokerSpecKept": "Broker configuration kept as stored.",
-    "brokerSpecEdit": "Change it",
-    "brokerPreset": {
-      "bearer": "Bearer token",
-      "header": "Custom header",
-      "query": "Query parameter",
-      "git": "Git credentials",
-      "advanced": "Custom template"
+    "pluginGrant": {
+      "title": "Grant a secret to a plugin",
+      "broker": "The plugin will be able to call {hosts} with it, without ever seeing the value. The call also needs the http:outbound permission in its manifest and the host open to it, in pluginPolicy.http.allow or pluginPolicy.http.byPlugin.",
+      "choose": "Several secrets are named {name}. Choose the one to grant:",
+      "grant": "Grant",
+      "ask": "Open {name} to {plugin}?",
+      "already": "{plugin} already receives {name}.",
+      "done": "{name} opened to {plugin}.",
+      "inject": "The plugin will be able to read its value. Only this plugin receives it: opening a secret to all agents never reaches plugins.",
+      "revoke": "You can withdraw it at any time from the secret’s sheet.",
+      "missing": "There is no secret named {name} in the vault. Create it, then open it to the plugin from its sheet."
     },
-    "brokerPresetHint": {
-      "bearer": "Sent as an Authorization header: Bearer plus the stored value.",
-      "header": "Sent as a header you name, with the stored value as its only content.",
-      "query": "Sent as a query parameter you name. The agent still never sees the value.",
-      "git": "The daemon answers git's credential protocol inside mission worktrees.",
-      "advanced": "Write the header name and substitution template yourself."
+    "phrase": {
+      "everyone": "All agents",
+      "daemonOnly": "Timon only",
+      "theAgents": "the agents",
+      "withOwnValue": "{base} · a separate value for {who}",
+      "withOwnValues": "{base} · {count} separate values",
+      "usedByTimonFor": "Used by Timon for {who}",
+      "reservedFor": "Reserved for the {backend} backend’s credentials (not in the agents’ environment)",
+      "unusable": "Cannot be used: brokered, but reserved for the {backend} backend’s credentials",
+      "neverShown": "never shown",
+      "until": "Until {date}",
+      "expiredOn": "Ended on {date}"
+    },
+    "summary": {
+      "general": "Every agent receives the general value.",
+      "apartAndGeneral": "Their own value goes to {who}. Every other agent receives the general value.",
+      "apartOnly": "Received by {who}. No other agent receives it.",
+      "nobody": "Nobody receives it: only Timon holds it.",
+      "onBackend": "Reserved for the {backend} backend’s credentials. It does not enter the agents’ environment.",
+      "unusable": "Cannot be used: Timon calls through the broker, which never serves a secret reserved to a backend ({backend}). Remove the backend condition, or use it as an environment variable.",
+      "until": "Until {date}.",
+      "expired": "No longer delivered since {date}."
+    },
+    "usage": {
+      "inject": "Environment variable",
+      "injectHint": "The agent receives the value in its environment.",
+      "broker": "Used by Timon, never shown",
+      "brokerHint": "Timon makes the call in the agent’s place, to these hosts only.",
+      "variable": "The variable is named"
+    },
+    "brokerAdvanced": "Advanced mode (JSON)",
+    "brokerSimple": "Back to templates",
+    "recipient": {
+      "everyone": "All agents",
+      "project": "Project",
+      "agent": "Agent",
+      "plugin": "Plugin",
+      "projectNamed": "Project {name}",
+      "agentNamed": "Agent {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "the project {name}",
+      "theAgent": "the agent {name}",
+      "thePlugin": "the plugin {name}",
+      "kindLabel": "Recipient",
+      "refLabel": "Which one",
+      "none": "none available"
+    },
+    "access": {
+      "receivedBy": "Received by",
+      "remove": "Remove",
+      "addRecipient": "Add",
+      "deleteValue": "Delete this value"
+    },
+    "apart": {
+      "title": "A separate value",
+      "hint": "Same name, {name}, but a value of its own for one recipient.",
+      "add": "Add the value"
+    },
+    "condition": {
+      "addTitle": "Add a condition",
+      "extendTitle": "Extend",
+      "backendKind": "Reserved for a backend’s credentials",
+      "expiryKind": "Until a date",
+      "backendHint": "Only this backend’s own process receives it, through the credentials of a profile. It does not enter the agents’ environment, and the broker never serves it.",
+      "expiryHint": "After this day nobody receives it.",
+      "forValue": "For which value",
+      "add": "Add",
+      "extend": "Extend"
+    },
+    "history": {
+      "empty": "Nobody has received or used this secret yet.",
+      "denied": "refused",
+      "mission": "mission",
+      "kind": {
+        "inject": "Received in the environment",
+        "broker": "Call made by Timon",
+        "reveal": "Value shown",
+        "create": "Created",
+        "request": "Requested",
+        "erase": "Erased",
+        "fill": "Typed into the browser"
+      }
     }
   },
   "pluginsPage": {
@@ -3644,7 +3789,6 @@
     "promptPlaceholder": "What the agent should do on each tick",
     "agent": "Agent *",
     "taskType": "Task type",
-    "cron": "Cron expression *",
     "project": "Project (slug, optional)",
     "enabled": "Enabled",
     "mcpServers": "MCP servers for each task",
@@ -3658,28 +3802,8 @@
     "updated": "Routine updated",
     "created": "Routine created",
     "failed": "Failed: {status}",
-    "toggleFailed": "Could not switch the routine on or off",
-    "deleteConfirm": "Delete this routine?",
-    "deleted": "Routine deleted",
-    "deleteFailed": "Could not delete the routine",
     "conversionFailed": "Conversion failed",
-    "workflowCreated": "Workflow created",
-    "newButton": "+ New routine",
-    "count": "{count, plural, one {# routine} other {# routines}}",
-    "empty": "No routines configured. Create one to have a cron regularly push a task into the Kanban.",
-    "disable": "Click to disable",
-    "enable": "Click to enable",
-    "next": "next: {date}",
-    "last": "last: {date}",
-    "delete": "delete",
-    "presets": {
-      "every5": "Every 5 min",
-      "hourly": "Every hour",
-      "daily9": "Daily 9am",
-      "daily2": "Daily 2am (night)",
-      "monday9": "Monday 9am",
-      "monthly": "1st of month 9am"
-    }
+    "workflowCreated": "Workflow created"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3688,37 +3812,13 @@
       "owner_cannot_use_plugin": "The account that owns this trigger is not allowed to use this plugin, so it cannot receive its events."
     },
     "title": "Triggers",
-    "subtitle": "A source — a schedule, a webhook or an internal event — runs actions: a TO DO idea, a task for an agent, a notification.",
-    "tabsLabel": "Trigger sources",
-    "tabs": {
-      "routines": "Routines",
-      "webhooks": "Webhooks",
-      "events": "Events"
-    },
-    "tabHints": {
-      "routines": "Schedules (cron): each tick runs its actions at a fixed time.",
-      "webhooks": "An outside service calls an address of Timon, signed with a secret.",
-      "events": "Something happens inside Timon: a task closes, a mission ends, an agent writes, a notification arrives."
-    },
-    "redirecting": "The Routines page is now the Routines tab of Triggers…",
+    "redirecting": "The routines now live on the Triggers page…",
     "loopback": {
-      "body": "The daemon listens on this machine only (loopback). A webhook is reachable from outside only through a tunnel or a reverse proxy you set up yourself: Timon opens nothing on its own.",
       "none": "A route without authentication only answers calls made on this machine, straight to the daemon: never expose it through a tunnel."
     },
-    "scheduleTriggers": "Schedule triggers",
-    "scheduleTriggersHint": "A schedule that creates a TO DO idea, sends a notification or hands a templated task to an agent.",
     "loading": "Loading…",
     "forbidden": "Your account cannot manage triggers (permission triggers:manage).",
     "loadFailed": "Could not load the triggers: {error}",
-    "count": "{count, plural, one {# trigger} other {# triggers}}",
-    "empty": {
-      "schedule": "No schedule trigger yet.",
-      "webhook": "No webhook yet. Create one to let a service (GitHub, GitLab, a bot…) drop work into Timon.",
-      "event": "No event trigger yet."
-    },
-    "enable": "Click to enable",
-    "disable": "Click to disable",
-    "delete": "delete",
     "deleteConfirm": "Delete the trigger \"{name}\"? Its journal goes with it.",
     "deleted": "Trigger deleted",
     "copyUrl": "Copy the webhook address",
@@ -3754,16 +3854,9 @@
       "webhook": "webhook",
       "event": "event"
     },
-    "new": {
-      "schedule": "+ New schedule trigger",
-      "webhook": "+ New webhook",
-      "event": "+ New event trigger"
-    },
     "saved": "Trigger saved",
-    "rotate": "new secret",
     "rotateConfirm": "Give \"{name}\" a new secret? The current one stops working at once: the sender must be updated.",
     "rotateFailed": "The daemon did not return a secret",
-    "rotateOutbound": "new signing secret",
     "rotateOutboundConfirm": "Give \"{name}\" a new signing secret? The receiver refuses its calls until it has the new one.",
     "scriptApproval": {
       "unapproved": "Script not approved",
@@ -3794,14 +3887,6 @@
     "editor": {
       "newTitle": "New {source} trigger",
       "editTitle": "Edit {source} trigger",
-      "steps": {
-        "source": "Source",
-        "filter": "Filter",
-        "action": "Action"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Next",
-      "back": "Back",
       "create": "Create trigger",
       "refused": "Refused by the daemon: {error}",
       "discardPrompt": "Discard your changes to this trigger?",
@@ -3813,7 +3898,6 @@
         "webhook": "GitHub issues",
         "event": "Alert on blocked tasks"
       },
-      "cron": "Cron expression *",
       "tz": "Time zone (optional)",
       "tzHint": "IANA name. Empty: the daemon's time zone.",
       "slug": "Route name *",
@@ -3943,7 +4027,6 @@
       "dry_run": "dry run"
     },
     "test": {
-      "open": "send an example",
       "title": "Send an example — {name}",
       "payload": "Payload (JSON, pasted)",
       "headers": "Headers (JSON, optional)",
@@ -3958,7 +4041,6 @@
       "done": "created ({id})"
     },
     "journal": {
-      "open": "journal",
       "title": "Journal — {name}",
       "hint": "The last calls: received, ignored by the filter, error, duplicate (replay or retry already seen)…",
       "refresh": "Refresh",
