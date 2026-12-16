@@ -397,6 +397,20 @@ export type {
   PluginSessionResponse,
 } from './contract/accounts.js';
 export type { PluginAdminErrorCode } from './contract/admin.js';
+
+/**
+ * Acting for a local account that accepted it, API 33 — `ctx.accountLinks`
+ * (`accounts:act-for`, sensitive, signed plugins only): the plugin requests a
+ * link to one account, its holder accepts it in Timon; the plugin then
+ * answers, stops, talks to and starts work for that account only, with its
+ * rights and on its own rows.
+ */
+export type {
+  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
+  PluginAccountLinkErrorCode, PluginAccountLinkEvent, PluginAccountLinkEventKind, PluginAccountLinkEventMap,
+  PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
+  PluginLinkedTaskInput,
+} from './contract/account-links.js';
 export type {
   PluginBackupArchive, PluginBackupStatus,
 } from './contract/backup.js';

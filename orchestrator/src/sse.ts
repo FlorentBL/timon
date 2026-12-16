@@ -447,6 +447,14 @@ export function sseHandler(req: Request, res: Response): void {
       writeEvent('license_changed', ev, true);
       return;
     }
+    // A link a plugin holds to act for an account moved: global stream only,
+    // to that account and to a superadmin (who sees every plugin's links).
+    // Ids and the change: the subject stays behind the route.
+    if (ev.kind === 'account_link') {
+      if (filter || !viewer || (viewer.id !== ev.userId && !viewer.isSuperadmin)) return;
+      writeEvent('account_links_changed', { kind: 'account_links_changed', event: ev.event, linkId: ev.linkId, pluginId: ev.pluginId });
+      return;
+    }
     // update_available: global stream only. It carries a public version and
     // channel, nothing more; the offer stays behind `GET /api/updates`.
     if (ev.kind === 'update_available') {

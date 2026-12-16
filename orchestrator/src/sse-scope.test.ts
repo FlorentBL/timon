@@ -509,3 +509,24 @@ test('a message between two agents reaches the global stream with both names, fo
     sa.close(); own.close();
   }
 });
+
+test('a plugin\'s account link change reaches its holder and a superadmin, ids only, never the subject', () => {
+  const holder = fakeStream({ auth: adaAuth });
+  const sa = fakeStream({ auth: adminAuth });
+  const mission = fakeStream({ missionId: adaMission, auth: adaAuth });
+  const before = [holder.chunks.length, sa.chunks.length, mission.chunks.length];
+  try {
+    const linkId = randomUUID();
+    bus.publish({ kind: 'account_link', event: 'requested', linkId, pluginId: 'relay', userId: ada.id, subject: 'peer-key-secretish', reasonCode: null });
+    bus.publish({ kind: 'account_link', event: 'accepted', linkId: randomUUID(), pluginId: 'relay', userId: admin.id, subject: 'other', reasonCode: null });
+    const own = holder.chunks.slice(before[0]).join('');
+    assert.ok(own.includes('account_links_changed') && own.includes(linkId));
+    assert.ok(!own.includes('peer-key-secretish'), 'the subject stays behind the route');
+    assert.ok(!own.includes('"accepted"'), 'another account\'s link is not hers');
+    const all = sa.chunks.slice(before[1]).join('');
+    assert.ok(all.includes(linkId) && all.includes('"accepted"'));
+    assert.equal(mission.chunks.slice(before[2]).join(''), '', 'a mission\'s stream never relays it');
+  } finally {
+    holder.close(); sa.close(); mission.close();
+  }
+});
