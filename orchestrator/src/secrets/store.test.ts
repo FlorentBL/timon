@@ -72,6 +72,18 @@ test('a renamed secret is resealed, because the name is part of the AAD', () => 
   assert.equal(readSecretValue(created.id), 'v-rename');
 });
 
+test('only a new value moves value_set_at: a note, a recipient or a rename leave it', async () => {
+  const created = createSecret({ name: 'VALUE_AGE', value: 'first', grants: [] });
+  assert.equal(created.value_set_at, created.created_at);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const noted = updateSecret(created.id, { note: 'a note', grants: ['global'] });
+  const renamed = updateSecret(created.id, { name: 'VALUE_AGE_RENAMED' });
+  assert.equal(noted.value_set_at, created.value_set_at, 'a note and a recipient do not refresh the value');
+  assert.equal(renamed.value_set_at, created.value_set_at, 'a rename reseals the same value');
+  const replaced = updateSecret(created.id, { value: 'second' });
+  assert.ok(replaced.value_set_at > created.value_set_at, 'a new value is dated');
+});
+
 test('a broker secret without a spec is refused at the write', () => {
   assert.throws(
     () => createSecret({ name: 'BROKER_NO_SPEC', value: 'v', mode: 'broker' }),

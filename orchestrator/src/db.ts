@@ -1817,6 +1817,19 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
   if (!cols.includes('created_by')) db.exec(`ALTER TABLE secrets ADD COLUMN created_by TEXT`);
 }
 
+// When the VALUE of a secret was last written (ms epoch), apart from
+// `updated_at`, which a note, a mode or a rename also move: the Secrets page
+// advises replacing a value that has not changed for a long time. A row that
+// predates the column takes its `updated_at`, the latest instant its value can
+// have been written at, so the advice never comes too early.
+{
+  const cols = (db.prepare(`PRAGMA table_info(secrets)`).all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('value_set_at')) {
+    db.exec(`ALTER TABLE secrets ADD COLUMN value_set_at INTEGER`);
+    db.exec(`UPDATE secrets SET value_set_at = updated_at WHERE value_set_at IS NULL`);
+  }
+}
+
 // M.1c / M.3 — owned tables (`docs/MULTI-USER.md` §5). NULL = system row
 // (jobs, pre-setup history): visible only with `:read:all`. Existing rows
 // are attributed at first-user setup (`assignUnownedOwnedTo`).
@@ -5426,6 +5439,8 @@ export interface SecretRow {
   note: string | null;
   created_at: number;
   updated_at: number;
+  /** When the value itself was last written; `updated_at` when unknown. */
+  value_set_at?: number | null;
 }
 
 export type SecretGrantRow = SecretGrant;
@@ -10734,7 +10749,7 @@ export const dbApi = {
   /** Every secret, grants and conditions attached — the input shape of `resolveSecretsFor`. */
   listSecrets(): SecretWithGrants[] {
     const rows = db.prepare(
-      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets ORDER BY name, id`,
+      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at FROM secrets ORDER BY name, id`,
     ).all() as SecretRow[];
     const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref, created_at FROM secret_grants`)
       .all() as (SecretGrantRow & { secret_id: string })[];
@@ -10761,7 +10776,7 @@ export const dbApi = {
 
   getSecret(id: string): SecretWithGrants | undefined {
     const row = db.prepare(
-      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets WHERE id=?`,
+      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at FROM secrets WHERE id=?`,
     ).get(id) as SecretRow | undefined;
     if (!row) return undefined;
     return { ...row, grants: this.listSecretGrants(id), conditions: this.listSecretConditions(id) };
@@ -10810,19 +10825,21 @@ export const dbApi = {
     const id = input.id ?? randomUUID();
     const at = input.at ?? Date.now();
     db.prepare(
-      `INSERT INTO secrets (id, name, value_enc, mode, broker_spec, note, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, input.name, input.value_enc, input.mode, input.broker_spec ?? null, input.note ?? null, at, at);
+      `INSERT INTO secrets (id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, input.name, input.value_enc, input.mode, input.broker_spec ?? null, input.note ?? null, at, at, at);
     // §7: unconditionally, without checking whether the ciphertext moved. Being
     // wrong here means the value just stored is the one that keeps leaking.
     invalidateRedactionCache();
     return this.getSecret(id)!;
   },
 
-  /** Partial update; `updated_at` always moves, which is what settles ties (§5.3). */
+  /** Partial update; `updated_at` always moves, which is what settles ties (§5.3).
+   *  `valueSet` says the operator wrote a new value: a rename reseals the same
+   *  value and must not make it look fresh. */
   updateSecret(
     id: string,
-    patch: { name?: string; value_enc?: string; mode?: SecretMode; broker_spec?: string | null; note?: string | null },
+    patch: { name?: string; value_enc?: string; mode?: SecretMode; broker_spec?: string | null; note?: string | null; valueSet?: boolean },
     at: number = Date.now(),
   ): SecretWithGrants | undefined {
     const before = this.getSecret(id);
@@ -10837,12 +10854,16 @@ export const dbApi = {
       patch.broker_spec !== undefined ? patch.broker_spec : before.broker_spec,
     );
     const sets: string[] = [];
-    const args: (string | null)[] = [];
+    const args: (string | number | null)[] = [];
     for (const key of ['name', 'value_enc', 'mode', 'broker_spec', 'note'] as const) {
       const value = patch[key];
       if (value === undefined) continue;
       sets.push(`${key}=?`);
       args.push(value);
+    }
+    if (patch.valueSet) {
+      sets.push('value_set_at=?');
+      args.push(at);
     }
     if (sets.length) {
       db.prepare(`UPDATE secrets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...args, at, id);

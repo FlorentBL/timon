@@ -113,6 +113,8 @@ export interface PublicSecret {
   unusable_reason?: UnusableReason;
   created_at: number;
   updated_at: number;
+  /** When the value itself was last written (ms epoch). A note, a recipient or a rename leave it. */
+  value_set_at: number;
 }
 
 export function toPublicSecret(row: SecretWithGrants): PublicSecret {
@@ -131,6 +133,7 @@ export function toPublicSecret(row: SecretWithGrants): PublicSecret {
     ...(unusable ? { unusable: true as const, unusable_reason: unusable } : {}),
     created_at: row.created_at,
     updated_at: row.updated_at,
+    value_set_at: row.value_set_at ?? row.updated_at,
   };
 }
 
@@ -518,6 +521,7 @@ export function updateSecret(id: string, patch: UpdateSecretInput): PublicSecret
     broker_spec: brokerSpec,
     note: patch.note === undefined ? current.note : patch.note,
     ...(value_enc === undefined ? {} : { value_enc }),
+    valueSet: patch.value !== undefined,
   });
 
   if (wantedScopes) {
