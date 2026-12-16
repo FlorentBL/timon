@@ -10,5 +10,6 @@ export function selectA11yBackend(platform: NodeJS.Platform, exec: Exec): A11yBa
   if (platform === 'darwin') return darwinA11yBackend(exec);
   if (platform === 'win32') return win32A11yBackend(exec);
   if (platform === 'linux') return linuxA11yBackend(exec);
-  return { probe: async () => 'unsupported', tree: async () => { throw new A11yError('failed', 'Unsupported platform.'); }, act: async () => { throw new A11yError('failed', 'Unsupported platform.'); } };
+  const unsupported = async () => { throw new A11yError('failed', 'Unsupported platform.'); };
+  return { probe: async () => 'unsupported', tree: unsupported, prepareTarget: unsupported, act: unsupported };
 }

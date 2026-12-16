@@ -184,6 +184,12 @@ function anthropicHost(url) {
     }
 }
 
+/** Whether a launch with environment `env` talks to another endpoint than Anthropic's own API. */
+export function thirdPartyEndpoint(env, inherited = process.env) {
+    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
+    return !!base && !anthropicHost(base);
+}
+
 /**
  * Tool search off on any endpoint that is not Anthropic's own. With it on, the CLI declares MCP
  * tools as deferred and sends their schema as a `tool_reference` block once `ToolSearch` selects
@@ -193,12 +199,23 @@ function anthropicHost(url) {
  * value the profile sets itself is kept.
  */
 export function withToolSearchEnv(env, inherited = process.env) {
-    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
-    if (!base || anthropicHost(base))
+    if (!thirdPartyEndpoint(env, inherited))
         return env;
     if (env && typeof env[TOOL_SEARCH_ENV] === 'string')
         return env;
     return { ...(env ?? {}), [TOOL_SEARCH_ENV]: 'false' };
+}
+
+/**
+ * The toolset Timon's `timon` server lists for a launch with environment `env` (after
+ * `withToolSearchEnv`). With tool search off, every one of its ~160 tool schemas reaches the model
+ * in full at each request, on endpoints that are mostly small-window models (GLM, Kimi, a local
+ * server): the core set then, the rest opened on demand with `tool_get`. With tool search on, the
+ * CLI already defers them and the core would only add a step. On these endpoints an opened tool is
+ * callable from the next turn, not this one: `tool_get`'s answer says so.
+ */
+export function claudeToolset(env) {
+    return env?.[TOOL_SEARCH_ENV] === 'false' ? 'core' : 'full';
 }
 
 /** What the core reads about this provider (C1, C2); why its values are what they are: `profile.js`. */
@@ -334,7 +351,9 @@ function answerHostRequest(io, requestId, answer) {
     }
 }
 
-async function buildArgs(opts, thinkingArgs) {
+/** `endpoint`: what the launch's environment says of its API (`toolset`, `thirdParty`), read by `buildSpawn`. */
+async function buildArgs(opts, thinkingArgs, endpoint) {
+ const toolset = endpoint.toolset;
  const cfg = opts.cfg;
  const scratch = await services.scratch.mission(opts);
  scratch.writeFile('system-prompt.md', appendedSystemPrompt(opts));
@@ -346,7 +365,7 @@ async function buildArgs(opts, thinkingArgs) {
  const mode = cfg.permission_mode ?? 'auto';
  const unguarded = mode === 'bypassPermissions';
  const prompts = opts.timonMcp !== false && !unguarded;
- const plan = await services.mcp(opts, { permissionPrompt: prompts });
+ const plan = await services.mcp(opts, { permissionPrompt: prompts, ...(toolset === 'core' ? { toolset } : {}) });
  args.push('--allowedTools', [...new Set([...(cfg.allowed_tools ?? []), ...plan.preApprovedTools])].join(','));
  // MCP children inherit the mission token. It must never enter argv; user secrets live in a private file.
  const roles = ['user', 'forms', 'timon', 'grepai', 'browser', 'chrome', 'computer'];
@@ -383,8 +402,11 @@ async function buildArgs(opts, thinkingArgs) {
    : {};
  // `--disallowedTools` hides the tools of an excluded claude.ai connector but not its server
  // instructions, which are sent in every request (#318). Claude Code's only switch is all-or-nothing
- // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector.
- const settings = { ...(guard ?? {}), ...permissions, ...(plan.allAccountConnectorsExcluded ? { disableClaudeAiConnectors: true } : {}) };
+ // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector,
+ // or when the model is not Anthropic's (`endpoint.thirdParty`): the account's mail, files and chats are not
+ // handed to another vendor's model, and their schemas, never deferred there, do not fill its window.
+ const cutConnectors = plan.allAccountConnectorsExcluded || endpoint.thirdParty;
+ const settings = { ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}) };
  if (Object.keys(settings).length && platform === 'win32') {
    scratch.writeFile('write-guard-settings.json', JSON.stringify(settings));
    args.push('--settings', scratch.resolve('write-guard-settings.json'));
@@ -458,19 +480,6 @@ const legacy = {
     },
     async buildSpawn(opts, profile) {
         const thinking = claudeThinking(opts.cfg.reasoningEffort, await services.modelReasoning(profile, opts.cfg.model));
-        const args = opts.minimalContext ? minimalArgs(opts, await services.scratch.mission(opts)) : await buildArgs(opts, thinking.args);
-        if (opts.resumeSession)
-            args.push('--resume', opts.resumeSession);
-        // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
-        if (opts.resumeSession && opts.resumeAt)
-            args.push('--resume-session-at', opts.resumeAt, '--fork-session');
-        if (opts.memoryDir)
-            args.push('--add-dir', opts.memoryDir);
-        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
-        // classifier treat a scratch file there like one in the project instead of asking.
-        if (opts.tmpDir)
-            args.push('--add-dir', opts.tmpDir);
-        args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but
         // not update: for a fenced launch it moves into the account's folder first (`account-keychain.js`).
@@ -499,17 +508,35 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
+        // A minimal-context launch (a tool-free sub-agent) runs on the subscription only, with no tool and no MCP server.
+        const spawnEnv = opts.minimalContext ? {
+            ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+            ...(opts.maxOutputTokensPerRequest !== undefined ? {
+                CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
+            } : {}),
+        } : withToolSearchEnv(withThinkingEnv(env, thinking.env));
+        // After the environment: the endpoint it names decides the toolset of the `timon` server and the connectors.
+        const args = opts.minimalContext
+            ? minimalArgs(opts, await services.scratch.mission(opts))
+            : await buildArgs(opts, thinking.args, { toolset: claudeToolset(spawnEnv), thirdParty: thirdPartyEndpoint(spawnEnv) });
+        if (opts.resumeSession)
+            args.push('--resume', opts.resumeSession);
+        // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
+        if (opts.resumeSession && opts.resumeAt)
+            args.push('--resume-session-at', opts.resumeAt, '--fork-session');
+        if (opts.memoryDir)
+            args.push('--add-dir', opts.memoryDir);
+        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
+        // classifier treat a scratch file there like one in the project instead of asking.
+        if (opts.tmpDir)
+            args.push('--add-dir', opts.tmpDir);
+        args.push(...extraDirArgs(opts.extraDirs, platform).args);
         return {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
             ...(opts.minimalContext && opts.outputSchema ? { structuredOutputTool: STRUCTURED_OUTPUT_TOOL } : {}),
-            env: opts.minimalContext ? {
-                ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
-                ...(opts.maxOutputTokensPerRequest !== undefined ? {
-                    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
-                } : {}),
-            } : withToolSearchEnv(withThinkingEnv(env, thinking.env)),
+            env: spawnEnv,
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },

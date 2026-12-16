@@ -136,6 +136,15 @@ function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }
     return new NativeComputerError(apiError('computer_screen_locked', 'The screen is locked, asleep or taken by another user\'s session, so this action was refused. '
       + 'Stop now and tell the user: they must unlock it themselves. Never try to unlock it, wake it with the keyboard or type a password; wait until the user says it is ready.'), 409);
   }
+  if (code === 'computer_capture_isolation_unavailable') {
+    return new NativeComputerError(apiError('computer_capture_isolation_unavailable', 'An isolated capture of that window is unavailable.'), 503);
+  }
+  if (code === 'computer_capture_target_changed') {
+    return new NativeComputerError(apiError('computer_capture_target_changed', 'The captured window is no longer under that point. Bring it to the front and take a new screenshot.'), 409);
+  }
+  if (code === 'computer_action_target_changed') {
+    return new NativeComputerError(apiError('computer_action_target_changed', 'The target of the confirmed action changed or the approval expired. Inspect the window and request a new confirmation.'), 409);
+  }
   if (code === 'computer_unavailable') {
     // The reason is the only thing read from the desktop's text: a closed list, never echoed as is.
     const reason = (message ? /unavailable: ([a-z-]+)/.exec(message)?.[1] : undefined) ?? null;
@@ -249,7 +258,9 @@ export async function callNativeComputer(
 ): Promise<unknown> {
   const provider = readComputerProvider(options.home);
   if (!provider) throw new NativeComputerError(apiError('computer_unavailable', `${NO_DESKTOP} Ask the user to open it.`), 503);
-  const typed = typeof args.text === 'string' ? [args.text] : [];
+  const entered = (command === 'prepare_action' || command === 'confirmed_action') && args.args && typeof args.args === 'object'
+    ? args.args as Record<string, unknown> : args;
+  const typed = [entered.text, entered.value].filter((value): value is string => typeof value === 'string');
   let response: Response;
   try {
     response = await fetch(`${provider.origin}/command`, {

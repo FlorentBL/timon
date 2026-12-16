@@ -18,8 +18,8 @@ const TREE: A11yRawNode[] = [
 ];
 
 const windows = [
-  { id: '10:1', title: 'Form', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true },
-  { id: '20:1', title: 'Inbox', app: 'Mail', bundle: 'com.apple.mail', focused: false },
+  { id: '10:1', title: 'Form', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, pid: 10, bounds: TREE[0]!.bounds },
+  { id: '20:1', title: 'Inbox', app: 'Mail', bundle: 'com.apple.mail', focused: false, pid: 20 },
 ];
 const FRONT = { bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit' };
 
@@ -28,7 +28,8 @@ function setup(allowed: readonly string[] = ['TextEdit'], overrides: Partial<Com
   const calls: SystemCommand[] = [];
   const service = new ComputerUseService({
     platform: 'darwin', env: {}, display: () => display, cursor: () => ({ x: 0, y: 0 }),
-    capture: async () => Buffer.from([0xff, 0xd8]), screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
+    capture: async () => Buffer.from([0xff, 0xd8]), captureIsolated: async () => Buffer.from([0xff, 0xd8]),
+    screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
     a11y: backend,
     exec: async (command) => {
       calls.push(command);
@@ -60,11 +61,11 @@ test('a11y_tree reads the foreground window, with ids, normalised roles and boun
   assert.equal('focused' in field, false);
 });
 
-test('bounds follow the last screenshot', async () => {
+test('bounds follow the last isolated window screenshot', async () => {
   const { run } = setup();
   await run('screenshot', { maxWidth: 720 });
   const tree = await run('a11y_tree') as ReturnType<typeof buildTree>;
-  assert.deepEqual(tree.nodes[2]!.bounds, { x: 60, y: 35, width: 100, height: 10 });
+  assert.deepEqual(tree.nodes[2]!.bounds, { x: 36, y: 36, width: 360, height: 36 });
 });
 
 test('query keeps the hits and their ancestors, whatever the case', async () => {

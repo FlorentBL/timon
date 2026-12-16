@@ -1754,6 +1754,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS mission_prelude_fold (
   updated_at INTEGER NOT NULL
 )`);
 
+// The tools the `timon` MCP server lists for a mission served its core toolset
+// (`bin/mcp-toolset.mjs`), in the order listed: a JSON array of tool names. The
+// server dies with its CLI (an idle reap, a new process per turn) while the
+// conversation goes on, and its history names the tools `tool_get` opened: the
+// next process replays this list instead of starting again from the core. Kept
+// for the mission's whole life (it can be resumed after it ended); its own table
+// so that it never reaches an API answer read with `SELECT *` on `missions`.
+db.exec(`CREATE TABLE IF NOT EXISTS mission_mcp_toolset (
+  mission_id TEXT PRIMARY KEY REFERENCES missions(id) ON DELETE CASCADE,
+  names TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+
 // Phase M.1 — accounts and sessions. Additive: CREATE TABLE IF NOT EXISTS so a
 // database that already has everything else keeps working. `is_superadmin` is a
 // flag, not a role (`docs/MULTI-USER.md` §3). Sessions store a hash of the
@@ -4400,6 +4413,11 @@ const upsertPreludeFoldStmt = db.prepare(
      version = excluded.version, up_to = excluded.up_to, state = excluded.state, updated_at = excluded.updated_at`,
 );
 const getPreludeFoldStmt = db.prepare(`SELECT version, up_to, state FROM mission_prelude_fold WHERE mission_id = ?`);
+const upsertMcpToolsetStmt = db.prepare(
+  `INSERT INTO mission_mcp_toolset (mission_id, names, updated_at) VALUES (?, ?, ?)
+   ON CONFLICT(mission_id) DO UPDATE SET names = excluded.names, updated_at = excluded.updated_at`,
+);
+const getMcpToolsetStmt = db.prepare(`SELECT names FROM mission_mcp_toolset WHERE mission_id = ?`);
 const markZombieFailedStmt = db.prepare(
   `UPDATE missions SET status = 'failed', ended_at = ?, exit_code = -1,
                        interrupted_reason = COALESCE(interrupted_reason, 'crash')
@@ -7952,6 +7970,20 @@ export const dbApi = {
   },
   setMissionPreludeFold(missionId: string, version: number, upTo: number, state: string): void {
     upsertPreludeFoldStmt.run(missionId, version, upTo, state, Date.now());
+  },
+  /** The tools the `timon` MCP server listed for a mission, in order; null when it never opened one. */
+  getMissionMcpToolset(missionId: string): string[] | null {
+    const row = getMcpToolsetStmt.get(missionId) as { names: string } | undefined;
+    if (!row) return null;
+    try {
+      const names: unknown = JSON.parse(row.names);
+      return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : null;
+    } catch {
+      return null;
+    }
+  },
+  setMissionMcpToolset(missionId: string, names: readonly string[]): void {
+    upsertMcpToolsetStmt.run(missionId, JSON.stringify(names), Date.now());
   },
   /** The newest `limit` rows of a mission's chat view, oldest first (bounded
    *  SSE replay): no per-token noise, only the last `init` / `rate_limit_event`. */

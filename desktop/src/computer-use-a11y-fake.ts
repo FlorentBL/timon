@@ -14,6 +14,20 @@ export function createFakeA11yBackend(initial: Record<string, A11yRawNode[]>, pr
   const trees = new Map(Object.entries(initial));
   const acts: A11yActArgs[] = [];
   const reads: A11yTreeArgs[] = [];
+  const identities = new WeakMap<A11yRawNode, string>();
+  let nextIdentity = 0;
+  function resolve(windowId: string, path: string): A11yRawNode {
+    const nodes = trees.get(windowId)?.filter((candidate) => candidate.path === path);
+    if (nodes?.length !== 1) throw new A11yError('stale', 'No unique element.');
+    return nodes[0]!;
+  }
+  function identity(node: A11yRawNode): string {
+    const existing = identities.get(node);
+    if (existing) return existing;
+    const id = String(++nextIdentity);
+    identities.set(node, id);
+    return id;
+  }
   return {
     acts, reads,
     setTree: (windowId, nodes) => { trees.set(windowId, nodes); },
@@ -25,9 +39,10 @@ export function createFakeA11yBackend(initial: Record<string, A11yRawNode[]>, pr
       const kept = nodes.filter((node) => node.path.split('.').length - 1 < args.maxDepth);
       return { truncated: kept.length > args.maxNodes || kept.length < nodes.length, nodes: kept.slice(0, args.maxNodes) };
     },
+    prepareTarget: async ({ windowId, path }) => identity(resolve(windowId, path)),
     act: async (args) => {
-      const node = trees.get(args.windowId)?.find((candidate) => candidate.path === args.path);
-      if (!node) throw new A11yError('stale', 'No such element.');
+      const node = resolve(args.windowId, args.path);
+      if (args.approval && args.approval.identity !== identity(node)) throw new A11yError('target_changed', 'The element changed.');
       if (!node.actions.includes(args.action)) throw new A11yError('unsupported', 'That element cannot do this.', node.actions as A11yActArgs['action'][]);
       acts.push(args);
     },

@@ -29,6 +29,27 @@ An agent sees each tool under its server's name, in a shape chosen by its CLI:
 
 It is the same tool either way. When you write a prompt or a skill, the short name (`kanban_plan`, `question`) is enough: the agent finds it in its own list.
 
+## Using Timon tools with a small context window
+
+To leave more room for conversation and files, select your local model in [Pi](pi.md#models). If your server supports the **Anthropic** protocol, you can also [add it as a compatible endpoint](add-a-provider.md#from-settings). In either setup, Timon starts with a small set of tool definitions called the **core**.
+
+| Backend | When Timon uses the core toolset |
+| --- | --- |
+| Pi | Every mission. Timon also uses shorter tool descriptions and schemas when Pi reports a context window of 32,768 tokens or less for the selected model. |
+| Claude Code | When the profile launches with `ENABLE_TOOL_SEARCH=false`. Timon sets this by default for non-Anthropic endpoints, including local servers, Z.ai and Kimi. With Tool Search enabled, Claude Code discovers tools through its own search. |
+
+A Kanban task starts with the **task** core for work such as closing the task, messaging agents and reading skills. Other missions use the **chat** core, which also includes tools for planning tasks and delegating missions. Timon also loads tools explicitly allowed by name and leaves out denied tools.
+
+For example, ask “Check Timon's memory and CPU limits.” The agent can find and open the tool itself.
+
+1. `tool_list` with `{"keyword":"health"}` searches Timon's tools. A family name such as `kanban` lists that group. With no keyword it lists all available families and marks loaded tools with `(open)`.
+2. `tool_get` with `{"names":["health"]}` loads `health` and returns its full instructions. The agent can request several names together or a whole family with `{"names":["family:kanban"]}`. To save context, request only the names needed for the next step.
+3. The agent calls `health` under the usual permissions. **Pi** can continue automatically in the same Timon turn. **Claude Code** may need the next turn to see the tool. If the agent pauses with a progress note, reply “Continue with the tools you just opened.”
+
+Timon remembers the tools opened in this mission, even after its CLI restarts. A new mission or a fork starts with its own initial set.
+
+Other backends keep their usual discovery methods. Antigravity receives a compact catalogue with all the Timon tool names. Codex and Grok search the full catalogue themselves.
+
 ## The `timon` server
 
 Whatever the `timon` command does in a terminal, a tool of the same name does for an agent: `timon agent update` is `agent_update`, `timon skill put` is `skill_put`, and so on. This is what lets an agent work on an install where the `timon` command is not on the PATH, such as the desktop app. Only the commands that read or change secrets, licences, the service, users and groups, and local files (`plugin add`, `app`, `import`) have no tool.
@@ -537,6 +558,14 @@ These tools were called `ask_user` and `ask_series_plan`, on a server named `tim
 ## Permission cards are not a tool
 
 The Allow / Deny card that appears when an agent wants to run something sensitive is raised by the backend, not chosen by the agent. How it behaves depends on the backend: see [Agents](agents.md#skills-and-tools).
+
+Some `timon` tools never raise a card, whatever the backend, in the **Default**, **Accept edits** and **Auto** modes (**Bypass** asks nothing anyway), on a mission nobody watches too:
+
+- the tools that only read: `kanban_list`, `kanban_get`, `mission_status`, `mission_wait`, `mission_search`, `trace_get`, `project_list`, `skill_list`, `workflow_list`, `pipeline_list`, `mcp_server_get`, `docs_read` and the others of the same kind. Timon answers each one only with what the agent's account may see, and an MCP server's secrets come back masked;
+- `kanban_mark_as_done` and `kanban_mark_as_failed`, which close only the agent's own task;
+- the cheap writes and the proposals you settle yourself: Kanban tasks and ideas, chat messages and cards, the proposals to rearrange your screen or open a page, `terminal_propose`, `secret_request`.
+
+`doctor`, which runs programs on your machine, and `project_integration_get`, whose check runs `gh`, still ask. So do the reads of agents, memory and skills (`agent_list`, `agent_doc_get`, `memory_search`, `memory_show`, `skill_get`…), as well as the tools that create, change or delete agents, projects, skills or MCP servers, and `mission_spawn`. An agent's own **Denied tools** still refuse any of these. To let agents call another server's tools without a card, list them in **MCP tools allowed without asking** ([Skills and tools](agents.md#skills-and-tools)).
 
 When the request is a one-line shell command and your account may open a terminal, the card reads like a command request: "*agent* asks to run a command", the agent's description of it, then the command alone on its line with a copy button, instead of the raw input of the call. Besides **Allow**, **Always allow** (with what it covers) and **Deny**, it offers **Paste into a terminal**, which refuses the command to the agent and types it, without Enter, in the terminal of the mission's project, for you to run. For a command Timon forbids to every agent (see the list under **Allow** above), the card offers no Allow at all; when you cannot open a terminal, the agent is refused it without a card and names the command in its report.
 

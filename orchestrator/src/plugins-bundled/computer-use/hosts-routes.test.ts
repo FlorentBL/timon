@@ -13,10 +13,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { dbApi } from '../../db.js';
+import { config, setConfig } from '../../config/load.js';
 import { agentConfig, agentDir } from '../../paths.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { issuePairingCode, redeemPairingCode } from '../../users/devices.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
+import { listPending, resolvePermission } from '../../permissions.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { registerComputerRoutes } from './routes.js';
 import { getHost, resetHostsForTests, setHostTimingForTests } from './hosts.js';
@@ -119,8 +121,15 @@ test('next answers 204 when nothing arrives', async () => {
   assert.equal((await call('GET', '/hosts/next?wait=0', 'mac')).status, 204);
 });
 
-test('an agent aimed at a host sends its command through the host\'s queue and gets the answer', async () => {
+test('a remote click reaches the host queue only with an explicit rule', async (t) => {
   await hello();
+  const denied = await call('POST', '/click', 'remote', { x: 3, y: 4 });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.code, 'computer_action_denied');
+  assert.equal((await call('GET', '/hosts/next?wait=0', 'mac')).status, 204);
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'click', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
   const poll = call('GET', '/hosts/next?wait=5', 'mac');
   const sent = call('POST', '/click', 'remote', { x: 3, y: 4 });
   const next = await poll;
@@ -141,7 +150,10 @@ test('an agent aimed at a host sends its command through the host\'s queue and g
   assert.equal((await call('POST', '/hosts/result', 'mac', { id: randomUUID(), ok: true, result: {} })).status, 404);
 });
 
-test('commands go one at a time, in order', async () => {
+test('commands go one at a time, in order', async (t) => {
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'key', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
   const first = call('POST', '/key', 'remote', { keys: 'a' });
   const second = call('POST', '/key', 'remote', { keys: 'b' });
   const one = await call('GET', '/hosts/next?wait=5', 'mac');
@@ -153,6 +165,36 @@ test('commands go one at a time, in order', async () => {
   assert.equal(two.json.args.keys, 'b');
   await call('POST', '/hosts/result', 'mac', { id: two.json.id, ok: true, result: 2 });
   assert.deepEqual([(await first).json.result, (await second).json.result], [1, 2]);
+});
+
+test('a remote confirmation presents the host window and returns a stale-target refusal from that host', async () => {
+  const args = { keys: 'Space' };
+  const approval = randomUUID();
+  const poll = call('GET', '/hosts/next?wait=5', 'mac');
+  const sent = call('POST', '/key', 'remote', args);
+  const next = await poll;
+  assert.equal(next.json.command, 'prepare_action');
+  assert.deepEqual(next.json.args, { command: 'key', args });
+  await call('POST', '/hosts/result', 'mac', { id: next.json.id, ok: true, result: { approval, application: 'Notes', window: 'Draft', windowId: '22:3' } });
+
+  let card = listPending().find((entry) => entry.tool_name === 'computer_key');
+  for (let attempt = 0; !card && attempt < 50; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    card = listPending().find((entry) => entry.tool_name === 'computer_key');
+  }
+  assert.ok(card);
+  assert.deepEqual(card.input, { machine: 'Alice Mac', application: 'Notes', window: 'Draft', windowId: '22:3', keys: 'Space' });
+  assert.equal((await call('GET', '/hosts/next?wait=0', 'mac')).status, 204);
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), true);
+  const confirmed = await call('GET', '/hosts/next?wait=5', 'mac');
+  assert.equal(confirmed.json.command, 'confirmed_action');
+  assert.deepEqual(confirmed.json.args, { command: 'key', args, approval });
+  await call('POST', '/hosts/result', 'mac', {
+    id: confirmed.json.id, ok: false, status: 409, code: 'computer_action_target_changed', message: 'The target changed.',
+  });
+  const refused = await sent;
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json.code, 'computer_action_target_changed');
 });
 
 test('the host\'s refusal is relayed with its status and code, and the typed text is scrubbed', async () => {
