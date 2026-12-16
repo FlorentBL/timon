@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * The account links as lists of rows: a person's own, in their account
- * settings ("Plugins acting for you"), and one plugin's for every account, in
+ * The account links as lists of rows: a person's own, in Settings › Security
+ * ("Linked plugins"), and one plugin's for every account, in
  * that plugin's rights. Each row opens the core's dialog for the link; ending
  * a link is the row's one action.
  */
@@ -191,7 +191,8 @@ export function AccountLinksSettings(): ReactElement {
   const labels = usePluginLabels(true);
   const [answerError, setAnswerError] = useState<string | null>(null);
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto px-5 pb-8 pt-4 md:px-8 md:pt-5" data-account-links-settings>
+    // A tab of Settings › Security: the dialog's tab panel brings the padding and the scroll.
+    <div className="flex flex-col gap-4" data-account-links-settings>
       <ProviderSection title={t('accountLinks.settings.title')} className="max-w-3xl">
         {links === null && !error
           ? <p role="status" className="m-0 px-3 py-2.5 text-[13px] text-muted-foreground">{t('accountLinks.dialog.loading')}</p>

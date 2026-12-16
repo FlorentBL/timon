@@ -790,7 +790,6 @@
     "account": "Account",
     "profile": "Profilo",
     "license": "Licenza",
-    "pluginLinks": "Plugin che agiscono per te",
     "pluginLinksWaiting": "{count, plural, one {# richiesta in attesa} other {# richieste in attesa}}"
   },
   "profile": {

@@ -580,7 +580,6 @@
     "account": "Compte",
     "profile": "Profil",
     "license": "Licence",
-    "pluginLinks": "Plugins qui agissent pour vous",
     "pluginLinksWaiting": "{count, plural, one {# demande en attente} other {# demandes en attente}}"
   },
   "profile": {
@@ -1355,6 +1354,7 @@
       "network": "Accès & réseau",
       "system": "Système",
       "secrets": "Secrets",
+      "security": "Sécurité",
       "plugins": "Plugins"
     },
     "tab": {
@@ -1403,7 +1403,6 @@
       "system": {
         "installation": "Installation",
         "updates": "Mises à jour",
-        "security": "Sécurité",
         "backup": "Sauvegardes et corbeille",
         "diagnostics": "Journaux et rétention",
         "desktop": "Application desktop",
@@ -1412,6 +1411,10 @@
       "secrets": {
         "vault": "Coffre",
         "connections": "Connexions"
+      },
+      "security": {
+        "isolation": "Isolation des missions",
+        "account-links": "Plugins liés"
       }
     }
   },
@@ -1469,7 +1472,6 @@
       "system": {
         "installation": "version à propos installation service daemon tâche launchagent systemd chemin données dossier journal log port export import sauvegarde mise à jour",
         "updates": "mise à jour mettre à jour nouvelle version vérifier télécharger installeur notes changelog automatique",
-        "security": "sécurité isolation clôture bac à sable confinement landlock seatbelt mission sockets unix docker ssh agent exception imposer",
         "backup": "sauvegarde sauvegardes archive nuit restaurer garder rétention jours corbeille agent supprimé récupérer annuler purger backup trash",
         "diagnostics": "diagnostic journaux logs débogage divers infra dépannage",
         "desktop": "désinstaller supprimer retirer electron application",
@@ -1478,6 +1480,10 @@
       "secrets": {
         "vault": "clés api jetons tokens mots de passe identifiants coffre variables environnement",
         "connections": "connexions plugins services passerelle url clé api approbation réseau"
+      },
+      "security": {
+        "isolation": "sécurité isolation clôture bac à sable confinement landlock seatbelt mission sockets unix docker ssh agent exception imposer",
+        "account-links": "plugins qui agissent pour vous agir en mon nom compte lien lié autorisation autoriser demande accepter révoquer délier"
       }
     },
     "rowKeywords": {
