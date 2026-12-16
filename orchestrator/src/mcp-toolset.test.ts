@@ -106,6 +106,8 @@ test('every tool of the catalogue belongs to one of the 15 families', () => {
   assert.equal(toolset.familyOf('project_create'), 'project');
   assert.equal(toolset.familyOf('terminal_propose'), 'ui');
   assert.equal(toolset.familyOf('timon_http_call'), 'secret');
+  assert.equal(toolset.familyOf('subagent_run'), 'mission');
+  assert.ok(!toolset.CORE_CHAT.includes('subagent_run'), 'a sub-agent run is opened on demand');
 });
 
 test(`the core lists fit their budgets (task ${TASK_CORE_BUDGET} B, compact ${TASK_CORE_COMPACT_BUDGET} B, chat ${CHAT_CORE_BUDGET} B)`, async () => {

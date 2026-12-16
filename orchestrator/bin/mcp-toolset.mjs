@@ -59,7 +59,7 @@ export const FAMILIES = Object.freeze([
   { id: 'kanban', d: 'Kanban tasks, series, worktrees, pull requests', prefixes: ['kanban_', 'series_', 'worktree_', 'pr_'] },
   { id: 'todo', d: 'a project\'s TO DO notebook', prefixes: ['project_todo_'] },
   { id: 'agent', d: 'agents, their docs, their inbox', prefixes: ['agent_'] },
-  { id: 'mission', d: 'missions and their traces', prefixes: ['mission_', 'trace_'], names: ['stop_scope'] },
+  { id: 'mission', d: 'missions, their traces, tool-free sub-agents', prefixes: ['mission_', 'trace_'], names: ['stop_scope', 'subagent_run'] },
   { id: 'project', d: 'projects and workspaces', prefixes: ['project_'], names: ['workspace_list'] },
   { id: 'memory', d: 'memory rules and search', prefixes: ['memory_'] },
   { id: 'skill', d: 'skills and their attachments', prefixes: ['skill_'] },
