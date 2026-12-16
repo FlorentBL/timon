@@ -88,6 +88,21 @@ test('every route refuses an anonymous caller, the daemon token, a mission\'s to
   assert.equal(getAccountLinkRow(link.id)?.state, 'pending', 'nothing changed');
 });
 
+test('a page of another site cannot answer or end a link with the holder\'s cookie', async () => {
+  const link = request(bob.user.id);
+  const crossSite = { ...bob.headers, 'sec-fetch-site': 'cross-site' };
+  // No Sec-Fetch-Site: the Origin is compared to the host the request reached (127.0.0.1 here).
+  const foreignOrigin = { cookie: bob.headers.cookie, origin: 'https://evil.example' };
+  for (const headers of [crossSite, foreignOrigin]) {
+    for (const action of ['accept', 'decline', 'revoke']) {
+      const res = await call(`${BASE}/${link.id}/${action}`, 'POST', headers);
+      assert.equal(res.status, 403, action);
+      assert.equal(((await res.json()) as { code?: string }).code, 'cross_site_refused', action);
+    }
+  }
+  assert.equal(getAccountLinkRow(link.id)?.state, 'pending', 'the consent stays with a click on this machine');
+});
+
 test('a person lists their own links; only a superadmin lists everyone\'s', async () => {
   const bobs = request(bob.user.id);
   const adas = request(ada.user.id);
