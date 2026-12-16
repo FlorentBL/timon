@@ -121,3 +121,39 @@ test('a window without a system title bar keeps a strip to move it by, and only 
   assert.doesNotMatch(waitingPage('en', 'dark', 'service'), /class="drag"/);
   assert.ok(decodeURIComponent(waitingUrl('en', 'dark', 'failed', false, false, true)).includes('class="drag"'), 'the failure page too');
 });
+
+test('a window reopening on a chat keeps the place of its input area, empty, the card above it', () => {
+  for (const scheme of ['dark', 'light'] as const) {
+    for (const step of ['verifying', 'service', 'interface'] as const) {
+      const html = waitingPage('en', scheme, step, false, false, true, false, true);
+      assert.match(html, /<div class="composer" aria-hidden="true"><\/div>/, `${scheme} ${step}`);
+      assert.match(html, /\.composer\{position:fixed;bottom:16px;[^}]*width:min\(768px,calc\(100vw - 32px\)\)/);
+      assert.match(html, /\.card\{bottom:128px\}/, 'the card never covers it, in a small window either');
+    }
+  }
+  // Nothing of the kind where the window does not open on a conversation.
+  assert.doesNotMatch(waitingPage('en', 'dark', 'service'), /composer/);
+  assert.doesNotMatch(waitingPage('en', 'dark', 'service', false, true, false, false, true), /composer/, 'the onboarding comes next');
+  assert.doesNotMatch(waitingPage('en', 'dark', 'service', true, false, false, false, true), /class="composer"/, 'a restart');
+  assert.doesNotMatch(waitingPage('en', 'dark', 'failed', false, false, false, false, true), /class="composer"/, 'a failure');
+});
+
+test('the early frame shows nothing private: no script, nothing remote, no text but its own steps', () => {
+  for (const scheme of ['dark', 'light'] as const) {
+    const html = waitingPage('en', scheme, 'verifying', false, false, true, false, true);
+    assert.doesNotMatch(html, /<script|src=|href=|url\(/);
+    // Every word on the page is the shell's own copy: the frame is built from the language and the colour scheme only.
+    const text = html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '\n').split('\n').map((s) => s.trim()).filter(Boolean);
+    assert.deepEqual(text, ['Timon', 'Starting Timon…', 'Checking the installation…', 'Service', 'Interface',
+      text[5]!]);
+    assert.match(text[5]!, /antivirus/);
+  }
+});
+
+test('only the chat route draws the input area', async () => {
+  const { isChatRoute } = await import('./waiting-page.js');
+  assert.equal(isChatRoute('http://127.0.0.1:3100/chat?agent=sable&mission=m1'), true);
+  assert.equal(isChatRoute('http://127.0.0.1:3100/'), false);
+  assert.equal(isChatRoute('http://127.0.0.1:3100/chatter'), false);
+  assert.equal(isChatRoute('not a url'), false);
+});

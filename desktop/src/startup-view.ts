@@ -1,6 +1,6 @@
 import { request } from 'node:http';
 import { RELOAD_BUDGET_MS, RELOAD_DELAY_MS } from './window-load.js';
-import { waitingUrl, type WaitingStep } from './waiting-page.js';
+import { isChatRoute, waitingUrl, type WaitingStep } from './waiting-page.js';
 
 /** The slice of BrowserWindow the view drives. */
 export interface ViewTarget {
@@ -74,7 +74,7 @@ export class StartupView {
   private show(step: WaitingStep): void {
     this.state = step;
     if (this.target.isDestroyed()) return;
-    void this.target.loadURL(waitingUrl(this.deps.locale(), this.deps.scheme(), step, this.restarting !== null, this.deps.firstRun === true, this.deps.frameless === true, this.deps.updated?.() === true)).catch(() => { /* superseded navigation */ });
+    void this.target.loadURL(waitingUrl(this.deps.locale(), this.deps.scheme(), step, this.restarting !== null, this.deps.firstRun === true, this.deps.frameless === true, this.deps.updated?.() === true, isChatRoute(this.url))).catch(() => { /* superseded navigation */ });
   }
 
   /** First paint: the service is being started. */
