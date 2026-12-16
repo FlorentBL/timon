@@ -58,16 +58,13 @@ function EngineLine({ engine, cua }: { engine: ComputerEngine; cua: ComputerSetu
   const name = onCua
     ? (cua?.version ? t('computerSetup.engineCua', { version: cua.version }) : t('computerSetup.engineCuaNoVersion'))
     : t('computerSetup.engineLegacy');
-  // Installed and recent enough, yet not driving: it did not answer, and the next action starts it again.
-  const cuaDown = !onCua && !!cua?.installed && cua.versionOk;
+  // Why an installed Cua Driver is not driving is the Cua block's own line (`cuaEngine`): not repeated here.
   return (
     <div data-computer-engine={engine} className="mt-1.5 rounded-md bg-card px-2.5 py-1.5 dark:bg-background/70">
       <div className="text-[12.5px]">
         <span className="text-muted-foreground">{t('computerSetup.engine')}</span> <span className="font-medium">{name}</span>
       </div>
-      {!onCua && <p className="text-[11.5px] text-muted-foreground">{t('computerSetup.engineLegacyHint')}</p>}
-      {cuaDown && <p className="text-[11.5px] text-muted-foreground" data-computer-engine-down>{t('computerSetup.engineCuaDown')}</p>}
-    </div>
+      {!onCua && <p className="text-[11.5px] text-muted-foreground">{t('computerSetup.engineLegacyHint')}</p>}    </div>
   );
 }
 

@@ -313,7 +313,7 @@ test('the card names the engine in use before any task, and the legacy one says 
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseSetupView } = await import('./computer-use-setup');
     const cua = (extra: Partial<NonNullable<ComputerSetup['cua']>>): NonNullable<ComputerSetup['cua']> =>
-      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: null, screenRecording: null, ownerOk: null, ready: true, ...extra });
+      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: null, screenRecording: null, ownerOk: null, ready: true, problem: null, ...extra });
     const render = (setup: ComputerSetup) => React.act(async () => {
       root.render(React.createElement(ComputerUseSetupView, { setup, busy: false, onAllow: () => {}, onRestart: () => {}, onCuaInstall: () => {} }));
     });
@@ -329,12 +329,13 @@ test('the card names the engine in use before any task, and the legacy one says 
     await render(windows({ engine: 'legacy', cua: cua({ installed: false, version: null, versionOk: false, ready: false }) }));
     assert.equal(engine()?.getAttribute('data-computer-engine'), 'legacy');
     assert.match(engine()?.textContent ?? '', /Legacy engine.*cannot open applications/);
-    assert.ok(!doc.querySelector('[data-computer-engine-down]'));
     assert.ok(doc.querySelector('[data-computer-cua-install]'));
 
-    // Installed and recent, but not answering: the card says the next action starts it again.
-    await render(windows({ engine: 'legacy', cua: cua({}) }));
-    assert.ok(doc.querySelector('[data-computer-engine-down]'));
+    // Installed, but its daemon is down: the engine line names the legacy engine, and the cause is said once, on the Cua line.
+    await render(windows({ engine: 'legacy', cua: cua({ ready: false, problem: { code: 'daemon_lost', message: 'gone', searched: [] } }) }));
+    assert.equal(engine()?.getAttribute('data-computer-engine'), 'legacy');
+    assert.equal(doc.querySelectorAll('[data-computer-cua-problem]').length, 1);
+    assert.doesNotMatch(engine()?.textContent ?? '', /cua-driver doctor/);
 
     // Nothing is named while the desktop app does not answer.
     await render({ reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, engine: 'legacy' });
