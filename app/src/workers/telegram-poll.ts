@@ -7,7 +7,8 @@
 import { channelStore } from '../lib/channels/store';
 import { telegramHeaders } from '../lib/channels/inbound';
 import { listChannels, requireEnv } from '../lib/channels/config';
-import { downloadFile, getUpdates, type TelegramMessage } from '../lib/channels/telegram-api';
+import { downloadFile, getUpdates, sendMessage, type TelegramMessage } from '../lib/channels/telegram-api';
+import { isStartCommand, welcomeText } from '../lib/channels/telegram-start';
 import type { TelegramChannelConfig } from '../lib/channels/types';
 
 const APP_BASE = process.env.APP_URL ?? process.env.CHANNELS_URL ?? 'http://localhost:3100';
@@ -68,7 +69,13 @@ async function runOne(name: string, cfg: TelegramChannelConfig): Promise<void> {
           offset = u.update_id + 1; channelStore().setCursor(name, offset);
           continue;
         }
-        await forward(name, u.message);
+        if (isStartCommand(u.message)) {
+          // Telegram's automatic /start is not a request: greet, start no mission.
+          try { await sendMessage(token, u.message.chat.id, welcomeText(u.message.from?.language_code)); }
+          catch { console.warn('[telegram-poll] welcome message not sent'); }
+        } else {
+          await forward(name, u.message);
+        }
         offset = u.update_id + 1;
         channelStore().setCursor(name, offset);
       }

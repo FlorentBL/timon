@@ -211,6 +211,14 @@
       "title": "{count, plural, one {Check a trigger} other {Check # triggers}}: agent {oldName} is now {newName}",
       "body": "The filter of these event triggers matches the agent’s name by pattern or substring and no longer reads it the same way. They were left unchanged: review each one on the Triggers page.\n{list}"
     },
+    "secret_expiry_soon": {
+      "title": "{days, plural, one {Secret {name} ends in # day} other {Secret {name} ends in # days}}",
+      "body": "After {at, date, long}, nobody receives {name}. Open **Secrets** to extend it, or replace it if its provider gave you a new one."
+    },
+    "secret_expiry_ended": {
+      "title": "Secret {name} has ended",
+      "body": "Since {at, date, long}, no mission, plugin or call made by Timon receives {name}. Open **Secrets** to extend it, or delete it if it is no longer needed."
+    },
     "main_seat_empty": {
       "title": "No main orchestrator",
       "body": "No agent holds the main orchestrator seat: recaps and notifications have no recipient. {candidates, select, none {No project-less orchestrator exists. Create one in **Agents**: when it is the only one, it takes the seat by itself.} other {Eligible orchestrators: {candidates}. In **Agents**, open the one you talk to and choose **Set as main orchestrator**, or run `timon agent set-main <name>`.}}"

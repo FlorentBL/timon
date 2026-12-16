@@ -211,6 +211,14 @@
       "title": "{count, plural, one {Vérifiez un déclencheur} other {Vérifiez # déclencheurs}} : l’agent {oldName} s’appelle désormais {newName}",
       "body": "Le filtre de ces déclencheurs d’événement reconnaît le nom de l’agent par motif ou par sous-chaîne, et ne le lit plus de la même façon. Ils n’ont pas été modifiés : examinez-les un par un sur la page Déclencheurs.\n{list}"
     },
+    "secret_expiry_soon": {
+      "title": "{days, plural, one {Le secret {name} expire dans # jour} other {Le secret {name} expire dans # jours}}",
+      "body": "Après le {at, date, long}, plus personne ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou remplacez-le si son fournisseur vous en a donné un nouveau."
+    },
+    "secret_expiry_ended": {
+      "title": "Le secret {name} a expiré",
+      "body": "Depuis le {at, date, long}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
+    },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",
       "body": "Aucun agent n’occupe le siège d’orchestrateur principal : les récapitulatifs et les notifications n’ont pas de destinataire. {candidates, select, none {Aucun orchestrateur sans projet n’existe. Créez-en un dans **Agents** : s’il est le seul, il prend le siège de lui-même.} other {Orchestrateurs éligibles : {candidates}. Dans **Agents**, ouvrez celui à qui vous parlez et choisissez **Définir comme orchestrateur principal**, ou lancez `timon agent set-main <name>`.}}"

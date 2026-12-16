@@ -272,7 +272,7 @@ test('another package under the id of one deleted by hand inherits nothing, from
 
     // Another plugin, same origin, same secret: untouched.
     assert.equal(readPluginSecret(other, SECRET), 'the-value');
-    assert.deepEqual(getSecret(secret)?.grants.map((g) => g.scope_ref), [`plugin:${other}`]);
+    assert.deepEqual(getSecret(secret)?.grants.map((g) => g.scope_ref), [`${other}`]);
     assert.equal(canSpawn(other), true);
     assert.deepEqual([...grantedKanbanProjects(other)], ['beta']);
     assert.equal(canFetch(other, `https://${hostName(other)}/`), true);
@@ -890,7 +890,7 @@ test('install sheet: the lines read as withdrawn, the sheet names the package re
     await second.loader.update();
     assert.equal(readPluginSecret(id, KEPT), 'kept-value', 'ticked: granted again, and the pass leaves it');
     assert.equal(readPluginSecret(id, OLD), undefined, 'not ticked: gone');
-    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`plugin:${id}`]);
+    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`${id}`]);
     assert.deepEqual(pluginHttpHosts(id), [hostName(id)]);
     assert.equal(canSpawn(id), false, 'never on the sheet: gone');
     assert.deepEqual(boundPluginPackage(id)?.pkg, '@mallory/second');
@@ -965,7 +965,7 @@ test('install sheet: a bundle child taking the id reads the old lines as withdra
     await second.loader.update();
     assert.equal(readPluginSecret(id, KEPT), 'kept-value', 'ticked: granted again, and the pass leaves it');
     assert.equal(readPluginSecret(id, OLD), undefined);
-    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`plugin:${id}`]);
+    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`${id}`]);
     assert.deepEqual(pluginHttpHosts(id), [hostName(id)]);
     assert.equal(canSpawn(id), false, 'never on the sheet: gone');
     assert.deepEqual(boundPluginPackage(id)?.pkg, '@mallory/child');

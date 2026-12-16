@@ -395,15 +395,35 @@ Backends you add yourself (a person's gesture: a mission's token is refused with
 
 Secrets vault (write-only: no command ever prints a stored value):
   timon secret list [--project SLUG] [--agent NAME] [--json]
-  timon secret set <NAME> [--scope global|project:<slug>|agent:<name>]
+  timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>]
+                          [--only-backend <id>] [--expires <date>]
                           [--mode inject|broker] [--note TEXT] --stdin
       the value is ALWAYS piped on stdin, never an argument:
-        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope global --stdin
+        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
       no --scope at all = the daemon alone, which no agent ever receives.
-  timon secret grant <NAME> --scope …        opens it to one more scope
-      backend:<id> is a reservation, not an audience: the entry then reaches
-      only that backend's own process, for the missions its other grants admit.
-  timon secret revoke <NAME> --scope …       closes that scope again
+      the old spellings still work: global = everyone, agent:plugin:<id> = plugin:<id>.
+  timon secret grant <NAME> --scope …        opens it to one more recipient
+  timon secret grant <NAME> --only-backend <id> | --expires <date>
+      a condition, not a recipient: the entry then reaches only that backend's
+      own process, for the missions its other recipients admit; or nobody after
+      that date. Setting or lifting a condition is a superadmin's.
+      --expires 2026-12-31 means valid through the end of that day, in this
+      machine's local time; a date-time (2026-12-31T12:00:00Z) is taken as is.
+      --only-backend is refused on a secret used through the broker (mode
+      broker): the broker never serves a reserved secret, nothing could use it.
+  timon secret revoke <NAME> --scope …       closes that recipient again
+  timon secret revoke <NAME> --only-backend <id> | --expires   lifts a condition
+  timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
+      who receives what: the secrets this target gets, which one wins on a name,
+      and the project's secrets that do not reach it, with the reason. No value.
+  timon secret exec NAME [NAME…] -- <command> [args…]
+      inside a mission: runs the command with those secrets in its environment,
+      resolved now. A secret opened after the mission started works; an expired
+      one, or one not open to the mission, is refused and nothing runs. A secret
+      used by Timon on the agent's behalf (broker) is refused: use timon_http_call.
+      The command's exit code is returned. On Windows, npm, npx and other
+      .cmd / .bat commands are found on PATH and run through cmd.exe with each
+      argument quoted, never through a shell string.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant
@@ -1311,10 +1331,16 @@ usage: timon plugin verify <id>
 usage: timon auth claude-token set|clear|status
 ```
 
-### timon secret set NAME [--scope global|project:slug|agent:name] …
+### timon secret set NAME [--scope everyone|project:slug|agent:name|plugin:id] …
 
 ```text
-usage: timon secret set <NAME> [--scope global|project:<slug>|agent:<name>] [--mode inject|broker] --stdin
+usage: timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>] [--only-backend <id>] [--expires <date>] [--mode inject|broker] --stdin
+```
+
+### timon secret exec NAME [NAME…] -- command [args…]
+
+```text
+usage: timon secret exec NAME [NAME…] -- <command> [args…]
 ```
 
 ### timon secret rm NAME
@@ -1341,10 +1367,10 @@ usage: timon backend-account list|grant|revoke …
 usage: timon user list|reset-password|create-admin …
 ```
 
-### timon secret list|set|grant|revoke|rm|rekey|import-env …
+### timon secret list|set|grant|revoke|effective|exec|rm|rekey|import-env …
 
 ```text
-usage: timon secret <list|set|grant|revoke|rm|rekey|import-env> …
+usage: timon secret <list|set|grant|revoke|effective|exec|rm|rekey|import-env> …
 ```
 
 ### timon license install file

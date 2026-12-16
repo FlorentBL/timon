@@ -157,7 +157,7 @@ function bindNativeCompact(
     });
     if (trusted && !inheritEnvEnabled()) {
       const vault = injectedSecretsFor(target);
-      journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected: vault.injected });
+      journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected: vault.injected, expired: vault.expired });
     }
     return nativeCompact.run({
       missionId: opts.missionId,

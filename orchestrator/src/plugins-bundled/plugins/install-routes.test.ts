@@ -852,7 +852,7 @@ test('vault: the preview says where each declared secret and host stands, withou
     const preview = await call('POST', '/stage', { source: 'path', path: dir });
     assert.equal(preview.status, 201, preview.text);
     const vault = preview.json.vault as VaultPreview;
-    assert.equal(vault.scope, `agent:plugin:${id}`);
+    assert.equal(vault.scope, `plugin:${id}`);
     assert.deepEqual(vault.secrets.map((s) => [s.name, s.state, s.present, s.otherMode]), [
       [`MISSING_${n}`, 'missing', false, false],
       [`TOKEN_${n}`, 'grantable', true, false],
@@ -934,9 +934,9 @@ test('vault: ticked secrets are granted to this plugin alone, ticked hosts opene
   });
   assert.equal(ok.status, 200, ok.text);
   assert.deepEqual(ok.json.vault, { secrets: [`TOKEN_${n}`], hosts: [`api.acme-${n}.test`, `*.cdn.acme-${n}.test`] });
-  assert.deepEqual(grantsOf(secretIds.token), [`agent:plugin:${id}`]);
+  assert.deepEqual(grantsOf(secretIds.token), [`plugin:${id}`]);
   assert.deepEqual(grantsOf(secretIds.broker), [], 'an unticked secret is not granted');
-  assert.deepEqual(grantsOf(secretIds.granted), [`agent:plugin:${id}`], 'an existing grant is left as it was');
+  assert.deepEqual(grantsOf(secretIds.granted), [`plugin:${id}`], 'an existing grant is left as it was');
   assert.deepEqual(byPluginInConfig()[id], [`api.acme-${n}.test`, `*.cdn.acme-${n}.test`]);
   assert.deepEqual(httpAllowInConfig(), allowBefore, 'the shared allowlist is never touched');
 
@@ -1051,7 +1051,7 @@ test('vault: a failed install takes back the grants and the hosts it wrote', asy
   await assert.rejects(failing.installStaged(preview.token, { vault: consentOf(preview.vault, [`TOKEN_${n}`, `BROKER_${n}`, `api.acme-${n}.test`]) }), /npm exploded/);
   assert.deepEqual(grantsOf(secretIds.token), []);
   assert.deepEqual(grantsOf(secretIds.broker), []);
-  assert.deepEqual(grantsOf(secretIds.granted), [`agent:plugin:${id}`], 'a grant that predates the click stays');
+  assert.deepEqual(grantsOf(secretIds.granted), [`plugin:${id}`], 'a grant that predates the click stays');
   assert.deepEqual(byPluginInConfig()[id], [`before-${n}.test`], 'the hosts are put back as they were');
 });
 
@@ -1129,7 +1129,7 @@ test('bundle: the preview shows what each child names, by id, without a value an
     [a, `@acme/child-a-${n}`, '1.0.0', 'install', 'signed'],
     [b, `@acme/child-b-${n}`, '1.0.0', 'install', 'signed'],
   ]);
-  assert.equal(children[0]?.vault?.scope, `agent:plugin:${a}`, 'a child is granted under its own id');
+  assert.equal(children[0]?.vault?.scope, `plugin:${a}`, 'a child is granted under its own id');
   assert.deepEqual(children[0]?.vault?.secrets.map((s) => [s.name, s.state, s.why]), [[`CHILD_A_${n}`, 'grantable', 'For the demo']]);
   assert.deepEqual(children[1]?.vault?.hosts, [{ host: `b-${n}.test`, why: null, allowedBy: null }]);
   assert.deepEqual(children[0]?.permissions, ['secrets:read', 'http:outbound']);
@@ -1263,7 +1263,7 @@ test('bundle: ticked lines are granted to that child alone, never to the bundle 
     { id: b, granted: { secrets: [], hosts: [`b-${n}.test`] }, refused: null },
   ]);
   assert.equal(ok.json.vault, null);
-  assert.deepEqual(grantsOf(secrets.a), [`agent:plugin:${a}`]);
+  assert.deepEqual(grantsOf(secrets.a), [`plugin:${a}`]);
   assert.deepEqual(grantsOf(secrets.b), [], 'an unticked secret is not granted');
   assert.deepEqual(byPluginInConfig()[a], [`a-${n}.test`]);
   assert.deepEqual(byPluginInConfig()[b], [`b-${n}.test`]);
@@ -1425,7 +1425,7 @@ test('bundle: a child that does not land as it was shown receives nothing — th
   // The same package landing: the consent holds, for a child read from the shipped copy too.
   const { done, secret, id, n } = await landed({});
   assert.deepEqual(done.vaultChildren, [{ id, granted: { secrets: [`SWAPPED_${n}`], hosts: [`swapped-${n}.test`] }, refused: null }]);
-  assert.deepEqual(grantsOf(secret), [`agent:plugin:${id}`]);
+  assert.deepEqual(grantsOf(secret), [`plugin:${id}`]);
   assert.deepEqual(byPluginInConfig()[id], [`swapped-${n}.test`]);
 });
 
@@ -1446,7 +1446,7 @@ test('bundle: a child that did not land receives nothing, and the bundle stays i
   ]);
   assert.deepEqual(grantsOf(secrets.a), []);
   assert.equal(byPluginInConfig()[a], undefined);
-  assert.deepEqual(grantsOf(secrets.b), [`agent:plugin:${b}`]);
+  assert.deepEqual(grantsOf(secrets.b), [`plugin:${b}`]);
 });
 
 // ── A bundle's providers and dictation engines (TODO #673) ────────────────

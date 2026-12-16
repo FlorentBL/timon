@@ -2758,22 +2758,20 @@
   },
   "secretsPage": {
     "title": "Sekrety",
-    "subtitle": "Klucze API i tokeny, szyfrowane w spoczynku, przekazywane agentom tylko tam, gdzie na to zezwolisz.",
-    "writeOnlyNotice": "Zapisana wartość domyślnie nigdy nie jest pokazywana. Aby ją odczytać, użyj Pokaż (wymagane hasło konta); aby ją zmienić, zastąp ją.",
-    "new": "Nowy sekret",
-    "refresh": "Odśwież",
-    "empty": "Brak sekretów. Demon nadal czyta ~/.timon/secrets.env, ale nic nie jest przypisane do agenta.",
+    "new": "Nowy",
+    "empty": "Brak sekretów. Utwórz jeden i udostępnij agentom, którzy go potrzebują.",
+    "noMatch": "Żaden sekret nie pasuje.",
+    "gone": "Nie ma sekretu o nazwie {name}.",
     "saved": "Sekret zapisany.",
     "confirmDelete": "Usunąć {name}? Agenci, którzy na nim polegają, stracą dostęp.",
-    "configured": "skonfigurowany",
+    "confirmDeleteValue": "Usunąć tę wartość sekretu {name}?",
     "notConfigured": "nieskonfigurowany",
-    "daemonOnly": "tylko demon",
-    "updatedAt": "zaktualizowano {date}",
-    "edit": "Edytuj",
-    "delete": "Usuń",
-    "editTitle": "Edytuj sekret",
     "newTitle": "Nowy sekret",
-    "keepValue": "Zachowaj zapisaną wartość",
+    "newHint": "Nikt go nie dostaje, dopóki nie udostępnisz go projektowi, agentowi lub pluginowi.",
+    "create": "Utwórz",
+    "replace": "Zastąp",
+    "replaceValue": "Zastąp wartość",
+    "replaceTitle": "Zastąp wartość sekretu {name}",
     "reveal": {
       "title": "Pokaż {name}",
       "askPassword": "Potwierdź hasło konta, aby wyświetlić ten sekret.",
@@ -2792,60 +2790,31 @@
       "close": "Zamknij",
       "button": "Pokaż"
     },
-    "search": "Szukaj sekretu",
-    "filterProject": "Filtruj według projektu",
-    "filterProjectHint": "Tylko sekrety dostępne dla tego projektu: globalne i przyznane projektowi.",
-    "allProjects": "Wszystkie projekty",
-    "noMatch": "Żaden sekret nie pasuje.",
-    "valueHidden": "Zapisany, nigdy niewyświetlany.",
-    "replace": "Zastąp",
-    "grantsHint": "Zakresy się sumują. Bez żadnego zakresu sekret zostaje przy demonie i żaden agent go nie otrzyma. Globalny dociera do każdego agenta, ale do żadnej wtyczki: wtyczka otrzymuje tylko sekret przyznany jej z nazwy.",
-    "backendReservationHint": "Tylko backend to nie kolejny odbiorca, lecz zawężenie klucza: trafia on do procesu tego backendu i nigdzie indziej — do żadnego innego backendu, narzędzia agenta ani wtyczki. Pozostałe zakresy mówią wtedy, które z jego misji go otrzymują; bez nich — wszystkie. Usunięcie go otwiera klucz dla każdej misji wskazanej przez te zakresy, na dowolnym backendzie.",
-    "removeGrant": "Usuń ten zakres",
-    "addGrant": "Dodaj zakres",
-    "noScopeRef": "brak dostępnych",
-    "pluginGrant": {
-      "title": "Przyznaj sekret wtyczce",
-      "ask": "Przyznać wtyczce {plugin} sekret {name}?",
-      "inject": "Wtyczka będzie mogła odczytać jego wartość. Otrzymuje go tylko ta wtyczka: udostępnienie globalne nigdy nie dociera do wtyczek.",
-      "broker": "Wtyczka będzie mogła z jego użyciem wywoływać {hosts}, nigdy nie widząc wartości. Wywołanie wymaga też uprawnienia http:outbound w jej manifeście i otwartego dla niej hosta w pluginPolicy.http.allow lub pluginPolicy.http.byPlugin.",
-      "revoke": "Możesz to w każdej chwili cofnąć w edytorze sekretu.",
-      "missing": "W sejfie nie ma sekretu o nazwie {name}. Utwórz go, a potem przyznaj wtyczce z jego edytora.",
-      "already": "Wtyczka {plugin} już otrzymuje {name}.",
-      "choose": "Kilka sekretów nazywa się {name}. Wybierz ten do przyznania:",
-      "grant": "Przyznaj",
-      "done": "Przyznano {name} wtyczce {plugin}."
-    },
     "field": {
       "name": "Nazwa",
       "nameHint": "Identyfikator zmiennej środowiskowej: wielkie litery, cyfry i podkreślenia, zaczynający się literą.",
       "value": "Wartość",
       "valuePlaceholder": "Wklej wartość",
-      "mode": "Tryb",
-      "grants": "Zakresy",
       "note": "Notatka",
-      "brokerPreset": "Jak demon używa tego sekretu",
+      "brokerPreset": "Jak Timon używa tego sekretu",
       "brokerHosts": "Dozwolone hosty",
-      "brokerHostsHint": "Jedna nazwa hosta w wierszu. Wymagane: bez listy dozwolonych każdy agent mógłby kazać demonowi wysłać klucz dokądkolwiek. Dokładna nazwa hosta lub sufiks .domena, bez schematu i ścieżki.",
+      "brokerHostsHint": "Jedna nazwa hosta w wierszu. Wymagane: bez listy dozwolonych każdy agent mógłby kazać Timonowi wysłać klucz dokądkolwiek. Dokładna nazwa hosta lub sufiks .domena, bez schematu i ścieżki.",
       "brokerHeader": "Nazwa nagłówka",
-      "brokerQuery": "Nazwa parametru zapytania",
-      "brokerTemplate": "Wartość nagłówka",
-      "brokerTemplateHint": "'{{value}}' to miejsce, w które demon wstawia zapisany sekret."
+      "brokerJson": "Specyfikacja (JSON)"
     },
-    "scope": {
-      "global": "globalny",
-      "project": "projekt",
-      "agent": "agent",
-      "plugin": "wtyczka",
-      "backend": "tylko backend"
+    "brokerSpecKept": "Konfiguracja pośrednika zachowana bez zmian.",
+    "brokerSpecEdit": "Zmień ją",
+    "brokerPreset": {
+      "bearer": "Token Bearer",
+      "header": "Własny nagłówek",
+      "git": "GitHub (git)",
+      "advanced": "Własny szablon"
     },
-    "mode": {
-      "inject": "wstrzyknięcie",
-      "broker": "pośrednik"
-    },
-    "modeHint": {
-      "inject": "Agent otrzymuje klucz w swoim środowisku.",
-      "broker": "Agent dostaje tylko wynik wywołania, nigdy klucz."
+    "brokerPresetHint": {
+      "bearer": "Wysyłany jako nagłówek Authorization: Bearer i zapisana wartość.",
+      "header": "Wysyłany jako nagłówek o podanej przez ciebie nazwie, z zapisaną wartością jako jedyną treścią.",
+      "git": "Timon odpowiada na protokół poświadczeń git wewnątrz worktree misji.",
+      "advanced": "Edytuj specyfikację bezpośrednio: typ, hosty i sposób wstrzykiwania wartości."
     },
     "error": {
       "name": "Nieprawidłowa nazwa: tylko wielkie litery, cyfry i podkreślenia, zaczynająca się literą.",
@@ -2853,25 +2822,103 @@
       "brokerHosts": "Pośrednik wymaga co najmniej jednego dozwolonego hosta.",
       "brokerHostFormat": "Host to sama nazwa hosta: bez schematu, portu, ścieżki i symboli wieloznacznych.",
       "brokerHeader": "Nazwa nagłówka jest wymagana.",
-      "brokerQuery": "Nazwa parametru zapytania jest wymagana.",
       "brokerTemplate": "Wartość nagłówka musi zawierać '{{value}}'.",
-      "brokerReserved": "Sekret obsługiwany przez pośrednika nie może być zarezerwowany dla backendu: żadne żądanie nie mogłoby go użyć. Usuń zakres backendu lub przełącz na wstrzykiwanie."
+      "brokerJson": "Ten JSON nie jest poprawną specyfikacją brokera."
     },
-    "brokerSpecKept": "Konfiguracja pośrednika zachowana bez zmian.",
-    "brokerSpecEdit": "Zmień ją",
-    "brokerPreset": {
-      "bearer": "Token Bearer",
-      "header": "Własny nagłówek",
-      "query": "Parametr zapytania",
-      "git": "Dane logowania Git",
-      "advanced": "Własny szablon"
+    "pluginGrant": {
+      "title": "Przyznaj sekret wtyczce",
+      "broker": "Wtyczka będzie mogła z jego użyciem wywoływać {hosts}, nigdy nie widząc wartości. Wywołanie wymaga też uprawnienia http:outbound w jej manifeście i otwartego dla niej hosta w pluginPolicy.http.allow lub pluginPolicy.http.byPlugin.",
+      "choose": "Kilka sekretów nazywa się {name}. Wybierz ten do przyznania:",
+      "grant": "Przyznaj",
+      "ask": "Udostępnić {name} dla {plugin}?",
+      "already": "{plugin} już dostaje {name}.",
+      "done": "{name} udostępniony dla {plugin}.",
+      "inject": "Plugin będzie mógł odczytać wartość. Dostaje ją tylko on: udostępnienie sekretu wszystkim agentom nigdy nie obejmuje pluginów.",
+      "revoke": "Możesz to wycofać w dowolnej chwili z karty sekretu.",
+      "missing": "W sejfie nie ma sekretu o nazwie {name}. Utwórz go, a potem udostępnij pluginowi z jego karty."
     },
-    "brokerPresetHint": {
-      "bearer": "Wysyłany jako nagłówek Authorization: Bearer i zapisana wartość.",
-      "header": "Wysyłany jako nagłówek o podanej przez ciebie nazwie, z zapisaną wartością jako jedyną treścią.",
-      "query": "Wysyłany jako parametr zapytania o podanej przez ciebie nazwie. Agent nadal nigdy nie widzi wartości.",
-      "git": "Demon odpowiada na protokół poświadczeń git wewnątrz worktree misji.",
-      "advanced": "Sam wpisz nazwę nagłówka i szablon podstawienia."
+    "phrase": {
+      "everyone": "Wszyscy agenci",
+      "daemonOnly": "Tylko Timon",
+      "theAgents": "agentów",
+      "withOwnValue": "{base} · osobna wartość dla: {who}",
+      "withOwnValues": "{base} · osobne wartości: {count}",
+      "usedByTimonFor": "Używany przez Timon dla: {who}",
+      "reservedFor": "Zarezerwowany dla danych uwierzytelniających backendu {backend} (nie trafia do środowiska agentów)",
+      "unusable": "Nie można go użyć: idzie przez brokera, ale jest zarezerwowany dla danych uwierzytelniających backendu {backend}",
+      "neverShown": "nigdy nie pokazywany",
+      "until": "Do {date}",
+      "expiredOn": "Wygasł {date}"
+    },
+    "summary": {
+      "general": "Każdy agent dostaje wartość ogólną.",
+      "apartAndGeneral": "Własną wartość dostaje: {who}. Wszyscy pozostali agenci dostają wartość ogólną.",
+      "apartOnly": "Dostaje: {who}. Żaden inny agent go nie dostaje.",
+      "nobody": "Nikt go nie dostaje: trzyma go tylko Timon.",
+      "onBackend": "Zarezerwowany dla danych uwierzytelniających backendu {backend}. Nie trafia do środowiska agentów.",
+      "unusable": "Nie można go użyć: Timon wywołuje przez brokera, który nigdy nie udostępnia sekretu zarezerwowanego dla backendu ({backend}). Usuń warunek backendu albo użyj go jako zmiennej środowiskowej.",
+      "until": "Do {date}.",
+      "expired": "Nie jest już dostarczany od {date}."
+    },
+    "usage": {
+      "inject": "Zmienna środowiskowa",
+      "injectHint": "Agent dostaje wartość w swoim środowisku.",
+      "broker": "Używany przez Timon, nigdy nie pokazywany",
+      "brokerHint": "Timon wykonuje wywołanie za agenta, tylko do tych hostów.",
+      "variable": "Zmienna nazywa się"
+    },
+    "brokerAdvanced": "Tryb zaawansowany (JSON)",
+    "brokerSimple": "Wróć do szablonów",
+    "recipient": {
+      "everyone": "Wszyscy agenci",
+      "project": "Projekt",
+      "agent": "Agent",
+      "plugin": "Plugin",
+      "projectNamed": "Projekt {name}",
+      "agentNamed": "Agent {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "projekt {name}",
+      "theAgent": "agent {name}",
+      "thePlugin": "plugin {name}",
+      "kindLabel": "Odbiorca",
+      "refLabel": "Który",
+      "none": "brak dostępnych"
+    },
+    "access": {
+      "receivedBy": "Dostają",
+      "remove": "Usuń",
+      "addRecipient": "Dodaj",
+      "deleteValue": "Usuń tę wartość"
+    },
+    "apart": {
+      "title": "Osobna wartość",
+      "hint": "Ta sama nazwa, {name}, ale własna wartość dla jednego odbiorcy.",
+      "add": "Dodaj wartość"
+    },
+    "condition": {
+      "addTitle": "Dodaj warunek",
+      "extendTitle": "Przedłuż",
+      "backendKind": "Zarezerwowany dla danych uwierzytelniających backendu",
+      "expiryKind": "Do daty",
+      "backendHint": "Otrzymuje go tylko własny proces tego backendu, przez dane uwierzytelniające profilu. Nie trafia do środowiska agentów, a broker nigdy go nie udostępnia.",
+      "expiryHint": "Po tym dniu nikt go nie dostaje.",
+      "forValue": "Dla której wartości",
+      "add": "Dodaj",
+      "extend": "Przedłuż"
+    },
+    "history": {
+      "empty": "Nikt jeszcze nie dostał ani nie użył tego sekretu.",
+      "denied": "odmowa",
+      "mission": "misja",
+      "kind": {
+        "inject": "Otrzymany w środowisku",
+        "broker": "Wywołanie wykonane przez Timon",
+        "reveal": "Wartość pokazana",
+        "create": "Utworzony",
+        "request": "Zażądany",
+        "erase": "Usunięty",
+        "fill": "Wpisany w przeglądarce"
+      }
     }
   },
   "pluginsPage": {
