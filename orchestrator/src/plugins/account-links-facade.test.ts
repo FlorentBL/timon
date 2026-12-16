@@ -119,10 +119,10 @@ const LINK = (userId: string, overrides: Record<string, unknown> = {}) => ({
   userId, subject: 'peer:abc remote:ada', actions: ['questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add'], days: 30, ...overrides,
 });
 
-test('a manifest written before API 31 cannot declare accounts:act-for', () => {
-  const res = readManifest({ timon: { id: 'old', apiVersion: 30, permissions: ['accounts:act-for'] } });
+test('a manifest written before API 33 cannot declare accounts:act-for', () => {
+  const res = readManifest({ timon: { id: 'old', apiVersion: 32, permissions: ['accounts:act-for'] } });
   assert.equal(res.ok, false);
-  if (!res.ok) assert.match(res.message, /accounts:act-for.*apiVersion: 31/);
+  if (!res.ok) assert.match(res.message, /accounts:act-for.*apiVersion: 33/);
 });
 
 test('without accounts:act-for, or unsigned, nothing is confirmed, listed or acted on', async () => {

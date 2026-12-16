@@ -123,7 +123,7 @@ export type PluginContext = {
      */
     projectMembership: PluginProjectMembershipSource;
     /**
-     * API 31 — act for ONE local account a superadmin of this machine confirmed,
+     * API 33 — act for ONE local account a superadmin of this machine confirmed,
      * without that person being signed in: `accounts:act-for` (sensitive),
      * signed plugins only. Errors of the link carry a `code`
      * (`PluginAccountLinkErrorCode`).

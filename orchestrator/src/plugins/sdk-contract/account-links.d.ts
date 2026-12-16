@@ -1,6 +1,6 @@
 // Generated from packages/sdk/src/contract/account-links.ts by packages/sdk/scripts/gen-daemon-contract.mjs: do not edit.
 /**
- * Acting for a confirmed local account (API 31): the bounded door a plugin that
+ * Acting for a confirmed local account (API 33): the bounded door a plugin that
  * serves other machines (a fleet, a federation) goes through to answer, stop,
  * talk to and start work on THIS machine for one of its accounts, without that
  * person being signed in here.
