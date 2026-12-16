@@ -23,6 +23,7 @@ import { expiredChallenge, failureText, type CodeFailure } from '@/components/em
 import { OnboardingBackdrop } from '@/components/onboarding-backdrop';
 import { BrandLogo } from '@/components/brand-logo';
 import { forgetAllChatMissions } from '@/lib/chat-mission-cache';
+import { forgetAccountPrivateStorage } from '@/lib/account-private-storage';
 import { t } from '@/lib/i18n';
 
 /** Nothing left to confirm: the app is open. */
@@ -38,6 +39,7 @@ async function signOut(): Promise<void> {
     await fetch('/api/ui/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } finally {
     forgetAllChatMissions();
+    forgetAccountPrivateStorage();
     window.location.replace('/login');
   }
 }

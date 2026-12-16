@@ -249,4 +249,45 @@ test.describe('terminal-web access', { concurrency: false }, () => {
     assert.equal((await connect(session.id, { authorization: `Bearer ${paired.token}`, origin })).status, 401, 'and cannot open it again');
     await fetch(`${origin}/api/terminal/web/sessions/${session.id}`, { method: 'DELETE', headers: { cookie: granted, origin } });
   });
+
+  test('WebSocket: an open shell closes at once when its account\'s access is revoked', { timeout: 8000 }, async () => {
+    const { liveConnectionCount } = await import('../../users/live-connections.js');
+    const cookie = makeUser('revoked-shell@example.com', false, ['terminal:open']);
+    const owner = dbApi.getUserByEmail('revoked-shell@example.com')!;
+    const { session } = await (await create(cookie)).json() as { session: { id: string } };
+    const open = await connect(session.id, { cookie, origin });
+    assert.equal(open.status, 101);
+    assert.equal(liveConnectionCount(owner.id), 1);
+    const closed = once(open.ws!, 'close') as Promise<[number, Buffer]>;
+    dbApi.setUserStatus(owner.id, 'disabled');
+    dbApi.revokeUserAccess(owner.id);
+    const [code, reason] = await closed;
+    assert.equal(code, 1008);
+    assert.equal(reason.toString(), 'access revoked');
+    assert.equal(liveConnectionCount(owner.id), 0);
+    assert.equal((await connect(session.id, { cookie, origin })).status, 401, 'and the cookie opens nothing any more');
+  });
+
+  test('WebSocket: an open shell closes at the next sweep once the terminal right is withdrawn', { timeout: 8000 }, async () => {
+    const { sweepLiveConnections } = await import('../../users/live-connections.js');
+    const cookie = makeUser('narrowed-shell@example.com', false, ['terminal:open']);
+    const owner = dbApi.getUserByEmail('narrowed-shell@example.com')!;
+    const keep = await (await create(granted)).json() as { session: { id: string } };
+    const kept = await connect(keep.session.id, { cookie: granted, origin });
+    const { session } = await (await create(cookie)).json() as { session: { id: string } };
+    const open = await connect(session.id, { cookie, origin });
+    assert.equal(open.status, 101);
+    assert.equal(kept.status, 101);
+    sweepLiveConnections();
+    assert.equal(open.ws!.readyState, WebSocket.OPEN, 'rights unchanged: the sweep keeps the shell');
+
+    const closed = once(open.ws!, 'close') as Promise<[number, Buffer]>;
+    grantTestPermissions(dbApi, owner.id, ['missions:read']);
+    sweepLiveConnections();
+    const [code] = await closed;
+    assert.equal(code, 1008);
+    assert.equal(kept.ws!.readyState, WebSocket.OPEN, 'another account keeps its shell');
+    kept.ws!.close();
+    await fetch(`${origin}/api/terminal/web/sessions/${keep.session.id}`, { method: 'DELETE', headers: { cookie: granted, origin } });
+  });
 });

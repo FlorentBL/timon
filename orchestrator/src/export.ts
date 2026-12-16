@@ -188,7 +188,7 @@ export type ReplaceOps = {
 
 const defaultReplaceOps: ReplaceOps = {
   remove: (path) => retryBusy(() => rmSync(path, { recursive: true, force: true })),
-  moveAside: (path, to) => renameSync(path, to),
+  moveAside: (path, to) => retryBusy(() => renameSync(path, to)),
 };
 
 function errDetail(err: unknown): string {
@@ -202,32 +202,31 @@ function errDetail(err: unknown): string {
  * ACLs or owner inherited from another Windows account, read-only attribute —
  * which "locked by another process" misdiagnosed (TIM-0110).
  */
-function replaceFailure(path: string, removeErr: unknown, renameErr: unknown): Error {
-  const removeCode = (removeErr as NodeJS.ErrnoException).code ?? '';
-  const renameCode = (renameErr as NodeJS.ErrnoException).code ?? '';
-  const locked = removeCode === 'EBUSY' || renameCode === 'EBUSY';
-  const hint = locked
+function replaceFailure(path: string, renameErr: unknown): Error {
+  const hint = (renameErr as NodeJS.ErrnoException).code === 'EBUSY'
     ? 'Another process still holds it (Timon itself, an antivirus or a sync tool): quit Timon from the tray or menu bar, run `timon service uninstall`, retry the import, then `timon service install`.'
     : `Access to it is refused, which is a permissions problem rather than a lock: check the owner and ACL of the Timon data folder (Windows: \`icacls <folder>\`, \`takeown /f <folder> /r /d y\`), or import into a new folder with \`--to\`.`;
   return new Error(
-    `cannot replace ${path} (remove ${errDetail(removeErr)}; rename ${errDetail(renameErr)}). ${hint}`,
+    `cannot replace ${path} (rename ${errDetail(renameErr)}). ${hint}`,
     { cause: renameErr },
   );
 }
 
-/** Removes `path`; when it stays busy, moves it aside so the restore can proceed. */
-export function removeOrMoveAside(path: string, ops: ReplaceOps = defaultReplaceOps): void {
-  if (!existsSync(path)) return;
+/**
+ * Renames `path` to `<path>.pre-import-<stamp>` and returns that name, or null
+ * when there is nothing to move. A rename, not a removal: a failed import must
+ * be able to put the previous install back.
+ */
+export function moveAside(path: string, stamp: number, ops: ReplaceOps = defaultReplaceOps): string | null {
+  if (!existsSync(path)) return null;
+  const aside = `${path}.pre-import-${stamp}`;
   try {
-    ops.remove(path);
+    ops.moveAside(path, aside);
   } catch (err) {
     if (!BUSY_CODES.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
-    try {
-      ops.moveAside(path, `${path}.replaced-${Date.now()}`);
-    } catch (renameErr) {
-      throw replaceFailure(path, err, renameErr);
-    }
+    throw replaceFailure(path, err);
   }
+  return aside;
 }
 
 /** SQLite side files of the databases being replaced: kept, they would be
@@ -345,22 +344,53 @@ export function importTimon(opts: {
     }
 
     let restored = 0;
-    // The databases go first: they are what a running Timon holds, and a refusal
-    // must come before the rest of the destination has been replaced.
-    const entries = readdirSync(staging).sort((a, b) => Number(isStateEntry(b)) - Number(isStateEntry(a)));
-    for (const entry of entries) {
-      if (entry === 'manifest.json') continue;
-      const dst = join(to, entry);
-      // Replace, never merge: a merge keeps the new install's own `_main`
-      // next to the imported orchestrator, which then turns into a secondary
-      // agent (TIM-0040).
-      removeOrMoveAside(dst, opts.replaceOps);
-      for (const side of dbSideFiles(entry)) removeOrMoveAside(join(to, side), opts.replaceOps);
-      retryBusy(() => copyTree(join(staging, entry), dst));
-      restored++;
+    const ops = opts.replaceOps ?? defaultReplaceOps;
+    const stamp = Date.now();
+    // What the import moved aside (original, aside) and what it wrote: a failure
+    // halfway puts the destination back as it was instead of a mix of both installs.
+    const asides: [string, string][] = [];
+    const written: string[] = [];
+    const setAside = (path: string): void => {
+      const aside = moveAside(path, stamp, ops);
+      if (aside) asides.push([path, aside]);
+    };
+    try {
+      // The databases go first: they are what a running Timon holds, and a refusal
+      // must come before the rest of the destination has been replaced.
+      const entries = readdirSync(staging).sort((a, b) => Number(isStateEntry(b)) - Number(isStateEntry(a)));
+      for (const entry of entries) {
+        if (entry === 'manifest.json') continue;
+        const dst = join(to, entry);
+        // Replace, never merge: a merge keeps the new install's own `_main`
+        // next to the imported orchestrator, which then turns into a secondary
+        // agent (TIM-0040).
+        setAside(dst);
+        for (const side of dbSideFiles(entry)) setAside(join(to, side));
+        written.push(dst);
+        retryBusy(() => copyTree(join(staging, entry), dst));
+        restored++;
+      }
+      // Skipping the projects replaces the destination's own like everything else.
+      if (opts.skipProjects) setAside(join(to, 'projects'));
+    } catch (err) {
+      let complete = true;
+      for (const path of written.reverse()) {
+        try { ops.remove(path); } catch { complete = false; }
+      }
+      for (const [path, aside] of asides.reverse()) {
+        try { ops.moveAside(aside, path); } catch { complete = false; }
+      }
+      if (complete) throw err;
+      throw new Error(
+        `${(err as Error).message} — the previous install could not be fully put back: its parts are kept as *.pre-import-${stamp} in ${to}`,
+        { cause: err },
+      );
     }
-    // Skipping the projects replaces the destination's own like everything else.
-    if (opts.skipProjects) removeOrMoveAside(join(to, 'projects'), opts.replaceOps);
+    // Every entry is in place: the previous install is no longer needed. A copy
+    // that cannot be removed stays behind rather than failing an import that worked.
+    for (const [, aside] of asides) {
+      try { ops.remove(aside); } catch { /* left as *.pre-import-<stamp> */ }
+    }
 
     // Without a recorded version, an existing database reads as the legacy 0.1.0
     // install and the next start would ask to approve an update nobody made.

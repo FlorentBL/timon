@@ -32,9 +32,11 @@ import { hasSystemd } from './host/systemd.js';
 import { ghVersionWarning } from './host/gh.js';
 import { windowsServiceFiles } from './host/service-install.js';
 import { resolveIsolation } from './host/isolation.js';
-import { fenceLaunchDecision, type FenceStatus } from './host/fence.js';
+import { fenceLaunchDecision, NO_MECHANISM_REMEDY, type FenceStatus } from './host/fence.js';
 import type { FenceMechanism } from './host/types.js';
-import { hostFenceStatus } from './resources.js';
+import { hostFenceStatus, remoteExecutionNow } from './resources.js';
+import type { RemoteExecutionCapability } from './remote-execution.js';
+import { confinementGuaranteeProblem, confinementLimits } from './account-confinement.js';
 import type { TimonConfig } from './config/schema.js';
 import { TIMON_HOME } from './paths.js';
 import { formatBytes, freeBytes, LOW_DISK_BYTES } from './storage-failure.js';
@@ -360,6 +362,7 @@ export function missionIsolationNow(cfg: TimonConfig = config()): ReturnType<typ
     isolation: cfg.host.isolation,
     launcher: host.isolation?.launcher ?? null,
     maskedPaths: configured === 'off' ? 0 : resolveIsolation(cfg, { timonHome: TIMON_HOME }).deny.length,
+    remoteExecution: remoteExecutionNow({ cfg, fence: host.fence, platform: host.platform }),
   });
 }
 
@@ -389,10 +392,57 @@ export type MissionIsolationInput = {
   /** The host's fence mechanism; null on an OS without one. */
   mechanism: FenceMechanism | null;
   platform: NodeJS.Platform;
-  isolation: Pick<TimonConfig['host']['isolation'], 'unixSockets' | 'writable' | 'exceptions'>;
+  isolation: Pick<TimonConfig['host']['isolation'], 'unixSockets' | 'writable' | 'exceptions'>
+    & Partial<Pick<TimonConfig['host']['isolation'], 'accounts'>>;
   launcher: string | null;
   maskedPaths: number;
+  /** What `remoteExecutionNow` says; absent, the report says nothing of remote missions. */
+  remoteExecution?: RemoteExecutionCapability;
 };
+
+type AccountsReport = NonNullable<DoctorReport['missionIsolation']['accounts']>;
+
+/**
+ * What a mission started for an account other than a superadmin gets here
+ * (`account-confinement.ts`): the strict fence, a refusal with its cause, or
+ * the operator's own treatment when the configuration trusts every account.
+ * The same decision as the launch (`resources.ts`, `confinedLaunchProblem`),
+ * except what depends on the mission (its backend's sign-in, its folder).
+ */
+function accountsReport(input: MissionIsolationInput): AccountsReport {
+  const policy = input.isolation.accounts ?? 'confined';
+  if (policy === 'trusted') return { policy, launch: 'trusted', reason: null, limits: [] };
+  const refused = (reason: string): AccountsReport => ({ policy, launch: 'refused', reason, limits: [] });
+  const { configured, status } = input;
+  if (configured === 'off' || status === null) return refused('host.isolation.filesystem is "off"');
+  if (status.state !== 'ready' || !input.mechanism) {
+    const reason = input.mechanism === null || status.state === 'ready' ? noFenceReason(input.platform, status) : status.reason;
+    return refused(status.state === 'tampered' ? `${reason}; the Timon package may have been altered` : reason);
+  }
+  const problem = confinementGuaranteeProblem(input.mechanism, status.abi, status.fallback);
+  if (problem) return refused(problem);
+  return { policy, launch: 'confined', reason: null, limits: confinementLimits(input.platform, input.mechanism, status.abi) };
+}
+
+/** The doctor's line for other accounts' missions. */
+function accountsLine(accounts: AccountsReport): string {
+  if (accounts.launch === 'trusted') {
+    return 'TRUSTED — missions of every account run like the operator\'s own (host.isolation.accounts: "trusted").';
+  }
+  if (accounts.launch === 'refused') {
+    return `REFUSED — ${accounts.reason ?? 'this machine cannot confine them'}: only a superadmin can start missions here (host.isolation.accounts: "confined").`;
+  }
+  return 'confined — strict fence: their home folder is closed outside their project, no Unix socket, no full access.';
+}
+
+type RemoteExecutionReport = NonNullable<DoctorReport['missionIsolation']['remoteExecution']>;
+
+/** The doctor's line for missions another machine causes: the capability a fleet publishes. */
+function remoteExecutionLine(remote: RemoteExecutionReport): string {
+  if (remote.state === 'qualified') return 'qualified — a mission another machine causes runs inside the strict fence.';
+  if (remote.state === 'unisolated') return `UNISOLATED — ${remote.detail ?? 'host.isolation.remoteExecution is "unisolated"'}`;
+  return `REFUSED (${remote.reason ?? 'unknown'}) — ${remote.detail ?? 'this machine cannot fence it'} No mission another machine causes runs here.`;
+}
 
 /** What every unfenced mission can reach, said the same way wherever it applies. */
 const UNFENCED_CONSEQUENCE = "A mission can read Timon's private files, including the operator token and the vault key: "
@@ -410,7 +460,7 @@ function noFenceReason(platform: NodeJS.Platform, status: FenceStatus): string {
  * What the fence leaves open, one line each. Only meaningful while missions
  * are fenced: an unfenced mission reaches everything and the warning says so.
  */
-function fenceGaps(input: MissionIsolationInput, mechanism: 'landlock' | 'seatbelt', abi: number): string[] {
+function fenceGaps(input: MissionIsolationInput, mechanism: 'landlock' | 'seatbelt' | 'namespaces', abi: number): string[] {
   const gaps: string[] = [];
   if (mechanism === 'landlock' && abi === 2) gaps.push('partial: kernel ABI 2 — a mission can truncate files it cannot read.');
   if (mechanism === 'landlock' && abi < LANDLOCK_SIGNAL_SCOPE_ABI) {
@@ -456,6 +506,8 @@ export function missionIsolationReport(input: MissionIsolationInput): {
     exceptions,
     launcher: input.launcher,
     maskedPaths: input.maskedPaths,
+    accounts: accountsReport(input),
+    ...(input.remoteExecution ? { remoteExecution: { ...input.remoteExecution } } : {}),
   };
   if (configured === 'off' || status === null) {
     return {
@@ -468,10 +520,13 @@ export function missionIsolationReport(input: MissionIsolationInput): {
     };
   }
   if (status.state === 'ready' && input.mechanism) {
-    const mechanism = input.mechanism;
+    // Without Landlock the Linux launcher fences with namespaces: said as such,
+    // never as a Landlock fence of ABI 0.
+    const mechanism = input.mechanism === 'landlock' && status.fallback === 'namespaces' ? 'namespaces' : input.mechanism;
+    const sockets = input.isolation.unixSockets === 'deny' ? ' + unix-socket filter' : '';
     const how = mechanism === 'landlock'
-      ? `landlock ABI ${status.abi}${input.isolation.unixSockets === 'deny' ? ' + unix-socket filter' : ''}`
-      : 'seatbelt';
+      ? `landlock ABI ${status.abi}${sockets}`
+      : mechanism === 'namespaces' ? `user, mount and pid namespaces${sockets}; no Landlock on this kernel` : 'seatbelt';
     return {
       report: {
         ...base, mechanism, abi: mechanism === 'landlock' ? status.abi : 0, enforced: true, state: 'ready', launch: 'fenced',
@@ -492,7 +547,9 @@ export function missionIsolationReport(input: MissionIsolationInput): {
   const cause = tampered ? `ALTERED: ${reason}. The Timon package may have been altered: reinstall it.` : `${reason}.`;
   const refused = decision.action === 'refuse';
   const message = refused
-    ? `NOT enforced — ${cause} host.isolation.filesystem is "enforce": every mission is refused until this is fixed.`
+    ? configured === 'enforce'
+      ? `NOT enforced — ${cause} host.isolation.filesystem is "enforce": every mission is refused until this is fixed.`
+      : `NOT enforced — ${cause} Every mission is refused until this is fixed. ${NO_MECHANISM_REMEDY}`
     : `NOT enforced — ${cause} ${UNFENCED_CONSEQUENCE} Set host.isolation.filesystem to "enforce" to refuse launching unconfined missions.`;
   return {
     report: {
@@ -547,6 +604,11 @@ export function formatDoctor(r: DoctorReport): string {
     ...(r.builtInBrowser ? formatBuiltInBrowser(r.builtInBrowser) : []),
     `mission isolation ${r.missionIsolation.message}`,
     ...r.missionIsolation.gaps.map((gap) => `  ${gap}`),
+    ...(r.missionIsolation.accounts ? [
+      `other accounts   ${accountsLine(r.missionIsolation.accounts)}`,
+      ...r.missionIsolation.accounts.limits.map((limit) => `  ${limit}`),
+    ] : []),
+    ...(r.missionIsolation.remoteExecution ? [`remote execution ${remoteExecutionLine(r.missionIsolation.remoteExecution)}`] : []),
   );
   const masking = maskingLine(r.missionIsolation);
   if (masking) lines.push(`mission FS masking ${masking}`);

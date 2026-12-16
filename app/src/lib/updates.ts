@@ -72,11 +72,13 @@ export function clientOs(userAgent: string): UpdateOs | null {
 /**
  * The installers offered to this browser, the one to download first. On the
  * daemon's own system the daemon's architecture wins (the desktop app and its
- * daemon share a machine); elsewhere a universal build, then x64.
+ * daemon share a machine); elsewhere a universal build, then the architecture
+ * most machines of that system have: Apple Silicon on a Mac (a browser cannot
+ * tell a Mac Intel apart), x64 on Linux and Windows.
  */
 export function installersFor(offer: UpdateOffer, os: UpdateOs | null, host: UpdateStatus['host']): UpdateArtifact[] {
   if (!os) return [];
-  const archOrder = [...(host.os === os ? [host.arch] : []), 'universal', 'x64', 'arm64'];
+  const archOrder = [...(host.os === os ? [host.arch] : []), 'universal', ...(os === 'mac' ? ['arm64', 'x64'] : ['x64', 'arm64'])];
   const rank = (artifact: UpdateArtifact): number => {
     const format = FORMAT_ORDER[os].indexOf(artifact.format);
     const arch = archOrder.indexOf(artifact.arch);

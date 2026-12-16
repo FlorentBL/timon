@@ -17,6 +17,7 @@
 import { createTestAccount } from '../tests/helpers/accounts.js';
 import './test-home.js';
 import '../tests/helpers/paid-license.js';
+import '../tests/helpers/trusted-members.js';
 import '../tests/helpers/no-load-gate.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

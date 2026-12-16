@@ -256,6 +256,17 @@ test('a read-only-tools launch has no shell, no file reader, no connector nor we
   assert.equal(ordinary.args[ordinary.args.indexOf('--sandbox') + 1], 'workspace-write');
 });
 
+test('an agent that refuses the web tools, in Codex\'s name or Claude Code\'s, launches with web search off, before `resume`', async () => {
+  for (const name of ['WebSearch', 'WebFetch', 'web_search']) {
+    const spec = await provider.launch(opts({ cfg: { cwd: REPO, permission_mode: 'plan', disallowed_tools: ['ExitPlanMode', name] }, resumeSession: 'thread-1' }), PROFILE);
+    const at = spec.args.indexOf('web_search=disabled');
+    assert.ok(at > 0 && spec.args[at - 1] === '-c', `${name}: ${spec.args.join(' ')}`);
+    assert.ok(at < spec.args.indexOf('resume'), 'exec-level options come before `resume`');
+  }
+  const other = await provider.launch(opts({ cfg: { cwd: REPO, permission_mode: 'plan', disallowed_tools: ['ExitPlanMode'] } }), PROFILE);
+  assert.equal(other.args.includes('web_search=disabled'), false);
+});
+
 test('auto hands the sandbox\'s refusals to Auto-review, before `resume`, and never with --approve-for-me (it conflicts with --sandbox)', async () => {
   const { autoReviewArgs } = await import('../../official-providers/provider-codex/lib/codex.js') as { autoReviewArgs(mode: string | undefined): string[] };
   const review = ['-c', 'approval_policy="on-request"', '-c', 'approvals_reviewer="auto_review"'];
