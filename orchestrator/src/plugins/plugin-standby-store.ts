@@ -6,10 +6,14 @@
  *  - the routines and triggers paused for the plugin, each with the moment it
  *    was paused, in the settings table (`plugins.standby.<id>`): not a column,
  *    so an older daemon reading the database just ignores the key;
- *  - its tasks, BLOCKED with the code `plugin_inactive`.
+ *  - its tasks, BLOCKED with the code `plugin_inactive`: the ones it owns
+ *    (`plugin:<id>`), and the ones it opened for an account through an
+ *    account link (`source_meta.account_link`, owned by the account), with
+ *    the chain the orchestrator adds after them.
  */
 import { dbApi, type TaskRow } from '../db.js';
 import { daemonMessage, decodeDaemonMessage, type DaemonMessage } from '../daemon-message.js';
+import { isPluginOwner, PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
 import { pluginOwnerOf } from './automation-scope.js';
 
 /** The code of a task blocked because its plugin is not active; `plugin_removed` once it is gone for good. */
@@ -60,10 +64,51 @@ export function pluginInactiveRefusal(pluginId: string): { text: string; code: D
   };
 }
 
+/** Steps up a task's chain before giving up: a chain is a handful of tasks, a cycle is a corrupt row. */
+const CHAIN_MAX_STEPS = 50;
+
+function linkPluginOfSource(sourceMeta: string | null | undefined): string | null {
+  if (!sourceMeta) return null;
+  try {
+    const meta = JSON.parse(sourceMeta) as { account_link?: unknown; plugin?: unknown };
+    return typeof meta.account_link === 'string' && typeof meta.plugin === 'string' ? meta.plugin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The plugin whose account link opened this task, or its chain's first task
+ * (the review and merge the orchestrator chains after it): work the plugin
+ * started for an account, owned by that account. `null` otherwise.
+ */
+export function accountLinkPluginOf(task: Pick<TaskRow, 'source_meta' | 'parent_task_id'>): string | null {
+  let current: Pick<TaskRow, 'source_meta' | 'parent_task_id'> | undefined = task;
+  const seen = new Set<string>();
+  for (let step = 0; current && step < CHAIN_MAX_STEPS; step++) {
+    const plugin = linkPluginOfSource(current.source_meta);
+    if (plugin) return plugin;
+    const parent = current.parent_task_id;
+    if (!parent || seen.has(parent)) return null;
+    seen.add(parent);
+    current = dbApi.getTask(parent);
+  }
+  return null;
+}
+
+/** The plugin a task's work belongs to: its owner `plugin:<id>`, or the plugin of the account link that opened it. */
+export function pluginOfTask(task: Pick<TaskRow, 'owner_user_id' | 'source_meta' | 'parent_task_id'>): string | null {
+  const owner = task.owner_user_id;
+  if (isPluginOwner(owner)) return owner.slice(PLUGIN_OWNER_PREFIX.length);
+  return accountLinkPluginOf(task);
+}
+
 /** Blocked by this mechanism, for this plugin. */
-export function heldByInactivePlugin(task: Pick<TaskRow, 'status' | 'owner_user_id' | 'blocked_reason_code'>, pluginId: string): boolean {
+export function heldByInactivePlugin(
+  task: Pick<TaskRow, 'status' | 'owner_user_id' | 'blocked_reason_code' | 'source_meta' | 'parent_task_id'>, pluginId: string,
+): boolean {
   return task.status === 'BLOCKED'
-    && task.owner_user_id === pluginOwnerOf(pluginId)
+    && (task.owner_user_id === pluginOwnerOf(pluginId) || accountLinkPluginOf(task) === pluginId)
     && decodeDaemonMessage(task.blocked_reason_code)?.code === PLUGIN_INACTIVE_CODE;
 }
 
