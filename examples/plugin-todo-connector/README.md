@@ -8,7 +8,7 @@ manifest `id`, then adapt the four handlers. The reference guide is
 
 Needs: the vault entry named by `tokenSecret` (`GITHUB_TOKEN` by default)
 granted to the plugin by name
-(`timon secret grant GITHUB_TOKEN --scope agent:plugin:<id>`; a `global` grant does
+(`timon secret grant GITHUB_TOKEN --scope plugin:<id>`; an `everyone` grant does
 not reach plugins) and the
 host `api.github.com` opened to it. The manifest names both
 (`secrets`, `http.hosts`), so the install sheet offers to grant the entry and

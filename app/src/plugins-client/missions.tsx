@@ -23,12 +23,15 @@ import { FenceGrantCard } from '@/components/chat/fence-grant-card';
 import { ElicitationCard } from '@/components/chat/elicitation-card';
 import { CHAT_ELICITATION_SLOT, CHAT_FENCE_GRANT_SLOT, CHAT_MEDIA_SLOT } from '@/lib/plugin-host/slots';
 import { EGRESS_ISLAND_KEY, parseEgressIslandParams } from '@/lib/egress';
+import { pictoSvg } from '@/lib/picto';
 
 // Loaded on demand (docs/BUNDLE-SIZE.md): statically imported, every page of the app paid for it.
 const DelegationsWidget = dynamic(() => import('./missions/delegations-widget').then((m) => m.DelegationsWidget), { ssr: false });
 // Framed by the host (`frame` left to `tile`): the props it is typed with never reach it.
 const EgressWidget = dynamic<WidgetProps>(() => import('./missions/egress-view').then((m) => m.EgressWidget), { ssr: false });
 const EgressIsland = dynamic(() => import('./missions/egress-view').then((m) => m.EgressIsland), { ssr: false });
+// The vault's card plus the "opened after the launch" lines (its own dates come from the vault).
+const MissionSecretsWidget = dynamic<WidgetProps>(() => import('./missions/mission-secrets-opened').then((m) => m.MissionSecretsCard), { ssr: false });
 const SeriesPlanDefaultSettings = dynamic(() => import('./missions/series-plan-default-settings').then((m) => m.SeriesPlanDefaultSettings), { ssr: false });
 const MissionTitleModelSettings = dynamic(() => import('./missions/title-model-settings').then((m) => m.MissionTitleModelSettings), { ssr: false });
 
@@ -59,6 +62,9 @@ export const coreMissionsClient: BundledClientPlugin = {
     // The open mission's outbound connections (TODO #590): a card of the chat
     // rails, waiting in the palette like any new card.
     registerWidget(ctx, { key: 'egress', widget: { title: t('widgetCatalog.missionNetwork.title'), icon: widgetPicto('missionNetwork'), description: t('widgetCatalog.missionNetwork.description'), zone: 'chat.right.widget', height: 320, minHeight: 160 }, Component: EgressWidget });
+    // What the open mission received at launch and did with secrets since,
+    // read from the access journal. Its copy lives with the Secrets views.
+    registerWidget(ctx, { key: 'secrets', widget: { title: t('secretsViews.sheet.mission.title'), icon: pictoSvg('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>'), description: t('secretsViews.sheet.mission.description'), zone: 'chat.right.widget', height: 280, minHeight: 140 }, Component: MissionSecretsWidget });
     // The same view for a named mission, beside any page: what the new-host
     // alert opens (`lib/egress-deep-link.ts`).
     ctx.register({

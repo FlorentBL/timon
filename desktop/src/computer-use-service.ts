@@ -14,24 +14,27 @@ import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import { CuaError } from './computer-use-cua.js';
 import { drawMarks, type DrawnMark } from './computer-use-marks-draw.js';
-import { summariseCuaSetup, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
+import { cuaEngineProblem, cuaProblemSentence, summariseCuaSetup, type CuaEngineProblem, type CuaSetupState, type CuaSetupSummary } from './computer-use-cua-setup.js';
 import { AgentCursor, AgentDisplay, DEFAULT_CURSOR_SETTINGS, type AgentCursorSettings } from './computer-use-cua-cursor.js';
 import {
   appMode, describeApp, findWindow, focusWindow, isAppExcluded, listWindowEntries, listWindows, readAccessibilityTitle, readForegroundWindow, readWindowAt, windowApp, windowBounds,
   type AppIdentity, type ScreenPoint, type WindowBounds, type WindowEntry,
 } from './computer-use-windows.js';
 import { isOwnProcess, isTimonApp, isTimonPage } from './computer-use-timon-page.js';
+import type { MinimizedWindows } from './computer-use-timon-windows.js';
 import { AppOpenError, openApp, resolveApp } from './computer-use-apps.js';
+import { appxCommand, appxFamiliesOf, findByExe, listedWindowsApps, parseAppx, windowsExeOf, type AppxApp } from './computer-use-apps-win32.js';
 import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type Exec, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
 import {
-  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
-  type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
+  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaLaunchedWindows, cuaPackagedAumid, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
+  type CuaAppEntry, type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
   WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pictureDigest, pollUntil, textMatches, type PollClock,
 } from './computer-use-wait-for.js';
+import { ALL, ComputerLease, ComputerLocks, SCREEN, appLock, windowLock } from './computer-use-locks.js';
 
 /** What an agent may act in: its listed applications and, when on, "All applications" with its exclusions. */
 interface AppAccess { apps: readonly AllowedApp[]; everything: AllAppsScope | null }
@@ -112,6 +115,11 @@ export interface ComputerUseDeps {
    * change applies to the next session; `write` stores a person's change. Absent: the defaults, unchangeable.
    */
   cursorSettings?: { read: () => AgentCursorSettings; write: (patch: Partial<AgentCursorSettings>) => void };
+  /**
+   * Minimises Timon's own windows for `minimize_timon`, and gives back how to put them back. Absent where this
+   * app has none to minimise (tests, a run without windows): the command is then refused as unavailable.
+   */
+  minimizeTimon?: () => MinimizedWindows;
 }
 
 /** A capture of one window: the crop of the screen it covers. */
@@ -127,6 +135,8 @@ const ACTION_THUMB_TIMEOUT_MS = 2_000;
 const CUA_RETRY_MS = 15_000;
 /** `list_apps` is read at most this often: it names the bundle behind each process. */
 const CUA_APPS_TTL_MS = 30_000;
+/** How long a Store application has to show a window after Cua activated it (a cold start of Paint takes a few seconds). */
+const CUA_OPEN_WINDOW_MS = 10_000;
 /** What the Cua branch takes: the commands that read or act on another application's window. */
 const CUA_ROUTED = new Set(['list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'screenshot', 'move', 'click', 'double_click', 'drag', 'type', 'key', 'scroll']);
 
@@ -143,14 +153,56 @@ function cuaAim(command: ComputerCommand): { x: number; y: number } | null {
  * Why an application cannot be opened, for this system and this engine. Cua Driver lists and launches
  * applications on macOS only for now, and the usual path has no safe resolution of a launcher name elsewhere.
  */
-export function openUnsupportedMessage(platform: InputPlatform, cuaUp: boolean): string {
+export function openUnsupportedMessage(platform: InputPlatform, cuaUp: boolean, problem: CuaEngineProblem | null = null): string {
+  // A known cause is said as it is: "not running" sent a tester to start the daemon by hand when the binary was simply not found.
+  if (!cuaUp && problem) {
+    return `Opening an application needs Cua Driver, and it cannot be used. ${cuaProblemSentence(problem)} Until then, ask the user to open the application.`;
+  }
   if (platform === 'darwin') return 'Opening an application is unavailable: Cua Driver does not answer. Ask the user to open it.';
   const system = platform === 'win32' ? 'Windows' : 'Linux';
   return `Opening an application is not available on ${system} yet (${cuaUp ? 'Cua Driver cannot list or launch applications there' : 'Cua Driver is not running, and nothing else opens applications there'}). Ask the user to open it.`;
 }
 
+/**
+ * One agent's lane. Its commands run in the order they were sent, one at a time, so what the lane holds belongs
+ * to the command it runs; other agents' lanes run beside it, kept apart only by the locks of `ComputerLocks`
+ * (a window, the real screen). A person's commands have a lane of their own.
+ */
+interface Lane {
+  key: string;
+  /** The agent's name as the daemon sent it: the label of its Cua session, its cursor and its pointer. */
+  agent: string | undefined;
+  /** An agent's actions are drawn; a person's never are. */
+  drawing: boolean;
+  /** The end of the lane: the next command starts once it settles. */
+  tail: Promise<unknown>;
+  /** The usual path's frame: the last capture this agent took, whose pixels its coordinates are. */
+  frame: Frame | null;
+  /** The locks the running command holds, let go when it ends. */
+  lease: ComputerLease;
+  /** `stops` when the running command was sent (-1 if it was sent while stopped): a stop since refuses it, even after a resume. */
+  sentAt: number;
+}
+
+/** The usual path's commands that use the person's real pointer, keyboard or focus: one agent at a time. */
+const LEGACY_SCREEN = new Set(['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll', 'focus_window', 'open_app']);
+/** A person's gestures that change the engine, the grants or the stop: nothing else runs meanwhile. */
+const EXCLUSIVE = new Set(['resume', 'request_permissions', 'restart_app', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant']);
+
+/** What `open_app` answers when nothing matches: the spellings this system's applications really have. */
+export function appNotFoundMessage(platform: NodeJS.Platform, spec: string): string {
+  const ways = platform === 'win32'
+    ? 'the name shown in the Start menu such as Paint, its process such as mspaint.exe, or a Store package family such as Microsoft.Paint_8wekyb3d8bbwe'
+    : platform === 'linux'
+      ? 'the name shown in the applications menu, its command such as gnome-calculator, or its desktop id such as org.gnome.Calculator'
+      : 'the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app';
+  return `No application matches "${spec.slice(0, 80)}". Check its name with the user (${ways}).`;
+}
+
 /** What one agent has with Cua: its session, the window it works in and the last capture it can aim at. */
 interface CuaState {
+  /** The lane this state belongs to (one each): the running command's locks and its pointer's label. */
+  lane: Lane;
   session: CuaSessionPort;
   /** The window the agent named last (focus_window, open_app, a11y_tree, a capture): where a key or a text goes. */
   current: string | null;
@@ -262,39 +314,50 @@ function actionPoints(action: InputAction): ScreenPoint[] {
   return [];
 }
 
+/**
+ * The daemon words the agent's message (it knows whether a person watches the conversation); this one is
+ * what a direct caller of the desktop reads, with the same rule: ask, never decide or minimise alone.
+ */
 function timonPageRefusal(subject: string): ComputerCommandError {
   return new ComputerCommandError(
     `${subject} shows a Timon page. An agent never clicks, types or acts in Timon: approving a card or a permission there is for the user alone. `
-    + 'Bring another window to the front, or ask the user to do this step themselves.', 403, 'computer_timon_page');
+    + 'Do not decide alone and never minimise Timon yourself: ask the user whether they keep control while you work in another window, '
+    + 'or whether you may minimise Timon and take over; or work in another window.', 403, 'computer_timon_page');
 }
 
 export class ComputerUseService {
+  // What follows is shared by every agent. What belongs to one command lives in its lane (`Lane`) or its
+  // arguments, what belongs to one agent in its lane and its Cua state: several agents run at once.
   private stopped = false;
-  /** Counts stops, so a queued resume can tell a stop came after it was sent. */
+  /** Counts stops, so a queued command or resume can tell a stop came after it was sent. */
   private stops = 0;
   private lastAgentAt = 0;
   private activeTimer: NodeJS.Timeout | null = null;
-  private frame: Frame | null = null;
   private probe: ({ at: number } & Probe) | null = null;
+  /** The probe under way, shared by the commands that need it meanwhile. */
+  private probing: Promise<Probe> | null = null;
   private screenWasMissing = false;
-  private queue: Promise<unknown> = Promise.resolve();
+  /** One lane per agent, and one for the person. */
+  private lanes = new Map<string, Lane>();
+  /** What the lanes running at once must not share: a window, the real screen. */
+  private readonly locks = new ComputerLocks();
   private reported = { active: false, stopped: false, screenLocked: false };
   /** The last action was refused because the screen could not be used (cleared by the next one that passes). */
   private screenLocked = false;
   private asked = new Map<string, number>();
-  /** The command being run is an agent's (commands run one at a time): only those are drawn. */
-  private drawing = false;
-  /** The agent behind it, for the pointer's label. */
-  private agent: string | undefined;
-  /** Screen bounds of the elements of the last trees read, by window then path: the frame of an a11y action. */
+  /** Screen bounds of the elements of the last trees read, by window then path: the frame of an a11y action. A fact of the window, whoever read it. */
   private bounds = new Map<string, Map<string, A11yBounds>>();
 
-  /** Cua answered at the start of the current command (see `cuaAvailable`). */
+  /** Cua answered at the last check, for the status and the messages; each command checks again for itself. */
   private cuaUp = false;
   /** When Cua last failed to start; 0 when it has not. */
   private cuaDownAt = 0;
+  /** Why Cua could not be used at its last try, so that refusals and the setup card name the cause; null once it answers. */
+  private cuaProblem: CuaEngineProblem | null = null;
   private cuaStates = new Map<string, CuaState>();
-  private cuaSetupCache: { at: number; summary: CuaSetupSummary } | null = null;
+  private cuaSetupCache: { at: number; state: CuaSetupState | null } | null = null;
+  /** How to put back what `minimize_timon` took down: one per call still to undo, all undone together. */
+  private timonMinimized: MinimizedWindows[] = [];
 
   private readonly a11y: A11yBackend;
   /** Every system call: the injected executor. */
@@ -335,6 +398,8 @@ export class ComputerUseService {
   stop(): void {
     this.stopped = true;
     this.stops++;
+    // The person takes back their screen: Timon comes back as it was before an agent minimised it.
+    this.restoreTimon();
     this.cuaEndOverlays();
     if (this.activeTimer) { clearTimeout(this.activeTimer); this.activeTimer = null; }
     this.screenLocked = false;
@@ -356,32 +421,37 @@ export class ComputerUseService {
     this.cuaStates.clear();
   }
 
-  private async probed(): Promise<Probe> {
+  /** `lane`: whose Cua session asks for the grants (the person's when none). */
+  private async probed(lane?: Lane): Promise<Probe> {
     if (this.probe && this.now() - this.probe.at < PROBE_TTL_MS) return this.probe;
-    const result = await this.probeSystem();
-    this.probe = { at: this.now(), ...result };
-    return this.probe;
+    // Agents asking at once share one probe rather than each running the system checks.
+    this.probing ??= this.probeSystem(lane ?? this.lane('human', undefined)).then((result) => {
+      this.probe = { at: this.now(), ...result };
+      return this.probe;
+    }).finally(() => { this.probing = null; });
+    return this.probing;
   }
 
-  private async unavailableReason(): Promise<ComputerUnavailableReason | null> {
-    return (await this.probed()).reason;
+  private async unavailableReason(lane: Lane): Promise<ComputerUnavailableReason | null> {
+    return (await this.probed(lane)).reason;
   }
 
   /** Every prerequisite is checked, not only the first one missing: the setup card lists them all. */
-  private async probeSystem(): Promise<Probe> {
-    this.cuaUp = await this.cuaAvailable();
-    const probe = await this.probePlatform();
+  private async probeSystem(lane: Lane): Promise<Probe> {
+    const cuaUp = await this.cuaAvailable();
+    this.cuaUp = cuaUp;
+    const probe = await this.probePlatform(cuaUp, lane);
     // Never a reason to refuse the other commands: the screen and the input work without the tree.
     try { probe.checks.a11y = await this.a11y.probe(); } catch { probe.checks.a11y = 'missing'; }
     return probe;
   }
 
-  private async probePlatform(): Promise<Probe> {
+  private async probePlatform(cuaUp: boolean, lane: Lane): Promise<Probe> {
     const { platform, env } = this.deps;
     const checks: ComputerChecks = { desktop: this.deps.display() === null ? 'missing' : 'ok' };
     if (platform === 'darwin') {
       // Cua's own app holds the grants when it drives: they are the ones to ask for.
-      const helped = await this.cuaGrants();
+      const helped = cuaUp ? await this.cuaGrants(lane) : null;
       if (helped) {
         checks.inputTool = 'ok';
         checks.accessibility = helped.accessibility ? 'ok' : 'missing';
@@ -413,7 +483,7 @@ export class ComputerUseService {
       checks.session = wayland ? 'unsupported' : env.DISPLAY ? 'ok' : 'missing';
       checks.inputTool = 'missing';
       // Cua sends the events itself: xdotool is only the fallback.
-      if (checks.session === 'ok' && this.cuaUp) checks.inputTool = 'ok';
+      if (checks.session === 'ok' && cuaUp) checks.inputTool = 'ok';
       else if (checks.session === 'ok') {
         try { await this.exec({ file: 'xdotool', args: ['version'] }); checks.inputTool = 'ok'; } catch { /* absent */ }
       }
@@ -445,16 +515,20 @@ export class ComputerUseService {
     };
   }
 
-  /** The setup card's view of Cua Driver, read at most every few seconds: the reads run its CLI. */
+  /**
+   * The setup card's view of Cua Driver. Its install state is read at most every few seconds (the reads run its
+   * CLI); the engine's last problem is the live one, so a daemon that does not start shows at once.
+   */
   private async cuaSetupSummary(): Promise<CuaSetupSummary | null> {
     const port = this.deps.cuaSetup;
     if (!port) return null;
-    if (this.cuaSetupCache && this.now() - this.cuaSetupCache.at < CUA_SETUP_TTL_MS) return this.cuaSetupCache.summary;
-    let summary: CuaSetupSummary | null = null;
-    try { summary = summariseCuaSetup(await port.read(), this.deps.platform); } catch { /* an unreadable driver reads as absent below */ }
-    summary ??= summariseCuaSetup({ installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown', permissions: null }, this.deps.platform);
-    this.cuaSetupCache = { at: this.now(), summary };
-    return summary;
+    if (!this.cuaSetupCache || this.now() - this.cuaSetupCache.at >= CUA_SETUP_TTL_MS) {
+      let state: CuaSetupState | null = null;
+      try { state = await port.read(); } catch { /* an unreadable driver reads as absent below */ }
+      this.cuaSetupCache = { at: this.now(), state };
+    }
+    const state = this.cuaSetupCache.state ?? { installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown' as const, permissions: null };
+    return summariseCuaSetup(state, this.deps.platform, this.cuaProblem);
   }
 
   /** Install, update or grant: a person's gesture only, run once; the next status reads the result afresh. */
@@ -538,32 +612,63 @@ export class ComputerUseService {
     this.probe = null;
   }
 
-  /** One command at a time: two inputs interleaved would be worse than a short wait. */
+  /** The lane of an agent (by its name) or of the person, made on first use. */
+  private lane(actor: ComputerActor, agent: string | undefined): Lane {
+    const key = actor === 'agent' ? `agent:${agent ?? ''}` : 'human';
+    let lane = this.lanes.get(key);
+    if (!lane) {
+      lane = { key, agent: actor === 'agent' ? agent : undefined, drawing: actor === 'agent', tail: Promise.resolve(), frame: null, lease: new ComputerLease(this.locks), sentAt: 0 };
+      this.lanes.set(key, lane);
+    }
+    return lane;
+  }
+
+  /**
+   * An agent's commands run in order, one at a time; several agents run at once. What they must not share is
+   * held by the command itself once it knows its target (`hold`): a window, or the real screen when it uses the
+   * person's pointer, keyboard or focus. Two inputs interleaved in one window would be worse than a short wait.
+   */
   handle(
     actor: ComputerActor, command: ComputerCommand, allowedApps: readonly (string | AllowedApp)[] = [], mode: ComputerUseMode = 'foreground', everything: AllAppsScope | null = null, agent?: string,
   ): Promise<unknown> {
     // A bare name takes `mode`, the agent's default.
     const apps = allowedApps.map((entry): AllowedApp => (typeof entry === 'string' ? { app: entry, mode } : entry));
-    // A person's stop skips the queue: waiting behind the command in progress and the agent commands queued
-    // after it would let them run. A gesture already sent to the system stays done.
+    // A person's stop skips every lane: waiting behind the commands in progress and the agent commands queued
+    // after them would let them run. A gesture already sent to the system stays done.
     if (actor === 'human' && command.command === 'stop') {
       this.stop();
       return Promise.resolve({ stopped: this.stopped });
     }
-    // A person's resume still waits its turn; a stop sent after it skipped the queue and wins.
+    const lane = this.lane(actor, agent);
+    // A person's resume waits for the commands under way; a stop sent after it skipped the lanes and wins.
     const stopsBefore = this.stops;
-    const run = this.queue.then(() => {
+    const sentAt = this.stopped ? -1 : this.stops;
+    const run = lane.tail.then(async () => {
       if (actor === 'human' && command.command === 'resume' && this.stops !== stopsBefore) return { stopped: this.stopped };
-      this.drawing = actor === 'agent';
-      this.agent = this.drawing ? agent : undefined;
-      return this.dispatch(actor, command, { apps, everything });
+      lane.sentAt = sentAt;
+      try { return await this.dispatch(lane, actor, command, { apps, everything }); }
+      finally { lane.lease.drop(); }
     });
-    this.queue = run.catch(() => undefined);
+    lane.tail = run.catch(() => undefined);
     return run;
   }
 
-  private async dispatch(actor: ComputerActor, command: ComputerCommand, access: AppAccess): Promise<unknown> {
+  /** An agent's command sent before a stop, or while stopped, never runs, even if a person resumed since. */
+  private refuseStopped(lane: Lane, actor: ComputerActor): void {
+    if (actor !== 'agent') return;
+    if (this.stopped || this.stops !== lane.sentAt) throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
+  }
+
+  /** Holds what the running command must not share with another agent's, then checks no stop came meanwhile. */
+  private async hold(lane: Lane, actor: ComputerActor, keys: readonly string[]): Promise<void> {
+    await lane.lease.hold(keys);
+    this.refuseStopped(lane, actor);
+  }
+
+  private async dispatch(lane: Lane, actor: ComputerActor, command: ComputerCommand, access: AppAccess): Promise<unknown> {
     if (command.command === 'status') return this.status();
+    // A person's gesture on the engine, the grants or the stop waits for the agents' commands under way.
+    if (actor === 'human' && EXCLUSIVE.has(command.command)) await lane.lease.hold([ALL]);
     if (command.command === 'request_permissions' || command.command === 'restart_app') {
       if (actor !== 'human') throw new ComputerCommandError('Only a person can change the computer permissions or restart Timon.', 403, 'forbidden');
       if (command.command === 'request_permissions') return this.requestPermissions();
@@ -594,10 +699,15 @@ export class ComputerUseService {
       if (command.command === 'stop') this.stop(); else this.resume();
       return { stopped: this.stopped };
     }
-    if (actor === 'agent' && this.stopped) {
-      throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
+    // Putting Timon back is always safe, even after a stop: it gives the person their screen.
+    if (command.command === 'restore_timon') return { restored: this.restoreTimon() };
+    this.refuseStopped(lane, actor);
+    if (command.command === 'minimize_timon') {
+      // It changes the window in front: not while another agent's click or key on the real screen is under way.
+      await this.hold(lane, actor, [SCREEN]);
+      return this.minimizeTimon();
     }
-    const reason = await this.unavailableReason();
+    const reason = await this.unavailableReason(lane);
     if (reason) {
       if (reason === 'permission-screen' || reason === 'permission-accessibility') await this.askPermission(reason);
       throw new ComputerCommandError(`Computer use is unavailable: ${reason}.`, 503, 'computer_unavailable');
@@ -608,11 +718,15 @@ export class ComputerUseService {
     const platform = this.deps.platform as InputPlatform;
     // Cua first: every guard above has already run, and the application of the target window is judged
     // again inside, on the window the action really lands in.
-    this.cuaUp = await this.cuaAvailable();
-    if (this.cuaUp && CUA_ROUTED.has(command.command)) {
-      const done = await this.cuaCommand(actor, display, command, access);
+    const cuaUp = await this.cuaAvailable();
+    this.cuaUp = cuaUp;
+    if (cuaUp && CUA_ROUTED.has(command.command)) {
+      const done = await this.cuaCommand(lane, actor, display, command, access);
       if (done !== LEGACY) return done;
     }
+    // The usual path drives the person's real pointer, keyboard and focus: one agent at a time, the check of
+    // the application in front included, so that another agent cannot bring a window forward in between.
+    if (LEGACY_SCREEN.has(command.command)) await this.hold(lane, actor, [SCREEN]);
     // Everything is refused except an explicit list: what takes the screen, mouse or keyboard needs the
     // application in front allowed in the foreground mode, each application carrying its own mode.
     if (actor === 'agent' && FOREGROUND_GATED.has(command.command)) {
@@ -628,19 +742,19 @@ export class ComputerUseService {
       case 'list_windows': return this.windows(platform);
       case 'focus_window': return this.focus(actor, platform, command.id, access);
       case 'open_app': return this.openApplication(actor, platform, command.app, access);
-      case 'wait_for': return this.waitFor(actor, platform, display, command, access);
-      case 'a11y_tree': return this.a11yTree(actor, platform, display, command, access);
-      case 'a11y_action': return this.a11yAction(actor, platform, command, access, display);
-      case 'a11y_probe_app': return this.probeApp(display, command.windowId);
-      case 'screenshot': return this.screenshot(actor, platform, display, command, access);
+      case 'wait_for': return this.waitFor(lane, actor, platform, display, command, access);
+      case 'a11y_tree': return this.a11yTree(lane, actor, platform, display, command, access);
+      case 'a11y_action': return this.a11yAction(lane, actor, platform, command, access, display);
+      case 'a11y_probe_app': return this.probeApp(lane, display, command.windowId);
+      case 'screenshot': return this.screenshot(lane, actor, platform, display, command, access);
       case 'cursor_position': {
         const point = this.deps.cursor();
-        return pointsToImage(display, this.currentFrame(display), point.x, point.y);
+        return pointsToImage(display, this.currentFrame(lane, display), point.x, point.y);
       }
       case 'wait':
         await (this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(command.ms);
         return {};
-      default: return this.input(actor, platform, display, command);
+      default: return this.input(lane, actor, platform, display, command);
     }
   }
 
@@ -680,6 +794,29 @@ export class ComputerUseService {
     throw timonPageRefusal(subject);
   }
 
+  /**
+   * Minimises Timon's windows. The daemon sends it only once a signed-in person approved it on a card, for this
+   * call; the guard on Timon's pages is not touched: whatever window shows Timon afterwards is refused as before.
+   * `minimized: 0` when nothing could be (Timon open in a browser, a window already down).
+   */
+  private minimizeTimon(): { minimized: number } {
+    const minimize = this.deps.minimizeTimon;
+    if (!minimize) throw new ComputerCommandError('Minimising Timon is not available here: ask the user to move Timon out of the way.', 501, 'computer_timon_minimize_unavailable');
+    const done = minimize();
+    if (done.count > 0) this.timonMinimized.push(done);
+    return { minimized: done.count };
+  }
+
+  /** Puts back what `minimize_timon` took down; the number of minimisings undone. */
+  private restoreTimon(): number {
+    const undo = this.timonMinimized;
+    this.timonMinimized = [];
+    for (const done of undo) {
+      try { done.restore(); } catch { /* a window closing meanwhile */ }
+    }
+    return undo.length;
+  }
+
   /** The application must be allowed in any mode (reading and acting through accessibility). */
   private requireAllowed(app: Parameters<typeof describeApp>[0], access: AppAccess, subject: string, needs: RefusedApp['needs'] = 'any'): ComputerUseMode {
     const mode = appMode(app, access.apps, 'foreground', access.everything);
@@ -713,8 +850,9 @@ export class ComputerUseService {
    */
   private requireVirtualInput(app: AppIdentity | null): never {
     const name = app?.name || app?.exe || app?.bundle || 'This application';
+    const why = this.cuaProblem ? ` ${cuaProblemSentence(this.cuaProblem)}` : '';
     throw new ComputerCommandError(
-      `${name} is set to "Foreground, free pointer", but Cua Driver is not running, and nothing else can send events to one application. `
+      `${name} is set to "Foreground, free pointer", but Cua Driver ${this.cuaProblem ? 'cannot be used' : 'is not running'}, and nothing else can send events to one application.${why} `
       + 'Nothing was done, and the real pointer was not used instead. '
       + 'Ask the user to set this application to Foreground in the agent\'s allowed applications, then try again.',
       422, 'computer_virtual_input_unsupported', this.refusedApp(app, 'foreground'));
@@ -762,7 +900,7 @@ export class ComputerUseService {
   }
 
   private async a11yTree(
-    actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'a11y_tree' }>, access: AppAccess,
+    lane: Lane, actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'a11y_tree' }>, access: AppAccess,
   ): Promise<unknown> {
     await this.requireA11y();
     let windows;
@@ -779,11 +917,11 @@ export class ComputerUseService {
     try { raw = await this.a11y.tree({ windowId: info.id, maxDepth: command.maxDepth, maxNodes: command.maxNodes, ...(query ? { query } : {}) }); }
     catch (error) { throw this.a11yFailure(error, 'Reading the accessibility tree failed.'); }
     this.keepBounds(info.id, raw.nodes);
-    return buildTree({ id: info.id, title: info.title, app: info.app }, raw, { maxDepth: command.maxDepth, maxNodes: command.maxNodes, ...(query ? { query } : {}) }, display, this.currentFrame(display));
+    return buildTree({ id: info.id, title: info.title, app: info.app }, raw, { maxDepth: command.maxDepth, maxNodes: command.maxNodes, ...(query ? { query } : {}) }, display, this.currentFrame(lane, display));
   }
 
   private async a11yAction(
-    actor: ComputerActor, platform: InputPlatform, command: Extract<ComputerCommand, { command: 'a11y_action' }>, access: AppAccess,
+    lane: Lane, actor: ComputerActor, platform: InputPlatform, command: Extract<ComputerCommand, { command: 'a11y_action' }>, access: AppAccess,
     display?: DisplayInfo,
   ): Promise<unknown> {
     await this.requireA11y();
@@ -791,6 +929,8 @@ export class ComputerUseService {
     const id = command.mark !== undefined ? this.staleMark() : command.id;
     const target = parseElementId(id);
     if (!target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
+    // Another agent may act in another window meanwhile, not in this one; focusing an element takes the person's focus.
+    await this.hold(lane, actor, command.action === 'focus' ? [windowLock(target.windowId), SCREEN] : [windowLock(target.windowId)]);
     let entry;
     try { entry = await findWindow(platform, this.exec, target.windowId); }
     catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
@@ -809,7 +949,7 @@ export class ComputerUseService {
     if (background && command.action === 'focus') {
       throw new ComputerCommandError('This application is allowed in the background only: use a11y_tree and a11y_action. Focusing an element would take the user\'s focus.', 403, 'computer_background_only', this.refusedApp(app, 'foreground'));
     }
-    if (display) this.frameElement(display, target.windowId, target.path);
+    if (display) this.frameElement(lane, display, target.windowId, target.path);
     try {
       await this.a11y.act({ windowId: target.windowId, path: target.path, action: command.action, ...(command.value === undefined ? {} : { value: command.value }), ...(background ? { background: true } : {}) });
     } catch (error) {
@@ -823,6 +963,8 @@ export class ComputerUseService {
       if (command.action !== 'set_value' || !(error instanceof A11yError) || error.kind !== 'failed' || !display) {
         throw this.a11yFailure(error, 'The accessibility action failed.');
       }
+      // From here the person's focus and keyboard are used: no other agent's until the text is typed.
+      await this.hold(lane, actor, [SCREEN]);
       try { await this.a11y.act({ windowId: target.windowId, path: target.path, action: 'focus' }); }
       catch (focusError) { throw this.a11yFailure(focusError, 'The accessibility action failed.'); }
       await (this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(150);
@@ -833,9 +975,9 @@ export class ComputerUseService {
         this.refuseTimonPage(front, 'The window in front');
         await this.requireForeground(front.app, access, 'The foreground application');
       }
-      await this.input(actor, platform, display, { command: 'key', keys: platform === 'darwin' ? 'cmd+a' : 'ctrl+a' });
-      if ((command.value ?? '') !== '') await this.input(actor, platform, display, { command: 'type', text: command.value ?? '' });
-      else await this.input(actor, platform, display, { command: 'key', keys: 'Backspace' });
+      await this.input(lane, actor, platform, display, { command: 'key', keys: platform === 'darwin' ? 'cmd+a' : 'ctrl+a' });
+      if ((command.value ?? '') !== '') await this.input(lane, actor, platform, display, { command: 'type', text: command.value ?? '' });
+      else await this.input(lane, actor, platform, display, { command: 'key', keys: 'Backspace' });
       return { ok: true, via: 'keyboard' };
     }
     return { ok: true };
@@ -878,9 +1020,9 @@ export class ComputerUseService {
       return await openApp(platform, this.exec, spec, app, sleep);
     } catch (error) {
       if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
-      if (error.kind === 'unsupported') throw new ComputerCommandError(openUnsupportedMessage(platform, this.cuaUp), 501, 'open_app_unsupported');
+      if (error.kind === 'unsupported') throw new ComputerCommandError(openUnsupportedMessage(platform, this.cuaUp, this.cuaProblem), 501, 'open_app_unsupported');
       if (error.kind === 'not_found') {
-        throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
+        throw new ComputerCommandError(appNotFoundMessage(platform, spec), 404, 'app_not_found');
       }
       throw new ComputerCommandError(error.message, 502, 'app_launch_failed');
     }
@@ -895,14 +1037,12 @@ export class ComputerUseService {
    * for `screenshot`. This class polls, through the same reads.
    */
   private async waitFor(
-    actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'wait_for' }>, access: AppAccess,
+    lane: Lane, actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'wait_for' }>, access: AppAccess,
   ): Promise<unknown> {
     const { condition, timeoutMs } = command;
     const clock: PollClock = { now: () => this.now(), sleep: this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))) };
-    // The user's stop ends a wait that polls from here.
-    const interrupted = (): void => {
-      if (actor === 'agent' && this.stopped) throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
-    };
+    // The user's stop ends a wait that polls from here. A wait holds no lock: it only reads.
+    const interrupted = (): void => this.refuseStopped(lane, actor);
     const answer = (met: boolean, waitedMs: number, extra: Record<string, unknown> = {}) => ({ met, waitedMs, condition: condition.kind, ...extra });
     switch (condition.kind) {
       case 'window': {
@@ -983,12 +1123,12 @@ export class ComputerUseService {
   }
 
   /** For a person adding an application: is its accessibility tree rich enough to be driven in the background? */
-  private async probeApp(display: DisplayInfo, windowId: string): Promise<unknown> {
+  private async probeApp(lane: Lane, display: DisplayInfo, windowId: string): Promise<unknown> {
     await this.requireA11y();
     let raw;
     try { raw = await this.a11y.tree({ windowId, maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_PROBE_MAX_NODES }); }
     catch (error) { throw this.a11yFailure(error, 'Reading the accessibility tree failed.'); }
-    const tree = buildTree({ id: windowId, title: '', app: '' }, raw, { maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_PROBE_MAX_NODES }, display, this.currentFrame(display));
+    const tree = buildTree({ id: windowId, title: '', app: '' }, raw, { maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_PROBE_MAX_NODES }, display, this.currentFrame(lane, display));
     return probeVerdict(tree.nodes);
   }
 
@@ -1007,8 +1147,9 @@ export class ComputerUseService {
     try { await request(reason); } catch { /* A failed prompt leaves the refusal as it is. */ }
   }
 
-  private currentFrame(display: DisplayInfo): Frame {
-    return this.frame ?? screenshotSize(display, COMPUTER_DEFAULT_MAX_WIDTH);
+  /** The frame this agent's coordinates are pixels of: its own last capture, never another agent's. */
+  private currentFrame(lane: Lane, display: DisplayInfo): Frame {
+    return lane.frame ?? screenshotSize(display, COMPUTER_DEFAULT_MAX_WIDTH);
   }
 
   /**
@@ -1030,7 +1171,7 @@ export class ComputerUseService {
 
   /** The usual path draws no numbers on a capture: only Cua Driver does, so a request for marks is answered `marksUnavailable`. */
   private async screenshot(
-    actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess,
+    lane: Lane, actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess,
   ): Promise<unknown> {
     const target = command.windowId ? await this.captureWindow(actor, platform, display, command.windowId, access) : null;
     const size = screenshotSize(display, command.maxWidth, target?.region);
@@ -1038,7 +1179,7 @@ export class ComputerUseService {
     if (!png || png.length === 0) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
     // Later coordinates are expressed in this image, and in the rectangle it shows.
     const frame: Frame = target ? { ...size, region: target.region } : size;
-    this.frame = frame;
+    lane.frame = frame;
     // The capture is JPEG unless the encoder fell back to PNG: the bytes say which.
     const mimeType = png[0] === 0xff && png[1] === 0xd8 ? 'image/jpeg' : 'image/png';
     const marks: Record<string, unknown> = command.marks === undefined ? {} : { marks: [], marksUnavailable: true };
@@ -1073,10 +1214,11 @@ export class ComputerUseService {
     return this.deps.capture(size, target?.region);
   }
 
-  private pointer(event: PointerEvent): void {
-    if (!this.drawing) return;
+  /** Draws an action of the lane's agent, under its own name; a person's actions are not drawn. */
+  private pointer(lane: Lane, event: PointerEvent): void {
+    if (!lane.drawing) return;
     // Cosmetic: a failing drawing never fails the action it shows.
-    try { this.deps.onPointer?.(event, this.agent); } catch { /* nothing to draw on */ }
+    try { this.deps.onPointer?.(event, lane.agent); } catch { /* nothing to draw on */ }
   }
 
   private keepBounds(windowId: string, nodes: ReadonlyArray<{ path: string; bounds?: A11yBounds }>): void {
@@ -1088,10 +1230,10 @@ export class ComputerUseService {
   }
 
   /** The frame of the element an action touches, when its last tree gave its bounds. */
-  private frameElement(display: DisplayInfo, windowId: string, path: string): void {
+  private frameElement(lane: Lane, display: DisplayInfo, windowId: string, path: string): void {
     const bounds = this.bounds.get(windowId)?.get(path);
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width <= 0 || bounds.height <= 0) return;
-    this.pointer({ t: 'frame', x: bounds.x - (display.originX ?? 0), y: bounds.y - (display.originY ?? 0), w: bounds.width, h: bounds.height });
+    this.pointer(lane, { t: 'frame', x: bounds.x - (display.originX ?? 0), y: bounds.y - (display.originY ?? 0), w: bounds.width, h: bounds.height });
   }
 
   /** Where the glide starts: the real pointer, in points of the display, when it is on it. */
@@ -1112,9 +1254,9 @@ export class ComputerUseService {
    * The agent's own pointer where a background action lands: it appears there at once (no glide, as the real
    * pointer does not move), drawn apart from the person's cursor.
    */
-  private drawVirtual(action: InputAction): void {
+  private drawVirtual(lane: Lane, action: InputAction): void {
     const at = (x: number, y: number): void => {
-      this.pointer({ t: 'move', fromX: x, fromY: y, x, y, ms: 0, virtual: true });
+      this.pointer(lane, { t: 'move', fromX: x, fromY: y, x, y, ms: 0, virtual: true });
     };
     switch (action.kind) {
       case 'move': case 'click': case 'scroll': at(action.x, action.y); break;
@@ -1123,16 +1265,16 @@ export class ComputerUseService {
     }
   }
 
-  private drawAction(action: InputAction, motion: PointerMotion | undefined): void {
+  private drawAction(lane: Lane, action: InputAction, motion: PointerMotion | undefined): void {
     const glide = (x: number, y: number): void => {
-      this.pointer({ t: 'move', fromX: motion?.fromX ?? x, fromY: motion?.fromY ?? y, x, y, ms: motion?.durationMs ?? 0 });
+      this.pointer(lane, { t: 'move', fromX: motion?.fromX ?? x, fromY: motion?.fromY ?? y, x, y, ms: motion?.durationMs ?? 0 });
     };
     switch (action.kind) {
       case 'move': case 'click': glide(action.x, action.y); break;
-      case 'scroll': this.pointer({ t: 'move', fromX: action.x, fromY: action.y, x: action.x, y: action.y, ms: 0 }); break;
+      case 'scroll': this.pointer(lane, { t: 'move', fromX: action.x, fromY: action.y, x: action.x, y: action.y, ms: 0 }); break;
       case 'drag':
-        this.pointer({ t: 'move', fromX: action.fromX, fromY: action.fromY, x: action.fromX, y: action.fromY, ms: 0 });
-        this.pointer({ t: 'move', fromX: action.fromX, fromY: action.fromY, x: action.toX, y: action.toY, ms: DRAG_GLIDE_MS });
+        this.pointer(lane, { t: 'move', fromX: action.fromX, fromY: action.fromY, x: action.fromX, y: action.fromY, ms: 0 });
+        this.pointer(lane, { t: 'move', fromX: action.fromX, fromY: action.fromY, x: action.toX, y: action.toY, ms: DRAG_GLIDE_MS });
         break;
       default: break;
     }
@@ -1153,8 +1295,8 @@ export class ComputerUseService {
     }
   }
 
-  private async input(actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: ComputerCommand): Promise<unknown> {
-    const frame = this.currentFrame(display);
+  private async input(lane: Lane, actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: ComputerCommand): Promise<unknown> {
+    const frame = this.currentFrame(lane, display);
     const point = (x: number, y: number) => imageToPoints(display, frame, x, y);
     // A number of an annotated capture is Cua's to resolve: here none is current.
     const aimed = async (aim: { x?: number; y?: number; mark?: number }) => (aim.mark !== undefined
@@ -1179,7 +1321,7 @@ export class ComputerUseService {
     if (actor === 'agent') await this.refuseTimonUnder(platform, display, action);
     const motion = this.motion(display);
     // The ghost pointer glides alongside the real one, from the same place and for the same time.
-    this.drawAction(action, motion);
+    this.drawAction(lane, action, motion);
     try {
       await runInput(this.exec, this.deps.platform as InputPlatform, action, display, motion);
     } catch (error) {
@@ -1188,7 +1330,7 @@ export class ComputerUseService {
       // Never echo the error: for `type` it could carry the text.
       throw new ComputerCommandError(INPUT_TIMEOUT_NOTE, 502, 'input_failed');
     }
-    if (action.kind === 'click') this.pointer({ t: 'click', x: action.x, y: action.y, n: action.count });
+    if (action.kind === 'click') this.pointer(lane, { t: 'click', x: action.x, y: action.y, n: action.count });
     return {};
   }
 
@@ -1203,20 +1345,27 @@ export class ComputerUseService {
     const cua = this.deps.cua;
     if (!cua) return false;
     if (this.cuaDownAt && this.now() - this.cuaDownAt < CUA_RETRY_MS) return false;
-    try { await cua.ready(); this.cuaDownAt = 0; return true; }
-    catch { this.cuaDownAt = this.now() || 1; return false; }
+    try { await cua.ready(); this.cuaDownAt = 0; this.cuaProblem = null; return true; }
+    catch (error) { this.cuaDown(error); return false; }
   }
 
-  private cuaState(): CuaState {
-    const key = this.agent ?? 'timon';
-    let state = this.cuaStates.get(key);
+  /** Cua could not be used: wait before the next try, and keep why for the refusals and the setup card. */
+  private cuaDown(error: unknown): void {
+    this.cuaDownAt = this.now() || 1;
+    this.cuaProblem = cuaEngineProblem(error);
+  }
+
+  /** The lane's own Cua state: each agent has its session, its cursor, its window and its captures. */
+  private cuaState(lane: Lane): CuaState {
+    let state = this.cuaStates.get(lane.key);
     if (!state) {
       state = {
+        lane,
         // The agent's name labels the session, hence the badge under its cursor.
-        session: this.deps.cua!.session(key, this.agent), current: null, frame: null, reads: new Map(), marks: null, apps: null,
+        session: this.deps.cua!.session(lane.agent ?? 'timon', lane.agent), current: null, frame: null, reads: new Map(), marks: null, apps: null,
         cursor: null, display: null, placed: new Set(), begun: false, settings: DEFAULT_CURSOR_SETTINGS, touched: null, thumbAt: new Map(),
       };
-      this.cuaStates.set(key, state);
+      this.cuaStates.set(lane.key, state);
     }
     return state;
   }
@@ -1296,10 +1445,9 @@ export class ComputerUseService {
   }
 
   /** Cua's own grants (its app holds them on macOS); null when it does not answer. */
-  private async cuaGrants(): Promise<{ accessibility: boolean; screen: boolean } | null> {
-    if (!this.cuaUp) return null;
+  private async cuaGrants(lane: Lane): Promise<{ accessibility: boolean; screen: boolean } | null> {
     try {
-      const answer = await this.cuaState().session.call('check_permissions');
+      const answer = await this.cuaState(lane).session.call('check_permissions');
       return { accessibility: answer.data?.accessibility === true, screen: answer.data?.screen_recording === true };
     } catch { return null; }
   }
@@ -1308,7 +1456,7 @@ export class ComputerUseService {
   private cuaFail(error: unknown, fallback: string): ComputerCommandError {
     const out = cuaCommandError(error, fallback, SCREEN_LOCKED_MESSAGE);
     if (out.code === 'computer_screen_locked') { this.screenLocked = true; this.publish(); }
-    if (error instanceof CuaError && (error.code === 'daemon_lost' || error.code === 'timeout')) this.cuaDownAt = this.now() || 1;
+    if (error instanceof CuaError && (error.code === 'daemon_lost' || error.code === 'timeout')) this.cuaDown(error);
     return out;
   }
 
@@ -1318,8 +1466,8 @@ export class ComputerUseService {
     throw new ComputerCommandError(SCREEN_LOCKED_MESSAGE, 409, 'computer_screen_locked');
   }
 
-  private async cuaCommand(actor: ComputerActor, display: DisplayInfo, command: ComputerCommand, access: AppAccess): Promise<unknown> {
-    const state = this.cuaState();
+  private async cuaCommand(lane: Lane, actor: ComputerActor, display: DisplayInfo, command: ComputerCommand, access: AppAccess): Promise<unknown> {
+    const state = this.cuaState(lane);
     state.touched = null;
     try {
       await this.cuaBegin(state);
@@ -1335,7 +1483,7 @@ export class ComputerUseService {
       }
     } catch (error) {
       // The driver went away before anything was sent: the usual path answers instead.
-      if (error instanceof CuaError && (error.code === 'absent' || error.code === 'version')) { this.cuaDownAt = this.now() || 1; this.cuaUp = false; return LEGACY; }
+      if (error instanceof CuaError && (error.code === 'absent' || error.code === 'version')) { this.cuaDown(error); this.cuaUp = false; return LEGACY; }
       if (error instanceof ComputerCommandError) {
         if (error.code === 'computer_screen_locked') { this.screenLocked = true; this.publish(); }
         throw error;
@@ -1407,8 +1555,10 @@ export class ComputerUseService {
       this.refuseCuaTimon(entry);
       mode = this.requireDrivable(entry.identity, access, 'The application of that window');
     }
+    // With a free pointer nothing comes forward: the window is the one the agent works in. Otherwise the
+    // person's focus moves, which no other agent may do at the same moment.
+    await this.hold(state.lane, actor, mode === 'virtual' ? [windowLock(win.id)] : [windowLock(win.id), SCREEN]);
     state.current = win.id;
-    // With a free pointer nothing comes forward: the window is the one the agent works in.
     if (mode === 'virtual') return { focused: true, virtual: true };
     await state.session.call('bring_to_front', { pid: win.pid, window_id: win.windowId });
     return { focused: true };
@@ -1421,9 +1571,14 @@ export class ComputerUseService {
   private async cuaOpen(actor: ComputerActor, state: CuaState, spec: string, access: AppAccess): Promise<unknown> {
     let listed;
     try { listed = (await state.session.call('list_apps')).data; } catch (error) { if (error instanceof CuaError && error.code !== 'timeout') return LEGACY; throw error; }
-    const found = cuaFindApp(listed, spec);
-    if (!found) throw new ComputerCommandError(`No application matches "${spec.slice(0, 80)}". Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
-    const identity: AppIdentity = { name: found.name, ...(found.bundle ? { bundle: found.bundle } : {}) };
+    let found = cuaFindApp(listed, spec);
+    let exe: string | null = null;
+    if (this.deps.platform === 'win32') ({ found, exe } = await this.windowsApp(listed, spec, found));
+    if (!found) throw new ComputerCommandError(appNotFoundMessage(this.deps.platform, spec), 404, 'app_not_found');
+    // Its process joins its names: an application allowed as `mspaint.exe` (what its window says) opens as `Paint`.
+    const identity: AppIdentity = {
+      name: found.name, ...(found.bundle ? { bundle: found.bundle } : {}), ...(exe && exe.toLowerCase() !== found.name.toLowerCase() ? { exe } : {}),
+    };
     let mode: ComputerUseMode = 'foreground';
     if (actor === 'agent') {
       let own: readonly number[] = [];
@@ -1435,25 +1590,72 @@ export class ComputerUseService {
       }
       mode = this.requireDrivable(identity, access, 'That application');
     }
+    // Two agents launching one application at once would each take the window the other started.
+    await this.hold(state.lane, actor, [appLock(found.bundle ?? found.name)]);
+    const packaged = cuaPackagedAumid(found, this.deps.platform) !== null;
     const launched = (await state.session.call('launch_app', cuaLaunchArgs(found, this.deps.platform))).data;
-    const windows = parseCuaWindows({ windows: launched?.windows });
+    const pid = typeof launched?.pid === 'number' && launched.pid > 0 ? launched.pid : found.pid;
+    let windows = cuaLaunchedWindows(launched, pid, found.name);
+    if (packaged && !windows.length) windows = await this.cuaAwaitWindow(actor, state, found.name, pid);
     const windowId = windows[0]?.id;
     if (windowId) state.current = windowId;
     if (windows[0]) state.touched = windows[0];
-    const pid = typeof launched?.pid === 'number' ? launched.pid : found.pid;
     return {
-      name: typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
+      // Cua names a packaged launch by its activation id: the name the list gave is the one the agent knows.
+      name: !packaged && typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
       ...(pid ? { pid } : {}), ...(windowId ? { windowId } : {}), ...(mode === 'virtual' ? { virtual: true } : {}),
     };
+  }
+
+  /**
+   * Windows: the process an application's launch starts, and the application a process name designates when
+   * no name or package matched (`mspaint.exe` for Paint). Several applications behind one process name are
+   * refused rather than picked. An unreadable manifest names no process: the application is judged on its
+   * other names only.
+   */
+  private async windowsApp(listed: Record<string, unknown> | null, spec: string, found: CuaAppEntry | null): Promise<{ found: CuaAppEntry | null; exe: string | null }> {
+    if (found) {
+      const families = appxFamiliesOf([found]);
+      return { found, exe: windowsExeOf(found, families.length ? await this.readAppx(families) : []) };
+    }
+    const apps = listedWindowsApps(listed);
+    const appx = appxFamiliesOf(apps).length ? await this.readAppx([]) : [];
+    const hits = findByExe(apps, spec, appx);
+    if (hits.length > 1) {
+      const names = hits.map((hit) => hit.app.name || hit.app.bundle || '').filter(Boolean).slice(0, 5).join(', ');
+      throw new ComputerCommandError(`"${spec.slice(0, 80)}" is the process of several applications (${names}). Open one of them by its name.`, 404, 'app_not_found');
+    }
+    return hits[0] ? { found: hits[0].app, exe: hits[0].exe } : { found: null, exe: null };
+  }
+
+  /** The applications of these Store packages (every installed one when empty), from their manifests. */
+  private async readAppx(families: readonly string[]): Promise<AppxApp[]> {
+    try { return parseAppx((await this.exec(appxCommand(families))).stdout); } catch { return []; }
+  }
+
+  /**
+   * A Store application's windows, once its activation answered without one. Windows may start it a moment after the
+   * activation returns, so a short wait for a window of its process stands between the call and the answer. No window
+   * in time, or no process at all: it did not start, and the agent is told so rather than "launched".
+   */
+  private async cuaAwaitWindow(actor: ComputerActor, state: CuaState, name: string, pid: number | undefined): Promise<CuaWindow[]> {
+    const failed = (): ComputerCommandError => new ComputerCommandError(`${name} could not be started: no window of it appeared.`, 502, 'app_launch_failed');
+    if (!pid) throw failed();
+    const clock: PollClock = { now: () => this.now(), sleep: this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))) };
+    const { found } = await pollUntil(clock, CUA_OPEN_WINDOW_MS, WAIT_FOR_POLL_MS, async () => {
+      const wins = parseCuaWindows((await state.session.call('list_windows')).data).filter((w) => w.pid === pid && w.onScreen);
+      return wins.length ? wins : null;
+    }, () => this.refuseStopped(state.lane, actor));
+    if (!found) throw failed();
+    return found;
   }
 
   /** The screen-size-independent part of `wait_for`: a window, the application in front, or an element, through Cua's reads. */
   private async cuaWaitFor(actor: ComputerActor, state: CuaState, command: Extract<ComputerCommand, { command: 'wait_for' }>, access: AppAccess): Promise<unknown> {
     const { condition, timeoutMs } = command;
     const clock: PollClock = { now: () => this.now(), sleep: this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))) };
-    const interrupted = (): void => {
-      if (actor === 'agent' && this.stopped) throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
-    };
+    // Only reads: a wait holds no lock, so another agent acts in the window it watches.
+    const interrupted = (): void => this.refuseStopped(state.lane, actor);
     const answer = (found: Record<string, unknown> | null, waitedMs: number) => ({ met: found !== null, waitedMs, condition: condition.kind, ...(found ?? {}) });
     switch (condition.kind) {
       case 'window': {
@@ -1523,6 +1725,8 @@ export class ComputerUseService {
     const scan = await this.cuaScan(state);
     const win = this.cuaPick(scan, command.windowId);
     if (actor === 'agent') this.requireAllowed(cuaEntry(win, scan.apps, scan.front?.id === win.id).identity, access, 'The application of that window');
+    // Agents take turns in one window: a tree read while another agent acts there would describe neither state.
+    await this.hold(state.lane, actor, [windowLock(win.id)]);
     state.current = win.id;
     await this.cuaPlace(state, win);
     const query = command.query?.trim().toLowerCase();
@@ -1599,7 +1803,8 @@ export class ComputerUseService {
     }
     const call = cuaElementCall(command.action, cuaToken(read.snapshotId, row), command.value);
     if (!call) throw this.a11yFailure(new A11yError('unsupported', 'No such action.', ['press', 'set_value', 'select', 'show_menu']), '');
-    this.frameElement(display, win.id, String(row));
+    await this.hold(state.lane, actor, [windowLock(win.id)]);
+    this.frameElement(state.lane, display, win.id, String(row));
     await state.session.call(call.tool, { pid: win.pid, window_id: win.windowId, ...call.args });
     state.touched = win;
     return { ok: true };
@@ -1621,6 +1826,7 @@ export class ComputerUseService {
       this.refuseCuaTimon(entry);
       this.requireDrivable(entry.identity, access, 'The application of that window');
     }
+    await this.hold(state.lane, actor, [windowLock(win.id)]);
     await this.cuaPlace(state, win);
     const started = this.now();
     // One read gives the picture and the elements it shows, so the numbers match what is drawn.
@@ -1708,7 +1914,10 @@ export class ComputerUseService {
     }
     const entry = cuaEntry(win, scan.apps, scan.front?.id === win.id);
     this.refuseCuaTimon(entry);
-    this.requireDrivable(entry.identity, access, 'The application of that window');
+    const mode = this.requireDrivable(entry.identity, access, 'The application of that window');
+    // Agents take turns in one window. Under X11 an application in the Foreground mode takes real events, which
+    // land wherever the person's pointer and focus are: one agent at a time there, whatever the window.
+    await this.hold(state.lane, actor, this.deps.platform === 'linux' && mode === 'foreground' ? [windowLock(win.id), SCREEN] : [windowLock(win.id)]);
     await this.cuaPlace(state, win);
     const at = { pid: win.pid, window_id: win.windowId };
     // A number acts on its element (the press of its token) when a left click or double click names it, and
@@ -1778,8 +1987,8 @@ export class ComputerUseService {
     // Drawn once the action went through, as the free pointer is: a refused action leaves no trace.
     // Not at all while Cua draws the agent's own cursor: two pointers would show for one agent.
     if (drawn && !state.cursor?.visible) {
-      this.drawVirtual(drawn);
-      if (drawn.kind === 'click') this.pointer({ t: 'click', x: drawn.x, y: drawn.y, n: drawn.count, virtual: true });
+      this.drawVirtual(state.lane, drawn);
+      if (drawn.kind === 'click') this.pointer(state.lane, { t: 'click', x: drawn.x, y: drawn.y, n: drawn.count, virtual: true });
     }
     // A move changes nothing on the screen: only the other gestures leave a picture worth keeping.
     if (command.command !== 'move') state.touched = win;

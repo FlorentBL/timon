@@ -1,0 +1,183 @@
+{
+  "triggersView": {
+    "subtitle": "What Timon does on its own: at set times, when a service calls it, or when something happens inside Timon.",
+    "search": "Search",
+    "empty": "Nothing runs on its own yet. Create a routine to hand a task to an agent at set times, or a webhook to let a service drop work into Timon.",
+    "noMatch": "Nothing matches.",
+    "paused": "Paused",
+    "neverCalled": "Never called",
+    "neverRun": "Never run",
+    "nextIn": "next {when}",
+    "lastAt": "last {when}",
+    "views": {
+      "label": "View",
+      "list": "List",
+      "agenda": "Upcoming runs"
+    },
+    "new": {
+      "button": "New",
+      "routine": "At set times, a task for an agent",
+      "routineHint": "A routine: each run opens a Kanban task.",
+      "schedule": "At set times, another action",
+      "scheduleHint": "A notification, a TO DO idea, a workflow, a script…",
+      "webhook": "When a service calls Timon",
+      "webhookHint": "A webhook: GitHub, GitLab, Stripe, your site…",
+      "event": "When something happens in Timon",
+      "eventHint": "A task closes, a mission ends, an agent writes…"
+    },
+    "filters": {
+      "label": "Filters",
+      "all": "All",
+      "attention": "Needs a look",
+      "when": "When",
+      "then": "Then",
+      "source": {
+        "schedule": "At set times",
+        "webhook": "A service calls",
+        "event": "Timon event"
+      },
+      "action": {
+        "task": "Agent task",
+        "notify": "Notification",
+        "todo": "TO DO idea",
+        "workflow": "Workflow",
+        "webhook": "Call out",
+        "script": "Script"
+      }
+    },
+    "groups": {
+      "attention": "Needs a look",
+      "schedule": "At set times",
+      "webhook": "When a service calls",
+      "event": "When something happens"
+    },
+    "when": {
+      "minutes": "Every {n, plural, one {minute} other {# minutes}}",
+      "hourly": "Every hour",
+      "hourlyAt": "Every hour at :{minute}",
+      "hours": "Every {n, plural, one {hour} other {# hours}}",
+      "hoursAt": "Every {n, plural, one {hour} other {# hours}} at :{minute}",
+      "daily": "Every day at {times}",
+      "weekdays": "Monday to Friday at {times}",
+      "weekends": "Weekends at {times}",
+      "weekly": "Every {days} at {times}",
+      "monthly": "On day {days} of each month at {times}",
+      "cron": "Schedule {expr}",
+      "noSchedule": "No schedule",
+      "github": "When GitHub calls",
+      "gitlab": "When GitLab calls",
+      "webhook": "When a service calls …/{slug}",
+      "noEvent": "No event"
+    },
+    "event": {
+      "task_done": "When a task is done",
+      "task_blocked": "When a task is blocked",
+      "mission_complete": "When a mission ends",
+      "agent_message": "When an agent writes",
+      "notification": "When a notification arrives",
+      "todo_done": "When a TO DO idea is done",
+      "todo_resolved": "When a TO DO idea gets its outcome",
+      "plugin": "When {event} arrives"
+    },
+    "then": {
+      "task": "task for {agent}",
+      "notify": "notification",
+      "todo": "TO DO idea",
+      "workflow": "workflow",
+      "webhook": "call to {host}",
+      "script": "runs {command}",
+      "nothing": "nothing",
+      "more": "{text} and {n, plural, one {# more} other {# more}}"
+    },
+    "attention": {
+      "waiting": "Set up by {agent}: it waits for you to switch it on.",
+      "failed": "The last run failed {when}.",
+      "rejected": "The last call was refused {when} (signature or token)."
+    },
+    "tag": {
+      "script": "script to approve",
+      "unavailable": "cannot fire",
+      "waiting": "waiting for you",
+      "failed": "last run failed",
+      "rejected": "call refused"
+    },
+    "sheet": {
+      "back": "All triggers",
+      "pause": "Pause",
+      "resume": "Switch on",
+      "active": "Active",
+      "routine": "routine",
+      "switchOn": "Switch it on",
+      "when": "When",
+      "if": "If",
+      "then": "Then",
+      "zone": "time zone {tz}",
+      "machineZone": "this machine's time",
+      "next": "next: {when}",
+      "calls": "A service calls this address",
+      "newSecret": "new secret",
+      "loopback": "Timon listens on this machine only. To be called from the internet, it needs a tunnel or a reverse proxy you set up yourself.",
+      "runs": "Latest runs",
+      "noRuns": "No run yet.",
+      "exit": "exit code {code}",
+      "journal": "Full journal",
+      "anyOf": "When any of these holds:",
+      "allOf": "When all of these hold:",
+      "advancedFilter": "Advanced conditions (JSON)",
+      "project": "Project {project}",
+      "edit": "Edit",
+      "test": "Test",
+      "newSigningSecret": "New signing secret",
+      "delete": "Delete",
+      "empty": "Pick a trigger to see what it does.",
+      "start": "Your triggers will show here."
+    },
+    "agenda": {
+      "title": "Upcoming runs",
+      "hint": "The schedules over the next {days} days, in the order they run.",
+      "none": "No schedule runs in the coming days.",
+      "today": "Today, {date}",
+      "tomorrow": "Tomorrow, {date}",
+      "paused": "{count, plural, one {Paused, will not run:} other {Paused, will not run:}}",
+      "anytime": "At any time",
+      "anytimeHint": "Calls from a service and events inside Timon.",
+      "noOthers": "No webhook or event trigger."
+    },
+    "picker": {
+      "mode": "Repeat",
+      "modes": {
+        "minutes": "Every few minutes",
+        "hours": "Every few hours",
+        "daily": "Every day",
+        "weekly": "Some days of the week",
+        "monthly": "Once a month",
+        "cron": "Cron expression"
+      },
+      "at": "at",
+      "timeN": "Time {n}",
+      "removeTime": "Remove time {n}",
+      "addTime": "time",
+      "everyMinutes": "Every how many minutes",
+      "minutes": "minutes",
+      "everyHours": "Every how many hours",
+      "hoursAtMinute": "hours, at minute",
+      "minute": "Minute of the hour",
+      "onDay": "on day",
+      "day": "Day of the month",
+      "days": "Days of the week",
+      "cron": "Cron expression",
+      "next": "Next: {runs}",
+      "noNext": "No run in the next two months.",
+      "problems": {
+        "times_minutes": "Several times must share their minutes (9:00 and 13:00, not 9:00 and 13:30). Use a cron expression otherwise.",
+        "times_empty": "Add a time.",
+        "days_empty": "Pick at least one day.",
+        "cron_invalid": "Five fields: minute, hour, day of month, month, day of week.",
+        "every_range": "Out of range."
+      }
+    },
+    "routine": {
+      "more": "Project and MCP servers"
+    }
+  }
+}

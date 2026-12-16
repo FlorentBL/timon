@@ -43,7 +43,7 @@ test('a global grant alone gives a plugin nothing, while agents keep receiving i
   assert.equal(readPluginSecret('acme-plugin', 'GLOBAL_ONLY_TOKEN'), undefined);
   // The same row still reaches a mission: only the plugin address lost it.
   const forAgent = resolveSecretsFor({ agent: 'coder', project: 'demo', secrets: dbApi.listSecrets() });
-  assert.ok(forAgent.some((s) => s.name === 'GLOBAL_ONLY_TOKEN' && s.scope === 'global'));
+  assert.ok(forAgent.some((s) => s.name === 'GLOBAL_ONLY_TOKEN' && s.scope === 'everyone'));
   // A grant that names the plugin is what opens it — and only for that plugin.
   const row = dbApi.getSecretsByName('GLOBAL_ONLY_TOKEN')[0]!;
   grantSecret(row.id, 'agent:plugin:acme-plugin');
@@ -75,9 +75,9 @@ test('revoking a plugin withdraws its grants on every row and nothing else', () 
   for (const name of ['UNINSTALL_SHARED', 'UNINSTALL_TWIN']) assert.equal(readPluginSecret('gone-plugin', name), undefined);
   assert.equal(readPluginSecret('kept-plugin', 'UNINSTALL_SHARED'), 'v-shared', 'another plugin keeps its grant');
   assert.equal(readPluginSecret('gone-plugin-2', 'UNINSTALL_PREFIX'), 'v-prefix', 'an id sharing the prefix is someone else');
-  assert.deepEqual(dbApi.getSecret(both.id)!.grants, [{ scope_kind: 'agent', scope_ref: 'plugin:kept-plugin' }, { scope_kind: 'project', scope_ref: 'demo' }]);
+  assert.deepEqual(dbApi.getSecret(both.id)!.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref })), [{ scope_kind: 'plugin', scope_ref: 'kept-plugin' }, { scope_kind: 'project', scope_ref: 'demo' }]);
   assert.ok(dbApi.getSecret(twin.id), 'the row itself stays');
-  assert.deepEqual(dbApi.getSecretsByName('UNINSTALL_TWIN').map((r) => r.grants).sort((a, b) => a.length - b.length), [[], [{ scope_kind: 'agent', scope_ref: 'coder' }]]);
+  assert.deepEqual(dbApi.getSecretsByName('UNINSTALL_TWIN').map((r) => r.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref }))).sort((a, b) => a.length - b.length), [[], [{ scope_kind: 'agent', scope_ref: 'coder' }]]);
   assert.deepEqual(revokePluginSecretGrants('gone-plugin'), [], 'idempotent');
 });
 
@@ -105,12 +105,12 @@ test('an install that relied on a global grant gets one consent card per name, c
   const mine = cards.filter((n) => n.anchor === CARD);
   assert.equal(mine.length, 1, 'one card, however often the plugin asks');
   assert.equal(mine[0]!.type, 'action_required');
-  assert.match(mine[0]!.body ?? '', /timon secret grant CONSENT_TOKEN --scope agent:plugin:consent-plugin/);
+  assert.match(mine[0]!.body ?? '', /timon secret grant CONSENT_TOKEN --scope plugin:consent-plugin/);
   assert.ok(!(mine[0]!.body ?? '').includes('v-consent'), 'the card never carries the value');
   // A name nobody shared with every agent is not a lost consent: no card.
   assert.equal(cards.filter((n) => n.anchor?.startsWith('plugin-secret:consent-plugin:') && n.anchor !== CARD).length, 0);
   // Nothing was granted on the plugin's behalf.
-  assert.deepEqual(dbApi.getSecretsByName('CONSENT_TOKEN')[0]!.grants.map((g) => g.scope_kind), ['global']);
+  assert.deepEqual(dbApi.getSecretsByName('CONSENT_TOKEN')[0]!.grants.map((g) => g.scope_kind), ['everyone']);
 
   grantSecret(dbApi.getSecretsByName('CONSENT_TOKEN')[0]!.id, 'agent:plugin:consent-plugin');
   assert.equal(readPluginSecret('consent-plugin', 'CONSENT_TOKEN'), 'v-consent');
@@ -145,7 +145,7 @@ test('closing a plugin\'s cards closes every consent card it raised and no one e
   for (const a of all.filter((x) => !x.startsWith('plugin-secret:gone-cards:'))) assert.ok(left.includes(a), `${a} stays open`);
   assert.equal(await closePluginSecretCards('gone-cards'), 0, 'idempotent');
   // Nothing was granted by closing them.
-  assert.deepEqual(dbApi.getSecretsByName('GONE_CARD_A')[0]!.grants.map((g) => `${g.scope_kind}:${g.scope_ref ?? ''}`), ['global:']);
+  assert.deepEqual(dbApi.getSecretsByName('GONE_CARD_A')[0]!.grants.map((g) => `${g.scope_kind}:${g.scope_ref ?? ''}`), ['everyone:']);
 
   // A reinstall is a new consent: it reads nothing, and its first refusal raises a card again.
   assert.equal(readPluginSecret('gone-cards', 'GONE_CARD_B'), undefined);
