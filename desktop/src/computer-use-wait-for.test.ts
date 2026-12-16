@@ -5,7 +5,7 @@ import test from 'node:test';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 import { ComputerCommandError, parseComputerCommand, type AllowedApp } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
-import { appMatches, firstElementMatching, pollUntil, textMatches } from './computer-use-wait-for.js';
+import { CHANGE_THUMBNAIL, appMatches, changeThumbnail, firstElementMatching, pollUntil, textMatches } from './computer-use-wait-for.js';
 import type { SystemCommand } from './computer-use-input.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
@@ -21,11 +21,17 @@ function setup(options: { machine?: Machine; capture?: ComputerUseDeps['capture'
   const commands: SystemCommand[] = [];
   const clock = { now: 1_000_000, slept: [] as number[] };
   const scripts = options.machine ?? machine();
+  const capture = options.capture ?? (async () => Buffer.from([0xff, 0xd8]));
   const svc = new ComputerUseService({
     platform: 'darwin', env: {},
     display: () => display,
     cursor: () => ({ x: 0, y: 0 }),
-    capture: options.capture ?? (async () => Buffer.from([0xff, 0xd8])),
+    capture,
+    captureIsolated: (size) => {
+      assert.deepEqual(size, CHANGE_THUMBNAIL);
+      return capture(size);
+    },
+    sampleChange: (picture) => Buffer.alloc(96 * 60, picture.at(-1)),
     screenPermission: () => 'granted',
     // Only a sleep moves the clock: a wait costs no real time, and its duration is read back exactly.
     sleep: options.sleep ?? (async (ms) => { clock.slept.push(ms); clock.now += ms; }),
@@ -191,9 +197,13 @@ test('stable, by polling: met once the picture stops changing for quietMs; never
   const missed = await busy.run({ condition: 'stable', quietMs: 300, timeoutMs: 900 }, ['TextEdit']);
   assert.deepEqual([missed.met, missed.waitedMs], [false, 900]);
 
-  // An empty capture is the screen permission, as for a screenshot.
+  // An empty isolated capture refuses the wait.
   const empty = setup({ capture: async () => Buffer.alloc(0) });
-  await assert.rejects(empty.run({ condition: 'stable', timeoutMs: 300 }, ['TextEdit']), refusedWith('computer_unavailable', 503));
+  await assert.rejects(empty.run({ condition: 'stable', timeoutMs: 300 }, ['TextEdit']), refusedWith('computer_capture_isolation_unavailable', 503));
+});
+
+test('the change thumbnail contains only luminance, independent of bitmap alpha', () => {
+  assert.deepEqual(changeThumbnail(Buffer.from([0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255])), Buffer.from([76, 76, 255]));
 });
 
 test('a stop pressed while a wait polls ends it with the stop error', async () => {

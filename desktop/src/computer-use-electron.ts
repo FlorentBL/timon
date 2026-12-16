@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BrowserWindow, app, desktopCapturer, globalShortcut, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { ComputerUseService } from './computer-use-service.js';
+import { captureIsolatedWindow } from './computer-use-capture.js';
 import { CuaClient, realCuaDeps } from './computer-use-cua.js';
 import { grantCuaPermissions, installCua, readCuaSetup, updateCua } from './computer-use-cua-setup.js';
 import { parseBundleId } from './computer-use-input.js';
@@ -18,6 +19,7 @@ import { readAgentCursorSettings, writeAgentCursorSettings } from './computer-us
 import { GhostPointer } from './computer-use-overlay.js';
 import { minimizeOwnWindows } from './computer-use-timon-windows.js';
 import { loadDesktopConfig, originOf } from './config.js';
+import { CHANGE_THUMBNAIL, changeThumbnail } from './computer-use-wait-for.js';
 
 export type ShellText = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -210,6 +212,11 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // This app's windows go to the taskbar or the Dock; the bar with Stop and the pointer's sheet stay.
     minimizeTimon: () => minimizeOwnWindows(BrowserWindow.getAllWindows()),
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
+    captureIsolated: (size, windowId, format) => captureIsolatedWindow((options) => desktopCapturer.getSources(options), size, windowId, format),
+    sampleChange: (picture) => {
+      const image = nativeImage.createFromBuffer(picture);
+      return image.isEmpty() ? null : changeThumbnail(image.resize({ ...CHANGE_THUMBNAIL, quality: 'good' }).toBitmap());
+    },
     // The card of the conversation keeps a small copy of each capture: the agent's own stays full size.
     thumbnail: (picture, maxWidth) => {
       const image = nativeImage.createFromBuffer(picture);

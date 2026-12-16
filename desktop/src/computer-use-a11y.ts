@@ -33,7 +33,7 @@ export type A11yCheck = 'ok' | 'missing' | 'unsupported';
 
 /** Why a backend refused: the element is gone, it cannot do that, or the window's tree is too large to read in time. */
 export class A11yError extends Error {
-  constructor(readonly kind: 'stale' | 'unsupported' | 'failed' | 'too_large', message: string, readonly actions: readonly A11yAction[] = []) {
+  constructor(readonly kind: 'stale' | 'target_changed' | 'unsupported' | 'failed' | 'too_large', message: string, readonly actions: readonly A11yAction[] = []) {
     super(message);
   }
 }
@@ -76,13 +76,31 @@ export interface A11yActArgs {
   value?: string;
   /** Accessibility only: no fallback may use the keyboard or move the focus (the agent works in the background). */
   background?: boolean;
+  /** A value write may use only the native setter, without focusing or typing. */
+  noKeyboard?: boolean;
+  approval?: A11yTargetApproval;
 }
+
+export type A11yTargetPath = Pick<A11yActArgs, 'windowId' | 'path'> & { pid: number };
+export interface A11yTargetApproval { pid: number; identity: string }
 
 export interface A11yBackend {
   probe(): Promise<A11yCheck>;
   tree(args: A11yTreeArgs): Promise<A11yRawTree>;
-  /** Rejects with `A11yError('stale')` when the path leads nowhere, `A11yError('unsupported', …, possible)` when the element cannot do the action. */
+  /** Resolves a fresh native identity without acting. Refuses when the target cannot be identified uniquely. */
+  prepareTarget(args: A11yTargetPath): Promise<string>;
+  /**
+   * Rejects stale paths and unsupported actions. With an approval, the reader must re-resolve
+   * and verify the identity before acting on that same native object.
+   */
   act(args: A11yActArgs): Promise<void>;
+}
+
+export function requireA11yIdentity(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 4096) {
+    throw new A11yError('target_changed', 'The accessibility target could not be identified.');
+  }
+  return value;
 }
 
 /** The tree as an agent reads it. */

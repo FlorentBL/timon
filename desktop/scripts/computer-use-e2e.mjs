@@ -188,16 +188,18 @@ async function main() {
   if (process.env.TIMON_E2E_REQUIRE_JPEG === '1' && shot.mimeType !== 'image/jpeg') {
     throw fail('The capture fell back to PNG: the JPEG encoder gave nothing on this system.');
   }
-  const ratio = (shot.width / shot.height) / (status.display.width / status.display.height);
-  if (Math.abs(ratio - 1) > 0.01 || shot.width > 1280) throw fail(`Screenshot size ${shot.width}x${shot.height} does not match the display ${status.display.width}x${status.display.height}.`);
+  const captureBounds = () => process.platform === 'linux' ? win.getContentBounds() : win.getBounds();
+  const frame = captureBounds();
+  const ratio = (shot.width / shot.height) / (frame.width / frame.height);
+  if (!shot.window?.id || Math.abs(ratio - 1) > 0.12 || shot.width > 1280) throw fail(`Screenshot size ${shot.width}x${shot.height} does not match the window ${frame.width}x${frame.height}.`);
   log(`  screenshot ${shot.width}x${shot.height}, ${png.length} bytes`);
 
   // Window content origin and textarea box are in points; the agent works in the screenshot's pixels.
   const box = await js('(() => { const r = document.getElementById("t").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()');
   const content = win.getContentBounds();
   const toImage = (point) => ({
-    x: Math.round((content.x + point.x) * shot.width / status.display.width),
-    y: Math.round((content.y + point.y) * shot.height / status.display.height),
+    x: Math.round((content.x + point.x - frame.x) * shot.width / frame.width),
+    y: Math.round((content.y + point.y - frame.y) * shot.height / frame.height),
   });
   const target = toImage(box);
   log(`  textarea centre: screen ${content.x + box.x},${content.y + box.y} points -> image ${target.x},${target.y}`);
@@ -295,9 +297,9 @@ async function main() {
   const winShot = await agent('screenshot', { windowId: mine.id, maxWidth: 1280 }, 'screenshot (window)');
   if (winShot.window?.id !== mine.id) throw fail(`The window capture names ${JSON.stringify(winShot.window)}, expected ${mine.id}.`);
   // The system draws the window with its frame, which Electron's bounds may or may not count: a loose ratio.
-  const outer = win.getBounds();
+  const outer = captureBounds();
   const windowRatio = (winShot.width / winShot.height) / (outer.width / outer.height);
-  if (Math.abs(windowRatio - 1) > 0.2 || winShot.width >= shot.width) throw fail(`Window capture ${winShot.width}x${winShot.height} does not look like the window ${outer.width}x${outer.height} (screen capture ${shot.width}x${shot.height}).`);
+  if (Math.abs(windowRatio - 1) > 0.12 || winShot.window.id !== shot.window.id) throw fail(`Window capture ${winShot.width}x${winShot.height} does not match the default window capture ${shot.width}x${shot.height}.`);
   log(`  window capture ${winShot.width}x${winShot.height} for a window of ${outer.width}x${outer.height} points`);
   await agent('move', { x: Math.round(winShot.width / 2), y: Math.round(winShot.height / 2) }, 'move (window pixels)');
   const pointer = screen.getCursorScreenPoint();
@@ -312,8 +314,8 @@ async function main() {
   await agent('click', inWindow, 'click (window pixels)');
   await agent('type', { text: 'window' }, 'type');
   await expectValue('window', 'a click in the window capture reached the textarea');
-  // Back to a capture of the whole screen and the text the rest of the test expects.
-  await agent('screenshot', { maxWidth: 256 }, 'screenshot (screen again)');
+  // Reset the frame to the front window and set the text the rest of the test expects.
+  await agent('screenshot', { maxWidth: 256 }, 'screenshot (front again)');
   await js(`document.getElementById("t").value = ${JSON.stringify(TYPED)}`);
   }
 
@@ -387,15 +389,16 @@ async function main() {
 
     // The bounds an agent reads must lead to the element: it clicks their centre. Under Windows UIA
     // once reported the field as 62x10 at (42,119), outside the window, and nothing checked it.
-    // They are given in the frame of the last capture, so a full screen capture comes first.
+    // They are given in the frame of the last capture, so capture the target first.
     const boundsShot = await agent('screenshot', { maxWidth: 1280 }, 'screenshot (bounds frame)');
     const { found: placed } = await findNode('Nom', (n) => n.id === field.id);
     const rect = await js('(() => { const r = document.querySelector("input[aria-label=Nom]").getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; })()');
     const where = win.getContentBounds();
-    const fx = boundsShot.width / status.display.width;
-    const fy = boundsShot.height / status.display.height;
+    const area = captureBounds();
+    const fx = boundsShot.width / area.width;
+    const fy = boundsShot.height / area.height;
     const real = {
-      x: Math.round((where.x - (status.display.originX ?? 0) + rect.x) * fx), y: Math.round((where.y - (status.display.originY ?? 0) + rect.y) * fy),
+      x: Math.round((where.x - area.x + rect.x) * fx), y: Math.round((where.y - area.y + rect.y) * fy),
       width: Math.round(rect.width * fx), height: Math.round(rect.height * fy),
     };
     const reported = placed.bounds;

@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
-import { ComputerCommandError, parseComputerCommand } from './computer-use-protocol.js';
+import { ComputerCommandError, parseComputerCommand, parseComputerRequest } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
+import type { A11yRawNode } from './computer-use-a11y.js';
+import { captureIsolatedWindow } from './computer-use-capture.js';
 import { CuaError, type CuaToolResult } from './computer-use-cua.js';
 import type { CuaPort, CuaSessionPort } from './computer-use-cua-engine.js';
 import type { AllowedApp } from './computer-use-protocol.js';
@@ -46,17 +48,20 @@ function fakeCua(script: Record<string, (args: Record<string, unknown>) => CuaTo
   return { port, calls, sessions, ended: () => ended, of: (tool: string) => calls.filter((c) => c.tool === tool) };
 }
 
-const ELEMENTS = {
-  snapshot_id: 's0000000c', window_title: 'Calculatrice', truncated: false,
-  elements: [
-    { element_index: 0, element_token: 's0000000c:0', role: 'AXWindow', label: 'Calculatrice', depth: 0, actions: ['AXRaise'], frame: { x: 100, y: 200, w: 230, h: 408 } },
-    { element_index: 3, element_token: 's0000000c:3', role: 'AXButton', label: '7', depth: 1, parent_index: 0, actions: ['AXPress'], frame: { x: 110, y: 300, w: 40, h: 40 } },
-    { element_index: 4, element_token: 's0000000c:4', role: 'AXTextField', label: 'Search', depth: 1, parent_index: 0, actions: [], frame: { x: 110, y: 250, w: 100, h: 20 } },
-  ],
-};
+const MAC_ID = `${CALC.pid}:${CALC.window_id}`;
+const NATIVE_ELEMENTS: A11yRawNode[] = [
+  { path: '0', role: 'window', name: 'Calculatrice', enabled: true, actions: [], bounds: CALC.bounds },
+  { path: '0.3', role: 'button', name: '7', enabled: true, actions: ['press'], bounds: { x: 110, y: 300, width: 40, height: 40 } },
+  { path: '0.4', role: 'textfield', name: 'Search', value: 'ordinary', enabled: true, actions: ['set_value'], bounds: { x: 110, y: 250, width: 100, height: 20 } },
+  { path: '0.5', role: 'textfield', name: 'Password', enabled: true, actions: [] },
+];
 
 function setup(cua: CuaPort | undefined, overrides: Partial<ComputerUseDeps> = {}, allowed: readonly AllowedApp[] = [{ app: 'Calculator', mode: 'foreground' }]) {
   const clock = { now: 1_000_000 };
+  const platform = overrides.platform ?? 'darwin';
+  const nativeId = platform === 'darwin' ? MAC_ID : String(CALC.window_id);
+  const a11y = createFakeA11yBackend({ [nativeId]: NATIVE_ELEMENTS });
+  const native = { id: nativeId, app: CALC.app_name, title: CALC.title, pid: CALC.pid, focused: true, bounds: CALC.bounds };
   const svc = new ComputerUseService({
     platform: 'darwin', env: {},
     display: () => display,
@@ -66,16 +71,64 @@ function setup(cua: CuaPort | undefined, overrides: Partial<ComputerUseDeps> = {
     sleep: async (ms) => { clock.now += ms; },
     now: () => clock.now,
     activeMs: 30,
-    a11y: createFakeA11yBackend({}),
+    a11y,
     ownPids: () => [4242],
     ...(cua ? { cua } : {}),
+    exec: async (command: SystemCommand) => {
+      if (command.args[3]?.includes('CGWindowListCopyWindowInfo(option, 0)')) return { stdout: JSON.stringify([native]) };
+      if (command.env?.TIMON_CU_QUERY?.includes('"q":"windows"')) return { stdout: JSON.stringify([native]) };
+      if (command.env?.TIMON_CU_QUERY?.includes('"q":"rect"')) return { stdout: JSON.stringify(native.bounds) };
+      return { stdout: 'true' };
+    },
     ...overrides,
-    exec: async (_command: SystemCommand) => ({ stdout: 'true' }),
   });
   const run = (name: string, args: Record<string, unknown> = {}, actor: 'agent' | 'human' = 'agent') =>
-    svc.handle(actor, parseComputerCommand(name, args), allowed, 'foreground', null, 'coder');
-  return { svc, run, clock };
+    svc.handle(actor, parseComputerRequest(name, args), allowed, 'foreground', null, 'coder');
+  return { svc, run, clock, a11y };
 }
+
+test('a driver approval rejects a newly selected window or a replaced coordinate frame', async () => {
+  const other = { ...CALC, window_id: 1, title: 'Second window', z_index: 2 };
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 460, screenshot_height: 816 }) }, [CALC, other]);
+  const { run, clock } = setup(cua.port);
+  const key = { command: 'key', args: { keys: 'Space' } };
+  const { approval: keyApproval } = await run('prepare_action', key) as { approval: string };
+  await run('focus_window', { id: '1' });
+  await assert.rejects(run('confirmed_action', { ...key, approval: keyApproval }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('press_key').length, 0);
+
+  const click = { command: 'click', args: { x: 100, y: 100 } };
+  await run('screenshot', { windowId: '1726' });
+  const { approval: clickApproval } = await run('prepare_action', click) as { approval: string };
+  await run('screenshot', { windowId: '1726' });
+  await assert.rejects(run('confirmed_action', { ...click, approval: clickApproval }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('click').length, 0);
+
+  const { approval } = await run('prepare_action', click) as { approval: string };
+  await assert.rejects(run('confirmed_action', { ...click, args: { x: 101, y: 100 }, approval }), { code: 'computer_action_target_changed' });
+  await run('confirmed_action', { ...click, approval });
+  assert.deepEqual(cua.of('click').map(({ args }) => args), [{ pid: CALC.pid, window_id: CALC.window_id, x: 100, y: 100, button: 'left' }]);
+
+  const { approval: expired } = await run('prepare_action', click) as { approval: string };
+  clock.now += 46_000;
+  await assert.rejects(run('confirmed_action', { ...click, approval: expired }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('click').length, 1);
+});
+
+test('a driver approval for a mark is invalidated even if a new capture numbers the same element', async () => {
+  const picture = white(230, 408);
+  const cua = fakeCua({ get_window_state: () => ok({
+    screenshot_png_b64: picture.toString('base64'), screenshot_width: 230, screenshot_height: 408,
+  }) });
+  const { run } = setup(cua.port);
+  const capture = () => run('screenshot', { marks: true });
+  const request = { command: 'click', args: { mark: 1 } };
+  await capture();
+  const { approval } = await run('prepare_action', request) as { approval: string };
+  await capture();
+  await assert.rejects(run('confirmed_action', { ...request, approval }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('click').length, 0);
+});
 
 test('list_windows comes from Cua: its ids, the front window by z_index, the app Timon calls it', async () => {
   const cua = fakeCua({}, [CALC, { ...CALC, window_id: 1, title: 'behind', z_index: 2 }]);
@@ -86,17 +139,75 @@ test('list_windows comes from Cua: its ids, the front window by z_index, the app
   assert.deepEqual(cua.sessions, ['coder'], 'one Cua session per agent');
 });
 
+test('stable polls only the selected Cua window at thumbnail resolution and returns no pixels', async () => {
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 27, screenshot_height: 96 }) });
+  const { run } = setup(cua.port, { sampleChange: () => Buffer.alloc(96 * 60) });
+  const answer = await run('wait_for', { condition: 'stable', windowId: '1726' });
+  assert.deepEqual(answer, { met: true, waitedMs: 300, condition: 'stable', quietMs: 300 });
+  assert.deepEqual(cua.of('get_window_state').map(({ args }) => args), Array.from({ length: 3 }, () => ({
+    pid: CALC.pid, window_id: CALC.window_id, include_accessibility_tree: false, max_dimension: 96,
+  })));
+});
+
+test('a screen-region copy is refused for screenshots and stability waits', async () => {
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 27, screenshot_height: 96, screenshot_composited: true }) });
+  const { run } = setup(cua.port);
+  for (const [command, args] of [['screenshot', {}], ['wait_for', { condition: 'stable' }]] as const) {
+    await assert.rejects(run(command, args), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_capture_isolation_unavailable');
+  }
+});
+
+test('Windows uses the isolated source even when the driver supplies unlabelled pixels', async () => {
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 27, screenshot_height: 96 }) });
+  const isolated = Buffer.from([0xff, 0xd8, 0xff]);
+  const { run } = setup(cua.port, {
+    platform: 'win32',
+    captureIsolated: async (size, windowId) => {
+      assert.deepEqual(size, { width: 27, height: 96 });
+      assert.equal(windowId, String(CALC.window_id));
+      return isolated;
+    },
+  });
+  const shot = await run('screenshot') as { data: string; mimeType: string };
+  assert.equal(shot.data, isolated.toString('base64'));
+  assert.equal(shot.mimeType, 'image/jpeg');
+});
+
+test('tree and element searches use native reads while the driver is available', async () => {
+  const cua = fakeCua({ get_window_state: () => { throw new Error('The driver must never be asked for accessibility values.'); } });
+  const { run, a11y } = setup(cua.port);
+  const tree = await run('a11y_tree') as { nodes: { name: string; value?: string }[] };
+  assert.deepEqual(tree.nodes.map(({ name, value }) => [name, value]), [
+    ['Calculatrice', undefined], ['7', undefined], ['Search', 'ordinary'], ['Password', undefined],
+  ]);
+  assert.deepEqual(await run('wait_for', { condition: 'element', query: 'ordinary', windowId: '1726' }),
+    { met: true, waitedMs: 0, condition: 'element', elementId: `${MAC_ID}#0.4` });
+  assert.equal(a11y.reads.length, 2);
+  assert.equal(cua.of('get_window_state').length, 0);
+});
+
+test('missing native accessibility never falls back to the driver tree for reads or marks', async () => {
+  const cua = markedCua();
+  const { run } = setup(cua.port, { a11y: createFakeA11yBackend({}, 'missing') });
+  const unavailable = (error: unknown) => error instanceof ComputerCommandError && error.code === 'a11y_unavailable';
+  await assert.rejects(run('a11y_tree'), unavailable);
+  await assert.rejects(run('wait_for', { condition: 'element', query: 'Search', timeoutMs: 0 }), unavailable);
+  const screenshot = await run('screenshot', { marks: true }) as Shot;
+  assert.deepEqual([screenshot.marks, screenshot.marksUnavailable], [[], true]);
+  assert.equal(cua.of('get_window_state').length, 1);
+});
+
 test('an application is judged by every name it has: the localized window name, the bundle and Cua\'s own name', async () => {
   for (const app of ['Calculatrice', 'com.apple.calculator', 'Calculator']) {
-    const cua = fakeCua({ get_window_state: () => ok(ELEMENTS) });
+    const cua = fakeCua();
     const { run } = setup(cua.port, {}, [{ app, mode: 'foreground' }]);
     const tree = await run('a11y_tree', { windowId: '1726' }) as { nodes: unknown[] };
-    assert.equal(tree.nodes.length, 3, app);
+    assert.equal(tree.nodes.length, 4, app);
   }
 });
 
 test('a window of an application that is not allowed is refused, and Cua is never asked to read or act in it', async () => {
-  const cua = fakeCua({ get_window_state: () => ok(ELEMENTS) });
+  const cua = fakeCua();
   const { run } = setup(cua.port, {}, [{ app: 'TextEdit', mode: 'foreground' }]);
   for (const [name, args] of [['a11y_tree', { windowId: '1726' }], ['screenshot', { windowId: '1726' }], ['focus_window', { id: '1726' }]] as const) {
     await assert.rejects(run(name, args), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_app_not_allowed', name);
@@ -113,47 +224,33 @@ test('Timon\'s own windows are never driven, whatever the list says', async () =
   assert.equal(cua.of('get_window_state').length, 0);
 });
 
-test('a11y_tree reads through get_window_state, reads again as a diff, and a11y_action presses with the token of the last snapshot', async () => {
-  let reads = 0;
-  const cua = fakeCua({
-    get_window_state: (args) => {
-      reads += 1;
-      if (args.since) return ok({ since_status: 'no_change', snapshot_id: 's0000000d', diff_counts: { added: 0, changed: 0, removed: 0 }, elements: [] });
-      return ok(ELEMENTS);
-    },
-  });
-  const { run } = setup(cua.port);
-  const first = await run('a11y_tree', { windowId: '1726', query: 'Seven' }) as { nodes: Array<{ id: string; role: string; actions: string[]; bounds?: { x: number; y: number } }>; unchanged?: boolean };
-  assert.equal(reads, 1);
-  assert.deepEqual(first.nodes.map((n) => [n.id, n.role]), [['1726#0', 'window'], ['1726#3', 'button'], ['1726#4', 'textfield']]);
-  assert.deepEqual(first.nodes[2]!.actions, ['set_value'], 'a text field can be written');
-  assert.deepEqual(first.nodes[1]!.bounds, { x: 10, y: 100, width: 40, height: 40 }, 'bounds are window-local');
-  assert.equal(cua.of('get_window_state')[0]!.args.query, 'seven');
-
-  const again = await run('a11y_tree', { windowId: '1726', query: 'Seven' }) as { nodes: unknown[]; unchanged?: boolean };
-  assert.equal(cua.of('get_window_state')[1]!.args.since, 's0000000c');
-  assert.equal(again.unchanged, true);
-  assert.equal(again.nodes.length, 3);
-
-  await run('a11y_action', { id: '1726#3', action: 'press' });
-  const click = cua.of('click')[0]!;
-  assert.equal(click.args.element_token, 's0000000d:3', 'the token carries the newest snapshot');
-  assert.equal(click.args.delivery_mode, undefined, 'background delivery is Cua\'s default');
+test('native trees map window bounds and their IDs support background accessibility actions', async () => {
+  const cua = fakeCua();
+  const { run, a11y } = setup(cua.port);
+  const tree = await run('a11y_tree', { windowId: '1726', query: ' SEARCH ' }) as { nodes: Array<{ id: string; actions: string[]; bounds?: unknown }> };
+  assert.deepEqual(tree.nodes.map((node) => node.id), [`${MAC_ID}#0`, `${MAC_ID}#0.4`]);
+  assert.deepEqual(tree.nodes[1]!.bounds, { x: 10, y: 50, width: 100, height: 20 });
+  assert.equal(a11y.reads[0]?.query, 'search');
+  assert.deepEqual(await run('a11y_tree', { windowId: MAC_ID, query: 'search' }), { ...tree, unchanged: true });
+  await run('a11y_action', { id: tree.nodes[1]!.id, action: 'set_value', value: 'sample' });
+  assert.deepEqual(a11y.acts, [{ windowId: MAC_ID, path: '0.4', action: 'set_value', value: 'sample', background: true }]);
+  assert.equal(cua.of('set_value').length, 0);
 });
 
 test('an element id of a window that was never read is stale, not guessed', async () => {
   const cua = fakeCua();
   const { run } = setup(cua.port);
-  await assert.rejects(run('a11y_action', { id: '1726#3', action: 'press' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'a11y_element_stale');
+  await assert.rejects(run('a11y_action', { id: `${MAC_ID}#0.3`, action: 'press' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'a11y_element_stale');
   assert.equal(cua.of('click').length, 0);
 });
 
 test('an application allowed in the background only is read and pressed through accessibility, never typed or clicked in', async () => {
-  const cua = fakeCua({ get_window_state: () => ok(ELEMENTS) });
-  const { run } = setup(cua.port, {}, [{ app: 'Calculator', mode: 'background' }]);
+  const cua = fakeCua();
+  const { run, a11y } = setup(cua.port, {}, [{ app: 'Calculator', mode: 'background' }]);
   await run('a11y_tree', { windowId: '1726' });
-  await run('a11y_action', { id: '1726#3', action: 'press' });
-  await assert.rejects(run('a11y_action', { id: '1726#4', action: 'focus' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_background_only');
+  await run('a11y_action', { id: `${MAC_ID}#0.3`, action: 'press' });
+  assert.equal(a11y.acts[0]?.background, true);
+  await assert.rejects(run('a11y_action', { id: `${MAC_ID}#0.4`, action: 'focus' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_background_only');
   await assert.rejects(run('screenshot', { windowId: '1726' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_background_only');
   await assert.rejects(run('type', { text: 'x' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_background_only');
   assert.equal(cua.of('type_text').length, 0);
@@ -192,10 +289,11 @@ test('a pointer action with no Cua capture of a window takes the usual path (the
 });
 
 test('a screen Cua reports as locked refuses with computer_screen_locked, without echoing Cua\'s text', async () => {
-  const cua = fakeCua({ get_window_state: () => ok({ degraded_reason: 'screen_locked' }) });
-  const { run, svc } = setup(cua.port);
+  const cua = fakeCua({ list_windows: () => ok({ degraded_reason: 'screen_locked' }) });
+  const { run, svc, a11y } = setup(cua.port);
   await assert.rejects(run('a11y_tree', { windowId: '1726' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_screen_locked' && e.statusCode === 409);
   assert.equal((await svc.status()).screenLocked, true);
+  assert.equal(a11y.reads.length, 0);
 
   const refused = fakeCua({ get_window_state: () => new CuaError('refused', 'The screen is locked: password hunter2', { tool: 'get_window_state', degradedReason: 'screen_locked' }) });
   const second = setup(refused.port);
@@ -298,19 +396,21 @@ test('open_app on Windows still starts a classic application by its path, withou
   assert.equal(cua.of('list_windows').length, 0);
 });
 
-test('wait_for window and element poll through Cua', async () => {
-  let n = 0;
-  const cua = fakeCua({ get_window_state: () => { n += 1; return ok(n < 2 ? { snapshot_id: 's00000001', elements: [] } : ELEMENTS); } });
-  const { run } = setup(cua.port);
+test('wait_for windows polls the driver and element polling follows the selected native window', async () => {
+  const cua = fakeCua();
+  const a11y = createFakeA11yBackend({ [MAC_ID]: [] });
+  const { run, clock } = setup(cua.port, { a11y, sleep: async (ms) => { clock.now += ms; a11y.setTree(MAC_ID, NATIVE_ELEMENTS); } });
   const w = await run('wait_for', { condition: 'window', match: 'calcul', timeoutMs: 100 }) as { met: boolean; windowId: string };
   assert.deepEqual([w.met, w.windowId], [true, '1726']);
   const e = await run('wait_for', { condition: 'element', query: 'search', windowId: '1726', timeoutMs: 2000 }) as { met: boolean; elementId: string };
-  assert.deepEqual([e.met, e.elementId], [true, '1726#4']);
+  assert.deepEqual([e.met, e.elementId], [true, `${MAC_ID}#0.4`]);
+  assert.deepEqual(a11y.reads.map((read) => read.windowId), [MAC_ID, MAC_ID]);
+  assert.equal(cua.of('get_window_state').length, 0);
 });
 
 test('without Cua (absent, or too old) the usual path answers and the status shows no engine', async () => {
   const absent: CuaPort = { ready: async () => { throw new CuaError('absent', 'none'); }, session: () => { throw new Error('never'); } };
-  const { run, svc } = setup(absent);
+  const { run, svc } = setup(absent, { exec: async () => ({ stdout: 'true' }) });
   assert.deepEqual(await run('list_windows'), []);
   assert.equal((await svc.status()).engine, undefined);
 });
@@ -349,7 +449,8 @@ test('a session starts the cursor under the agent\'s name, leaves the glide to t
   // The driver glides the cursor by itself inside a click: a move first would play the animation twice.
   assert.equal(cua.of('move_cursor').length, 0);
   await run('move', { x: 50, y: 60 });
-  assert.equal(cua.of('move_cursor')[0]?.args.scope, 'window');
+  // Never the desktop scope (it moves the real pointer); the window scope is the driver's default.
+  assert.notEqual(cua.of('move_cursor')[0]?.args.scope, 'desktop');
   svc.stop();
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(cua.of('set_agent_cursor_enabled').map((c) => c.args), [{ enabled: true }, { enabled: false }]);
@@ -408,16 +509,12 @@ test('cursor_settings is a person\'s: it reads, validates and stores', async () 
 
 const white = (width: number, height: number): Buffer => encodePng({ width, height, rgba: new Uint8Array(width * height * 4).fill(255) });
 
-/** A Cua whose window reads number their snapshots (s1, s2…) and whose captures are real, white pictures. */
 function markedCua(windows: unknown[] = [CALC]) {
-  let n = 0;
   const picture = white(460, 816).toString('base64');
   return fakeCua({
     get_window_state: (args) => {
-      n += 1;
-      const base = { ...ELEMENTS, snapshot_id: `s${n}` };
-      return args.include_screenshot === false ? ok(base)
-        : ok({ ...base, screenshot_png_b64: picture, screenshot_width: 460, screenshot_height: 816, screenshot_mime_type: 'image/png', capture_id: `c${n}` });
+      assert.equal(args.include_accessibility_tree, false, 'a capture must skip the driver accessibility walk');
+      return ok({ screenshot_png_b64: picture, screenshot_width: 460, screenshot_height: 816, screenshot_mime_type: 'image/png' });
     },
   }, windows);
 }
@@ -431,32 +528,67 @@ test('a capture with marks numbers the actionable elements, in the capture\'s pi
   assert.equal(shot.marksUnavailable, undefined);
   // The window is 230×408 points and the capture 460×816 pixels: ×2, from the window's own corner.
   assert.deepEqual(shot.marks, [
-    { n: 1, id: '1726#4', role: 'textfield', name: 'Search', x: 20, y: 100, w: 200, h: 40 },
-    { n: 2, id: '1726#3', role: 'button', name: '7', x: 20, y: 200, w: 80, h: 80 },
+    { n: 1, id: `${MAC_ID}#0.4`, role: 'textfield', name: 'Search', x: 20, y: 100, w: 200, h: 40 },
+    { n: 2, id: `${MAC_ID}#0.3`, role: 'button', name: '7', x: 20, y: 200, w: 80, h: 80 },
   ]);
   const read = cua.of('get_window_state')[0]!.args;
-  assert.deepEqual([read.tree_format, read.include_accessibility_tree], ['elements', undefined]);
+  assert.equal(read.include_accessibility_tree, false);
   const image = decodePng(Buffer.from(shot.data, 'base64'))!;
   const at = (x: number, y: number) => [...image.rgba.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)];
   assert.deepEqual(at(20, 200), [230, 40, 40]);
   assert.deepEqual(at(300, 700), [255, 255, 255]);
 });
 
-test('a number acts through the element\'s token, a right click or a scroll through the centre of its rectangle', async () => {
+test('Windows uses the isolated Electron source in JPEG by default and PNG when drawing marks', async () => {
+  const cua = fakeCua({ get_window_state: (args) => {
+    assert.equal(args.include_accessibility_tree, false);
+    return SHOT();
+  } });
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff]);
+  const png = white(460, 816);
+  const encoders: string[] = [];
+  const image = {
+    isEmpty: () => false,
+    resize: () => image,
+    toJPEG: () => { encoders.push('jpeg'); return jpeg; },
+    toPNG: () => { encoders.push('png'); return png; },
+  };
+  const { run } = setup(cua.port, {
+    platform: 'win32',
+    captureIsolated: (size, windowId, format) => captureIsolatedWindow(async (options) => {
+      assert.deepEqual(options, { types: ['window'], thumbnailSize: { width: 460, height: 816 } });
+      const other = { ...image, resize: () => { throw new Error('Other windows must not be encoded.'); } };
+      return [{ id: 'window:9:0', thumbnail: other }, { id: 'window:1726:0', thumbnail: image }];
+    }, size, windowId, format),
+  });
+  const plain = await run('screenshot', { windowId: '1726' }) as Shot;
+  assert.equal(plain.mimeType, 'image/jpeg');
+  assert.equal(plain.data, jpeg.toString('base64'));
+  const marked = await run('screenshot', { windowId: '1726', marks: true }) as Shot;
+  assert.deepEqual(encoders, ['jpeg', 'png']);
+  assert.equal(marked.mimeType, 'image/png');
+  assert.equal(marked.marksUnavailable, undefined);
+  assert.deepEqual(marked.marks.map(({ id }) => id), ['1726#0.4', '1726#0.3']);
+  const picture = decodePng(Buffer.from(marked.data, 'base64'))!;
+  const at = (x: number, y: number) => [...picture.rgba.slice((y * picture.width + x) * 4, (y * picture.width + x) * 4 + 3)];
+  assert.deepEqual(at(20, 200), [230, 40, 40]);
+  assert.deepEqual(at(300, 700), [255, 255, 255]);
+});
+
+test('marked accessibility actions use native paths and pointer gestures use the marked pixels', async () => {
   const cua = markedCua();
-  const { run } = setup(cua.port);
+  const { run, a11y } = setup(cua.port);
   await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true });
-  const token = 's1:3';
   await run('a11y_action', { mark: 2, action: 'press' });
   await run('click', { mark: 2 });
   await run('double_click', { mark: 2 });
   await run('click', { mark: 2, button: 'right' });
   await run('scroll', { mark: 1, deltaY: 100 });
+  assert.deepEqual(a11y.acts, [{ windowId: MAC_ID, path: '0.3', action: 'press', background: true }]);
   const sent = cua.calls.filter((c) => ['click', 'double_click', 'scroll'].includes(c.tool)).map((c) => [c.tool, c.args]);
   assert.deepEqual(sent, [
-    ['click', { pid: 9883, window_id: 1726, element_token: token }],
-    ['click', { pid: 9883, window_id: 1726, element_token: token }],
-    ['double_click', { pid: 9883, window_id: 1726, element_token: token }],
+    ['click', { pid: 9883, window_id: 1726, x: 60, y: 240, button: 'left' }],
+    ['double_click', { pid: 9883, window_id: 1726, x: 60, y: 240 }],
     ['click', { pid: 9883, window_id: 1726, x: 60, y: 240, button: 'right' }],
     ['scroll', { pid: 9883, window_id: 1726, x: 120, y: 120, direction: 'down', amount: 1 }],
   ]);
@@ -470,7 +602,7 @@ test('a number refuses when no annotated capture holds it, the window was read a
   await assert.rejects(run('a11y_action', { mark: 1, action: 'press' }), stale);
   await run('screenshot', { windowId: '1726', maxWidth: 800, marks: true });
   await assert.rejects(run('a11y_action', { mark: 9, action: 'press' }), stale);
-  // A read of the same window (by anyone) replaces the snapshot Cua's tokens stand on.
+  // Reading another set of native paths for the same window invalidates its marks.
   await run('a11y_tree', { windowId: '1726' });
   await assert.rejects(run('click', { mark: 2 }), stale);
   assert.equal(cua.of('click').length, 0);
@@ -489,11 +621,11 @@ test('a number refuses when no annotated capture holds it, the window was read a
 
 test('a capture with marks and no window numbers the window in front; the ids of its elements stay good', async () => {
   const cua = markedCua();
-  const { run } = setup(cua.port);
+  const { run, a11y } = setup(cua.port);
   const shot = await run('screenshot', { maxWidth: 800, marks: true }) as Shot;
   assert.equal(shot.marks.length, 2);
-  await run('a11y_action', { id: '1726#3', action: 'press' });
-  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, element_token: 's1:3' });
+  await run('a11y_action', { id: shot.marks[1]!.id, action: 'press' });
+  assert.deepEqual(a11y.acts, [{ windowId: MAC_ID, path: '0.3', action: 'press', background: true }]);
 });
 
 test('drawMarks gives null for a picture it cannot read, so the capture goes out without marks', () => {
@@ -504,59 +636,24 @@ test('drawMarks gives null for a picture it cannot read, so the capture goes out
 
 // ── Linux limits ────────────────────────────────────────────────────────────
 
-const stateScript = (args: Record<string, unknown>): CuaToolResult => (args.include_accessibility_tree === false ? SHOT() : ok(ELEMENTS));
-
-test('Linux: a click by pixel inside an actionable element of the last read goes by its token; outside it stays a pixel', async () => {
-  const cua = fakeCua({ get_window_state: stateScript });
+test('Linux pointer actions can use a pixel-only driver capture', async () => {
+  const cua = markedCua();
   const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
-  await run('a11y_tree', { windowId: '1726' });
   await run('screenshot', { windowId: '1726' });
-  // Button "7" is (110,300,40,40) in points: (20,200,80,80) in the 2x capture.
   await run('click', { x: 50, y: 230 });
-  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, element_token: 's0000000c:3' });
   await run('double_click', { x: 50, y: 230 });
-  assert.deepEqual(cua.of('double_click')[0]!.args, { pid: 9883, window_id: 1726, element_token: 's0000000c:3' });
-  await run('click', { x: 400, y: 700 });
-  assert.deepEqual(cua.of('click')[1]!.args, { pid: 9883, window_id: 1726, x: 400, y: 700, button: 'left' });
-});
-
-test('Linux: a right or middle click by pixel keeps its pixel and button, never a token', async () => {
-  const cua = fakeCua({ get_window_state: stateScript });
-  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
-  await run('a11y_tree', { windowId: '1726' });
-  await run('screenshot', { windowId: '1726' });
   await run('click', { x: 50, y: 230, button: 'right' });
-  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'right' });
-});
-
-test('Linux: a token the driver refuses (stale read) falls back to the pixel', async () => {
-  let n = 0;
-  const cua = fakeCua({
-    get_window_state: stateScript,
-    click: () => (n++ === 0 ? new CuaError('refused', 'stale snapshot', { tool: 'click', refusal: 'snapshot_stale' }) : ok()),
-  });
-  const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
-  await run('a11y_tree', { windowId: '1726' });
-  await run('screenshot', { windowId: '1726' });
-  await run('click', { x: 50, y: 230 });
-  assert.equal(cua.of('click').length, 2);
-  assert.deepEqual(cua.of('click')[1]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'left' });
-});
-
-test('outside Linux a pixel click stays a pixel click', async () => {
-  const cua = fakeCua({ get_window_state: stateScript });
-  const { run } = setup(cua.port);
-  await run('a11y_tree', { windowId: '1726' });
-  await run('screenshot', { windowId: '1726' });
-  await run('click', { x: 50, y: 230 });
-  assert.deepEqual(cua.of('click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'left' });
+  assert.deepEqual(cua.of('click').map(({ args }) => args), [
+    { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'left' },
+    { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'right' },
+  ]);
+  assert.deepEqual(cua.of('double_click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230 });
 });
 
 test('Cua refusing background keyboard on X11 becomes a typed refusal that never echoes the text and never goes foreground', async () => {
   const refusal = new CuaError('refused', 'Background keyboard delivery on X11 needs a virtual master keyboard fed by a uinput device (/dev/uinput)… pass delivery_mode foreground', { tool: 'type_text', refusal: 'background_keyboard_unavailable' });
-  const cua = fakeCua({ type_text: () => refusal, press_key: () => refusal, get_window_state: stateScript });
+  const cua = fakeCua({ type_text: () => refusal, press_key: () => refusal });
   const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
-  await run('a11y_tree', { windowId: '1726' });
   for (const [name, args] of [['type', { text: 'hunter2' }], ['key', { keys: 'enter' }]] as const) {
     await assert.rejects(run(name, args), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_background_keyboard_unavailable' && !e.message.includes('hunter2') && /a11y_action/.test(e.message), name);
   }
@@ -611,10 +708,10 @@ test('an application that is not allowed is refused before any capture is taken'
 });
 
 test('a11y_action and a plain move: the press carries a picture, the move none', async () => {
-  const cua = fakeCua({ get_window_state: (args) => (args.include_accessibility_tree === false ? SHOT() : ok(ELEMENTS)) });
+  const cua = fakeCua({ get_window_state: () => SHOT() });
   const { run, clock } = setup(cua.port, { thumbnail: () => Buffer.from('tiny') });
   await run('a11y_tree', { windowId: '1726' });
-  const pressed = await run('a11y_action', { id: '1726#3', action: 'press' }) as { ok: boolean; thumbData?: string };
+  const pressed = await run('a11y_action', { id: `${MAC_ID}#0.3`, action: 'press' }) as { ok: boolean; thumbData?: string };
   assert.equal(pressed.ok, true);
   assert.ok(pressed.thumbData);
   clock.now += 2_000;
