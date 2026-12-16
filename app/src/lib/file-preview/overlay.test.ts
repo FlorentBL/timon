@@ -23,7 +23,7 @@ async function mount(
   const install = (key: string, value: unknown) => {
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   };
-  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'DOMParser'] as const) {
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'DOMParser', 'MutationObserver'] as const) {
     install(key, (dom.window as unknown as Record<string, unknown>)[key]);
   }
   install('IS_REACT_ACT_ENVIRONMENT', true);
@@ -39,7 +39,7 @@ async function mount(
   // Components compile to classic `React.createElement` under tsx (jsx: preserve).
   install('React', React);
   const { createRoot } = await import('react-dom/client');
-  const { FilePreviewBody, FilePreviewActions } = await import('../../components/chat/file-preview-overlay');
+  const { FilePreviewBody, FilePreviewActions, usePreviewHandle } = await import('../../components/chat/file-preview-overlay');
   const { FileBrowser } = await import('../../components/chat/file-browser');
   const root = createRoot(document.getElementById('root')!);
   // Polls, under act(), for something the user could see. A fixed sleep is a bet
@@ -53,11 +53,15 @@ async function mount(
     }
   };
   // What an island of a file paints: its header actions, then the body.
-  const Overlay = ((props: Parameters<typeof FilePreviewBody>[0]) => React.createElement(
-    React.Fragment, null,
-    React.createElement(FilePreviewActions, props),
-    React.createElement(FilePreviewBody, props),
-  )) as typeof FilePreviewBody;
+  // They share one handle, as the file island gives them.
+  const Overlay = ((props: Parameters<typeof FilePreviewBody>[0]) => {
+    const handle = usePreviewHandle();
+    return React.createElement(
+      React.Fragment, null,
+      React.createElement(FilePreviewActions, { ...props, handle }),
+      React.createElement(FilePreviewBody, { ...props, handle }),
+    );
+  }) as typeof FilePreviewBody;
   await React.act(async () => { root.render(element(React, { Overlay, Browser: FileBrowser })); });
   await settle();
   const unmount = async () => {
@@ -143,6 +147,87 @@ test('a docx is drawn from its text: markup in a run stays text', async () => {
     assert.equal(doc.querySelector('.font-semibold')?.textContent, 'Total');
   } finally {
     await unmount();
+  }
+});
+
+test('Ctrl+F finds in a document: count, next, Escape closes the bar and not the viewer', async () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const zip = makeZip([{
+    name: 'word/document.xml',
+    data: `<w:document ${W}><w:body><w:p><w:r><w:t>Tot</w:t></w:r><w:r><w:t>al cost</w:t></w:r></w:p><w:p><w:r><w:t>Grand total</w:t></w:r></w:p></w:body></w:document>`,
+  }]);
+  let closed = 0;
+  const { document: doc, settle, unmount, act } = await mount(
+    (React, { Overlay }) => React.createElement(Overlay, { agentId: 'a', path: 'l.docx', kind: 'docx', onClose: () => { closed++; } }),
+    () => ok(zip, 'application/octet-stream', 200),
+  );
+  const win = doc.defaultView!;
+  const count = () => doc.querySelector('[role="search"] [aria-live]')?.textContent ?? '';
+  try {
+    assert.ok(doc.querySelector('button[aria-label="Find in the document"]'), 'a Find button in the header');
+    assert.ok(doc.querySelector('button[aria-label="Print"]'), 'a Print button in the header');
+    assert.ok(!doc.querySelector('[role="search"]'));
+    await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true })); });
+    const input = doc.querySelector<HTMLInputElement>('[role="search"] input');
+    assert.ok(input, 'Ctrl+F opens the find bar');
+    assert.equal(doc.activeElement, input);
+    const setValue = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setValue.call(input, 'TOTAL');
+      input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await settle(() => count() === '1 / 2');
+    await act(async () => { input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    await settle(() => count() === '2 / 2');
+    await act(async () => { input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    await settle(() => count() === '1 / 2');
+    await act(async () => {
+      setValue.call(input, 'nowhere');
+      input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await settle(() => count() === 'No results');
+    await act(async () => { input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    assert.ok(!doc.querySelector('[role="search"]'));
+    assert.equal(closed, 0, 'Escape in the find bar leaves the viewer open');
+  } finally {
+    await unmount();
+  }
+});
+
+test('Print and Find are offered where they work; Open only from the desktop app', async () => {
+  const video = await mount(
+    (React, { Overlay }) => React.createElement(Overlay, { agentId: 'a', path: 'c.webm', kind: 'video', onClose: () => {} }),
+    () => ok('x', 'video/webm'),
+  );
+  try {
+    assert.ok(!video.document.querySelector('button[aria-label="Print"]'));
+    assert.ok(!video.document.querySelector('button[aria-label="Find in the document"]'));
+    assert.ok(!video.document.querySelector('button[aria-label="Open with the system application"]'), 'no desktop app, no Open');
+  } finally {
+    await video.unmount();
+  }
+
+  const asked: unknown[] = [];
+  const pdf = await mount(
+    (React, { Overlay }) => {
+      window.timonDesktop = {
+        restartAfterSetup: async () => {},
+        openFile: async (request) => { asked.push(request); return { status: 'opened' }; },
+      };
+      return React.createElement(Overlay, { agentId: 'a b', path: 'docs/r.pdf', kind: 'pdf', onClose: () => {} });
+    },
+    () => ok('%PDF-', 'application/pdf'),
+  );
+  try {
+    assert.ok(pdf.document.querySelector('button[aria-label="Print"]'));
+    assert.ok(!pdf.document.querySelector('button[aria-label="Find in the document"]'), 'a PDF has its viewer\'s own find');
+    const open = pdf.document.querySelector<HTMLButtonElement>('button[aria-label="Open with the system application"]');
+    assert.ok(open);
+    await pdf.act(async () => { open.click(); });
+    // The desktop shell gets an agent and a relative path, never an absolute one.
+    assert.deepEqual(asked, [{ agentId: 'a b', path: 'docs/r.pdf' }]);
+  } finally {
+    await pdf.unmount();
   }
 });
 

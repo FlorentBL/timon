@@ -157,7 +157,7 @@ function bindNativeCompact(
     });
     if (trusted && !inheritEnvEnabled()) {
       const vault = injectedSecretsFor(target);
-      journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected: vault.injected });
+      journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected: vault.injected, expired: vault.expired });
     }
     return nativeCompact.run({
       missionId: opts.missionId,
@@ -208,7 +208,7 @@ function backendFromProfile({ profile, dialect, runtimeFor }: ResolvedProfile): 
       const model = opts.cfg.model ?? catalogBackend(profile.id)?.defaultModel;
       const spawn = await dialect.buildSpawn(model ? { ...opts, cfg: { ...opts.cfg, model } } : opts, runtime);
       journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected });
-      return withPassthroughEnv(spawn, dialectDeclarations(profile.dialect)?.passthroughEnv);
+      return opts.minimalContext ? spawn : withPassthroughEnv(spawn, dialectDeclarations(profile.dialect)?.passthroughEnv);
     },
     writeUserInput: dialect.writeUserInput.bind(dialect),
     parseLine: (line: string) => stampBackend(dialect.parseLine(line), profile.id),

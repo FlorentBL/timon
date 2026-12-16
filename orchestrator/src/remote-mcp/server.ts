@@ -54,7 +54,7 @@ export const MISSION_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'islands_propose',
   'kanban_mark_as_done', 'kanban_mark_as_failed',
   'nav_propose', 'ui_navigate',
-  'secret_request',
+  'secret_list', 'secret_request',
   'setup_create_tim', 'setup_finish', 'setup_recruit_team', 'setup_request_avatar', 'setup_set_soul',
   'terminal_propose',
   'timon_http_call',

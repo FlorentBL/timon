@@ -36,6 +36,8 @@ import {
   updateSecret,
 } from './store.js';
 
+/** Grants carry the date they were opened; these tests are about their shape. */
+const undated = <T extends { created_at?: number | null }>(rows: readonly T[]) => rows.map(({ created_at: _date, ...rest }) => rest);
 const home = mkdtempSync(join(tmpdir(), 'timon-store-'));
 
 function fakeKeyring(entries: Record<string, string> = {}): Keyring {
@@ -53,7 +55,7 @@ test('the public projection never carries the value, sealed or clear', () => {
   assert.ok(!serialized.includes('super-secret-value'), 'a plaintext value leaked out of the projection');
   assert.ok(!serialized.includes('enc:1:'), 'the sealed envelope leaked out of the projection');
   assert.equal(created.configured, true);
-  assert.deepEqual(created.grants, [{ scope_kind: 'global', scope_ref: null }]);
+  assert.deepEqual(undated(created.grants), [{ scope_kind: 'everyone', scope_ref: null }]);
 });
 
 test('the stored row is sealed, and only the daemon reads it back', () => {
@@ -68,6 +70,18 @@ test('a renamed secret is resealed, because the name is part of the AAD', () => 
   const renamed = updateSecret(created.id, { name: 'AFTER_RENAME' });
   assert.equal(renamed.name, 'AFTER_RENAME');
   assert.equal(readSecretValue(created.id), 'v-rename');
+});
+
+test('only a new value moves value_set_at: a note, a recipient or a rename leave it', async () => {
+  const created = createSecret({ name: 'VALUE_AGE', value: 'first', grants: [] });
+  assert.equal(created.value_set_at, created.created_at);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const noted = updateSecret(created.id, { note: 'a note', grants: ['global'] });
+  const renamed = updateSecret(created.id, { name: 'VALUE_AGE_RENAMED' });
+  assert.equal(noted.value_set_at, created.value_set_at, 'a note and a recipient do not refresh the value');
+  assert.equal(renamed.value_set_at, created.value_set_at, 'a rename reseals the same value');
+  const replaced = updateSecret(created.id, { value: 'second' });
+  assert.ok(replaced.value_set_at > created.value_set_at, 'a new value is dated');
 });
 
 test('a broker secret without a spec is refused at the write', () => {
@@ -113,22 +127,22 @@ test('granting a scope that another secret of the same name already holds is ref
 });
 
 test('updating a secret does not collide with itself', () => {
-  const first = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'global'))!;
+  const first = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'everyone'))!;
   const updated = updateSecret(first.id, { note: 'still me', grants: ['global'] });
   assert.equal(updated.id, first.id);
   assert.equal(updated.note, 'still me');
-  assert.deepEqual(updated.grants, [{ scope_kind: 'global', scope_ref: null }]);
+  assert.deepEqual(undated(updated.grants), [{ scope_kind: 'everyone', scope_ref: null }]);
 });
 
 test('renaming or expanding grants into an occupied name+scope is refused', () => {
-  const occupied = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'global'))!;
+  const occupied = listSecrets().find((s) => s.name === 'DUP_TOKEN' && s.grants.some((g) => g.scope_kind === 'everyone'))!;
   const other = createSecret({ name: 'OTHER_DUP', value: 'v', grants: ['project:umbrella'] });
   assert.throws(
     () => updateSecret(other.id, { name: 'DUP_TOKEN', grants: ['global'] }),
     (e: unknown) => e instanceof SecretStoreError && e.code === 'duplicate' && e.message.includes(occupied.id),
   );
   assert.equal(getSecret(other.id)?.name, 'OTHER_DUP');
-  assert.deepEqual(getSecret(other.id)?.grants, [{ scope_kind: 'project', scope_ref: 'umbrella' }]);
+  assert.deepEqual(undated(getSecret(other.id)?.grants ?? []), [{ scope_kind: 'project', scope_ref: 'umbrella' }]);
 });
 
 test('the secrets.env import grants nothing and keeps the file', () => {

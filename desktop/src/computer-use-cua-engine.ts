@@ -222,5 +222,36 @@ export function cuaFindApp(data: Record<string, unknown> | null, spec: string): 
  */
 export function cuaLaunchArgs(found: CuaAppEntry, platform: NodeJS.Platform): Record<string, string> {
   if (platform === 'linux') return found.path ? { launch_path: found.path } : { name: found.name };
+  const aumid = cuaPackagedAumid(found, platform);
+  if (aumid) return { aumid };
   return found.bundle ? { bundle_id: found.bundle } : { name: found.path ?? found.name };
+}
+
+const APPS_FOLDER = /^shell:appsfolder\\+([^\\!]+![^\\!]+)$/i;
+
+/**
+ * The application user model id (`<PackageFamilyName>!<AppId>`) of a Windows Store application, or null for any
+ * other one. Cua's `list_apps` gives a packaged app's family name alone as its `bundle_id`, which `launch_app`
+ * takes for a file name: Explorer then opens a folder of that name and no application starts. The full id is
+ * in its `launch_path`, `shell:appsFolder\<id>`, and Cua activates it through the activation manager when it is
+ * sent as `aumid`, which also returns the real process.
+ */
+export function cuaPackagedAumid(found: CuaAppEntry, platform: NodeJS.Platform): string | null {
+  if (platform !== 'win32') return null;
+  const fromPath = found.path ? APPS_FOLDER.exec(found.path.trim())?.[1] : undefined;
+  if (fromPath) return fromPath;
+  return found.bundle && /^[^\\!]+![^\\!]+$/.test(found.bundle) ? found.bundle : null;
+}
+
+/**
+ * The windows `launch_app` answered with, in `list_windows`'s shape. Cua on Windows leaves out the process and the
+ * application of each window there: they are the launched process's.
+ */
+export function cuaLaunchedWindows(launched: Record<string, unknown> | null, pid: number | undefined, app: string): CuaWindow[] {
+  const list = Array.isArray(launched?.windows) ? launched.windows : [];
+  return parseCuaWindows({ windows: list.map((item) => {
+    const w = record(item);
+    if (!w) return item;
+    return { ...w, ...(num(w.pid) === undefined && pid ? { pid } : {}), ...(!text(w.app_name) ? { app_name: app } : {}) };
+  }) });
 }

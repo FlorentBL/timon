@@ -14,17 +14,13 @@ export const TRIGGERS_ROUTE = '/triggers';
 /** The page's former address, kept so links and bookmarks still land. */
 export const LEGACY_ROUTINES_ROUTE = '/routines';
 
-export const TRIGGER_TABS = ['routines', 'webhooks', 'events'] as const;
-export type TriggerTab = (typeof TRIGGER_TABS)[number];
-
 export const TRIGGER_SOURCES = ['schedule', 'webhook', 'event'] as const;
 export type TriggerSource = (typeof TRIGGER_SOURCES)[number];
 
-export const TAB_SOURCE: Record<TriggerTab, TriggerSource> = {
-  routines: 'schedule',
-  webhooks: 'webhook',
-  events: 'event',
-};
+/** The page, filtered on one source (`?filter=`): where `/routines` lands. */
+export function sourceHref(source: TriggerSource): string {
+  return `${TRIGGERS_ROUTE}?filter=${source}`;
+}
 
 export const AUTH_SCHEMES = ['github', 'gitlab', 'standard', 'generic', 'none'] as const;
 export type AuthScheme = (typeof AUTH_SCHEMES)[number];
@@ -151,31 +147,6 @@ export type ScriptRun = {
 
 export function isScriptRun(value: unknown): value is ScriptRun {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && (value as { type?: unknown }).type === 'script';
-}
-
-// ── tabs ─────────────────────────────────────────────────────────────────────
-
-export function isTriggerTab(value: unknown): value is TriggerTab {
-  return typeof value === 'string' && (TRIGGER_TABS as readonly string[]).includes(value);
-}
-
-/** The tab a `?tab=` asks for, if it is shown; the first shown one otherwise. */
-export function tabFromSearch(search: string, available: readonly TriggerTab[]): TriggerTab | null {
-  const asked = new URLSearchParams(search).get('tab');
-  if (isTriggerTab(asked) && available.includes(asked)) return asked;
-  return available[0] ?? null;
-}
-
-export function tabHref(tab: TriggerTab): string {
-  return `${TRIGGERS_ROUTE}?tab=${tab}`;
-}
-
-/** Which tabs make sense: routines need either module, the others `triggers`. */
-export function availableTabs(modules: { routines: boolean; triggers: boolean }): TriggerTab[] {
-  const tabs: TriggerTab[] = [];
-  if (modules.routines || modules.triggers) tabs.push('routines');
-  if (modules.triggers) tabs.push('webhooks', 'events');
-  return tabs;
 }
 
 /** Full address of a webhook, on the origin the page is served from. */

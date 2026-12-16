@@ -1,12 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { AppWindow, ChevronLeft, ChevronRight, Download, Printer, Search } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { t as i18n } from '@/lib/i18n';
 import { galleryPosition, neighbourImage } from '@/lib/file-preview/gallery';
 import { rawFileUrl, type PreviewKind } from '@/lib/file-preview/kind';
+import { canOpenWithSystemApp, openWithSystemApp } from '@/lib/file-preview/open-file';
+import { printFrame, printImage, printNode } from '@/lib/file-preview/print';
 import { OfficePreview } from './office-preview';
+import { PreviewFindBar } from './preview-find-bar';
 
 /* ─────────────────────────────────────────────────────────────────
    File preview — the Files widget's viewer for what is not text:
@@ -50,9 +54,27 @@ type PreviewProps = {
   onNavigate?: (path: string) => void;
   /** A file outside the agent's folder the user confirmed; `path` is absolute. */
   external?: boolean;
+  /** Shared by the header actions and the body: what Print and Find act on. */
+  handle?: RefObject<PreviewHandle | null>;
 };
 
-/** Position in the gallery and download: the window puts them in its header. */
+/** What the header asks of the body it sits above. */
+export type PreviewHandle = { print(): void; openFind(): void };
+
+/** One per previewed file, given to both `FilePreviewActions` and `FilePreviewBody`. */
+export function usePreviewHandle(): RefObject<PreviewHandle | null> {
+  return useRef<PreviewHandle | null>(null);
+}
+
+const isOffice = (kind: PreviewKind): kind is 'docx' | 'xlsx' | 'pptx' => kind === 'docx' || kind === 'xlsx' || kind === 'pptx';
+/** A video has no page to print; everything else does. */
+const printable = (kind: PreviewKind): boolean => kind !== 'video';
+/** Only the documents read in the browser have text on screen to search; a PDF has its viewer's own Ctrl+F. */
+const searchable = isOffice;
+
+const ACTION_CLASS = 'rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
+
+/** Position in the gallery, find, print, open and download: the window puts them in its header. */
 export function FilePreviewActions({
   agentId,
   path,
@@ -60,10 +82,21 @@ export function FilePreviewActions({
   images,
   onNavigate,
   external = false,
+  handle,
 }: Omit<PreviewProps, 'onClose'>) {
   const gallery = kind === 'image' && images && onNavigate ? images : undefined;
   const position = gallery ? galleryPosition(gallery, path) : null;
   const name = path.split('/').pop() || path;
+  // Read after mount: the desktop bridge does not exist while rendering on the server.
+  const [canOpen, setCanOpen] = useState(false);
+  useEffect(() => { setCanOpen(canOpenWithSystemApp(undefined, external)); }, [external]);
+
+  async function openWithApp() {
+    const outcome = await openWithSystemApp({ agentId, path });
+    if (outcome.status === 'remote') toast.error(i18n('filePreview.openRemote'));
+    else if (outcome.status === 'failed') toast.error(i18n('filePreview.openWithAppFailed'), outcome.message ? { description: outcome.message } : undefined);
+  }
+
   return (
     <>
       {position && (
@@ -74,12 +107,27 @@ export function FilePreviewActions({
           {position.index} / {position.total}
         </span>
       )}
+      {handle && searchable(kind) && (
+        <button type="button" onClick={() => handle.current?.openFind()} aria-label={i18n('filePreview.find')} title={i18n('filePreview.findShortcut')} aria-keyshortcuts="Control+F Meta+F" className={ACTION_CLASS}>
+          <Search className="size-3.5" />
+        </button>
+      )}
+      {handle && printable(kind) && (
+        <button type="button" onClick={() => handle.current?.print()} aria-label={i18n('filePreview.print')} title={i18n('filePreview.print')} className={ACTION_CLASS}>
+          <Printer className="size-3.5" />
+        </button>
+      )}
+      {canOpen && (
+        <button type="button" onClick={() => void openWithApp()} aria-label={i18n('filePreview.openWithApp')} title={i18n('filePreview.openWithApp')} className={ACTION_CLASS}>
+          <AppWindow className="size-3.5" />
+        </button>
+      )}
       <a
         href={rawFileUrl(agentId, path, true, external)}
         download={name}
         aria-label={i18n('filePreview.download')}
         title={i18n('filePreview.download')}
-        className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className={ACTION_CLASS}
       >
         <Download className="size-3.5" />
       </a>
@@ -97,6 +145,7 @@ export function FilePreviewBody({
   onNavigate,
   external = false,
   autoFocus = true,
+  handle,
 }: Omit<PreviewProps, 'onClose'> & {
   /** Absent: Escape closes nothing (an island tab is closed from its header). */
   onClose?: () => void;
@@ -104,8 +153,31 @@ export function FilePreviewBody({
   autoFocus?: boolean;
 }) {
   const url = rawFileUrl(agentId, path, false, external);
-  const office = kind === 'docx' || kind === 'xlsx' || kind === 'pptx';
+  const office = isOffice(kind);
   const probe = useProbe(url, !office);
+  const name = path.split('/').pop() || path;
+  // What Print copies and Find searches: the document as the reader drew it.
+  const content = useRef<HTMLDivElement | null>(null);
+  const pdfFrame = useRef<HTMLIFrameElement | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  useEffect(() => { setFindOpen(false); }, [path]);
+
+  const print = useCallback(() => {
+    if (kind === 'pdf') {
+      if (pdfFrame.current && printFrame(pdfFrame.current)) return;
+      toast.error(i18n('filePreview.printFailed'));
+    } else if (kind === 'image') {
+      void printImage(url, name);
+    } else if (office && content.current) {
+      void printNode(content.current, name);
+    }
+  }, [kind, office, url, name]);
+  const openFind = useCallback(() => { if (searchable(kind)) setFindOpen(true); }, [kind]);
+  useEffect(() => {
+    if (!handle) return;
+    handle.current = { print, openFind };
+    return () => { handle.current = null; };
+  }, [handle, print, openFind]);
   // Keyed by address: moving to another picture must not inherit the last one's failure.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const mediaFailed = failedUrl === url;
@@ -127,6 +199,11 @@ export function FilePreviewBody({
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || !focusedWithin(box.current)) return;
+      // Ctrl/Cmd+F and Ctrl/Cmd+P act on the previewed document, not on the whole app.
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'f' && searchable(kind)) { e.preventDefault(); openFind(); return; }
+      if (mod && key === 'p' && printable(kind)) { e.preventDefault(); print(); return; }
       if (e.key === 'Escape') { onClose?.(); return; }
       // Alt+Arrow is the browser's own back/forward.
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -135,14 +212,25 @@ export function FilePreviewBody({
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, onNavigate, prev, next]);
+  }, [onClose, onNavigate, prev, next, kind, openFind, print]);
 
-  const name = path.split('/').pop() || path;
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    box.current?.focus({ preventScroll: true });
+  }, []);
+
   const failure = probe.status === 'error' ? probe.message : mediaFailed ? i18n('filePreview.openFailed') : null;
 
   let body: React.ReactNode;
   if (office) {
-    body = <OfficePreview url={url} kind={kind} />;
+    body = (
+      <>
+        {findOpen && <PreviewFindBar target={content} onClose={closeFind} />}
+        <div ref={content} className="flex min-h-0 flex-1 flex-col">
+          <OfficePreview url={url} kind={kind} />
+        </div>
+      </>
+    );
   } else if (failure) {
     body = <div className="grid flex-1 place-items-center p-8 text-center text-[12.5px] text-muted-foreground">{failure}</div>;
   } else if (probe.status === 'checking') {
@@ -163,7 +251,7 @@ export function FilePreviewBody({
   } else {
     // A PDF is shown by the browser's own viewer. The daemon only ever serves
     // `application/pdf` here, a type that cannot run script in our origin.
-    body = <iframe src={url} title={name} referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0 bg-background" />;
+    body = <iframe ref={pdfFrame} src={url} title={name} referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0 bg-background" />;
   }
 
   return (

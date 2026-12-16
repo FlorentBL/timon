@@ -581,3 +581,28 @@ test('a fence refusal that offers a folder waits like a card until answered; a n
   const older = (await get(`/api/missions/${fenced.id}?tail=10&before=${offered + 1}`)).json;
   assert.deepEqual((older.resolutions ?? []).map((e) => `${e.type}:${String(e.payload.id)}`), ['fence_grant_resolved:fence-offer']);
 });
+
+test('a running subagent older than the page comes back after a reload until its finish, or its deadline, passes', async () => {
+  const mission = newMission();
+  const started = (runId: string, deadline: number) => mission.ins('subagent_started', {
+    type: 'subagent_started', run_id: runId, backend: 'claude', model: 'haiku', format: 'text',
+    started_at: Date.now(), deadline_at: deadline,
+  });
+  const running = started('run-open', Date.now() + 120_000);
+  // Cut by a daemon restart: its finish will never come.
+  started('run-orphan', Date.now() - 1);
+  for (let i = 0; i < 4; i++) mission.ins('assistant', says(`meanwhile ${i}`));
+  const waiting = (await get(`/api/missions/${mission.id}?tail=2`)).json.prelude!;
+  assert.deepEqual(waiting.events.map((e) => `${e.type}:${String(e.payload.run_id)}`), ['subagent_started:run-open']);
+  assert.equal(waiting.events[0]!.id, running);
+
+  mission.ins('subagent_finished', {
+    type: 'subagent_finished', run_id: 'run-open', status: 'done', backend: 'claude', model: 'haiku',
+    started_at: 1, finished_at: 2, duration_ms: 1, usage: null, error_code: null,
+  });
+  forgetFolds();
+  const settled = (await get(`/api/missions/${mission.id}?tail=2`)).json.prelude!;
+  assert.deepEqual(settled.events.filter((e) => e.type === 'subagent_started'), []);
+  const older = (await get(`/api/missions/${mission.id}?tail=10&before=${running + 1}`)).json;
+  assert.deepEqual((older.resolutions ?? []).map((e) => `${e.type}:${String(e.payload.run_id)}`), ['subagent_finished:run-open']);
+});

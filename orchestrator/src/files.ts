@@ -584,17 +584,48 @@ function assertLocalRelative(rel: string): void {
  * browser. The descriptor the caller streams from is the one checked here.
  */
 export function openAgentFileRaw(agentName: string, relPath: string): OpenedFile {
+  return openForViewer(resolveViewerTarget(agentName, relPath));
+}
+
+function resolveViewerTarget(agentName: string, relPath: string): string {
   assertLocalRelative(relPath);
-  let target: string;
   try {
-    target = safeResolve(loadAgentCwd(agentName), relPath);
+    return safeResolve(loadAgentCwd(agentName), relPath);
   } catch (err) {
     const message = (err as Error).message;
     if (message === 'path escapes agent cwd') throw new MediaError(403, message, 'outside_cwd');
     if (message.startsWith('agent not found')) throw new MediaError(404, message);
     throw new MediaError(400, message);
   }
-  return openForViewer(target);
+}
+
+/**
+ * The extensions "Open with the system application" accepts: the viewer's own
+ * kinds, which the OS hands to a document handler. The extension is what the
+ * OS reads to pick that handler, so a picture renamed `.exe` is refused here
+ * even though its bytes would pass the viewer's checks.
+ */
+const DESKTOP_OPEN_EXTENSIONS: ReadonlySet<string> = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif',
+  'mp4', 'm4v', 'mov', 'webm', 'ogv',
+  'pdf', 'docx', 'xlsx', 'pptx',
+]);
+
+/**
+ * A file of an agent's folder the desktop app may open with the system's own
+ * application (Excel for an `.xlsx`). Nothing is launched here: the file is on
+ * this machine, and only the desktop app, in the user's session, knows the
+ * person is in front of it. The answer is the confined absolute path, and only
+ * for a file the viewer itself would show (same checks as `openAgentFileRaw`,
+ * the bytes included) whose extension names a document.
+ */
+export function agentFileForDesktopOpen(agentName: string, relPath: string): { path: string; absolutePath: string } {
+  const target = resolveViewerTarget(agentName, relPath);
+  if (!DESKTOP_OPEN_EXTENSIONS.has(extname(target).slice(1).toLowerCase())) {
+    throw new MediaError(415, 'this file cannot be opened with a system application');
+  }
+  closeSync(openForViewer(target).fd);
+  return { path: relFrom(loadAgentCwd(agentName), target), absolutePath: target };
 }
 
 /** The checks and the descriptor of `openAgentFileRaw`, once the path is settled. */

@@ -14,7 +14,7 @@
  */
 import type { Request } from 'express';
 import { liveMissionUploadScope } from '../../agent.js';
-import { dbApi } from '../../db.js';
+import { dbApi, type MissionRow } from '../../db.js';
 import { loadConfig } from '../../agent-config.js';
 import { taskProjectSlug } from '../../task-project.js';
 import type { BrokerCaller } from '../../secrets/broker.js';
@@ -28,6 +28,19 @@ export function callerFromRequest(req: Request): BrokerCaller {
   const tokenMission = req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
   const missionId = tokenMission ?? ((req.header('X-TIMON-Mission') ?? '').trim() || null);
   const mission = missionId ? dbApi.getMission(missionId) : undefined;
+  return callerFromMission(missionId, mission, tokenMission);
+}
+
+/**
+ * The same identity from a mission row, for code that has no request: the
+ * messages sent when a secret is opened during a mission, which must resolve
+ * "who receives what" with the very code of the route.
+ */
+export function callerFromMissionRow(mission: MissionRow): BrokerCaller {
+  return callerFromMission(mission.id, mission, null);
+}
+
+function callerFromMission(missionId: string | null, mission: MissionRow | undefined, tokenMission: string | null): BrokerCaller {
   if (!mission) {
     // No mission behind the call (a plugin, a curl, a mission already gone):
     // it carries no identity, so it gets no grant beyond `global`. The header

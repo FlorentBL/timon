@@ -81,3 +81,24 @@ export function taskIdOfSource(source: { channel: string; meta?: unknown } | und
   const id = (meta as { task_id?: unknown }).task_id;
   return typeof id === 'string' && id ? id : null;
 }
+
+/**
+ * The task a mission runs. The dispatcher links the task to the mission only
+ * after `spawnAgent` returns, so the first turn reads it from the source meta
+ * it was spawned with (#1366). Linking it before the spawn would hand a launch
+ * that fails to every mission-end handler keyed on `task_id`, while the
+ * dispatcher's own catch path already puts the task back. Only the dispatcher's
+ * meta counts: another spawn source naming a task must not widen its write scope.
+ */
+export function taskIdOfMission(
+  row: { task_id: string | null; source_channel: string | null; source_meta: string | null } | null | undefined,
+): string | null {
+  if (!row) return null;
+  if (row.task_id) return row.task_id;
+  if (row.source_channel !== 'dispatcher' || !row.source_meta) return null;
+  try {
+    return taskIdOfSource({ channel: row.source_channel, meta: JSON.parse(row.source_meta) as unknown });
+  } catch {
+    return null;
+  }
+}

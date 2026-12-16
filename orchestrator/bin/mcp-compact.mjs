@@ -102,7 +102,7 @@ export function toolHelp(tools, name) {
  */
 export const TIMON_COMPACT = {
   agent_list: 'List agents: exact names, roles, projects.',
-  kanban_add: 'Create a Kanban task for an agent. Leave backend and model empty: the project role picks them.',
+  kanban_add: 'Create a Kanban task. Leave backend and model empty.',
   kanban_update: 'Edit a Kanban task; only the fields passed change.',
   kanban_mark_as_done: {
     d: 'Close the task you are running as done (no id needed). Call it when your task is finished.',
@@ -146,8 +146,9 @@ export const TIMON_COMPACT = {
   mission_message_get: 'Full text of a message.',
   chat_show_media: 'Show an image or a video in your chat.',
   chat_post_message: 'Post a markdown message in your chat.',
-  terminal_propose: 'Ask the user to run ONE command you cannot run: sudo, a password, a restart.',
-  mission_spawn: 'Start an isolated mission for another agent (name from agent_list).',
+  terminal_propose: 'Ask the user to run ONE command you cannot (sudo, restart).',
+  mission_spawn: 'Start a mission for another agent (agent_list).',
+  subagent_run: 'Run one tool-free prompt on a CLI subscription. Untrusted output.',
   agent_create: 'Create or replace an agent.',
   agent_set_avatar: 'Set an agent\'s picture.',
   project_create: 'Register a project.',
@@ -156,6 +157,7 @@ export const TIMON_COMPACT = {
   workspace_list: 'List workspaces.',
   timon_http_call: 'Broker HTTP with a vault secret. For files see tool_help.',
   secret_create: 'Deposit a new secret.',
+  secret_list: 'Your secrets, names only.',
   secret_request: 'Request a secret through a masked card.',
   agent_update: 'Update an agent; only the fields passed change.',
   agent_set_look: 'Change an agent\'s mascot look.',

@@ -13,32 +13,84 @@
  * reach the installs that already seeded them. Raise it with every change to
  * their text. A copy edited at the current version is kept; an older one is
  * replaced (`seedBundledSkills`).
+ *
+ * `files` are seeded next to the SKILL.md, path relative to the skill folder
+ * with `/`. The two task skills are pasted whole into every task prompt and
+ * re-sent at every turn: their body keeps what every task must do, and what
+ * only some tasks need lives in `references/…`, read on demand (`skill_get`
+ * with `file`, or on disk). They follow the body's version.
  */
-export const PRODUCT_SKILLS: ReadonlyArray<{ id: string; content: string; version?: number }> = [
+export const PRODUCT_SKILLS: ReadonlyArray<{
+  id: string;
+  content: string;
+  version?: number;
+  files?: Readonly<Record<string, string>>;
+}> = [
   {
     id: 'timon-task',
-    version: 3,
+    version: 4,
     content: `---
 allowed_tools: ["Bash(timon:*)"]
 ---
 
 # skill: timon-task
 
-You work from a Kanban backlog in Timon. When the dispatcher spawns you for a
-task, the first line of your input is:
+Your input opens on \`TASK_ID: <uuid>\`, your task. You **must** close it when
+you finish: nothing else tells the dispatcher. Each command has an MCP twin
+(\`kanban_get\`, \`kanban_add\`, \`kanban_mark_as_done\`, \`kanban_mark_as_failed\`…).
 
+## Close
+
+\`\`\`bash
+timon task done <TASK_ID> --comment "What was done"
+timon task done <TASK_ID> --comment-file <report.md>       # long or multi-line (a review)
+timon task done <TASK_ID> --comment-stdin < <report.md>    # redirected, never piped
+timon task block <TASK_ID> --reason "Precise reason"       # a human or a dependency is missing
 \`\`\`
-TASK_ID: <uuid>
-\`\`\`
 
-That \`TASK_ID\` is your current task. You **must** close it at the end of your
-work: nothing else tells the dispatcher you are finished.
+The comment is all the orchestrator reads, and it feeds the automatic \`doc\`
+task: make it detailed. Inline, a multi-line comment gets mangled (and a review
+verdict with it); \`cat … | timon …\` is refused. There is no \`--file\` flag.
+\`kanban_mark_as_done\` (no id) takes a \`summary\`: one or two plain sentences
+for the user, no ids, shas or JSON.
 
-## Commands
+## Never chain by hand
+
+**Hard rule: never create a follow-up \`review\` or \`merge\` task**, whatever
+your role: the orchestrator chains them (a review's \`verdict: pass\` → merge),
+and the \`doc\` task. In \`code-self\` / \`code-group\`, no review or merge task
+either.
+
+## \`code-self\`
+
+You integrate your branch yourself (read \`references/pipelines.md\` first),
+then \`timon task done <TASK_ID> --comment "…" --merged-sha <sha>\`: mandatory,
+COMPLETE (40 hex, \`git rev-parse HEAD\`), else the task goes BLOCKED. A
+conflict you cannot solve → \`timon task block\`, never a forced merge.
+
+## Rules
+
+- A task carrying a TO DO idea names it (\`--todo\`): the idea closes by itself
+  when the chain lands. Never tick it by hand.
+- Never spawn through your CLI's sub-agent tools (\`Task\`, \`Agent\`): use
+  \`mission_spawn\` / \`timon spawn\` (skill \`timon-delegate\`) or
+  \`timon task create\`.
+
+## References (next to this skill)
+
+\`references/tasks.md\` (create, update, types, \`--todo\`, \`group_id\`, LLM,
+roles, fallbacks) · \`references/scheduling.md\` (\`scheduled_at\`, "tonight") ·
+\`references/pipelines.md\` (pipelines, integration, merge messages) ·
+\`references/landing.md\` (pull request and branch landing).
+`,
+    files: {
+      'references/tasks.md': `# timon-task: reading and creating tasks
 
 The same actions exist as MCP tools (\`kanban_get\`, \`kanban_list\`,
 \`kanban_add\`, \`kanban_update\`, \`kanban_mark_as_done\`,
-\`kanban_mark_as_failed\`). Use whichever your tool list offers.
+\`kanban_mark_as_failed\`). Use whichever your tool list offers. Prefer
+sub-tasks to doing everything yourself when the work splits and other agents
+are better equipped.
 
 ### Read your task
 \`\`\`bash
@@ -67,7 +119,7 @@ timon task create \\
   --priority 3 \\
   --deps id1,id2                          # optional: tasks this one waits for
   --scheduled "2026-05-20T02:00:00"       # optional: run later
-  --pipeline full|code-self|code-group    # optional: see "Pipeline of a task"
+  --pipeline full|code-self|code-group    # optional: see references/pipelines.md
   --group-id "$GROUP_ID"                  # optional: batch of tasks, see below
   --todo <id>                             # optional: the TO DO idea this task carries out
 \`\`\`
@@ -81,37 +133,12 @@ then closes by itself when the chain lands: at the merge (\`full\`,
 several tasks stays \`partial\` until the last chain lands. Do not tick the idea
 by hand.
 
-### Scheduling: \`scheduled_at\` is a timestamp in MILLISECONDS
-
-The API only accepts finite numbers, in Unix milliseconds. An ISO string, a
-\`NaN\` or an epoch in seconds is refused with a 400. The CLI converts for you:
-\`--scheduled "2026-01-01T02:00:00"\`.
-
-Sending \`scheduled_at: null\` changes nothing, on purpose (a client that sends
-back its whole form must not wipe the schedule). To really clear it:
-
+### Updating metadata
 \`\`\`bash
-timon task update <ID> --clear-scheduled     # CLI
-# API / MCP kanban_update: { "clear_scheduled_at": true }
+timon task update <TASK_ID> --priority 5 --title "New title"
 \`\`\`
 
-### "Tonight" is the NEXT 00:00–07:00 window, not a calendar date
-
-A **valid** timestamp can still be **wrong**: validation checks its shape,
-never its intent. Run \`date\` first (your context gives the date, never the
-time), move forward to the **next midnight**: that is where the window opens.
-
-| it is…            | "tonight" starts | gap     |
-|-------------------|------------------|---------|
-| 3:30 pm on May 28 | May 29, 00:00    | 8 h 30  |
-| 10:45 pm on Aug 5 | Aug 6, 00:00     | 1 h 15  |
-| 2:00 am on Aug 6  | already in it    | now     |
-
-**The gap must be under 24 h.** Beyond that you shifted a day. Late in the
-evening, "tomorrow" and "the coming night" are the same date: do not add a day
-twice. Beyond 18 h of horizon the API answers with a \`warnings\` field: it is a
-warning, not a refusal (a task really meant for next week looks the same).
-If you see one, check your arithmetic.
+To schedule a task, read \`references/scheduling.md\` first.
 
 **Usually, do NOT pass \`--backend\`, \`--model\` or \`--permission-mode\`**: the
 project role picks them for each task type (see "Backend, model and
@@ -184,7 +211,7 @@ timon task create --title "merge"  --type merge --agent <merger> --group-id "$GR
   \`--landing pr\`, the last task of a job that lands through a pull request:
   it opens the pull request instead; with \`--landing local\`, the last task
   of a job on a branch of its own: it merges that branch into its local
-  target (see below).
+  target (see references/landing.md).
 - \`research\`, \`doc\` — no worktree, free work in the agent's cwd.
 - \`chore\` — miscellaneous ops and cleanup.
 
@@ -213,6 +240,58 @@ own), send \`force: true\`.
 the classifier allows the safe operations, refuses the dangerous ones and only
 defers ambiguous ones to a card. On an unattended mission, a card left
 unanswered resolves to an explanatory deny after about 5 minutes.
+
+### Series fallback plan (quota exhausted)
+
+A series of tasks can carry a fallback plan **per scope**: who takes over when
+an actor's backend runs out of credits.
+
+\`\`\`bash
+timon series fallback list                    # rules in effect for THIS series
+timon series fallback set --scope code --backend <backend> --model <model>
+\`\`\`
+
+Scopes: \`orchestrator\` (the mission steering the series, which receives every
+alert), \`code\`, \`*\` (everything else), or a precise type, which wins over
+\`*\`. \`--backend none\` = this scope does not fall back. **The orchestrator
+sets this plan**, after asking the user; as a task agent you leave it alone
+unless your task says otherwise. A task in flight is never cut.
+`,
+      'references/scheduling.md': `# timon-task: scheduling a task
+
+### Scheduling: \`scheduled_at\` is a timestamp in MILLISECONDS
+
+The API only accepts finite numbers, in Unix milliseconds. An ISO string, a
+\`NaN\` or an epoch in seconds is refused with a 400. The CLI converts for you:
+\`--scheduled "2026-01-01T02:00:00"\`.
+
+Sending \`scheduled_at: null\` changes nothing, on purpose (a client that sends
+back its whole form must not wipe the schedule). To really clear it:
+
+\`\`\`bash
+timon task update <ID> --clear-scheduled     # CLI
+# API / MCP kanban_update: { "clear_scheduled_at": true }
+\`\`\`
+
+### "Tonight" is the NEXT 00:00–07:00 window, not a calendar date
+
+A **valid** timestamp can still be **wrong**: validation checks its shape,
+never its intent. Run \`date\` first (your context gives the date, never the
+time), move forward to the **next midnight**: that is where the window opens.
+
+| it is…            | "tonight" starts | gap     |
+|-------------------|------------------|---------|
+| 3:30 pm on May 28 | May 29, 00:00    | 8 h 30  |
+| 10:45 pm on Aug 5 | Aug 6, 00:00     | 1 h 15  |
+| 2:00 am on Aug 6  | already in it    | now     |
+
+**The gap must be under 24 h.** Beyond that you shifted a day. Late in the
+evening, "tomorrow" and "the coming night" are the same date: do not add a day
+twice. Beyond 18 h of horizon the API answers with a \`warnings\` field: it is a
+warning, not a refusal (a task really meant for next week looks the same).
+If you see one, check your arithmetic.
+`,
+      'references/pipelines.md': `# timon-task: pipelines and integration
 
 ## Chaining code → review → merge → doc
 
@@ -312,6 +391,8 @@ restore them.
 Your branch may have been **brought up to date** on its base before you
 started. If conflicts are open, your brief says so first: resolve and commit
 them BEFORE anything else.
+`,
+      'references/landing.md': `# timon-task: where a job lands
 
 ### Projects that land through a pull request
 
@@ -381,157 +462,65 @@ through pull requests, it opens the job's pull request with the checks of
 was closed without a merge. It is refused while a task of the job still waits
 or runs. **Run it only when your brief or a person asks for it**: keeping the
 work on its branch was their choice, never land it on your own.
-
-### Series fallback plan (quota exhausted)
-
-A series of tasks can carry a fallback plan **per scope**: who takes over when
-an actor's backend runs out of credits.
-
-\`\`\`bash
-timon series fallback list                    # rules in effect for THIS series
-timon series fallback set --scope code --backend <backend> --model <model>
-\`\`\`
-
-Scopes: \`orchestrator\` (the mission steering the series, which receives every
-alert), \`code\`, \`*\` (everything else), or a precise type, which wins over
-\`*\`. \`--backend none\` = this scope does not fall back. **The orchestrator
-sets this plan**, after asking the user; as a task agent you leave it alone
-unless your task says otherwise. A task in flight is never cut.
-
-### The code → review → merge chaining is AUTOMATIC: do not touch it
-
-**Hard rule: never create a follow-up \`review\` or \`merge\` task yourself.**
-The orchestrator does it:
-
-- your \`code\` task goes DONE with a non-empty diff → it creates the \`review\`
-  task on the project's reviewer;
-- the review closes with \`verdict: pass\` → it creates the \`merge\` task;
-- the review closes with \`verdict: changes_requested\` → it respawns the coder
-  with the feedback, up to 3 iterations, then escalates.
-
-You **close your task, that is all**. When an agent also chains, every step
-is created twice and each one is dispatched and paid twice; the orchestrator
-only recognises the tasks it created itself.
-
-This holds for **every role**: a reviewer does not create the \`merge\` task
-either. Its \`verdict: pass\` in the close comment is what triggers the merge.
-
-## Closing your task as DONE (mandatory)
-\`\`\`bash
-timon task done <TASK_ID> --comment "What was done, in 1–2 sentences"
-\`\`\`
-
-Or the MCP tool \`kanban_mark_as_done\`, which closes THE task of your mission
-(no id to copy). Add \`summary\`: one or two plain sentences for the user, shown
-on the return card (no ids, shas or JSON).
-
-### Long comment (review, detailed report)
-An inline multi-line \`--comment\` gets mangled by shell quoting, which is what
-breaks the parsing of a review verdict. Two safe forms:
-
-\`\`\`bash
-# 1. from a file (preferred)
-timon task done <TASK_ID> --comment-file <path-to-your-report.md>
-
-# 2. stdin REDIRECTED (not a pipe)
-timon task done <TASK_ID> --comment-stdin < <path-to-your-report.md>
-\`\`\`
-
-**Never pipe from another command** (\`cat … | timon task done …\`): the
-permission allowlist matches the **first word** of the command, so a pipe that
-starts with \`cat\` is not recognised as a \`timon\` call, the classifier refuses
-it, and the mission can end BEFORE writing its comment. The task then goes
-BLOCKED with a misleading reason although the work was done.
-
-The flags are \`--comment-file\` / \`--comment-stdin\`. There is **no** \`--file\`
-flag on \`timon task done\`.
-
-## Closing your task as BLOCKED
-\`\`\`bash
-timon task block <TASK_ID> --reason "Precise reason"
-\`\`\`
-Use BLOCKED when you cannot go on without a human, or when an external
-dependency is not met.
-
-## Updating metadata
-\`\`\`bash
-timon task update <TASK_ID> --priority 5 --title "New title"
-\`\`\`
-
-## Rules
-
-1. **Always close your task** — \`done\` or \`block\` before you finish.
-2. **Prefer sub-tasks** to doing everything yourself when the work splits and
-   other agents are better equipped.
-3. **Never spawn through your CLI's own sub-agent tools** (\`Task\`, \`Agent\`…):
-   use \`mission_spawn\` / \`timon spawn\` (skill \`timon-delegate\`) or
-   \`timon task create\`.
-4. Parse the \`TASK_ID\` of your first input line once, at the start.
 `,
+    },
   },
   {
     id: 'timon-worktree',
-    version: 1,
+    version: 2,
     content: `---
 allowed_tools: ["Bash(timon:*)", "Bash(git:*)"]
 ---
 
 # skill: timon-worktree
 
-You work in a **git worktree** that Timon created for your task: a folder
-isolated from the agent's main repository. Your commits stay on a dedicated
-branch \`timon/task/<TASK_ID>\` until the code → review → merge chain is over.
+Your \`cwd\` is your task's **git worktree**, isolated from the main repository,
+on \`timon/task/<TASK_ID>\` (\`timon/merge/<TASK_ID>\` for a merger), cut from
+its base (usually \`main\`). \`timon worktree info <TASK_ID>\` gives base,
+branch and original repository: never guess them.
 
-The dispatcher injects this skill whenever your task runs in a worktree
-(\`code\` tasks, and the \`review\` / \`merge\` tasks of their chain).
+## \`type=code\`
 
-## Where you are
+Conflicts your brief announces come first: resolve and commit them. Then
+**commit on your branch** (\`git add -A\`, \`git commit -m "<clear message>"\`);
+no push, no merge (except in \`code-self\`). Close with \`timon task done\`.
+**Do not create the review task**: the orchestrator does.
 
-- \`cwd\` = your task's worktree (\`pwd\` confirms it)
-- current branch = \`timon/task/<TASK_ID>\` (\`timon/merge/<TASK_ID>\` for a merger)
-- base branch = the one the worktree was created from (usually \`main\`)
+## \`type=review\`
 
-To read them instead of guessing:
-\`\`\`bash
-timon worktree info <TASK_ID>
-\`\`\`
+Read, never commit: \`git diff <base>...HEAD\`, \`git log <base>..HEAD
+--oneline\`. Audit security, quality and fit with the request; run the tests
+when relevant. The FIRST line of your close comment, written to a file and
+sent with \`--comment-file\`, is the **verdict**:
 
-## By task type
+- \`verdict: pass\` → the orchestrator creates the merge task, not you;
+- \`verdict: changes_requested\` → it respawns the coder: precise, actionable findings.
 
-### \`type=code\` (builder)
+\`timon task done\` in both cases; \`timon task block\` only for a review you
+could not carry out.
 
-1. Work in your cwd as usual (read, write, code).
-2. **Commit your changes on your branch.** Do not push, do not merge (except
-   in \`code-self\`, see the \`timon-task\` skill).
-   \`\`\`bash
-   git add -A
-   git commit -m "<clear message>"
-   \`\`\`
-3. Close: \`timon task done <TASK_ID> --comment "feature done + tests green + N commits on the branch"\`.
-   **Do not create the review task**: the orchestrator creates it on the
-   project's reviewer as soon as your task is DONE with a non-empty diff.
+## \`type=merge\`
 
-### \`type=review\` (reviewer)
+**Read \`references/merge.md\` first** (\`references/merge-pr.md\` with
+\`landing: pr\`). Always: work in YOUR worktree, never write to the main
+repository's working directory (other agents share it), move the base by
+reference only (\`git -C <main-repository> push . <your-branch>:<base>\`),
+close with the base's full sha (\`--merged-sha\`).
 
-You inherit the worktree of the parent \`code\` task. You **read** the diff, you
-do not commit.
+## Hard rules
 
-1. Get the diff:
-   \`\`\`bash
-   timon worktree info <TASK_ID>          # gives base + branch
-   git diff <base>...HEAD                 # the whole diff
-   git log <base>..HEAD --oneline         # the commits
-   \`\`\`
-2. Audit: security, quality, fit with the original request. Run the tests
-   when relevant.
-3. **Verdict**, as the FIRST line of your close comment (write it to a file,
-   then \`--comment-file\`):
-   - \`verdict: pass\` → the orchestrator creates the merge task. Do not create it.
-   - \`verdict: changes_requested\` → the orchestrator respawns the coder with
-     your findings: make them precise and actionable.
-
-   Close with \`timon task done\` in both cases. \`timon task block\` is for a
-   review you could not carry out, not for a negative verdict.
+1. **Never push** without an explicit authorisation in the project's
+   instructions or your system prompt.
+2. **Never force-push, never rebase a shared branch.**
+3. **Never touch another task's worktree.**
+4. A conflict you cannot resolve → \`timon task block <TASK_ID> --reason "conflict on <files>"\`.
+   Do not guess.
+5. The worktree isolates the code only: the database and Docker stacks are
+   shared. Read \`references/shared-state.md\` before a migration, on an
+   unexplained "column does not exist", before any \`docker compose\`.
+`,
+    files: {
+      'references/merge.md': `# timon-worktree: the merger
 
 ### \`type=merge\` (merger)
 
@@ -561,7 +550,8 @@ You have YOUR worktree (branch \`timon/merge/<TASK_ID>\`). You integrate
    test "$MERGED_SHA" = "$(git rev-parse HEAD)"   # the base really moved
    \`\`\`
 5. **Only if a push is authorised**: \`git push\`. Say so in the close comment.
-   A job that lands through a pull request never pushes from here: see below.
+   A job that lands through a pull request never pushes from here: see
+   \`references/merge-pr.md\`.
 6. Close with the sha:
    \`\`\`bash
    timon task done <TASK_ID> --merged-sha "$MERGED_SHA" --comment "merged into <base>, push=<yes|no>"
@@ -569,6 +559,8 @@ You have YOUR worktree (branch \`timon/merge/<TASK_ID>\`). You integrate
 7. Cleanup, last: \`timon worktree dispose <TASK_ID>\` removes the worktree and
    the local branch. Your \`cwd\` no longer exists afterwards: finish
    everything else before.
+`,
+      'references/merge-pr.md': `# timon-worktree: the merge task of a pull request
 
 ### \`type=merge\` with \`landing: pr\` (the job's pull request)
 
@@ -589,15 +581,8 @@ request. Your brief gives the exact commands:
    pushes and opens; a refusal lists the failed checks. Fix what you can with
    new commits (never rewrite one), or block the task with the checks.
 5. \`timon task done <TASK_ID> --merged-sha <full sha of the base> --comment "pull request <url> opened"\`.
-
-## Hard rules
-
-1. **Never push** without an explicit authorisation in the project's
-   instructions or your system prompt. The default mandate is local only.
-2. **Never force-push, never rebase a shared branch.**
-3. **Do not touch another task's worktree.** Your \`cwd\` is your scope.
-4. A conflict you cannot resolve → \`timon task block <TASK_ID> --reason "conflict on <files>"\`.
-   Do not guess.
+`,
+      'references/shared-state.md': `# timon-worktree: what the worktree does not isolate
 
 ## What your worktree does NOT isolate
 
@@ -635,6 +620,7 @@ docker compose -p <project-slug> ps
 
 \`timon worktree info <TASK_ID>\` gives the original repository.
 `,
+    },
   },
   {
     id: 'timon-delegate',

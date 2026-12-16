@@ -29,6 +29,27 @@ An agent sees each tool under its server's name, in a shape chosen by its CLI:
 
 It is the same tool either way. When you write a prompt or a skill, the short name (`kanban_plan`, `question`) is enough: the agent finds it in its own list.
 
+## Using Timon tools with a small context window
+
+To leave more room for conversation and files, select your local model in [Pi](pi.md#models). If your server supports the **Anthropic** protocol, you can also [add it as a compatible endpoint](add-a-provider.md#from-settings). In either setup, Timon starts with a small set of tool definitions called the **core**.
+
+| Backend | When Timon uses the core toolset |
+| --- | --- |
+| Pi | Every mission. Timon also uses shorter tool descriptions and schemas when Pi reports a context window of 32,768 tokens or less for the selected model. |
+| Claude Code | When the profile launches with `ENABLE_TOOL_SEARCH=false`. Timon sets this by default for non-Anthropic endpoints, including local servers, Z.ai and Kimi. With Tool Search enabled, Claude Code discovers tools through its own search. |
+
+A Kanban task starts with the **task** core for work such as closing the task, messaging agents and reading skills. Other missions use the **chat** core, which also includes tools for planning tasks and delegating missions. Timon also loads tools explicitly allowed by name and leaves out denied tools.
+
+For example, ask “Check Timon's memory and CPU limits.” The agent can find and open the tool itself.
+
+1. `tool_list` with `{"keyword":"health"}` searches Timon's tools. A family name such as `kanban` lists that group. With no keyword it lists all available families and marks loaded tools with `(open)`.
+2. `tool_get` with `{"names":["health"]}` loads `health` and returns its full instructions. The agent can request several names together or a whole family with `{"names":["family:kanban"]}`. To save context, request only the names needed for the next step.
+3. The agent calls `health` under the usual permissions. **Pi** can continue automatically in the same Timon turn. **Claude Code** may need the next turn to see the tool. If the agent pauses with a progress note, reply “Continue with the tools you just opened.”
+
+Timon remembers the tools opened in this mission, even after its CLI restarts. A new mission or a fork starts with its own initial set.
+
+Other backends keep their usual discovery methods. Antigravity receives a compact catalogue with all the Timon tool names. Codex and Grok search the full catalogue themselves.
+
 ## The `timon` server
 
 Whatever the `timon` command does in a terminal, a tool of the same name does for an agent: `timon agent update` is `agent_update`, `timon skill put` is `skill_put`, and so on. This is what lets an agent work on an install where the `timon` command is not on the PATH, such as the desktop app. Only the commands that read or change secrets, licences, the service, users and groups, and local files (`plugin add`, `app`, `import`) have no tool.
@@ -39,6 +60,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Park an idea without starting work | `project_todo_add`, `project_todo_list`, `project_todo_update`, `project_todo_promote`, `project_todo_delete` |
 | Read or attach the files of an idea | `project_todo_attachments_list`, `project_todo_attachments_add`, `project_todo_attachments_remove` |
 | Hand work to another agent (`agent_list` also returns each agent's picture as `icon_url`) | `mission_spawn`, `agent_list`, `agent_send_message`, `agent_recv_messages`, `agent_pick_message`, `agent_reply` |
+| Get a verdict or another short answer from a disposable model call | `subagent_run` |
 | Create, change, rename or delete an agent, set its memory scope, list the available backends and models | `agent_create`, `agent_update`, `agent_rename`, `agent_set_scope`, `agent_set_avatar`, `agent_set_look`, `agent_delete`, `backends_list` |
 | Find a deleted agent in the trash and restore it | `agent_trash_list`, `agent_trash_restore` |
 | Read or edit an agent's identity docs (`SOUL.md`…): its own, or those of an agent it orchestrates | `agent_doc_list`, `agent_doc_get`, `agent_doc_put`, `agent_doc_rm` |
@@ -83,6 +105,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Hide, reorder or separate the pages of the side menu | `nav_get`, `nav_propose` |
 | Store a new secret (a database password, an API key it generated) in the vault | `secret_create` |
 | Call an HTTP service under a secret's identity, without ever seeing the secret | `timon_http_call` |
+| See which secrets it receives, and its project's that are not open to it yet (names only, never a value) | `secret_list` |
 | Ask you for a password, a code or an API key it must never see | `secret_request` |
 | Set up itself during the setup conversation: write its character, recruit its two teammates, create another TIM, finish (and ask for a picture) | `setup_set_soul`, `setup_recruit_team`, `setup_create_tim`, `setup_finish`, `setup_request_avatar` |
 
@@ -337,6 +360,36 @@ When the project's roles will hand the task to another agent than the
 `warnings` naming the agent that will run it ([which agent runs a task](kanban.md)).
 `timon task create` prints the same warning on stderr.
 
+### Disposable subagents
+
+`subagent_run` sends a prompt to a fresh Claude Code or Codex CLI subscription. Choose both `backend` and `model` from `backends_list`. Timon sends the prompt, any inline images you supplied, and the instructions for the response format. The CLI keeps its own built-in instructions. Each call ends with a result and creates no mission or reusable session.
+
+| Field | What it controls |
+| --- | --- |
+| `prompt` | The task, up to 128,000 characters |
+| `tools` | `none`, the default. Requests for file reading, code editing, a working directory, or a worktree are refused. |
+| `format` | `text` for a short answer, `list` for a JSON array of strings, or `json` to supply an `output_schema` |
+| `output_schema` | For `json`, use `type` and optional `description` or scalar `enum`. Objects also accept `properties`, `required` and `additionalProperties: false`. Arrays take a single `items` schema. Claude Code and Codex receive a native schema for closed objects with every property required. For other shapes, Timon asks the model for JSON in its text response. Timon validates the returned value in both cases. |
+| `images` | Up to four inline PNG or JPEG entries with `media_type` and base64 `data`, totalling at most 4 MB in base64 |
+| `timeout_ms` | Time allowed including the queue, 60,000 ms by default and at most 240,000 ms |
+| `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit. |
+| `idempotency_key` | Shares a pending request and reuses a recent success for the same caller and input, for up to five minutes |
+| `fallback` | `none` keeps the exact model. `series` allows one retry using the mission's declared series fallback on a subscription quota error for a request without images. |
+
+Send several independent calls in parallel if your client supports it. Timon runs up to four calls per subscription and twelve at once globally. Additional calls wait in a bounded queue. Cancelling a pending call releases its queue entry. Cancelling its last listener stops a running call.
+
+While a subagent runs, the chat of the mission that launched it shows one line per subagent above the message box, with its model and a live duration. Once it ends, the line shows the final duration and how it ended (done, failed, refused, output limit, quota, timed out or cancelled) for a few seconds, then disappears. The prompt and the answer never appear there.
+
+The reply includes the actual backend and model, usage when reported, elapsed time, and `data` with the marker `kind: untrusted_data`. Use that value as model output. In particular, text inside it can quote arbitrary instructions.
+
+The CLI accepts the same JSON request on standard input.
+
+```bash
+timon subagent run < request.json
+```
+
+Both transports use `POST /api/subagents`, authenticated by the token of a running, owned local mission or the local CLI credential. The mission owner must allow agent communication and delegation. Missions started by another machine and their descendants are refused, as are custom API-key profiles, browser credentials and backends without a compatible ephemeral CLI launch.
+
 ### Pipelines and routines
 
 A **pipeline** is a reusable template of steps for several agents. `pipeline_create` takes a `name`, an optional `description` and a `definition` of the form `{ steps: [...] }`; `pipeline_run` runs one (optionally with an `input` object) and produces Kanban tasks wired together by their dependencies, and `pipeline_run_status` follows a run by its `run_id`. `pipeline_list`, `pipeline_get` and `pipeline_delete` do what they say. The CLI equivalents are `timon pipeline list|get|create|run|run-status|delete`.
@@ -547,7 +600,19 @@ a page of Timon, never an outside address.
 
 ## Secrets an agent creates
 
-`secret_create` lets an agent store a **new** secret in the vault, either generated by Timon (the agent never sees the value) or one the agent made itself. The secret is created for Timon only: no agent receives it until you open it to a project or an agent on the **Secrets** page, where you can also reveal it. An agent cannot list, read, replace or delete secrets, and a name already in use is refused. The note on the secret says which agent created it and whether Timon generated the value. Your account needs the `secrets:create` permission for your agents to use it.
+`secret_create` lets an agent store a **new** secret in the vault, either generated by Timon (the agent never sees the value) or one the agent made itself. The secret is created for Timon only: no agent receives it until you open it to a project or an agent on the **Secrets** page, where you can also reveal it. An agent cannot read, replace or delete secrets, and a name already in use is refused. The note on the secret says which agent created it and whether Timon generated the value. Your account needs the `secrets:create` permission for your agents to use it.
+
+The conversation says so: a card tells you that `ACME_TOKEN` was created by the agent and that nobody receives it for now. If you are an administrator, **Open to this agent** or **To the project** opens it in one click, without going through the Secrets page; **Later** leaves it closed. The card closes by itself as soon as someone receives the secret, or when it is deleted. A secret an agent asked you to keep (`persistent`) gets the same card.
+
+## What an agent sees of its secrets
+
+`secret_list` shows an agent the secrets its mission receives (name, whether it is a variable or used by Timon on its behalf, where it comes from, when it expires) and, for its own project only, the ones that exist but are not open to it, with the reason. Never a value, and never a secret of another project. It replaces a look at the environment, and the tool tells the agent what to do next: ask you for a value with `secret_request`, or ask you to open an existing one.
+
+The Secrets card of a conversation adds a line for each secret that was opened to the agent or its project after the mission started ("API_KEY: opened at 14:02, after the launch"), and says when `timon secret exec` was used on it since. Secrets that existed before the vault recorded dates are dated by their last change, so a mission may be shown an older opening as late, never the other way round.
+
+A mission's environment is fixed when it starts. When you open a secret to a mission that is already running, the mission gets a message saying so, once per secret. To use it right away, the agent runs `timon secret exec NAME -- <command>`: Timon checks the rights at that moment (an expired secret is refused), and the command runs with the secret as an environment variable. Every use is in the secret's journal as `exec`. A secret used by Timon on the agent's behalf (broker) is never handed to a command: the agent calls the service with `timon_http_call`.
+
+When a mission tries to manage the vault, the refusal says what to use instead: `secret_request` to ask you for a value, or `secret_create` to store a generated one.
 
 ## Secrets an agent asks you for
 
