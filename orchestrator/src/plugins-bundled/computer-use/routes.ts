@@ -2,6 +2,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { hostname } from 'node:os';
 import { posix } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { loadConfig, storedComputerUseAllApps, storedComputerUseApps, storedComputerUseExcludedApps, storedComputerUseMachine, storedComputerUseMode, type ComputerUseApp, type ComputerUseMode } from '../../agent-config.js';
 import { apiError } from '../../api-error.js';
 import { dbApi } from '../../db.js';
@@ -14,6 +15,10 @@ import { getDevice } from '../../users/devices.js';
 import { dispatchToHost, getHost, listHosts } from './hosts.js';
 import { registerComputerHostRoutes } from './hosts-routes.js';
 import { appOfResult, readThumbnail, saveThumbnail, withoutThumbData } from './thumbs.js';
+import { config } from '../../config/load.js';
+import { isAutonomousMission } from '../../agent.js';
+import { requestPermission } from '../../permissions.js';
+import { computerActionDecision } from './action-rules.js';
 
 // Logical points of the screenshot's frame: bounded so a bad value never reaches the desktop's input driver.
 const coord = z.number().finite().min(-100_000).max(100_000);
@@ -267,6 +272,31 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
     + 'Ask the user to do both, or use computer_use_propose to raise the request in the conversation. Do not try to install a daemon on another computer.';
 }
 
+async function confirmAction(res: Response, ctx: NonNullable<ReturnType<typeof journalContext>>,
+  command: ComputerCommand, args: Record<string, unknown>, machine?: string): Promise<void> {
+  const mission = dbApi.getMission(ctx.missionId);
+  if (!mission || mission.status !== 'running' || isAutonomousMission(mission)) {
+    refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
+  }
+  const waiting = new AbortController();
+  const disconnected = () => waiting.abort();
+  res.once('close', disconnected);
+  const timeoutMs = 30_000;
+  const signal = AbortSignal.any([waiting.signal, AbortSignal.timeout(timeoutMs)]);
+  try {
+    const decision = await requestPermission({
+      mission_id: ctx.missionId, agent: ctx.agent, tool_name: `computer_${command}`,
+      input: journalArgs(command, args, machine ? hostLabel(machine) : undefined), tool_use_id: randomUUID(), signal, retireAtOnce: true,
+      personOnly: { expiresAt: Date.now() + timeoutMs },
+    });
+    if (signal.aborted || decision.behavior !== 'allow' || dbApi.getMission(ctx.missionId)?.status !== 'running') {
+      refuse(apiError('computer_action_confirmation_required', 'The action was not confirmed in time or was declined.'), 403);
+    }
+  } finally {
+    res.off('close', disconnected);
+  }
+}
+
 /** `call` is injected in HTTP tests; production never accepts a caller-selected endpoint. */
 export function registerComputerRoutes(app: Router, deps: { call?: typeof callNativeComputer } = {}): void {
   const call = deps.call ?? callNativeComputer;
@@ -347,11 +377,24 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       if (!isComputerCommand(command)) refuse(apiError('computer_command_unknown', 'Unknown computer command.'), 400);
       known = command;
       ctx = journalContext(req);
-      const { actor, scope, agent, machine } = actorOf(req, command);
+      let { actor, scope, agent, machine } = actorOf(req, command);
       // `actor` and every other key a caller adds are refused: the schema is strict, the body is only the arguments.
       const parsed = SCHEMAS[command].safeParse(req.body ?? {});
       if (!parsed.success) refuse(apiError('computer_args_invalid', 'Invalid arguments for this computer command.'), 400);
       const args = parsed.data as Record<string, unknown>;
+      if (actor === 'agent' && ctx) {
+        const decision = computerActionDecision(command, args, config().computerUse.actionRules);
+        if (decision === 'deny') refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+        if (decision === 'confirm') {
+          await confirmAction(res, ctx, command, args, machine);
+          // Permission to act may have changed while the card was open.
+          const current = actorOf(req, command);
+          if (current.machine !== machine || computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
+            refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+          }
+          ({ actor, scope, agent, machine } = current);
+        }
+      }
       if (command === 'wait') {
         await new Promise((resolve) => setTimeout(resolve, args.ms as number));
         res.json({ ok: true, result: { waited: args.ms } });

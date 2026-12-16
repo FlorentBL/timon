@@ -109,6 +109,12 @@ function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }
     return new NativeComputerError(apiError('computer_screen_locked', 'The screen is locked, asleep or taken by another user\'s session, so this action was refused. '
       + 'Stop now and tell the user: they must unlock it themselves. Never try to unlock it, wake it with the keyboard or type a password; wait until the user says it is ready.'), 409);
   }
+  if (code === 'computer_capture_isolation_unavailable') {
+    return new NativeComputerError(apiError('computer_capture_isolation_unavailable', 'An isolated capture of that window is unavailable.'), 503);
+  }
+  if (code === 'computer_capture_target_changed') {
+    return new NativeComputerError(apiError('computer_capture_target_changed', 'The captured window is no longer under that point. Bring it to the front and take a new screenshot.'), 409);
+  }
   if (code === 'computer_unavailable') {
     // The reason is the only thing read from the desktop's text: a closed list, never echoed as is.
     const reason = (message ? /unavailable: ([a-z-]+)/.exec(message)?.[1] : undefined) ?? null;

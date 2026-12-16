@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -17,6 +18,9 @@ import { journalArgs, registerComputerRoutes } from './routes.js';
 import { callNativeComputer, computerUnavailableHint, NativeComputerError } from '../../native-computer-provider.js';
 import { apiError } from '../../api-error.js';
 import { agentWideningRefusal } from '../../users/privileged-overrides.js';
+import { config, setConfig } from '../../config/load.js';
+import { listPending, resolvePermission } from '../../permissions.js';
+import { computerActionDecision } from './action-rules.js';
 
 const alice = createTestAccount(dbApi, { email: 'computer-alice@example.test', name: 'Alice', passwordHash: 'unused' });
 const cookie = randomUUID();
@@ -58,13 +62,13 @@ const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 test.after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer`;
-async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'daemon' | 'anonymous' = 'enabled') {
+async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'daemon' | 'anonymous' = 'enabled', signal?: AbortSignal) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'enabled') headers.authorization = `Bearer ${enabledToken}`;
   if (auth === 'disabled') headers.authorization = `Bearer ${disabledToken}`;
   if (auth === 'daemon') headers.authorization = 'Bearer computer-test-daemon';
-  const res = await fetch(`${base}/${command}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetch(`${base}/${command}`, { method: 'POST', headers, body: JSON.stringify(body), signal });
   return { status: res.status, json: await res.json() as any };
 }
 
@@ -687,4 +691,69 @@ test('the cursor settings are a person\'s: an agent and an anonymous caller are 
   assert.equal(calls.length, before);
   assert.equal((await post('cursor_settings', body, 'user')).status, 200);
   assert.deepEqual(calls.at(-1), { command: 'cursor_settings', args: body, actor: 'human' });
+});
+
+test('rules use normalized shortcuts, match in order, and refuse ambiguous keys', () => {
+  assert.equal(computerActionDecision('key', { keys: 'Control+A' }, []), 'allow');
+  assert.equal(computerActionDecision('key', { keys: 'alt+f4' }, []), 'confirm');
+  assert.equal(computerActionDecision('key', { keys: 'meta+alt+delete' }, []), 'deny');
+  assert.equal(computerActionDecision('key', { keys: 'ctrl+key missing' }, []), 'deny');
+  assert.equal(computerActionDecision('key', { keys: 'Control+A' }, [{ command: 'key', shortcut: 'missing key', decision: 'deny' }]), 'deny');
+  assert.equal(computerActionDecision('key', { keys: 'Shift+Command+Del' }, [
+    { command: 'key', shortcut: 'cmd+shift+delete', decision: 'deny' },
+    { command: 'key', decision: 'allow' },
+  ]), 'deny');
+  assert.equal(computerActionDecision('a11y_action', { action: 'set_value' }, [{ command: 'a11y_action', action: 'press', decision: 'deny' }]), 'allow');
+});
+
+test('a configured action denial is returned and journaled before forwarding', async () => {
+  const before = calls.length;
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'type', decision: 'deny' }] } });
+  try {
+    assert.equal((await post('type', { text: 'private' })).json.code, 'computer_action_denied');
+    assert.equal((await post('key', { keys: 'ctrl+alt+delete' })).json.code, 'computer_action_denied');
+    assert.equal(calls.length, before);
+    const journal = dbApi.listComputerJournal('computer-on', 10);
+    assert.ok(journal.some((entry) => entry.command === 'type' && entry.result === 'computer_action_denied'));
+  } finally { setConfig(original); }
+});
+
+test('a guarded command goes through only after a fresh confirmation', async () => {
+  const before = calls.length;
+  for (const behavior of ['allow', 'deny'] as const) {
+    const response = post('key', { keys: 'Delete' });
+    let card = listPending().find((entry) => entry.tool_name === 'computer_key');
+    for (let attempt = 0; !card && attempt < 50; attempt++) {
+      await delay(10);
+      card = listPending().find((entry) => entry.tool_name === 'computer_key');
+    }
+    assert.ok(card);
+    assert.deepEqual(card.input, { keys: 'Delete' });
+    assert.equal(card.scopes, undefined);
+    assert.equal(calls.length, before + (behavior === 'allow' ? 0 : 1));
+    assert.equal(resolvePermission(card.id, { behavior: 'allow' }), false);
+    assert.equal(resolvePermission(card.id, behavior === 'allow' ? { behavior } : { behavior, message: 'Declined.' }, 'unknown', { kind: 'user', id: alice.id }), true);
+    assert.equal((await response).status, behavior === 'allow' ? 200 : 403);
+  }
+  assert.equal(calls.length, before + 1);
+});
+
+test('a disconnected confirmation cannot be approved or answered late', async () => {
+  const before = calls.length;
+  const controller = new AbortController();
+  const response = post('key', { keys: 'Delete' }, 'enabled', controller.signal);
+  const aborted = assert.rejects(response, { name: 'AbortError' });
+  let card = listPending().find((entry) => entry.tool_name === 'computer_key');
+  for (let attempt = 0; !card && attempt < 50; attempt++) {
+    await delay(10);
+    card = listPending().find((entry) => entry.tool_name === 'computer_key');
+  }
+  assert.ok(card);
+  controller.abort();
+  await aborted;
+  for (let attempt = 0; listPending(card.mission_id).length && attempt < 50; attempt++) await delay(10);
+  assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), false);
+  assert.equal(dbApi.findUnsettledPermission(card.mission_id, card.id), null);
+  assert.equal(calls.length, before);
 });
