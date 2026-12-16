@@ -306,6 +306,14 @@ import { ChatEditProvider, ComposerReplyProvider, MessageActionBar, MessageEdito
 import { ReplyQuote } from '@/components/chat/reply-quote';
 import type { SetupAvatarRequest } from '@/components/chat/setup-avatar-card';
 import { DelegationsBar } from '@/components/chat/delegations-bar';
+import { SubagentRunsBar } from '@/components/chat/subagent-runs-bar';
+import {
+  applySubagentEvent,
+  hasRunningSubagent,
+  isSubagentToolName,
+  subagentEventType,
+  type SubagentRun,
+} from '@/lib/subagent-runs';
 import { ComposerTrays, composerTrayClass } from '@/components/chat/composer-trays';
 import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { useDelegations } from '@/hooks/use-delegations';
@@ -501,6 +509,8 @@ type ChatCacheState = {
   stats: { tok: number; cost: number };
   liveStats: LiveStats;
   agentTodos: AgentTodo[];
+  /** The disposable subagents above the composer (`lib/subagent-runs.ts`). */
+  subagentRuns: readonly SubagentRun[];
   missionBackend: string | null;
   missionModel: string | null;
   missionCwd: string | null;
@@ -1891,6 +1901,10 @@ export function ChatClient({
   // the stream's tool_use and shown in the right panel so the user sees the
   // checked-off progress in real time.
   const [agentTodos, setAgentTodos] = useState<AgentTodo[]>([]);
+  // The disposable subagents this mission launched, from the
+  // `subagent_started` / `subagent_finished` rows of its thread: one line each
+  // above the composer while they run, with their duration.
+  const [subagentRuns, setSubagentRuns] = useState<readonly SubagentRun[]>([]);
   // Cached session_id of the current mission. Sent on POST /api/ui/missions
   // so a fresh spawn (after the previous claude died) resumes the right
   // session — not necessarily the agent's "latest" globally.
@@ -2956,7 +2970,7 @@ export function ChatClient({
       missionId: activeMissionId.current,
       seenSize: seenEvents.current.size,
       state: {
-        messages, stats, liveStats, agentTodos, missionBackend, missionModel, missionCwd,
+        messages, stats, liveStats, agentTodos, subagentRuns, missionBackend, missionModel, missionCwd,
         missionReasoningEffort, missionOwner, missionAgent, currentSessionId,
       },
     };
@@ -3031,6 +3045,7 @@ export function ChatClient({
     setStats(state.stats);
     setLiveStats((s) => ({ ...state.liveStats, accountUsage: s.accountUsage }));
     setAgentTodos(state.agentTodos);
+    setSubagentRuns(state.subagentRuns ?? []);
     setMissionBackend(state.missionBackend);
     setMissionModel(state.missionModel);
     setMissionCwd(state.missionCwd);
@@ -3081,6 +3096,7 @@ export function ChatClient({
         cacheBytes.current = 0;
         setHasOlderHistory(false);
         setAgentTodos([]);
+        setSubagentRuns([]);
         // Another conversation opens at its end, whatever was being read in the
         // one being left.
         stickToBottom.current = true;
@@ -3253,6 +3269,7 @@ export function ChatClient({
     cacheBytes.current = 0;
     setHasOlderHistory(false);
     setAgentTodos([]);
+    setSubagentRuns([]);
     setStats({ tok: 0, cost: 0 });
     setLiveStats({ model: null, lastContextTokens: 0, contextWindows: {}, totalIn: 0, totalOut: 0, rateLimits: {}, extraUsage: null });
     setThinking(false);
@@ -3645,7 +3662,7 @@ export function ChatClient({
    *  `ingest` writes is listed here (docs/MISSION-HISTORY-PAGES.md § 1). */
   const liveIngest = {
     setMessages, setThinking, setThinkingHint, setLiveStats, setStats,
-    setMissionModel, setMissionBackend, setAgentTodos,
+    setMissionModel, setMissionBackend, setAgentTodos, setSubagentRuns,
     turnSeq, retryLineRef, lastHumanText, seenEvents,
   };
   type IngestTarget = typeof liveIngest;
@@ -3661,7 +3678,9 @@ export function ChatClient({
     const detached: IngestTarget = {
       setMessages: (update) => { built = typeof update === 'function' ? update(built) : update; },
       setThinking: ignore, setThinkingHint: ignore, setLiveStats: ignore, setStats: ignore,
-      setMissionModel: ignore, setMissionBackend: ignore, setAgentTodos: ignore,
+      // An older page never holds a run still going: the newer page and its
+      // prelude already settled the line above the composer.
+      setMissionModel: ignore, setMissionBackend: ignore, setAgentTodos: ignore, setSubagentRuns: ignore,
       turnSeq: { current: 0 },
       retryLineRef: { current: null },
       lastHumanText: { current: null },
@@ -3689,9 +3708,18 @@ export function ChatClient({
     if (!payload || typeof payload !== 'object') return;
     const {
       setMessages, setThinking, setThinkingHint, setLiveStats, setStats,
-      setMissionModel, setMissionBackend, setAgentTodos,
+      setMissionModel, setMissionBackend, setAgentTodos, setSubagentRuns,
       turnSeq, retryLineRef, lastHumanText, seenEvents,
     } = ingestTarget.current ?? liveIngest;
+    // A disposable subagent's lifecycle (`lib/subagent-runs.ts`): before the
+    // dedup below, whose `type@timestamp` key would drop the second of two
+    // runs started in the same millisecond. Applying a row is idempotent by
+    // `run_id`, so the replays need no key of their own.
+    const subagentType = subagentEventType(meta.type, payload);
+    if (subagentType) {
+      setSubagentRuns((runs) => applySubagentEvent(runs, subagentType, payload));
+      return;
+    }
     /** Writes the line of the current retry series, or opens one. */
     function showRetryLine(line: RetryLine, timestamp: number) {
       const current = retryLineRef.current;
@@ -6022,6 +6050,15 @@ export function ChatClient({
     return [];
   }, [messages, thinking]);
 
+  /** What the "tool in flight" strip lists: the `subagent_run` call steps
+   *  aside while its subagent has a line of its own just below, which says
+   *  the same wait with the model and the run's own duration. Read at render:
+   *  the subagent bar's tick re-renders the page only through its own state,
+   *  and a run past its deadline frees the call's line on the next render. */
+  const barTools = hasRunningSubagent(subagentRuns, Date.now())
+    ? runningTools.filter((t) => !isSubagentToolName(t.name))
+    : runningTools;
+
   /** The bubble the turn is currently filling, when it has a call in flight.
    *
    *  Strictly the LAST message: the inline indicator is drawn inside a bubble,
@@ -6743,7 +6780,8 @@ export function ChatClient({
               onSendNow={(id) => void sendQueuedNow(id)}
               onClear={() => setQueue(clearQueued())}
             />
-            <RunningToolBar tools={inlineRunning || setup ? [] : runningTools} compact={dense} />
+            <RunningToolBar tools={inlineRunning || setup ? [] : barTools} compact={dense} />
+            <SubagentRunsBar runs={subagentRuns} compact={dense} />
             <DelegationsBar delegations={delegations} compact={dense} />
           </ComposerTrays>
 

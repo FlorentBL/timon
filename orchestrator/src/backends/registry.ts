@@ -425,6 +425,14 @@ export function backendRunsReadOnlyTools(id: string | null | undefined): boolean
     && BUILTIN_DECLARATIONS[dialectId]?.readOnlyTools === true;
 }
 
+export function backendRunsMinimalPrompt(id: string): boolean {
+  const entry = activeProfiles().find((candidate) => candidate.profile.id === id);
+  if (!entry || !takesAccounts(entry)) return false;
+  const { profile, dialect } = entry;
+  return baseBackendId(profile.id) === profile.dialect && isOfficialDialect(profile.dialect, dialect)
+    && BUILTIN_DECLARATIONS[profile.dialect]?.minimalContext === true && backendRunsReadOnlyTools(id);
+}
+
 /** Whether the backend `id` runs on a dialect the product answers for (core or official). */
 export function isProductBackend(id: string): boolean {
   return backendTrust(id) !== 'third-party';

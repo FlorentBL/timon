@@ -6,9 +6,71 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorktree, parseWorktreeLinks, prepareWorktreeDependencies } from './worktree.js';
+import { createWorktree, parseWorktreeLinks, prepareWorktreeDependencies, WORKTREES_ROOT } from './worktree.js';
 import { forceRemoveTestWorktree } from './worktree-fixture.js';
 import { linkDirectory } from './host/directory-link.js';
+
+for (const kind of ['code', 'merge'] as const) {
+  test(`a ${kind} task whose worktree folder is a leftover without .git gets a fresh worktree, its branch and links' targets kept`, async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'timon-worktree-leftover-'));
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: 'pipe' });
+    const taskId = randomUUID();
+    const branch = kind === 'merge' ? `timon/merge/${taskId}` : `timon/task/${taskId}`;
+    let worktree: Awaited<ReturnType<typeof createWorktree>> | undefined;
+    try {
+      git('init', '-b', 'main');
+      git('config', 'user.name', 'Test');
+      git('config', 'user.email', 'test@example.invalid');
+      writeFileSync(join(repo, 'tracked.txt'), 'base\n');
+      git('add', '.');
+      git('commit', '-m', 'Initial commit');
+      // An earlier run left its branch with a commit, and a folder git no longer knows.
+      git('branch', branch);
+      git('commit', '--allow-empty', '-m', 'Base moves on');
+      const kept = join(repo, 'shared');
+      mkdirSync(kept);
+      writeFileSync(join(kept, 'keep'), 'shared by the main clone');
+      const leftover = join(WORKTREES_ROOT, taskId);
+      mkdirSync(join(leftover, '.grepai'), { recursive: true });
+      writeFileSync(join(leftover, '.grepai', 'index'), 'stale index');
+      linkDirectory(kept, join(leftover, 'node_modules'));
+
+      worktree = await createWorktree(taskId, repo, 'main', kind === 'merge' ? branch : undefined);
+      assert.equal(worktree.path, leftover);
+      assert.equal(existsSync(join(leftover, '.grepai')), false, 'the leftover is cleared');
+      assert.ok(existsSync(join(leftover, 'tracked.txt')), 'the checkout is complete');
+      assert.equal(execFileSync('git', ['-C', leftover, 'branch', '--show-current'], { encoding: 'utf8' }).trim(), branch);
+      assert.equal(git('rev-parse', branch).trim(), git('rev-parse', 'main~1').trim(), 'the existing branch is reattached, not cut again');
+      assert.equal(readFileSync(join(kept, 'keep'), 'utf8'), 'shared by the main clone', 'a link inside is never followed');
+    } finally {
+      if (worktree) await forceRemoveTestWorktree(worktree);
+      rmSync(join(WORKTREES_ROOT, taskId), { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+}
+
+test('a folder in the way that holds a .git, even a broken one, is never removed: the task gets a clear reason', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'timon-worktree-in-the-way-'));
+  const taskId = randomUUID();
+  const inTheWay = join(WORKTREES_ROOT, taskId);
+  try {
+    execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'Initial commit']);
+    mkdirSync(inTheWay, { recursive: true });
+    writeFileSync(join(inTheWay, '.git'), 'gitdir: /nowhere/at/all\n');
+    writeFileSync(join(inTheWay, 'work.txt'), 'uncommitted work');
+    const error = await createWorktree(taskId, repo, 'main').then(
+      () => assert.fail('a folder with a .git must not be replaced'),
+      (e: unknown) => e as Error & { stderr: string },
+    );
+    assert.match(error.stderr, /in the way and was kept: it holds a \.git/);
+    assert.equal(readFileSync(join(inTheWay, 'work.txt'), 'utf8'), 'uncommitted work');
+  } finally {
+    rmSync(inTheWay, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
 
 for (const kind of ['code', 'merge'] as const) {
   test(`${kind} worktrees expose root and nested package dependencies on creation and retry`, async () => {

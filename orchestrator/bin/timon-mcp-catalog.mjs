@@ -81,8 +81,8 @@ async function docsPages() {
  * call with a credential of the mission it acts for.
  */
 function httpCaller(base, identityHeaders) {
-  return async function call(method, path, body) {
-    const init = { method, headers: { 'content-type': 'application/json', ...identityHeaders } };
+  return async function call(method, path, body, signal) {
+    const init = { method, signal, headers: { 'content-type': 'application/json', ...identityHeaders } };
     if (body !== undefined) init.body = JSON.stringify(body);
     const r = await fetch(`${base}${path}`, init);
     const text = await r.text();
@@ -104,7 +104,7 @@ function httpCaller(base, identityHeaders) {
   };
 }
 
-async function call(method, path, body) {
+async function call(method, path, body, signal) {
   const headers = {};
   // Propagate agent identity from the env injected by agent.ts when spawning
   // the Claude child. Required for /api/messages (message origin).
@@ -112,7 +112,7 @@ async function call(method, path, body) {
   if (process.env.TIMON_AGENT) headers['X-TIMON-Agent'] = process.env.TIMON_AGENT;
   const token = stdioApiToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return httpCaller(ORCH, headers)(method, path, body);
+  return httpCaller(ORCH, headers)(method, path, body, signal);
 }
 
 /**
@@ -1542,9 +1542,10 @@ function kanbanListRow(task) {
 }
 
 /** Context of the agent running inside this process (the stdio server). */
-function stdioContext() {
+function stdioContext(signal) {
   return {
     call,
+    signal,
     env: {
       missionId: process.env.TIMON_MISSION_ID || undefined,
       agent: process.env.TIMON_AGENT || undefined,
