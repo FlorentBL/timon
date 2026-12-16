@@ -5,6 +5,7 @@ import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import { A11yError, type A11yActArgs, type A11yRawNode } from './computer-use-a11y.js';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 import { parseBundleId, type SystemCommand } from './computer-use-input.js';
+import { CuaError } from './computer-use-cua.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
 
@@ -672,9 +673,74 @@ test('Cua Driver setup: status carries the summary, gestures are a person\'s onl
   assert.deepEqual(gestures, ['install', 'update', 'grant']);
 });
 
+test('Cua Driver setup: the card is told why the engine is down, and the cause clears once it answers', async () => {
+  const clock = { now: 1_000_000 };
+  let failure: CuaError | null = new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' });
+  const installed = { installed: true, binary: 'C:\\cua\\cua-driver.exe', version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, telemetry: 'disabled' as const, permissions: null };
+  const { run } = setup({
+    platform: 'win32', now: () => clock.now,
+    cua: { ready: async () => { if (failure) throw failure; return 'cua-driver'; }, session: () => { throw new Error('never reached'); } },
+    cuaSetup: { read: async () => installed, install: async () => {}, update: async () => {}, grant: async () => {} },
+  });
+  type Status = { engine?: string; cua?: { installed: boolean; ready: boolean; problem?: { code: string; message: string; hint?: string } } };
+  const down = await run('status', {}, 'human') as Status;
+  assert.equal(down.cua?.installed, true);
+  assert.equal(down.cua?.ready, false, 'installed but not answering is not ready');
+  assert.deepEqual(down.cua?.problem, { code: 'daemon_lost', message: 'Cua Driver daemon did not start.', hint: 'Run `cua-driver doctor`.' });
+  assert.equal(down.engine, undefined);
+
+  failure = null;
+  clock.now += 60_000;
+  const up = await run('status', {}, 'human') as Status;
+  assert.equal(up.engine, 'cua');
+  assert.equal(up.cua?.ready, true);
+  assert.equal(up.cua?.problem, undefined);
+});
+
+test('Cua Driver setup: a binary not found reaches the card with the folders searched', async () => {
+  const searched = ['/h/.local/bin/cua-driver', '/usr/local/bin/cua-driver', '/usr/bin/cua-driver'];
+  const { run } = setup({
+    platform: 'linux', env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' },
+    cua: { ready: async () => { throw new CuaError('absent', 'Cua Driver is not installed (no cua-driver binary found).', { searched }); }, session: () => { throw new Error('never reached'); } },
+    cuaSetup: { read: async () => ({ installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown' as const, permissions: null }), install: async () => {}, update: async () => {}, grant: async () => {} },
+  });
+  const status = await run('status', {}, 'human') as { cua?: { ready: boolean; problem?: { code: string; searched?: string[] } } };
+  assert.equal(status.cua?.ready, false);
+  assert.equal(status.cua?.problem?.code, 'absent');
+  assert.deepEqual(status.cua?.problem?.searched, searched);
+});
+
 test('Cua Driver setup: a failing gesture is a coded error, and a build without the port refuses', async () => {
   const failing = setup({ cuaSetup: { read: async () => { throw new Error('x'); }, install: async () => { throw new Error('boom'); }, update: async () => {}, grant: async () => {} } });
   await assert.rejects(failing.run('cua_install', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_install_failed');
   assert.equal(((await failing.run('status')) as { cua?: { installed: boolean } }).cua?.installed, false);
   await assert.rejects(setup().run('cua_grant', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_setup_unavailable');
+});
+
+test('several agents on the real pointer: their inputs never overlap, and each keeps its own capture frame and pointer name', async () => {
+  const isInput = (command: SystemCommand): boolean => command.args.some((arg) => arg.includes('"t":"move"'));
+  let inFlight = 0;
+  let most = 0;
+  const drawn: Array<{ event: { t: string; x?: number }; agent: string | undefined }> = [];
+  const { service } = setup({
+    onPointer: (event, agent) => drawn.push({ event, agent }),
+    exec: async (command) => {
+      if (!isInput(command)) return { stdout: 'true\n' };
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      try { await new Promise((resolve) => setTimeout(resolve, 20)); } finally { inFlight -= 1; }
+      return { stdout: 'true\n' };
+    },
+  });
+  const as = (agent: string) => (command: string, args: unknown) => service.handle('agent', parseComputerCommand(command, args), ['TextEdit'], 'foreground', null, agent);
+  const alpha = as('alpha');
+  const beta = as('beta');
+  // Alpha's capture is half the display wide, beta's the whole of it: the same pixel is two different points.
+  await Promise.all([alpha('screenshot', { maxWidth: 720 }), beta('screenshot', { maxWidth: 1440 })]);
+  await Promise.all([alpha('click', { x: 100, y: 100 }), beta('click', { x: 100, y: 100 }), alpha('click', { x: 50, y: 50 }), beta('click', { x: 50, y: 50 })]);
+  assert.equal(most, 1, 'the real pointer is used by one agent at a time');
+  const clicks = (agent: string) => drawn.filter((d) => d.agent === agent && d.event.t === 'click').map((d) => d.event.x);
+  assert.deepEqual(clicks('alpha'), [200, 100]);
+  assert.deepEqual(clicks('beta'), [100, 50]);
+  assert.ok(drawn.every((d) => d.agent === 'alpha' || d.agent === 'beta'));
 });

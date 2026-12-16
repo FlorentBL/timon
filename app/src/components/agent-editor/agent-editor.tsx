@@ -48,6 +48,7 @@ import { IdentityDocs } from '@/components/agent-editor/identity-docs';
 import { ThinkingSlider, keepEffort } from '@/components/agent-editor/thinking-slider';
 import { thinkingBarFor, thinkingValues } from '@/lib/thinking-bar';
 import { AgentInjectionsTab } from '@/plugins-client/agent-injections/injections-tab';
+import { AgentSecretsTab } from '@/plugins-client/secrets-vault/sheets/agent-secrets-tab';
 import { announceAgentsChanged } from '@/lib/agents-changed';
 import { openSkillIsland } from '@/lib/skill-island-content';
 import { useAccess } from '@/hooks/use-me';
@@ -385,7 +386,7 @@ const BLANK_AGENT: AgentSummary = {
 };
 
 /** The steps of the form, in the order the tab bar shows them (labels: `editPage.tabs.<key>`). */
-export const AGENT_EDITOR_TABS = ['avatar', 'identity', 'orchestration', 'llm', 'workspace', 'permissions', 'skills', 'mcp', 'injections'] as const;
+export const AGENT_EDITOR_TABS = ['avatar', 'identity', 'orchestration', 'llm', 'workspace', 'permissions', 'skills', 'mcp', 'injections', 'secrets'] as const;
 export type AgentEditorTab = (typeof AGENT_EDITOR_TABS)[number];
 type TabKey = AgentEditorTab;
 
@@ -1197,7 +1198,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                {t(`editPage.tabs.${step}`)}
+                {step === 'secrets' ? t('secretsViews.sheet.tab') : t(`editPage.tabs.${step}`)}
               </button>
             ))}
           </div>
@@ -1854,6 +1855,12 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
               {wantsNew || !selected?.name
                 ? <p className="text-sm text-muted-foreground">{t('agentInjections.notCreated')}</p>
                 : <AgentInjectionsTab agent={selected.name} />}
+            </TabPanel>
+
+            <TabPanel active={tab === 'secrets'}>
+              {wantsNew || !selected?.name
+                ? <p className="text-sm text-muted-foreground">{t('secretsViews.sheet.agent.notCreated')}</p>
+                : <AgentSecretsTab agent={selected.name} project={selected.project ?? null} backend={selected.backend ?? null} />}
             </TabPanel>
           </div>
         </ScrollArea>

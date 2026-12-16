@@ -42,6 +42,21 @@ test('a built-in tool keeps no identifier line, and says what the call does', ()
   }
 });
 
+test('the card before minimising Timon asks about the screen and says how Timon comes back', () => {
+  try {
+    setLocale('en');
+    const text = permissionRequestText('computer_minimize_timon', {});
+    assert.equal(text.heading, 'Minimise Timon so the agent can take over the screen?');
+    assert.match(text.intent ?? '', /comes back when the agent's turn ends or when you press Stop/);
+    assert.match(text.intent ?? '', /still cannot click or type in Timon/);
+    assert.equal(text.rawName, 'computer_minimize_timon');
+    setLocale('fr');
+    assert.equal(permissionRequestText('computer_minimize_timon', {}).heading, "Réduire Timon pour que l'agent prenne la main sur l'écran ?");
+  } finally {
+    setLocale('en');
+  }
+});
+
 test('an input that is not an object reads as no detail', () => {
   setLocale('en');
   const text = permissionRequestText('Bash', 'raw');

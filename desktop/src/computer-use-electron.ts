@@ -17,6 +17,7 @@ import type { DisplayInfo, ImageSize, Region } from './computer-use-geometry.js'
 import { readPointerSettings } from './computer-use-pointer.js';
 import { readAgentCursorSettings, writeAgentCursorSettings } from './computer-use-cua-cursor.js';
 import { GhostPointer } from './computer-use-overlay.js';
+import { minimizeOwnWindows } from './computer-use-timon-windows.js';
 import { loadDesktopConfig, originOf } from './config.js';
 import { CHANGE_THUMBNAIL, changeThumbnail } from './computer-use-wait-for.js';
 
@@ -208,6 +209,8 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // The windows this app draws, told by the process that owns them: their title can name a machine
     // or anything else.
     ownPids: options.ownPids ?? appPids,
+    // This app's windows go to the taskbar or the Dock; the bar with Stop and the pointer's sheet stay.
+    minimizeTimon: () => minimizeOwnWindows(BrowserWindow.getAllWindows()),
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
     captureIsolated: (size, windowId, format) => captureIsolatedWindow((options) => desktopCapturer.getSources(options), size, windowId, format),
     sampleChange: (picture) => {

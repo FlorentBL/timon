@@ -49,6 +49,8 @@ export class CuaError extends Error {
       /** Why the driver ran in a reduced mode, when it said so. */
       degradedReason?: string;
       hint?: string;
+      /** `absent`: every path the binary was looked for at, so a person can see why theirs was missed. */
+      searched?: string[];
     } = {},
   ) {
     super(message);
@@ -270,7 +272,8 @@ export class CuaClient {
     const binary = findCuaDriver(this.deps.environment);
     if (!binary) {
       throw new CuaError('absent', 'Cua Driver is not installed (no cua-driver binary found).', {
-        hint: 'Install it from github.com/trycua/cua, or set TIMON_CUA_DRIVER to the binary.',
+        hint: 'Install it with "Install Cua Driver" on the Computer use setup card of the Timon desktop app, or set TIMON_CUA_DRIVER to the binary.',
+        searched: cuaBinaryCandidates(this.deps.environment),
       });
     }
     const version = await this.deps.run(binary, ['--version'], 10_000);

@@ -24,7 +24,9 @@ function backend(id: string, refName = secretNameFor(id)): LocalBackend {
   return { id, file: `${id}.json`, profile, issue: null, warnings: [] };
 }
 
-const grantsOf = (id: string) => dbApi.getSecret(id)!.grants;
+// Grants and conditions are dated since the vault rework; these tests are about who and what, not when.
+const grantsOf = (id: string) => dbApi.getSecret(id)!.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref }));
+const condsOf = (id: string) => dbApi.getSecret(id)!.conditions.map(({ kind, ref }) => ({ kind, ref }));
 
 /** The cards are fire-and-forget (lazy import): wait for them, bounded. */
 async function cardsFor(anchorPrefix: string, expected: number) {
@@ -37,14 +39,15 @@ async function cardsFor(anchorPrefix: string, expected: number) {
 }
 
 test('classify: only the exact shape the form wrote is migrated', () => {
-  const g = (scope_kind: 'global' | 'project' | 'agent' | 'backend', scope_ref: string | null = null) => ({ scope_kind, scope_ref });
-  assert.equal(classifyBackendKey({ grants: [g('global')] }, 'acme'), 'migrate');
-  assert.equal(classifyBackendKey({ grants: [g('backend', 'acme')] }, 'acme'), 'reserved');
-  assert.equal(classifyBackendKey({ grants: [g('backend', 'acme'), g('project', 'p')] }, 'acme'), 'reserved');
+  const g = (scope_kind: 'everyone' | 'project' | 'agent', scope_ref: string | null = null) => ({ scope_kind, scope_ref });
+  const only = (ref: string) => [{ kind: 'backend' as const, ref }];
+  assert.equal(classifyBackendKey({ grants: [g('everyone')] }, 'acme'), 'migrate');
+  assert.equal(classifyBackendKey({ grants: [], conditions: only('acme') }, 'acme'), 'reserved');
+  assert.equal(classifyBackendKey({ grants: [g('project', 'p')], conditions: only('acme') }, 'acme'), 'reserved');
   assert.equal(classifyBackendKey({ grants: [] }, 'acme'), 'daemon-only');
-  assert.equal(classifyBackendKey({ grants: [g('global'), g('project', 'p')] }, 'acme'), 'ambiguous');
+  assert.equal(classifyBackendKey({ grants: [g('everyone'), g('project', 'p')] }, 'acme'), 'ambiguous');
   assert.equal(classifyBackendKey({ grants: [g('project', 'p')] }, 'acme'), 'ambiguous');
-  assert.equal(classifyBackendKey({ grants: [g('backend', 'other')] }, 'acme'), 'ambiguous');
+  assert.equal(classifyBackendKey({ grants: [], conditions: only('other') }, 'acme'), 'ambiguous');
 });
 
 test('a global key the form stored is reserved, and a second run changes nothing', () => {
@@ -52,12 +55,12 @@ test('a global key the form stored is reserved, and a second run changes nothing
   try {
     const first = migrateBackendKeys([backend('mig-a')]);
     assert.deepEqual(first, { migrated: [key.id], ambiguous: [] });
-    assert.deepEqual(grantsOf(key.id), [{ scope_kind: 'backend', scope_ref: 'mig-a' }]);
+    assert.deepEqual(condsOf(key.id), [{ kind: 'backend', ref: 'mig-a' }]);
     const updatedAt = dbApi.getSecret(key.id)!.updated_at;
 
     const second = migrateBackendKeys([backend('mig-a')]);
     assert.deepEqual(second, { migrated: [], ambiguous: [] }, 'idempotent');
-    assert.deepEqual(grantsOf(key.id), [{ scope_kind: 'backend', scope_ref: 'mig-a' }]);
+    assert.deepEqual(condsOf(key.id), [{ kind: 'backend', ref: 'mig-a' }]);
     assert.equal(dbApi.getSecret(key.id)!.updated_at, updatedAt, 'a second boot writes nothing');
   } finally {
     deleteSecret(key.id);
@@ -72,7 +75,7 @@ test('a manual secret of the same name, shared with everyone, is preserved', () 
     resetBackendKeyCards();
     const report = migrateBackendKeys([backend('mig-b')]);
     assert.deepEqual(report.migrated, []);
-    assert.deepEqual(grantsOf(manual.id), [{ scope_kind: 'global', scope_ref: null }], 'the manual entry is untouched');
+    assert.deepEqual(grantsOf(manual.id), [{ scope_kind: 'everyone', scope_ref: null }], 'the manual entry is untouched');
     assert.equal(dbApi.getSecret(manual.id)!.note, 'mine');
     // The owned one is shared by hand with a project: asked, not changed.
     assert.deepEqual(report.ambiguous, [owned.id]);
@@ -91,11 +94,11 @@ test('ownership must be verified three ways: name, owner mark, and the file refe
   try {
     const report = migrateBackendKeys([backend('mig-c', 'HAND_WRITTEN_KEY'), backend('mig-d')]);
     assert.deepEqual(report, { migrated: [], ambiguous: [] });
-    assert.deepEqual(grantsOf(unreferenced.id), [{ scope_kind: 'global', scope_ref: null }]);
-    assert.deepEqual(grantsOf(foreignMark.id), [{ scope_kind: 'global', scope_ref: null }]);
+    assert.deepEqual(grantsOf(unreferenced.id), [{ scope_kind: 'everyone', scope_ref: null }]);
+    assert.deepEqual(grantsOf(foreignMark.id), [{ scope_kind: 'everyone', scope_ref: null }]);
     // A backend whose file did not load owns nothing.
     assert.deepEqual(migrateBackendKeys([{ ...backend('mig-c'), profile: null, issue: 'broken' }]), { migrated: [], ambiguous: [] });
-    assert.deepEqual(grantsOf(unreferenced.id), [{ scope_kind: 'global', scope_ref: null }]);
+    assert.deepEqual(grantsOf(unreferenced.id), [{ scope_kind: 'everyone', scope_ref: null }]);
   } finally {
     deleteSecret(unreferenced.id);
     deleteSecret(foreignMark.id);
@@ -111,12 +114,12 @@ test('an ambiguous key raises one card per boot, naming scopes and never the val
     const cards = (await cardsFor('backend-key:mig-e:', 1)).filter((n) => !n.dismissed_at);
     assert.equal(cards.length, 1, 'one card, however often the migration runs in a process');
     assert.equal(cards[0]!.type, 'action_required');
-    assert.match(cards[0]!.body ?? '', /timon secret grant BACKEND_MIG_E_API_KEY --scope backend:mig-e/);
-    assert.match(cards[0]!.body ?? '', /global, agent:acme\.coder/);
+    assert.match(cards[0]!.body ?? '', /timon secret grant BACKEND_MIG_E_API_KEY --only-backend mig-e/);
+    assert.match(cards[0]!.body ?? '', /everyone, agent:acme\.coder/);
     assert.ok(!(cards[0]!.body ?? '').includes('v-secret-e'));
     assert.deepEqual(grantsOf(key.id), [
       { scope_kind: 'agent', scope_ref: 'acme.coder' },
-      { scope_kind: 'global', scope_ref: null },
+      { scope_kind: 'everyone', scope_ref: null },
     ], 'nothing narrowed without the operator');
 
     // Next boot: the question is asked again, in place of the previous card.
@@ -151,8 +154,8 @@ test('a name clash at the reservation is asked, not forced', async () => {
     resetBackendKeyCards();
     const report = migrateBackendKeys([backend('mig-g')]);
     assert.deepEqual(report, { migrated: [], ambiguous: [legacy.id] });
-    assert.deepEqual(grantsOf(legacy.id), [{ scope_kind: 'global', scope_ref: null }]);
-    assert.deepEqual(grantsOf(handReserved.id), [{ scope_kind: 'backend', scope_ref: 'mig-g' }]);
+    assert.deepEqual(grantsOf(legacy.id), [{ scope_kind: 'everyone', scope_ref: null }]);
+    assert.deepEqual(condsOf(handReserved.id), [{ kind: 'backend', ref: 'mig-g' }]);
     assert.equal((await cardsFor('backend-key:mig-g:', 1)).length, 1);
   } finally {
     deleteSecret(handReserved.id);

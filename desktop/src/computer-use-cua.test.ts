@@ -79,6 +79,16 @@ test('absent driver is a typed error with an install hint', async () => {
   await assert.rejects(client.call('list_apps'), (e: CuaError) => e.code === 'absent' && /Install/.test(e.detail.hint ?? ''));
 });
 
+test('absent driver names every path searched and the setup card, never a repository to install from', async () => {
+  const { deps } = fakeCua({ installed: false });
+  await assert.rejects(new CuaClient(deps).call('list_apps'), (e: CuaError) => {
+    assert.deepEqual(e.detail.searched, cuaBinaryCandidates(deps.environment));
+    assert.match(e.detail.hint ?? '', /"Install Cua Driver" on the Computer use setup card/);
+    assert.doesNotMatch(e.detail.hint ?? '', /github\.com/);
+    return true;
+  });
+});
+
 test('too old a driver is refused before any tool runs', async () => {
   const { deps, state } = fakeCua({ version: '0.70.0' });
   await assert.rejects(new CuaClient(deps).call('list_apps'), (e: CuaError) => e.code === 'version');

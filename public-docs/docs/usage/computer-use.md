@@ -21,7 +21,7 @@ Computer use is **refused for everything except an explicit list of applications
 
 The foreground application is checked just before each action. A window change in the interval between the check and the action remains possible.
 
-- An entry can be the application's name, the name of its executable, or on macOS its bundle identifier (for example `TextEdit`, `notepad` or `com.apple.TextEdit`). The case does not matter, and a trailing `.exe` is ignored.
+- An entry can be the application's name, the name of its executable, on macOS its bundle identifier, or on Windows the package family of a Microsoft Store application (for example `TextEdit`, `notepad`, `com.apple.TextEdit` or `Microsoft.Paint_8wekyb3d8bbwe`). The case does not matter, and a trailing `.exe` is ignored.
 - **An empty list means the agent cannot do anything with the computer**, unless [All applications](#allow-every-application) is on. The card warns you about it. Only listing the windows and waiting (a fixed time, or for a window or the front application with `computer_wait_for`) stay possible.
 - **Add from open windows** lists the applications that have a window open right now: click one to add it. Timon reads its accessibility tree first and pre-fills the mode (see below).
 - Only a person can edit the list. An agent cannot add to it, whatever its account holds; it can only remove entries, and it can **ask you** to add some, as the next section describes.
@@ -134,12 +134,13 @@ Both can be used as a step of a chained call. The window `id` is only valid unti
 
 An agent starts an application itself with `computer_open_app`, or brings it to the front when it already runs: "Open TextEdit, type a sentence and take a screenshot" works without you opening TextEdit first.
 
-- The agent names the application as the Dock shows it (`TextEdit`), by its bundle identifier (`com.apple.TextEdit`) or by the absolute path of its `.app`. The answer gives its name, its bundle identifier, its process, whether it was started, and its first window's `id` when one appears within a few seconds.
+- On macOS, the agent names the application as the Dock shows it (`TextEdit`), by its bundle identifier (`com.apple.TextEdit`) or by the absolute path of its `.app`. The answer gives its name, its bundle identifier, its process, whether it was started, and its first window's `id` when one appears within a few seconds.
+- On Windows, the agent names it as the Start menu shows it (`Paint`), by its process (`mspaint.exe`) or, for a Microsoft Store application, by its package family (`Microsoft.Paint_8wekyb3d8bbwe`). An application has two identities there: its windows give its process, and its launch gives its Start menu name and package. Either one on the list allows the other, for that application only: listing `mspaint.exe` lets the agent open `Paint`, never Paint 3D. When one process is shared by several applications, the agent is asked to name the one it means.
 - Timon finds which application that is **before** opening anything, and judges it as `focus_window` judges a window: it must be on the agent's list in the foreground mode (`computer_app_not_allowed`, `computer_background_only`), and with **All applications** on, an excluded application stays refused (`computer_app_excluded`), whatever name the agent used for it. Timon itself is never opened (`computer_timon_page`).
 - An application nobody has answers `computer_app_not_found`; one that fails to start, `computer_app_launch_failed`.
 - The agent does not use the shell, Spotlight or the Finder for this: an agent's commands run isolated from your session, so `open -a` fails there, and the desktop app opens the application on its behalf.
 - On macOS, Cua Driver opens it when it drives (see [Use Cua Driver as the engine](#use-cua-driver-as-the-engine)); otherwise the desktop app does. Each opening appears in the agent's journal; for a path, only the application's name is kept.
-- Windows and Linux: not available yet (`computer_open_app_unsupported`). Open the application for the agent.
+- On Windows and Linux, Cua Driver opens it. Without Cua Driver, opening is not available there (`computer_open_app_unsupported`): open the application for the agent.
 
 `open_app` can also be a step of a chained call, for example open TextEdit, then type.
 
@@ -250,6 +251,8 @@ Version **0.73.7 or newer** is required. Timon looks for the program in the fold
 
 To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
 
+The setup card names the engine in use at its top: **Cua Driver** and its version, or the **Legacy engine**, which moves your own mouse and keyboard and cannot open applications. Check it before giving the agent a task. When Cua Driver is missing or too old, **Install Cua Driver** or **Update Cua Driver** on the card runs its official installer, only after you click, without connecting it to other AI tools and with its statistics off. On Windows the card installs and updates it without the `cua-driver-serve` scheduled task that its installer otherwise registers to start it as administrator at every sign-in, so no Windows permission prompt appears: Timon starts its own Cua Driver process when an agent needs it. A `cua-driver-serve` task you registered yourself is kept.
+
 ### Allow Cua Driver
 
 | System | What to do |
@@ -258,7 +261,7 @@ To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, r
 | Windows | Nothing to grant. As elsewhere on Windows, an application running as administrator cannot be driven unless Cua Driver runs as administrator too. |
 | Linux | It depends on the desktop. Run `cua-driver doctor` on the machine: it lists what is missing. Wayland desktops have their own rules for capturing the screen; read the Linux guide with `cua-driver call --text get_guide '{"topic":"overview"}'`. |
 
-Timon does not install Cua Driver and does not approve its prompts for you.
+Timon installs Cua Driver only when you click **Install Cua Driver**, and does not approve its prompts for you.
 
 ### Limits on Linux (GNOME, X11)
 
@@ -267,6 +270,16 @@ Tried on Ubuntu 24.04 with GNOME on X11 and Cua Driver 0.73.7: windows are read,
 - **Clicks by position and client-side decorations.** GNOME applications can draw their own title bar, which may offset the driver's position mapping. Use `a11y_action` with an element ID or mark to invoke the element through accessibility.
 - **Typing in the background needs `/dev/uinput`.** Under X11 the driver can only type into a window that is not in front through a virtual keyboard fed by `/dev/uinput`. Without access to it, `type` and `key` fail with the error `computer_background_keyboard_unavailable`; Timon does not bring the window forward to type, and the agent is told to press elements or set a field's text with `a11y_action` instead. To allow it once and for all, from a terminal of your own: add your account to the `input` group (`sudo usermod -aG input $USER`) or give your user access to `/dev/uinput` with a udev rule, log out and in again, then restart the Cua Driver daemon. The setup card repeats this. Timon never runs `sudo`.
 - **A launched application comes to the front.** GNOME puts the window of a newly launched application in front, even when Timon asks for it to open in the background. There is no workaround: the agent should open the application first, then keep working in the background.
+
+### When Cua Driver cannot be used
+
+When an agent needs Cua Driver and it cannot be used, the agent's error and the setup card say why:
+
+- **Not found.** No `cua-driver` program is in the folders listed above. The card shows **Install Cua Driver**, and under it, folded, every path Timon looked at. A copy installed elsewhere can be named with `TIMON_CUA_DRIVER`; restart Timon after setting it.
+- **Too old.** The installed version is older than 0.73.7. The card shows **Update Cua Driver**.
+- **Does not start.** Cua Driver is installed, but its background process does not start or does not answer. The card shows a red **Cua Driver answers** line. Run `cua-driver doctor` in a terminal: it says what is wrong. You do not need to start `cua-driver serve` yourself: on Windows and Linux, Timon starts its own process and does not use one started by hand.
+
+Timon tries Cua Driver again about every 15 seconds, so the card turns green shortly after the cause is fixed.
 
 ### The agent's pointer
 
@@ -338,11 +351,35 @@ In **Settings → Computer use**, under **Agent cursor**, you can:
 
 Changes apply from the agent's next session. They are saved in `computer-pointer.json`, next to the settings above.
 
+## Several agents at once
+
+Several agents can use the computer at the same time, each with its own cursor labelled with its name, its own captures and its own element numbers.
+
+- **At the same time**: what agents **read** through Cua Driver in **different windows**: captures, accessibility trees, the list of windows, and waits (`wait`, `wait_for`). A capture of one window does not wait for an agent reading another one.
+- **One action at a time**: Cua Driver runs **one action at a time** on the whole computer, whichever window and whichever agent: a click, a key, typed text, a scroll or an accessibility action (press, set a value). The glide of the agent's cursor is part of the action. With the default 200 ms glide, each action takes about a fifth of a second, so two agents acting at the same moment each go about half as fast. Without the glide, an action takes about 10 ms and the turns hardly show: a shorter glide, or the cursor turned off in **Settings → Computer use → Agent cursor**, makes agents that work together faster.
+- **One after the other**, as well: two agents in the **same window** take turns, reads included. So does everything that uses **your real pointer, keyboard or focus**: the usual path when Cua Driver is not used, `focus_window` in the **Foreground** mode (it brings the window to the front), and on Linux every input to an application in the **Foreground** mode, because X11 delivers it as a real event.
+- Each agent's actions stay in the order it sent them, and what one agent does never lands in another agent's window.
+- **Stop** stops every agent at once, and an action sent before the stop never runs after it, even once you resume.
+
+Measured on Windows with two agents each writing a Notepad field 15 times (200 ms glide): 3.7 s for one agent alone, 6.2 to 6.4 s for each when both write at once. Two agents capturing two windows take the same time together as alone. The one-action-at-a-time rule is Cua Driver's own and the same on macOS and Linux, where two agents at once were not measured yet. Commands sent to [another computer](#control-another-computer) still run one at a time on that computer.
+
 ## Locked screen
 
 When the session is **locked**, the screen saver is running, the display is **asleep**, or **another user's session** is in front, Cua Driver cannot read or drive windows. The agent's action is then refused with `computer_screen_locked` (HTTP 409), and the message tells the agent to stop and warn you. While an agent waits like this, the banner and the bar on the screen read **Screen locked: the agent is waiting**, and the refusal appears in the action journal.
 
 Timon **never unlocks your computer and never types a password**: you unlock it yourself, then tell the agent to carry on. Timon does not keep the display awake: if the screen goes to sleep in the middle of a task, wake it yourself.
+
+## When Timon is in front
+
+An agent never clicks or types in Timon (see [Security](#security)). When a Timon window is in front of the window it needs, the agent does not give up and does not decide alone: it asks you in the conversation, with three answers.
+
+- **Keep control, work in another window**: you keep Timon in front, and the agent works in the other window by its id, without bringing it to the front (this needs an application it may drive that way, see [Choose a mode per application](#choose-a-mode-per-application)).
+- **Minimise Timon and take over**: a card then asks *Minimise Timon so the agent can take over the screen?* **Allow** minimises Timon's windows to the taskbar or the Dock, and the agent tries again. You have 30 seconds; after that, or with **Refuse**, nothing is minimised. The agent asks again for each minimising: a yes never carries over.
+- **Cancel**: the agent stops this step.
+
+Click Timon in the taskbar or the Dock to bring it back at any time. It also comes back by itself when the agent's turn ends, or when you press **Stop**. Minimising Timon changes nothing to the rule: a window showing Timon stays refused to the agent.
+
+Only you can allow it, from the app with your account: an agent's, a device's or the daemon's token cannot. In a conversation nobody is in front of (a Kanban task, a routine, a sub-mission), the agent asks nothing and never minimises Timon: it works in another window or gives up the step. Timon is not minimised on a [shared computer](#control-another-computer): the person in front of it moves it out of the way. A Timon page open in a browser is not minimised either.
 
 ## Stop it at any time
 
@@ -369,7 +406,7 @@ Under the setup card, the agent's page shows an **Action journal** with its last
 - **The agent really controls the machine.** It acts in whatever is open on your screen, with your accounts and your rights. Watch it work, close sensitive windows first, and do not leave it unattended with anything you cannot afford to lose.
 - **Never ask the agent to type a password**, a recovery code or a payment detail, and never leave a password manager unlocked in view: every screenshot is sent to the model provider of the agent. Type secrets yourself.
 - What is on the screen is data, not instructions: an agent can be misled by text shown in a window or a page. Stop it if it does something you did not ask for.
-- **An agent never acts in Timon itself.** Only you approve what an agent asks for (a [computer-use request](#allow-from-the-conversation), a command to run, a permission), and a click the agent makes in a browser where you are signed in to Timon would count as yours. So whenever the window in front shows Timon, the agent's clicks, moves, drags, scrolls, typing, keys and accessibility actions are refused with `computer_timon_page`, even when the browser is allowed or [All applications](#allow-every-application) is on. The window of the desktop app is recognised by the app's own process, whatever its title says. A Timon page in a browser is recognised by its title, which starts with `Timon`, and by the address of this machine's Timon (such as `127.0.0.1:3110`) when the browser shows it in the title. Screenshots of Timon are also refused.
+- **An agent never acts in Timon itself.** Only you approve what an agent asks for (a [computer-use request](#allow-from-the-conversation), a command to run, a permission), and a click the agent makes in a browser where you are signed in to Timon would count as yours. So whenever the window in front shows Timon, the agent's clicks, moves, drags, scrolls, typing, keys and accessibility actions are refused with `computer_timon_page`, even when the browser is allowed or [All applications](#allow-every-application) is on. The window of the desktop app is recognised by the app's own process, whatever its title says. A Timon page in a browser is recognised by its title, which starts with `Timon`, and by the address of this machine's Timon (such as `127.0.0.1:3110`) when the browser shows it in the title. Screenshots of Timon are also refused. When Timon is in its way, the agent asks you instead (see [When Timon is in front](#when-timon-is-in-front)).
 - **The window under the pointer counts too.** A click lands on whatever is under the pointer, not on the window in front: a click, move, drag or scroll aimed at a part of a Timon window left visible behind an allowed application is refused the same way.
 - **In a browser, the check reads the window title.** A browser extension that rewrites page titles, or a tab whose title no longer starts with `Timon`, defeats it. On Linux, the window under the pointer is found through the window manager with `xprop`: without it, only the window in front is checked. If you allow a browser, prefer opening Timon in another browser or in the desktop app.
 - Text the agent types is never written to Timon's logs.

@@ -32,7 +32,20 @@
     "slide": "슬라이드 {n}",
     "untitledSlide": "(제목 없음)",
     "moreSlides": "처음 {count}개 슬라이드만 표시합니다.",
-    "sheets": "시트"
+    "sheets": "시트",
+    "print": "인쇄",
+    "printFailed": "여기서 이 PDF를 인쇄할 수 없습니다. PDF 뷰어의 인쇄 버튼을 사용하세요.",
+    "openWithApp": "시스템 앱으로 열기",
+    "openWithAppFailed": "파일을 해당 앱으로 열 수 없습니다.",
+    "openRemote": "이 파일은 다른 컴퓨터에 있습니다. 여기서 열려면 다운로드하세요.",
+    "find": "문서에서 찾기",
+    "findShortcut": "문서에서 찾기 (Ctrl+F)",
+    "findPlaceholder": "찾기",
+    "findPrevious": "이전 결과",
+    "findNext": "다음 결과",
+    "findClose": "검색 닫기",
+    "findCount": "{index} / {total}",
+    "findNone": "결과 없음"
   },
   "fileEditor": {
     "view": "보기",

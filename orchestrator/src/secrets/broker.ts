@@ -19,7 +19,7 @@ import { dbApi, type SecretWithGrants } from '../db.js';
 import { isSealed, open } from './box.js';
 import { requireMasterKey } from './key.js';
 import { isHostAllowed, parseBrokerSpec, renderInjectedHeader, type BrokerHttpSpec } from './broker-spec.js';
-import { resolveBrokerSecret } from './resolve.js';
+import { expiredFor, resolveBrokerSecret } from './resolve.js';
 import { boundRequestedSecret, type BoundSecret } from './requests.js';
 import { prepareBrokerUpload, type BrokerMultipart } from './broker-upload.js';
 import { MissionUploadError, type MissionUploadScope } from '../host/mission-upload.js';
@@ -176,9 +176,16 @@ export async function brokerHttpCall(
     name: request.identity,
     agent: caller.agent,
     project: caller.project,
+    now: at,
     secrets: all,
   });
   if (!resolved) {
+    // It lapsed: the mission WAS entitled to it, so say that rather than "no grant".
+    const lapsed = expiredFor({ name: request.identity, mode: 'broker', agent: caller.agent, project: caller.project, now: at, secrets: named });
+    if (lapsed.length > 0) {
+      journal(mostRecent(named.filter((s) => lapsed.some((l) => l.id === s.id))).id, 'denied', 'expired');
+      throw new BrokerDeniedError('no-grant', `\`${request.identity}\` has expired`);
+    }
     // The identity exists but this mission is not entitled to it: that IS an
     // access attempt on a known secret, and it belongs in its journal.
     journal(mostRecent(named).id, 'denied', 'no grant for this mission');
@@ -372,9 +379,24 @@ export function brokerGitCredential(
   // carried by the matching rows, resolved one by one so several git identities
   // on distinct hosts do not shadow each other.
   for (const name of new Set(matching.map((s) => s.name))) {
-    const resolved = resolveBrokerSecret({ name, agent: caller.agent, project: caller.project, secrets: all });
+    const resolved = resolveBrokerSecret({ name, agent: caller.agent, project: caller.project, now: at, secrets: all });
     const secret = resolved ? matching.find((s) => s.id === resolved.id) : undefined;
-    if (!secret) continue;
+    if (!secret) {
+      const lapsed = expiredFor({ name, mode: 'broker', agent: caller.agent, project: caller.project, now: at, secrets: matching.filter((s) => s.name === name) });
+      if (lapsed.length > 0) {
+        dbApi.recordSecretAccess({
+          secret_id: lapsed[0]!.id,
+          name,
+          mission_id: caller.missionId ?? null,
+          agent: caller.agent ?? null,
+          kind: 'broker',
+          outcome: 'denied',
+          detail: 'expired',
+          at,
+        });
+      }
+      continue;
+    }
     const spec = parseBrokerSpec(secret.broker_spec ?? '');
     let password: string;
     try {
