@@ -41,17 +41,26 @@ const LEGACY_LIBRARIAN = 'TIMON.librarian';
  * It was hard-coded to `TIMON.librarian`. An install whose librarian was
  * called anything else simply got no doc task, with a warning naming an agent
  * the user had never heard of.
+ *
+ * Never another project's librarian (TODO #1383): a lone librarian used to
+ * document every project's tasks, crossing the project boundary an account's
+ * work is kept behind. With nobody on the project and no project-less
+ * librarian, the task gets no doc, as for an install with no librarian.
  */
-function librarianFor(slug: string | null): string | null {
+export function librarianFor(slug: string | null, opts: { strict?: boolean } = {}): string | null {
   const librarians = listAgents().filter((a) => a.role === 'librarian');
   const onProject = slug
     ? librarians.find((a) => a.project?.toLowerCase() === slug.toLowerCase())
     : undefined;
   if (onProject) return onProject.name;
+  // A `strict_agent` chain stays with the agents of its own project.
+  if (opts.strict) return null;
   const global = librarians.filter((a) => !a.project);
   if (global.length === 1) return global[0]!.name;
-  if (librarians.length === 1) return librarians[0]!.name;
-  return existsSync(agentDir(LEGACY_LIBRARIAN)) ? LEGACY_LIBRARIAN : null;
+  if (!existsSync(agentDir(LEGACY_LIBRARIAN))) return null;
+  let legacyProject: string | null = null;
+  try { legacyProject = loadConfig(LEGACY_LIBRARIAN).project ?? null; } catch { return null; }
+  return !legacyProject || legacyProject.toLowerCase() === slug?.toLowerCase() ? LEGACY_LIBRARIAN : null;
 }
 
 /**
@@ -273,9 +282,11 @@ export async function maybeCreateDocTask(task: TaskRow): Promise<void> {
   const cfg = loadConfig(task.agent_name);
   const projectSlug = taskProjectSlug(task, cfg);
 
-  const librarian = librarianFor(projectSlug);
+  const librarian = librarianFor(projectSlug, { strict: task.strict_agent === 1 });
   if (!librarian) {
-    console.warn('[doc-task] no agent holds the librarian role — skip');
+    console.warn(task.strict_agent === 1
+      ? `[doc-task] strict agent task: no agent of project ${projectSlug ?? '(none)'} holds the librarian role — skip`
+      : `[doc-task] no agent holds the librarian role on project ${projectSlug ?? '(none)'} or across projects — skip`);
     return;
   }
 
@@ -305,6 +316,7 @@ export async function maybeCreateDocTask(task: TaskRow): Promise<void> {
     // A silent task's chain stays silent: its doc would otherwise report up
     // the very thread the trigger kept out of it.
     silentReturn: task.silent_return === 1,
+    strictAgent: task.strict_agent === 1,
   });
 
   console.log(`[doc-task] created doc task ${docTaskId} ← task ${task.id} (${task.type}: ${task.title})`);

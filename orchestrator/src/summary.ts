@@ -828,6 +828,8 @@ export async function forkMission(opts: {
       reasoningEffort: opts.reasoningEffort ?? null,
       ownerUserId: src.owner_user_id ?? null,
       title: opts.title ?? null,
+      // Before its first launch: `forked_from` is only written after it.
+      remoteOrigin: dbApi.missionRemoteOrigin(opts.sourceMissionId),
     },
   );
   dbApi.setForkedFrom(newMissionId, opts.sourceMissionId);

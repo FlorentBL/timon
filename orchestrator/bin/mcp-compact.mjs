@@ -10,7 +10,9 @@
  *
  * In it every tool is still listed, under its own name (the per-tool permission rules keep working), with a
  * short description and a pared-down schema: types, enums, required fields and nesting stay; descriptions of
- * parameters, bounds, patterns, defaults and `additionalProperties` go. A schema without its descriptions alone
+ * parameters, bounds, patterns, defaults and `additionalProperties` go. The `timon` server, which has
+ * `tool_help`, goes one step further: a parameter keeps its name and type, and what an object or a list of
+ * objects holds is read with `tool_help` (`shallow`). A schema without its descriptions alone
  * already weighs about 44 KB for the four servers, so the descriptions get what is left. What a tool does does
  * not change, and the daemon still validates every argument. The full manual stays in the normal catalogue,
  * which `tool_help` reads back for one tool of the `timon` server.
@@ -28,7 +30,7 @@ export function compactRequested(env = process.env) {
  * A schema reduced to what a model needs to build a valid call. A union (`anyOf`, `oneOf`) becomes the union of
  * its branch types: its branches only differ by an enum or a pattern, which the daemon checks.
  */
-export function compactSchema(schema) {
+export function compactSchema(schema, { shallow = false, depth = 0 } = {}) {
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return schema;
   const branches = schema.anyOf ?? schema.oneOf;
   if (Array.isArray(branches)) {
@@ -38,12 +40,15 @@ export function compactSchema(schema) {
   const out = {};
   if ('type' in schema) out.type = schema.type;
   if (Array.isArray(schema.enum)) out.enum = schema.enum;
+  // A shallow schema stops at the tool's own parameters: the fields of an object parameter, and of the
+  // objects a list holds, are the manual's (`tool_help`). A list still says what it is a list of.
+  const inner = { shallow, depth: depth + 1 };
   // `properties: {}` says nothing a bare `type: object` does not: a tool with no argument drops it.
-  if (schema.properties && typeof schema.properties === 'object' && Object.keys(schema.properties).length) {
-    out.properties = Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, compactSchema(value)]));
+  if (!(shallow && depth > 0) && schema.properties && typeof schema.properties === 'object' && Object.keys(schema.properties).length) {
+    out.properties = Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, compactSchema(value, inner)]));
     if (Array.isArray(schema.required) && schema.required.length) out.required = schema.required;
   }
-  if (schema.items) out.items = compactSchema(schema.items);
+  if (schema.items) out.items = compactSchema(schema.items, inner);
   return out;
 }
 
@@ -59,25 +64,28 @@ function firstSentence(text) {
  * One tool in its compact form. `entry` is its line of the server's table: the short description, or
  * `{ d, p }` with the descriptions of the few top-level parameters a model cannot guess.
  */
-export function compactTool(tool, entry) {
+export function compactTool(tool, entry, { shallow = false } = {}) {
   const short = typeof entry === 'string' ? { d: entry } : entry ?? { d: firstSentence(tool.description) };
-  const inputSchema = compactSchema(tool.inputSchema ?? { type: 'object', properties: {} });
+  const inputSchema = compactSchema(tool.inputSchema ?? { type: 'object', properties: {} }, { shallow });
   for (const [key, text] of Object.entries(short.p ?? {})) {
     if (inputSchema.properties?.[key]) inputSchema.properties[key] = { ...inputSchema.properties[key], description: text };
   }
   return { name: tool.name, ...(tool.title ? { title: tool.title } : {}), description: short.d, inputSchema };
 }
 
-/** A server's whole list in its compact form, in the same order. */
-export function compactTools(tools, table) {
-  return tools.map((tool) => compactTool(tool, Object.hasOwn(table, tool.name) ? table[tool.name] : undefined));
+/**
+ * A server's whole list in its compact form, in the same order. `shallow` is for a server that also lists
+ * `tool_help`: only there can a model read back what a shallow schema leaves out.
+ */
+export function compactTools(tools, table, { shallow = false } = {}) {
+  return tools.map((tool) => compactTool(tool, Object.hasOwn(table, tool.name) ? table[tool.name] : undefined, { shallow }));
 }
 
 /** Only in the compact catalogue of the `timon` server: the normal definition of one of its tools. */
 export const TOOL_HELP = {
   name: 'tool_help',
   title: 'Read a tool\'s full help',
-  description: 'Full description and schema of a timon tool. Read it before a call whose fields are unclear.',
+  description: 'Full schema and examples for a tool. Read it before filling an object or a list of objects.',
   inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
 };
 
@@ -124,8 +132,8 @@ export const TIMON_COMPACT = {
   trigger_remove: 'Delete a trigger.',
   memory_rule_add: 'Memorise a rule durably: one actionable sentence.',
   memory_rule_list: 'List memory rules.',
-  docs_search: 'Search the Timon documentation.',
-  docs_read: 'Read a Timon documentation page.',
+  docs_search: 'Search local Timon docs.',
+  docs_read: 'Read a Timon docs page.',
   mission_search: 'Search past missions.',
   trace_get: 'Read a trace.',
   workflow_list: 'List workflows.',
@@ -146,9 +154,9 @@ export const TIMON_COMPACT = {
   project_update: 'Edit a project.',
   project_demo_create: 'Create the demo project.',
   workspace_list: 'List workspaces.',
-  timon_http_call: 'HTTP call under a vault secret you never see.',
+  timon_http_call: 'Broker HTTP with a vault secret. For files see tool_help.',
   secret_create: 'Deposit a new secret.',
-  secret_request: 'Ask the user for a secret on a masked card. Never in the chat.',
+  secret_request: 'Request a secret through a masked card.',
   agent_update: 'Update an agent; only the fields passed change.',
   agent_set_look: 'Change an agent\'s mascot look.',
   agent_delete: 'Delete an agent.',

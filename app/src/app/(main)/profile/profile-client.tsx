@@ -26,6 +26,7 @@ import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/image-upload';
 import { LogoCropDialog, type LogoCropSource } from '@/components/logo-crop-dialog';
 import type { PublicUser } from '@/lib/auth';
 import { t } from '@/lib/i18n';
+import { confirmEmailLink } from '@/lib/confirm-email-link';
 import { LicenseSection } from './license-section';
 import { ConfirmEmailRow } from './confirm-email-row';
 import { AgencyOfferRow } from '@/components/settings/agency-offer-row';
@@ -232,7 +233,7 @@ function EmailSection({ user, unverified }: { user: PublicUser; unverified: bool
         return;
       }
       const body = await response.json() as { token: string };
-      setLink(`${window.location.origin}/confirm-email/${encodeURIComponent(body.token)}`);
+      setLink(confirmEmailLink(window.location.origin, body.token));
       setPassword('');
       toast.success(t('profile.emailRequested'));
     } catch (error) {

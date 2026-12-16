@@ -16,6 +16,8 @@ export const NOTES_MAX: number;
 export const ENVELOPE_MAX: number;
 export const CLOCK_SKEW_MS: number;
 export const DEFAULT_VALID_DAYS: number;
+export const REQUIRED_ARTIFACT_KEYS: readonly ArtifactKey[];
+export function missingArtifactKeys(artifacts: object): ArtifactKey[];
 export function isVersion(value: unknown): boolean;
 export function isPrerelease(version: string): boolean;
 export function compareVersions(a: string, b: string): -1 | 0 | 1;

@@ -1,0 +1,15 @@
+research_task:
+  description: Research {topic} and list the main trends.
+  expected_output: A list of five trends with one source each.
+  agent: market_researcher
+
+report_task:
+  description: Write the report from the research.
+  expected_output: A two-page report in Markdown.
+  agent: report_writer
+  context: [research_task]
+
+review_task:
+  description: Check the report for errors.
+  expected_output: A list of corrections.
+  agent: proofreader

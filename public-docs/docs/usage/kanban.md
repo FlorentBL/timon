@@ -153,6 +153,10 @@ For `research` tasks, Timon uses the project's **Research** role. If Timon creat
 
 An agent pinned to the role for the project (`timon project set-role <project> <type> <agent>`) comes first: it runs every task of that type, whichever agent the task names. When a task runs under another agent than the one it names, its card shows the agent that runs it, its picture and its model, with **assigned to** and the agent the task names underneath; hover it for the reason (role pinned for the project, agent of another project or holding another role, orchestrator). A task still waiting already shows the agent it will be handed to, and the task form says **Will be run by** under the agent field. Once the task has run, the card shows the agent and the model its mission really used, and its **mission** link opens that agent's chat. The other places that list tasks say the same: the **Tasks** widget, each box of the series graph and the linked tasks of a TO DO idea name the agent that runs the task and its model, with the same reason on hover. Creating such a task still works: `kanban_add` and `timon task create` answer with a warning naming the agent that will run it. The daemon log says it too, for example `task … → mission … (acme.coder) (resolved from acme.builder-ui: the coder role is pinned to acme.coder in roles.json)`.
 
+When a task runs under another agent than the one it names, its extra tools, MCP servers and skills are checked again against the agent that runs it, whoever created the task. If they would give that agent more than it holds, the task is blocked with that reason: remove the extras, or grant them to that agent, then retry the task. Just before a task starts, Timon also checks that the agent running it does not belong to another project; an agent with no project, such as the main agent, passes.
+
+A task created with `strict_agent: true` on `POST /api/tasks`, and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is an orchestrator or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
+
 An agent Timon creates this way runs on the backend and model of the orchestrator that created the task, so a mission on Codex gets Codex agents. Without that information it is a Claude agent. A task created by an orchestrator that is not on Claude, with no backend or model of its own, takes the orchestrator's backend and model, unless the series, the project's role, or the agent itself sets one. An account that may not choose a backend itself (no privileged-config permission) never gets one this way: its tasks run on the agent's own backend. The same account cannot name such a backend as a task's fallback or in a series' models and fallbacks either: only a backend that asks you before each tool use, or a remote one, is accepted there, and `none` (no fallback) always is.
 
 On Windows, Timon accepts both `D:\Vault` and `d:/Vault` as spellings of the same project folder when you assign an agent to a project role.
@@ -184,6 +188,29 @@ the choice is remembered in your browser.
 
 Each waiting task names the agent that will run it and the model it will run
 on; clicking it opens that agent's chat, where its mission will appear.
+
+## Share a project's board
+
+With several accounts, each person sees their own cards and ideas. When the
+plugin that serves your team shares projects
+([Several accounts](multi-user.md#shared-projects)), a project's cards, ideas
+and pipelines belong to the project instead: every member of the project sees
+them, whoever created them, and what they may do depends on their role there.
+
+| Role | On the project's cards, ideas and pipelines |
+| --- | --- |
+| Reader | Sees them; changes nothing |
+| Contributor | Also creates, edits, closes and deletes them, starts and retries cards, promotes ideas, runs pipelines |
+| Manager | Also records a merge or a review verdict |
+
+A card or an idea keeps its author. One with no project stays private to its
+author. Projects you are not a member of stay out of sight: their cards, ideas
+and pipelines are not listed, and a refused action never names them.
+
+A card runs where its agent works. Starting a card on an agent of another
+project (creating it, retrying it, sending it back to the queue or handing it
+to that agent) therefore needs the Contributor role on both projects: the
+card's and the agent's.
 
 ## Keep ideas in TO DO
 
@@ -396,6 +423,8 @@ When a task's branch was merged elsewhere (a pull request merged on GitHub, a me
 A `code` task can also be **Done** without its merge: its review or its merge never came, and its pull request was merged on GitHub. Its card then offers **merged?** among its actions: the commit you give is recorded on the task, which stays done, and the tasks that depend on it start.
 
 From a terminal, `timon task mark-merged TASK_ID --sha SHA [--comment TEXT]` does the same for a blocked task or a done one.
+
+A pull request merged with **squash** leaves no commit of the task's branch in the base. Timon accepts it all the same when merging the branch into the base would change nothing, that is when the base already holds everything the branch changed; a branch with a commit the squash did not carry, or whose empty history changes nothing, is still refused. The same check lets the automatic cleanup reclaim the worktree and branch of such a task.
 
 Timon refuses a commit that your local copy of the repository has and that is not in the task's base branch. A commit it does not have yet (a pull request merged on GitHub and not fetched) is accepted and noted as not verified in the task's comment.
 

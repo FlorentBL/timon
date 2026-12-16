@@ -23,6 +23,7 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'NO_PROXY', 'no_proxy']) delete process.env[name];
 
 await import('../../tests/helpers/paid-license.js');
+await import('../../tests/helpers/trusted-members.js');
 await import('../../tests/helpers/claude-provider.js');
 const { getHost } = await import('../host/index.js');
 const { spawnAgent, upsertAgent, missionEnv } = await import('../agent.js');

@@ -35,7 +35,7 @@ const PLUGIN_ID = 'acme-sync';
 function member(name: string, withPlugin: boolean) {
   const user = createTestAccount(dbApi, { email: `${name}@example.com`, name, passwordHash: hashPasswordSync(`${name}-secret`), isSuperadmin: false });
   if (withPlugin) {
-    grantTestPermissions(dbApi, user.id, [`plugin:${PLUGIN_ID}`]);
+    grantTestPermissions(dbApi, user.id, [`plugin:${PLUGIN_ID}`, 'kanban:write']);
   }
   return user;
 }

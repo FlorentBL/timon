@@ -11,7 +11,9 @@ import { z } from 'zod';
 import { AGENT_DOC_MAX_BYTES, canonicalAgentName, deleteDoc, deleteMemory, getAgent, listDocs, listMemory, readDoc, readMemory, writeDoc, writeMemory } from '../../agent.js';
 import { dbApi } from '../../db.js';
 import { delegatingAgent } from '../../delegation-guard.js';
-import { rejectIfDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
+import { rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
+import { placeVisibility, type SharedPlace } from '../../users/agent-access.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { promptRewriteRefusal, rejectOverride } from '../../users/privileged-overrides.js';
 import { scopedDb } from '../../users/scoped-db.js';
@@ -78,6 +80,23 @@ function requestActor(req: Request): { kind: string; id: string | null } {
   const agent = delegatingAgent(req);
   if (agent) return { kind: 'agent', id: agent };
   return req.auth?.user ? { kind: 'user', id: req.auth.user.id } : { kind: 'manual', id: null };
+}
+
+/** Whether the caller may see a memory row, by project sharing. */
+function visibleToCaller(req: Request, place: SharedPlace): boolean {
+  const sees = placeVisibility(viewerFromRequest(req));
+  return sees === null || sees(place);
+}
+
+/**
+ * A rule write lands on a project or one of its agents: the caller's role
+ * there must allow `edit`. The answer is the gate's: 404 when the caller may
+ * not see that project, 403 `project_role_denied` when its role is too low.
+ * True when the answer is sent.
+ */
+function rejectIfRuleTargetDenied(req: Request, res: Response, place: { project?: unknown; agent?: unknown }): boolean {
+  if (typeof place.project === 'string' && place.project && rejectIfProjectDenied(req, res, place.project, 'edit')) return true;
+  return typeof place.agent === 'string' && place.agent !== '' && rejectIfAgentDenied(req, res, place.agent, 'edit');
 }
 
 export function registerRoutes(app: Router): void {
@@ -207,7 +226,9 @@ export function registerRoutes(app: Router): void {
       }
       if (!Number.isInteger(id)) { res.status(400).json(apiError('proposal_id_invalid', 'invalid proposal id')); return; }
       const p = scopedDb(viewerFromRequest(req)).getProposal(id);
-      if (!p) { res.status(404).json(apiError('proposal_not_found', 'proposal not found')); return; }
+      // A proposal about a project the caller may not see answers like a missing one.
+      if (!p || !visibleToCaller(req, p)) { res.status(404).json(apiError('proposal_not_found', 'proposal not found')); return; }
+      if (rejectIfRuleTargetDenied(req, res, p)) return;
       const status = action === 'accept' ? 'accepted' : 'rejected';
       const changed = p.status === 'pending';
       if (changed) dbApi.decideProposal(id, status);
@@ -226,7 +247,9 @@ export function registerRoutes(app: Router): void {
       }
       if (!Number.isInteger(id)) { res.status(400).json(apiError('proposal_id_invalid', 'invalid proposal id')); return; }
       const p = scopedDb(viewerFromRequest(req)).getProposal(id);
-      if (!p) { res.status(404).json(apiError('proposal_not_found', 'proposal not found')); return; }
+      // A proposal about a project the caller may not see answers like a missing one.
+      if (!p || !visibleToCaller(req, p)) { res.status(404).json(apiError('proposal_not_found', 'proposal not found')); return; }
+      if (rejectIfRuleTargetDenied(req, res, p)) return;
       const status = action === 'accept' ? 'accepted' : 'rejected';
       const changed = p.status === 'pending';
       if (changed) dbApi.decideProposal(id, status);
@@ -235,6 +258,7 @@ export function registerRoutes(app: Router): void {
   });
 
   app.post('/api/memory/rules', (req, res) => {
+    if (rejectIfRuleTargetDenied(req, res, (req.body ?? {}) as Record<string, unknown>)) return;
     try {
       const rule = addMemoryRule((req.body ?? {}) as Record<string, unknown>, { actor: requestActor(req) });
       res.status(201).json({ ok: true, rule });
@@ -253,7 +277,10 @@ export function registerRoutes(app: Router): void {
       if (typeof req.query.scope === 'string' && req.query.scope) opts.scope = req.query.scope;
       if (typeof req.query.project === 'string' && req.query.project) opts.project = req.query.project;
       if (typeof req.query.agent === 'string' && req.query.agent) opts.agent = req.query.agent;
-      res.json({ rules: dbApi.listRules(opts) });
+      // Project sharing: the rules of a project the caller may not see, or of its agents, are left out.
+      const sees = placeVisibility(viewerFromRequest(req));
+      const rules = dbApi.listRules(opts);
+      res.json({ rules: sees === null ? rules : rules.filter(sees) });
     } catch (err) { res.status(400).json(apiError('memory_rule_refused', (err as Error).message, { detail: (err as Error).message })); }
   });
 
@@ -261,6 +288,9 @@ export function registerRoutes(app: Router): void {
     try {
       const id = Number(req.params.id);
       if (!Number.isInteger(id)) { res.status(400).json(apiError('rule_id_invalid', 'invalid rule id')); return; }
+      const rule = dbApi.getRule(id);
+      if (rule && !visibleToCaller(req, rule)) { res.status(404).json(apiError('rule_not_found', 'rule not found')); return; }
+      if (rule && rejectIfRuleTargetDenied(req, res, rule)) return;
       const removed = removeMemoryRule(id, requestActor(req));
       if (!removed) { res.status(404).json(apiError('rule_not_found', 'rule not found')); return; }
       // `fresh_conversation`: the agents whose next mission starts without their old session.
@@ -273,6 +303,11 @@ export function registerRoutes(app: Router): void {
       const id = Number(req.params.id);
       if (!Number.isInteger(id)) { res.status(400).json(apiError('rule_id_invalid', 'invalid rule id')); return; }
       const b = (req.body ?? {}) as Record<string, unknown>;
+      const rule = dbApi.getRule(id);
+      if (rule && !visibleToCaller(req, rule)) { res.status(404).json(apiError('rule_not_found', 'rule not found')); return; }
+      // Both where the rule is and where the patch moves it must be the caller's to edit.
+      if (rule && rejectIfRuleTargetDenied(req, res, rule)) return;
+      if (rejectIfRuleTargetDenied(req, res, b)) return;
       const patch: Parameters<typeof dbApi.updateRule>[1] = {};
       for (const k of ['scope', 'project', 'agent', 'role', 'kind', 'text', 'tier', 'status'] as const) {
         if (k in b) (patch as Record<string, unknown>)[k] = b[k];
@@ -288,7 +323,9 @@ export function registerRoutes(app: Router): void {
     try {
       const runId = typeof req.query.run === 'string' ? req.query.run : undefined;
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
-      res.json({ audit: dbApi.listMemoryAudit({ runId, limit }) });
+      const sees = placeVisibility(viewerFromRequest(req));
+      const audit = dbApi.listMemoryAudit({ runId, limit });
+      res.json({ audit: sees === null ? audit : audit.filter(sees) });
     } catch (err) { res.status(500).json(apiError('memory_read_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 
@@ -307,7 +344,7 @@ export function registerRoutes(app: Router): void {
 
   app.get('/api/memory/search', (req, res) => {
     try {
-      res.json(searchMemoryHits(String((req.query.q as string) ?? '')));
+      res.json(searchMemoryHits(String((req.query.q as string) ?? ''), undefined, viewerFromRequest(req)));
     } catch (err) {
       res.status(500).json(apiError('memory_search_failed', (err as Error).message, { detail: (err as Error).message }));
     }

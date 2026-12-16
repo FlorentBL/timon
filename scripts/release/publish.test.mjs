@@ -35,15 +35,21 @@ function secrets() {
   };
 }
 
-const INSTALLERS = {
-  linux: (v) => [`Timon-${v}.AppImage`, `timon-desktop_${v}_amd64.deb`],
-  mac: (v) => [`Timon-${v}-arm64.dmg`, `Timon-${v}-arm64.pkg`],
-  windows: (v) => [`Timon Setup ${v}.exe`],
+// One folder per build leg, as release.yml lays them out; electron-builder
+// leaves the x64 macOS and Linux AppImage names unmarked.
+const LEGS = {
+  linux: { os: 'linux', arch: 'x64', names: (v) => [`Timon-${v}.AppImage`, `timon-desktop_${v}_amd64.deb`] },
+  'linux-arm64': { os: 'linux', arch: 'arm64', names: (v) => [`Timon-${v}-arm64.AppImage`, `timon-desktop_${v}_arm64.deb`] },
+  mac: { os: 'mac', arch: 'arm64', names: (v) => [`Timon-${v}-arm64.dmg`, `Timon-${v}-arm64.pkg`] },
+  'mac-x64': { os: 'mac', arch: 'x64', names: (v) => [`Timon-${v}.dmg`, `Timon-${v}.pkg`] },
+  windows: { os: 'windows', arch: 'x64', names: (v) => [`Timon Setup ${v}.exe`] },
 };
-const ARCH = { linux: 'x64', mac: 'arm64', windows: 'x64' };
+const LEG_DIRS = Object.keys(LEGS);
+const INSTALLER_COUNT = Object.values(LEGS).reduce((total, leg) => total + leg.names('0').length, 0);
 
-function writeBuild(input, version, os, { summaryVersion = version, commit = COMMIT, names = INSTALLERS[os](version), checksums = true, extra = [] } = {}) {
-  const dir = join(input, version, os);
+function writeBuild(input, version, legDir, { summaryVersion = version, commit = COMMIT, names = LEGS[legDir].names(version), checksums = true, extra = [], arch = LEGS[legDir].arch } = {}) {
+  const { os } = LEGS[legDir];
+  const dir = join(input, version, legDir);
   mkdirSync(dir, { recursive: true });
   const files = names.map((name) => {
     const bytes = randomBytes(256 + name.length);
@@ -54,7 +60,7 @@ function writeBuild(input, version, os, { summaryVersion = version, commit = COM
   writeFileSync(join(dir, `${names[0]}.blockmap`), blockmap);
   files.push({ name: `${names[0]}.blockmap`, size: blockmap.length, sha256: sha256(blockmap) });
   for (const name of extra) writeFileSync(join(dir, name), randomBytes(64));
-  writeFileSync(join(dir, SUMMARY_FILE), JSON.stringify({ version: summaryVersion, os, arch: ARCH[os], commit, channel: 'stable', files }, null, 2));
+  writeFileSync(join(dir, SUMMARY_FILE), JSON.stringify({ version: summaryVersion, os, arch, commit, channel: 'stable', files }, null, 2));
   if (checksums) writeFileSync(join(dir, 'SHA256SUMS'), files.map((f) => `${f.sha256}  ${f.name}\n`).join(''));
   return { dir, files };
 }
@@ -64,7 +70,7 @@ function workspace(version = '0.1.9-rc.1', options = {}) {
   const input = join(root, 'dist-release');
   const manifests = join(root, 'site');
   mkdirSync(manifests);
-  for (const os of ['linux', 'mac', 'windows']) if (!options.skip?.includes(os)) writeBuild(input, version, os, options[os]);
+  for (const leg of LEG_DIRS) if (!options.skip?.includes(leg)) writeBuild(input, version, leg, options[leg]);
   return { root, input, manifests, version, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -161,11 +167,17 @@ async function refused(w, pattern, options = {}) {
 test('an OS missing, a wrong digest, or versions that differ stop the run before any write', async (t) => {
   const s = secrets();
   const cases = [
-    ['an OS missing', () => workspace('0.1.9', { skip: ['mac'] }), /lacks mac/],
+    ['an OS missing', () => workspace('0.1.9', { skip: ['mac'] }), /lacks mac \(/],
+    ['the Mac Intel build missing', () => workspace('0.1.9', { skip: ['mac-x64'] }), /lacks mac-x64/],
+    ['the Linux ARM build missing', () => workspace('0.1.9', { skip: ['linux-arm64'] }), /lacks linux-arm64/],
+    ['a Mac Intel build filed as the Apple Silicon one', () => workspace('0.1.9', { mac: { arch: 'x64' } }), /mac: build-summary\.json describes x64, not arm64/],
+    ['a Linux ARM build filed as the x64 one', () => workspace('0.1.9', { 'linux-arm64': { arch: 'x64' } }), /linux-arm64: build-summary\.json describes x64, not arm64/],
+    ['a summary with no architecture', () => workspace('0.1.9', { 'mac-x64': { arch: null } }), /mac-x64: build-summary\.json describes no architecture, not x64/],
     ['a different version', () => workspace('0.1.9', { windows: { summaryVersion: '0.1.8' } }), /versions differ: expected 0\.1\.9, found windows 0\.1\.8/],
     ['another commit', () => workspace('0.1.9', { linux: { commit: 'b'.repeat(40) } }), /different commits/],
     ['an installer not in the summary', () => workspace('0.1.9', { linux: { extra: ['Timon-0.1.9-arm64.AppImage'] } }), /not listed in build-summary\.json/],
-    ['no pkg for the macOS installer', () => workspace('0.1.9', { mac: { names: ['Timon-0.1.9-arm64.dmg'] } }), /mac: no pkg installer/],
+    ['no pkg for the macOS installer', () => workspace('0.1.9', { mac: { names: ['Timon-0.1.9-arm64.dmg'] } }), /lacks the installers mac-arm64-pkg;/],
+    ['no deb for Linux ARM', () => workspace('0.1.9', { 'linux-arm64': { names: ['Timon-0.1.9-arm64.AppImage'] } }), /lacks the installers linux-arm64-deb;/],
   ];
   for (const [name, make, pattern] of cases) {
     await t.test(name, async () => {
@@ -223,7 +235,10 @@ test('publishes an rc as a prerelease, then a final into both channels; the mani
     assert.equal(release.make_latest, 'false', 'an rc never becomes the latest release');
     assert.equal(github.tags['v0.1.9-rc.1'], COMMIT);
     assert.ok(github.calls.indexOf(`POST api.github.com/repos/${REPO}/releases`) < github.calls.findIndex((c) => c.startsWith('PATCH')));
-    assert.deepEqual(github.uploads.sort(), ['Timon-0.1.9-rc.1-arm64.dmg', 'Timon-0.1.9-rc.1-arm64.pkg', 'Timon-0.1.9-rc.1.AppImage', 'Timon.Setup.0.1.9-rc.1.exe', INSTALL_RELEASES_FILE, RELEASES_FILE, 'timon-desktop_0.1.9-rc.1_amd64.deb']);
+    assert.deepEqual(github.uploads.sort(), [
+      'Timon-0.1.9-rc.1-arm64.AppImage', 'Timon-0.1.9-rc.1-arm64.dmg', 'Timon-0.1.9-rc.1-arm64.pkg', 'Timon-0.1.9-rc.1.AppImage', 'Timon-0.1.9-rc.1.dmg', 'Timon-0.1.9-rc.1.pkg',
+      'Timon.Setup.0.1.9-rc.1.exe', INSTALL_RELEASES_FILE, RELEASES_FILE, 'timon-desktop_0.1.9-rc.1_amd64.deb', 'timon-desktop_0.1.9-rc.1_arm64.deb',
+    ]);
     assert.match(out, /created v0\.1\.9-rc\.1 as a draft/);
 
     const text = readFileSync(join(w.manifests, RELEASES_FILE), 'utf8');
@@ -235,7 +250,13 @@ test('publishes an rc as a prerelease, then a final into both channels; the mani
     const beta = payload.channels.beta;
     assert.equal(beta.notes, '### Fixed\n- Next fix.', 'an rc carries the Unreleased section of its commit');
     assert.equal(beta.notesUrl, 'https://docs.timon-ai.com/changelog');
-    assert.deepEqual(Object.keys(beta.artifacts).sort(), ['linux-x64-appimage', 'linux-x64-deb', 'mac-arm64-dmg', 'mac-arm64-pkg', 'win-x64-nsis']);
+    assert.deepEqual(Object.keys(beta.artifacts).sort(), [
+      'linux-arm64-appimage', 'linux-arm64-deb', 'linux-x64-appimage', 'linux-x64-deb', 'mac-arm64-dmg', 'mac-arm64-pkg', 'mac-x64-dmg', 'mac-x64-pkg', 'win-x64-nsis',
+    ]);
+    // Each architecture's key points at that architecture's own file, never another's.
+    for (const [key, name] of [['mac-x64-pkg', 'Timon-0.1.9-rc.1.pkg'], ['mac-arm64-pkg', 'Timon-0.1.9-rc.1-arm64.pkg'], ['linux-arm64-deb', 'timon-desktop_0.1.9-rc.1_arm64.deb'], ['linux-x64-deb', 'timon-desktop_0.1.9-rc.1_amd64.deb']]) {
+      assert.equal(beta.artifacts[key].name, name, key);
+    }
     const exe = readFileSync(join(w.input, '0.1.9-rc.1', 'windows', 'Timon Setup 0.1.9-rc.1.exe'));
     assert.deepEqual(beta.artifacts['win-x64-nsis'], {
       name: 'Timon.Setup.0.1.9-rc.1.exe', url: `https://github.com/${REPO}/releases/download/v0.1.9-rc.1/Timon.Setup.0.1.9-rc.1.exe`, size: exe.length, sha256: sha256(exe),
@@ -267,12 +288,12 @@ test('--draft uploads and keeps the release a draft without a manifest; the next
     const { result, out } = await run(w, ['--draft'], { env: s.env, github });
     assert.equal(result.published, false);
     assert.equal(github.releases[0].draft, true);
-    assert.equal(github.uploads.length, 5);
+    assert.equal(github.uploads.length, INSTALLER_COUNT);
     assert.deepEqual(readdirSync(w.manifests), []);
     assert.match(out, /stays a draft: no manifest written/);
     const { result: second, out: again } = await run(w, [], { env: s.env, github });
     assert.equal(second.published, true);
-    assert.deepEqual(github.uploads.slice(5), [INSTALL_RELEASES_FILE, RELEASES_FILE], 'no installer uploaded twice; the lists come with the publication');
+    assert.deepEqual(github.uploads.slice(INSTALLER_COUNT), [INSTALL_RELEASES_FILE, RELEASES_FILE], 'no installer uploaded twice; the lists come with the publication');
     assert.equal(github.releases[0].draft, false);
     assert.match(again, /already uploaded/);
     assert.deepEqual(readdirSync(w.manifests).sort(), [INSTALL_RELEASES_FILE, RELEASES_FILE]);
@@ -288,7 +309,7 @@ test('--draft goes without the manifest keys; a published release still needs th
     const { result, out } = await run(w, ['--draft'], { env: keyless, github });
     assert.equal(result.published, false);
     assert.equal(github.releases[0].draft, true);
-    assert.equal(github.uploads.length, 5);
+    assert.equal(github.uploads.length, INSTALLER_COUNT);
     assert.deepEqual(readdirSync(w.manifests), []);
     assert.match(out, /a draft run signs no manifest/);
     assert.doesNotMatch(out, /\[dry-run\]/);
@@ -297,7 +318,7 @@ test('--draft goes without the manifest keys; a published release still needs th
     // The approved run publishes the keyless draft without uploading again.
     const { result: second } = await run(w, [], { env: s.env, github });
     assert.equal(second.published, true);
-    assert.deepEqual(github.uploads.slice(5), [INSTALL_RELEASES_FILE, RELEASES_FILE]);
+    assert.deepEqual(github.uploads.slice(INSTALLER_COUNT), [INSTALL_RELEASES_FILE, RELEASES_FILE]);
 
     const published = fakeGithub({ releases: [{ id: 7, tag_name: 'v0.1.9', draft: false, prerelease: false, assets: [] }], tags: { 'v0.1.9': COMMIT } });
     await assert.rejects(run(w, ['--draft'], { env: keyless, github: published }), /already published: its manifests need/);
@@ -441,7 +462,7 @@ test('a draft’s lists from an earlier run are replaced; a release published by
     byHand.releases[0].draft = false;
     byHand.tags['v0.1.9'] = COMMIT;
     const { out } = await run(w, [], { env: s.env, github: byHand });
-    assert.deepEqual(byHand.uploads.slice(5), [INSTALL_RELEASES_FILE, RELEASES_FILE]);
+    assert.deepEqual(byHand.uploads.slice(INSTALLER_COUNT), [INSTALL_RELEASES_FILE, RELEASES_FILE]);
     assert.match(out, /attaching releases\.json/);
   } finally { w.cleanup(); }
 });
@@ -509,7 +530,7 @@ test('no secret reaches the output, an error, or the disk', async () => {
 
 test('the command line: stdout and stderr stay free of secrets, and the keys must be those the clients pin', () => {
   const s = secrets();
-  const w = workspace('0.1.9', Object.fromEntries(['linux', 'mac', 'windows'].map((os) => [os, { commit: headCommit() }])));
+  const w = workspace('0.1.9', Object.fromEntries(LEG_DIRS.map((leg) => [leg, { commit: headCommit() }])));
   try {
     const args = [SCRIPT, '--version', '0.1.9', '--input', w.input, '--manifests-dir', w.manifests, '--dry-run'];
     // The bare minimum to find node and git, on every OS.
