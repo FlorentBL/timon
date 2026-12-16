@@ -46,12 +46,12 @@ function refused<T>(fn: () => T): T {
 export function agentDocsFor(scope: AgentCallerScope): ScopedAgentDocs {
   return {
     async list(agent) {
-      const { name } = resolveOwnAgent(scope, agent);
+      const { name } = resolveOwnAgent(scope, agent, 'view');
       return listDocs(name);
     },
 
     async get(agent, file) {
-      const { name } = resolveOwnAgent(scope, agent);
+      const { name } = resolveOwnAgent(scope, agent, 'view');
       return refused(() => readDoc(name, parse(DocFile, file)));
     },
 

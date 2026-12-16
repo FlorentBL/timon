@@ -578,6 +578,12 @@ test('L-3: a downgrade requires force: true', async () => {
     assert.equal(licenseState().edition, 'lite');
     // Going up asks for nothing.
     assert.equal((await post(port, '/api/license', { token: token({ edition: 'expert', modules: '*' }) })).status, 200);
+    // White Label is a right too: gaining it is free, losing it needs force.
+    const withWhiteLabel = { edition: 'expert', modules: '*', features: ['whitelabel'] };
+    assert.equal((await post(port, '/api/license', { token: token(withWhiteLabel) })).status, 200);
+    assert.equal((await post(port, '/api/license', { token: token({ edition: 'expert', modules: '*' }) })).status, 409);
+    assert.deepEqual(licenseState().features, ['whitelabel'], 'the refused token changed nothing');
+    assert.equal((await post(port, '/api/license', { token: token({ edition: 'expert', modules: '*' }), force: true })).status, 200);
     setLicenseState(readLicense(join(process.env.TIMON_HOME!, 'absent.jwt'), { keys }));
   });
 });

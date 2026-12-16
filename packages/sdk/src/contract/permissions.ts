@@ -31,6 +31,7 @@ export type PluginPermission =
   | 'accounts:provision'
   | 'accounts:permissions-source'
   | 'accounts:act-for'
+  | 'projects:membership-source'
   | 'http:public'
   | 'settings'
   | 'secrets:read'

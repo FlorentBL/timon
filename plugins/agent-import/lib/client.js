@@ -11,6 +11,8 @@ var IMPORT_ELEMENTS = ["soul", "memory", "skills", "mcp", "routines", "team"];
 var DEFAULT_IMPORT_ROLE = "research";
 var ADD_TEAM_EVENT = "timon:agent-import:add-team";
 var PICK_TEAM_EVENT = "timon:agent-import:pick-team";
+var PICK_FOLDER_EVENT = "timon:agent-import:pick-folder";
+var FOLDER_SOURCE_IDS = ["markdown-agents", "yaml-agents"];
 
 // src/hooks.ts
 var CONTEXT_KEY = /* @__PURE__ */ Symbol.for("timon.plugin.agent-import.context");
@@ -126,12 +128,14 @@ var KNOWN_CODES = /* @__PURE__ */ new Set([
   "not_implemented",
   "internal"
 ]);
-var HERMES_CODES = /* @__PURE__ */ new Set(["not_found", "too_large", "archive_changed"]);
+var FOLDER_CODES = /* @__PURE__ */ new Set(["not_found", "too_large", "archive_changed"]);
 function failureOf(step, status, body) {
   const record = body !== null && typeof body === "object" ? body : {};
   const code = typeof record.code === "string" ? record.code : "";
   const error = typeof record.error === "string" ? record.error : "";
-  if (step === "hermes/stage" && HERMES_CODES.has(code)) return { key: `errors.hermes.${code}` };
+  if (step === "hermes/stage" && FOLDER_CODES.has(code)) return { key: `errors.hermes.${code}` };
+  if (step === "folder/stage" && FOLDER_CODES.has(code)) return { key: `errors.folder.${code}` };
+  if (step === "folder/stage" && code === "forbidden") return { key: "errors.folder.forbidden" };
   if (step === "stage" && status === 400 && error === "invalid JSON body") return { key: "errors.uploadUnavailable" };
   if (KNOWN_CODES.has(code)) {
     if (code === "too_large") return { key: "errors.too_large", vars: { size: UPLOAD_MAX_BYTES / (1024 * 1024) } };
@@ -301,7 +305,39 @@ var messages_default = {
     noSource: "No source is available yet.",
     "timonSource.label": "Timon agent archive (.zip)",
     "timonSource.description": "Agents exported from another Timon: Export on its Agents page, or timon agent export.",
+    "markdownSource.label": "Agent files (Markdown)",
+    "markdownSource.description": "One .md file per agent: a header with its name and description, then its instructions. Pick the folder that holds them, or a .zip of it.",
+    "yamlSource.label": "Agent definitions (YAML)",
+    "yamlSource.description": "An agents.yaml file with one entry per agent (role, goal, backstory), and tasks.yaml if there is one. Pick the folder that holds them, or a .zip of it.",
     pickZip: "Choose a .zip file",
+    folderHint: "Agent files are often in a hidden folder named agents, inside your project or your home folder: pick the project, or that folder (turn on Hidden folders in the browser to see it). Only an administrator of this Timon can read a folder of its computer; anyone can send a .zip of it.",
+    pickFolder: "Choose a folder",
+    readingFolder: "Reading the folder\u2026",
+    "folder.path": "Folder: {path}",
+    "folder.recognised": "Recognised ({count})",
+    "folder.passedOver": "Passed over ({count})",
+    "folder.passedOverItem": "{path}: {reason}",
+    "folder.empty": "This folder holds none of the files this source reads.",
+    "folder.more": "{count} more files are not listed.",
+    "folder.nothing.markdown-agents": "No agent file was found in this folder. What was looked for: Markdown files (.md) that start with a header giving the agent a name and a description. Pick another folder, or the project that holds them.",
+    "folder.nothing.yaml-agents": "No agent definitions were found in this folder. What was looked for: a file named agents.yaml (or agents.yml), with one entry per agent. Pick another folder, or the project that holds it.",
+    "folder.pickerUnavailable": "This version of the app cannot open the folder browser: pick a .zip of the folder instead.",
+    "folder.reason.not-agent-file": "no agent header",
+    "folder.reason.skill-file": "a skill, not an agent",
+    "folder.reason.no-agents-file": "no agents.yaml beside it",
+    "folder.reason.blocked": "secrets or tool folders, never read",
+    "folder.reason.link": "a link, never followed",
+    "folder.reason.hard-link": "a file with several names, not read",
+    "folder.reason.special": "not a regular file",
+    "folder.reason.nested-archive": "an archive, never opened",
+    "folder.reason.unportable-name": "a name a Windows disk cannot hold",
+    "folder.reason.too-large": "too large to be read",
+    "folder.reason.skill-too-large": "a skill too large to be read",
+    "folder.reason.case-collision": "names that differ only by case",
+    "errors.folder.not_found": "This folder no longer exists on the machine running Timon, or is not a folder.",
+    "errors.folder.forbidden": "Only an administrator of this Timon can read a folder of its computer: send a .zip of the folder instead.",
+    "errors.folder.too_large": "This folder holds too many files to be read: pick the folder that holds the agents, not a whole disk.",
+    "errors.folder.archive_changed": "Files of this folder changed while they were read: try again.",
     staging: "Sending the archive\u2026",
     previewing: "Reading the archive\u2026",
     applying: "Importing\u2026",
@@ -512,7 +548,39 @@ var messages_default = {
     noSource: "Aucune source n'est encore disponible.",
     "timonSource.label": "Archive d'agents Timon (.zip)",
     "timonSource.description": "Des agents export\xE9s d'un autre Timon : Exporter sur sa page Agents, ou timon agent export.",
+    "markdownSource.label": "Fichiers d'agents (Markdown)",
+    "markdownSource.description": "Un fichier .md par agent : un en-t\xEAte avec son nom et sa description, puis ses instructions. Choisissez le dossier qui les contient, ou un .zip de ce dossier.",
+    "yamlSource.label": "D\xE9finitions d'agents (YAML)",
+    "yamlSource.description": "Un fichier agents.yaml avec une entr\xE9e par agent (role, goal, backstory), et tasks.yaml s'il y en a un. Choisissez le dossier qui les contient, ou un .zip de ce dossier.",
     pickZip: "Choisir un fichier .zip",
+    folderHint: "Les fichiers d'agents sont souvent dans un dossier cach\xE9 nomm\xE9 agents, dans votre projet ou dans votre dossier personnel : choisissez le projet, ou ce dossier (activez Dossiers cach\xE9s dans l'explorateur pour le voir). Seul un administrateur de ce Timon peut lire un dossier de son ordinateur ; tout le monde peut en envoyer un .zip.",
+    pickFolder: "Choisir un dossier",
+    readingFolder: "Lecture du dossier\u2026",
+    "folder.path": "Dossier : {path}",
+    "folder.recognised": "Reconnus ({count})",
+    "folder.passedOver": "Laiss\xE9s de c\xF4t\xE9 ({count})",
+    "folder.passedOverItem": "{path} : {reason}",
+    "folder.empty": "Ce dossier ne contient aucun des fichiers que cette source lit.",
+    "folder.more": "{count} autres fichiers ne sont pas list\xE9s.",
+    "folder.nothing.markdown-agents": "Aucun fichier d'agent n'a \xE9t\xE9 trouv\xE9 dans ce dossier. Ce qui \xE9tait cherch\xE9 : des fichiers Markdown (.md) qui commencent par un en-t\xEAte donnant \xE0 l'agent un nom et une description. Choisissez un autre dossier, ou le projet qui les contient.",
+    "folder.nothing.yaml-agents": "Aucune d\xE9finition d'agent n'a \xE9t\xE9 trouv\xE9e dans ce dossier. Ce qui \xE9tait cherch\xE9 : un fichier nomm\xE9 agents.yaml (ou agents.yml), avec une entr\xE9e par agent. Choisissez un autre dossier, ou le projet qui le contient.",
+    "folder.pickerUnavailable": "Cette version de l'application ne peut pas ouvrir l'explorateur de dossiers : choisissez plut\xF4t un .zip du dossier.",
+    "folder.reason.not-agent-file": "pas d'en-t\xEAte d'agent",
+    "folder.reason.skill-file": "une comp\xE9tence, pas un agent",
+    "folder.reason.no-agents-file": "pas de agents.yaml \xE0 c\xF4t\xE9",
+    "folder.reason.blocked": "secrets ou dossiers d'outils, jamais lus",
+    "folder.reason.link": "un lien, jamais suivi",
+    "folder.reason.hard-link": "un fichier \xE0 plusieurs noms, non lu",
+    "folder.reason.special": "pas un fichier ordinaire",
+    "folder.reason.nested-archive": "une archive, jamais ouverte",
+    "folder.reason.unportable-name": "un nom impossible sur un disque Windows",
+    "folder.reason.too-large": "trop volumineux pour \xEAtre lu",
+    "folder.reason.skill-too-large": "une comp\xE9tence trop volumineuse pour \xEAtre lue",
+    "folder.reason.case-collision": "des noms qui ne diff\xE8rent que par la casse",
+    "errors.folder.not_found": "Ce dossier n'existe plus sur la machine o\xF9 tourne Timon, ou ce n'est pas un dossier.",
+    "errors.folder.forbidden": "Seul un administrateur de ce Timon peut lire un dossier de son ordinateur : envoyez plut\xF4t un .zip du dossier.",
+    "errors.folder.too_large": "Ce dossier contient trop de fichiers pour \xEAtre lu : choisissez le dossier qui contient les agents, pas un disque entier.",
+    "errors.folder.archive_changed": "Des fichiers de ce dossier ont chang\xE9 pendant leur lecture : r\xE9essayez.",
     staging: "Envoi de l'archive\u2026",
     previewing: "Lecture de l'archive\u2026",
     applying: "Import en cours\u2026",
@@ -723,7 +791,39 @@ var messages_default = {
     noSource: "\u6682\u65E0\u53EF\u7528\u6765\u6E90\u3002",
     "timonSource.label": "Timon \u667A\u80FD\u4F53\u538B\u7F29\u5305\uFF08.zip\uFF09",
     "timonSource.description": "\u4ECE\u53E6\u4E00\u4E2A Timon \u5BFC\u51FA\u7684\u667A\u80FD\u4F53\uFF1A\u5728\u5176\u667A\u80FD\u4F53\u9875\u9762\u9009\u62E9\u300C\u5BFC\u51FA\u300D\uFF0C\u6216\u8FD0\u884C timon agent export\u3002",
+    "markdownSource.label": "\u667A\u80FD\u4F53\u6587\u4EF6\uFF08Markdown\uFF09",
+    "markdownSource.description": "\u6BCF\u4E2A\u667A\u80FD\u4F53\u4E00\u4E2A .md \u6587\u4EF6\uFF1A\u6587\u4EF6\u5934\u5199\u660E\u540D\u79F0\u548C\u63CF\u8FF0\uFF0C\u4E0B\u9762\u662F\u5B83\u7684\u6307\u4EE4\u3002\u8BF7\u9009\u62E9\u5305\u542B\u8FD9\u4E9B\u6587\u4EF6\u7684\u6587\u4EF6\u5939\uFF0C\u6216\u8BE5\u6587\u4EF6\u5939\u7684 .zip\u3002",
+    "yamlSource.label": "\u667A\u80FD\u4F53\u5B9A\u4E49\uFF08YAML\uFF09",
+    "yamlSource.description": "\u4E00\u4E2A agents.yaml \u6587\u4EF6\uFF0C\u6BCF\u4E2A\u667A\u80FD\u4F53\u4E00\u9879\uFF08role\u3001goal\u3001backstory\uFF09\uFF0C\u5982\u6709 tasks.yaml \u4E5F\u4E00\u5E76\u5305\u542B\u3002\u8BF7\u9009\u62E9\u5305\u542B\u8FD9\u4E9B\u6587\u4EF6\u7684\u6587\u4EF6\u5939\uFF0C\u6216\u8BE5\u6587\u4EF6\u5939\u7684 .zip\u3002",
     pickZip: "\u9009\u62E9 .zip \u6587\u4EF6",
+    folderHint: "\u667A\u80FD\u4F53\u6587\u4EF6\u901A\u5E38\u4F4D\u4E8E\u9879\u76EE\u6216\u4E2A\u4EBA\u4E3B\u6587\u4EF6\u5939\u4E2D\u4E00\u4E2A\u540D\u4E3A agents \u7684\u9690\u85CF\u6587\u4EF6\u5939\u91CC\uFF1A\u8BF7\u9009\u62E9\u8BE5\u9879\u76EE\uFF0C\u6216\u90A3\u4E2A\u6587\u4EF6\u5939\uFF08\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u201C\u663E\u793A\u9690\u85CF\u6587\u4EF6\u5939\u201D\u5373\u53EF\u770B\u5230\uFF09\u3002\u53EA\u6709\u6B64 Timon \u7684\u7BA1\u7406\u5458\u624D\u80FD\u8BFB\u53D6\u5176\u8BA1\u7B97\u673A\u4E0A\u7684\u6587\u4EF6\u5939\uFF1B\u4EFB\u4F55\u4EBA\u90FD\u53EF\u4EE5\u53D1\u9001\u8BE5\u6587\u4EF6\u5939\u7684 .zip\u3002",
+    pickFolder: "\u9009\u62E9\u6587\u4EF6\u5939",
+    readingFolder: "\u6B63\u5728\u8BFB\u53D6\u6587\u4EF6\u5939\u2026",
+    "folder.path": "\u6587\u4EF6\u5939\uFF1A{path}",
+    "folder.recognised": "\u5DF2\u8BC6\u522B\uFF08{count}\uFF09",
+    "folder.passedOver": "\u5DF2\u8DF3\u8FC7\uFF08{count}\uFF09",
+    "folder.passedOverItem": "{path}\uFF1A{reason}",
+    "folder.empty": "\u6B64\u6587\u4EF6\u5939\u4E2D\u6CA1\u6709\u8BE5\u6765\u6E90\u53EF\u8BFB\u53D6\u7684\u6587\u4EF6\u3002",
+    "folder.more": "\u53E6\u6709 {count} \u4E2A\u6587\u4EF6\u672A\u5217\u51FA\u3002",
+    "folder.nothing.markdown-agents": "\u5728\u6B64\u6587\u4EF6\u5939\u4E2D\u672A\u627E\u5230\u667A\u80FD\u4F53\u6587\u4EF6\u3002\u67E5\u627E\u7684\u662F\uFF1A\u4EE5\u6587\u4EF6\u5934\u5199\u660E\u667A\u80FD\u4F53\u540D\u79F0\u548C\u63CF\u8FF0\u7684 Markdown \u6587\u4EF6\uFF08.md\uFF09\u3002\u8BF7\u9009\u62E9\u5176\u4ED6\u6587\u4EF6\u5939\uFF0C\u6216\u5305\u542B\u8FD9\u4E9B\u6587\u4EF6\u7684\u9879\u76EE\u3002",
+    "folder.nothing.yaml-agents": "\u5728\u6B64\u6587\u4EF6\u5939\u4E2D\u672A\u627E\u5230\u667A\u80FD\u4F53\u5B9A\u4E49\u3002\u67E5\u627E\u7684\u662F\uFF1A\u540D\u4E3A agents.yaml\uFF08\u6216 agents.yml\uFF09\u7684\u6587\u4EF6\uFF0C\u6BCF\u4E2A\u667A\u80FD\u4F53\u4E00\u9879\u3002\u8BF7\u9009\u62E9\u5176\u4ED6\u6587\u4EF6\u5939\uFF0C\u6216\u5305\u542B\u8BE5\u6587\u4EF6\u7684\u9879\u76EE\u3002",
+    "folder.pickerUnavailable": "\u6B64\u7248\u672C\u7684\u5E94\u7528\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\u5939\u6D4F\u89C8\u5668\uFF1A\u8BF7\u6539\u4E3A\u9009\u62E9\u8BE5\u6587\u4EF6\u5939\u7684 .zip\u3002",
+    "folder.reason.not-agent-file": "\u6CA1\u6709\u667A\u80FD\u4F53\u6587\u4EF6\u5934",
+    "folder.reason.skill-file": "\u662F\u6280\u80FD\uFF0C\u4E0D\u662F\u667A\u80FD\u4F53",
+    "folder.reason.no-agents-file": "\u65C1\u8FB9\u6CA1\u6709 agents.yaml",
+    "folder.reason.blocked": "\u5BC6\u94A5\u6216\u5DE5\u5177\u6587\u4EF6\u5939\uFF0C\u4ECE\u4E0D\u8BFB\u53D6",
+    "folder.reason.link": "\u94FE\u63A5\uFF0C\u4ECE\u4E0D\u8DDF\u968F",
+    "folder.reason.hard-link": "\u6709\u591A\u4E2A\u540D\u79F0\u7684\u6587\u4EF6\uFF0C\u672A\u8BFB\u53D6",
+    "folder.reason.special": "\u4E0D\u662F\u666E\u901A\u6587\u4EF6",
+    "folder.reason.nested-archive": "\u538B\u7F29\u5305\uFF0C\u4ECE\u4E0D\u6253\u5F00",
+    "folder.reason.unportable-name": "Windows \u78C1\u76D8\u65E0\u6CD5\u4FDD\u5B58\u7684\u540D\u79F0",
+    "folder.reason.too-large": "\u592A\u5927\uFF0C\u65E0\u6CD5\u8BFB\u53D6",
+    "folder.reason.skill-too-large": "\u6280\u80FD\u592A\u5927\uFF0C\u65E0\u6CD5\u8BFB\u53D6",
+    "folder.reason.case-collision": "\u4EC5\u5927\u5C0F\u5199\u4E0D\u540C\u7684\u540D\u79F0",
+    "errors.folder.not_found": "\u6B64\u6587\u4EF6\u5939\u5728\u8FD0\u884C Timon \u7684\u673A\u5668\u4E0A\u5DF2\u4E0D\u5B58\u5728\uFF0C\u6216\u4E0D\u662F\u6587\u4EF6\u5939\u3002",
+    "errors.folder.forbidden": "\u53EA\u6709\u6B64 Timon \u7684\u7BA1\u7406\u5458\u624D\u80FD\u8BFB\u53D6\u5176\u8BA1\u7B97\u673A\u4E0A\u7684\u6587\u4EF6\u5939\uFF1A\u8BF7\u6539\u4E3A\u53D1\u9001\u8BE5\u6587\u4EF6\u5939\u7684 .zip\u3002",
+    "errors.folder.too_large": "\u6B64\u6587\u4EF6\u5939\u4E2D\u7684\u6587\u4EF6\u592A\u591A\uFF0C\u65E0\u6CD5\u8BFB\u53D6\uFF1A\u8BF7\u9009\u62E9\u5305\u542B\u667A\u80FD\u4F53\u7684\u6587\u4EF6\u5939\uFF0C\u800C\u4E0D\u662F\u6574\u4E2A\u78C1\u76D8\u3002",
+    "errors.folder.archive_changed": "\u8BFB\u53D6\u8FC7\u7A0B\u4E2D\u6B64\u6587\u4EF6\u5939\u7684\u6587\u4EF6\u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\u3002",
     staging: "\u6B63\u5728\u4E0A\u4F20\u538B\u7F29\u5305\u2026",
     previewing: "\u6B63\u5728\u8BFB\u53D6\u538B\u7F29\u5305\u2026",
     applying: "\u6B63\u5728\u5BFC\u5165\u2026",
@@ -1573,6 +1673,11 @@ var TIMON_SOURCE = {
   description: t5("timonSource.description"),
   accepts: ["zip"]
 };
+var FILE_SOURCES = [
+  { id: "markdown-agents", label: t5("markdownSource.label"), description: t5("markdownSource.description"), accepts: ["zip", "dir"] },
+  { id: "yaml-agents", label: t5("yamlSource.label"), description: t5("yamlSource.description"), accepts: ["zip", "dir"] }
+];
+var isFolderSource = (id) => FOLDER_SOURCE_IDS.includes(id);
 var INITIAL = {
   step: "source",
   staged: null,
@@ -1638,12 +1743,34 @@ async function stageHermes(api, profiles) {
   if (!response.ok) throw new CallFailure(failureOf("hermes/stage", response.status, json));
   return json;
 }
+function pickFolder() {
+  return new Promise((resolve) => {
+    const detail = { respond: resolve };
+    if (window.dispatchEvent(new CustomEvent(PICK_FOLDER_EVENT, { cancelable: true, detail }))) resolve(void 0);
+  });
+}
+async function stageFolder(api, source, path) {
+  let response;
+  try {
+    response = await api("folder/stage", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source, path })
+    });
+  } catch {
+    throw new CallFailure(networkFailure);
+  }
+  const json = await readJson(response);
+  if (!response.ok) throw new CallFailure(failureOf("folder/stage", response.status, json));
+  return json;
+}
 var ControlsContext = React6.createContext(null);
 function AgentImportProvider({ api, team, children }) {
   const [state, setState] = React6.useState(INITIAL);
-  const [sources, setSources] = React6.useState([TIMON_SOURCE]);
+  const [sources, setSources] = React6.useState([TIMON_SOURCE, ...FILE_SOURCES]);
   const [dirty, setDirty] = React6.useState(false);
   const [pack, setPack] = React6.useState(null);
+  const [folder, setFolder] = React6.useState(null);
   const target = React6.useRef(null);
   const roles = React6.useRef(void 0);
   const token = React6.useRef(null);
@@ -1677,10 +1804,11 @@ function AgentImportProvider({ api, team, children }) {
     setSources((current) => [...current.filter((s) => s.id !== source.id), source]);
     return () => setSources((current) => current.filter((s) => s !== source));
   }, []);
-  const submitStaged = React6.useCallback(async (sourceId, stage) => {
+  const stageWith = React6.useCallback(async (sourceId, stage, folderPath) => {
     discard();
     setDirty(false);
     setPack(null);
+    setFolder(folderPath === null ? null : { path: folderPath, listing: null });
     setState({ ...INITIAL, sourceId, busy: true });
     try {
       const staged = await stage();
@@ -1703,6 +1831,24 @@ function AgentImportProvider({ api, team, children }) {
       fail(err);
     }
   }, [discard, fail, post]);
+  const submitStaged = React6.useCallback(
+    (sourceId, stage) => stageWith(sourceId, stage, null),
+    [stageWith]
+  );
+  const submitFolder = React6.useCallback(async (sourceId) => {
+    const path = await pickFolder();
+    if (path === void 0) {
+      setState((current) => ({ ...current, error: t5("folder.pickerUnavailable") }));
+      return;
+    }
+    if (path === null) return;
+    await stageWith(sourceId, async () => {
+      const answer = await stageFolder(api, sourceId, path);
+      setFolder({ path, listing: answer.folder });
+      if (!answer.staged) throw new CallFailure({ key: `folder.nothing.${sourceId}` });
+      return answer.staged;
+    }, path);
+  }, [api, stageWith]);
   const submitFile = React6.useCallback(async (sourceId, file) => {
     const refused = fileFailure(file);
     if (refused) {
@@ -1788,6 +1934,7 @@ function AgentImportProvider({ api, team, children }) {
     discard();
     setDirty(false);
     setPack(null);
+    setFolder(null);
     setState(INITIAL);
   }, [discard]);
   const value = React6.useMemo(
@@ -1795,8 +1942,8 @@ function AgentImportProvider({ api, team, children }) {
     [state, sources, addWarning, registerSource, submitFile, submitStaged]
   );
   const controls = React6.useMemo(
-    () => ({ setChoice, setChoices, pack, setTarget, refresh, apply: apply2, reset, dirty }),
-    [setChoice, setChoices, pack, setTarget, refresh, apply2, reset, dirty]
+    () => ({ setChoice, setChoices, pack, setTarget, refresh, apply: apply2, reset, dirty, submitFolder, folder }),
+    [setChoice, setChoices, pack, setTarget, refresh, apply2, reset, dirty, submitFolder, folder]
   );
   const Context = agentImportContext();
   return /* @__PURE__ */ React6.createElement(Context.Provider, { value }, /* @__PURE__ */ React6.createElement(ControlsContext.Provider, { value: controls }, children));
@@ -1824,10 +1971,11 @@ function WarningList({ items }) {
   return /* @__PURE__ */ React6.createElement("ul", { className: "flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground" }, items.map((item, index) => /* @__PURE__ */ React6.createElement("li", { key: `${index}:${item}` }, item)));
 }
 function SourceCard({ source }) {
-  const { value } = useImport();
+  const { value, controls } = useImport();
   const picker = React6.useRef(null);
   const takesZip = source.accepts.includes("zip");
-  return /* @__PURE__ */ React6.createElement("li", { className: "flex flex-wrap items-center gap-3 rounded-lg bg-muted/40 p-3" }, /* @__PURE__ */ React6.createElement("div", { className: "flex min-w-0 flex-1 flex-col gap-0.5" }, /* @__PURE__ */ React6.createElement("span", { className: "text-sm font-medium" }, source.label), source.description && /* @__PURE__ */ React6.createElement("span", { className: "text-xs text-muted-foreground" }, source.description)), /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col items-stretch gap-2" }, source.action && /* @__PURE__ */ React6.createElement(Button8, { size: "sm", variant: "outline", disabled: value.busy, onClick: () => void source.action?.run() }, source.action.label), takesZip && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
+  const folderSource = isFolderSource(source.id) ? source.id : null;
+  return /* @__PURE__ */ React6.createElement("li", { className: "flex flex-wrap items-center gap-3 rounded-lg bg-muted/40 p-3" }, /* @__PURE__ */ React6.createElement("div", { className: "flex min-w-0 flex-1 flex-col gap-0.5" }, /* @__PURE__ */ React6.createElement("span", { className: "text-sm font-medium" }, source.label), source.description && /* @__PURE__ */ React6.createElement("span", { className: "text-xs text-muted-foreground" }, source.description), folderSource && /* @__PURE__ */ React6.createElement("span", { className: "text-xs text-muted-foreground" }, t5("folderHint"))), /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col items-stretch gap-2" }, source.action && /* @__PURE__ */ React6.createElement(Button8, { size: "sm", variant: "outline", disabled: value.busy, onClick: () => void source.action?.run() }, source.action.label), folderSource && /* @__PURE__ */ React6.createElement(Button8, { size: "sm", variant: "outline", disabled: value.busy, onClick: () => void controls.submitFolder(folderSource) }, t5("pickFolder")), takesZip && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
     "input",
     {
       ref: picker,
@@ -1846,7 +1994,24 @@ function SourceCard({ source }) {
 }
 function SourceStep() {
   const { value } = useImport();
-  return /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-3" }, /* @__PURE__ */ React6.createElement("h3", { className: "text-sm font-medium" }, t5("sources")), value.sources.length > 0 ? /* @__PURE__ */ React6.createElement("ul", { className: "flex flex-col gap-2" }, value.sources.map((source) => /* @__PURE__ */ React6.createElement(SourceCard, { key: source.id, source }))) : /* @__PURE__ */ React6.createElement("p", { className: "text-sm text-muted-foreground" }, t5("noSource")), /* @__PURE__ */ React6.createElement(Slot2, { name: SOURCE_SLOT }), value.busy && /* @__PURE__ */ React6.createElement("p", { role: "status", className: "text-sm text-muted-foreground" }, value.staged ? t5("previewing") : t5("staging")));
+  return /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-3" }, /* @__PURE__ */ React6.createElement("h3", { className: "text-sm font-medium" }, t5("sources")), value.sources.length > 0 ? /* @__PURE__ */ React6.createElement("ul", { className: "flex flex-col gap-2" }, value.sources.map((source) => /* @__PURE__ */ React6.createElement(SourceCard, { key: source.id, source }))) : /* @__PURE__ */ React6.createElement("p", { className: "text-sm text-muted-foreground" }, t5("noSource")), /* @__PURE__ */ React6.createElement(Slot2, { name: SOURCE_SLOT }), value.busy && /* @__PURE__ */ React6.createElement(BusyLine, null));
+}
+function BusyLine() {
+  const { value, controls } = useImport();
+  const text = value.staged ? t5("previewing") : controls.folder ? t5("readingFolder") : t5("staging");
+  return /* @__PURE__ */ React6.createElement("p", { role: "status", className: "text-sm text-muted-foreground" }, text);
+}
+function reasonText(reason) {
+  const key = `folder.reason.${reason}`;
+  return key in messages_default.en ? t5(key) : reason;
+}
+function FolderFiles() {
+  const { controls } = useImport();
+  const picked = controls.folder;
+  const listing = picked?.listing;
+  if (!picked || !listing) return null;
+  const list = "flex max-h-40 list-none flex-col gap-0.5 overflow-y-auto p-0 text-xs text-muted-foreground";
+  return /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-2 rounded-md bg-muted/40 p-3" }, /* @__PURE__ */ React6.createElement("p", { className: "m-0 break-all text-xs text-muted-foreground" }, t5("folder.path", { path: picked.path })), listing.recognised.length > 0 && /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-1" }, /* @__PURE__ */ React6.createElement("span", { className: "text-sm font-medium" }, t5("folder.recognised", { count: listing.recognised.length })), /* @__PURE__ */ React6.createElement("ul", { className: list }, listing.recognised.map((path) => /* @__PURE__ */ React6.createElement("li", { key: path, className: "break-all" }, path)))), listing.passedOver.length > 0 && /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-1" }, /* @__PURE__ */ React6.createElement("span", { className: "text-sm font-medium" }, t5("folder.passedOver", { count: listing.passedOver.length })), /* @__PURE__ */ React6.createElement("ul", { className: list }, listing.passedOver.map((file) => /* @__PURE__ */ React6.createElement("li", { key: file.path, className: "break-all" }, t5("folder.passedOverItem", { path: file.path, reason: reasonText(file.reason) }))))), listing.recognised.length === 0 && listing.passedOver.length === 0 && /* @__PURE__ */ React6.createElement("p", { className: "m-0 text-xs text-muted-foreground" }, t5("folder.empty")), listing.more > 0 && /* @__PURE__ */ React6.createElement("p", { className: "m-0 text-xs text-muted-foreground" }, t5("folder.more", { count: listing.more })));
 }
 var ACTION_CLASS = {
   create: "bg-primary/15 text-foreground",
@@ -1997,7 +2162,7 @@ function ResultStep({ onDone }) {
 }
 function Assistant({ onDone }) {
   const { value } = useImport();
-  return /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-4" }, value.error && /* @__PURE__ */ React6.createElement(Notice, { tone: "error" }, value.error), value.step === "source" && /* @__PURE__ */ React6.createElement(SourceStep, null), value.step === "preview" && /* @__PURE__ */ React6.createElement(PreviewStep, null), value.step === "result" && /* @__PURE__ */ React6.createElement(ResultStep, { onDone }));
+  return /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-4" }, value.error && /* @__PURE__ */ React6.createElement(Notice, { tone: "error" }, value.error), value.step !== "result" && /* @__PURE__ */ React6.createElement(FolderFiles, null), value.step === "source" && /* @__PURE__ */ React6.createElement(SourceStep, null), value.step === "preview" && /* @__PURE__ */ React6.createElement(PreviewStep, null), value.step === "result" && /* @__PURE__ */ React6.createElement(ResultStep, { onDone }));
 }
 function AgentImportSettings({ api }) {
   return /* @__PURE__ */ React6.createElement(AgentImportProvider, { api }, /* @__PURE__ */ React6.createElement("section", { className: "flex flex-col gap-5 p-4" }, /* @__PURE__ */ React6.createElement("div", { className: "flex flex-col gap-1" }, /* @__PURE__ */ React6.createElement("h2", { className: "text-base font-semibold" }, t5("title")), /* @__PURE__ */ React6.createElement("p", { className: "text-sm text-muted-foreground" }, t5("intro"))), /* @__PURE__ */ React6.createElement(Assistant, null)));

@@ -5,7 +5,7 @@
 
 > **PluginUserConnectionInput** = `object`
 
-API 32. The owner always comes from the current browser session.
+API 33. The owner always comes from the current browser session.
 
 ## Properties
 

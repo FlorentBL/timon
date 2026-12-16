@@ -3,7 +3,7 @@
 
 # Type Alias: PluginMissionErrorCode
 
-> **PluginMissionErrorCode** = `"invalid"` \| `"not_found"` \| `"forbidden"` \| `"not_running"` \| `"turn_in_progress"` \| `"backend_exhausted"` \| `"override_denied"` \| `"failed"`
+> **PluginMissionErrorCode** = `"invalid"` \| `"not_found"` \| `"forbidden"` \| `"not_running"` \| `"turn_in_progress"` \| `"backend_exhausted"` \| `"override_denied"` \| `"failed"` \| `"remote_execution_refused"`
 
 Mission control and traces, API 10. `ctx.missions` gains `send`, `kill`,
 `fork`, `stopScope` (permission `missions:control`) and `search`, `summarize`

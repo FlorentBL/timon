@@ -17,9 +17,9 @@
  */
 import { existsSync } from 'node:fs';
 import { backendCapabilities } from './backends/capabilities.js';
-import { db, dbApi } from './db.js';
+import { db, dbApi, missionScopeSql } from './db.js';
 import { SKILLS_DIR, skillFile } from './paths.js';
-import { ownerSql, type DbViewer } from './users/owned.js';
+import type { DbViewer } from './users/owned.js';
 
 export const SKILL_READS_WINDOW_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -105,7 +105,7 @@ export type SkillReadStats = {
  */
 export function skillReadStats(agent: string, viewer: DbViewer | null, agentBackend: string | null = null, now = Date.now()): SkillReadStats {
   const since = now - SKILL_READS_WINDOW_DAYS * DAY_MS;
-  const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+  const owner = missionScopeSql(viewer, 'm.');
   // A mission without an override ran on its agent's backend, as far as the row
   // tells: the one configured now stands in for the one configured then.
   const byBackend = db.prepare(

@@ -178,6 +178,8 @@ export async function backendStillDry(
   }
 
   if (opts.claimTrial) {
+    // Spawns that waited on the same probe all reach here: the first one takes the trial.
+    if (Date.now() - (lastTrial.get(name) ?? 0) < RECHECK_INTERVAL_MS) return true;
     lastTrial.set(name, Date.now());
     console.log(`[fallback] backend ${name}: sidelined as ${row.kind}, nothing to ask — this spawn is the test`);
   }

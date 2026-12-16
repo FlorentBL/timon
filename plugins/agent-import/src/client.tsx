@@ -16,7 +16,8 @@ import {
   agentImportContext, SOURCE_SLOT, type AgentImportSource, type AgentImportState, type AgentImportValue,
 } from './hooks.js';
 import {
-  IMPORT_ELEMENTS, type AddTeamRequest, type AgentChoice, type ApplyResponse, type HermesDetectResponse, type ImportElement,
+  FOLDER_SOURCE_IDS, IMPORT_ELEMENTS, PICK_FOLDER_EVENT, type FolderListing, type FolderSourceId, type FolderStageResponse,
+  type PickFolderRequest, type AddTeamRequest, type AgentChoice, type ApplyResponse, type HermesDetectResponse, type ImportElement,
   type ImportResultStatus, type PackPreview, type PackTarget, type PreviewAgent, type PreviewResponse, type StageResponse,
 } from './contract.js';
 import { packApplyOptions, withPackChoices } from './team-state.js';
@@ -86,6 +87,17 @@ const TIMON_SOURCE: AgentImportSource = {
   description: t('timonSource.description'),
   accepts: ['zip'],
 };
+
+/**
+ * Agents kept as plain files: a folder the person picks, or a zip of it; the
+ * engine recognises either kind by its files.
+ */
+const FILE_SOURCES: readonly AgentImportSource[] = [
+  { id: 'markdown-agents', label: t('markdownSource.label'), description: t('markdownSource.description'), accepts: ['zip', 'dir'] },
+  { id: 'yaml-agents', label: t('yamlSource.label'), description: t('yamlSource.description'), accepts: ['zip', 'dir'] },
+];
+
+const isFolderSource = (id: string): id is FolderSourceId => (FOLDER_SOURCE_IDS as readonly string[]).includes(id);
 
 const INITIAL: AgentImportState = {
   step: 'source', staged: null, warnings: [], sourceId: null, preview: null, ready: false,
@@ -157,6 +169,36 @@ async function stageHermes(api: Api, profiles: string[]): Promise<StageResponse>
   return json as StageResponse;
 }
 
+/**
+ * Asks the app for a folder of the machine the window drives, in its own
+ * folder browser (`PICK_FOLDER_EVENT`): the path, `null` when the person
+ * closed it, `undefined` when no app answers the event.
+ */
+function pickFolder(): Promise<string | null | undefined> {
+  return new Promise((resolve) => {
+    const detail: PickFolderRequest = { respond: resolve };
+    if (window.dispatchEvent(new CustomEvent(PICK_FOLDER_EVENT, { cancelable: true, detail }))) resolve(undefined);
+  });
+}
+
+/** `POST folder/stage`: the daemon reads the picked folder for one file source. */
+async function stageFolder(api: Api, source: FolderSourceId, path: string): Promise<FolderStageResponse> {
+  let response: Response;
+  try {
+    response = await api('folder/stage', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, path }),
+    });
+  } catch {
+    throw new CallFailure(networkFailure);
+  }
+  const json = await readJson(response);
+  if (!response.ok) throw new CallFailure(failureOf('folder/stage', response.status, json));
+  return json as FolderStageResponse;
+}
+
+/** A picked folder: its path, then what the daemon recognised in it (`null` while it reads). */
+export type PickedFolder = { path: string; listing: FolderListing | null };
+
 /** The assistant's own controls, next to the public hook value; not shared with adapters. */
 export type Controls = {
   setChoice(sourceRef: string, patch: Partial<AgentChoice>): void;
@@ -172,6 +214,10 @@ export type Controls = {
   reset(): void;
   /** The user changed a choice since the last preview. */
   dirty: boolean;
+  /** Opens the app's folder browser, then reads the chosen folder for a file source. */
+  submitFolder(sourceId: FolderSourceId): Promise<void>;
+  /** The folder of the current import, when one was picked. */
+  folder: PickedFolder | null;
 };
 
 const ControlsContext = React.createContext<Controls | null>(null);
@@ -184,9 +230,10 @@ const ControlsContext = React.createContext<Controls | null>(null);
  */
 export function AgentImportProvider({ api, team, children }: { api: Api; team?: AddTeamRequest; children: ReactNode }) {
   const [state, setState] = React.useState<AgentImportState>(INITIAL);
-  const [sources, setSources] = React.useState<readonly AgentImportSource[]>([TIMON_SOURCE]);
+  const [sources, setSources] = React.useState<readonly AgentImportSource[]>([TIMON_SOURCE, ...FILE_SOURCES]);
   const [dirty, setDirty] = React.useState(false);
   const [pack, setPack] = React.useState<PackPreview | null>(null);
+  const [folder, setFolder] = React.useState<PickedFolder | null>(null);
   const target = React.useRef<PackTarget | null>(null);
   const roles = React.useRef<string[] | undefined>(undefined);
   const token = React.useRef<string | null>(null);
@@ -228,10 +275,11 @@ export function AgentImportProvider({ api, team, children }: { api: Api; team?: 
     return () => setSources((current) => current.filter((s) => s !== source));
   }, []);
 
-  const submitStaged = React.useCallback(async (sourceId: string, stage: () => Promise<StageResponse>) => {
+  const stageWith = React.useCallback(async (sourceId: string, stage: () => Promise<StageResponse>, folderPath: string | null) => {
     discard();
     setDirty(false);
     setPack(null);
+    setFolder(folderPath === null ? null : { path: folderPath, listing: null });
     setState({ ...INITIAL, sourceId, busy: true });
     try {
       const staged = await stage();
@@ -254,6 +302,26 @@ export function AgentImportProvider({ api, team, children }: { api: Api; team?: 
       fail(err);
     }
   }, [discard, fail, post]);
+
+  const submitStaged = React.useCallback(
+    (sourceId: string, stage: () => Promise<StageResponse>) => stageWith(sourceId, stage, null),
+    [stageWith],
+  );
+
+  const submitFolder = React.useCallback(async (sourceId: FolderSourceId) => {
+    const path = await pickFolder();
+    if (path === undefined) {
+      setState((current) => ({ ...current, error: t('folder.pickerUnavailable') }));
+      return;
+    }
+    if (path === null) return;
+    await stageWith(sourceId, async () => {
+      const answer = await stageFolder(api, sourceId, path);
+      setFolder({ path, listing: answer.folder });
+      if (!answer.staged) throw new CallFailure({ key: `folder.nothing.${sourceId}` });
+      return answer.staged;
+    }, path);
+  }, [api, stageWith]);
 
   const submitFile = React.useCallback(async (sourceId: string, file: Blob) => {
     const refused = fileFailure(file);
@@ -350,6 +418,7 @@ export function AgentImportProvider({ api, team, children }: { api: Api; team?: 
     discard();
     setDirty(false);
     setPack(null);
+    setFolder(null);
     setState(INITIAL);
   }, [discard]);
 
@@ -358,8 +427,8 @@ export function AgentImportProvider({ api, team, children }: { api: Api; team?: 
     [state, sources, addWarning, registerSource, submitFile, submitStaged],
   );
   const controls = React.useMemo<Controls>(
-    () => ({ setChoice, setChoices, pack, setTarget, refresh, apply, reset, dirty }),
-    [setChoice, setChoices, pack, setTarget, refresh, apply, reset, dirty],
+    () => ({ setChoice, setChoices, pack, setTarget, refresh, apply, reset, dirty, submitFolder, folder }),
+    [setChoice, setChoices, pack, setTarget, refresh, apply, reset, dirty, submitFolder, folder],
   );
   const Context = agentImportContext();
   return (
@@ -407,20 +476,28 @@ export function WarningList({ items }: { items: readonly string[] }) {
 }
 
 function SourceCard({ source }: { source: AgentImportSource }) {
-  const { value } = useImport();
+  const { value, controls } = useImport();
   const picker = React.useRef<HTMLInputElement | null>(null);
   const takesZip = source.accepts.includes('zip');
+  // Only the built-in file sources are read from a picked folder; an adapter's `dir` is a folder the daemon finds.
+  const folderSource = isFolderSource(source.id) ? source.id : null;
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/40 p-3">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-medium">{source.label}</span>
         {source.description && <span className="text-xs text-muted-foreground">{source.description}</span>}
+        {folderSource && <span className="text-xs text-muted-foreground">{t('folderHint')}</span>}
       </div>
       {/* The card's own action sits above the file button: it is the step that comes first. */}
       <div className="flex flex-col items-stretch gap-2">
       {source.action && (
         <Button size="sm" variant="outline" disabled={value.busy} onClick={() => void source.action?.run()}>
           {source.action.label}
+        </Button>
+      )}
+      {folderSource && (
+        <Button size="sm" variant="outline" disabled={value.busy} onClick={() => void controls.submitFolder(folderSource)}>
+          {t('pickFolder')}
         </Button>
       )}
       {takesZip && (
@@ -462,7 +539,53 @@ function SourceStep() {
       )}
       {/* An adapter may paint more than its card here: a detected folder, a hint. */}
       <Slot name={SOURCE_SLOT} />
-      {value.busy && <p role="status" className="text-sm text-muted-foreground">{value.staged ? t('previewing') : t('staging')}</p>}
+      {value.busy && <BusyLine />}
+    </div>
+  );
+}
+
+function BusyLine() {
+  const { value, controls } = useImport();
+  const text = value.staged ? t('previewing') : controls.folder ? t('readingFolder') : t('staging');
+  return <p role="status" className="text-sm text-muted-foreground">{text}</p>;
+}
+
+/** Why a file was passed over, in plain words; an unknown reason as the daemon wrote it. */
+function reasonText(reason: string): string {
+  const key = `folder.reason.${reason}`;
+  return key in messages.en ? t(key) : reason;
+}
+
+/** What the picked folder held: the files recognised, and those passed over with why. */
+function FolderFiles() {
+  const { controls } = useImport();
+  const picked = controls.folder;
+  const listing = picked?.listing;
+  if (!picked || !listing) return null;
+  const list = 'flex max-h-40 list-none flex-col gap-0.5 overflow-y-auto p-0 text-xs text-muted-foreground';
+  return (
+    <div className="flex flex-col gap-2 rounded-md bg-muted/40 p-3">
+      <p className="m-0 break-all text-xs text-muted-foreground">{t('folder.path', { path: picked.path })}</p>
+      {listing.recognised.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-sm font-medium">{t('folder.recognised', { count: listing.recognised.length })}</span>
+          <ul className={list}>{listing.recognised.map((path) => <li key={path} className="break-all">{path}</li>)}</ul>
+        </div>
+      )}
+      {listing.passedOver.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-sm font-medium">{t('folder.passedOver', { count: listing.passedOver.length })}</span>
+          <ul className={list}>
+            {listing.passedOver.map((file) => (
+              <li key={file.path} className="break-all">{t('folder.passedOverItem', { path: file.path, reason: reasonText(file.reason) })}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {listing.recognised.length === 0 && listing.passedOver.length === 0 && (
+        <p className="m-0 text-xs text-muted-foreground">{t('folder.empty')}</p>
+      )}
+      {listing.more > 0 && <p className="m-0 text-xs text-muted-foreground">{t('folder.more', { count: listing.more })}</p>}
     </div>
   );
 }
@@ -767,6 +890,8 @@ function Assistant({ onDone }: { onDone?: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       {value.error && <Notice tone="error">{value.error}</Notice>}
+      {/* Right under a failure, so a wrong folder shows at once; above the preview otherwise. */}
+      {value.step !== 'result' && <FolderFiles />}
       {value.step === 'source' && <SourceStep />}
       {value.step === 'preview' && <PreviewStep />}
       {value.step === 'result' && <ResultStep onDone={onDone} />}

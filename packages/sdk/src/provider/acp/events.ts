@@ -21,6 +21,9 @@
  *  - `tool_call` / `tool_call_update`: an agent opens a call with an empty
  *    `rawInput` (opencode) and fills it in on the next update. The `tool_use`
  *    is held until it carries its input, so the span does not record `{}`.
+ *    Kimi Code streams the arguments first, already `in_progress`, as the
+ *    text of the call's `content`, and sends `rawInput` only once they are
+ *    whole: the hold lasts as long as the call runs without input.
  *  - `usage_update.cost` is cumulative for the session; a turn's cost is the
  *    difference to its start.
  *
@@ -73,6 +76,7 @@ export declare class AcpEventMapper {
     /**
      * What the turn already announced of the call `id` (`tool_call` and its updates): an agent may ask permission
      * for it naming nothing but its id (Mistral Vibe does), and the card must still say which tool and with what.
+     * Kimi Code asks before it sends the call's `rawInput`: the arguments it streamed stand in for it.
      */
     knownCall(id: string | null): {
         title: string | null;
@@ -85,8 +89,9 @@ export declare class AcpEventMapper {
     /** Everything buffered, in the order it was said. */
     /** Fold an update's fields into the call. Absent fields change nothing: an
      *  update carries only what moved. */
-    /** `tool_use` once the call is worth showing: it has its input, or it moved
-     *  past `pending`, or the turn is over. */
+    /** `tool_use` once the call is worth showing: it has its input, or it is over
+     *  (completed, failed), or the turn is. A call that runs with no input yet is
+     *  held: its arguments may still be streaming in (Kimi Code). */
     /** The plan is a todo list: the chat renders Claude's `TodoWrite` as one, so
      *  the plan takes that shape (call and immediate result, one instantaneous
      *  span). A plan re-sent unchanged is not re-emitted. */

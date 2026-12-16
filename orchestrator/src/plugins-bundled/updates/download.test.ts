@@ -265,6 +265,25 @@ test('the offer is the daemon status: a newer version and this machine\'s instal
   assert.equal(pickArtifact(all, { platform: 'linux', arch: 'x64', appImage: false })?.key, 'linux-x64-deb');
   assert.equal(pickArtifact(all, { platform: 'linux', arch: 'arm64', appImage: false }), null);
   assert.equal(pickArtifact(all, { platform: 'freebsd', arch: 'x64', appImage: false }), null);
+
+  // A release with an installer per architecture: each machine gets its own, never another's.
+  const per = (key: string, name: string) => {
+    const [os, arch, format] = key.split('-') as [OfferedArtifact['os'], OfferedArtifact['arch'], OfferedArtifact['format']];
+    return artifact({ key, os, arch, format, name });
+  };
+  const macIntel = per('mac-x64-pkg', 'Timon-0.1.8.pkg');
+  const macArm = per('mac-arm64-pkg', 'Timon-0.1.8-arm64.pkg');
+  const linuxArmDeb = per('linux-arm64-deb', 'timon_0.1.8_arm64.deb');
+  const linuxArmImage = per('linux-arm64-appimage', 'Timon-0.1.8-arm64.AppImage');
+  const split = [macIntel, macArm, linuxArmDeb, linuxArmImage, deb, appimage];
+  assert.equal(pickArtifact(split, { platform: 'darwin', arch: 'x64', appImage: false })?.key, 'mac-x64-pkg');
+  assert.equal(pickArtifact(split, { platform: 'darwin', arch: 'arm64', appImage: false })?.key, 'mac-arm64-pkg');
+  assert.equal(pickArtifact(split, { platform: 'linux', arch: 'arm64', appImage: false })?.key, 'linux-arm64-deb');
+  assert.equal(pickArtifact(split, { platform: 'linux', arch: 'arm64', appImage: true })?.key, 'linux-arm64-appimage');
+  assert.equal(pickArtifact(split, { platform: 'linux', arch: 'x64', appImage: false })?.key, 'linux-x64-deb');
+  // Missing from the release: nothing, rather than the other architecture's build.
+  assert.equal(pickArtifact([macArm], { platform: 'darwin', arch: 'x64', appImage: false }), null);
+  assert.equal(pickArtifact([deb, appimage], { platform: 'linux', arch: 'arm64', appImage: false }), null);
 });
 
 test('an offer of the release list override may use a loopback http server, size and hash checked all the same', async () => {
