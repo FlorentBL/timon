@@ -333,12 +333,13 @@ Changes apply from the agent's next session. They are saved in `computer-pointer
 
 Several agents can use the computer at the same time, each with its own cursor labelled with its name, its own captures and its own element numbers.
 
-- **At the same time**: agents that work through Cua Driver in **different windows**. A capture, a click or a text in one window does not wait for an agent working in another one.
-- **One after the other**: two agents in the **same window** take turns, action by action. So does everything that uses **your real pointer, keyboard or focus**: the usual path when Cua Driver is not used, `focus_window` in the **Foreground** mode (it brings the window to the front), and on Linux every input to an application in the **Foreground** mode, because X11 delivers it as a real event. With **Foreground, free pointer**, Linux agents run at the same time too.
-- Each agent's actions stay in the order it sent them.
+- **At the same time**: what agents **read** through Cua Driver in **different windows**: captures, accessibility trees, the list of windows, and waits (`wait`, `wait_for`). A capture of one window does not wait for an agent reading another one.
+- **One action at a time**: Cua Driver runs **one action at a time** on the whole computer, whichever window and whichever agent: a click, a key, typed text, a scroll or an accessibility action (press, set a value). The glide of the agent's cursor is part of the action. With the default 200 ms glide, each action takes about a fifth of a second, so two agents acting at the same moment each go about half as fast. Without the glide, an action takes about 10 ms and the turns hardly show: a shorter glide, or the cursor turned off in **Settings → Computer use → Agent cursor**, makes agents that work together faster.
+- **One after the other**, as well: two agents in the **same window** take turns, reads included. So does everything that uses **your real pointer, keyboard or focus**: the usual path when Cua Driver is not used, `focus_window` in the **Foreground** mode (it brings the window to the front), and on Linux every input to an application in the **Foreground** mode, because X11 delivers it as a real event.
+- Each agent's actions stay in the order it sent them, and what one agent does never lands in another agent's window.
 - **Stop** stops every agent at once, and an action sent before the stop never runs after it, even once you resume.
 
-Limits: two agents at once were checked on Windows (Calculator and Notepad side by side); macOS and Linux use the same rules but were not checked with two agents yet. Commands sent to [another computer](#control-another-computer) still run one at a time on that computer.
+Measured on Windows with two agents each writing a Notepad field 15 times (200 ms glide): 3.7 s for one agent alone, 6.2 to 6.4 s for each when both write at once. Two agents capturing two windows take the same time together as alone. The one-action-at-a-time rule is Cua Driver's own and the same on macOS and Linux, where two agents at once were not measured yet. Commands sent to [another computer](#control-another-computer) still run one at a time on that computer.
 
 ## Locked screen
 
