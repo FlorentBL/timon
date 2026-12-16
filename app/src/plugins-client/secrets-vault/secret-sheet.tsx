@@ -248,7 +248,7 @@ export function SecretSheet({
           }
         >
           {row.configured ? (
-            <span className="tracking-[0.2em] text-muted-foreground" aria-label={t('secretsPage.vault.hidden')}>••••••••••••</span>
+            <span className="block overflow-hidden whitespace-nowrap tracking-[0.2em] text-muted-foreground" aria-label={t('secretsPage.vault.hidden')}>••••••••••••</span>
           ) : (
             <span className="text-primary">{t('secretsPage.notConfigured')}</span>
           )}
