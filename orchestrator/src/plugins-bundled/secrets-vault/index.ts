@@ -20,9 +20,32 @@ import { migrateMcpHeadersToVault } from '../../mcp.js';
 import { onMasterKeyRecovered } from '../../secrets/key.js';
 import { registerRoutes } from './routes.js';
 import { endSecretRequestsOfMission, sweepSecretRequests } from './requests.js';
+import { checkSecretExpiries, setExpiryCheck, type ExpiryNotices } from '../../secrets/expiry-notices.js';
+import { createNotification, resolveAnchor } from '../../notifications.js';
 
 /** How often a card past its expiry is closed and its agent told. */
 const REQUEST_SWEEP_MS = 60_000;
+/** How often the end dates are read: the coarsest notice is "the day before". */
+const EXPIRY_CHECK_MS = 60 * 60_000;
+
+const centreNotices: ExpiryNotices = {
+  raise(anchor, title, body, message) {
+    createNotification({ type: 'action_required', urgent: false, title, body, anchor, message });
+  },
+  resolve(anchor) {
+    resolveAnchor(anchor);
+  },
+};
+
+/** A vault that cannot be read must not stop the daemon: the next pass tries again. */
+function checkExpiries(): void {
+  try {
+    const raised = checkSecretExpiries(centreNotices);
+    if (raised.length) console.log(`[secrets] end-date notices: ${raised.join(', ')}`);
+  } catch (e) {
+    console.warn(`[secrets] end-date check failed: ${(e as Error).message}`);
+  }
+}
 
 export const manifest: ModuleManifest = {
   name: SECRETS_MODULE_ID,
@@ -84,5 +107,13 @@ export function apply(ctx: Context): void {
     const timer = setInterval(() => sweepSecretRequests(), REQUEST_SWEEP_MS);
     timer.unref?.();
     return () => { bus.off('event', onEvent); clearInterval(timer); };
+  });
+  // A secret that ends soon is said before a mission fails for it.
+  ctx.effect(() => {
+    checkExpiries();
+    setExpiryCheck(checkExpiries);
+    const timer = setInterval(checkExpiries, EXPIRY_CHECK_MS);
+    timer.unref?.();
+    return () => { setExpiryCheck(null); clearInterval(timer); };
   });
 }

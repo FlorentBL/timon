@@ -436,6 +436,9 @@ type FallbackScopeArg = {
   /** The task's group of volets (`tasks.plan_group`): its rules are read
    *  before the series-wide ones. Absent or null = no group. */
   planGroup?: string | null;
+  /** A `strict_agent` task: only a fallback someone declared (levels 1-2)
+   *  may move it, as for an account instance (TODO #1383). */
+  declaredOnly?: boolean;
 };
 
 /**
@@ -527,6 +530,8 @@ export function fallbackFor(
     if (target) return target;
   }
 
+  // A strict task's author chose its agent and LLM: nothing it did not declare moves it.
+  if (scope?.declaredOnly) return null;
   const pilot = scope?.scope === 'orchestrator';
   // An account is a choice of subscription (TODO #52): for a task, only a
   // fallback someone declared above may move it, never the levels below.
@@ -557,8 +562,10 @@ export function fallbackFor(
   return null;
 }
 
-/** Last alert raised per dry backend, keyed to the end of its exclusion: one
- *  alert per outage, however many wakes, chats and tasks ask in between. */
+/** Last alert raised per dry backend and recipient, keyed to the end of its
+ *  exclusion: one alert per outage and per owner, however many wakes, chats and
+ *  tasks ask in between. Per owner because one account can be assigned to
+ *  several users, each with a pilot of their own stranded on it. */
 const strandedAlerts = new Map<string, number>();
 
 /**
@@ -572,8 +579,9 @@ function alertPilotStranded(from: string | null | undefined, seriesId: string | 
   const name = asBackendName(from) ?? from;
   if (!name || !isBackendCoolingDown(name)) return;
   const until = dbApi.getBackendCooldown(name)?.until ?? 0;
-  if (strandedAlerts.get(name) === until) return;
-  strandedAlerts.set(name, until);
+  const key = `${name}\u0000${ownerUserId ?? ''}`;
+  if (strandedAlerts.get(key) === until) return;
+  strandedAlerts.set(key, until);
   const { backend } = splitBackendInstance(name);
   const series = seriesId ? ` --series ${seriesId}` : '';
   console.warn(`[fallback] pilot on ${name} stranded: no usable fallback, owner alerted`);
@@ -970,7 +978,7 @@ async function switchSeriesNow(seriesId: string, opts: SeriesSwitchOptions): Pro
   // its own rules: that is the whole point of a series plan. A type whose scope
   // says "no fallback" (or whose backup is dry itself) is simply left in place.
   const moved: string[] = [];
-  const movedKeys: { type: TaskType; planGroup: string | null }[] = [];
+  const movedKeys: { type: TaskType; planGroup: string | null; strict?: boolean }[] = [];
   let firstTaskTarget: FallbackTarget | null = null;
   let changed = 0;
   /** Types a hot-posted rule governs: the exact type it names, or — for the
@@ -1009,18 +1017,24 @@ async function switchSeriesNow(seriesId: string, opts: SeriesSwitchOptions): Pro
     const sample = ofKey.find((t) => (t.status === 'PENDING' || t.status === 'BLOCKED') && isDry(t)) ?? ofKey[0]!;
     const already = movesOfSeries.get(key);
     if (!opts.ruleScope && already && !isDry(sample) && effective(sample.backend_override, sample.agent_name) === already) continue;
-    const target = fallbackFor(
+    const fallbackArgs = [
       effective(sample.backend_override, sample.agent_name),
       { seriesId, scope: type, planGroup, fromModel: effectiveModel(sample.model_override, sample.agent_name), ownerUserId: sample.owner_user_id ?? null },
       { backend: sample.fallback_backend_override, model: sample.fallback_model_override },
-    );
+    ] as const;
+    const target = fallbackFor(...fallbackArgs);
     if (!target) continue;
-    const n = dbApi.setSeriesLlmOverride(seriesId, type, target.backend, target.model, planGroup);
+    // `strict_agent` tasks only follow a declared fallback: the cascade's
+    // automatic levels leave them where they are (TODO #1383).
+    const declared = fallbackFor(fallbackArgs[0], { ...fallbackArgs[1], declaredOnly: true }, fallbackArgs[2]) !== null;
+    const n = declared
+      ? dbApi.setSeriesLlmOverride(seriesId, type, target.backend, target.model, planGroup)
+      : dbApi.setSeriesLlmOverride(seriesId, type, target.backend, target.model, planGroup, false);
     if (n === 0) continue;
     changed += n;
     announceFallback(effective(sample.backend_override, sample.agent_name), target.backend);
     if (!opts.ruleScope) movesOfSeries.set(key, target.backend);
-    movedKeys.push({ type, planGroup });
+    movedKeys.push(declared ? { type, planGroup } : { type, planGroup, strict: false });
     firstTaskTarget ??= target;
     moved.push(`${type}${planGroup ? `@${planGroup}` : ''} → ${target.backend}${target.model ? `/${target.model}` : ''} (${n})`);
   }

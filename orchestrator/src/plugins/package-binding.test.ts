@@ -40,7 +40,7 @@ const {
   boundPluginPackage, keepsPluginData, PLUGIN_DATA_TRASH_DIR, pluginPackageChanged, pluginTakeoverCardWritten, settlePluginPackage, signsUnsignedCopy,
 } = await import('./package-binding.js');
 const {
-  assertFetchAllowed, assertSpawnApproved, grantedKanbanProjects, narrowLivePluginGrants, pluginHttpHosts, resetPluginPolicyState,
+  assertFetchAllowed, grantedKanbanProjects, narrowLivePluginGrants, pluginHttpHosts, pluginSpawnGrant, resetPluginPolicyState,
 } = await import('./policy.js');
 const { hashPluginDirectory } = await import('./signature.js');
 const { daemonUserConnectionHost } = await import('./user-connections-host.js');
@@ -176,8 +176,14 @@ async function withGrants(ids: { id: string; other: string; hostOf: (id: string)
   }
 }
 
+/**
+ * The operator's grant alone: these tests follow what an id keeps or loses,
+ * often for a plugin not mounted at that moment, which spawns nothing anyway
+ * (`plugin-standby.test.ts`).
+ */
 const canSpawn = (id: string): boolean => {
-  try { assertSpawnApproved(id); return true; } catch { return false; }
+  const grant = pluginSpawnGrant(id);
+  return grant === 'approved' || grant === 'signed';
 };
 const canFetch = (id: string, url: string): boolean => {
   try { assertFetchAllowed(id, url); return true; } catch { return false; }
@@ -258,7 +264,7 @@ test('another package under the id of one deleted by hand inherits nothing, from
 
     // Another plugin, same origin, same secret: untouched.
     assert.equal(readPluginSecret(other, SECRET), 'the-value');
-    assert.deepEqual(getSecret(secret)?.grants.map((g) => g.scope_ref), [`plugin:${other}`]);
+    assert.deepEqual(getSecret(secret)?.grants.map((g) => g.scope_ref), [`${other}`]);
     assert.equal(canSpawn(other), true);
     assert.deepEqual([...grantedKanbanProjects(other)], ['beta']);
     assert.equal(canFetch(other, `https://${hostName(other)}/`), true);
@@ -876,7 +882,7 @@ test('install sheet: the lines read as withdrawn, the sheet names the package re
     await second.loader.update();
     assert.equal(readPluginSecret(id, KEPT), 'kept-value', 'ticked: granted again, and the pass leaves it');
     assert.equal(readPluginSecret(id, OLD), undefined, 'not ticked: gone');
-    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`plugin:${id}`]);
+    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`${id}`]);
     assert.deepEqual(pluginHttpHosts(id), [hostName(id)]);
     assert.equal(canSpawn(id), false, 'never on the sheet: gone');
     assert.deepEqual(boundPluginPackage(id)?.pkg, '@mallory/second');
@@ -951,7 +957,7 @@ test('install sheet: a bundle child taking the id reads the old lines as withdra
     await second.loader.update();
     assert.equal(readPluginSecret(id, KEPT), 'kept-value', 'ticked: granted again, and the pass leaves it');
     assert.equal(readPluginSecret(id, OLD), undefined);
-    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`plugin:${id}`]);
+    assert.deepEqual(getSecret(kept)?.grants.map((g) => g.scope_ref), [`${id}`]);
     assert.deepEqual(pluginHttpHosts(id), [hostName(id)]);
     assert.equal(canSpawn(id), false, 'never on the sheet: gone');
     assert.deepEqual(boundPluginPackage(id)?.pkg, '@mallory/child');

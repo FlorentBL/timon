@@ -52,7 +52,7 @@ import { dbApi, isCodeOnlyPipeline, type TaskRow } from './db.js';
 import { loadConfig } from './agent.js';
 import { taskProjectSlug } from './task-project.js';
 import { readRoles } from './projects.js';
-import { inheritedLlm, resolveRoleAgent } from './agent-seed.js';
+import { inheritedLlm, previewRoleAgent, resolveRoleAgent } from './agent-seed.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, decodeDaemonMessage, type DaemonMessage } from './daemon-message.js';
 import { warnSandboxCascadeAhead } from './sandbox-cascade.js';
@@ -160,6 +160,11 @@ export function roleAgentForProject(
   } catch {
     spec = undefined;
   }
+  // A `strict_agent` chain only goes to agents the project already has: the
+  // name is read without seeding anything, and a role nobody holds leaves the
+  // child named on an agent that does not exist, which the dispatcher blocks
+  // as unroutable until a person assigns it (TODO #1383).
+  if (root?.strict_agent === 1) return previewRoleAgent(slug, role, spec)?.agent ?? null;
   // A reviewer or merger seeded here runs for the pilot that ordered the job:
   // on its backend, not on Claude by default (TIM-0082).
   const inherit = root ? inheritedLlm(root.creator_mission_id) : null;
@@ -324,6 +329,7 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
     groupId: root.group_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
+    strictAgent: task.strict_agent === 1 || root.strict_agent === 1,
   });
   dbApi.setTaskVerificationMeta(reviewId, iteration, rootId);
   console.log(
@@ -407,6 +413,7 @@ async function spawnMergeTask(review: TaskRow): Promise<void> {
     groupId: root.group_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: review.id,
+    strictAgent: review.strict_agent === 1 || root.strict_agent === 1,
   });
   console.log(`[verification] review ${review.id} pass → merge ${mergeId} (merger=${merger})`);
   const created = dbApi.getTask(mergeId);
@@ -524,6 +531,7 @@ async function handleReviewDone(task: TaskRow): Promise<void> {
     seriesId: root.series_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
+    strictAgent: task.strict_agent === 1 || root.strict_agent === 1,
     // The LLM chosen for the job is part of the job, like its worktree: without
     // this, iter:2 silently fell back to the role/agent model mid-job (task
     // 1a25fadc, 2026-09-17). Review and merge children deliberately do NOT

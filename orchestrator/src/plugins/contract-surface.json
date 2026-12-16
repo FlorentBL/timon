@@ -1,5 +1,5 @@
 {
-  "apiVersion": 31,
+  "apiVersion": 32,
   "members": {
     "accountProvider": {
       "type": "object",
@@ -781,6 +781,11 @@
       "arity": 0,
       "since": 10
     },
+    "license.entitled": {
+      "type": "function",
+      "arity": 1,
+      "since": 32
+    },
     "log": {
       "type": "object",
       "since": 1
@@ -1032,6 +1037,16 @@
       "arity": 0,
       "since": 15
     },
+    "permissionSource.explain": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "permissionSource.explainAll": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
     "permissionSource.register": {
       "type": "function",
       "arity": 1,
@@ -1084,6 +1099,30 @@
       "type": "function",
       "arity": 2,
       "since": 10
+    },
+    "projectMembership": {
+      "type": "object",
+      "since": 31
+    },
+    "projectMembership.access": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "projectMembership.enforced": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
+    },
+    "projectMembership.register": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "projectMembership.roles": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
     },
     "projects": {
       "type": "object",
@@ -1994,6 +2033,11 @@
       "type": "function",
       "arity": 1,
       "since": 10
+    },
+    "system.remoteExecution": {
+      "type": "function",
+      "arity": 0,
+      "since": 32
     },
     "traces": {
       "type": "object",

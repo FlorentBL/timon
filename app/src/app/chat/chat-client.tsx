@@ -110,6 +110,7 @@ import { crossProjectTargetsOf, projectsOf, type CrossProjectTarget } from '@/li
 import { scopeOfView, type TerminalScope } from '@/lib/terminal-web';
 import { CommandRequestCard } from '@/components/chat/command-request-card';
 import { ChatSecretRequestSlot } from '@/components/chat/secret-request-card';
+import { SecretOpeningCard } from '@/components/chat/secret-opening-card';
 import { ChatElicitationSlot } from '@/components/chat/elicitation-card';
 import {
   applyElicitationResolution,
@@ -127,6 +128,14 @@ import {
   SECRET_REQUEST_RESOLVED_EVENT,
   type SecretRequestView,
 } from '@/lib/secret-requests';
+import {
+  applySecretOpeningResolution,
+  parseSecretOpening,
+  parseSecretOpeningResolution,
+  SECRET_OPENING_EVENT,
+  SECRET_OPENING_RESOLVED_EVENT,
+  type SecretOpeningView,
+} from '@/lib/secret-openings';
 import { useAgentLabel } from '@/lib/agent-label';
 import {
   applyProposalResolution,
@@ -225,6 +234,7 @@ import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
 import { draftKey, textWithQuotes, useComposerDraft, useComposerQuotes } from '@/lib/composer-draft';
+import { useComposerFiles, useComposerImages } from '@/lib/composer-attachments';
 import {
   attachmentPreviewUrl,
   attachmentsForTurn,
@@ -518,7 +528,7 @@ type CommittedChat = {
 
 type Msg = {
   id: string;
-  role: 'user' | 'agent' | 'permission' | 'command' | 'proposal' | 'notice' | 'avatar' | 'ui' | 'secret' | 'fence' | 'elicitation';
+  role: 'user' | 'agent' | 'permission' | 'command' | 'proposal' | 'notice' | 'avatar' | 'ui' | 'secret' | 'secret_opening' | 'fence' | 'elicitation';
   tag?: 'mission' | 'routine';
   /** Set when the `user` turn was injected by an agent or the daemon: the
    *  bubble then shows that sender, on the agent side, not "you". */
@@ -603,6 +613,8 @@ type Msg = {
   uiDocument?: UiDocumentBlock;
   /** A secret the agent asks the user for (role === 'secret'). Never a value. */
   secretRequest?: SecretRequestView;
+  /** A secret the agent created that nobody receives yet (role === 'secret_opening'). Never a value. */
+  secretOpening?: SecretOpeningView;
   /** A path the mission fence refused, with a folder the daemon offers to open (role === 'fence'). */
   fenceGrant?: FenceGrantView;
   /** An MCP server asks the person to confirm or fill in a form (role === 'elicitation'). */
@@ -1673,8 +1685,10 @@ export function ChatClient({
   /** Images pasted from the clipboard (or attached via the paperclip).
    *  Stored as base64 + media type so they can be POSTed inline with the
    *  next user turn. `previewUrl` is a transient blob:// for the
-   *  composer thumbnail row — revoked when the image is removed. */
-  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+   *  composer thumbnail row — revoked when the image is removed. Kept per
+   *  conversation like the text draft: opening another one and coming back
+   *  finds them again. */
+  const [pendingImages, setPendingImages] = useComposerImages(draftOwner);
   /** Read by the add callbacks to know what the message already carries,
    *  without recreating them at every change. */
   const pendingImagesRef = useRef<PendingImage[]>([]);
@@ -1726,8 +1740,9 @@ export function ChatClient({
   /** Everything that is NOT an image: the model has no inline block for a
    *  PDF or a .pptx, so those travel as bytes the daemon writes to disk and
    *  the agent opens with its own tools. Same row also holds the long
-   *  clipboard pastes pulled out of the input. */
-  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+   *  clipboard pastes pulled out of the input. Kept per conversation, as the
+   *  images above. */
+  const [pendingFiles, setPendingFiles] = useComposerFiles(draftOwner);
   const pendingFilesRef = useRef<PendingFile[]>([]);
   pendingFilesRef.current = pendingFiles;
   /** Does the backend of the next turn take files other than images? Kept in a
@@ -3343,7 +3358,7 @@ export function ChatClient({
     if (!target) return;
     // A card older than the mounted window has no node to scroll to yet:
     // widen the window first, this effect runs again once it is mounted.
-    const index = messages.findIndex((m) => m.perm?.request_id === target || m.cmd?.id === target || m.proposal?.id === target || m.secretRequest?.id === target || m.fenceGrant?.id === target || m.elicitation?.id === target);
+    const index = messages.findIndex((m) => m.perm?.request_id === target || m.cmd?.id === target || m.proposal?.id === target || m.secretRequest?.id === target || m.secretOpening?.id === target || m.fenceGrant?.id === target || m.elicitation?.id === target);
     // Older than the loaded history: read back until it is in, page by page
     // (each page lands in `messages`, which runs this effect again).
     if (index < 0 && hasOlderHistory) {
@@ -4164,6 +4179,22 @@ export function ChatClient({
         return [...m, { id: 'secret:' + request.id, role: 'secret', t: fmtTimeAt(meta.timestamp), content: '', secretRequest: request }];
       });
       refreshRailLive();
+      return;
+    }
+    // A secret the agent created that nobody receives: the card offers to open it.
+    if (meta.type === SECRET_OPENING_EVENT) {
+      const opening = parseSecretOpening(payload);
+      if (!opening) return;
+      setMessages((m) => {
+        if (m.some((x) => x.secretOpening?.id === opening.id)) return m;
+        return [...m, { id: 'secret-opening:' + opening.id, role: 'secret_opening', t: fmtTimeAt(meta.timestamp), content: '', secretOpening: opening }];
+      });
+      return;
+    }
+    if (meta.type === SECRET_OPENING_RESOLVED_EVENT) {
+      const resolution = parseSecretOpeningResolution(payload);
+      if (!resolution) return;
+      setMessages((m) => m.map((x) => (x.secretOpening?.id === resolution.id ? { ...x, secretOpening: applySecretOpeningResolution(x.secretOpening, resolution) } : x)));
       return;
     }
     if (meta.type === SECRET_REQUEST_RESOLVED_EVENT) {
@@ -6638,7 +6669,7 @@ export function ChatClient({
                   agentName={agent.name}
                   accent={accentColor}
                   highlighted={Boolean(
-                    highlightedPermId && (m.perm?.request_id ?? m.cmd?.id ?? m.proposal?.id ?? m.secretRequest?.id ?? m.fenceGrant?.id ?? m.elicitation?.id) === highlightedPermId,
+                    highlightedPermId && (m.perm?.request_id ?? m.cmd?.id ?? m.proposal?.id ?? m.secretRequest?.id ?? m.secretOpening?.id ?? m.fenceGrant?.id ?? m.elicitation?.id) === highlightedPermId,
                   )}
                   terminalScope={terminalScope}
                   iconUrl={avatarIconUrl}
@@ -7548,6 +7579,21 @@ function MessageBody({
         {compact ? null : <BubbleAvatar color={accent} iconUrl={iconUrl} fallback={iconFallback} roleKey={roleKey} agent={agentName} />}
         <div className="flex min-w-0 flex-col gap-1">
           <ChatSecretRequestSlot request={msg.secretRequest} highlighted={highlighted} />
+          <span className="text-[10.5px] tabular-nums text-muted-foreground/60">{msg.t}</span>
+        </div>
+      </div>
+    );
+  }
+  if (msg.role === 'secret_opening' && msg.secretOpening) {
+    return (
+      <div
+        // Same columns as the bubbles above and below, avatar gutter included.
+        className={cn('grid w-full min-w-0 grid-cols-1 items-start gap-3 scroll-mt-24', !compact && 'sm:grid-cols-[34px_minmax(0,1fr)_34px]')}
+        data-perm-id={msg.secretOpening.id}
+      >
+        {compact ? null : <BubbleAvatar color={accent} iconUrl={iconUrl} fallback={iconFallback} roleKey={roleKey} agent={agentName} />}
+        <div className="flex min-w-0 flex-col gap-1">
+          <SecretOpeningCard opening={msg.secretOpening} highlighted={highlighted} />
           <span className="text-[10.5px] tabular-nums text-muted-foreground/60">{msg.t}</span>
         </div>
       </div>

@@ -33,18 +33,26 @@
  * the first lists what a team pack of the chosen agents will hold, the second
  * builds it (`export.ts`).
  *
+ * `folder/stage` reads a folder of the daemon's machine that a person picked
+ * in the app's folder browser, for one file source (`folder.ts`), and stages
+ * the files it recognises like an uploaded zip. A person only, like a team:
+ * an agent never points the import at a folder of the disk.
+ *
  * `export-skill` hands out the `timon-export` skill (the text the user gives
  * another agent tool so it writes an archive this import reads) to the same
  * accounts as the import: it is no secret, but nobody else has a use for it.
  */
+import { isAbsolute } from 'node:path';
 import { zipSync } from 'fflate';
 import * as z from 'zod/mini';
 import type { PluginContext } from '@timon-ai/sdk';
 import {
-  IMPORT_ELEMENTS,
+  FOLDER_SOURCE_IDS, IMPORT_ELEMENTS,
   type AgentImportError, type AgentImportErrorCode, type HermesDetectResponse, type ImportOptions, type PackInstallationsResponse,
-  type PackExportRequest, type PreviewResponse,
+  type FolderStageResponse, type PackExportRequest, type PreviewResponse,
 } from './contract.js';
+import { readAgentFolder } from './folder.js';
+import { BUILTIN_SOURCES } from './sources/index.js';
 import { checkBeforeApply, createInstallations, listInstallations, PackError, preparePack, removeInstallation } from './pack.js';
 import { createRecords } from './records.js';
 import { booleanSetting, MANIFEST_MAX_BYTES, readManifestFromZip, type Engine } from './engine.js';
@@ -117,6 +125,12 @@ const ImportRequestSchema = z.strictObject({ token: TokenSchema, options: z.opti
 const HermesStageSchema = z.strictObject({
   profiles: z.optional(z.array(z.string().check(z.regex(HERMES_PROFILE_RE))).check(z.minLength(1), z.maxLength(100))),
 });
+/** Body of `folder/stage`: a file source and an absolute folder of the daemon's machine. */
+const FolderStageSchema = z.strictObject({
+  source: z.enum(FOLDER_SOURCE_IDS),
+  path: z.string().check(z.minLength(1), z.maxLength(4096), z.refine((p) => !p.includes('\0') && isAbsolute(p))),
+});
+
 /** Body of `export`: some agents by name, or all of them; one of the two. */
 const ExportBodySchema = z.union([
   z.strictObject({ agents: z.array(z.string().check(z.minLength(1), z.maxLength(100))).check(z.minLength(1), z.maxLength(EXPORT_MAX_AGENTS)) }),
@@ -211,11 +225,9 @@ export function mountRoutes(ctx: PluginContext, staging: Staging, engine: Engine
   };
 
   /** `caller`, and a person at a screen: an agent proposes a team, a person installs it. */
-  const person = (): string => {
+  const person = (refusal = 'A team is installed by a signed-in person: an agent may only propose it.'): string => {
     const owner = caller();
-    if (ctx.caller()?.kind !== 'person') {
-      throw new RouteError('forbidden', 'A team is installed by a signed-in person: an agent may only propose it.');
-    }
+    if (ctx.caller()?.kind !== 'person') throw new RouteError('forbidden', refusal);
     return owner;
   };
 
@@ -260,12 +272,18 @@ export function mountRoutes(ctx: PluginContext, staging: Staging, engine: Engine
       return;
     }
     if (err instanceof ReaderError) {
+      // The Hermes folder is the daemon's find; any other is the one the person picked.
+      const what = route === 'hermes/stage' ? 'The Hermes folder' : 'This folder';
       if (err.code === 'too-large' || err.code === 'too-many-files' || err.code === 'too-deep') {
-        fail(res, 'too_large', `The Hermes folder is too large to import: ${err.message}.`);
+        fail(res, 'too_large', `${what} is too large to import: ${err.message}.`);
         return;
       }
       if (err.code === 'changed') {
-        fail(res, 'archive_changed', 'Hermes files changed while they were read: try again.');
+        fail(res, 'archive_changed', `${route === 'hermes/stage' ? 'Hermes files' : 'Files of this folder'} changed while they were read: try again.`);
+        return;
+      }
+      if (err.code === 'not-a-directory') {
+        fail(res, 'not_found', 'This folder does not exist on the machine running Timon, or is not a folder.');
         return;
       }
     }
@@ -444,6 +462,32 @@ export function mountRoutes(ctx: PluginContext, staging: Staging, engine: Engine
       await staging.discard(owner, token);
       res.json({ discarded: true });
     })().catch((err: unknown) => answerError(res, 'discard', err));
+  });
+
+  // A folder the person picked in the app's folder browser, read for one file source.
+  router.post('/folder/stage', (req, res) => {
+    (async () => {
+      const owner = person('A folder is picked by a signed-in person: an agent may not read one for an import.');
+      // Like file names in the app's folder browser: reading files of the daemon's disk is a superadmin's gesture.
+      if (ctx.user()?.is_superadmin !== true) {
+        throw new RouteError('forbidden', 'Only an administrator of this Timon can import agents from a folder of its computer. Upload a zip of the folder instead.');
+      }
+      const parsed = FolderStageSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new RouteError('invalid', 'Expected a JSON body { "source": "markdown-agents" | "yaml-agents", "path": "<absolute folder>" }.');
+      }
+      const adapter = BUILTIN_SOURCES.find((s) => s.id === parsed.data.source && s.accepts.includes('dir'));
+      if (!adapter) throw new RouteError('invalid', 'This source is not read from a folder.');
+      const { zip, folder } = await readAgentFolder(parsed.data.path, adapter);
+      if (!zip) {
+        const body: FolderStageResponse = { folder, staged: null };
+        res.status(200).json(body);
+        return;
+      }
+      const staged = await staging.stage(owner, (async function* () { yield zip; })());
+      const body: FolderStageResponse = { folder, staged };
+      res.status(201).json(body);
+    })().catch((err: unknown) => answerError(res, 'folder/stage', err));
   });
 
   router.get('/hermes', (_req, res) => {

@@ -15,7 +15,9 @@
  * No Turing-complete templating — if ever needed, plug in Handlebars.
  */
 import { randomUUID } from 'node:crypto';
-import { dbApi, viewerSeesAll, type DbViewer, type TaskType, TASK_TYPES, type PipelineRow, type PipelineRunRow } from './db.js';
+import { dbApi, taskProjectOf, viewerSeesAll, type DbViewer, type TaskType, TASK_TYPES, type PipelineRow, type PipelineRunRow } from './db.js';
+import { projectRowScopeOf } from './users/owned.js';
+import { projectAllows, type ProjectAction } from './users/project-access.js';
 
 export type PipelineStep = {
   id: string;
@@ -163,29 +165,81 @@ export function listPipelines(): Pipeline[] {
 }
 
 /**
+ * The registered projects a pipeline works on: its steps' agents' projects
+ * (`docs/PROJECT-SHARING.md`). `unscoped` when a step's agent belongs to none,
+ * which keeps the pipeline out of any project's sharing.
+ */
+export function pipelineProjects(p: Pick<Pipeline, 'definition'>): { projects: string[]; unscoped: boolean } {
+  const registered = new Set(dbApi.listProjectRows().map((row) => row.slug));
+  const projects = new Set<string>();
+  let unscoped = false;
+  for (const step of p.definition.steps) {
+    const slug = taskProjectOf({ project: null, agent_name: step.agent });
+    if (slug && registered.has(slug)) projects.add(slug);
+    else unscoped = true;
+  }
+  return { projects: [...projects], unscoped };
+}
+
+/** The projects of a pipeline that do not allow `action` to `viewer`; empty when all do. */
+export function pipelineProjectsDenying(
+  p: Pick<Pipeline, 'definition'>, viewer: DbViewer | null | undefined, action: ProjectAction,
+): string[] {
+  return pipelineProjects(p).projects.filter((slug) => !projectAllows(viewer, slug, action));
+}
+
+/**
+ * A pipeline another account wrote, shared with `viewer` through its projects:
+ * once sharing applies, one whose every step works on a project the viewer
+ * reaches. A system row, a plugin's own row, or one with a step outside any
+ * project is never shared this way.
+ */
+function sharedPipeline(p: Pick<Pipeline, 'owner_user_id' | 'definition'>, viewer: DbViewer, action: ProjectAction): boolean {
+  if (!projectRowScopeOf(viewer) || !p.owner_user_id || !dbApi.getUserById(p.owner_user_id)) return false;
+  const { projects, unscoped } = pipelineProjects(p);
+  return projects.length > 0 && !unscoped && projects.every((slug) => projectAllows(viewer, slug, action));
+}
+
+/**
  * Who sees a pipeline (TODO #797): its owner, every account for a shared system
  * row (owner NULL, the seeded `feature-flow`), and a `pipelines:read:all` holder.
  * A `plugin:<id>` row is no account's: only `:read:all` shows it. No viewer = an
  * internal, unscoped read.
+ *
+ * Once projects are shared, the members of a project also see the pipelines
+ * written for it (`sharedPipeline`), and `:read:all` stops at the projects the
+ * viewer reaches: a pipeline with a step on Y stays hidden from a non-member of Y.
  */
-export function pipelineVisibleTo(p: Pick<Pipeline, 'owner_user_id'>, viewer: DbViewer | null | undefined): boolean {
-  if (!viewer || viewerSeesAll(viewer, 'pipelines')) return true;
-  return p.owner_user_id === null || p.owner_user_id === viewer.id;
+export function pipelineVisibleTo(p: Pick<Pipeline, 'owner_user_id' | 'definition'>, viewer: DbViewer | null | undefined): boolean {
+  if (!viewer) return true;
+  if (p.owner_user_id === null || p.owner_user_id === viewer.id) return true;
+  if (!projectRowScopeOf(viewer)) return viewerSeesAll(viewer, 'pipelines');
+  if (sharedPipeline(p, viewer, 'view')) return true;
+  return viewerSeesAll(viewer, 'pipelines') && pipelineProjectsDenying(p, viewer, 'view').length === 0;
 }
 
 /**
  * Who may change or delete it: its owner. Any other row — a system row included —
- * is a superadmin's call; `:read:all` reads, it does not write.
+ * is a superadmin's call; `:read:all` reads, it does not write. A pipeline shared
+ * through its projects is changed by whoever may edit all of them.
  */
-export function pipelineWritableBy(p: Pick<Pipeline, 'owner_user_id'>, viewer: DbViewer | null | undefined): boolean {
+export function pipelineWritableBy(p: Pick<Pipeline, 'owner_user_id' | 'definition'>, viewer: DbViewer | null | undefined): boolean {
   if (!viewer || viewer.isSuperadmin) return true;
-  return p.owner_user_id !== null && p.owner_user_id === viewer.id;
+  if (p.owner_user_id !== null && p.owner_user_id === viewer.id) return true;
+  return sharedPipeline(p, viewer, 'edit');
 }
 
-/** A run is its owner's; a run with no owner (before #797) needs `pipelines:read:all`. */
-export function pipelineRunVisibleTo(run: Pick<PipelineRunRow, 'owner_user_id'>, viewer: DbViewer | null | undefined): boolean {
-  if (!viewer || viewerSeesAll(viewer, 'pipelines')) return true;
-  return run.owner_user_id != null && run.owner_user_id === viewer.id;
+/**
+ * A run is its owner's; a run with no owner (before #797) needs `pipelines:read:all`.
+ * Once projects are shared, a run whose every step is a card the viewer sees is
+ * the project's too.
+ */
+export function pipelineRunVisibleTo(run: Pick<PipelineRunRow, 'id' | 'owner_user_id'>, viewer: DbViewer | null | undefined): boolean {
+  if (!viewer) return true;
+  if (run.owner_user_id != null && run.owner_user_id === viewer.id) return true;
+  if (!projectRowScopeOf(viewer)) return viewerSeesAll(viewer, 'pipelines');
+  const steps = dbApi.listPipelineRunSteps(run.id);
+  return steps.length > 0 && steps.every((s) => dbApi.getTask(s.task_id, viewer) !== undefined);
 }
 
 export function deletePipeline(id: string): void {
@@ -269,11 +323,18 @@ export type PipelineRunStatus = {
   }>;
 };
 
-export function getRunStatus(runId: string): PipelineRunStatus | null {
+/**
+ * `viewer`: whose status it is. Once projects are shared, a step whose card the
+ * viewer may not read (a project it left, or never reached) is left out. Absent,
+ * or sharing not applying, = every step, as before.
+ */
+export function getRunStatus(runId: string, viewer?: DbViewer | null): PipelineRunStatus | null {
   const run = dbApi.getPipelineRun(runId);
   if (!run) return null;
   const pipeline = dbApi.getPipeline(run.pipeline_id);
-  const stepRows = dbApi.listPipelineRunSteps(runId);
+  const scoped = viewer && projectRowScopeOf(viewer) ? viewer : null;
+  const stepRows = dbApi.listPipelineRunSteps(runId)
+    .filter((s) => !scoped || dbApi.getTask(s.task_id, scoped) !== undefined || !dbApi.getTask(s.task_id));
   const steps = stepRows.map((s) => {
     const task = dbApi.getTask(s.task_id);
     return {

@@ -21,7 +21,7 @@ import { daemonMessage } from '../daemon-message.js';
 import { vaultEnabled } from './availability.js';
 import { isSealed } from './box.js';
 import { dbApi } from '../db.js';
-import { PLUGIN_AGENT_PREFIX, resolveSecretsFor, type SecretIdentity, type SecretMode, type SecretTarget } from './resolve.js';
+import { PLUGIN_AGENT_PREFIX, expiredFor, resolveSecretsFor, type SecretIdentity, type SecretMode, type SecretTarget } from './resolve.js';
 import { openWithVault, PLUGIN_SETTING_KV_PREFIX, pluginKvIdentity, readSecretValue, sealWithVault } from './store.js';
 
 /**
@@ -30,13 +30,13 @@ import { openWithVault, PLUGIN_SETTING_KV_PREFIX, pluginKvIdentity, readSecretVa
  * A plugin is not an agent and has no project, but the grant model has exactly
  * three scopes (§5.2) and inventing a fourth for plugins would mean a second
  * resolution path to keep correct. It is therefore addressed as the agent
- * `plugin:<id>`: a grant `agent:plugin:<id>` names one plugin and nothing else,
+ * `plugin:<id>`: a `plugin:<id>` grant names one plugin and nothing else,
  * and no agent can ever carry that name — `secretScopeFor` compares the mission
  * agent, and a mission agent is a directory of `~/.timon/agents/`.
  *
- * A `global` grant does NOT reach this address (`resolve.ts`, TODO #531,
+ * An `everyone` grant does NOT reach this address (`resolve.ts`, TODO #531,
  * decision 1-B): a plugin reads only what was granted to it by name, and
- * existing `global` grants are not copied over — that would undo the choice.
+ * existing `everyone` grants are not copied over — that would undo the choice.
  * An install that relied on them gets a card instead (`globalOnlyCard`).
  */
 export function pluginSecretTarget(pluginId: string): SecretTarget {
@@ -56,7 +56,7 @@ export function resetPluginSecretCards(): void {
 }
 
 /**
- * Withdraw every `agent:plugin:<id>` grant, on every row of the vault, and
+ * Withdraw every `plugin:<id>` grant, on every row of the vault, and
  * return the names of the secrets that carried one (sorted, each once).
  *
  * Called by `timon plugin remove` (TODO #659). A grant names an id, not a
@@ -68,11 +68,10 @@ export function resetPluginSecretCards(): void {
  * the master key, and removing it never needs to decrypt anything.
  */
 export function revokePluginSecretGrants(pluginId: string): string[] {
-  const ref = `${PLUGIN_AGENT_PREFIX}${pluginId}`;
   const names = new Set<string>();
   for (const row of dbApi.listSecrets()) {
-    if (!row.grants.some((g) => g.scope_kind === 'agent' && g.scope_ref === ref)) continue;
-    dbApi.removeSecretGrant(row.id, 'agent', ref);
+    if (!row.grants.some((g) => g.scope_kind === 'plugin' && g.scope_ref === pluginId)) continue;
+    dbApi.removeSecretGrant(row.id, 'plugin', pluginId);
     names.add(row.name);
   }
   // A reinstall is a new consent: its first refusal must raise a card again.
@@ -98,13 +97,13 @@ export function noteGlobalOnlySecret(
   mode: SecretMode,
   rows: readonly SecretIdentity[],
 ): void {
-  const shared = rows.some((row) => row.name === name && row.mode === mode && row.grants.some((g) => g.scope_kind === 'global'));
+  const shared = rows.some((row) => row.name === name && row.mode === mode && row.grants.some((g) => g.scope_kind === 'everyone'));
   if (!shared) return;
   const key = `${pluginId}\0${name}`;
   if (CARDED.has(key)) return;
   CARDED.add(key);
   CLEARED.delete(key);
-  const scope = `agent:${PLUGIN_AGENT_PREFIX}${pluginId}`;
+  const scope = `plugin:${pluginId}`;
   void import('../notifications.js')
     .then(({ createNotification }) => createNotification({
       type: 'action_required',
@@ -183,6 +182,10 @@ export function readPluginSecret(pluginId: string, name: string): string | undef
   const resolved = resolveSecretsFor({ ...pluginSecretTarget(pluginId), secrets: rows });
   const hit = resolved.find((secret) => secret.name === name);
   if (!hit) {
+    // A key that lapsed is not "never granted": the attempt gets its line.
+    for (const lapsed of expiredFor({ ...pluginSecretTarget(pluginId), mode: 'inject', name, secrets: rows })) {
+      dbApi.recordSecretAccess({ secret_id: lapsed.id, name, agent: `${PLUGIN_AGENT_PREFIX}${pluginId}`, kind: 'inject', outcome: 'denied', detail: 'expired' });
+    }
     noteGlobalOnlySecret(pluginId, name, 'inject', rows);
     return undefined;
   }

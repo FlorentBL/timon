@@ -77,7 +77,7 @@ import { expectProviders, providersLoaded } from './backends/registry.js';
 import { dbApi } from './db.js';
 import { noticeSuspendedAccounts } from './users/suspended-accounts.js';
 import { upgradeAuth } from './users/upgrade-auth.js';
-import { endOrphanMissionLeftovers, liveMissionBackends, reattachRemoteMissions, startReaper, sweepZombieMissions } from './agent.js';
+import { endOrphanMissionLeftovers, killAgent, liveMissionBackends, reattachRemoteMissions, startReaper, sweepZombieMissions } from './agent.js';
 import { startReconcile } from './reconcile.js';
 import { createHttpPlugin } from './kernel/http-service.js';
 import { createHostPlugin } from './kernel/host-service.js';
@@ -94,6 +94,8 @@ import { closePluginSecretCards } from './secrets/plugins.js';
 import { attachBundledReconciler, createBundledReconciler } from './kernel/bundled-reload.js';
 import { PluginLoader } from './plugins/loader.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.js';
+import { expectPluginTree, pluginTreeSettled, settlePluginTree } from './plugins/plugin-activity.js';
+import { resumePluginWork, suspendPluginWork } from './plugins/plugin-standby.js';
 import { sweepPluginSpawnApprovers } from './plugins/spawn-approver.js';
 import { closePluginMcpAttachRequests } from './plugins/mcp-attach.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
@@ -109,8 +111,9 @@ import { applyLicensedSurfaces } from './kernel/routes/license.js';
 import { effectiveEdition } from './license/license.js';
 import { bootLicenseState, startLicenseRefresh } from './license/refresh.js';
 import { licenseState, setLicenseState } from './license/runtime.js';
-import { whiteLabelAllowed } from './license/capabilities.js';
+import { entitledTo, whiteLabelAllowed } from './license/capabilities.js';
 import { createBetaGate } from './license/beta-gate.js';
+import { createProjectSharingGate } from './users/sharing-gate.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
 import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './kernel/boot-report.js';
 import { refreshBuiltInBrowser } from './built-in-browser.js';
@@ -192,12 +195,20 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // A beta build that is expired or without a licence answers nothing but
   // licence, health and auth — for every identity, the daemon-token included.
   app.use(createBetaGate());
+  // Project sharing for every route about one project or one agent, whichever
+  // module serves it (`users/sharing-gate.ts`): after the caller is known,
+  // before any module, so no route of a project can be written without it.
+  app.use(createProjectSharingGate());
   // 25 MB: room for a few base64 screenshots pasted in the same turn. Same as
   // the historical boot.
   app.use(createBodyParser());
 
   // Bundled modules can start the dispatcher during activation, before the provider loader runs.
   expectProviders();
+  // Same for the plugins: the dispatcher and the routines start with the bundled
+  // modules, and until the loader's first pass a plugin's work waits rather than
+  // being refused or run for a plugin that may be disabled (TODO #1378).
+  expectPluginTree();
 
   const ctx = new Context();
   // Loader entries are paths relative to `dist/`: they must resolve from
@@ -249,6 +260,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
       // Live as well: a renewal that adds or withdraws the right recomposes
       // the tree, and the layout follows without a restart.
       whiteLabelAllowed: () => whiteLabelAllowed(licenseState()),
+      entitled: (feature) => entitledTo(licenseState(), feature),
       // Shipped with the product: re-resolved (and, packaged, re-checked
       // against the verified release manifest) on every recomposition.
       builtins: () => resolveBuiltins(),
@@ -274,6 +286,20 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
         void closePluginSpawnCards(id);
         void closePluginLaunchCard(id);
       },
+      // Disabled or unlicensed: its missions stop, its tasks wait, its routines
+      // and triggers pause; back when it is active again (TODO #1378).
+      onActivity: ({ activated, deactivated }) => {
+        for (const { id, cause } of deactivated) {
+          try { suspendPluginWork(id, cause, killAgent); } catch (err) {
+            console.warn(`[plugins] ${id}: could not hold its work: ${(err as Error).message}`);
+          }
+        }
+        for (const id of activated) {
+          try { resumePluginWork(id); } catch (err) {
+            console.warn(`[plugins] ${id}: could not resume its work: ${(err as Error).message}`);
+          }
+        }
+      },
       onChange: () => {
         // The daemon publishes, not the plugins: the bus is read-only to them.
         bus.publish({ kind: 'plugins_changed', plugins: publicPlugins(loader) });
@@ -289,6 +315,8 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   } catch (err) {
     console.warn('[plugins] cannot load plugins:', (err as Error).message);
   }
+  // No pass ended: no plugin is active, and its work must not wait forever.
+  if (!pluginTreeSettled()) settlePluginTree([], []);
   // After the plugins: an account provider plugin that just mounted serves the accounts again.
   try { noticeSuspendedAccounts(); } catch (err) { console.warn('[users] suspended accounts notice failed:', (err as Error).message); }
   // Before anything picks a default backend (main agent seeding waits on `providersLoaded`).

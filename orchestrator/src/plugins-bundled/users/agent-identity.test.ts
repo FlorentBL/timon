@@ -22,6 +22,7 @@ import { grantTestPermissions, postTestAccount } from '../../../tests/helpers/ac
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-agent-identity-'));
 await import('../../../tests/helpers/paid-license.js');
+await import('../../../tests/helpers/trusted-members.js');
 await import('../../../tests/helpers/claude-provider.js');
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';

@@ -8,6 +8,7 @@ const { dbApi } = await import('../db.js');
 const { createPermissionSourceFacade, PermissionSourceError } = await import('./permission-source-facade.js');
 const { permissionSourceHolder } = await import('../users/permission-source.js');
 const { PluginPermissionError } = await import('./context.js');
+const { grantsAllow } = await import('../users/permissions.js');
 
 function facade(pluginId: string, opts: { trusted?: boolean; granted?: boolean } = {}) {
   const disposers: Array<() => void> = [];
@@ -77,4 +78,46 @@ test('the source reads the catalogue of rights the core checks, never from an un
   assert.throws(() => facade('unsigned-catalogue', { trusted: false }).source.catalog(),
     (err: unknown) => err instanceof PermissionSourceError && err.code === 'not_trusted');
   assert.throws(() => facade('denied-catalogue', { granted: false }).source.catalog(), PluginPermissionError);
+});
+
+test('explain answers what the core answers for an account holding that list', () => {
+  const { source, unload } = facade('rights-explainer');
+  const groups = ['plugins:*', 'missions:read', '-plugins:manage', 'missions:read', 'users:*', '-users:manage'];
+  const requests = ['plugins:read', 'plugins:manage', 'plugins:manage:all', 'missions:read', 'missions:read:all',
+    'users:read', 'users:manage:all', 'kanban:write'];
+  // An account whose source answers this list: the core's own check is the reference.
+  source.register((userId) => (userId === member.id ? groups : []));
+  const all = source.explainAll(groups, requests);
+  for (const [i, request] of requests.entries()) {
+    const held = dbApi.listPermissionsForUser(member.id);
+    assert.equal(source.explain(groups, request).allowed, grantsAllow(held, request), request);
+    assert.deepEqual(all[i], source.explain(groups, request));
+  }
+  assert.deepEqual(source.explain(groups, 'plugins:manage:all'), {
+    request: 'plugins:manage:all', allowed: false, grantedBy: ['plugins:*'], deniedBy: ['-plugins:manage'], ignored: [],
+  }, 'the deny wins, on the scopes of its action too');
+  assert.deepEqual(source.explain(['*'], 'users:manage:all').grantedBy, ['*']);
+  assert.equal(source.explain(['missions:read'], 'missions:read:all').allowed, false, 'own does not cover all');
+  assert.deepEqual(source.explain(['missions:read:all'], 'missions:read').grantedBy, ['missions:read:all'], 'all covers own');
+  assert.deepEqual(source.explain(['kanban:write', 'two words'], 'kanban:write').ignored, ['two words']);
+  unload();
+  assert.equal(facade('no-source-needed').source.explain(['*'], 'notify').allowed, true, 'pure: works without a registered source');
+});
+
+test('explain refuses an invalid input, an unsigned plugin and a plugin without the permission', () => {
+  const { source } = facade('strict-explainer');
+  const invalid = (err: unknown) => err instanceof PermissionSourceError && err.code === 'invalid';
+  for (const request of ['', ' ', '-missions:read', 'two words', 'missions::read', 42 as unknown as string]) {
+    assert.throws(() => source.explain(['*'], request), invalid, JSON.stringify(request));
+  }
+  assert.throws(() => source.explain('*' as unknown as string[], 'notify'), invalid);
+  assert.throws(() => source.explain([7 as unknown as string], 'notify'), invalid);
+  assert.throws(() => source.explain(['x'.repeat(201)], 'notify'), invalid);
+  assert.throws(() => source.explain(Array.from({ length: 5001 }, () => 'notify'), 'notify'), invalid);
+  assert.throws(() => source.explainAll(['*'], ['notify', '-notify']), invalid);
+  assert.throws(() => source.explainAll(['*'], Array.from({ length: 1001 }, () => 'notify')), invalid);
+  assert.throws(() => facade('unsigned-explainer', { trusted: false }).source.explain(['*'], 'notify'),
+    (err: unknown) => err instanceof PermissionSourceError && err.code === 'not_trusted');
+  assert.throws(() => facade('denied-explainer', { granted: false }).source.explain(['*'], 'notify'), PluginPermissionError);
+  assert.throws(() => facade('denied-explainer-all', { granted: false }).source.explainAll(['*'], ['notify']), PluginPermissionError);
 });

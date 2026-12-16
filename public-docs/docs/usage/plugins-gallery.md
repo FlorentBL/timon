@@ -27,6 +27,18 @@ timon plugin enable acme-example
 
 Toggles update the desired configuration and the loader reconciles the plugin without restarting the daemon. Installing or enabling third-party code through the UI requires a superadmin account.
 
+### What stops when a plugin is off
+
+Disabling a plugin, or losing the licence that covers it, also stops the work it started, at once:
+
+- its running missions are stopped, and their agents can no longer use Timon;
+- its Kanban tasks, waiting or running, are blocked with the reason *the plugin is disabled or no longer covered by the licence*;
+- its routines and triggers are paused. They are not deleted.
+
+This holds even if you approved the plugin to start missions by hand: a plugin that is off starts nothing. A restart of Timon changes nothing either.
+
+When the plugin is on again, or the licence covers it again, its blocked tasks go back to the queue and its paused routines and triggers resume. A routine or trigger you switched off or edited yourself in the meantime stays as you left it, and so does a task you moved. A stopped mission does not restart: its task starts a new one. Removing the plugin instead (`timon plugin remove`) leaves its routines and triggers off and its tasks blocked for good.
+
 A refused plugin displays its reason. An incompatible contract, invalid signature or missing licence cannot be repaired by toggling repeatedly. A Timon module your licence does not include says **Not included in your licence**, with its switch off. Core modules needed for the daemon have no usable off switch, and neither have the product theme and the product layout: without them the interface has no colours or no screen at all. Change either in Appearance instead.
 
 A built-in plugin can also run with part of it missing because this machine lacks a tool. Its card then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its card in the gallery shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the Capabilities pages, stay as they are.

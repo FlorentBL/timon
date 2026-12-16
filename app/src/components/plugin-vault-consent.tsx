@@ -33,7 +33,11 @@ export function PluginVaultConsent({
 }): React.ReactElement {
   return (
     <div className="space-y-3 text-[12px] leading-relaxed" data-testid="vault-named">
-      <p className="m-0 font-medium">{t('pluginsPage.install.vault.title')}</p>
+      <p className="m-0 font-medium">
+        {t('pluginsPage.install.vault.title')}
+        {/* The recipient the ticks below grant to, as the Secrets page names it. */}
+        {pluginId ? <span className="font-normal text-muted-foreground"> · {t('secretsPage.recipient.pluginNamed', { name: pluginId })}</span> : null}
+      </p>
 
       {vault.secrets.length > 0 && (
         <div className="space-y-1.5">

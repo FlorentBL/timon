@@ -37,6 +37,8 @@ Stored secrets are never displayed by default. To read one again, open it from t
 
 The **Obsidian** tab is the last one of **Settings → Memory**, which opens on **Injection**. Type the path of your vault folder, or choose **Browse**: the desktop app on this computer opens your system's folder picker; connected to another machine, or in a plain browser, Timon lists the folders of the machine it runs on, since that is where the vault is read.
 
+This field holds your first vault; leave it empty and nothing is read, since Timon never searches your disk for one. Further vaults are added from the Brain view, which also has a selector and per-vault excluded folders: see [Brain](brain.md).
+
 **Let agents write in the vault**, on the same tab, is on by default: every agent may write in the vault folder as in its own project, so a mission in Accept edits mode, or a Claude Code mission in Auto mode, notes a decision there without a card, and the sandbox lets it through. Turn it off to make a write in the vault ask first, or be refused on a mission nobody watches. A vault you gave an agent or a project as a read-only extra folder stays read-only for it.
 
 ## Memory presets
@@ -183,6 +185,7 @@ Subscription accounts live in the **Connection** section of each provider's page
 - A row shows the address the account is signed in as and its state: **Signed in**, **Not signed in**, **Sign in again** or **Out of quota**. Its button signs it in when it needs it; signing in again, **Rename**, **Assign** and **Delete** are in its **…** menu.
 - You sign in your own accounts. An administrator sees and signs in everyone's.
 - A mission never moves to another subscription on its own.
+- A member with no account of their own or assigned to them is refused rather than billed to the computer's sign-in, unless an administrator turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**). It only applies to members whose missions are trusted: a confined mission never uses the computer's sign-in ([Several accounts](multi-user.md#who-pays-for-a-members-missions)).
 
 How sign-in works, who may use which account, instance accounts, assigning an account to a user, and how it interacts with quotas and Auto switch are in [Subscription accounts](subscription-accounts.md).
 
@@ -255,6 +258,8 @@ Two more govern an autonomous mission (a Kanban task, a routine, a sub-mission) 
 
 - **Idle time before reap** (10 min by default, `TIMON_REAP_IDLE_MS`): the mission is ended and frees its slot once its turn has ended and nothing has been heard from it for this long.
 - **Idle time before reap, background job running** (1 h by default, `TIMON_REAP_BG_MS`): a mission whose CLI still runs a process it started, such as a test suite launched in the background, is spared past the idle time, up to this ceiling measured from the end of its turn.
+
+Once you write in a routine or wake conversation, it counts as your conversation: it is no longer ended to make room for other missions, and it is freed only after an hour of quiet (`TIMON_REAP_CHAT_IDLE_MS`), like any conversation you open. You can pick it up again afterwards. A Kanban task mission keeps the rules above.
 
 The same tab holds **Worktree creation without progress** (2 min by default, `TIMON_WORKTREE_ADD_STALL_MS`): how long a Kanban task's worktree creation may go without git reporting any checkout progress before it is stopped and the task blocked. See [Kanban](kanban.md).
 

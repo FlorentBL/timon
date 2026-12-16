@@ -1,5 +1,6 @@
 /**
- * Front-end model of the secrets vault (spec `docs/SECRETS-VAULT.md` §9.2).
+ * Front-end model of the secrets vault (spec `docs/SECRETS-VAULT.md` §9.2, and
+ * the 15/12/2026 rework of the page).
  *
  * Write-only by construction: `SecretSummary` has no `value` field at all, so
  * pre-filling the value input isn't a convention to remember — it doesn't
@@ -7,6 +8,12 @@
  * password-gated `reveal` call (16/10/2026 amendment), whose result lives in
  * `reveal-dialog.tsx` state and never enters these types, so it cannot reach a
  * PUT body.
+ *
+ * The page shows one line per NAME. A row of the vault is one value of that
+ * name: the general one (`everyone`), or a value of its own for a project, an
+ * agent or a plugin. Who receives a value (its recipients) and the conditions
+ * on it (a backend, an end date) are two separate things on the wire, and stay
+ * separate here.
  *
  * Kept free of React so `npm test` (glob `src/lib/*.test.ts`, node:test, no
  * jsdom) can cover it.
@@ -16,29 +23,23 @@ import { compareText } from './intl';
 
 export type SecretMode = 'inject' | 'broker';
 
-/** `backend` is a reservation the daemon intersects with the others: the
- *  entry reaches only that backend's process (TODO #531, 5-B). */
-export type ScopeKind = 'global' | 'project' | 'agent' | 'backend';
+/** `global` and `backend` are the spellings of before the rework: the daemon
+ *  still accepts them on write and `normalizeGrant` reads them as today's. */
+export type ScopeKind = 'everyone' | 'project' | 'agent' | 'plugin' | 'global' | 'backend';
 
-/** §9.2 — UI presets. The operator never has to write an injection template
- *  by hand; `advanced` is the escape hatch that still does. */
-export type BrokerPreset = 'bearer' | 'header' | 'query' | 'git' | 'advanced';
-
-/** Header is the §6.2 example. Query is the §9.2 preset; same `{name, template}`
- *  shape so the substitution site stays explicit. */
-export type BrokerInject =
-  | { kind: 'header'; name: string; template: string }
-  | { kind: 'query'; name: string; template: string };
-
-export type BrokerSpec =
-  | { type: 'http'; hosts: string[]; inject: BrokerInject }
-  | { type: 'git'; hosts: string[] };
+/** What an operator can open a secret to. */
+export type RecipientKind = 'everyone' | 'project' | 'agent' | 'plugin';
 
 export type SecretGrant = {
   scope_kind: ScopeKind;
-  /** Project slug, agent name (`plugin:<id>` for a plugin) or backend id. Always null/absent for `global` (§5.1). */
+  /** Project slug, agent name or plugin id. Absent for `everyone`. */
   scope_ref?: string | null;
 };
+
+export type ConditionKind = 'backend' | 'expires_at';
+
+/** `ref` is a backend id, or the end date as a ms epoch in text. */
+export type SecretCondition = { kind: ConditionKind; ref: string };
 
 /** Row of `GET /api/secrets` (§9.1). No `value` — deliberately. */
 export type SecretSummary = {
@@ -46,40 +47,39 @@ export type SecretSummary = {
   name: string;
   mode: SecretMode;
   grants: SecretGrant[];
+  conditions?: SecretCondition[];
+  /** ms epoch after which nobody receives the value, or null. */
+  expires_at?: number | null;
+  expired?: boolean;
   configured: boolean;
+  created_at?: number;
   updated_at: number;
+  /** When the value itself last changed (ms epoch). A daemon older than this
+   *  field leaves it out; access changes never move it. */
+  value_set_at?: number;
+  /** Last injection or brokered call that went through (ms epoch), or null. */
+  last_used_at?: number | null;
   note?: string | null;
+  /** Set by the daemon on a row nothing can use as it is stored (`broker_with_backend_condition`). */
+  unusable?: boolean;
+  unusable_reason?: string;
   /** S.5 stores the spec as opaque JSON text and hands it back as such
    *  (`toPublicSecret`, `store.ts`), so the front parses it. `value` is the one
    *  field that never comes back; the spec is not a secret. */
   broker_spec?: string | BrokerSpec | null;
 };
 
-export type SecretEditor = {
-  /** null = creation. */
-  id: string | null;
-  name: string;
-  mode: SecretMode;
-  note: string;
-  grants: SecretGrant[];
-  value: string;
-  /** True once the operator asked to replace the value (button *Replace*). An
-   *  untouched editor must never send a `value` key on PUT: `''` would erase
-   *  the stored secret while the operator only meant to edit its grants. */
-  replacingValue: boolean;
-  brokerPreset: BrokerPreset;
-  /** Free text, one host per line or comma-separated; parsed by `parseHosts`. */
-  brokerHosts: string;
-  brokerHeaderName: string;
-  brokerQueryName: string;
-  brokerTemplate: string;
-  /** False when the row is a broker whose stored spec the API didn't return:
-   *  the fields above are then blank and mean nothing, so `broker_spec` stays
-   *  out of the PUT body. Sending a rebuilt-from-blank spec would erase the
-   *  host allowlist — which §6.2 makes structural, not a setting — while the
-   *  operator only meant to edit a grant. */
-  brokerSpecKnown: boolean;
-};
+/** §9.2 — UI presets. The operator never has to write an injection template
+ *  by hand; `advanced` is the escape hatch that still does, as JSON. */
+export type BrokerPreset = 'bearer' | 'git' | 'header' | 'advanced';
+
+/** The daemon only injects into a header (`broker-spec.ts`): a value in a query
+ *  string would end up in access logs, so there is no query kind. */
+export type BrokerInject = { kind: 'header'; name: string; template: string };
+
+export type BrokerSpec =
+  | { type: 'http'; hosts: string[]; inject: BrokerInject }
+  | { type: 'git'; hosts: string[] };
 
 /** §3.6 — the name is an environment variable identifier, so injection needs
  *  no transformation. Same regex as the write API. */
@@ -87,54 +87,445 @@ export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
 
 export const SECRET_MODES: SecretMode[] = ['inject', 'broker'];
 
-export const SCOPE_KINDS: ScopeKind[] = ['global', 'project', 'agent', 'backend'];
+export type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/* ── Recipients ──────────────────────────────────────────────────────────── */
+
+export const RECIPIENT_KINDS: RecipientKind[] = ['everyone', 'project', 'agent', 'plugin'];
 
 /** Built by template in the UI, therefore invisible to a source scan — the
- *  i18n coverage test resolves these maps entry by entry in both locales. */
-export const SCOPE_KIND_LABEL_KEYS: Record<ScopeKind, string> = {
-  global: 'secretsPage.scope.global',
-  project: 'secretsPage.scope.project',
-  agent: 'secretsPage.scope.agent',
-  backend: 'secretsPage.scope.backend',
+ *  i18n coverage test resolves these maps entry by entry. */
+export const RECIPIENT_LABEL_KEYS: Record<RecipientKind, string> = {
+  everyone: 'secretsPage.recipient.everyone',
+  project: 'secretsPage.recipient.project',
+  agent: 'secretsPage.recipient.agent',
+  plugin: 'secretsPage.recipient.plugin',
 };
 
-export const MODE_LABEL_KEYS: Record<SecretMode, string> = {
-  inject: 'secretsPage.mode.inject',
-  broker: 'secretsPage.mode.broker',
+export const RECIPIENT_NAMED_KEYS: Record<Exclude<RecipientKind, 'everyone'>, string> = {
+  project: 'secretsPage.recipient.projectNamed',
+  agent: 'secretsPage.recipient.agentNamed',
+  plugin: 'secretsPage.recipient.pluginNamed',
 };
 
-/** Plain-language explanation of each mode, shown next to the choice (§9.2). */
-/** Label of the configured / not-configured state — the one real decision the
- *  list makes out of the API's `configured` flag. */
-export const CONFIGURED_LABEL_KEYS = {
-  yes: 'secretsPage.configured',
-  no: 'secretsPage.notConfigured',
-} as const;
+export const RECIPIENT_THE_KEYS: Record<Exclude<RecipientKind, 'everyone'>, string> = {
+  project: 'secretsPage.recipient.theProject',
+  agent: 'secretsPage.recipient.theAgent',
+  plugin: 'secretsPage.recipient.thePlugin',
+};
 
-export function configuredLabelKey(secret: Pick<SecretSummary, 'configured'>): string {
-  return secret.configured ? CONFIGURED_LABEL_KEYS.yes : CONFIGURED_LABEL_KEYS.no;
+export const PLUGIN_AGENT_PREFIX = 'plugin:';
+
+/** A grant in today's spelling: `global` is `everyone`, `agent:plugin:<id>` is
+ *  `plugin:<id>`. A `backend` grant is a condition now and is never a recipient. */
+export function normalizeGrant(grant: SecretGrant): SecretGrant {
+  if (grant.scope_kind === 'global' || grant.scope_kind === 'everyone') {
+    return { scope_kind: 'everyone', scope_ref: null };
+  }
+  const ref = (grant.scope_ref ?? '').trim();
+  if (grant.scope_kind === 'agent' && ref.startsWith(PLUGIN_AGENT_PREFIX)) {
+    return { scope_kind: 'plugin', scope_ref: ref.slice(PLUGIN_AGENT_PREFIX.length) };
+  }
+  return { scope_kind: grant.scope_kind, scope_ref: ref };
 }
 
-export const MODE_HINT_KEYS: Record<SecretMode, string> = {
-  inject: 'secretsPage.modeHint.inject',
-  broker: 'secretsPage.modeHint.broker',
+/** The recipients of a row, in today's spelling. */
+export function recipientsOf(secret: Pick<SecretSummary, 'grants'>): SecretGrant[] {
+  return secret.grants.filter((g) => g.scope_kind !== 'backend').map(normalizeGrant);
+}
+
+/** Stable identity of a grant, used for dedup, keys and removal. */
+export function grantKey(grant: SecretGrant): string {
+  const g = normalizeGrant(grant);
+  return g.scope_kind === 'everyone' ? 'everyone' : `${g.scope_kind}:${g.scope_ref ?? ''}`;
+}
+
+/** The scope string the grant routes read (`everyone`, `project:<slug>`…). */
+export function scopeSpec(kind: RecipientKind, ref: string): string {
+  return kind === 'everyone' ? 'everyone' : `${kind}:${ref.trim()}`;
+}
+
+export function recipientIsEveryone(secret: Pick<SecretSummary, 'grants'>): boolean {
+  return recipientsOf(secret).some((g) => g.scope_kind === 'everyone');
+}
+
+/** The plugin id a grant names, or null for any other grant. */
+export function pluginOfGrant(grant: SecretGrant): string | null {
+  const g = normalizeGrant(grant);
+  return g.scope_kind === 'plugin' ? g.scope_ref || null : null;
+}
+
+/** "Plugin Mob" — the plugin as the operator reads it, never `agent:plugin:`. */
+export function pluginRecipientLabel(plugin: string, translate: Translate): string {
+  return translate('secretsPage.recipient.pluginNamed', { name: plugin });
+}
+
+/** One recipient as a short phrase: "All agents", "Project webshop". */
+export function recipientLabel(grant: SecretGrant, translate: Translate): string {
+  const g = normalizeGrant(grant);
+  if (g.scope_kind === 'everyone') return translate(RECIPIENT_LABEL_KEYS.everyone);
+  return translate(RECIPIENT_NAMED_KEYS[g.scope_kind as Exclude<RecipientKind, 'everyone'>], { name: g.scope_ref ?? '' });
+}
+
+/** One recipient inside a sentence: "the project webshop", "the plugin Notes". */
+export function recipientThe(grant: SecretGrant, translate: Translate): string {
+  const g = normalizeGrant(grant);
+  if (g.scope_kind === 'everyone') return translate('secretsPage.phrase.theAgents');
+  return translate(RECIPIENT_THE_KEYS[g.scope_kind as Exclude<RecipientKind, 'everyone'>], { name: g.scope_ref ?? '' });
+}
+
+/** What a plugin consent card asks (`/secrets?grant=<NAME>&plugin=<id>`). */
+export type PluginGrantRequest = { name: string; plugin: string };
+
+/** The request carried by the URL, or null when it is absent or malformed. */
+export function pluginGrantRequest(params: Pick<URLSearchParams, 'get'>): PluginGrantRequest | null {
+  const name = (params.get('grant') ?? '').trim();
+  const plugin = (params.get('plugin') ?? '').trim();
+  if (!SECRET_NAME_RE.test(name) || !plugin) return null;
+  return { name, plugin };
+}
+
+/**
+ * The secret a consent card is about. Names are unique per recipient, not per
+ * vault, so several rows may share one; the card is raised for the one shared
+ * with `everyone` (the grant the plugin lost), and the vault holds at most one
+ * such row per name. Without it, a single row is unambiguous; several leave the
+ * choice to the operator (`candidates`).
+ */
+export function consentTarget(
+  secrets: readonly SecretSummary[],
+  name: string,
+): { secret: SecretSummary | null; candidates: SecretSummary[] } {
+  const candidates = secrets.filter((s) => s.name === name);
+  const shared = candidates.find(recipientIsEveryone);
+  if (shared) return { secret: shared, candidates };
+  return { secret: candidates.length === 1 ? candidates[0]! : null, candidates };
+}
+
+/** True when `secret` already answers this plugin by name. */
+export function grantedToPlugin(secret: Pick<SecretSummary, 'grants'>, plugin: string): boolean {
+  return recipientsOf(secret).some((g) => pluginOfGrant(g) === plugin);
+}
+
+/** No recipient at all = the secret stays with Timon (§5.2). */
+export function isDaemonOnly(secret: Pick<SecretSummary, 'grants'>): boolean {
+  return recipientsOf(secret).length === 0;
+}
+
+/** A row of the two lists a condition can name. */
+export type BackendRow = { id: string; label?: string | null; instanceOf?: string | null };
+
+/**
+ * The backends a secret can be reserved to: every installed one first
+ * (Settings' list, which alone holds a provider still waiting for this very
+ * key), then what the catalogue adds for a caller who cannot read that list.
+ * Never an account instance: its process runs under its backend's id, so a
+ * condition on `claude@<id>` would answer nothing.
+ */
+export function grantableBackends(
+  installed: readonly BackendRow[],
+  catalogue: readonly BackendRow[],
+): { value: string; label: string }[] {
+  const seen = new Map<string, { value: string; label: string }>();
+  for (const row of [...installed, ...catalogue]) {
+    if (row.instanceOf || row.id.includes('@') || seen.has(row.id)) continue;
+    seen.set(row.id, { value: row.id, label: row.label && row.label !== row.id ? row.label : row.id });
+  }
+  return [...seen.values()];
+}
+
+/* ── Conditions ──────────────────────────────────────────────────────────── */
+
+export function conditionsOf(secret: Pick<SecretSummary, 'conditions' | 'expires_at'>): SecretCondition[] {
+  const list = [...(secret.conditions ?? [])];
+  // An older daemon answers the end date as a field only.
+  if (secret.expires_at && !list.some((c) => c.kind === 'expires_at')) {
+    list.push({ kind: 'expires_at', ref: String(secret.expires_at) });
+  }
+  return list;
+}
+
+export function backendConditions(secret: Pick<SecretSummary, 'conditions' | 'expires_at'>): string[] {
+  return conditionsOf(secret).filter((c) => c.kind === 'backend').map((c) => c.ref);
+}
+
+/** End date of a row (ms epoch), or null. */
+export function expiryOf(secret: Pick<SecretSummary, 'conditions' | 'expires_at'>): number | null {
+  if (secret.expires_at) return secret.expires_at;
+  const found = conditionsOf(secret).find((c) => c.kind === 'expires_at');
+  const at = found ? Number(found.ref) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
+/** The end date of `<input type="date">` (local day `YYYY-MM-DD`) as the last
+ *  instant of that day: "until March 31" includes the 31st. Same rule as
+ *  `timon secret set --expires <date>`: the end of the day in local time. */
+export function endOfDay(isoDay: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
+  if (!m) return null;
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
+  // A day that does not exist (02-31) would roll over to the next month.
+  if (date.getMonth() !== Number(m[2]) - 1 || date.getDate() !== Number(m[3])) return null;
+  const at = date.getTime();
+  return Number.isFinite(at) ? at : null;
+}
+
+/** The inverse of `endOfDay`, for the date input. */
+export function dayOf(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/* ── One line per name ───────────────────────────────────────────────────── */
+
+export type SecretGroup = {
+  name: string;
+  /** Every value of the name. */
+  rows: SecretSummary[];
+  /** The value for `everyone`, if any. */
+  general: SecretSummary | null;
+  /** The values with recipients of their own (project, agent, plugin). */
+  apart: SecretSummary[];
+  /** The values nobody receives. */
+  unopened: SecretSummary[];
 };
 
-export const BROKER_PRESETS: BrokerPreset[] = ['bearer', 'header', 'query', 'git', 'advanced'];
+export function sortSecrets(secrets: SecretSummary[]): SecretSummary[] {
+  return [...secrets].sort((a, b) => compareText(a.name, b.name) || a.id.localeCompare(b.id));
+}
+
+export function groupSecrets(secrets: readonly SecretSummary[]): SecretGroup[] {
+  const byName = new Map<string, SecretSummary[]>();
+  for (const s of sortSecrets([...secrets])) byName.set(s.name, [...(byName.get(s.name) ?? []), s]);
+  return [...byName.entries()].map(([name, rows]) => {
+    const general = rows.find(recipientIsEveryone) ?? null;
+    const rest = rows.filter((r) => r !== general);
+    return {
+      name,
+      rows,
+      general,
+      apart: rest.filter((r) => !isDaemonOnly(r)),
+      unopened: rest.filter(isDaemonOnly),
+    };
+  });
+}
+
+/** The value the header actions act on: the general one, else the only one. */
+export function primaryRow(group: SecretGroup): SecretSummary | null {
+  return group.general ?? (group.rows.length === 1 ? group.rows[0]! : null);
+}
+
+export function groupMode(group: SecretGroup): SecretMode {
+  return (primaryRow(group) ?? group.rows[0]!).mode;
+}
+
+/** `created by <agent>` / `requested by <agent>`: how the daemon stamps a secret an agent made. */
+export function createdByAgent(note: string | null | undefined): string | null {
+  const m = /(?:created|requested) by ([^\s(,]+)/.exec(note ?? '');
+  return m ? m[1]! : null;
+}
+
+/**
+ * A secret in broker mode that is also reserved to a backend: the backend's own
+ * process is the only place a reserved secret enters, and the broker never
+ * serves it, so nothing can use it. The daemon refuses to write the pair now;
+ * rows saved before that carry `unusable`, and the mode and conditions say the
+ * same for a daemon that does not send it yet.
+ */
+export function isUnusable(row: Pick<SecretSummary, 'mode' | 'conditions' | 'expires_at' | 'unusable'>): boolean {
+  return row.unusable === true || (row.mode === 'broker' && backendConditions(row).length > 0);
+}
+
+/** The sentence under a name in the list: who receives it, and on what terms. */
+export function describeGroup(
+  group: SecretGroup,
+  translate: Translate,
+  opts: { backendName?: (id: string) => string; now?: number; formatDay?: (ms: number) => string } = {},
+): string {
+  const backendName = opts.backendName ?? ((id: string) => id);
+  const brokered = groupMode(group) === 'broker';
+  const backends = [...new Set(group.rows.flatMap(backendConditions))].map(backendName).join(', ');
+  const apartLabels = group.apart.flatMap((r) => recipientsOf(r).map((g) => recipientThe(g, translate)));
+  // A general value reserved to a backend is that backend's credentials, not
+  // something "all agents" receive: the sentence starts with the reservation.
+  const generalReserved = group.general !== null && backendConditions(group.general).length > 0;
+  const reservedOnly = (!group.general || generalReserved) && apartLabels.length === 0 && backends !== '';
+
+  const parts: string[] = [];
+  if (group.rows.some(isUnusable)) {
+    // Broker mode and a backend reservation together: nothing can use it, whoever it is open to.
+    parts.push(translate('secretsPage.phrase.unusable', { backend: backends }));
+  } else if (brokered && (group.general || apartLabels.length > 0)) {
+    const who = group.general ? translate('secretsPage.phrase.theAgents') : apartLabels.join(', ');
+    parts.push(translate('secretsPage.phrase.usedByTimonFor', { who }), translate('secretsPage.phrase.neverShown'));
+  } else {
+    if (group.general && !generalReserved) {
+      const base = translate('secretsPage.phrase.everyone');
+      parts.push(
+        apartLabels.length === 1
+          ? translate('secretsPage.phrase.withOwnValue', { base, who: apartLabels[0]! })
+          : apartLabels.length > 1
+            ? translate('secretsPage.phrase.withOwnValues', { base, count: apartLabels.length })
+            : base,
+      );
+    } else if (apartLabels.length > 0) {
+      parts.push(group.apart.flatMap((r) => recipientsOf(r).map((g) => recipientLabel(g, translate))).join(', '));
+    } else if (!reservedOnly) {
+      parts.push(translate('secretsPage.phrase.daemonOnly'));
+    }
+    // A reserved secret enters the backend's own process, through the credentials
+    // of a profile: it is not in the environment the agents receive.
+    if (backends) parts.push(translate('secretsPage.phrase.reservedFor', { backend: backends }));
+  }
+  const ends = group.rows.map(expiryOf).filter((e): e is number => e !== null);
+  if (ends.length > 0 && opts.formatDay) {
+    const end = Math.min(...ends);
+    const now = opts.now ?? Date.now();
+    parts.push(translate(end < now ? 'secretsPage.phrase.expiredOn' : 'secretsPage.phrase.until', { date: opts.formatDay(end) }));
+  }
+  return parts.join(' · ');
+}
+
+/** The sentence at the bottom of the Access tab: what the page above adds up to. */
+export function summarizeGroup(
+  group: SecretGroup,
+  translate: Translate,
+  opts: { backendName?: (id: string) => string; formatDay: (ms: number) => string; now?: number },
+): string {
+  const backendName = opts.backendName ?? ((id: string) => id);
+  const sentences: string[] = [];
+  const apartLabels = group.apart.flatMap((r) => recipientsOf(r).map((g) => recipientThe(g, translate)));
+  if (group.general && apartLabels.length > 0) {
+    sentences.push(translate('secretsPage.summary.apartAndGeneral', { who: apartLabels.join(', ') }));
+  } else if (group.general) {
+    sentences.push(translate('secretsPage.summary.general'));
+  } else if (apartLabels.length > 0) {
+    sentences.push(translate('secretsPage.summary.apartOnly', { who: apartLabels.join(', ') }));
+  } else {
+    sentences.push(translate('secretsPage.summary.nobody'));
+  }
+  const backends = [...new Set(group.rows.flatMap(backendConditions))].map(backendName);
+  if (group.rows.some(isUnusable)) {
+    sentences.push(translate('secretsPage.summary.unusable', { backend: backends.join(', ') }));
+  } else if (backends.length > 0) {
+    sentences.push(translate('secretsPage.summary.onBackend', { backend: backends.join(', ') }));
+  }
+  const ends = group.rows.map(expiryOf).filter((e): e is number => e !== null);
+  if (ends.length > 0) {
+    const end = Math.min(...ends);
+    sentences.push(translate((end < (opts.now ?? Date.now())) ? 'secretsPage.summary.expired' : 'secretsPage.summary.until', { date: opts.formatDay(end) }));
+  }
+  return sentences.join(' ');
+}
+
+/** Last use of the name, across its values. */
+export function lastUsedOf(group: SecretGroup): number | null {
+  const times = group.rows.map((r) => r.last_used_at ?? null).filter((n): n is number => n !== null);
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
+/* ── To handle ───────────────────────────────────────────────────────────── */
+
+export const EXPIRY_WARNING_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type AttentionReason = 'unusable' | 'unopened' | 'expiring' | 'expired';
+
+export type AttentionItem = {
+  group: SecretGroup;
+  reason: AttentionReason;
+  /** The agent that made it (`unopened`). */
+  agent?: string | null;
+  /** The backends it is reserved to (`unusable`), as ids. */
+  backends?: string[];
+  /** Whole days left (`expiring`), at least 1. */
+  days?: number;
+  at?: number | null;
+  /** The row to act on. */
+  row: SecretSummary;
+};
+
+/** What the page puts first: a secret an agent made that nobody receives yet,
+ *  one that ends within a week, one that has ended. */
+export function attentionItems(groups: readonly SecretGroup[], now: number = Date.now()): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  for (const group of groups) {
+    const dead = group.rows.find(isUnusable);
+    if (dead) items.push({ group, reason: 'unusable', backends: backendConditions(dead), row: dead });
+    const expiring = group.rows
+      .map((row) => ({ row, at: expiryOf(row) }))
+      .filter((e): e is { row: SecretSummary; at: number } => e.at !== null)
+      .sort((a, b) => a.at - b.at)[0];
+    if (expiring && expiring.at < now) {
+      items.push({ group, reason: 'expired', at: expiring.at, row: expiring.row });
+    } else if (expiring && expiring.at - now < EXPIRY_WARNING_DAYS * DAY_MS) {
+      items.push({ group, reason: 'expiring', at: expiring.at, days: Math.max(1, Math.ceil((expiring.at - now) / DAY_MS)), row: expiring.row });
+    }
+    const orphan = group.rows.find(
+      (r) => isDaemonOnly(r) && backendConditions(r).length === 0 && createdByAgent(r.note) !== null,
+    );
+    if (orphan && !group.general) {
+      items.push({ group, reason: 'unopened', agent: createdByAgent(orphan.note), at: orphan.created_at ?? null, row: orphan });
+    }
+  }
+  const rank: Record<AttentionReason, number> = { unusable: 0, unopened: 1, expired: 2, expiring: 3 };
+  return items.sort((a, b) => rank[a.reason] - rank[b.reason] || compareText(a.group.name, b.group.name));
+}
+
+/** The names the "to handle" section already shows: the list below it leaves
+ *  them out, so a secret is never on the page twice. */
+export function withoutAttention(groups: readonly SecretGroup[], items: readonly AttentionItem[]): SecretGroup[] {
+  const handled = new Set(items.map((i) => i.group.name));
+  return groups.filter((g) => !handled.has(g.name));
+}
+
+/** Search box of the list: case-insensitive, over the name, the note, the
+ *  sentence and the recipients (`project timon`); every word must match. */
+export function filterGroups(
+  groups: readonly SecretGroup[],
+  query: string,
+  sentence: (group: SecretGroup) => string,
+): SecretGroup[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...groups];
+  return groups.filter((g) => {
+    const haystack = [
+      g.name,
+      sentence(g),
+      ...g.rows.map((r) => r.note ?? ''),
+      ...g.rows.flatMap((r) => recipientsOf(r).map((x) => `${x.scope_kind} ${x.scope_ref ?? ''}`)),
+      ...g.rows.flatMap(backendConditions),
+    ].join(' ').toLowerCase();
+    return words.every((w) => haystack.includes(w));
+  });
+}
+
+/* ── Usage: environment variable, or used by Timon ───────────────────────── */
+
+export const MODE_LABEL_KEYS: Record<SecretMode, string> = {
+  inject: 'secretsPage.usage.inject',
+  broker: 'secretsPage.usage.broker',
+};
+
+export const MODE_HINT_KEYS: Record<SecretMode, string> = {
+  inject: 'secretsPage.usage.injectHint',
+  broker: 'secretsPage.usage.brokerHint',
+};
+
+export const BROKER_PRESETS: BrokerPreset[] = ['bearer', 'git', 'header'];
 
 export const BROKER_PRESET_LABEL_KEYS: Record<BrokerPreset, string> = {
   bearer: 'secretsPage.brokerPreset.bearer',
-  header: 'secretsPage.brokerPreset.header',
-  query: 'secretsPage.brokerPreset.query',
   git: 'secretsPage.brokerPreset.git',
+  header: 'secretsPage.brokerPreset.header',
   advanced: 'secretsPage.brokerPreset.advanced',
 };
 
 export const BROKER_PRESET_HINT_KEYS: Record<BrokerPreset, string> = {
   bearer: 'secretsPage.brokerPresetHint.bearer',
-  header: 'secretsPage.brokerPresetHint.header',
-  query: 'secretsPage.brokerPresetHint.query',
   git: 'secretsPage.brokerPresetHint.git',
+  header: 'secretsPage.brokerPresetHint.header',
   advanced: 'secretsPage.brokerPresetHint.advanced',
 };
 
@@ -169,9 +560,6 @@ export function parseBrokerSpec(raw: string | BrokerSpec | null | undefined): Br
   const inject = (spec.inject ?? {}) as { kind?: unknown; name?: unknown; template?: unknown };
   const name = typeof inject.name === 'string' ? inject.name : '';
   const template = typeof inject.template === 'string' ? inject.template : '';
-  if (inject.kind === 'query') {
-    return { type: 'http', hosts, inject: { kind: 'query', name, template } };
-  }
   if (inject.kind === 'header' || inject.kind === undefined) {
     return { type: 'http', hosts, inject: { kind: 'header', name, template } };
   }
@@ -184,7 +572,6 @@ export function parseBrokerSpec(raw: string | BrokerSpec | null | undefined): Br
 export function presetFromSpec(spec: BrokerSpec | null): BrokerPreset {
   if (!spec) return 'bearer';
   if (spec.type === 'git') return 'git';
-  if (spec.inject.kind === 'query') return 'query';
   if (spec.inject.name === DEFAULT_HEADER_NAME && spec.inject.template === BEARER_TEMPLATE) {
     return 'bearer';
   }
@@ -208,255 +595,95 @@ function isHostname(host: string): boolean {
   return !host.includes('/') && !host.includes(':') && !host.includes('*');
 }
 
-export function blankEditor(): SecretEditor {
-  return {
-    id: null,
-    name: '',
-    mode: 'inject',
-    note: '',
-    grants: [],
-    value: '',
-    // A brand-new secret has nothing to replace: its value is always required.
-    replacingValue: true,
-    brokerPreset: 'bearer',
-    brokerHosts: '',
-    brokerHeaderName: '',
-    brokerQueryName: '',
-    brokerTemplate: BEARER_TEMPLATE,
-    // Nothing is stored yet, so whatever the form holds is the whole truth.
-    brokerSpecKnown: true,
-  };
-}
+/** The Utilisation tab's form. */
+export type UsageEditor = {
+  mode: SecretMode;
+  brokerPreset: BrokerPreset;
+  /** Free text, one host per line or comma-separated; parsed by `parseHosts`. */
+  brokerHosts: string;
+  brokerHeaderName: string;
+  /** The raw spec, edited as JSON only in advanced mode. */
+  brokerJson: string;
+  /** False when the row is a broker whose stored spec the API didn't return or
+   *  this form cannot represent: the fields are then blank and mean nothing,
+   *  so `broker_spec` stays out of the PUT body. Sending a rebuilt-from-blank
+   *  spec would erase the host allowlist — which §6.2 makes structural, not a
+   *  setting — while the operator only meant to change something else. */
+  brokerSpecKnown: boolean;
+};
 
-export function editorFromSecret(secret: SecretSummary): SecretEditor {
+export function usageFromSecret(secret: Pick<SecretSummary, 'mode' | 'broker_spec'>): UsageEditor {
   const spec = parseBrokerSpec(secret.broker_spec);
   return {
-    id: secret.id,
-    name: secret.name,
     mode: secret.mode,
-    note: secret.note ?? '',
-    grants: [...secret.grants],
-    value: '',
-    // A row that holds no value yet has nothing to keep: it opens straight on
-    // the input rather than on a *Replace* button that would protect nothing.
-    replacingValue: !secret.configured,
     brokerPreset: presetFromSpec(spec),
     brokerHosts: spec ? spec.hosts.join('\n') : '',
-    brokerHeaderName: spec && spec.type === 'http' && spec.inject.kind === 'header' ? spec.inject.name : '',
-    brokerQueryName: spec && spec.type === 'http' && spec.inject.kind === 'query' ? spec.inject.name : '',
-    brokerTemplate:
-      spec && spec.type === 'http' && spec.inject.kind === 'header' ? spec.inject.template : BEARER_TEMPLATE,
+    brokerHeaderName: spec && spec.type === 'http' ? spec.inject.name : '',
+    brokerJson: spec ? JSON.stringify(spec, null, 2) : '',
     brokerSpecKnown: secret.mode !== 'broker' || spec !== null,
   };
 }
 
 /** Switching to `broker` on a secret the daemon holds no spec for leaves
  *  nothing to keep — the form becomes the source of truth again. */
-export function setEditorMode(editor: SecretEditor, mode: SecretMode): SecretEditor {
-  return { ...editor, mode, brokerSpecKnown: editor.brokerSpecKnown || editor.id === null };
+export function setUsageMode(usage: UsageEditor, mode: SecretMode, stored: Pick<SecretSummary, 'mode'>): UsageEditor {
+  return { ...usage, mode, brokerSpecKnown: usage.brokerSpecKnown || stored.mode !== 'broker' };
 }
 
-export function setEditorPreset(editor: SecretEditor, brokerPreset: BrokerPreset): SecretEditor {
-  return { ...editor, brokerPreset };
+/** Going to advanced shows the JSON of what the presets currently build. */
+export function setUsagePreset(usage: UsageEditor, brokerPreset: BrokerPreset): UsageEditor {
+  if (brokerPreset !== 'advanced') return { ...usage, brokerPreset };
+  const built = buildBrokerSpec({ ...usage, brokerPreset: usage.brokerPreset === 'advanced' ? 'bearer' : usage.brokerPreset });
+  return { ...usage, brokerPreset, brokerJson: built ? JSON.stringify(built, null, 2) : usage.brokerJson };
 }
 
-/** The spec the editor would send, or null when it keeps the stored one. */
-export function buildBrokerSpec(editor: SecretEditor): BrokerSpec | null {
-  if (editor.mode !== 'broker' || !editor.brokerSpecKnown) return null;
-  const hosts = parseHosts(editor.brokerHosts);
-  if (editor.brokerPreset === 'git') return { type: 'git', hosts };
-  if (editor.brokerPreset === 'bearer') {
+/** Back from the JSON to the templates: the form reads the JSON, and stays on
+ *  it when no template can say the same thing (a custom header value). */
+export function leaveAdvanced(usage: UsageEditor): UsageEditor {
+  const spec = parseBrokerSpec(usage.brokerJson);
+  if (!spec || presetFromSpec(spec) === 'advanced') return usage;
+  return { ...usageFromSecret({ mode: 'broker', broker_spec: spec }), mode: usage.mode, brokerSpecKnown: usage.brokerSpecKnown };
+}
+
+/** The spec the form would send, or null when it keeps the stored one (or the JSON does not parse). */
+export function buildBrokerSpec(usage: UsageEditor): BrokerSpec | null {
+  if (usage.mode !== 'broker' || !usage.brokerSpecKnown) return null;
+  if (usage.brokerPreset === 'advanced') {
+    try {
+      return parseBrokerSpec(usage.brokerJson);
+    } catch {
+      return null;
+    }
+  }
+  const hosts = parseHosts(usage.brokerHosts);
+  if (usage.brokerPreset === 'git') return { type: 'git', hosts };
+  if (usage.brokerPreset === 'bearer') {
     return {
       type: 'http',
       hosts,
       inject: { kind: 'header', name: DEFAULT_HEADER_NAME, template: BEARER_TEMPLATE },
     };
   }
-  if (editor.brokerPreset === 'header') {
-    return {
-      type: 'http',
-      hosts,
-      inject: { kind: 'header', name: editor.brokerHeaderName.trim(), template: VALUE_PLACEHOLDER },
-    };
-  }
-  if (editor.brokerPreset === 'query') {
-    return {
-      type: 'http',
-      hosts,
-      inject: { kind: 'query', name: editor.brokerQueryName.trim(), template: VALUE_PLACEHOLDER },
-    };
-  }
   return {
     type: 'http',
     hosts,
-    inject: {
-      kind: 'header',
-      name: editor.brokerHeaderName.trim(),
-      template: editor.brokerTemplate,
-    },
+    inject: { kind: 'header', name: usage.brokerHeaderName.trim(), template: VALUE_PLACEHOLDER },
   };
 }
 
-/** Stable identity of a grant, used for dedup, keys and removal. */
-export function grantKey(grant: SecretGrant): string {
-  return grant.scope_kind === 'global'
-    ? 'global'
-    : `${grant.scope_kind}:${grant.scope_ref ?? ''}`;
-}
-
-/** Badge text of a scope: the localized kind, plus its reference when there is
- *  one (`global`, `project: timon`, `agent: timon.coder`, `plugin: acme`). */
-export function scopeBadge(
-  grant: SecretGrant,
-  translate: (key: string) => string,
-): string {
-  const plugin = pluginOfGrant(grant);
-  if (plugin) return `${translate(SCOPE_CHOICE_LABEL_KEYS.plugin)}: ${plugin}`;
-  const label = translate(SCOPE_KIND_LABEL_KEYS[grant.scope_kind]);
-  if (grant.scope_kind === 'global' || !grant.scope_ref) return label;
-  return `${label}: ${grant.scope_ref}`;
-}
-
-/* ── Plugins as grantees (TODO #597) ─────────────────────────────────────── */
-
-/**
- * A plugin is addressed by the vault as the agent `plugin:<id>` (daemon
- * `secrets/plugins.ts`): no fourth scope kind exists on the wire. The page
- * still offers "Plugin" as its own choice, because asking the operator to type
- * `plugin:` in front of an agent name is how a grant lands on nobody.
- */
-export const PLUGIN_AGENT_PREFIX = 'plugin:';
-
-export type ScopeChoice = ScopeKind | 'plugin';
-
-export const SCOPE_CHOICES: ScopeChoice[] = ['global', 'project', 'agent', 'plugin', 'backend'];
-
-/** What the grant picker offers for a mode. A brokered entry stays with the
- *  daemon, and a reserved entry answers only a backend's own process: together
- *  no request could ever use the key (`resolveBrokerSecret`). */
-export function scopeChoicesFor(mode: SecretMode): ScopeChoice[] {
-  return mode === 'broker' ? SCOPE_CHOICES.filter((choice) => choice !== 'backend') : SCOPE_CHOICES;
-}
-
-/** A row of the two lists a reservation can name. */
-export type BackendRow = { id: string; label?: string | null; instanceOf?: string | null };
-
-/**
- * The backends a key can be reserved to: every installed one first (Settings'
- * list, which alone holds a provider still waiting for this very key), then
- * what the catalogue adds for a caller who cannot read that list. Never an
- * account instance: its process runs under its backend's id, so a reservation
- * to `claude@<id>` would answer nothing.
- */
-export function grantableBackends(
-  installed: readonly BackendRow[],
-  catalogue: readonly BackendRow[],
-): { value: string; label: string }[] {
-  const seen = new Map<string, { value: string; label: string }>();
-  for (const row of [...installed, ...catalogue]) {
-    if (row.instanceOf || row.id.includes('@') || seen.has(row.id)) continue;
-    seen.set(row.id, { value: row.id, label: row.label && row.label !== row.id ? `${row.label} (${row.id})` : row.id });
+/** i18n key of the reason the usage can't be saved, or null when it can. */
+export function usageErrorKey(usage: UsageEditor): string | null {
+  if (usage.mode === 'broker' && usage.brokerSpecKnown && usage.brokerPreset === 'advanced' && buildBrokerSpec(usage) === null) {
+    return 'secretsPage.error.brokerJson';
   }
-  return [...seen.values()];
-}
-
-/** A grant that reserves the entry to a backend (TODO #531, 5-B). */
-export function hasReservation(grants: readonly SecretGrant[]): boolean {
-  return grants.some((grant) => grant.scope_kind === 'backend');
-}
-
-export const SCOPE_CHOICE_LABEL_KEYS: Record<ScopeChoice, string> = {
-  ...SCOPE_KIND_LABEL_KEYS,
-  plugin: 'secretsPage.scope.plugin',
-};
-
-/** The wire grant for what the operator picked: a plugin is an `agent` grant. */
-export function grantFromChoice(choice: ScopeChoice, ref: string): SecretGrant {
-  if (choice === 'plugin') {
-    // No plugin picked → no reference, which `addGrant` drops; never a bare `plugin:`.
-    const id = ref.trim();
-    return { scope_kind: 'agent', scope_ref: id ? `${PLUGIN_AGENT_PREFIX}${id}` : '' };
-  }
-  return { scope_kind: choice, scope_ref: choice === 'global' ? null : ref };
-}
-
-/** The plugin id a grant names, or null for any other grant. */
-export function pluginOfGrant(grant: SecretGrant): string | null {
-  if (grant.scope_kind !== 'agent' || !grant.scope_ref?.startsWith(PLUGIN_AGENT_PREFIX)) return null;
-  return grant.scope_ref.slice(PLUGIN_AGENT_PREFIX.length) || null;
-}
-
-/** What a plugin consent card asks (`/secrets?grant=<NAME>&plugin=<id>`). */
-export type PluginGrantRequest = { name: string; plugin: string };
-
-/** The request carried by the URL, or null when it is absent or malformed. */
-export function pluginGrantRequest(params: Pick<URLSearchParams, 'get'>): PluginGrantRequest | null {
-  const name = (params.get('grant') ?? '').trim();
-  const plugin = (params.get('plugin') ?? '').trim();
-  if (!SECRET_NAME_RE.test(name) || !plugin) return null;
-  return { name, plugin };
-}
-
-/**
- * The secret a consent card is about. Names are unique per scope, not per
- * vault, so several rows may share one; the card is raised for the one shared
- * `global` (the grant the plugin lost), and the vault holds at most one such
- * row per name. Without it, a single row is unambiguous; several leave the
- * choice to the operator (`candidates`).
- */
-export function consentTarget(
-  secrets: readonly SecretSummary[],
-  name: string,
-): { secret: SecretSummary | null; candidates: SecretSummary[] } {
-  const candidates = secrets.filter((s) => s.name === name);
-  const shared = candidates.find((s) => s.grants.some((g) => g.scope_kind === 'global'));
-  if (shared) return { secret: shared, candidates };
-  return { secret: candidates.length === 1 ? candidates[0]! : null, candidates };
-}
-
-/** True when `secret` already answers this plugin by name. */
-export function grantedToPlugin(secret: Pick<SecretSummary, 'grants'>, plugin: string): boolean {
-  return secret.grants.some((g) => pluginOfGrant(g) === plugin);
-}
-
-/** No grant at all = the secret stays with the daemon (§5.2) — a state worth
- *  naming in the list, since it silently means "no agent ever receives it". */
-export function isDaemonOnly(secret: Pick<SecretSummary, 'grants'>): boolean {
-  return secret.grants.length === 0;
-}
-
-export function addGrant(grants: SecretGrant[], grant: SecretGrant): SecretGrant[] {
-  const normalized: SecretGrant =
-    grant.scope_kind === 'global'
-      ? { scope_kind: 'global', scope_ref: null }
-      : { scope_kind: grant.scope_kind, scope_ref: (grant.scope_ref ?? '').trim() };
-  if (normalized.scope_kind !== 'global' && !normalized.scope_ref) return grants;
-  const key = grantKey(normalized);
-  if (grants.some((g) => grantKey(g) === key)) return grants;
-  return [...grants, normalized];
-}
-
-export function removeGrant(grants: SecretGrant[], key: string): SecretGrant[] {
-  return grants.filter((g) => grantKey(g) !== key);
-}
-
-/** i18n key of the reason the editor can't be submitted, or null when it can. */
-export function editorErrorKey(editor: SecretEditor): string | null {
-  if (!SECRET_NAME_RE.test(editor.name)) return 'secretsPage.error.name';
-  if (editor.replacingValue && editor.value.length === 0) return 'secretsPage.error.value';
-  if (editor.mode === 'broker' && hasReservation(editor.grants)) return 'secretsPage.error.brokerReserved';
-  const spec = buildBrokerSpec(editor);
+  const spec = buildBrokerSpec(usage);
   if (spec) {
     // §6.2 / §9.2 — without a host allowlist the broker is an exfiltration
     // machine, for HTTP and git alike, so the refusal is structural.
     if (spec.hosts.length === 0) return 'secretsPage.error.brokerHosts';
     if (!spec.hosts.every(isHostname)) return 'secretsPage.error.brokerHostFormat';
     if (spec.type === 'http') {
-      if (!spec.inject.name) {
-        return spec.inject.kind === 'query'
-          ? 'secretsPage.error.brokerQuery'
-          : 'secretsPage.error.brokerHeader';
-      }
+      if (!spec.inject.name) return 'secretsPage.error.brokerHeader';
       if (!spec.inject.template.includes(VALUE_PLACEHOLDER)) return 'secretsPage.error.brokerTemplate';
     }
   }
@@ -467,14 +694,33 @@ export const BROKER_ERROR_KEYS = [
   'secretsPage.error.brokerHosts',
   'secretsPage.error.brokerHostFormat',
   'secretsPage.error.brokerHeader',
-  'secretsPage.error.brokerQuery',
   'secretsPage.error.brokerTemplate',
-  'secretsPage.error.brokerReserved',
+  'secretsPage.error.brokerJson',
 ] as const;
 
-/** True when the editor is blocked on the broker form, not on name/value. */
-export function isBrokerErrorKey(key: string | null): key is string {
-  return key !== null && (BROKER_ERROR_KEYS as readonly string[]).includes(key);
+/** The PUT body of the Utilisation tab: the mode, and the spec only when the form owns it. */
+export type UsageWritePayload = { mode: SecretMode; broker_spec?: BrokerSpec };
+
+export function buildUsagePayload(usage: UsageEditor): UsageWritePayload {
+  const payload: UsageWritePayload = { mode: usage.mode };
+  const spec = buildBrokerSpec(usage);
+  if (spec) payload.broker_spec = spec;
+  return payload;
+}
+
+/* ── Creating a secret, and adding a value ───────────────────────────────── */
+
+export type NewSecretDraft = { name: string; value: string; note: string };
+
+export function blankDraft(): NewSecretDraft {
+  return { name: '', value: '', note: '' };
+}
+
+/** i18n key of the reason a new secret can't be sent, or null when it can. */
+export function draftErrorKey(draft: NewSecretDraft): string | null {
+  if (!SECRET_NAME_RE.test(draft.name)) return 'secretsPage.error.name';
+  if (draft.value.length === 0) return 'secretsPage.error.value';
+  return null;
 }
 
 export type SecretWritePayload = {
@@ -482,57 +728,71 @@ export type SecretWritePayload = {
   mode: SecretMode;
   note: string | null;
   grants: SecretGrant[];
-  value?: string;
+  value: string;
   broker_spec?: BrokerSpec;
 };
 
-export function buildCreatePayload(editor: SecretEditor): SecretWritePayload {
-  const payload: SecretWritePayload = {
-    name: editor.name,
-    mode: editor.mode,
-    note: editor.note.trim() ? editor.note.trim() : null,
-    grants: editor.grants,
-    value: editor.value,
+/** A new secret has no recipient: only Timon holds it until the operator opens it. */
+export function buildCreatePayload(draft: NewSecretDraft): SecretWritePayload {
+  return {
+    name: draft.name,
+    mode: 'inject',
+    note: draft.note.trim() ? draft.note.trim() : null,
+    grants: [],
+    value: draft.value,
   };
-  const spec = buildBrokerSpec(editor);
+}
+
+/** A value of its own for a project, an agent or a plugin: same name, same use. */
+export function buildApartPayload(
+  group: Pick<SecretGroup, 'name' | 'rows'>,
+  recipient: { kind: RecipientKind; ref: string },
+  value: string,
+): SecretWritePayload {
+  const model = group.rows[0];
+  const spec = model?.mode === 'broker' ? parseBrokerSpec(model.broker_spec) : null;
+  const payload: SecretWritePayload = {
+    name: group.name,
+    mode: model?.mode ?? 'inject',
+    note: null,
+    grants: [{ scope_kind: recipient.kind, scope_ref: recipient.kind === 'everyone' ? null : recipient.ref.trim() }],
+    value,
+  };
   if (spec) payload.broker_spec = spec;
   return payload;
 }
 
-/** PUT replaces the value **and/or** the metadata (§9.1): an untouched value
- *  must be absent from the body, never sent empty. */
-export function buildUpdatePayload(editor: SecretEditor): SecretWritePayload {
-  const payload: SecretWritePayload = {
-    name: editor.name,
-    mode: editor.mode,
-    note: editor.note.trim() ? editor.note.trim() : null,
-    grants: editor.grants,
-  };
-  if (editor.replacingValue) payload.value = editor.value;
-  // Absent means untouched upstream, which is exactly what a broker whose spec
-  // the list didn't return needs.
-  const spec = buildBrokerSpec(editor);
-  if (spec) payload.broker_spec = spec;
-  return payload;
+/** The recipient kinds a use accepts: a brokered value reaches the daemon's own
+ *  calls, so every kind still makes sense. */
+export function recipientKindsFor(group: Pick<SecretGroup, 'general'>): RecipientKind[] {
+  return group.general ? RECIPIENT_KINDS.filter((k) => k !== 'everyone') : RECIPIENT_KINDS;
 }
 
-export function sortSecrets(secrets: SecretSummary[]): SecretSummary[] {
-  return [...secrets].sort((a, b) => compareText(a.name, b.name) || a.id.localeCompare(b.id));
-}
+/* ── Journal ─────────────────────────────────────────────────────────────── */
 
-/** Search box of the list: case-insensitive, over the name, the note, the mode
- *  and the scopes (`project: timon`), every word must match. */
-export function filterSecrets(secrets: SecretSummary[], query: string): SecretSummary[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return secrets;
-  return secrets.filter((s) => {
-    const haystack = [
-      s.name,
-      s.note ?? '',
-      s.mode,
-      s.grants.length === 0 ? 'daemon only' : '',
-      ...s.grants.map((g) => (g.scope_kind === 'global' ? 'global' : `${g.scope_kind} ${g.scope_ref ?? ''}`)),
-    ].join(' ').toLowerCase();
-    return words.every((w) => haystack.includes(w));
-  });
+export type SecretAccessEntry = {
+  id: number;
+  secret_id: string;
+  name: string;
+  mission_id: string | null;
+  agent: string | null;
+  at: number;
+  kind: 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill';
+  outcome: 'ok' | 'denied';
+  detail: string | null;
+};
+
+export const ACCESS_KIND_KEYS: Record<SecretAccessEntry['kind'], string> = {
+  inject: 'secretsPage.history.kind.inject',
+  broker: 'secretsPage.history.kind.broker',
+  reveal: 'secretsPage.history.kind.reveal',
+  create: 'secretsPage.history.kind.create',
+  request: 'secretsPage.history.kind.request',
+  erase: 'secretsPage.history.kind.erase',
+  fill: 'secretsPage.history.kind.fill',
+};
+
+/** The journals of every value of a name, newest first. */
+export function mergeAccess(lists: readonly (readonly SecretAccessEntry[])[]): SecretAccessEntry[] {
+  return lists.flat().sort((a, b) => b.at - a.at || b.id - a.id);
 }
