@@ -309,12 +309,46 @@ test('working mode: two choices, the stored one is checked, picking the other re
   });
 });
 
+test('the card names the engine in use before any task, and the legacy one says what it cannot do', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseSetupView } = await import('./computer-use-setup');
+    const cua = (extra: Partial<NonNullable<ComputerSetup['cua']>>): NonNullable<ComputerSetup['cua']> =>
+      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: null, screenRecording: null, ownerOk: null, ready: true, problem: null, ...extra });
+    const render = (setup: ComputerSetup) => React.act(async () => {
+      root.render(React.createElement(ComputerUseSetupView, { setup, busy: false, onAllow: () => {}, onRestart: () => {}, onCuaInstall: () => {} }));
+    });
+    const windows = (extra: Partial<ComputerSetup>): ComputerSetup => ({ reachable: true, platform: 'win32', available: true, needsRestart: false, checks: { desktop: 'ok' }, ...extra });
+    const engine = () => doc.querySelector('[data-computer-engine]');
+
+    await render(windows({ engine: 'cua', cua: cua({}) }));
+    assert.equal(engine()?.getAttribute('data-computer-engine'), 'cua');
+    assert.match(engine()?.textContent ?? '', /Engine in use: Cua Driver 0\.73\.7/);
+    assert.doesNotMatch(engine()?.textContent ?? '', /cannot open applications/);
+
+    // Not installed: the legacy engine is named with its limits, and the install is offered on the Cua line.
+    await render(windows({ engine: 'legacy', cua: cua({ installed: false, version: null, versionOk: false, ready: false }) }));
+    assert.equal(engine()?.getAttribute('data-computer-engine'), 'legacy');
+    assert.match(engine()?.textContent ?? '', /Legacy engine.*cannot open applications/);
+    assert.ok(doc.querySelector('[data-computer-cua-install]'));
+
+    // Installed, but its daemon is down: the engine line names the legacy engine, and the cause is said once, on the Cua line.
+    await render(windows({ engine: 'legacy', cua: cua({ ready: false, problem: { code: 'daemon_lost', message: 'gone', searched: [] } }) }));
+    assert.equal(engine()?.getAttribute('data-computer-engine'), 'legacy');
+    assert.equal(doc.querySelectorAll('[data-computer-cua-problem]').length, 1);
+    assert.doesNotMatch(engine()?.textContent ?? '', /cua-driver doctor/);
+
+    // Nothing is named while the desktop app does not answer.
+    await render({ reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false, engine: 'legacy' });
+    assert.equal(engine(), null);
+  });
+});
+
 test('with Cua Driver the card names Cua, offers install, update and grant, and never acts by itself', async () => {
   await withDom(async ({ React, root, doc }) => {
     const { ComputerUseSetupView } = await import('./computer-use-setup');
     const calls: string[] = [];
     const cua = (extra: Partial<NonNullable<ComputerSetup['cua']>>): NonNullable<ComputerSetup['cua']> =>
-      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: false, screenRecording: true, ownerOk: true, ready: false, ...extra });
+      ({ installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: false, screenRecording: true, ownerOk: true, ready: false, problem: null, ...extra });
     const render = (c: ComputerSetup['cua'], remoteName?: string) => React.act(async () => {
       root.render(React.createElement(ComputerUseSetupView, {
         setup: mac({ desktop: 'ok', accessibility: 'missing', screen: 'missing', inputTool: 'ok' }, { cua: c }), busy: false, onAllow: () => calls.push('allow'), onRestart: () => {},
@@ -339,5 +373,44 @@ test('with Cua Driver the card names Cua, offers install, update and grant, and 
     assert.ok(doc.querySelector('[data-computer-use-ready]'));
     await render(cua({}), 'MacBook');
     assert.ok(!doc.querySelector('[data-computer-cua-grant]'));
+  });
+});
+
+test('the card names why Cua Driver is down: the folders searched, or a daemon that does not start', async () => {
+  await withDom(async ({ React, root, doc }) => {
+    const { ComputerUseSetupView } = await import('./computer-use-setup');
+    const win = (cua: NonNullable<ComputerSetup['cua']>): ComputerSetup => ({ reachable: true, platform: 'win32', available: true, needsRestart: false, checks: { desktop: 'ok' }, cua });
+    const base: NonNullable<ComputerSetup['cua']> = { installed: true, version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, accessibility: null, screenRecording: null, ownerOk: null, ready: false, problem: null };
+    const render = (cua: NonNullable<ComputerSetup['cua']>) => React.act(async () => {
+      root.render(React.createElement(ComputerUseSetupView, { setup: win(cua), busy: false, onAllow: () => {}, onRestart: () => {}, onCuaInstall: () => {}, onCuaUpdate: () => {} }));
+    });
+    const searched = ['C:\\Users\\a\\AppData\\Local\\Programs\\Cua\\cua-driver\\bin\\cua-driver.exe', 'C:\\Users\\a\\AppData\\Local\\Programs\\trycua\\cua-driver-rs\\bin\\cua-driver.exe'];
+
+    // Not found: the install button, and folded under it the paths looked at and the override.
+    await render({ ...base, installed: false, version: null, versionOk: false, problem: { code: 'absent', message: 'x', searched } });
+    const folded = doc.querySelector('[data-computer-cua-searched]') as HTMLDetailsElement;
+    assert.ok(folded, 'the searched folders are offered');
+    assert.equal(folded.open, false, 'folded until the person opens it');
+    for (const path of searched) assert.ok((folded.textContent ?? '').includes(path), path);
+    assert.match(folded.textContent ?? '', /TIMON_CUA_DRIVER/);
+    assert.ok(doc.querySelector('[data-computer-cua-install]'));
+    assert.ok(!doc.querySelector('[data-computer-cua-problem]'));
+
+    // Installed and recent, daemon down: its own red line with cua-driver doctor; the install line stays green.
+    await render({ ...base, problem: { code: 'daemon_lost', message: 'Cua Driver daemon did not start.', searched: [] } });
+    assert.equal(doc.querySelector('[data-computer-cua-problem]')?.getAttribute('data-computer-cua-problem'), 'daemon_lost');
+    assert.match(doc.body.textContent ?? '', /Cua Driver answers/);
+    assert.match(doc.body.textContent ?? '', /cua-driver doctor/);
+    assert.ok(!doc.querySelector('[data-computer-cua-searched]'));
+    assert.ok(!doc.querySelector('[data-computer-use-ready]'));
+
+    // Another refusal: the desktop's sentence is quoted.
+    await render({ ...base, problem: { code: 'refused', message: 'Cua Driver telemetry could not be switched off; refusing to use it.', searched: [] } });
+    assert.match(doc.body.textContent ?? '', /Timon cannot use Cua Driver: Cua Driver telemetry could not be switched off/);
+
+    // Too old: the install line already says it, no second line.
+    await render({ ...base, versionOk: false, problem: { code: 'version', message: 'old', searched: [] } });
+    assert.ok(!doc.querySelector('[data-computer-cua-problem]'));
+    assert.match(doc.body.textContent ?? '', /too old/);
   });
 });

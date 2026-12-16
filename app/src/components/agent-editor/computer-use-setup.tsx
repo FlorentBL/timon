@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
   COMPUTER_CHECK_KEYS, COMPUTER_UNREACHABLE, fetchComputerJournal, fetchComputerSetup, repairComputerPermissions, requestComputerPermissions, resetComputerPermission, restartComputerApp, runComputerCuaGesture,
-  type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
+  type ComputerCheck, type ComputerCuaGesture, type ComputerCheckKey, type ComputerEngine, type ComputerPermissionKind, type ComputerJournalEntry, type ComputerSetup,
 } from '@/lib/computer-use';
 import { formatTime } from '@/lib/intl';
 import { ComputerUseCursor } from './computer-use-cursor';
@@ -49,6 +49,25 @@ function Line({ label, state, children }: { label: string; state: ComputerCheck;
   );
 }
 
+/**
+ * The engine that drives the computer right now, so that the limits of the legacy one are known before a
+ * task rather than met in the middle of it. The install itself stays on the Cua Driver line below.
+ */
+function EngineLine({ engine, cua }: { engine: ComputerEngine; cua: ComputerSetup['cua'] }): React.ReactElement {
+  const onCua = engine === 'cua';
+  const name = onCua
+    ? (cua?.version ? t('computerSetup.engineCua', { version: cua.version }) : t('computerSetup.engineCuaNoVersion'))
+    : t('computerSetup.engineLegacy');
+  // Why an installed Cua Driver is not driving is the Cua block's own line (`cuaEngine`): not repeated here.
+  return (
+    <div data-computer-engine={engine} className="mt-1.5 rounded-md bg-card px-2.5 py-1.5 dark:bg-background/70">
+      <div className="text-[12.5px]">
+        <span className="text-muted-foreground">{t('computerSetup.engine')}</span> <span className="font-medium">{name}</span>
+      </div>
+      {!onCua && <p className="text-[11.5px] text-muted-foreground">{t('computerSetup.engineLegacyHint')}</p>}    </div>
+  );
+}
+
 /** The Cua Driver block: install or update with the person's agreement, and its own macOS grants (named "Cua Driver"). */
 function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
   cua: NonNullable<ComputerSetup['cua']>;
@@ -60,6 +79,10 @@ function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
   onGrant?: () => void;
 }): React.ReactElement {
   const needsGrant = mac && cua.installed && (cua.accessibility === false || cua.screenRecording === false);
+  const problem = cua.problem;
+  const searched = !cua.installed && problem?.code === 'absent' ? problem.searched : [];
+  // Installed and recent, yet the engine is down: the install line is green, so the cause needs its own line.
+  const engineDown = cua.installed && cua.versionOk && problem && problem.code !== 'absent' && problem.code !== 'version' ? problem : null;
   return (
     <ul data-computer-cua>
       <Line label={t('computerSetup.cuaInstalled')} state={cua.installed && cua.versionOk ? 'ok' : 'missing'}>
@@ -67,7 +90,23 @@ function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
         {onInstall && (
           <div className="mt-1"><Button size="sm" disabled={busy} onClick={cua.installed ? onUpdate : onInstall} data-computer-cua-install>{t(cua.installed ? 'computerSetup.cuaUpdate' : 'computerSetup.cuaInstall')}</Button></div>
         )}
+        {searched.length > 0 && (
+          <details data-computer-cua-searched className="mt-1 text-[11.5px] text-muted-foreground">
+            <summary className="cursor-pointer">{t('computerSetup.cuaSearched')}</summary>
+            <ul className="mt-1 space-y-0.5">
+              {searched.map((path) => <li key={path} /* code-font: file path */ className="break-all font-mono">{path}</li>)}
+            </ul>
+            <p className="mt-1">{t('computerSetup.cuaSearchedEnv')}</p>
+          </details>
+        )}
       </Line>
+      {engineDown && (
+        <Line label={t('computerSetup.cuaEngine')} state="missing">
+          <p data-computer-cua-problem={engineDown.code} className="text-[11.5px] text-muted-foreground">
+            {engineDown.code === 'daemon_lost' || engineDown.code === 'timeout' ? t('computerSetup.cuaEngineDown') : t('computerSetup.cuaEngineRefused', { reason: engineDown.message })}
+          </p>
+        </Line>
+      )}
       {cua.installed && cua.versionOk && cua.updateAvailable && (
         <li data-computer-cua-update className="py-1 text-[11.5px] text-muted-foreground">
           {t('computerSetup.cuaUpdateAvailable', { version: cua.latestVersion ?? '' })}
@@ -121,6 +160,7 @@ export function ComputerUseSetupView({
     <div data-computer-use-setup className="mt-2 rounded-lg bg-muted/30 px-3.5 py-3">
       <div className="text-[13px] font-medium">{remoteName ? t('computerSetup.titleRemote', { name: remoteName }) : t('computerSetup.title')}</div>
       {remoteName && <p className="mt-0.5 text-[11.5px] text-muted-foreground">{t('computerSetup.remoteHint', { name: remoteName })}</p>}
+      {setup.reachable && setup.engine && <EngineLine engine={setup.engine} cua={cua} />}
       <ul className="mt-1.5">
         {rows.map((key) => {
           const state = setup.checks[key]!;
