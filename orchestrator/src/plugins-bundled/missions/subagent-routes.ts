@@ -1,6 +1,7 @@
 import type { Request, Router } from 'express';
 import { fallbackFor } from '../../backend-fallback.js';
 import { dbApi } from '../../db.js';
+import { isLoopbackPeer } from '../../http-peer.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { requireAuth } from '../../users/identity.js';
 import { isReadOnlySource } from '../../read-only-mission.js';
@@ -21,7 +22,8 @@ function missionCanRun(missionId: string, ownerId: string): boolean {
 
 function authorize(req: Request) {
   const auth = req.auth;
-  if (auth?.kind === 'daemon-token' && !req.get('origin') && !req.get('sec-fetch-site')) {
+  if (auth?.kind === 'daemon-token' && isLoopbackPeer(req)
+      && req.get('origin') === undefined && req.get('sec-fetch-site') === undefined) {
     return { key: 'operator', ownerId: auth.user?.id ?? null, stillAllowed: () => true };
   }
   if (auth?.kind === 'api-token' && auth.missionId && auth.user) {

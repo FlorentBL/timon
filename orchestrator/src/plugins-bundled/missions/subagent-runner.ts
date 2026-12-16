@@ -67,7 +67,11 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
   };
   const seal = openLaunchSeal(id, backend.name, opts, () => '');
   try {
-    const spec = await buildSealedSpawn(backend, opts, seal);
+    const spec = await buildSealedSpawn(backend, opts, seal, (built) => {
+      // The binary identity check can start a process of its own.
+      signal.throwIfAborted();
+      return built;
+    });
     signal.throwIfAborted();
     assertSpawnPinned(spec);
     const child = getHost().spawn(spec.cmd, spec.args, {

@@ -151,7 +151,6 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
         reject(signal.reason);
       };
       const job = { backend, start() {
-        signal.removeEventListener('abort', abort);
         active += 1;
         running.set(backend, (running.get(backend) ?? 0) + 1);
         void Promise.resolve().then(() => {
@@ -159,6 +158,8 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
           authorize();
           return execute(input, signal);
         }).then(resolve, reject).finally(() => {
+          // A caller can time out while preparation or process shutdown still holds the slot.
+          signal.removeEventListener('abort', abort);
           active -= 1;
           const count = running.get(backend)!;
           if (count === 1) running.delete(backend);

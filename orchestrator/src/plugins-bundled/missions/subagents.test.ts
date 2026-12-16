@@ -1,18 +1,23 @@
 import '../../test-home.js';
 import assert from 'node:assert/strict';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import express from 'express';
 import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
+import { mountOfficialProviders, stubCliBinaries } from '../../../tests/helpers/official-providers.js';
+import { getBackend, type BuildSpawnOpts, type SpawnResult } from '../../backends/index.js';
 import { dbApi } from '../../db.js';
+import { getHost } from '../../host/index.js';
 import { REMOTE_MISSION_TOKEN_PERMISSIONS, sourceMetaWithRemoteOrigin } from '../../remote-origin.js';
 import { hashApiToken, issueMissionApiToken } from '../../users/api-tokens.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { registerSubagentRoutes } from './subagent-routes.js';
 import { createSubagentRunner } from './subagents.js';
-import { quotaRefused, type PromptResult } from './subagent-runner.js';
+import { quotaRefused, SubagentError, type PromptResult } from './subagent-runner.js';
 
 const usage = { input_tokens: 11, output_tokens: 4, cache_read_input_tokens: null, cache_creation_input_tokens: 0 };
 const answer = (text: string): PromptResult => ({ text, usage });
@@ -132,6 +137,66 @@ test('a queued timeout does not launch and an active timeout signals the process
   assert.equal(starts, 1);
 });
 
+test('the deadline wins during preparation and shutdown while the executor keeps its slot', async (t) => {
+  await stubCliBinaries('claude');
+  await mountOfficialProviders();
+  const backend = getBackend('claude');
+  let finishPreparation!: () => void;
+  const build = t.mock.method(backend, 'buildSpawn', ({ message }: BuildSpawnOpts) => {
+    const spec = { cmd: 'claude', args: [message], initialStdin: null };
+    if (message !== input.prompt) return Promise.resolve(spec);
+    return new Promise<SpawnResult>((resolve) => { finishPreparation = () => resolve(spec); });
+  });
+  const children: ChildProcessWithoutNullStreams[] = [];
+  const kill = t.mock.fn(() => true);
+  const spawn = t.mock.method(getHost(), 'spawn', (_cmd: string, _args: string[]) => {
+    const child = new EventEmitter() as ChildProcessWithoutNullStreams;
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = kill;
+    children.push(child);
+    return child;
+  });
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const run = createSubagentRunner({ maxActive: 1, resolveBackend });
+  const signal = new AbortController().signal;
+  const delayed = { ...input, backend: backend.name, timeout_ms: 100 };
+  let preparationError: unknown;
+  void run(caller, delayed, signal).catch((error: unknown) => { preparationError = error; });
+  await flush();
+  assert.equal(build.mock.callCount(), 1);
+  t.mock.timers.tick(100);
+  await flush();
+  assert.ok(preparationError instanceof SubagentError);
+  assert.equal(preparationError.code, 'subagent_timeout');
+
+  let closeError: unknown;
+  void run(caller, { ...delayed, prompt: 'Wait for close.' }, signal).catch((error: unknown) => { closeError = error; });
+  await flush();
+  assert.equal(build.mock.callCount(), 1);
+  finishPreparation();
+  await flush();
+  assert.equal(spawn.mock.callCount(), 1);
+  assert.deepEqual(spawn.mock.calls[0]?.arguments[1], ['Wait for close.']);
+  t.mock.timers.tick(100);
+  await flush();
+  assert.ok(closeError instanceof SubagentError);
+  assert.equal(closeError.code, 'subagent_timeout');
+  assert.equal(kill.mock.callCount(), 1);
+
+  const next = assert.rejects(run(caller, { ...delayed, prompt: 'Run after close.' }, signal), { code: 'subagent_failed' });
+  await flush();
+  assert.equal(build.mock.callCount(), 2);
+  children[0]!.emit('close', null);
+  await flush();
+  assert.equal(spawn.mock.callCount(), 2);
+  children[1]!.emit('close', 1);
+  await next;
+});
+
 test('a series fallback is explicit, uses the selected account and never resends images', async () => {
   const run = createSubagentRunner({ resolveBackend, execute: async ({ backend }) => {
     if (backend === input.backend) throw quotaRefused();
@@ -151,6 +216,11 @@ test('a series fallback is explicit, uses the selected account and never resends
 test('the HTTP route enforces local mission authorization and validates network input', async (t) => {
   const app = express();
   const token = 'test-subagent-daemon-token';
+  let remotePeer = false;
+  app.use((req, _res, next) => {
+    if (remotePeer) Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.10' });
+    next();
+  });
   app.use(createDaemonAuthMiddleware({ token, required: false }));
   app.use(express.json());
   let started = 0;
@@ -171,6 +241,7 @@ test('the HTTP route enforces local mission authorization and validates network 
   const authorization = `Bearer ${token}`;
   assert.equal((await post(input)).status, 401);
   assert.equal((await post(input, { authorization, origin: 'http://example.test' })).status, 403);
+  assert.equal((await post(input, { authorization, 'sec-fetch-site': 'same-origin' })).status, 403);
   assert.equal((await post({ ...input, mcp_servers: ['foreign'] }, { authorization })).status, 400);
   const scoped = await post({ ...input, tools: 'code' }, { authorization });
   assert.equal(scoped.status, 403);
@@ -219,5 +290,10 @@ test('the HTTP route enforces local mission authorization and validates network 
   const revoked = await post(input, { authorization: `Bearer ${revokedToken}` });
   assert.equal(revoked.status, 403);
   assert.equal((await revoked.json()).error, 'subagent_refused');
+
+  remotePeer = true;
+  const nonLoopback = await post(input, { authorization });
+  assert.equal(nonLoopback.status, 403);
+  assert.equal((await nonLoopback.json()).error, 'subagent_refused');
   assert.equal(started, 4);
 });
