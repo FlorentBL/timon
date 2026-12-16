@@ -9,19 +9,23 @@ const display = { width: 1440, height: 900, scaleFactor: 2 };
 
 /** The application the simulated machine has in front, and the list an agent is given by default. */
 const FRONT = { bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit' };
+const FRONT_ENTRY = { id: '10:1', pid: 10, title: 'Untitled', app: FRONT.name, bundle: FRONT.bundle, focused: true, bounds: { x: 0, y: 0, width: display.width, height: display.height } };
 const isForegroundRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('frontmostApplication') && !arg.includes('CGWindowList'));
 /** The read of the window under the point an action aims at: judged in computer-use-timon-page.test.ts, answered "nothing there" here. */
 const isWindowAtRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('kCGWindowAlpha'));
 
-function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (string | AllowedApp)[] = ['TextEdit']) {
+function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (string | AllowedApp)[] = ['TextEdit'],
+  windowAt = () => ({ title: '', id: FRONT_ENTRY.id, pid: FRONT_ENTRY.pid })) {
   const calls: SystemCommand[] = [];
   const inner = overrides.exec ?? (async () => ({ stdout: 'true\n' }));
+  const capture = overrides.capture ?? (async () => Buffer.from([0xff, 0xd8, 0xff, 0x6a, 0x70, 0x67]));
   const states: Array<{ active: boolean; stopped: boolean }> = [];
   const service = new ComputerUseService({
     platform: 'darwin', env: {},
     display: () => display,
     cursor: () => ({ x: 720, y: 450 }),
-    capture: async () => Buffer.from([0xff, 0xd8, 0xff, 0x6a, 0x70, 0x67]),
+    capture,
+    captureIsolated: (size) => capture(size),
     screenPermission: () => 'granted',
     sleep: async () => {},
     activeMs: 30,
@@ -32,7 +36,11 @@ function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (
     ...overrides,
     exec: async (command) => {
       if (isForegroundRead(command)) return { stdout: JSON.stringify(FRONT) };
-      if (isWindowAtRead(command)) return { stdout: JSON.stringify({ title: '' }) };
+      if (isWindowAtRead(command)) return { stdout: JSON.stringify(windowAt()) };
+      if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) {
+        const answer = await inner(command);
+        return answer.stdout.trim() === 'true' ? { stdout: JSON.stringify([FRONT_ENTRY]) } : answer;
+      }
       calls.push(command);
       return inner(command);
     },
@@ -147,7 +155,7 @@ test('macOS permissions are reported as reasons and refuse commands', async () =
   const noScreen = setup({ screenPermission: () => 'denied' });
   assert.equal(((await noScreen.run('status')) as { reason: string }).reason, 'permission-screen');
   const emptyFrame = setup({ capture: async () => null });
-  await assert.rejects(emptyFrame.run('screenshot'), /permission-screen/);
+  await assert.rejects(emptyFrame.run('screenshot'), (e: ComputerCommandError) => e.code === 'computer_capture_isolation_unavailable');
 });
 
 test('Linux: wayland, missing tool and missing desktop are refused with a reason', async () => {
@@ -395,21 +403,25 @@ test('a11y_probe_app is a person\'s command and judges the tree', async () => {
 
 test('a window screenshot captures only its rectangle, and later coordinates are pixels of that image', async () => {
   const windows = [
-    { id: '10:1', title: 'Notes', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, bounds: { x: 100, y: 50, width: 400, height: 300 } },
+    { id: '10:1', pid: 10, title: 'Notes', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, bounds: { x: 100, y: 50, width: 400, height: 300 } },
     { id: '20:1', title: 'Inbox', app: 'Mail', bundle: 'com.apple.mail', focused: false, bounds: { x: 0, y: 0, width: 800, height: 600 } },
-    { id: '30:1', title: 'Hidden', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false, bounds: { x: 3000, y: 0, width: 800, height: 600 } },
-    { id: '40:1', title: 'No bounds', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false },
+    { id: '30:1', pid: 30, title: 'Hidden', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false, bounds: { x: 3000, y: 0, width: 800, height: 600 } },
+    { id: '40:1', pid: 40, title: 'No bounds', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false },
   ];
   const captured: unknown[] = [];
   const exec = async (command: SystemCommand) => {
     if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) return { stdout: JSON.stringify(windows) };
     return { stdout: 'true' };
   };
-  const { run, calls } = setup({ exec, cursor: () => ({ x: 150, y: 100 }), capture: async (size, region) => { captured.push({ size, region }); return Buffer.from([0xff, 0xd8]); } });
+  const { run, calls } = setup({
+    exec, cursor: () => ({ x: 150, y: 100 }),
+    capture: async () => { throw new Error('an agent must never capture the display'); },
+    captureIsolated: async (size, windowId) => { captured.push({ size, windowId }); return Buffer.from([0xff, 0xd8]); },
+  });
   const shot = await run('screenshot', { windowId: '10:1', maxWidth: 400 }) as { width: number; height: number; window: unknown };
   assert.deepEqual([shot.width, shot.height], [400, 300]);
   assert.deepEqual(shot.window, { id: '10:1', title: 'Notes', app: 'TextEdit' });
-  assert.deepEqual(captured.at(-1), { size: { width: 400, height: 300 }, region: { x: 100, y: 50, width: 400, height: 300 } });
+  assert.deepEqual(captured.at(-1), { size: { width: 400, height: 300 }, windowId: '10:1' });
   calls.length = 0;
   await run('click', { x: 200, y: 150 });
   const moves = calls.map((call) => call.args.find((arg) => arg.includes('"t":"move"'))).filter(Boolean);
@@ -420,12 +432,11 @@ test('a window screenshot captures only its rectangle, and later coordinates are
   assert.deepEqual(JSON.parse(clamped[0]!)[0], { t: 'move', x: 499, y: 349 }, 'a stray coordinate stays inside the window');
   assert.deepEqual(await run('cursor_position'), { x: 50, y: 50 });
 
-  // "front" is the window in front; a full screenshot afterwards restores the whole display.
+  // Both the explicit front and the default capture select the front window's surface.
   await run('screenshot', { windowId: 'front', maxWidth: 400 });
-  assert.deepEqual((captured.at(-1) as { region: unknown }).region, { x: 100, y: 50, width: 400, height: 300 });
   await run('screenshot', { maxWidth: 720 });
-  assert.equal((captured.at(-1) as { region?: unknown }).region, undefined);
-  assert.deepEqual(await run('cursor_position'), { x: 75, y: 50 });
+  assert.deepEqual(captured.at(-1), { size: { width: 720, height: 540 }, windowId: '10:1' });
+  assert.deepEqual(await run('cursor_position'), { x: 90, y: 90 });
 
   // The window's own application must be allowed in the foreground mode.
   await assert.rejects(run('screenshot', { windowId: '20:1' }), (e: ComputerCommandError) => e.code === 'computer_app_not_allowed' && /Mail/.test(e.message));
@@ -436,6 +447,24 @@ test('a window screenshot captures only its rectangle, and later coordinates are
     await assert.rejects(run('screenshot', { windowId: id }), (e: ComputerCommandError) => e.code === 'window_not_visible' && e.statusCode === 409, id);
   }
   assert.equal(captured.length, 3, 'a refused window capture captured nothing');
+});
+
+test('a replaced window releases neither a capture nor a conversation thumbnail', async () => {
+  let pid = 10;
+  const { run } = setup({
+    exec: async (command) => command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))
+      ? { stdout: JSON.stringify([{ ...FRONT_ENTRY, pid }]) } : { stdout: 'true' },
+    captureIsolated: async () => { pid = 11; return Buffer.from('private'); },
+    thumbnail: () => { assert.fail('an unverified capture must not reach the thumbnail encoder'); },
+  });
+  await assert.rejects(run('screenshot'), (e: ComputerCommandError) => e.code === 'window_not_found');
+});
+
+test('a click cannot land on a different window covering a point in the isolated capture', async () => {
+  const { run, calls } = setup({}, ['TextEdit'], () => ({ title: 'Other document', id: '10:2', pid: 10 }));
+  await run('screenshot');
+  await assert.rejects(run('click', { x: 10, y: 10 }), (e: ComputerCommandError) => e.code === 'computer_capture_target_changed');
+  assert.ok(calls.every((command) => !command.args.some((arg) => arg.includes('"t":"click"'))));
 });
 
 test('the screenshot windowId is a list_windows id or "front"', () => {

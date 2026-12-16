@@ -60,7 +60,7 @@ function describe(el, path) {
   const sub = str(el, 'AXSubrole');
   const name = str(el, 'AXTitle') || str(el, 'AXDescription') || str(el, 'AXPlaceholderValue') || (role === 'AXStaticText' ? '' : str(el, 'AXLabel'));
   const textual = ['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSlider', 'AXStaticText', 'AXCheckBox', 'AXRadioButton', 'AXPopUpButton'].indexOf(role) >= 0;
-  const value = textual ? str(el, 'AXValue') : '';
+  const value = textual && sub !== 'AXSecureTextField' ? str(el, 'AXValue') : '';
   const names = actionNames(el);
   const actions = [];
   if (names.indexOf('AXPress') >= 0) actions.push('press');

@@ -17,6 +17,7 @@ import { readPointerSettings } from './computer-use-pointer.js';
 import { readAgentCursorSettings, writeAgentCursorSettings } from './computer-use-cua-cursor.js';
 import { GhostPointer } from './computer-use-overlay.js';
 import { loadDesktopConfig, originOf } from './config.js';
+import { CHANGE_THUMBNAIL, changeThumbnail } from './computer-use-wait-for.js';
 
 export type ShellText = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -62,6 +63,18 @@ async function capturePrimary(size: ImageSize, region?: Region): Promise<Buffer 
   const image = shot.resize({ width: size.width, height: size.height, quality: 'best' });
   // JPEG: five to ten times lighter than PNG for a screen, so faster to send and to store in the
   // conversation; quality 75 keeps small text readable. PNG remains when an encoder gives nothing.
+  const jpeg = image.toJPEG(75);
+  return jpeg.length > 0 ? jpeg : image.toPNG();
+}
+
+async function captureIsolated(size: ImageSize, windowId: string): Promise<Buffer | null> {
+  // The macOS window list prefixes the CGWindowID with the owner's PID.
+  const nativeId = windowId.split(':').at(-1);
+  if (!nativeId || !/^\d+$/.test(nativeId)) return null;
+  const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: size });
+  const shot = sources.find((source) => source.id.split(':')[1] === nativeId && source.id.startsWith('window:'))?.thumbnail;
+  if (!shot || shot.isEmpty()) return null;
+  const image = shot.resize({ ...size, quality: 'best' });
   const jpeg = image.toJPEG(75);
   return jpeg.length > 0 ? jpeg : image.toPNG();
 }
@@ -207,6 +220,11 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // or anything else.
     ownPids: options.ownPids ?? appPids,
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
+    captureIsolated,
+    sampleChange: (picture) => {
+      const image = nativeImage.createFromBuffer(picture);
+      return image.isEmpty() ? null : changeThumbnail(image.resize({ ...CHANGE_THUMBNAIL, quality: 'good' }).toBitmap());
+    },
     // The card of the conversation keeps a small copy of each capture: the agent's own stays full size.
     thumbnail: (picture, maxWidth) => {
       const image = nativeImage.createFromBuffer(picture);

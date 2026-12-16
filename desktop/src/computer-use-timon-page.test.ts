@@ -101,6 +101,8 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
     return JSON.stringify(w ? { title: w.title, ...(w.pid ? { pid: w.pid } : {}) } : { title: '' });
   };
   const frontPid = screen.frontPid ? { pid: screen.frontPid } : {};
+  const capturePid = screen.frontPid ?? 77;
+  const bounds = { x: 0, y: 0, width: display.width, height: display.height };
   const inputs: SystemCommand[] = [];
   const exec = async (command: SystemCommand): Promise<{ stdout: string }> => {
     if (platform === 'darwin') {
@@ -110,6 +112,9 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
         const [x, y] = JSON.parse(command.args[4]!) as [number, number];
         return { stdout: answerAt(x, y) };
       }
+      if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) {
+        return { stdout: JSON.stringify([{ id: `${capturePid}:1`, title, app: 'Google Chrome', focused: true, pid: capturePid, bounds }]) };
+      }
       if (command.args.length > 4) inputs.push(command);
       return { stdout: 'true\n' };
     }
@@ -118,6 +123,8 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
       const parsed = query ? JSON.parse(query) as { q: string; x?: number; y?: number } : null;
       if (parsed?.q === 'foreground') return { stdout: JSON.stringify({ name: 'Google Chrome', exe: 'chrome', title, ...frontPid }) };
       if (parsed?.q === 'at') return { stdout: screen.unreadable ? '' : answerAt(parsed.x!, parsed.y!) };
+      if (parsed?.q === 'windows') return { stdout: JSON.stringify([{ id: '4242', title, app: 'Google Chrome', exe: 'chrome', focused: true, pid: capturePid }]) };
+      if (parsed?.q === 'rect') return { stdout: JSON.stringify(bounds) };
       if (command.env?.TIMON_CU_STEPS) inputs.push(command);
       return { stdout: '' };
     }
@@ -132,10 +139,10 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
     if (command.file === 'xprop' && command.args.includes('_NET_FRAME_EXTENTS')) return { stdout: '_NET_FRAME_EXTENTS:  not found.\n' };
     if (command.file === 'xdotool' && verb === 'search') {
       // `--name .` lists titled windows only: the ghost pointer sheet is not one.
-      return { stdout: stack.map((w, i) => (w.title ? `${LINUX_FIRST_ID + i}\n` : '')).join('') };
+      return { stdout: `4242\n${stack.map((w, i) => (w.title ? `${LINUX_FIRST_ID + i}\n` : '')).join('')}` };
     }
     if (command.file === 'xwininfo') {
-      const w = shown(command.args[1]);
+      const w = command.args[1] === '4242' ? { ...bounds, width: bounds.width * display.scaleFactor, height: bounds.height * display.scaleFactor } : shown(command.args[1]);
       return { stdout: w ? `\n  Absolute upper-left X:  ${w.x}\n  Absolute upper-left Y:  ${w.y}\n  Width: ${w.width}\n  Height: ${w.height}\n  Map State: IsViewable\n` : '' };
     }
     if (command.file === 'xdotool' && verb === 'getactivewindow') return { stdout: '4242\n' };
@@ -149,7 +156,8 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
   const service = new ComputerUseService({
     platform, env: platform === 'linux' ? { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' } : {},
     exec, display: () => display, cursor: () => ({ x: 0, y: 0 }),
-    capture: async () => Buffer.from([0xff, 0xd8]), screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
+    capture: async () => Buffer.from([0xff, 0xd8]), captureIsolated: async () => Buffer.from([0xff, 0xd8]),
+    screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
     a11y: createFakeA11yBackend({}, 'unsupported'),
     timonOrigins: () => ORIGINS,
     ownPids: () => [OWN_PID],
@@ -184,12 +192,12 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
     }
   });
 
-  test(`${platform}: the same browser on another page, a screenshot of a Timon page, and a person stay allowed`, async () => {
+  test(`${platform}: a browser on another page and a person's actions stay allowed, while Timon captures are refused`, async () => {
     const other = machine(platform, 'Docs - Google Chrome');
     for (const [command, args] of ACTIONS) await other.run(command, args);
     assert.equal(other.inputs.length, ACTIONS.length);
     const timon = machine(platform, `${TIMON_TITLE} - Google Chrome`);
-    await timon.run('screenshot');
+    await assert.rejects(timon.run('screenshot'), (e: ComputerCommandError) => e.code === 'computer_timon_page');
     await timon.run('click', { x: 10, y: 10 }, 'human');
     assert.equal(timon.inputs.length, 1, 'a person\'s click is never judged');
   });

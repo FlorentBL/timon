@@ -20,6 +20,7 @@ import { A11Y_ROLES } from './computer-use-a11y.js';
 import { selectMarks, type ScreenMark } from './computer-use-marks.js';
 import type { DrawnMark } from './computer-use-marks-draw.js';
 import type { AppIdentity, WindowBounds, WindowEntry } from './computer-use-windows.js';
+import { parseKeys } from './computer-use-input.js';
 
 /** What the engine needs of a Cua session: `CuaSession` satisfies it, tests script it. */
 export interface CuaSessionPort {
@@ -202,8 +203,13 @@ export function cuaTree(window: Pick<CuaWindow, 'id' | 'title' | 'app'>, data: R
     const bounds: A11yBounds | undefined = f && [f.x, f.y, f.w, f.h].every((n) => typeof n === 'number')
       ? { x: f.x as number, y: f.y as number, width: f.w as number, height: f.h as number } : undefined;
     const parent = num(e.parent_index);
-    const value = text(e.value);
     const role = cuaRole(text(e.role));
+    const rawRole = `${text(e.role)} ${text(e.subrole)} ${text(e.sub_role)}`;
+    const password = e.is_password === true || e.secure === true || /password|protected|securetext/i.test(rawRole);
+    // Some driver versions project native password controls as ordinary edits without a flag.
+    const unreadable = e.is_password !== false && (['textfield', 'textarea', 'combobox'].includes(role)
+      || /edit|entry|text ?field|text ?area/i.test(rawRole));
+    const value = password || unreadable ? '' : text(e.value);
     nodes.push({
       id: idOf(index),
       parent: parent === undefined ? null : idOf(parent),
@@ -302,21 +308,18 @@ export function cuaElementCall(action: A11yAction, token: string, value: string 
 
 // ── Keys ────────────────────────────────────────────────────────────────────
 
-const MODIFIERS: Record<string, string> = { cmd: 'cmd', command: 'cmd', super: 'cmd', meta: 'cmd', win: 'cmd', ctrl: 'ctrl', control: 'ctrl', shift: 'shift', alt: 'option', option: 'option', opt: 'option', fn: 'fn' };
-const KEY_NAMES: Record<string, string> = { enter: 'return', backspace: 'delete', esc: 'escape', pgup: 'pageup', pgdn: 'pagedown', pageup: 'pageup', pagedown: 'pagedown' };
+const MODIFIERS = { meta: 'cmd', alt: 'option', ctrl: 'ctrl', shift: 'shift' } as const;
+const KEY_NAMES: Readonly<Record<string, string>> = { enter: 'return', backspace: 'delete' };
 
 /** `cmd+shift+a` → one `press_key` call's arguments: the modifiers, and the key that ends the chord. */
 export function cuaKey(keys: string): { key: string; modifiers: string[] } | null {
-  const parts = keys.split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
-  const last = parts.pop();
-  if (!last) return null;
-  const modifiers: string[] = [];
-  for (const p of parts) {
-    const m = MODIFIERS[p];
-    if (!m) return null;
-    modifiers.push(m);
+  try {
+    const { key, modifiers } = parseKeys(keys);
+    return { key: KEY_NAMES[key] ?? key, modifiers: modifiers.map((modifier) => MODIFIERS[modifier]) };
+  } catch (error) {
+    if (error instanceof ComputerCommandError) return null;
+    throw error;
   }
-  return { key: KEY_NAMES[last] ?? last, modifiers };
 }
 
 /** Wheel notches from Timon's pixel deltas: Cua scrolls by notch, the sign names the direction. */
@@ -333,6 +336,9 @@ export interface CuaCapture { data: Buffer; mimeType: string; width: number; hei
 
 export function cuaCapture(result: CuaToolResult): CuaCapture | null {
   const data = result.data;
+  if (data?.screenshot_composited === true) {
+    throw new ComputerCommandError('An isolated capture of that window is unavailable.', 503, 'computer_capture_isolation_unavailable');
+  }
   const b64 = typeof data?.screenshot_png_b64 === 'string' ? data.screenshot_png_b64 : result.images[0]?.data;
   const width = num(data?.screenshot_width);
   const height = num(data?.screenshot_height);

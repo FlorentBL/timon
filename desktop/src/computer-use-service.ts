@@ -30,7 +30,7 @@ import {
   type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
-  WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pictureDigest, pollUntil, textMatches, type PollClock,
+  CHANGE_THUMBNAIL, WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pollForStability, pollUntil, textMatches, type PollClock,
 } from './computer-use-wait-for.js';
 
 /** What an agent may act in: its listed applications and, when on, "All applications" with its exclusions. */
@@ -55,6 +55,10 @@ export interface ComputerUseDeps {
    * this size, or null when the system gave an empty frame.
    */
   capture: (size: ImageSize, region?: Region) => Promise<Buffer | null>;
+  /** Captures the window's own surface, without taking pixels from a display capture. */
+  captureIsolated?: (size: ImageSize, windowId: string) => Promise<Buffer | null>;
+  /** Turns a small encoded capture into a fixed-size luminance sample. */
+  sampleChange?: (picture: Buffer) => Buffer | null;
   /**
    * A small JPEG of a capture, `maxWidth` pixels wide at most, or null when it cannot be made. Only the
    * daemon's thumbnail for the conversation's card uses it: the agent still gets the full capture.
@@ -115,7 +119,7 @@ export interface ComputerUseDeps {
 }
 
 /** A capture of one window: the crop of the screen it covers. */
-interface CaptureTarget { region: Region; window: { id: string } }
+interface CaptureTarget { region: Region; window: { id: string; title: string; app: string }; pid?: number }
 
 /** Answered by the Cua branch when a command is not its to run: the usual path takes it. */
 const LEGACY = Symbol('legacy');
@@ -223,11 +227,6 @@ const CUA_SETUP_TTL_MS = 15_000;
 /** One system prompt per missing grant and per minute: an agent retrying must not stack dialogs. */
 const PERMISSION_ASK_INTERVAL_MS = 60_000;
 const INPUT_TIMEOUT_NOTE = 'Input command failed.';
-/**
- * What acts on the screen with the keyboard or the mouse: refused unless the foreground application is
- * on the agent's list. screenshot, list_windows and wait stay open (the capture shows the whole screen).
- */
-/** What a background agent may not do: they use the screen, the mouse, the keyboard or the focus of the user. */
 // What takes the user's screen, mouse or keyboard: the application in front must be allowed in the foreground mode.
 // `focus_window` is judged on the window it targets, in `focus`.
 const FOREGROUND_GATED = new Set(['screenshot', 'cursor_position', 'click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll']);
@@ -275,6 +274,7 @@ export class ComputerUseService {
   private lastAgentAt = 0;
   private activeTimer: NodeJS.Timeout | null = null;
   private frame: Frame | null = null;
+  private capturedWindow: Pick<CaptureTarget, 'window' | 'pid'> | null = null;
   private probe: ({ at: number } & Probe) | null = null;
   private screenWasMissing = false;
   private queue: Promise<unknown> = Promise.resolve();
@@ -721,13 +721,17 @@ export class ComputerUseService {
   }
 
   /** The rectangle of the display a window covers, or `window_not_visible`. */
-  private async windowRegion(platform: InputPlatform, display: DisplayInfo, entry: WindowEntry): Promise<Region> {
+  private async windowRegion(platform: InputPlatform, display: DisplayInfo, entry: WindowEntry, isolated = false): Promise<Region> {
     let bounds;
-    try { bounds = await windowBounds(platform, this.exec, entry, display.scaleFactor); }
+    try { bounds = await windowBounds(platform, this.exec, entry, display.scaleFactor, isolated); }
     catch { throw new ComputerCommandError('Reading the window\'s position failed.', 502, 'windows_failed'); }
     const region = bounds ? clipToDisplay(display, bounds) : null;
     if (!region) {
-      throw new ComputerCommandError('That window is minimised or not on the main screen: bring it forward with focus_window, or capture the whole screen.', 409, 'window_not_visible');
+      throw new ComputerCommandError('That window is minimised or not on the main screen. Bring it forward with focus_window.', 409, 'window_not_visible');
+    }
+    // The isolated image starts at the window's origin. A clipped frame would aim input at a different point.
+    if (isolated && bounds && (region.width < bounds.width || region.height < bounds.height)) {
+      throw new ComputerCommandError('Move the entire window onto the main screen before capturing it.', 409, 'window_not_visible');
     }
     return region;
   }
@@ -958,26 +962,15 @@ export class ComputerUseService {
         return answer(found !== null, waitedMs, found ?? {});
       }
       case 'stable': {
-        // What it reads is a capture of the screen: the application in front (or the window's) must be allowed in the foreground mode.
-        let target: CaptureTarget | null = null;
-        if (condition.windowId) target = await this.captureWindow(actor, platform, display, condition.windowId, access);
-        else if (actor === 'agent') {
-          let front;
-          try { front = await readForegroundWindow(platform, this.exec); } catch (error) { throw windowsFailure(error); }
-          await this.requireForeground(front.app, access, 'The foreground application');
-        }
-        // The digest of a small capture, equal bytes meaning an equal picture.
-        const size = screenshotSize(display, 64, target?.region);
-        let last: string | null = null;
-        let quietSince = this.now();
-        const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_POLL_MS, async () => {
-          const picture = await this.capture(size, target);
-          if (!picture || picture.length === 0) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
-          const digest = pictureDigest(picture);
-          if (digest !== last) { last = digest; quietSince = this.now(); return null; }
-          return this.now() - quietSince >= condition.quietMs ? { quietMs: condition.quietMs } : null;
+        const wanted = condition.windowId ?? (actor === 'agent' ? FRONT_WINDOW : undefined);
+        const target = wanted ? await this.captureWindow(actor, platform, display, wanted, access) : null;
+        const { found, waitedMs } = await pollForStability(clock, timeoutMs, condition.quietMs, async () => {
+          const current = actor === 'agent' && target
+            ? await this.captureWindow(actor, platform, display, target.window.id, access) : target;
+          if (current?.pid !== target?.pid) throw new ComputerCommandError('The target window changed during the wait.', 409, 'window_not_found');
+          return this.changeSample(await this.capture(actor, CHANGE_THUMBNAIL, current));
         }, interrupted);
-        return answer(found !== null, waitedMs, found ?? {});
+        return answer(found !== null, waitedMs, found ? { quietMs: condition.quietMs } : {});
       }
     }
   }
@@ -1012,33 +1005,45 @@ export class ComputerUseService {
   }
 
   /**
-   * The rectangle of the display a window capture shows, and the window it is. The window's application
-   * must be allowed in the foreground mode, as for the screen: the capture is a crop of the screen.
+   * The rectangle of the display a window capture maps to, and the window it is.
    */
   private async captureWindow(
     actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, windowId: string, access: AppAccess,
-  ): Promise<{ region: Region; window: { id: string; title: string; app: string } }> {
+  ): Promise<CaptureTarget> {
     const front = windowId === FRONT_WINDOW;
     let entry;
     try { entry = await findWindow(platform, this.exec, front ? null : windowId); }
     catch { throw new ComputerCommandError('Listing the windows failed.', 502, 'windows_failed'); }
     if (!entry) throw new ComputerCommandError(front ? 'No window is in front.' : 'No open window has this id.', 404, 'window_not_found');
-    if (actor === 'agent') await this.requireForeground(entry.identity, access, 'The application of that window');
-    const region = await this.windowRegion(platform, display, entry);
-    return { region, window: { id: entry.id, title: entry.title, app: entry.app } };
+    if (actor === 'agent') {
+      this.refuseTimonPage(entry, 'That window');
+      await this.requireForeground(entry.identity, access, 'The application of that window');
+      if (entry.pid === undefined) throw new ComputerCommandError('The window owner could not be verified.', 503, 'computer_capture_isolation_unavailable');
+    }
+    const region = await this.windowRegion(platform, display, entry, actor === 'agent');
+    return { region, window: { id: entry.id, title: entry.title, app: entry.app }, pid: entry.pid };
   }
 
   /** The usual path draws no numbers on a capture: only Cua Driver does, so a request for marks is answered `marksUnavailable`. */
   private async screenshot(
     actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess,
   ): Promise<unknown> {
-    const target = command.windowId ? await this.captureWindow(actor, platform, display, command.windowId, access) : null;
+    const wanted = command.windowId ?? (actor === 'agent' ? FRONT_WINDOW : undefined);
+    const target = wanted ? await this.captureWindow(actor, platform, display, wanted, access) : null;
     const size = screenshotSize(display, command.maxWidth, target?.region);
-    const png = await this.capture(size, target);
+    const png = await this.capture(actor, size, target);
     if (!png || png.length === 0) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
+    if (actor === 'agent' && target) {
+      const after = await this.captureWindow(actor, platform, display, target.window.id, access);
+      if (after.pid !== target.pid || after.region.x !== target.region.x || after.region.y !== target.region.y
+        || after.region.width !== target.region.width || after.region.height !== target.region.height) {
+        throw new ComputerCommandError('The target window changed during capture. Take a new screenshot.', 409, 'window_not_found');
+      }
+    }
     // Later coordinates are expressed in this image, and in the rectangle it shows.
     const frame: Frame = target ? { ...size, region: target.region } : size;
     this.frame = frame;
+    this.capturedWindow = actor === 'agent' ? target : null;
     // The capture is JPEG unless the encoder fell back to PNG: the bytes say which.
     const mimeType = png[0] === 0xff && png[1] === 0xd8 ? 'image/jpeg' : 'image/png';
     const marks: Record<string, unknown> = command.marks === undefined ? {} : { marks: [], marksUnavailable: true };
@@ -1068,9 +1073,20 @@ export class ComputerUseService {
       'No annotated capture is current: a number only holds until the next capture. Take a screenshot with marks, then use its numbers.', 409, 'mark_stale');
   }
 
-  /** The picture: the app's own capture of the screen, or of the region a window covers. */
-  private async capture(size: ImageSize, target: CaptureTarget | null): Promise<Buffer | null> {
-    return this.deps.capture(size, target?.region);
+  private async capture(actor: ComputerActor, size: ImageSize, target: CaptureTarget | null): Promise<Buffer | null> {
+    if (actor === 'human') return this.deps.capture(size, target?.region);
+    const picture = target ? await this.deps.captureIsolated?.(size, target.window.id) : null;
+    if (!picture?.length) throw new ComputerCommandError('An isolated capture of that window is unavailable.', 503, 'computer_capture_isolation_unavailable');
+    return picture;
+  }
+
+  private changeSample(picture: Buffer | null): Buffer {
+    if (!picture?.length) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
+    const sample = this.deps.sampleChange?.(picture);
+    if (!sample || sample.length !== CHANGE_THUMBNAIL.width * CHANGE_THUMBNAIL.height) {
+      throw new ComputerCommandError('Reading a change thumbnail failed.', 502, 'computer_change_thumbnail_failed');
+    }
+    return sample;
   }
 
   private pointer(event: PointerEvent): void {
@@ -1150,6 +1166,10 @@ export class ComputerUseService {
       const screen: ScreenPoint = { x: (display.originX ?? 0) + point.x, y: (display.originY ?? 0) + point.y };
       const under = await readWindowAt(platform, this.exec, screen, display.scaleFactor);
       if (under) this.refuseTimonPage(under, 'The window under that point');
+      const target = this.capturedWindow;
+      if (target && (under?.id !== target.window.id || under.pid !== target.pid)) {
+        throw new ComputerCommandError('The captured window is no longer under that point. Bring it to the front and take a new screenshot.', 409, 'computer_capture_target_changed');
+      }
     }
   }
 
@@ -1283,6 +1303,13 @@ export class ComputerUseService {
     // Marked before the capture: a window that fails to answer is not asked again at once.
     state.thumbAt.set(win.id, at);
     try {
+      if (this.deps.platform === 'win32') {
+        if (!win.bounds || win.bounds.width <= 0 || win.bounds.height <= 0) return answer;
+        const size = screenshotSize({ ...win.bounds, scaleFactor: 1 }, THUMBNAIL_WIDTH);
+        const small = await this.deps.captureIsolated?.(size, win.id);
+        const jpeg = small && this.deps.thumbnail(small, size.width);
+        return jpeg?.length ? { ...answer, thumbData: jpeg.toString('base64') } : answer;
+      }
       const shot = await state.session.call('get_window_state', { pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: THUMBNAIL_WIDTH }, ACTION_THUMB_TIMEOUT_MS);
       // A locked screen hides the window: no picture of it, and no error either.
       if (shot.data?.degraded_reason === CUA_SCREEN_LOCKED) return answer;
@@ -1327,7 +1354,7 @@ export class ComputerUseService {
         case 'list_windows': return await this.cuaListWindows(state);
         case 'focus_window': return await this.cuaFocus(actor, state, command.id, access);
         case 'open_app': return await this.cuaWithThumb(state, await this.cuaOpen(actor, state, command.app, access));
-        case 'wait_for': return command.condition.kind === 'stable' ? LEGACY : await this.cuaWaitFor(actor, state, command, access);
+        case 'wait_for': return await this.cuaWaitFor(actor, state, command, access);
         case 'a11y_tree': return await this.cuaReadTree(actor, state, command, access);
         case 'a11y_action': return await this.cuaWithThumb(state, await this.cuaAct(actor, state, display, command, access));
         case 'screenshot': return await this.cuaScreenshot(actor, state, command, access);
@@ -1497,7 +1524,28 @@ export class ComputerUseService {
         }, interrupted);
         return answer(found, waitedMs);
       }
-      case 'stable': return LEGACY;
+      case 'stable': {
+        if (actor === 'human') return LEGACY;
+        const scan = await this.cuaScan(state);
+        const win = this.cuaPick(scan, condition.windowId ?? FRONT_WINDOW);
+        const { found, waitedMs } = await pollForStability(clock, timeoutMs, condition.quietMs, async () => {
+          const current = await this.cuaScan(state);
+          const target = current.wins.find((w) => w.id === win.id && w.pid === win.pid);
+          if (!target) throw new ComputerCommandError('The target window changed during the wait.', 409, 'window_not_found');
+          const entry = cuaEntry(target, current.apps, current.front?.id === target.id);
+          this.refuseCuaTimon(entry);
+          this.requireDrivable(entry.identity, access, 'The application of that window');
+          if (this.deps.platform === 'win32') {
+            return this.changeSample(await this.deps.captureIsolated?.(CHANGE_THUMBNAIL, target.id) ?? null);
+          }
+          const shot = await state.session.call('get_window_state', {
+            pid: target.pid, window_id: target.windowId, include_accessibility_tree: false, max_dimension: CHANGE_THUMBNAIL.width,
+          }, ACTION_THUMB_TIMEOUT_MS);
+          this.cuaLocked(shot.data);
+          return this.changeSample(cuaCapture(shot)?.data ?? null);
+        }, interrupted);
+        return answer(found ? { quietMs: condition.quietMs } : null, waitedMs);
+      }
     }
   }
 
@@ -1606,13 +1654,12 @@ export class ComputerUseService {
   }
 
   /**
-   * A capture of a window (`windowId`, or `front`): Cua's picture, whose pixels are the ones later clicks aim at.
-   * A capture of the whole screen is not Cua's (a window is its unit): the usual path takes it.
+   * Cua's picture of the selected window, whose pixels are the ones later clicks aim at.
    */
   private async cuaScreenshot(actor: ComputerActor, state: CuaState, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess): Promise<unknown> {
     // Numbers are the window's own: a capture with marks and no window names the one in front.
     const marked = command.marks !== undefined;
-    if (command.windowId === undefined && !marked) { state.frame = null; state.marks = null; return LEGACY; }
+    if (actor === 'human' && command.windowId === undefined && !marked) { state.frame = null; state.marks = null; return LEGACY; }
     const scan = await this.cuaScan(state);
     if (command.windowId === undefined && !scan.front) { state.frame = null; state.marks = null; return LEGACY; }
     const win = this.cuaPick(scan, command.windowId);
@@ -1633,8 +1680,12 @@ export class ComputerUseService {
     state.frame = { windowId: win.id, width: shot.width, height: shot.height, ...(win.bounds ? { bounds: win.bounds } : {}) };
     state.current = win.id;
     state.marks = null;
-    let picture = shot.data;
-    let mimeType = shot.mimeType;
+    // Older Windows driver daemons can fall back to a desktop crop without marking it as such.
+    // Keep the driver's frame for its input coordinates, but use Electron's window source for pixels.
+    let picture = this.deps.platform === 'win32'
+      ? await this.deps.captureIsolated?.({ width: shot.width, height: shot.height }, win.id) : shot.data;
+    if (!picture?.length) throw new ComputerCommandError('An isolated capture of that window is unavailable.', 503, 'computer_capture_isolation_unavailable');
+    let mimeType = this.deps.platform === 'win32' ? (picture[0] === 0xff && picture[1] === 0xd8 ? 'image/jpeg' : 'image/png') : shot.mimeType;
     let marks: Record<string, unknown> = {};
     if (marked) {
       const read = answer.data ? cuaTree(win, answer.data) : null;
@@ -1645,7 +1696,7 @@ export class ComputerUseService {
       }
       const chosen = read && win.bounds && win.bounds.width > 0 && win.bounds.height > 0 ? cuaMarkSelection(win.id, read.tree, win.bounds, command.marks!) : [];
       const pixels = read && win.bounds && chosen.length > 0 ? cuaMarkPixels(chosen, win.bounds, shot) : [];
-      const drawn = chosen.length > 0 ? drawMarks(shot.data, pixels) : null;
+      const drawn = chosen.length > 0 ? drawMarks(picture, pixels) : null;
       if (read && win.bounds && drawn) {
         picture = drawn;
         mimeType = 'image/png';

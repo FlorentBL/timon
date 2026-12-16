@@ -57,6 +57,13 @@ test('tree turns a missing window into a stale error and garbage into a failure'
   await assert.rejects(setup(new Error('spawn failed')).backend.tree({ windowId: '1:2', maxDepth: 1, maxNodes: 1 }), (e: unknown) => e instanceof A11yError && e.kind === 'failed');
 });
 
+test('secure fields omit their value even if an accessibility response supplies it', async () => {
+  const { backend } = setup(JSON.stringify({ ok: true, nodes: [{ path: '0', role: 'AXTextField', sub: 'AXSecureTextField', name: 'Password', value: 'private' }] }));
+  const tree = await backend.tree({ windowId: '1:2', maxDepth: 3, maxNodes: 10 });
+  assert.equal(tree.nodes[0]?.name, 'Password');
+  assert.equal(tree.nodes[0]?.value, undefined);
+});
+
 test('act sends the value as data and maps the answers', async () => {
   const value = 'x"); quit(); ("';
   const { backend, calls } = setup('{"ok":true}');

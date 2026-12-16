@@ -2,7 +2,6 @@
  * `wait_for`, the part that needs no system: the matching rules and the polling loop the service runs.
  * Pure: the clock and the sleep are injected.
  */
-import { createHash } from 'node:crypto';
 import type { A11yRawNode } from './computer-use-a11y.js';
 import type { AppIdentity } from './computer-use-windows.js';
 
@@ -31,9 +30,32 @@ export function firstElementMatching(nodes: readonly A11yRawNode[], query: strin
   return nodes.find((node) => [node.name, node.value ?? '', node.role].some((text) => textMatches(text, query)));
 }
 
-/** A short digest of a capture: equal digests are the same picture. Never sent to the model. */
-export function pictureDigest(picture: Buffer): string {
-  return createHash('sha1').update(picture).digest('hex');
+export const CHANGE_THUMBNAIL = { width: 96, height: 60 } as const;
+
+/** Image pixels are BGRA. Only luminance is needed to tell whether a window has settled. */
+export function changeThumbnail(bitmap: Buffer): Buffer {
+  const luminance = Buffer.alloc(bitmap.length / 4);
+  for (let i = 0; i < luminance.length; i++) {
+    const offset = i * 4;
+    luminance[i] = (29 * bitmap[offset]! + 150 * bitmap[offset + 1]! + 77 * bitmap[offset + 2]!) >> 8;
+  }
+  return luminance;
+}
+
+export function pollForStability(
+  clock: PollClock, timeoutMs: number, quietMs: number, probe: () => Promise<Buffer>, interrupted: () => void,
+): Promise<PollOutcome<true>> {
+  let last: Buffer | null = null;
+  let quietSince = clock.now();
+  return pollUntil<true>(clock, timeoutMs, WAIT_FOR_POLL_MS, async () => {
+    const sample = await probe();
+    if (!last?.equals(sample)) {
+      last = sample;
+      quietSince = clock.now();
+      return null;
+    }
+    return clock.now() - quietSince >= quietMs ? true : null;
+  }, interrupted);
 }
 
 export interface PollClock {

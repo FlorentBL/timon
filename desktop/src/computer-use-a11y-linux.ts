@@ -113,7 +113,7 @@ def describe(acc, path, parent_ifaces):
             'actions': possible(acc, kind, ifaces, states, parent_ifaces)}
     value = None
     try:
-        if kind in ('textfield', 'textarea') and 'Text' in ifaces:
+        if role != 'password text' and kind in ('textfield', 'textarea') and 'Text' in ifaces:
             value = Atspi.Text.get_text(acc, 0, 2000)
         elif kind == 'slider' and 'Value' in ifaces:
             value = str(Atspi.Value.get_current_value(acc))

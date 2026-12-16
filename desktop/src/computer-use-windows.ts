@@ -186,7 +186,7 @@ function run(argv) {
       const count = list === null ? 0 : Number(list.count);
       for (let i = 0; i < count && !title; i++) { const w = list.objectAtIndex(i); if (sameBox(axBox(w), wanted)) title = axText(w, 'AXTitle'); }
     } catch (e) { title = ''; }
-    return JSON.stringify({ title: title || info.kCGWindowName || '', pid: info.kCGWindowOwnerPID });
+    return JSON.stringify({ title: title || info.kCGWindowName || '', pid: info.kCGWindowOwnerPID, id: info.kCGWindowOwnerPID + ':' + info.kCGWindowNumber });
   }
   return JSON.stringify({ title: '' });
 }
@@ -371,7 +371,7 @@ const numberAfter = (text: string, label: RegExp): number | null => {
  * manager, so it is only the fallback); _NET_FRAME_EXTENTS adds the title bar and the borders the
  * window manager draws around it. An unmapped (minimised) window has no rectangle.
  */
-async function linuxBounds(exec: Exec, id: string): Promise<WindowBounds | null> {
+async function linuxBounds(exec: Exec, id: string, includeFrame = true): Promise<WindowBounds | null> {
   let rect: WindowBounds | null = null;
   const info = await tryTool(exec, { file: 'xwininfo', args: ['-id', id] });
   if (info !== null) {
@@ -390,6 +390,7 @@ async function linuxBounds(exec: Exec, id: string): Promise<WindowBounds | null>
     if (x === null || y === null || width === null || height === null) return null;
     rect = { x, y, width, height };
   }
+  if (!includeFrame) return boundsOf(rect) ?? null;
   const extents = await tryTool(exec, { file: 'xprop', args: ['-id', id, '_NET_FRAME_EXTENTS'] });
   const sides = extents?.match(/=\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)/);
   if (sides) {
@@ -427,7 +428,7 @@ async function linuxWindowAt(exec: Exec, x: number, y: number): Promise<WindowAt
     const title = await tryTool(exec, xdotool('getwindowname', id));
     if (title === null) return null;
     const pid = await linuxWindowPid(exec, id);
-    return pid === undefined ? { title: title.trim() } : { title: title.trim(), pid };
+    return { title: title.trim(), id, ...(pid === undefined ? {} : { pid }) };
   }
   return { title: '' };
 }
@@ -438,7 +439,7 @@ async function linuxWindowAt(exec: Exec, x: number, y: number): Promise<WindowAt
 export interface ScreenPoint { x: number; y: number }
 
 /** The top-level window at a point: its title ('' when no window is there) and its owning process when known. */
-export interface WindowAt { title: string; pid?: number }
+export interface WindowAt { title: string; pid?: number; id?: string }
 
 /** A script's answer `{ title, pid? }`, or null when it is nothing readable. */
 function windowAtOf(value: unknown): WindowAt | null {
@@ -446,7 +447,7 @@ function windowAtOf(value: unknown): WindowAt | null {
   const raw = value as Record<string, unknown>;
   if (typeof raw.title !== 'string') return null;
   const pid = pidOf(raw.pid);
-  return pid === undefined ? { title: raw.title } : { title: raw.title, pid };
+  return { title: raw.title, ...(pid === undefined ? {} : { pid }), ...(typeof raw.id === 'string' ? { id: raw.id } : {}) };
 }
 
 /** A script's answer `{ title }`: the title, or null when the script printed nothing readable. */
@@ -559,10 +560,11 @@ export async function findWindow(platform: InputPlatform, exec: Exec, id: string
  * The window's rectangle in points of the virtual desktop, or null when the system has none to give
  * (minimised, gone). `scaleFactor` turns the X11 pixels of Linux into points; macOS and Windows answer in points.
  */
-export async function windowBounds(platform: InputPlatform, exec: Exec, entry: WindowEntry, scaleFactor: number): Promise<WindowBounds | null> {
+export async function windowBounds(platform: InputPlatform, exec: Exec, entry: WindowEntry, scaleFactor: number, isolated = false): Promise<WindowBounds | null> {
   if (platform === 'darwin') return entry.bounds ?? null;
   if (platform === 'win32') return boundsOf(parseJson((await exec(windowsQueryCommand({ q: 'rect', id: entry.id }))).stdout)) ?? null;
-  const pixels = await linuxBounds(exec, entry.id);
+  // XComposite captures the application window. Its window-manager frame belongs to another X11 window.
+  const pixels = await linuxBounds(exec, entry.id, !isolated);
   if (!pixels) return null;
   const scale = scaleFactor > 0 ? scaleFactor : 1;
   return { x: pixels.x / scale, y: pixels.y / scale, width: pixels.width / scale, height: pixels.height / scale };

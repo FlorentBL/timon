@@ -29,7 +29,7 @@ function Initialize-TimonUia {
       $A::ClassNameProperty, $A::NativeWindowHandleProperty, $A::HasKeyboardFocusProperty, $A::IsKeyboardFocusableProperty, $A::IsPasswordProperty,
       $A::IsInvokePatternAvailableProperty, $A::IsValuePatternAvailableProperty, $A::IsTogglePatternAvailableProperty,
       $A::IsSelectionItemPatternAvailableProperty, $A::IsExpandCollapsePatternAvailableProperty, $A::IsScrollItemPatternAvailableProperty,
-      [System.Windows.Automation.ValuePattern]::ValueProperty, [System.Windows.Automation.ValuePattern]::IsReadOnlyProperty,
+      [System.Windows.Automation.ValuePattern]::IsReadOnlyProperty,
       [System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty)) { $cr.Add($p) }
   $cr.TreeScope = [System.Windows.Automation.TreeScope]::Element
   $script:uiaCache = $cr
@@ -55,8 +55,8 @@ function Get-TimonUiaRole($typeName) {
 }
 # NotSupported is matched by reference: with -eq a boolean on the left converts the sentinel to $true,
 # so every true property (IsInvokePatternAvailable, IsKeyboardFocusable, IsPassword...) read as absent.
-function Get-TimonUiaCached($el, $property) {
-  try { $v = $el.GetCachedPropertyValue($property); if ([object]::ReferenceEquals($v, [System.Windows.Automation.AutomationElement]::NotSupported)) { return $null }; return $v } catch { return $null }
+function Get-TimonUiaCached($el, $property, [bool]$ignoreDefault = $false) {
+  try { $v = $el.GetCachedPropertyValue($property, $ignoreDefault); if ([object]::ReferenceEquals($v, [System.Windows.Automation.AutomationElement]::NotSupported)) { return $null }; return $v } catch { return $null }
 }
 function Get-TimonUiaActions($el) {
   $A = [System.Windows.Automation.AutomationElement]
@@ -109,8 +109,9 @@ function Add-TimonUiaNode($el, [string]$path, [int]$depth, $state) {
   $role = Get-TimonUiaRole $typeName
   $name = [string](Get-TimonUiaCached $el $A::NameProperty)
   $node = @{ path = $path; role = $role; name = $name; enabled = ((Get-TimonUiaCached $el $A::IsEnabledProperty) -ne $false); actions = (Get-TimonUiaActions $el) }
-  if ((Get-TimonUiaCached $el $A::IsPasswordProperty) -ne $true) {
-    $value = Get-TimonUiaCached $el ([System.Windows.Automation.ValuePattern]::ValueProperty)
+  if ((Get-TimonUiaCached $el $A::IsPasswordProperty $true) -eq $false -and (Get-TimonUiaCached $el $A::IsValuePatternAvailableProperty) -eq $true) {
+    $value = $null
+    try { $value = $el.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty, $true) } catch { }
     if ($value -is [string] -and $value -ne '') { $node.value = $value }
   }
   if ((Get-TimonUiaCached $el $A::HasKeyboardFocusProperty) -eq $true) { $node.focused = $true }

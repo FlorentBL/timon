@@ -86,6 +86,52 @@ test('list_windows comes from Cua: its ids, the front window by z_index, the app
   assert.deepEqual(cua.sessions, ['coder'], 'one Cua session per agent');
 });
 
+test('stable polls only the selected Cua window at thumbnail resolution and returns no pixels', async () => {
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 27, screenshot_height: 96 }) });
+  const { run } = setup(cua.port, { sampleChange: () => Buffer.alloc(96 * 60) });
+  const answer = await run('wait_for', { condition: 'stable', windowId: '1726' });
+  assert.deepEqual(answer, { met: true, waitedMs: 300, condition: 'stable', quietMs: 300 });
+  assert.deepEqual(cua.of('get_window_state').map(({ args }) => args), Array.from({ length: 3 }, () => ({
+    pid: CALC.pid, window_id: CALC.window_id, include_accessibility_tree: false, max_dimension: 96,
+  })));
+});
+
+test('a screen-region copy is refused for screenshots and stability waits', async () => {
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 27, screenshot_height: 96, screenshot_composited: true }) });
+  const { run } = setup(cua.port);
+  for (const [command, args] of [['screenshot', {}], ['wait_for', { condition: 'stable' }]] as const) {
+    await assert.rejects(run(command, args), (e: unknown) => e instanceof ComputerCommandError && e.code === 'computer_capture_isolation_unavailable');
+  }
+});
+
+test('Windows uses the isolated source even when the driver supplies unlabelled pixels', async () => {
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 27, screenshot_height: 96 }) });
+  const isolated = Buffer.from([0xff, 0xd8, 0xff]);
+  const { run } = setup(cua.port, {
+    platform: 'win32',
+    captureIsolated: async (size, windowId) => {
+      assert.deepEqual(size, { width: 27, height: 96 });
+      assert.equal(windowId, String(CALC.window_id));
+      return isolated;
+    },
+  });
+  const shot = await run('screenshot') as { data: string; mimeType: string };
+  assert.equal(shot.data, isolated.toString('base64'));
+  assert.equal(shot.mimeType, 'image/jpeg');
+});
+
+test('the Cua tree releases an editable value only when the field is identified as non-password', async () => {
+  const elements = [
+    { ...ELEMENTS.elements[2], element_index: 1, value: 'unknown' },
+    { ...ELEMENTS.elements[2], element_index: 2, is_password: true, value: 'private' },
+    { ...ELEMENTS.elements[2], element_index: 3, is_password: false, value: 'ordinary' },
+  ];
+  const cua = fakeCua({ get_window_state: () => ok({ ...ELEMENTS, elements }) });
+  const { run } = setup(cua.port);
+  const tree = await run('a11y_tree') as { nodes: { value?: string }[] };
+  assert.deepEqual(tree.nodes.map((node) => node.value), [undefined, undefined, 'ordinary']);
+});
+
 test('an application is judged by every name it has: the localized window name, the bundle and Cua\'s own name', async () => {
   for (const app of ['Calculatrice', 'com.apple.calculator', 'Calculator']) {
     const cua = fakeCua({ get_window_state: () => ok(ELEMENTS) });

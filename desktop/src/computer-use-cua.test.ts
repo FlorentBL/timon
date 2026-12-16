@@ -227,7 +227,8 @@ test('end() never throws when the daemon is gone', async () => {
 });
 
 test('the real socket transport speaks one JSON line per request, and times out', { skip: process.platform === 'win32' }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cua-fake-'));
+  // The runner's per-file scratch can exceed sun_path once the socket name is appended.
+  const dir = mkdtempSync(join(process.env.TIMON_TEST_REAL_TMPDIR ?? tmpdir(), 'cu-'));
   const path = join(dir, 'cua.sock');
   const server = createServer((c) => {
     c.setEncoding('utf8');
