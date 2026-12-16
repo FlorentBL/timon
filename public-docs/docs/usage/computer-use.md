@@ -227,7 +227,7 @@ If you prefer to install it yourself, or if the card reports that the installer 
 | System | Install | Where Timon looks |
 |---|---|---|
 | macOS | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, which installs `CuaDriver.app` | `/Applications/CuaDriver.app`, `~/Applications/CuaDriver.app`, `~/.local/bin/cua-driver` |
-| Windows | In PowerShell: `irm https://cua.ai/driver/install.ps1 \| iex` | `%LOCALAPPDATA%\Programs\cua-driver`, `%LOCALAPPDATA%\cua-driver`, `%USERPROFILE%\.local\bin` |
+| Windows | In PowerShell: `irm https://cua.ai/driver/install.ps1 \| iex` | `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe` (and the older `%LOCALAPPDATA%\Programs\trycua\cua-driver-rs\bin`) |
 | Linux | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"` | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
 
 The program can also be named by the `TIMON_CUA_DRIVER` environment variable. To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, press **Update Cua Driver** on the card, or run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
