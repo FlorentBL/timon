@@ -14,7 +14,7 @@ export type TelegramUpdate = {
 export type TelegramMessage = {
   message_id: number;
   chat: { id: number };
-  from?: { id: number; username?: string };
+  from?: { id: number; username?: string; language_code?: string };
   date: number;
   text?: string;
   caption?: string;
