@@ -16,6 +16,7 @@ import type { DisplayInfo, ImageSize, Region } from './computer-use-geometry.js'
 import { readPointerSettings } from './computer-use-pointer.js';
 import { readAgentCursorSettings, writeAgentCursorSettings } from './computer-use-cua-cursor.js';
 import { GhostPointer } from './computer-use-overlay.js';
+import { minimizeOwnWindows } from './computer-use-timon-windows.js';
 import { loadDesktopConfig, originOf } from './config.js';
 
 export type ShellText = (key: string, vars?: Record<string, string | number>) => string;
@@ -206,6 +207,8 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // The windows this app draws, told by the process that owns them: their title can name a machine
     // or anything else.
     ownPids: options.ownPids ?? appPids,
+    // This app's windows go to the taskbar or the Dock; the bar with Stop and the pointer's sheet stay.
+    minimizeTimon: () => minimizeOwnWindows(BrowserWindow.getAllWindows()),
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
     // The card of the conversation keeps a small copy of each capture: the agent's own stays full size.
     thumbnail: (picture, maxWidth) => {
