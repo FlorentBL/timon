@@ -207,6 +207,13 @@
     "none": "待っているものはありません",
     "inline": "委任したミッション {count} 件が実行中"
   },
+  "subagentRuns": {
+    "group": "サブエージェント",
+    "label": "サブエージェント",
+    "title": "{backend} の {model}",
+    "more": "ほか {count} 件のサブエージェント",
+    "status": { "running": "実行中", "done": "完了", "failed": "失敗", "refused": "拒否", "outputLimit": "出力上限", "quota": "クォータ到達", "timeout": "タイムアウト", "cancelled": "キャンセル" }
+  },
   "missionEgress": {
     "loading": "ネットワークログを読み込み中…",
     "refresh": "更新",

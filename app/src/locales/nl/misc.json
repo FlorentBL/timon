@@ -207,6 +207,13 @@
     "none": "Niets verwacht",
     "inline": "{count, plural, one {# gedelegeerde missie} other {# gedelegeerde missies}} bezig"
   },
+  "subagentRuns": {
+    "group": "Subagents",
+    "label": "Subagent",
+    "title": "{model} op {backend}",
+    "more": "{count, plural, one {nog # subagent} other {nog # subagents}}",
+    "status": { "running": "Bezig", "done": "Klaar", "failed": "Mislukt", "refused": "Geweigerd", "outputLimit": "Uitvoerlimiet", "quota": "Quotum bereikt", "timeout": "Time-out", "cancelled": "Geannuleerd" }
+  },
   "missionEgress": {
     "loading": "Netwerklogboek lezen…",
     "refresh": "Vernieuwen",
