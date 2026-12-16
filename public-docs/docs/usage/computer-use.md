@@ -3,7 +3,7 @@ title: Let an agent control your computer
 sidebar_position: 3.4
 ---
 
-With **Computer use**, an agent can look at your main screen and drive the mouse and the keyboard, like a person sitting at the machine. It is meant for what has no other way in: a desktop application without an API, a settings window, a legacy tool. For web pages, the [built-in browser](missions.md#the-built-in-browser) is safer and more precise.
+With **Computer use**, an agent can see the window of an approved application and drive the mouse and keyboard. It is intended for desktop applications without an API, settings windows and legacy tools. For web pages, the [built-in browser](missions.md#the-built-in-browser) is safer and more precise.
 
 Computer use needs the **Timon desktop app** running on the machine to control. It is off for every agent until you turn it on. An agent that runs on another machine, a server for instance, can drive your computer too: see [Control another computer](computer-use-remote.md).
 
@@ -26,6 +26,16 @@ The foreground application is checked just before each action. A window change i
 - **Add from open windows** lists the applications that have a window open right now: click one to add it. Timon reads its accessibility tree first and pre-fills the mode (see below).
 - Only a person can edit the list. An agent cannot add to it, whatever its account holds; it can only remove entries, and it can **ask you** to add some, as the next section describes.
 
+### Allow every application
+
+Rather than listing applications one by one, you can let the agent use every application. In the card **All applications**, turn on **Allow every application**:
+
+- Every application is allowed, **except the excluded applications**, which are always refused, even when they are also in the allowed list. The agent gets `computer_app_excluded` for them and is told not to work around it.
+- **Applications not in the list** run in the mode you pick on that row (foreground or background). An application of the allowed list keeps its own mode.
+- **Excluded applications** starts with a default list: password managers (KeePassXC, 1Password, Bitwarden and others, the macOS Keychain and Passwords apps), the usual terminals of macOS, Windows and Linux (a shell can run anything), and Timon itself. **Edit** opens the list: add or remove names, then **Save**. The **…** menu restores the default list. Names match like the allowed list: the application's name, its executable or its bundle identifier, case apart.
+- **Only you can turn it on**, from the agent's Permissions. An agent cannot, nor can the `timon` command line, a script using the daemon's token, or a proposal card: `computer_use_propose` refuses it. Taking an application out of the exclusions is refused to them the same way; turning the switch off or adding an exclusion is not.
+- The action journal notes when the switch is turned on or off.
+
 ## Capture one window
 
 `computer_screenshot` and the capture that ends `computer_actions` sample the front window by default. To choose another window, pass its `windowId` from `computer_list_windows`. Use `front` to explicitly select the window in front. The capture and its conversation thumbnail contain only the selected window. If the desktop cannot capture that window independently, the request fails with `computer_capture_isolation_unavailable`.
@@ -36,7 +46,9 @@ The foreground application is checked just before each action. A window change i
 
 ## Set action rules
 
-Timon checks action rules for every agent command, including each step of `computer_actions`. The application permissions still apply. By default, routine keys and common editing shortcuts are allowed. Enter, Delete and shortcuts such as Alt+F4 and Cmd+Q require a one-time confirmation. An unrecognized shortcut is refused. In an unattended mission, a confirmation-only command is refused. In a live conversation, the approval card expires after 30 seconds.
+Timon checks action rules for every agent command, including each step of `computer_actions`. The application permissions still apply. Clicks, double-clicks, drags and accessibility actions such as pressing a button or setting a value require an explicit rule. Accessibility focus and scrolling into view are allowed by default.
+
+Routine keys and common editing shortcuts are allowed by default. Enter, Delete and shortcuts such as Alt+F4 and Cmd+Q require a one-time confirmation. An unrecognized shortcut is refused. In an unattended mission, a confirmation-only command is refused. In a live conversation, the approval card expires after 30 seconds.
 
 To configure the rules for the daemon running the agent, add `computerUse.actionRules` to `timon.config.json`. The first matching rule wins. Each rule has a `command` and a `decision` (`allow`, `confirm` or `deny`). A `key` rule can match one exact `shortcut`, regardless of case, modifier order or common aliases. An `a11y_action` rule can match an `action`, such as `press` or `set_value`. A rule without either filter applies to every call of its command. Commands available for rules are `click`, `double_click`, `move`, `drag`, `scroll`, `type`, `key`, `a11y_action`, `focus_window` and `open_app`.
 
@@ -44,6 +56,7 @@ To configure the rules for the daemon running the agent, add `computerUse.action
 {
   "computerUse": {
     "actionRules": [
+      { "command": "click", "decision": "confirm" },
       { "command": "key", "shortcut": "ctrl+enter", "decision": "confirm" },
       { "command": "key", "shortcut": "cmd+q", "decision": "deny" },
       { "command": "a11y_action", "action": "set_value", "decision": "confirm" }
@@ -52,19 +65,6 @@ To configure the rules for the daemon running the agent, add `computerUse.action
 }
 ```
 
-The rules match the command and its shortcut or accessibility action. To require approval for every click, add a `click` rule with `decision: "confirm"`.
-
-### Allow every application
-
-Rather than listing applications one by one, you can let the agent use the whole screen. In the card **All applications**, turn on **Allow every application**:
-
-- Every application is allowed, **except the excluded applications**, which are always refused, even when they are also in the allowed list. The agent gets `computer_app_excluded` for them and is told not to work around it.
-- **Applications not in the list** run in the mode you pick on that row (foreground or background). An application of the allowed list keeps its own mode.
-- **Excluded applications** starts with a default list: password managers (KeePassXC, 1Password, Bitwarden and others, the macOS Keychain and Passwords apps), the usual terminals of macOS, Windows and Linux (a shell can run anything), and Timon itself. **Edit** opens the list: add or remove names, then **Save**. The **…** menu restores the default list. Names match like the allowed list: the application's name, its executable or its bundle identifier, case apart.
-- **Only you can turn it on**, from the agent's Permissions. An agent cannot, nor can the `timon` command line, a script using the daemon's token, or a proposal card: `computer_use_propose` refuses it. Taking an application out of the exclusions is refused to them the same way; turning the switch off or adding an exclusion is not.
-- The action journal notes when the switch is turned on or off.
-
-**Known limit:** a screenshot shows your whole screen, not only the allowed application in front of it. Close or hide whatever the agent must not see before you let it work.
 
 ## Choose a mode per application
 
@@ -74,7 +74,8 @@ Each allowed application carries its own mode, so one agent can work in the back
 |---|---|---|---|
 | What the agent uses | Screenshots, mouse, keyboard, and accessibility | Captures of the application's window, clicks and keys sent to that window, and accessibility | Accessibility only (`computer_a11y_tree`, `computer_a11y_action`) |
 | Your screen, mouse and keyboard | The agent takes them | Stay yours: the agent has its own pointer, drawn hollow on your screen | Stay yours: you can keep working |
-| `focus_window`, `open_app`, the `focus` action, the keyboard fallback of `set_value` | Allowed | Allowed without bringing the window to the front | Refused (`computer_background_only`) |
+| `focus_window` and `open_app` | Allowed | Allowed without bringing the window to the front | Refused (`computer_background_only`) |
+| The accessibility `focus` action and the keyboard fallback of `set_value` | Available with the system input tools | Unavailable while the driver handles input | Refused (`computer_background_only`) |
 | Needs | Nothing | [Cua Driver](#use-cua-driver-as-the-engine), and an application that takes clicks and keys sent to its window | A **rich accessibility tree** |
 | Examples | Games, canvas applications, a remote-desktop window, applications that draw their own controls | TextEdit, Notes (needs Cua Driver) | Native applications: TextEdit, Notes, Finder, Notepad, Calculator, many settings windows |
 
@@ -164,18 +165,18 @@ Before looking at pixels, the agent reads a window as a **tree of elements** (bu
 - A very large window (an editor with dozens of tabs open, for example) may take too long to read whole. The agent then gets what could be read, marked as cut short, or the error `a11y_tree_too_large` (HTTP 504), and narrows its request: a `query`, a smaller window by its `id`, or a lower `maxDepth`. On Linux the elements closest to the top of the window (toolbars, visible controls) are read first, and the pages that are not on screen are skipped.
 - When the agent needs to see the screen, it takes the screenshot with numbered elements and clicks by number (see [Click by number](#click-by-number)) rather than at guessed coordinates.
 
-The same list of allowed applications applies: the tree of a window, or an action on one of its elements, is refused with `computer_app_not_allowed` unless its application is listed. The action journal keeps the length of a value written with `set_value`, never the value.
+The same list of allowed applications applies: the tree of a window, or an action on one of its elements, is refused with `computer_app_not_allowed` unless its application is listed. Timon uses the operating system's accessibility reader for trees, element searches and numbered captures. The reader skips the values of protected fields. The action journal keeps only the length of a value written with `set_value`.
 
 ### Click by number
 
 An agent can ask for a screenshot with **numbered elements** (`marks: true`, on `computer_screenshot` or on the screenshot that ends a chained call). Timon reads the elements of the selected window, keeps visible elements that accept an action, and draws a thin frame and a small number on each. The answer includes the number, element ID, role, name, and rectangle in screenshot pixels.
 
 - The agent then clicks, double-clicks, moves the pointer or scrolls with `mark: 7` instead of `x` and `y`: Timon aims at the centre of the numbered element. `computer_a11y_action` also takes `mark` instead of an element `id`.
-- A number holds **until the next screenshot**. A later screenshot without numbers, or the window moved or resized since, gives `computer_mark_stale` (HTTP 409): the agent takes a new numbered screenshot.
+- A number holds until the next screenshot or tree read of that window. A move, resize or change of window owner also invalidates it. If the number is stale, the agent takes a new numbered screenshot.
 - At most 80 elements are numbered by default (`maxMarks`, up to 200). Above that, buttons, fields, links and other controls come first, then the elements placed higher on the screen. They are numbered top to bottom, then left to right, so the same screen keeps the same numbers.
-- A password field gets a number and its name. Timon omits its value and also omits editable values from drivers that cannot identify whether a field is protected.
+- A visible password field can get a number and a name. Marks contain only the metadata needed to locate an element.
 - The same checks apply as for a screenshot and a click: the application in front allowed in the foreground mode, never on a Timon window, refused on a locked screen. The agent's pointer and Timon's overlays do not appear on the picture.
-- An application without a tree (a game, a canvas) gets its screenshot with an empty list and `marksUnavailable: true`: the agent works with coordinates there. The same happens when Cua Driver is not driving the window: the numbers are drawn on its captures only.
+- Numbered screenshots require Cua Driver and a native accessibility tree. If either is unavailable, the screenshot comes with an empty list and `marksUnavailable: true`. The agent can still use coordinates.
 
 The setup card has an optional **Accessibility tree** line. Without it, or where the system does not offer it yet, the agent works from screenshots as before. On Linux, accessibility must be turned on in the desktop session; Electron and Chromium applications build their tree only when accessibility is on, which Timon asks them for where the system allows it.
 
@@ -221,7 +222,7 @@ Only a computer that belongs to your own account can be chosen as an agent's tar
 
 | System | What to do |
 |---|---|
-| macOS | Allow **Timon** under **Accessibility** (mouse and keyboard) and **Screen Recording** (screenshots), from the setup card or in **System Settings › Privacy & Security**. If the first agent action happens before, macOS asks then. Screen Recording only applies once Timon has restarted: if screenshots still fail after granting it, press **Restart Timon** on the setup card. If a permission looks ticked but is refused, press **Repair permissions** on the setup card of this computer: it clears both entries and asks again (you can also remove the entry with **−** and add it again). The button is only on the computer itself; an agent's computer card shows the hint but not the button. With Cua Driver, the permissions to give are [Cua Driver's](#allow-cua-driver) instead. |
+| macOS | Allow **Timon** under **Accessibility** (mouse, keyboard and accessibility reader) and **Screen Recording** (screenshots), from the setup card or in **System Settings › Privacy & Security**. If the first agent action happens before, macOS asks then. Screen Recording only applies once Timon has restarted: if screenshots still fail after granting it, press **Restart Timon** on the setup card. If a permission looks ticked but is refused, press **Repair permissions** on the setup card of this computer: it clears both entries and asks again (you can also remove the entry with **−** and add it again). The button is only on the computer itself; an agent's computer card shows the hint but not the button. To use the optional driver, follow [its permission instructions](#allow-cua-driver). |
 | Windows | Nothing to grant. Windows does not let Timon type into an application running as administrator unless Timon runs as administrator too. |
 | Linux | An **X11** session with the `xdotool` tool installed (`sudo apt install xdotool`, `sudo dnf install xdotool` or `sudo pacman -S xdotool`). |
 
@@ -229,7 +230,7 @@ Only a computer that belongs to your own account can be chosen as an agent's tar
 
 ## Use Cua Driver as the engine
 
-[Cua Driver](https://github.com/trycua/cua) (MIT licence) is a free tool that reads and drives the windows of other applications **in the background**: it presses a button through accessibility instead of moving your mouse, so you keep your pointer, your keyboard focus and the window in front. When Cua Driver is installed on the computer, Timon uses it for windows, accessibility trees, screenshots and input. When it is not, Timon keeps using its own scripts or `xdotool`, as described above: nothing stops working.
+Cua Driver (MIT licence) lets Timon send pointer and keyboard input to an application's window in the background. Timon also uses the driver to find windows and determine the pixel coordinates of a capture. Timon's own accessibility reader handles trees and actions by element ID, and Electron supplies isolated window images on Windows. The standard system tools handle input and captures when the driver is absent. [Cua Driver project](https://github.com/trycua/cua)
 
 Cua Driver only does the work. Everything that decides what an agent may do stays in Timon, in front of it: the [allowed applications and their mode](#choose-the-applications-it-may-use), the Timon pages that are always refused, the locked screen, **Stop** and the action journal. Timon never runs `cua-driver connect` and never gives Cua's own tool server to an agent. It also switches Cua's usage statistics off the first time it uses it (`cua-driver telemetry disable`) and refuses to use the driver if they cannot be switched off.
 
@@ -249,7 +250,7 @@ To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, r
 
 | System | What to do |
 |---|---|
-| macOS | Allow **Cua Driver** (not Timon) under **Accessibility** and **Screen Recording** in **System Settings › Privacy & Security**. The simplest way is `cua-driver permissions grant`, a short guide that walks you through both switches and checks them with a test screenshot; `cua-driver permissions status` only reports them. Cua Driver is signed and notarized by its authors, so the permissions stay valid when it updates. |
+| macOS | Give **Cua Driver** **Accessibility** and **Screen Recording** in **System Settings › Privacy & Security**. Run `cua-driver permissions grant` to check both switches with a test screenshot. Give **Timon** **Accessibility** as well to read trees, find elements and draw numbered marks. |
 | Windows | Nothing to grant. As elsewhere on Windows, an application running as administrator cannot be driven unless Cua Driver runs as administrator too. |
 | Linux | It depends on the desktop. Run `cua-driver doctor` on the machine: it lists what is missing. Wayland desktops have their own rules for capturing the screen; read the Linux guide with `cua-driver call --text get_guide '{"topic":"overview"}'`. |
 
@@ -259,7 +260,7 @@ Timon does not install Cua Driver and does not approve its prompts for you.
 
 Tried on Ubuntu 24.04 with GNOME on X11 and Cua Driver 0.73.7: windows are read, elements are pressed in the background and your pointer does not move. Three limits to know:
 
-- **Clicks by position and client-side decorations.** GNOME applications draw their own title bar, and the driver's position mapping is then off by the size of those decorations. When the agent clicks a position that falls on a button or other actionable element of the last read of the window, Timon presses that element instead (the same as `a11y_action`), which is exact. Numbered marks always act on their element. A position that falls on no known element is sent as it is.
+- **Clicks by position and client-side decorations.** GNOME applications can draw their own title bar, which may offset the driver's position mapping. Use `a11y_action` with an element ID or mark to invoke the element through accessibility.
 - **Typing in the background needs `/dev/uinput`.** Under X11 the driver can only type into a window that is not in front through a virtual keyboard fed by `/dev/uinput`. Without access to it, `type` and `key` fail with the error `computer_background_keyboard_unavailable`; Timon does not bring the window forward to type, and the agent is told to press elements or set a field's text with `a11y_action` instead. To allow it once and for all, from a terminal of your own: add your account to the `input` group (`sudo usermod -aG input $USER`) or give your user access to `/dev/uinput` with a udev rule, log out and in again, then restart the Cua Driver daemon. The setup card repeats this. Timon never runs `sudo`.
 - **A launched application comes to the front.** GNOME puts the window of a newly launched application in front, even when Timon asks for it to open in the background. There is no workaround: the agent should open the application first, then keep working in the background.
 
