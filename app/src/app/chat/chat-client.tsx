@@ -6635,8 +6635,11 @@ export function ChatClient({
                 </p>
               )}
               {!purge && messages.length === 0 && !thinking && (
-                <p className="my-12 text-center text-[12.5px] text-muted-foreground/70">
-                  {freshStart.current
+                <p role={sendReady ? undefined : 'status'} className="my-12 text-center text-[12.5px] text-muted-foreground/70">
+                  {/* While it opens, the conversation is not empty yet: say what is true. */}
+                  {!sendReady
+                    ? i18n('common.loading')
+                    : freshStart.current
                     ? i18n('chatSurface.newConversationEmpty')
                     : i18n('chatSurface.missionEmpty', { agent: agentShown })}
                 </p>
