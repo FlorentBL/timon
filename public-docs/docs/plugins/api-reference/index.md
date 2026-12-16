@@ -477,6 +477,8 @@ contexts are distinct; import these contracts as types in plugin code.
 - [PluginUiDocuments](type-aliases/PluginUiDocuments.md)
 - [PluginUser](type-aliases/PluginUser.md)
 - [PluginUserConnection](type-aliases/PluginUserConnection.md)
+- [PluginUserConnectionInput](type-aliases/PluginUserConnectionInput.md)
+- [PluginUserConnectionPatch](type-aliases/PluginUserConnectionPatch.md)
 - [PluginWebhookDecl](type-aliases/PluginWebhookDecl.md)
 - [PluginWebhookHandler](type-aliases/PluginWebhookHandler.md)
 - [PluginWebhookOwnerRun](type-aliases/PluginWebhookOwnerRun.md)

@@ -368,6 +368,22 @@ test('HTTP: anonymous loopback is 401 once a user exists', async () => {
   }
 });
 
+test('connection changes invalidate only the owner and admin lists without exposing the connection', () => {
+  const streams = [fakeStream({ auth: adminAuth }), fakeStream({ auth: adaAuth }), fakeStream(), fakeStream({ auth: adminAuth, missionId: adminMission })];
+  try {
+    for (const stream of streams) stream.chunks.length = 0;
+    const change = {
+      kind: 'plugin_connection', event: 'created', connectionId: randomUUID(), pluginId: 'gateway',
+      origin: { kind: 'plugin', id: 'gateway' },
+    } as const;
+    bus.publish({ ...change, ownerUserId: admin.id });
+    const frame = 'event: plugin_connections_changed\ndata: {"kind":"plugin_connections_changed"}\n\n';
+    assert.deepEqual(streams.map((s) => s.chunks.join('')), [frame, '', '', '']);
+    bus.publish({ ...change, ownerUserId: ada.id });
+    assert.deepEqual(streams.map((s) => s.chunks.join('')), [frame + frame, frame, '', '']);
+  } finally { for (const stream of streams) stream.close(); }
+});
+
 test('plugin realtime reaches only its owner on a global stream', async () => {
   const { publishPluginRealtime } = await import('./plugins/realtime.js');
   const other = createTestAccount(dbApi, { email: 'other@example.com', name: 'Other',

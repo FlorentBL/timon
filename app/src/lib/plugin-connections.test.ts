@@ -53,9 +53,9 @@ test('a new origin or local-network flag reopens the approval; a new path does n
 
 type Sent = { url: string; method: string; body: unknown };
 
-async function mount(options: { admin?: boolean; occupant?: boolean } = {}) {
+async function mount(options: { admin?: boolean; occupant?: boolean; path?: string } = {}) {
   const { JSDOM } = await import('jsdom');
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const dom = new JSDOM('<div id="root"></div>', { url: new URL(options.path ?? '/', 'http://localhost/').href, pretendToBeVisual: true });
   const install = (key: string, value: unknown) => {
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   };
@@ -65,6 +65,11 @@ async function mount(options: { admin?: boolean; occupant?: boolean } = {}) {
     'requestAnimationFrame', 'cancelAnimationFrame',
   ] as const) install(key, key === 'self' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
   install('IS_REACT_ACT_ENVIRONMENT', true);
+  let stream: EventTarget | undefined;
+  install('EventSource', class extends dom.window.EventTarget {
+    constructor() { super(); stream = this; }
+    close() { stream = undefined; }
+  });
   const sent: Sent[] = [];
   let listed = 0;
   let current: UserConnection = { ...CONNECTION };
@@ -124,7 +129,11 @@ async function mount(options: { admin?: boolean; occupant?: boolean } = {}) {
   };
   const note = () => document.querySelector('[role="note"]')?.textContent ?? null;
   const unmount = async () => { await React.act(async () => { root.unmount(); }); slots.resetSlotsForTests(); };
-  return { sent, listed: () => listed, seen, until, click, type, field, note, unmount };
+  const renameFromPlugin = async () => {
+    current = { ...current, label: 'Paired gateway' };
+    await React.act(async () => { stream?.dispatchEvent(new Event('plugin_connections_changed')); });
+  };
+  return { sent, listed: () => listed, seen, until, click, type, field, note, unmount, renameFromPlugin };
 }
 
 function findText<T extends HTMLElement>(selector: string, text: string, scope: ParentNode = document): T | undefined {
@@ -171,6 +180,43 @@ test('a new origin is flagged before saving, and the row then shows the new requ
     await ui.until(() => !!findText('span', 'Awaiting approval'), 'the refreshed row to show the request');
     assert.deepEqual(ui.sent.map((call) => call.body), [{ url: 'https://other.example/base' }]);
   } finally { await ui.unmount(); }
+});
+
+test('a plugin write refreshes the open list and keeps an unsaved form intact', async () => {
+  const ui = await mount();
+  try {
+    await ui.click(byText('button', 'Add a connection'));
+    await ui.type(ui.field('Name'), 'Unsaved');
+    await ui.renameFromPlugin();
+    await ui.until(() => !!findText('span', 'Paired gateway'), 'the update from the plugin');
+    assert.equal(ui.field('Name').value, 'Unsaved');
+    assert.deepEqual(ui.sent, []);
+  } finally { await ui.unmount(); }
+});
+
+test('the connections shortcut opens only the requested type once and never submits', async () => {
+  const { default: page } = await import('../app/(main)/settings/connections/page');
+  const target = async (type: string, create: string) => {
+    try { await page({ searchParams: Promise.resolve({ type, new: create }) }); }
+    catch (error) {
+      const digest = (error as { digest: string }).digest;
+      assert.match(digest, /^NEXT_REDIRECT;/);
+      return digest.split(';')[2]!;
+    }
+    assert.fail('expected a redirect');
+  };
+  const path = await target(TYPE.id, '1');
+  assert.equal(new URL(path, 'http://localhost').searchParams.get('settings'), 'secrets/connections');
+  assert.doesNotMatch(await target(TYPE.id, '0'), /newConnection/);
+  assert.doesNotMatch(await target('bad&key=credential', '1'), /newConnection|credential/);
+  const ui = await mount({ path, occupant: true });
+  try {
+    assert.deepEqual(ui.seen.at(-1), { mode: 'create', initial: null });
+    assert.equal(new URL(window.location.href).searchParams.has('newConnection'), false);
+    assert.deepEqual(ui.sent, []);
+  } finally { await ui.unmount(); }
+  const other = await mount({ path: await target('other:gateway@1', '1') });
+  try { assert.equal(findText('button', 'Save'), undefined); } finally { await other.unmount(); }
 });
 
 test('an administrator gets no approval warning', async () => {

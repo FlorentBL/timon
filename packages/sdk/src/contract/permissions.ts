@@ -76,6 +76,7 @@ export type PluginPermission =
   | 'connections:write'
   | 'connections:register'
   | 'connections:users:read'
+  | 'connections:users:write'
   | 'webhooks:receive'
   | 'agents:read'
   | 'agents:manage'

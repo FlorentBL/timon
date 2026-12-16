@@ -690,11 +690,12 @@ export class PluginLoader {
       // only a missing SIGNATURE: a present but invalid signature is tampering
       // and remains rejected. A pure team pack needs no developer mode: it is
       // data only, and every text it holds is shown before anything is written.
-      const unsignedAllowed = admission.ok === false
+      const missingSignature = admission.ok === false
         && admission.code === 'unsigned'
-        && admission.message === 'SIGNATURE absent'
-        && (isPureTeamPack(d.manifest) || (this.opts.allowUnsigned?.() ?? false));
-      if (!trusted && !admission.ok && !unsignedAllowed) {
+        && admission.message === 'SIGNATURE absent';
+      const unsignedTeam = missingSignature && isPureTeamPack(d.manifest);
+      const developer = !trusted && missingSignature && !unsignedTeam && this.opts.allowUnsigned?.() === true;
+      if (!trusted && !admission.ok && !unsignedTeam && !developer) {
         await this.unmount(id);
         records.push({ ...base, state: 'skipped', reason: `skipped:${admission.code}`, error: untrusted + admission.message });
         console.warn(`[plugins] ${id} ignored (${admission.code}): ${untrusted}${admission.message}`);
@@ -799,15 +800,15 @@ export class PluginLoader {
 
       // A built-in does not change the composition: it mounts under a fixed
       // one too, which `withCompositionWrite` would refuse.
-      const publisher = webhookPublisherOf(base);
-      const mountIt = () => this.mount(id, d.entry!, d.dir, hot ? d.dir : null, d.manifest, d.version, config, signature, trusted, publisher);
+      const access = { builtin: trusted, publisher: webhookPublisherOf(base), developer };
+      const mountIt = () => this.mount(id, d.entry!, d.dir, hot ? d.dir : null, d.manifest, d.version, config, signature, access);
       let failure = await (trusted ? mountIt() : withCompositionWrite(licenseState(), mountIt));
       if (failure?.reason === 'update-refused' && already) {
         // The new version would change how missions talk to the provider: put the
         // running one back (its module is still cached under its own revision).
         const message = `version ${d.version} not applied: ${failure.message}`;
         this.refused.set(id, { signature, message });
-        const restored = await this.mount(id, d.entry!, d.dir, hot ? d.dir : null, d.manifest, already.version, config, already.signature, trusted, publisher, already.rev);
+        const restored = await this.mount(id, d.entry!, d.dir, hot ? d.dir : null, d.manifest, already.version, config, already.signature, access, already.rev);
         if (!restored) {
           this.refreshBundle(id, d.dir, d.manifest, trusted);
           records.push({ ...base, version: already.version, reason: 'update-refused', error: message });
@@ -1003,8 +1004,7 @@ export class PluginLoader {
     version: string,
     config: Record<string, unknown>,
     signature: string,
-    builtin: boolean,
-    publisher: PluginWebhookPublisher,
+    { builtin, publisher, developer }: { builtin: boolean; publisher: PluginWebhookPublisher; developer: boolean },
     revision?: string,
   ): Promise<{ reason: string; message: string } | null> {
     // The revision is what Node's ESM cache is keyed on, and it caches a module
@@ -1070,7 +1070,7 @@ export class PluginLoader {
     const fiber = isolateForPlugin(this.root).plugin({
       name: `plugin:${id}`,
       apply: (ctx: Context) => apply(
-        createPluginContext(ctx, { manifest, version, config, builtin, publisher, sqlDb: sqlFacade }, this.opts.host),
+        createPluginContext(ctx, { manifest, version, config, builtin, publisher, developer, sqlDb: sqlFacade }, this.opts.host),
         config,
       ),
     });
