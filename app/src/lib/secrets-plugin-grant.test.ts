@@ -8,7 +8,7 @@ import test from 'node:test';
  * Mounts the real `SecretsClient` under the App Router contexts (same harness
  * as `missions-deep-link.test.ts`) and checks what the operator can actually
  * do there: the dialog names the effect and grants nothing until confirmed,
- * the grant it sends is `agent:plugin:<id>` on the row shared `global`, and a
+ * the grant it sends is `plugin:<id>` on the row shared with everyone, and a
  * plugin already granted gets no button. The daemon's refusal of a
  * non-superadmin is covered by `routes-auth.test.ts`.
  */
@@ -29,7 +29,7 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
 
   const shared = {
     id: 'sec-global', name: 'GH_TOKEN', mode: 'inject', configured: true, updated_at: 1,
-    grants: [{ scope_kind: 'global', scope_ref: null }],
+    grants: [{ scope_kind: 'everyone', scope_ref: null }],
   };
   const projectRow = {
     id: 'sec-project', name: 'GH_TOKEN', mode: 'inject', configured: true, updated_at: 1,
@@ -38,14 +38,14 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
   const brokered = {
     id: 'sec-broker', name: 'API_KEY', mode: 'broker', configured: true, updated_at: 1,
     broker_spec: JSON.stringify({ type: 'http', hosts: ['api.example.com'], inject: { kind: 'header', name: 'Authorization', template: 'Bearer {{value}}' } }),
-    grants: [{ scope_kind: 'agent', scope_ref: 'plugin:acme' }],
+    grants: [{ scope_kind: 'plugin', scope_ref: 'acme' }],
   };
   const posts: { url: string; body: unknown }[] = [];
   install('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'POST') {
       posts.push({ url, body: JSON.parse(String(init.body)) });
-      return Response.json({ ...shared, grants: [...shared.grants, { scope_kind: 'agent', scope_ref: 'plugin:acme' }] });
+      return Response.json({ ...shared, grants: [...shared.grants, { scope_kind: 'plugin', scope_ref: 'acme' }] });
     }
     if (url.startsWith('/api/ui/secrets')) return Response.json({ secrets: [projectRow, shared, brokered] });
     if (url === '/api/ui/plugins') {
@@ -70,7 +70,8 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
   const { SecretsClient } = await import('../plugins-client/secrets-vault/secrets-page');
 
   const replaced: string[] = [];
-  const router = { back() {}, forward() {}, refresh() {}, prefetch() {}, push() {}, replace(href: string) { replaced.push(href); } };
+  const pushed: string[] = [];
+  const router = { back() {}, forward() {}, refresh() {}, prefetch() {}, push(href: string) { pushed.push(href); }, replace(href: string) { replaced.push(href); } };
   const root = createRoot(document.getElementById('root')!);
   const render = (search: string) => React.act(async () => {
     root.render(
@@ -90,7 +91,8 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
   try {
     await render('grant=GH_TOKEN&plugin=acme');
     await until(() => marked('effect') !== null, 'the dialog to name the effect of the grant');
-    assert.match(dialogText(), /Acme connector \(acme\)/, 'the plugin is named, label and id');
+    assert.match(dialogText(), /Plugin Acme connector/, 'the plugin is named "Plugin <name>"');
+    assert.doesNotMatch(dialogText(), /agent:plugin|plugin:acme/, 'its address is not shown');
     assert.match(dialogText(), /GH_TOKEN/);
     assert.equal(posts.length, 0, 'opening the card grants nothing');
 
@@ -98,8 +100,8 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
     await until(() => posts.length === 1 && replaced.includes('/secrets'), 'the grant to be sent and the URL cleared');
     assert.deepEqual(posts[0], {
       url: '/api/ui/secrets/sec-global/grants',
-      body: { scope: { scope_kind: 'agent', scope_ref: 'plugin:acme' } },
-    }, 'the row shared `global` is the one granted, to the plugin by name');
+      body: { scope: 'plugin:acme' },
+    }, 'the row shared with everyone is the one granted, to the plugin by name');
 
     // Already granted: said so, no button to grant twice.
     await render('grant=API_KEY&plugin=acme');
@@ -116,57 +118,44 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
     await until(() => document.querySelector('[role="dialog"]') === null, 'no dialog for a malformed request');
     assert.equal(posts.length, 1, 'nothing else was granted');
 
-    // The editor offers "plugin" as a scope, listing third-party plugins only.
+    // The vault: one item per value, each saying who can use it in words.
     await render('');
-    const newButton = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('New secret'));
-    assert.ok(newButton, 'the New secret button');
-    await click(newButton!);
-    await until(() => document.querySelectorAll('[role="dialog"] select').length > 0, 'the editor to open');
-    const kind = document.querySelector('[role="dialog"] select') as HTMLSelectElement;
-    assert.ok(Array.from(kind.options).some((o) => o.value === 'plugin'), 'a plugin scope is offered');
-    await React.act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')!.set!;
-      setter.call(kind, 'plugin');
-      kind.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-    });
-    const refs = () => {
-      const selects = document.querySelectorAll('[role="dialog"] select');
-      return selects.length > 1 ? Array.from((selects[1] as HTMLSelectElement).options).map((o) => [o.value, o.textContent]) : [];
-    };
-    await until(() => refs().length > 0, 'the plugin list to show');
-    assert.deepEqual(refs(), [['acme', 'Acme connector (acme)']], 'bundled modules are not grantees');
+    await until(() => document.body.textContent?.includes('API_KEY') === true, 'the list to show');
+    const text = () => document.body.textContent ?? '';
+    const items = () => Array.from(document.querySelectorAll('[data-secret-item]'));
+    assert.equal(items().length, 3, 'one item per value: GH_TOKEN twice, API_KEY once');
+    assert.match(text(), /All agents · except alpha/);
+    assert.match(text(), /Project alpha/);
+    assert.match(text(), /Plugin acme · without seeing the value/);
+    assert.doesNotMatch(text(), /separate value|General value|Timon only/, 'the stored model never shows as such');
 
-    // The reservation (TODO #600): offered with the backends, a provider without its key included.
-    const reservationHint = () => document.querySelector('[data-backend-reservation-hint]');
-    assert.ok(!reservationHint(), 'no word of it while another scope is picked');
-    await React.act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')!.set!;
-      setter.call(kind, 'backend');
-      kind.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-    });
-    await until(() => refs().some(([value]) => value === 'opencode'), 'the backend list to show');
-    assert.deepEqual(refs(), [['opencode', 'OpenCode (opencode)'], ['claude', 'Claude (claude)']], 'never an account instance');
-    assert.ok(reservationHint(), 'what it does is said where it is chosen');
-
-    const addGrant = Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'Add scope');
-    assert.ok(addGrant, 'the Add scope button');
-    await click(addGrant!);
-    assert.match(document.querySelector('[role="dialog"]')?.textContent ?? '', /backend only: opencode/);
-
+    // A new secret is created with no recipient, then its sheet opens.
+    const button = (label: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
+    await click(button('New')!);
+    await until(() => document.querySelectorAll('[role="dialog"] input').length >= 2, 'the dialog to open');
     const fill = (el: Element, value: string) => React.act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
       el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     });
-    const inputs = document.querySelectorAll('[role="dialog"] input:not([type="radio"])');
+    const inputs = document.querySelectorAll('[role="dialog"] input');
     await fill(inputs[0]!, 'OPENCODE_KEY');
     await fill(inputs[1]!, 'sk-test');
-    const saveButton = Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'Save');
-    assert.ok(saveButton, 'the Save button');
     const before = posts.length;
-    await click(saveButton!);
+    await click(button('Create')!);
     await until(() => posts.length === before + 1, 'the secret to be sent');
     assert.equal(posts.at(-1)?.url, '/api/ui/secrets');
-    assert.deepEqual((posts.at(-1)?.body as { grants: unknown }).grants, [{ scope_kind: 'backend', scope_ref: 'opencode' }]);
+    assert.deepEqual(posts.at(-1)?.body, { name: 'OPENCODE_KEY', mode: 'inject', note: null, grants: [], value: 'sk-test' });
+    await until(() => pushed.includes('/secrets?secret=OPENCODE_KEY'), 'the sheet of the new secret to open');
+
+    // The sheet of the shared value: the value, who can use it, and the rest under "Advanced".
+    await render('secret=GH_TOKEN');
+    await until(() => document.querySelector('[data-secret-advanced]') !== null, 'the sheet to open');
+    const panel = () => document.querySelector('[data-secret-panel]')?.textContent ?? '';
+    assert.match(panel(), /Who can use it/);
+    assert.match(panel(), /All agents · except alpha/);
+    assert.match(panel(), /Change access/);
+    await click(button('+ Another value for a project, an agent or a plugin')!);
+    await until(() => dialogText().includes('A separate value'), 'the own-value dialog to open');
   } finally {
     await React.act(async () => { root.unmount(); });
     await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });

@@ -1435,6 +1435,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'secret_list',
+    title: 'List your secrets',
+    description:
+      'Lists the secrets YOUR mission receives and, for YOUR project only, those it does not — `GET /api/secrets/effective`. ' +
+      'Use it instead of `env` to know what you have. Never a value: names, how each is used, where it comes from, when it expires. ' +
+      'Returns { secrets: [{ name, usage, via, expires_at }], not_received: [{ name, reason, … }], next }. ' +
+      '`usage` variable: it is in your environment (at your launch; a secret opened later is reachable now with ' +
+      '`timon secret exec NAME -- <command>`). `usage` broker: Timon uses it for you, call the service with `timon_http_call` ' +
+      '(identity = the name) — it never enters a process. ' +
+      'A name in `not_received` exists for your project but is not open to you (reason: no_recipient, expired, ' +
+      'backend_condition, shadowed): ask the human to open it to you or to the project. ' +
+      'A name you need that is in neither list: ask the user for it with `secret_request`, or deposit a generated one with ' +
+      '`secret_create`. Secrets of other projects never appear.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'secret_request',
     title: 'Ask the user for a secret',
     description:
@@ -1877,6 +1893,23 @@ async function runTool(rawName, args, ctx) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       return await call('POST', '/api/secrets/provision', body);
+    }
+    case 'secret_list': {
+      if (!env.missionId) throw new Error('secret_list only works inside a mission (TIMON_MISSION_ID is not set)');
+      // The daemon answers for the mission the token names; there is no target to pass. Ids stay on the daemon's side.
+      const r = await call('GET', '/api/secrets/effective');
+      const via = (x) => (x.usage === 'broker' ? 'broker' : 'variable');
+      return {
+        secrets: (r.effective ?? []).map((e) => ({ name: e.name, usage: via(e), via: e.via, expires_at: e.expires_at ?? null })),
+        not_received: (r.not_received ?? []).map((n) => ({
+          name: n.name,
+          usage: via(n),
+          reason: n.reason,
+          ...(n.backends?.length ? { backends: n.backends } : {}),
+          expires_at: n.expires_at ?? null,
+        })),
+        next: 'Ask the human to open a not_received name (to you or to the project); request a missing one with secret_request; use a broker one through timon_http_call; a variable opened after your launch is reachable now with `timon secret exec NAME -- <command>`.',
+      };
     }
     case 'secret_request': {
       if (!env.missionId) throw new Error('secret_request only works inside a mission (TIMON_MISSION_ID is not set)');

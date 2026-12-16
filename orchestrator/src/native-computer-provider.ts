@@ -97,6 +97,33 @@ export function computerUnavailableHint(reason: string | null): string {
     ?? 'Ask the user to open the Computer use setup card in this agent\'s settings.';
 }
 
+/** The three answers of the question an agent asks when Timon is in front (the maintainer's wording, 16/12/2026). */
+export const TIMON_PAGE_OPTIONS = ['Keep control, work in another window', 'Minimise Timon and take over', 'Cancel'] as const;
+
+/**
+ * What an agent reads when a window showing Timon is in front of the one it needs. With a person watching, it
+ * asks them (keep control, minimise Timon, cancel) and never decides or minimises alone; minimising goes through
+ * `computer_minimize_timon`, whose card the person approves. With nobody watching, there is nobody to ask.
+ * `machine`: a shared computer, where Timon cannot be minimised from this daemon.
+ */
+export function timonPageMessage(situation: { watched: boolean; machine?: string }): string {
+  const where = situation.machine ? `The window in front on ${situation.machine}` : 'The window in front';
+  const rule = `${where} shows a Timon page: an agent may never click, type or act in Timon, where only the user approves a card or a permission.`;
+  const elsewhere = 'by its windowId (computer_a11y_tree, computer_a11y_action, a screenshot with that windowId), without bringing it to the front';
+  if (!situation.watched) {
+    return `${rule} Nobody is watching this conversation, so do not ask and never try to minimise Timon: work in another window ${elsewhere}, `
+      + 'or give up this step and report that Timon was in front.';
+  }
+  const [keep, minimise, cancel] = TIMON_PAGE_OPTIONS;
+  const question = 'Ask the user now with the question tool, one question with three options, for example: '
+    + '"Timon is in front of the window I need. Do you keep control while I work in another window without touching yours, or may I minimise Timon and take over?" '
+    + `Options: "${keep}", "${minimise}", "${cancel}". Do not decide alone, and never minimise Timon yourself.`;
+  const then = situation.machine
+    ? ` Timon cannot be minimised on ${situation.machine} from here: if they choose to, the person at ${situation.machine} moves it out of the way, then you try again.`
+    : ` If they choose "${minimise}", call computer_minimize_timon: it shows them an approval card for 30 seconds and minimises Timon only once they approve it; then try again. Timon comes back when your turn ends.`;
+  return `${rule} ${question} If they keep control, work in another window ${elsewhere}, never in Timon.${then} If they cancel, stop this step and say so.`;
+}
+
 /** The desktop answers with a code (`computer_stopped`) or with prose; both end as a coded refusal. */
 function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }, status: number, secrets: readonly string[]): NativeComputerError {
   const message = typeof body.error === 'string' ? body.error : undefined;
@@ -131,8 +158,11 @@ function desktopRefusal(body: { error?: unknown; code?: unknown; app?: unknown }
   }
   if (code === 'computer_timon_page') {
     // Approving a card or a permission is the user's alone, and an injected click would carry their session.
-    return new NativeComputerError(apiError('computer_timon_page', 'The window in front shows a Timon page: an agent may never click, type or act in Timon, where only the user approves a card or a permission. '
-      + 'Do not work around it: bring another window to the front, or ask the user to do this step themselves.'), 403);
+    // The route words it again for a mission nobody watches, or a shared computer (`timonPageMessage`).
+    return new NativeComputerError(apiError('computer_timon_page', timonPageMessage({ watched: true })), 403);
+  }
+  if (code === 'computer_timon_minimize_unavailable') {
+    return new NativeComputerError(apiError('computer_timon_minimize_unavailable', 'Timon cannot be minimised on this computer: ask the user to move it out of the way themselves, then try again.'), 501);
   }
   if (code === 'computer_background_only') {
     return new NativeComputerError(apiError('computer_background_only', 'This agent works in the background: use a11y_tree and a11y_action. Screenshots, the mouse, the keyboard and focusing a window are refused, so the user keeps their screen.'), 403, parseRefusedApp(body.app));

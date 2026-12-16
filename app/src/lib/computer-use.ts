@@ -59,7 +59,11 @@ export interface ComputerSetup {
   needsRestart: boolean;
   /** The Cua Driver engine, when the desktop drives the computer through it: install state and, on macOS, its own grants. */
   cua?: ComputerCuaSetup | null;
+  /** What drives the computer right now: Cua Driver when it answers, else the legacy scripts. Absent when unreachable. */
+  engine?: ComputerEngine;
 }
+
+export type ComputerEngine = 'cua' | 'legacy';
 
 /** What the desktop reports about Cua Driver. The grants are null where the system has none to give (Windows, Linux). */
 export interface ComputerCuaSetup {
@@ -73,6 +77,28 @@ export interface ComputerCuaSetup {
   /** False when macOS answers for another app (Timon) instead of Cua Driver. */
   ownerOk: boolean | null;
   ready: boolean;
+  /** Why the engine could not be used at its last try (binary not found, too old, daemon that does not start). */
+  problem: ComputerCuaProblem | null;
+}
+
+export type ComputerCuaProblemCode = 'absent' | 'version' | 'daemon_lost' | 'timeout' | 'refused' | 'protocol';
+
+export interface ComputerCuaProblem {
+  code: ComputerCuaProblemCode;
+  /** The desktop's own sentence, in English: shown only where no translated line fits the code. */
+  message: string;
+  /** `absent`: the paths the desktop looked for the program at. */
+  searched: string[];
+}
+
+const CUA_PROBLEM_CODES: ReadonlySet<string> = new Set<ComputerCuaProblemCode>(['absent', 'version', 'daemon_lost', 'timeout', 'refused', 'protocol']);
+
+function parseCuaProblem(raw: unknown): ComputerCuaProblem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.code !== 'string' || !CUA_PROBLEM_CODES.has(p.code)) return null;
+  const searched = Array.isArray(p.searched) ? p.searched.filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= 1024).slice(0, 12) : [];
+  return { code: p.code as ComputerCuaProblemCode, message: typeof p.message === 'string' ? p.message.slice(0, 500) : '', searched };
 }
 
 function parseCuaSetup(raw: unknown): ComputerCuaSetup | null {
@@ -90,6 +116,7 @@ function parseCuaSetup(raw: unknown): ComputerCuaSetup | null {
     screenRecording: flag(c.screenRecording),
     ownerOk: flag(c.ownerOk),
     ready: c.ready === true,
+    problem: parseCuaProblem(c.problem),
   };
 }
 
@@ -114,6 +141,8 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     checks,
     needsRestart: inner.needsRestart === true,
     cua: parseCuaSetup(inner.cua),
+    // The desktop names the engine only when Cua Driver answers: no name is the legacy path.
+    engine: inner.engine === 'cua' ? 'cua' : 'legacy',
   };
 }
 

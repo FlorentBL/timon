@@ -384,6 +384,10 @@ test('a persistent value outlives its mission, daemon-only, and never shadows a 
   assert.deepEqual(kept.grants, []);
   const dup = await raise(bearer, { name: 'KEPT_TOKEN', reason: 'again', lifetime: 'persistent' });
   assert.equal(dup.status, 409);
+  // Nobody receives it: the conversation offers to open it. A lent value (`once`) has nothing to open.
+  const cards = dbApi.listEvents('m-keep').filter((e) => e.type === 'secret_opening').map((e) => JSON.parse(e.payload) as { name: string; status: string });
+  assert.deepEqual(cards.map((c) => [c.name, c.status]), [['KEPT_TOKEN', 'pending']]);
+  assert.equal(dbApi.listEvents('m-ask').filter((e) => e.type === 'secret_opening').length, 0);
 });
 
 test('refuse, expiry and the end of the mission close the card and tell the agent', async () => {

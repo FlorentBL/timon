@@ -135,7 +135,7 @@ export function readGptLiveKey(): string | null {
   if (!vaultEnabled()) return null;
   const rows = dbApi.getSecretsByName(GPT_LIVE_SECRET);
   if (rows.length === 0) return null;
-  const row = rows.find((r) => r.grants.some((g) => g.scope_kind === 'global')) ?? rows[0]!;
+  const row = rows.find((r) => r.grants.some((g) => g.scope_kind === 'everyone')) ?? rows[0]!;
   try {
     const value = readSecretValue(row.id).trim();
     return value || null;

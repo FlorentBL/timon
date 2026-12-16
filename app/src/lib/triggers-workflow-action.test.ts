@@ -62,8 +62,6 @@ test('the workflow action is offered with Workflows on only, and posts its entry
     })));
     await settle();
     await fill('#trigger-name', 'Blocked task to workflow');
-    await click(button(/^Next$/));
-    await click(button(/^Next$/));
   };
 
   try {

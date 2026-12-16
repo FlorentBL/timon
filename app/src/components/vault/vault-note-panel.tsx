@@ -27,6 +27,8 @@ interface VaultNote {
 
 export interface VaultNotePanelProps {
   noteId: string;
+  /** Vault of the note; absent = the first one (ids of the combined view carry theirs). */
+  vaultId?: string;
   onClose: () => void;
   /**
    * Click on a wikilink in the body. Receives the RAW TARGET (`[[cockpit-hud]]` →
@@ -104,7 +106,7 @@ function NoteProperties({
  * Note reading panel, overlaid on the graph — the equivalent of Obsidian's
  * preview pane.
  */
-export default function VaultNotePanel({ noteId, onClose, onFollowLink }: VaultNotePanelProps) {
+export default function VaultNotePanel({ noteId, vaultId, onClose, onFollowLink }: VaultNotePanelProps) {
   const [note, setNote] = useState<VaultNote | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,7 +115,7 @@ export default function VaultNotePanel({ noteId, onClose, onFollowLink }: VaultN
     setNote(null);
     setError(null);
 
-    fetch(`/api/ui/vault/note?id=${encodeURIComponent(noteId)}`)
+    fetch(`/api/ui/vault/note?id=${encodeURIComponent(noteId)}${vaultId && vaultId !== 'all' ? `&vault=${encodeURIComponent(vaultId)}` : ''}`)
       .then((res) => {
         if (!res.ok) throw new Error(res.status === 404 ? t('vault.noteNotFound') : `HTTP ${res.status}`);
         return res.json() as Promise<VaultNote>;
@@ -124,7 +126,7 @@ export default function VaultNotePanel({ noteId, onClose, onFollowLink }: VaultN
       });
 
     return () => { cancelled = true; };
-  }, [noteId]);
+  }, [noteId, vaultId]);
 
   // Escape closes the panel — the expected reflex on an overlay.
   useEffect(() => {

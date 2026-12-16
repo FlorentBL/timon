@@ -2420,7 +2420,7 @@ export function registerRoutes(
         return;
       }
     }
-    const answeredBy = viewerFromRequest(req)?.id;
+    const answeredBy = isPersonAuth(req.auth) ? req.auth.user?.id : undefined;
     const ok = resolvePermission(
       req.params.id, decision, parseDecisionOrigin(body.origin),
       answeredBy ? { kind: 'user', id: answeredBy } : undefined,

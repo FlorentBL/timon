@@ -9,9 +9,11 @@ A trigger runs actions on its own when something happens. It has three parts:
 2. an optional **filter** on what the source sent;
 3. one to five **actions**: create a TO DO idea, create a task for an agent, send a notification, run a workflow, or call another service.
 
-Open **Triggers** in the navigation. The page has one tab per source: **Routines** (schedules), **Webhooks** and **Events**. It replaces the former Routines page: your routines are listed in the Routines tab, unchanged, and old `/routines` links open that tab.
+Open **Triggers** in the navigation. Every trigger and every routine is in one list, each row read as a sentence: when it runs, then what it does, with its next or last run on the right. The rows are grouped by source (**At set times**, **When a service calls**, **When something happens**); **Needs a look** comes first and holds what waits for you: a script to approve again, a plugin event that cannot fire, a trigger an agent saved switched off, or one whose last run failed or whose last call was refused. The filters on the left narrow the list by source or by action (on a phone, a menu above the list does the same), and the search box finds a trigger by its name, route, event, agent or text. The filter you pick stays in the address, so a link opens the same view. The page replaces the former Routines page: your routines are listed with the schedules, unchanged, and old `/routines` links open the page filtered on them.
 
-The editor walks through these three parts in order. A click beside it never closes it; Escape does, but if you changed something it first asks whether to discard your changes (a second Escape keeps editing). The **✕** and **Cancel** buttons close it at once.
+Click a row to open its sheet: **When**, **If** and **Then** in plain words, the webhook address to copy, the latest runs, and the actions: switch it on or off, **Edit**, **Test**, **Convert to workflow** for a routine, and **Delete**. **Upcoming runs**, next to **List**, lays out the runs of the next seven days, day by day, with the webhooks and events that can fire at any time beside them; the paused schedules are named below, since they will not run.
+
+**New** opens a menu: a routine (a task for an agent at set times) or a trigger at set times, on a call, or on an event. The editor shows the three parts on one page, **When**, **If** and **Then**; **Create trigger** points at the part to fix when something is missing. A click beside it never closes it; Escape does, but if you changed something it first asks whether to discard your changes (a second Escape keeps editing). The **✕** and **Cancel** buttons close it at once.
 
 Creating, editing and deleting triggers needs the **Manage triggers** permission. Each account only sees, edits and deletes its own triggers and routines; a superadmin sees everyone's. A trigger can only do what its author was allowed to do when saving it: a user who cannot create Kanban tasks cannot make a trigger that does.
 
@@ -19,7 +21,7 @@ Creating, editing and deleting triggers needs the **Manage triggers** permission
 
 ### Routines (schedule)
 
-A schedule fires at the times of a cron expression, for example `0 9 * * 1` (Mondays at 9:00). Pick a preset or type the expression, and optionally a time zone. A schedule has no incoming data, so it has no filter; its templates can use `{now}`, `{timestamp}` and `{trigger.name}`. A schedule runs at most once a minute: an optional sixth field for seconds may hold a single value (`30 * * * * *`), never several.
+A schedule fires at the times of a cron expression, for example `0 9 * * 1` (Mondays at 9:00). In the editor, choose how often it runs (every few minutes, every few hours, every day, some days of the week, or once a month), the days and one or more times; the next three runs are shown as you go, with the expression it makes. **Cron expression** takes one typed by hand. Optionally pick a time zone. A schedule has no incoming data, so it has no filter; its templates can use `{now}`, `{timestamp}` and `{trigger.name}`. A schedule runs at most once a minute: an optional sixth field for seconds may hold a single value (`30 * * * * *`), never several.
 
 If Timon was not running at a scheduled time, that occurrence runs once when Timon is back, and the next run is computed from that moment, without catching up on the others. A trigger that runs a workflow waits for the Workflows module to start (up to five minutes) before it runs. When a scheduled run fails, its journal shows why and you get a notification.
 
@@ -27,7 +29,7 @@ A Kanban task starts with no MCP server: only those of its project role and thos
 
 ### Webhooks
 
-A webhook gives an outside service an address to call. Each one has a readable route name, for example `discord-bugs`, and an address ending in `/api/triggers/hooks/discord-bugs`. Copy the full address from the trigger's row.
+A webhook gives an outside service an address to call. Each one has a readable route name, for example `discord-bugs`, and an address ending in `/api/triggers/hooks/discord-bugs`. Copy the full address from the trigger's sheet.
 
 Every call must prove it comes from the sender you configured. Choose the scheme that matches the sender:
 
@@ -39,7 +41,7 @@ Every call must prove it comes from the sender you configured. Choose the scheme
 | `generic` | Your own script, bot or automation tool | `X-Timon-Timestamp` and `X-Timon-Signature`, see [Signing a call](#signing-a-call) |
 | `none` | A program on the same computer only | No proof; see [Reaching Timon from outside](#reaching-timon-from-outside) |
 
-The secret is shown **once**, when the trigger is created or when you ask for a new one. Copy it into the sender at that moment: Timon never shows it again, and keeps it encrypted, backups included. If the browser refuses the copy, the secret appears in the window, already selected, so you can copy it by hand before closing. Until a copy succeeds, Escape does not close that window: use **I copied it**. If it leaks, use **New secret** on the trigger, then update the sender.
+The secret is shown **once**, when the trigger is created or when you ask for a new one. Copy it into the sender at that moment: Timon never shows it again, and keeps it encrypted, backups included. If the browser refuses the copy, the secret appears in the window, already selected, so you can copy it by hand before closing. Until a copy succeeds, Escape does not close that window: use **I copied it**. If it leaks, use **new secret** in the trigger's sheet, then update the sender.
 
 A webhook body is limited to 256 KB and must be JSON. Each route accepts 30 calls per minute by default (adjustable from 1 to 600 in the advanced settings).
 
@@ -116,7 +118,7 @@ Any other pattern or substring that reads the new name differently is left uncha
 
 ### Sending a webhook
 
-Each call is signed the [Standard Webhooks](https://www.standardwebhooks.com/) way: `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256 of "id.timestamp.body">`. The signing secret (`whsec_…`) is shown once, when the first webhook action is saved; paste it in the receiving service. It is never the secret of a webhook Timon receives, and **new signing secret** in the list replaces it.
+Each call is signed the [Standard Webhooks](https://www.standardwebhooks.com/) way: `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256 of "id.timestamp.body">`. The signing secret (`whsec_…`) is shown once, when the first webhook action is saved; paste it in the receiving service. It is never the secret of a webhook Timon receives, and **New signing secret** in the trigger's sheet replaces it.
 
 The address is fixed in the editor: the incoming data never chooses where it is sent. It must be https, without a user name or password in it, and point to a public address: a private or local network address, this machine (`localhost`), or a cloud metadata address is refused, including when a name resolves to one, and a redirect is not followed. A call is sent at once; if the receiver does not answer with a 2xx, it is retried with the same `webhook-id` and body, after 1 minute, then twice as long each time (at most 6 hours), up to 10 attempts. A call that gives up is logged in the trigger's journal.
 
@@ -178,9 +180,9 @@ A burst still waiting when Timon stops is dropped, and the journal says so.
 
 ## Test and journal
 
-**Send a sample** on a trigger lets you paste a JSON payload (and headers) and see what the actions would produce, without doing anything. Tick the option to really run them.
+**Test** in a trigger's sheet lets you paste a JSON payload (and headers) and see what the actions would produce, without doing anything. Tick the option to really run them.
 
-The **journal** shows the last calls of a trigger: received, ignored by the filter, duplicate, grouped, refused, error or test, with the reason, the delivery id and an excerpt of the data.
+The sheet lists the last five runs; **Full journal** shows the last calls of a trigger: received, ignored by the filter, duplicate, grouped, refused, error or test, with the reason, the delivery id and an excerpt of the data.
 
 ## What a sender receives
 
@@ -270,7 +272,7 @@ The same holds when you publish the background service for [Machines](./machines
 
 Agents can manage triggers with the MCP tools `trigger_create`, `trigger_list`, `trigger_test` and `trigger_remove`, and you can do the same from the command line with `timon trigger list|create|test|remove` (see the [CLI reference](./cli-reference.md)). For an event trigger, `trigger_create`, `trigger_list` and `trigger_test` take a plugin event named `<plugin id>:<name>@<version>` in the `event` field; `trigger_test` with a sample payload runs your filter and templates on `{ event, id, payload }`. A trigger created by an agent can only do what that agent was allowed to do, and an agent can never create a webhook without a secret, one that runs a workflow, or one that sends calls outside; a trigger that runs a script becomes a proposal you approve, unless the agent's conversation runs in **Bypass** and you hold **Run scripts on the host**.
 
-A trigger keeps running after the conversation that created it has ended, so **a trigger an agent creates is saved switched off**: it shows dimmed in the list and runs only once you switch it on. Switching it on keeps it as the agent made it, limited to what that agent may do and to the agents it may hand work to. An agent cannot switch a trigger on, and when it changes what an enabled trigger does (its source, filter or actions), the trigger is switched off until you look at it again; renaming it or switching it off leaves it as it is. The same applies to routines.
+A trigger keeps running after the conversation that created it has ended, so **a trigger an agent creates is saved switched off**: it is listed under **Needs a look**, waiting for you, and runs only once you switch it on. Switching it on keeps it as the agent made it, limited to what that agent may do and to the agents it may hand work to. An agent cannot switch a trigger on, and when it changes what an enabled trigger does (its source, filter or actions), the trigger is switched off until you look at it again; renaming it or switching it off leaves it as it is. The same applies to routines.
 
 **In Bypass, saved as asked.** When the agent's conversation runs in **Bypass** (see [Permission mode of a conversation](./missions.md#permission-mode-of-a-conversation)), a trigger it creates without a script is saved switched on, unless it asked for it off, as if you had switched it on yourself: an agent in that mode can already run any command on its own. A line in the conversation names it, and it appears on the Triggers page, where you can review it or switch it off. In that mode the agent can also switch on a trigger, and changing what an enabled trigger does leaves it on. Its other limits stay the same: what it may do, never a webhook without a secret, never a change to a trigger that runs a script. The same applies to the routines it creates: saved switched on, switched on by the agent, left on when it changes them.
 
