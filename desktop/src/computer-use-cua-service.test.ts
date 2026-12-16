@@ -635,6 +635,9 @@ const SLOW = new Set(['get_window_state', 'click']);
 /**
  * A driver with one session per agent, whose captures and clicks take `LATENCY_MS`: every call with the session
  * that made it, and the most captures and clicks seen in flight at once, overall and on one window.
+ * It proves what Timon itself lets overlap. The real driver adds a rule of its own: one daemon runs one action
+ * (click, set_value, type_text…) at a time for every session, the cursor's glide included (its `DesktopLane`),
+ * so on a real machine two agents' reads overlap and their actions take turns.
  */
 function slowCua() {
   const calls: Array<{ session: string; tool: string; args: Record<string, unknown> }> = [];
