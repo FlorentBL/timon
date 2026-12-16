@@ -21,7 +21,7 @@ Computer use is **refused for everything except an explicit list of applications
 
 The foreground application is checked just before each action. A window change in the interval between the check and the action remains possible.
 
-- An entry can be the application's name, the name of its executable, or on macOS its bundle identifier (for example `TextEdit`, `notepad` or `com.apple.TextEdit`). The case does not matter, and a trailing `.exe` is ignored.
+- An entry can be the application's name, the name of its executable, on macOS its bundle identifier, or on Windows the package family of a Microsoft Store application (for example `TextEdit`, `notepad`, `com.apple.TextEdit` or `Microsoft.Paint_8wekyb3d8bbwe`). The case does not matter, and a trailing `.exe` is ignored.
 - **An empty list means the agent cannot do anything with the computer**, unless [All applications](#allow-every-application) is on. The card warns you about it. Only listing the windows and waiting (a fixed time, or for a window or the front application with `computer_wait_for`) stay possible.
 - **Add from open windows** lists the applications that have a window open right now: click one to add it. Timon reads its accessibility tree first and pre-fills the mode (see below).
 - Only a person can edit the list. An agent cannot add to it, whatever its account holds; it can only remove entries, and it can **ask you** to add some, as the next section describes.
@@ -111,12 +111,13 @@ Both can be used as a step of a chained call. The window `id` is only valid unti
 
 An agent starts an application itself with `computer_open_app`, or brings it to the front when it already runs: "Open TextEdit, type a sentence and take a screenshot" works without you opening TextEdit first.
 
-- The agent names the application as the Dock shows it (`TextEdit`), by its bundle identifier (`com.apple.TextEdit`) or by the absolute path of its `.app`. The answer gives its name, its bundle identifier, its process, whether it was started, and its first window's `id` when one appears within a few seconds.
+- On macOS, the agent names the application as the Dock shows it (`TextEdit`), by its bundle identifier (`com.apple.TextEdit`) or by the absolute path of its `.app`. The answer gives its name, its bundle identifier, its process, whether it was started, and its first window's `id` when one appears within a few seconds.
+- On Windows, the agent names it as the Start menu shows it (`Paint`), by its process (`mspaint.exe`) or, for a Microsoft Store application, by its package family (`Microsoft.Paint_8wekyb3d8bbwe`). An application has two identities there: its windows give its process, and its launch gives its Start menu name and package. Either one on the list allows the other, for that application only: listing `mspaint.exe` lets the agent open `Paint`, never Paint 3D. When one process is shared by several applications, the agent is asked to name the one it means.
 - Timon finds which application that is **before** opening anything, and judges it as `focus_window` judges a window: it must be on the agent's list in the foreground mode (`computer_app_not_allowed`, `computer_background_only`), and with **All applications** on, an excluded application stays refused (`computer_app_excluded`), whatever name the agent used for it. Timon itself is never opened (`computer_timon_page`).
 - An application nobody has answers `computer_app_not_found`; one that fails to start, `computer_app_launch_failed`.
 - The agent does not use the shell, Spotlight or the Finder for this: an agent's commands run isolated from your session, so `open -a` fails there, and the desktop app opens the application on its behalf.
 - On macOS, Cua Driver opens it when it drives (see [Use Cua Driver as the engine](#use-cua-driver-as-the-engine)); otherwise the desktop app does. Each opening appears in the agent's journal; for a path, only the application's name is kept.
-- Windows and Linux: not available yet (`computer_open_app_unsupported`). Open the application for the agent.
+- On Windows and Linux, Cua Driver opens it. Without Cua Driver, opening is not available there (`computer_open_app_unsupported`): open the application for the agent.
 
 `open_app` can also be a step of a chained call, for example open TextEdit, then type.
 
