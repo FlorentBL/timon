@@ -4,6 +4,8 @@ import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
+import { closeUserConnections } from './users/live-connections.js';
+import { pluginActive } from './plugins/plugin-activity.js';
 import Database from 'better-sqlite3';
 import { mutationLicenseState } from './license/runtime.js';
 import { assertAccountWrite } from './license/capabilities.js';
@@ -14,6 +16,9 @@ import {
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
 import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
+import {
+  capRemoteMissionPermissions, readStoredRemoteOrigin, remoteOriginOfSourceMeta, type RemoteOrigin,
+} from './remote-origin.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
 import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
@@ -22,6 +27,9 @@ import {
   OWNED_TABLES,
   SHARED_SYSTEM_ROW_TABLES,
   ownerSql,
+  projectRowScopeOf,
+  projectRowSql,
+  projectRowVisible,
   rowVisible,
   type DbViewer,
   type OwnedTable,
@@ -60,12 +68,14 @@ import { extractSearchFragments, toMissionFtsQuery } from './mission-search.js';
 import { missionOriginSql, type MissionOrigin, type MissionOriginFilter } from './mission-origin.js';
 import type { MissionTitleOrigin, MissionTitleSource } from './mission-title-source.js';
 import {
+  canonicalScope,
+  isSecretConditionKind,
   isSecretMode,
-  isSecretScopeKind,
   isValidSecretName,
+  type SecretCondition,
+  type SecretConditionKind,
   type SecretGrant,
   type SecretMode,
-  type SecretScopeKind,
 } from './secrets/resolve.js';
 import { parseBrokerSpec } from './secrets/broker-spec.js';
 import { renameAgentInEventFilter } from './triggers/filter.js';
@@ -115,6 +125,258 @@ for (const suffix of ['-wal', '-shm']) tightenToOwner(`${DB_PATH}${suffix}`);
 export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+
+/**
+ * A task's project: its own `project` column, else its agent's. The agent's
+ * project lives in its config on disk, which this module does not read: the
+ * Kanban installs the resolver (`project-fence.ts`). Until then a task without
+ * a `project` has none, and keeps the owner rule (`users/owned.ts`).
+ */
+type TaskProjectResolver = (project: string | null, agentName: string, registry: readonly MissionRegistryRow[]) => string | null;
+let taskProjectResolver: TaskProjectResolver = (project) => project || null;
+
+export function setTaskProjectResolver(fn: TaskProjectResolver | null): void {
+  taskProjectResolver = fn ?? ((project) => project || null);
+}
+
+export function taskProjectOf(task: Pick<TaskRow, 'project' | 'agent_name'>): string | null {
+  return taskProjectResolver(task.project ?? null, task.agent_name, missionRegistry());
+}
+
+/**
+ * The registry the SQL function below resolves agents against, read by
+ * `taskScopeSql` just before its query: inside the query the connection is
+ * busy and may not be read (an agent placed by its folder alone used to fail
+ * every scoped board read).
+ */
+let taskQueryRegistry: readonly MissionRegistryRow[] = [];
+
+// The scoped task reads filter on it in SQL (`projectRowSql`).
+db.function('timon_task_project', { deterministic: false }, (project: unknown, agent: unknown) =>
+  taskProjectResolver(typeof project === 'string' ? project : null, typeof agent === 'string' ? agent : '', taskQueryRegistry));
+
+function taskProjectSql(alias = ''): string {
+  return `timon_task_project(${alias}project, ${alias}agent_name)`;
+}
+
+/** A registered project, as a mission's project is resolved against: its slug and its folder. */
+export type MissionRegistryRow = { slug: string; cwd: string | null };
+
+/**
+ * A mission's project: its task's own `project`, else the registered project
+ * holding its working directory, else its agent's. Installed by
+ * `users/agent-access.ts`; until then only the task's column counts. The
+ * registry is handed in: the resolver runs inside an SQL function, where the
+ * connection is busy and may not be queried.
+ */
+type MissionProjectResolver = (
+  taskProject: string | null,
+  cwdOverride: string | null,
+  agentName: string,
+  registry: readonly MissionRegistryRow[],
+) => string | null;
+const taskColumnOnly: MissionProjectResolver = (taskProject) => taskProject?.trim() || null;
+let missionProjectResolver: MissionProjectResolver = taskColumnOnly;
+
+export function setMissionProjectResolver(fn: MissionProjectResolver | null): void {
+  missionProjectResolver = fn ?? taskColumnOnly;
+}
+
+type MissionBound = { registry: MissionRegistryRow[]; registered: Set<string>; visible: Set<string> };
+let lastBound: { json: string; bound: MissionBound } | null = null;
+
+function parseBound(json: string): MissionBound {
+  if (lastBound?.json === json) return lastBound.bound;
+  const raw = JSON.parse(json) as { registry: MissionRegistryRow[]; visible: string[] };
+  const bound = { registry: raw.registry, registered: new Set(raw.registry.map((row) => row.slug)), visible: new Set(raw.visible) };
+  lastBound = { json, bound };
+  return bound;
+}
+
+// 1 when the mission is inside the bound (no project, an unregistered one, or
+// a visible one), 0 otherwise. The bound comes as one JSON parameter.
+db.function('timon_mission_in_bound', { deterministic: false }, (taskProject: unknown, cwd: unknown, agent: unknown, json: unknown) => {
+  if (typeof json !== 'string') return 1;
+  const bound = parseBound(json);
+  const project = missionProjectResolver(
+    typeof taskProject === 'string' ? taskProject : null,
+    typeof cwd === 'string' ? cwd : null,
+    typeof agent === 'string' ? agent : '',
+    bound.registry,
+  );
+  return !project || !bound.registered.has(project) || bound.visible.has(project) ? 1 : 0;
+});
+
+// The same bound for a slug already resolved (a task's, through `timon_task_project`).
+db.function('timon_slug_in_bound', { deterministic: false }, (slug: unknown, json: unknown) => {
+  if (typeof json !== 'string' || typeof slug !== 'string' || !slug) return 1;
+  const bound = parseBound(json);
+  return !bound.registered.has(slug) || bound.visible.has(slug) ? 1 : 0;
+});
+
+// The same bound for an agent, by the project its config places it in.
+db.function('timon_agent_in_bound', { deterministic: false }, (agent: unknown, json: unknown) => {
+  if (typeof json !== 'string' || typeof agent !== 'string' || !agent) return 1;
+  const bound = parseBound(json);
+  const project = missionProjectResolver(null, null, agent, bound.registry);
+  return !project || !bound.registered.has(project) || bound.visible.has(project) ? 1 : 0;
+});
+
+let missionRegistryStmt: Database.Statement | null = null;
+function missionRegistry(): MissionRegistryRow[] {
+  // Prepared on first use: the projects table is created further down this module.
+  missionRegistryStmt ??= db.prepare('SELECT slug, cwd FROM projects');
+  return missionRegistryStmt.all() as MissionRegistryRow[];
+}
+
+/**
+ * The scoped-read rule of a mission, in SQL: the owner rule (own rows, or
+ * `missions:read:all`), then project sharing on top. A conversation stays
+ * private to its owner even in a shared project; what sharing adds is a bound:
+ * once the install is members-only, neither ownership nor `:read:all` reaches
+ * a mission of a registered project the viewer may not see (an account removed
+ * from X loses X's conversations, its own included, which stay in X's history).
+ * `owner` says whether the owner column is constrained (an index hint needs it).
+ */
+export function missionScopeSql(
+  viewer: DbViewer | null | undefined,
+  alias = '',
+): { sql: string; params: unknown[]; owner: boolean } {
+  const owner = ownerSql(viewer, 'missions', `${alias}owner_user_id`);
+  const ownerScoped = owner.sql !== '1=1';
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return { ...owner, owner: ownerScoped };
+  const bound = `timon_mission_in_bound((SELECT mpt.project FROM tasks mpt WHERE mpt.id = ${alias}task_id), ${alias}cwd_override, ${alias}agent_name, ?) = 1`;
+  const params = [JSON.stringify({ registry: missionRegistry(), visible: [...scope.visible] })];
+  return ownerScoped
+    ? { sql: `${owner.sql} AND ${bound}`, params: [...owner.params, ...params], owner: true }
+    : { sql: bound, params, owner: false };
+}
+
+/** Whether `viewer` reads every mission: no filter at all (the operator, a superadmin, an unbounded `:read:all`). */
+export function missionsUnbounded(viewer: DbViewer | null | undefined): boolean {
+  return missionScopeSql(viewer).sql === '1=1';
+}
+
+type MissionPlaceRow = { owner_user_id: string | null; task_id?: string | null; cwd_override?: string | null; agent_name: string };
+
+/** The JS twin of `missionScopeSql`, for a row already read. */
+export function missionRowVisible<T extends MissionPlaceRow>(row: T | undefined, viewer: DbViewer | null | undefined): T | undefined {
+  const own = rowVisible(row, viewer, 'missions');
+  if (!own) return undefined;
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return own;
+  const project = missionProjectOfRow(own);
+  if (!project || !scope.registered.has(project)) return own;
+  return scope.visible.has(project) ? own : undefined;
+}
+
+let taskProjectColumnStmt: Database.Statement | null = null;
+/** The project of a mission row, read in JS (never inside a query). */
+export function missionProjectOfRow(row: Pick<MissionPlaceRow, 'task_id' | 'cwd_override' | 'agent_name'>): string | null {
+  // Prepared on first use: the tasks table is created further down this module.
+  taskProjectColumnStmt ??= db.prepare('SELECT project FROM tasks WHERE id = ?');
+  const taskProject = row.task_id
+    ? (taskProjectColumnStmt.get(row.task_id) as { project: string | null } | undefined)?.project ?? null
+    : null;
+  return missionProjectResolver(taskProject, row.cwd_override ?? null, row.agent_name, missionRegistry());
+}
+
+/** The scoped-read rule of a task (owner, `:read:all`, then project sharing). */
+export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'project' | 'agent_name'>>(
+  row: T | undefined,
+  viewer: DbViewer | null | undefined,
+): T | undefined {
+  if (!row) return undefined;
+  return projectRowVisible(row, viewer, 'tasks', projectRowScopeOf(viewer) ? taskProjectOf(row) : null);
+}
+
+function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+  if (projectRowScopeOf(viewer)) taskQueryRegistry = missionRegistry();
+  return projectRowSql(viewer, 'tasks', taskProjectSql(alias), `${alias}owner_user_id`);
+}
+
+/**
+ * The scoped-read rule of a notification: the owner rule, then the bound of
+ * project sharing on the task or the mission it is about. A notification is
+ * an event delivered to its owner: once the install is members-only, it stops
+ * reaching anyone (its own owner after a removal, a `:read:all` reader) who
+ * may not see the project of its task or mission, like the row itself.
+ */
+function notificationScopeSql(viewer: DbViewer | null | undefined): { sql: string; params: unknown[] } {
+  const owner = ownerSql(viewer, 'notifications', 'notifications.owner_user_id');
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return owner;
+  const registry = missionRegistry();
+  taskQueryRegistry = registry;
+  const json = JSON.stringify({ registry, visible: [...scope.visible] });
+  const bound = `(notifications.task_id IS NULL
+      OR timon_slug_in_bound((SELECT timon_task_project(nt.project, nt.agent_name) FROM tasks nt WHERE nt.id = notifications.task_id), ?) = 1)
+    AND (notifications.mission_id IS NULL
+      OR COALESCE((SELECT timon_mission_in_bound((SELECT mpt.project FROM tasks mpt WHERE mpt.id = nm.task_id), nm.cwd_override, nm.agent_name, ?)
+                     FROM missions nm WHERE nm.id = notifications.mission_id), 1) = 1)`;
+  return { sql: `${owner.sql} AND ${bound}`, params: [...owner.params, json, json] };
+}
+
+/**
+ * The scoped-read rule of a message between agents: the owner rule, then the
+ * bound of project sharing on both ends. A message from or to an agent of a
+ * project the viewer may not see names that agent and carries its work: it is
+ * left out, for a `:read:all` reader as for its own owner after a removal.
+ */
+function messageScopeSql(viewer: DbViewer | null | undefined): { sql: string; params: unknown[] } {
+  const owner = ownerSql(viewer, 'agent_messages', 'agent_messages.owner_user_id');
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return owner;
+  const json = JSON.stringify({ registry: missionRegistry(), visible: [...scope.visible] });
+  return {
+    sql: `${owner.sql} AND timon_agent_in_bound(agent_messages.from_agent, ?) = 1 AND timon_agent_in_bound(agent_messages.to_agent, ?) = 1`,
+    params: [...owner.params, json, json],
+  };
+}
+
+/** The JS twin of `messageScopeSql`, for a row already read. */
+function messageRowVisible(row: AgentMessageRow | undefined, viewer: DbViewer | null | undefined): AgentMessageRow | undefined {
+  const own = rowVisible(row, viewer, 'agent_messages');
+  if (!own) return undefined;
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return own;
+  const visible = scope.visible;
+  const registry = missionRegistry();
+  const inBound = (agent: string) => {
+    const project = missionProjectResolver(null, null, agent, registry);
+    return !project || !scope.registered.has(project) || visible.has(project);
+  };
+  return inBound(own.from_agent) && inBound(own.to_agent) ? own : undefined;
+}
+
+/** The JS twin of `notificationScopeSql`, for a row already read. */
+function notificationRowVisible(row: NotificationRow | undefined, viewer: DbViewer | null | undefined): NotificationRow | undefined {
+  const own = rowVisible(row, viewer, 'notifications');
+  if (!own) return undefined;
+  const scope = projectRowScopeOf(viewer);
+  if (!scope || scope.visible === 'every') return own;
+  const visible = scope.visible;
+  const outOfBound = (project: string | null) => project !== null && scope.registered.has(project) && !visible.has(project);
+  const task = own.task_id ? dbApi.getTask(own.task_id) : undefined;
+  if (task && outOfBound(taskProjectOf(task))) return undefined;
+  const mission = own.mission_id ? dbApi.getMission(own.mission_id) : undefined;
+  if (mission && outOfBound(missionProjectOfRow(mission))) return undefined;
+  return own;
+}
+
+/** The scoped-read rule of a TO DO idea: its `project` column decides the sharing. */
+export function todoRowVisible<T extends { owner_user_id: string | null; project: string | null }>(
+  row: T | undefined,
+  viewer: DbViewer | null | undefined,
+): T | undefined {
+  if (!row) return undefined;
+  return projectRowVisible(row, viewer, 'project_todo', row.project);
+}
+
+function todoScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+  return projectRowSql(viewer, 'project_todo', `${alias}project`, `${alias}owner_user_id`);
+}
 
 // `todo_later` becomes `project_todo` (volet 3/4 of the Kanban work): the
 // table name IS the permission key (`OWNED_TABLES` is interpolated into SQL) and the
@@ -823,11 +1085,12 @@ CREATE INDEX IF NOT EXISTS idx_secrets_name ON secrets(name);
 -- Who may receive a secret. NO row at all = the daemon alone, which is the
 -- default and the correct state for the VAPID key or the remote master (§5.2).
 -- Grants add up: project:x AND agent:y on the same secret both open access.
--- Except 'backend': a reservation, intersected with the others (secrets/resolve.ts).
+-- Grants are the audience only; the conditions on it live in secret_restrictions.
 CREATE TABLE IF NOT EXISTS secret_grants (
   secret_id   TEXT NOT NULL,
-  scope_kind  TEXT NOT NULL,              -- 'global' | 'project' | 'agent' | 'backend'
-  scope_ref   TEXT,                       -- project slug, agent name, backend id, NULL if global
+  scope_kind  TEXT NOT NULL,              -- 'everyone' | 'project' | 'agent' | 'plugin' ('global' and 'backend' are legacy, migrated below)
+  scope_ref   TEXT,                       -- project slug, agent name, plugin id, NULL if everyone
+  created_at  INTEGER,                    -- ms epoch the audience was opened (see migrateSecretDates)
   PRIMARY KEY (secret_id, scope_kind, scope_ref),
   FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
 );
@@ -836,6 +1099,21 @@ CREATE TABLE IF NOT EXISTS secret_grants (
 -- per click on the UI. COALESCE gives NULL a comparable value.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_secret_grants
   ON secret_grants(secret_id, scope_kind, COALESCE(scope_ref, ''));
+
+-- Conditions on a secret's audience, a separate axis from who it is for
+-- (secrets/resolve.ts). 'backend': the key reaches only that backend's process,
+-- ref = backend id. 'expires_at': ref = ms epoch after which nobody receives it.
+-- The date lives in the ref column rather than a column of secrets so that every
+-- condition is one row of one table, added and withdrawn the same way, and a
+-- later kind needs no schema change.
+CREATE TABLE IF NOT EXISTS secret_restrictions (
+  secret_id TEXT NOT NULL,
+  kind      TEXT NOT NULL,                -- 'backend' | 'expires_at'
+  ref       TEXT NOT NULL,
+  created_at INTEGER,                     -- ms epoch the condition was set (see migrateSecretDates)
+  PRIMARY KEY (secret_id, kind, ref),
+  FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE
+);
 
 -- Access journal (SECRETS-VAULT.md §8). One row per injection resolution and
 -- per broker call, answering the two questions the vault exists for: who read
@@ -851,13 +1129,64 @@ CREATE TABLE IF NOT EXISTS secret_access (
   mission_id TEXT,
   agent      TEXT,
   at         INTEGER NOT NULL,
-  kind       TEXT NOT NULL,             -- 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill'
+  kind       TEXT NOT NULL,             -- 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec'
   outcome    TEXT NOT NULL,             -- 'ok' | 'denied'
   detail     TEXT                       -- why it was denied; never a value
 );
 CREATE INDEX IF NOT EXISTS idx_secret_access_secret ON secret_access(secret_id, at DESC);
 CREATE INDEX IF NOT EXISTS idx_secret_access_at ON secret_access(at);
 `);
+
+// Secrets refonte, model with two axes: `global` becomes `everyone`,
+// `agent:plugin:<id>` becomes `plugin:<id>`, and a `backend:<id>` grant becomes
+// a `backend` condition. Idempotent (a second run finds nothing to move), and
+// the old spellings stay accepted on every write path, which migrates them on
+// the way in. UPDATE OR IGNORE then DELETE: a row whose converted form already
+// exists is simply dropped, the access it gave is already given.
+/**
+ * Run at boot, below, and again by the migration's own test on rows written in
+ * the old spelling.
+ */
+export function migrateSecretScopes(): void {
+  db.transaction(() => {
+    db.exec(`
+      INSERT OR IGNORE INTO secret_restrictions (secret_id, kind, ref)
+        SELECT secret_id, 'backend', scope_ref FROM secret_grants WHERE scope_kind = 'backend' AND scope_ref IS NOT NULL AND scope_ref <> '';
+      DELETE FROM secret_grants WHERE scope_kind = 'backend';
+      UPDATE OR IGNORE secret_grants SET scope_kind = 'everyone', scope_ref = NULL WHERE scope_kind = 'global';
+      DELETE FROM secret_grants WHERE scope_kind = 'global';
+      UPDATE OR IGNORE secret_grants SET scope_kind = 'plugin', scope_ref = substr(scope_ref, 8)
+        WHERE scope_kind = 'agent' AND scope_ref LIKE 'plugin:_%';
+      DELETE FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref LIKE 'plugin:%';
+    `);
+  })();
+}
+migrateSecretScopes();
+
+/**
+ * Dates on grants and conditions (secrets refonte, 3b): the mission card says
+ * "opened after the launch" only if the vault knows when a secret was opened.
+ *
+ * Rows that exist before this migration get the `updated_at` of their secret.
+ * That is a deliberately prudent bound, not the real date: a grant is at most
+ * as old as the secret's last change, so a mission started before `updated_at`
+ * may be shown "opened after the launch" for an access that was in fact older
+ * (a false alarm), and a mission is never told an access is older than it is.
+ * The real date of a legacy row is unrecoverable, and inventing an older one
+ * would hide an opening. Idempotent: the column is added once and only rows
+ * still without a date are filled. Exported for its test.
+ */
+export function migrateSecretDates(): void {
+  db.transaction(() => {
+    for (const table of ['secret_grants', 'secret_restrictions']) {
+      const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes('created_at')) db.exec(`ALTER TABLE ${table} ADD COLUMN created_at INTEGER`);
+      db.exec(`UPDATE ${table} SET created_at = COALESCE((SELECT s.updated_at FROM secrets s WHERE s.id = ${table}.secret_id), ${Date.now()})
+        WHERE created_at IS NULL`);
+    }
+  })();
+}
+migrateSecretDates();
 
 // T.1 — ui_layout PK (owner, scope). SQLite cannot widen a PRIMARY KEY, so
 // existing installs rebuild the table once. Rows already stored become the
@@ -1033,6 +1362,12 @@ if (!taskCols.includes('return_notified')) db.exec(`ALTER TABLE tasks ADD COLUMN
 // copies this value instead of a hard 0, so a silent task stays silent on
 // every execution (retry, requeue, recovery).
 if (!taskCols.includes('silent_return')) db.exec(`ALTER TABLE tasks ADD COLUMN silent_return INTEGER NOT NULL DEFAULT 0`);
+// The task runs on the agent it names or not at all (TODO #1383): no rerouting
+// to a role's holder, no agent seeded, its review, merge, doc and iterations
+// only on agents the project already has, and a quota fallback only where one
+// was declared. Set by a plugin's job and by tasks placed from another machine,
+// whose author chose that agent and its tools; carried by the chain's children.
+if (!taskCols.includes('strict_agent')) db.exec(`ALTER TABLE tasks ADD COLUMN strict_agent INTEGER NOT NULL DEFAULT 0`);
 // A mirror task is the image of a ticket that lives in another system (GitHub
 // Projects, Linear, Jira), kept by a plugin. It is INERT: never dispatched, and
 // its closure never chains a review, a doc or a pilot wake-up (`isMirrorTask`,
@@ -1522,6 +1857,21 @@ CREATE TABLE IF NOT EXISTS mission_user_state (
 const missionUserStateCols = (db.prepare(`PRAGMA table_info(mission_user_state)`).all() as { name: string }[]).map((c) => c.name);
 if (!missionUserStateCols.includes('pinned_at')) db.exec(`ALTER TABLE mission_user_state ADD COLUMN pinned_at INTEGER`);
 
+// A conversation its owner opened to another account, read-only
+// (`users/mission-shares.ts`). The row is the share; removing it is the
+// withdrawal. It gives the reading of that mission alone: never its control
+// (send, steer, approve), its children, its task or another mission of its trace.
+db.exec(`
+CREATE TABLE IF NOT EXISTS mission_shares (
+  mission_id TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  granted_by TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  PRIMARY KEY (mission_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mission_shares_user ON mission_shares(user_id, granted_at);
+`);
+
 // The seven account tables (roles, groups, memberships, invitations) and
 // `users.role_id` leave the core's schema: the plugin that serves the accounts
 // keeps them (TODO #906). Their rows go to an owner-only file of the home
@@ -1738,6 +2088,13 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
 {
   const cols = (db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('actor')) db.exec(`ALTER TABLE audit_log ADD COLUMN actor TEXT`);
+  // One administrative gesture writes several lines, in the core and in the
+  // account provider's own database: the id they share tells which belong
+  // together and whether an interrupted one finished. `detail` keeps what
+  // changed (`{ before, after }`, JSON, never a secret: `users/audit-detail.ts`).
+  if (!cols.includes('operation_id')) db.exec(`ALTER TABLE audit_log ADD COLUMN operation_id TEXT`);
+  if (!cols.includes('detail')) db.exec(`ALTER TABLE audit_log ADD COLUMN detail TEXT`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_audit_log_operation ON audit_log(operation_id) WHERE operation_id IS NOT NULL`);
 }
 
 // Plugin API 10 — the origin of a secret a plugin created (`plugin:<id>`), so a
@@ -1746,6 +2103,19 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
 {
   const cols = (db.prepare(`PRAGMA table_info(secrets)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('created_by')) db.exec(`ALTER TABLE secrets ADD COLUMN created_by TEXT`);
+}
+
+// When the VALUE of a secret was last written (ms epoch), apart from
+// `updated_at`, which a note, a mode or a rename also move: the Secrets page
+// advises replacing a value that has not changed for a long time. A row that
+// predates the column takes its `updated_at`, the latest instant its value can
+// have been written at, so the advice never comes too early.
+{
+  const cols = (db.prepare(`PRAGMA table_info(secrets)`).all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('value_set_at')) {
+    db.exec(`ALTER TABLE secrets ADD COLUMN value_set_at INTEGER`);
+    db.exec(`UPDATE secrets SET value_set_at = updated_at WHERE value_set_at IS NULL`);
+  }
 }
 
 // M.1c / M.3 — owned tables (`docs/MULTI-USER.md` §5). NULL = system row
@@ -1849,6 +2219,11 @@ if (!projectCols.includes('extra_dirs')) db.exec(`ALTER TABLE projects ADD COLUM
 // Allow / Deny card is auto-denied (`project-card-timeout.ts`); NULL = the
 // global setting, 0 = never auto-deny.
 if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD COLUMN card_timeout_ms INTEGER`);
+// `owner_user_id` = the account that registered the project, its first manager
+// under project sharing (`users/project-access.ts`). NULL for a project registered
+// before the column, by the operator's daemon token or by a plugin job: such a
+// project has no owner, only the members its sharing source names.
+if (!projectCols.includes('owner_user_id')) db.exec(`ALTER TABLE projects ADD COLUMN owner_user_id TEXT`);
 
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
@@ -2192,6 +2567,11 @@ if (!taskCols.includes('base_ref')) db.exec(`ALTER TABLE tasks ADD COLUMN base_r
 // of merging a task branch into it (`docs/KANBAN-PR-PIPELINE.md` §2.4). Set at
 // creation, never inherited by another task. NULL = an ordinary task.
 if (!taskCols.includes('landing')) db.exec(`ALTER TABLE tasks ADD COLUMN landing TEXT`);
+// JSON `{ machine }` when another machine placed the task (`remote-origin.ts`):
+// its missions, and the chain's after it through `parent_task_id`, run as
+// remote missions. Written by the plugin facade alone, at creation; no route
+// maps it. NULL = local work.
+if (!taskCols.includes('remote_origin')) db.exec(`ALTER TABLE tasks ADD COLUMN remote_origin TEXT`);
 // One row per integration branch of a repository. The branch is created here
 // (state 'branch'); the later steps of the pull request pipeline fill the PR
 // columns and move the state to 'open', 'merged' or 'closed'. Keyed by the
@@ -2684,6 +3064,8 @@ export type TaskRow = {
   return_notified: number;
   /** see migration: 1 = the work return never goes up to the pilot. */
   silent_return: number;
+  /** see migration: 1 = runs on the agent it names or not at all. */
+  strict_agent: number;
   /** see migration: 1 = inert image of an external ticket, never dispatched. */
   mirror: number;
   /** see migration: follow-up chaining state for the current execution
@@ -2737,6 +3119,8 @@ export type TaskRow = {
   base_ref?: string | null;
   /** see migration: 'pr' = the `merge` task that opens the job's pull request. */
   landing?: string | null;
+  /** see migration: JSON `{ machine }` when another machine placed the task. */
+  remote_origin?: string | null;
 };
 
 /** What a job's pilot is told of its integration: its pull request opened,
@@ -2908,10 +3292,21 @@ export type MissionRow = {
   /** Workflow node that spawned the mission. NULL outside a workflow run. */
   workflow_run_id: string | null;
   workflow_node_id: string | null;
+  /** 1 once a person wrote in the mission or it carries on their conversation (see the column). Never cleared. */
+  user_engaged: number;
   /** 1 while the mission sits idle after ignoring every closure question, 2 once the idle reap took it (see the column). */
   closure_ignored: number;
   /** Retention in days that deleted the history; NULL while nothing was deleted (see the column). */
   history_purged_days: number | null;
+};
+
+/** One account a conversation was opened to, read-only (`mission_shares`). */
+export type MissionShareRow = {
+  mission_id: string;
+  user_id: string;
+  /** The owner who shared it. */
+  granted_by: string;
+  granted_at: number;
 };
 
 /** MissionRow + joins for UI listings: title/type of the Kanban task that spawned
@@ -3523,6 +3918,10 @@ const setTaskStatusOnlyStmt = db.prepare(
 const setTaskBaseBranchStmt = db.prepare(
   `UPDATE tasks SET base_branch = ?, updated_at = ? WHERE id = ?`,
 );
+// Only once: a remote task never goes back to local.
+const setTaskRemoteOriginStmt = db.prepare(
+  `UPDATE tasks SET remote_origin = ?, updated_at = ? WHERE id = ? AND remote_origin IS NULL`,
+);
 const setTaskIntegrationStmt = db.prepare(
   `UPDATE tasks SET integration_mode = ?, base_ref = ?, updated_at = ? WHERE id = ?`,
 );
@@ -3704,6 +4103,7 @@ const markTaskStartedStmt = db.prepare(`UPDATE tasks SET started_at = ? WHERE id
 const markTaskSilentReturnStmt = db.prepare(
   `UPDATE tasks SET silent_return = 1, return_notified = 1 WHERE id = ?`,
 );
+const markTaskStrictAgentStmt = db.prepare(`UPDATE tasks SET strict_agent = 1 WHERE id = ?`);
 const markMissionReturnNotifiedStmt = db.prepare(
   `UPDATE missions SET return_notified = ? WHERE id = ?`,
 );
@@ -3999,7 +4399,7 @@ const markZombieFailedStmt = db.prepare(
 );
 const getMissionStmt = db.prepare(`SELECT * FROM missions WHERE id = ?`);
 const missionOwnersStmt = db.prepare(
-  `SELECT id, owner_user_id FROM missions WHERE id IN (SELECT value FROM json_each(?))`,
+  `SELECT id, owner_user_id, task_id, cwd_override, agent_name FROM missions WHERE id IN (SELECT value FROM json_each(?))`,
 );
 // Two columns, not `SELECT *`: the board reads it for every listed task, and a
 // mission row carries its whole prompt.
@@ -4031,6 +4431,7 @@ let listEventsTailUnionStmt: import('better-sqlite3').Statement | null = null;
    archived mission displays empty. */
 
 let listEventsUnionStmt: import('better-sqlite3').Statement | null = null;
+let maxEventIdForMissionUnionStmt: import('better-sqlite3').Statement | null = null;
 
 /** Attach `<file>` under the name `archive` and create the `events` table there
  *  if it is missing. Idempotent: a second call does nothing. */
@@ -4056,6 +4457,13 @@ CREATE INDEX IF NOT EXISTS archive.idx_events_mission ON events(mission_id, id);
      UNION ALL
      SELECT id, mission_id, type, timestamp, payload FROM archive.events WHERE mission_id = ? AND rewound_by IS NULL
      ORDER BY id ASC`,
+  );
+  maxEventIdForMissionUnionStmt = db.prepare(
+    `SELECT COALESCE(MAX(id), 0) AS n FROM (
+       SELECT MAX(id) AS id FROM events WHERE mission_id = ?
+       UNION ALL
+       SELECT MAX(id) FROM archive.events WHERE mission_id = ?
+     )`,
   );
   listChatEventsUnionStmt = db.prepare(
     `SELECT id, mission_id, type, timestamp, payload FROM events WHERE mission_id = ? AND ${CHAT_VIEW_SQL}
@@ -4229,7 +4637,7 @@ export function missionListQuery(
   origin: MissionOriginFilter | undefined,
   page: MissionListPage,
 ): { sql: string; params: unknown[] } | 'all' | 'none' {
-  const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+  const owner = missionScopeSql(viewer, 'm.');
   const scoped = owner.sql !== '1=1';
   const { taskId, before, wroteInto, archivedFor, pinnedOnly } = page;
   const archived = page.archived ?? 'hide';
@@ -4293,7 +4701,7 @@ export function missionListQuery(
   // prefer `idx_missions_task`, which visits the task's missions of every
   // account before the owner filter drops them; the scan time would then tell
   // a restricted reader whether another account's task exists (TIM-0161).
-  const hint = scoped && taskId !== undefined ? 'INDEXED BY idx_missions_owner_task' : '';
+  const hint = owner.owner && taskId !== undefined ? 'INDEXED BY idx_missions_owner_task' : '';
   return { sql: missionListSql(whereSql, hint), params };
 }
 const missionOriginStmt = db.prepare(
@@ -4865,6 +5273,7 @@ export type ProjectRow = {
   integration: string | null; // JSON of `project-integration.ts`; NULL = local merge
   extra_dirs: string | null; // JSON of `project-extra-dirs.ts`; NULL = none
   card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
+  owner_user_id: string | null; // account that registered it; NULL = no owner (`users/project-access.ts`)
   created_at: number;
   updated_at: number;
 };
@@ -4896,6 +5305,12 @@ export type MemoryRuleRow = {
   tier: string;        // 'archived' 'project' | 'agent' | 'role' | 'global' job (scope='role'): coder |
   supersedes: number | null;
   support: number;
+};
+
+/** A memory search hit; `project` and `agent` say what it is about, for project sharing. */
+export type MemorySearchRow = {
+  scope: string; id: string; file: string; kind: string; text: string;
+  project: string | null; agent: string | null;
 };
 
 export type MemoryAuditRow = {
@@ -5089,12 +5504,14 @@ const setTaskLlmStmt = db.prepare(
 );
 const setSeriesLlmStmt = db.prepare(
   `UPDATE tasks SET backend_override = ?, model_override = ?, updated_at = ?
-    WHERE series_id = ? AND type = ? AND status IN ('PENDING', 'BLOCKED')`,
+    WHERE series_id = ? AND type = ? AND status IN ('PENDING', 'BLOCKED')
+      AND (? IS NULL OR strict_agent = ?)`,
 );
 // `IS ?` so that a NULL group (tasks outside any group) matches as a value.
 const setSeriesGroupLlmStmt = db.prepare(
   `UPDATE tasks SET backend_override = ?, model_override = ?, updated_at = ?
-    WHERE series_id = ? AND type = ? AND plan_group IS ? AND status IN ('PENDING', 'BLOCKED')`,
+    WHERE series_id = ? AND type = ? AND plan_group IS ? AND status IN ('PENDING', 'BLOCKED')
+      AND (? IS NULL OR strict_agent = ?)`,
 );
 const retargetPendingMessagesStmt = db.prepare(
   `UPDATE agent_messages SET to_mission = ? WHERE to_mission = ? AND status = 'pending'`,
@@ -5255,6 +5672,64 @@ function resolveNotificationOwner(n: {
   return null;
 }
 
+/** Ids a mission's source meta names as its lineage, before the row's columns are set. */
+function lineageOfSourceMeta(sourceMeta: string | null): { parent: string | null; task: string | null } {
+  if (!sourceMeta) return { parent: null, task: null };
+  try {
+    const meta = JSON.parse(sourceMeta) as Record<string, unknown> | null;
+    if (meta === null || typeof meta !== 'object') return { parent: null, task: null };
+    return {
+      parent: typeof meta.parent_mission_id === 'string' ? meta.parent_mission_id : null,
+      task: typeof meta.task_id === 'string' ? meta.task_id : null,
+    };
+  } catch {
+    return { parent: null, task: null };
+  }
+}
+
+/** Longest lineage walked; past it, the mission reads as remote (fail closed). */
+const REMOTE_LINEAGE_MAX_STEPS = 256;
+
+/**
+ * Whether another machine caused this mission (`remote-origin.ts`): its own
+ * mark, else anything of its lineage that carries one — the mission it was
+ * forked from, its parent, its task, and for a task the task it follows and
+ * the mission that created it. Read from the source meta too: a task's mission
+ * launches before the dispatcher links it on the row.
+ */
+function resolveMissionRemoteOrigin(missionId: string): RemoteOrigin | null {
+  const missions: string[] = [missionId];
+  const tasks: string[] = [];
+  const seen = new Set<string>();
+  let steps = 0;
+  while (missions.length > 0 || tasks.length > 0) {
+    if (++steps > REMOTE_LINEAGE_MAX_STEPS) return { machine: 'unknown machine' };
+    const m = missions.pop();
+    if (m !== undefined) {
+      if (seen.has(`m:${m}`)) continue;
+      seen.add(`m:${m}`);
+      const mission = getMissionStmt.get(m) as MissionRow | undefined;
+      if (!mission) continue;
+      const own = remoteOriginOfSourceMeta(mission.source_meta);
+      if (own) return own;
+      const meta = lineageOfSourceMeta(mission.source_meta);
+      for (const next of [mission.forked_from, mission.parent_mission_id, meta.parent]) if (next) missions.push(next);
+      for (const next of [mission.task_id, meta.task]) if (next) tasks.push(next);
+      continue;
+    }
+    const t = tasks.pop()!;
+    if (seen.has(`t:${t}`)) continue;
+    seen.add(`t:${t}`);
+    const task = getTaskStmt.get(t) as TaskRow | undefined;
+    if (!task) continue;
+    const own = readStoredRemoteOrigin(task.remote_origin);
+    if (own) return own;
+    if (task.parent_task_id) tasks.push(task.parent_task_id);
+    if (task.creator_mission_id) missions.push(task.creator_mission_id);
+  }
+  return null;
+}
+
 /**
  * Owner of a mission by lineage, for a token minted while the mission had no
  * active owner (`system` scope) — a fork, a delegated child or a task spawn can
@@ -5357,6 +5832,8 @@ export interface SecretRow {
   note: string | null;
   created_at: number;
   updated_at: number;
+  /** When the value itself was last written; `updated_at` when unknown. */
+  value_set_at?: number | null;
 }
 
 export type SecretGrantRow = SecretGrant;
@@ -5367,9 +5844,10 @@ export type SecretGrantRow = SecretGrant;
  * `create` = an agent deposited a new secret through `/api/secrets/provision`,
  * `request` = the user typed a value an agent asked for (`secret_request`),
  * `erase` = such a value was destroyed at the end of its lifetime (used once, mission over),
- * `fill` = such a value was put into a browser page (`fill_credential`).
+ * `fill` = such a value was put into a browser page (`fill_credential`),
+ * `exec` = a mission asked for its secrets at call time (`timon secret exec`), one line per name.
  */
-export type SecretAccessKind = 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill';
+export type SecretAccessKind = 'inject' | 'broker' | 'reveal' | 'create' | 'request' | 'erase' | 'fill' | 'exec';
 export type SecretAccessOutcome = 'ok' | 'denied';
 
 /** A journal line (§8). There is deliberately no `value` field to forget to omit. */
@@ -5398,7 +5876,7 @@ export type SecretAccessInput = {
 };
 
 /** What the resolver consumes: a row plus the grants attached to it. */
-export type SecretWithGrants = SecretRow & { grants: SecretGrantRow[] };
+export type SecretWithGrants = SecretRow & { grants: SecretGrantRow[]; conditions: SecretCondition[] };
 
 export const USER_STATUSES = ['invited', 'active', 'disabled'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
@@ -5529,6 +6007,10 @@ export type AuditLogRow = {
   target: string | null;
   at: number;
   ip: string | null;
+  /** The gesture the line belongs to, shared by its other lines. NULL on older rows. */
+  operation_id: string | null;
+  /** `{ before?, after? }` as JSON, never a secret (`users/audit-detail.ts`). NULL when nothing is recorded. */
+  detail: string | null;
 };
 
 type UserDbRow = Omit<UserRow, 'is_superadmin' | 'status'> & {
@@ -5626,13 +6108,13 @@ function projectTodoWhere(f: ProjectTodoFilter): { sql: string[]; args: unknown[
   if (f.landing) {
     // Grouped like the badge: the idea's worst job decides, through the
     // tasks the caller may see, so the filter never reveals a job the badge hides.
-    const tasksOwner = ownerSql(f.viewer, 'tasks', 't.owner_user_id');
+    const tasksOwner = taskScopeSql(f.viewer, 't.');
     sql.push(`id IN (SELECT t.todo_id FROM ${TODO_INTEGRATION_JOIN}
       WHERE t.todo_id IS NOT NULL AND ${tasksOwner.sql}
       GROUP BY t.todo_id HAVING MAX(${landingRankSql('i')}) = ?)`);
     args.push(...tasksOwner.params, TODO_LANDING_RANK[f.landing]);
   }
-  const owner = ownerSql(f.viewer, 'project_todo');
+  const owner = todoScopeSql(f.viewer);
   if (owner.sql !== '1=1') { sql.push(owner.sql); args.push(...owner.params); }
   return { sql, args };
 }
@@ -5836,6 +6318,9 @@ export const dbApi = {
       traceId?: string | null;
       /** The work return never goes up to the pilot (see `silent_return`). */
       silentReturn?: boolean;
+      /** Runs on the agent it names or not at all (see `strict_agent`). The
+       *  chain's own children pass their parent's. Fixed at creation. */
+      strictAgent?: boolean;
       /** Inert image of an external ticket (see the `mirror` migration). */
       mirror?: boolean;
       /** Group of volets in the series plan (see the `plan_group` migration).
@@ -5885,6 +6370,7 @@ export const dbApi = {
       opts.planGroup ?? null,
     );
     if (opts.silentReturn) markTaskSilentReturnStmt.run(id);
+    if (opts.strictAgent) markTaskStrictAgentStmt.run(id);
     if (opts.baseBranch) setTaskBaseBranchStmt.run(opts.baseBranch, now, id);
     if (opts.integrationMode || opts.baseRef) {
       setTaskIntegrationStmt.run(opts.integrationMode ?? null, opts.baseRef ?? null, now, id);
@@ -5894,15 +6380,15 @@ export const dbApi = {
     bus.publish({ kind: 'task_created', taskId: id });
   },
   getTask(id: string, viewer?: DbViewer | null): TaskRow | undefined {
-    return rowVisible(getTaskStmt.get(id) as TaskRow | undefined, viewer, 'tasks');
+    return taskRowVisible(getTaskStmt.get(id) as TaskRow | undefined, viewer);
   },
   listTasks(status?: TaskStatus, viewer?: DbViewer | null): TaskRow[] {
-    const owner = ownerSql(viewer, 'tasks');
+    const owner = taskScopeSql(viewer);
     if (owner.sql === '1=1') {
       if (status) return listTasksByStatusStmt.all(status) as TaskRow[];
       return listTasksStmt.all() as TaskRow[];
     }
-    const where = status ? 'status = ? AND owner_user_id = ?' : 'owner_user_id = ?';
+    const where = status ? `status = ? AND ${owner.sql}` : owner.sql;
     const params = status ? [status, ...owner.params] : owner.params;
     return db.prepare(
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
@@ -6456,6 +6942,14 @@ export const dbApi = {
   setTaskBaseBranch(id: string, base: string): void {
     setTaskBaseBranchStmt.run(base, Date.now(), id);
   },
+  /** Marks a task placed by another machine (`remote-origin.ts`). Never cleared. */
+  setTaskRemoteOrigin(id: string, origin: RemoteOrigin): void {
+    setTaskRemoteOriginStmt.run(JSON.stringify(origin), Date.now(), id);
+  },
+  /** Whether a mission, by its own mark or its lineage, is caused by another machine. */
+  missionRemoteOrigin(missionId: string): RemoteOrigin | null {
+    return resolveMissionRemoteOrigin(missionId);
+  },
   /** Freezes how the task's chain lands (see the `integration_mode` migration). */
   setTaskIntegration(id: string, mode: string | null, baseRef: string | null): void {
     setTaskIntegrationStmt.run(mode, baseRef, Date.now(), id);
@@ -6546,7 +7040,7 @@ export const dbApi = {
    */
   listTodoIntegrations(todoIds: readonly number[], viewer?: DbViewer | null): TodoIntegrationRow[] {
     if (!todoIds.length) return [];
-    const owner = ownerSql(viewer, 'tasks', 't.owner_user_id');
+    const owner = taskScopeSql(viewer, 't.');
     return db.prepare(
       `SELECT t.todo_id AS todo_id, i.id AS id, i.mode AS mode, i.state AS state, i.branch AS branch,
               i.pr_number AS pr_number, i.pr_url AS pr_url, i.created_at AS created_at
@@ -6564,7 +7058,7 @@ export const dbApi = {
     integration_id: string; todo_id: number | null; series_id: string | null;
   }> {
     if (!ids.length) return [];
-    const owner = ownerSql(viewer, 'tasks', 't.owner_user_id');
+    const owner = taskScopeSql(viewer, 't.');
     return db.prepare(
       `SELECT DISTINCT i.id AS integration_id, t.todo_id AS todo_id, t.series_id AS series_id
        FROM ${TODO_INTEGRATION_JOIN}
@@ -6578,7 +7072,7 @@ export const dbApi = {
    */
   findTodoExternalRefs(provider: string, refs: readonly string[], viewer?: DbViewer | null): TodoExternalRefRow[] {
     if (!refs.length) return [];
-    const owner = ownerSql(viewer, 'project_todo', 'p.owner_user_id');
+    const owner = todoScopeSql(viewer, 'p.');
     return db.prepare(
       `SELECT r.* FROM todo_external_ref r JOIN project_todo p ON p.id = r.todo_id
        WHERE r.provider = ? AND lower(r.ref) IN (${refs.map(() => '?').join(', ')}) AND ${owner.sql}
@@ -6710,7 +7204,7 @@ export const dbApi = {
   },
   listTasksByRoutine(routineId: string, viewer?: DbViewer | null): TaskRow[] {
     return (listTasksByRoutineStmt.all(routineId) as TaskRow[])
-      .filter((row) => rowVisible(row, viewer, 'tasks'));
+      .filter((row) => taskRowVisible(row, viewer));
   },
   /** All tasks of a group (batch created together), oldest first. */
   listTasksByGroup(groupId: string): TaskRow[] {
@@ -6953,12 +7447,14 @@ export const dbApi = {
     /** The (type, plan group) pairs that moved; omitted = every task. A pair
      *  rather than a type: a type may have moved in one group and stayed in
      *  another, whose fallback was refused or dry. */
-    moved?: ReadonlyArray<{ type: TaskType; planGroup: string | null }>,
+    moved?: ReadonlyArray<{ type: TaskType; planGroup: string | null; strict?: boolean }>,
   ): number {
     const targets = (listTasksBySeriesStmt.all(seriesId) as TaskRow[]).filter((t) => {
       const reason = toInterruptionReason(t.interrupted_reason);
       if (t.status !== 'BLOCKED' || reason === null) return false;
-      if (moved && !moved.some((m) => m.type === t.type && m.planGroup === (t.plan_group ?? null))) return false;
+      // `strict` set: only the tasks of that kind moved (see `setSeriesLlmOverride`).
+      if (moved && !moved.some((m) => m.type === t.type && m.planGroup === (t.plan_group ?? null)
+        && (m.strict === undefined || m.strict === (t.strict_agent === 1)))) return false;
       return BACKEND_FALLBACK_REASONS.includes(reason);
     });
     let requeued = 0;
@@ -6994,9 +7490,13 @@ export const dbApi = {
      *  group only; `null`: the tasks outside any group. The fallback of a
      *  group is its own, so a type moves group by group. */
     planGroup?: string | null,
+    /** Omitted: every task. `true`: the `strict_agent` tasks only, `false`:
+     *  the others — a strict task only moves onto a declared fallback. */
+    strict?: boolean,
   ): number {
-    if (planGroup === undefined) return setSeriesLlmStmt.run(backend, model, Date.now(), seriesId, type).changes;
-    return setSeriesGroupLlmStmt.run(backend, model, Date.now(), seriesId, type, planGroup).changes;
+    const flag = strict === undefined ? null : strict ? 1 : 0;
+    if (planGroup === undefined) return setSeriesLlmStmt.run(backend, model, Date.now(), seriesId, type, flag, flag).changes;
+    return setSeriesGroupLlmStmt.run(backend, model, Date.now(), seriesId, type, planGroup, flag, flag).changes;
   },
 
   /**
@@ -7327,7 +7827,11 @@ export const dbApi = {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
   },
   getMission(id: string, viewer?: DbViewer | null): MissionRow | undefined {
-    return rowVisible(getMissionStmt.get(id) as MissionRow | undefined, viewer, 'missions');
+    return missionRowVisible(getMissionStmt.get(id) as MissionRow | undefined, viewer);
+  },
+  /** The project a mission works for, the one its scoped reads are bounded by (`missionScopeSql`). */
+  missionProjectOf(mission: Pick<MissionPlaceRow, 'task_id' | 'cwd_override' | 'agent_name'>): string | null {
+    return missionProjectOfRow(mission);
   },
   /**
    * Which of these missions the viewer may read, by the rule of `getMission`,
@@ -7336,8 +7840,8 @@ export const dbApi = {
    */
   readableMissionIds(ids: readonly string[], viewer?: DbViewer | null): Set<string> {
     if (ids.length === 0) return new Set();
-    const rows = missionOwnersStmt.all(JSON.stringify([...new Set(ids)])) as Array<{ id: string; owner_user_id: string | null }>;
-    return new Set(rows.filter((row) => rowVisible(row, viewer, 'missions')).map((row) => row.id));
+    const rows = missionOwnersStmt.all(JSON.stringify([...new Set(ids)])) as Array<MissionPlaceRow & { id: string }>;
+    return new Set(rows.filter((row) => missionRowVisible(row, viewer)).map((row) => row.id));
   },
   /** Agent, `source_meta` and LLM pair of a mission, for the board (TIM-0109, #1109). The
    *  caller has already checked the task the mission runs. */
@@ -7569,7 +8073,7 @@ export const dbApi = {
     if (typeof opts.since === 'number') { where.push('s.ts >= ?'); params.push(opts.since); }
     if (typeof opts.until === 'number') { where.push('s.ts <= ?'); params.push(opts.until); }
     {
-      const owner = ownerSql(opts.viewer, 'missions', 'm.owner_user_id');
+      const owner = missionScopeSql(opts.viewer, 'm.');
       if (owner.sql !== '1=1') {
         where.push(owner.sql);
         params.push(...owner.params);
@@ -7617,7 +8121,7 @@ export const dbApi = {
       where.push(`m.agent_name IN (${opts.agents.map(() => '?').join(', ')})`);
       params.push(...opts.agents);
     }
-    const owner = ownerSql(opts.viewer, 'missions', 'm.owner_user_id');
+    const owner = missionScopeSql(opts.viewer, 'm.');
     if (owner.sql !== '1=1') {
       where.push(owner.sql);
       params.push(...owner.params);
@@ -7654,7 +8158,7 @@ export const dbApi = {
   listMissionRowsByIds(ids: readonly string[], viewer?: DbViewer | null): MissionListRow[] {
     const wanted = [...new Set(ids)].slice(0, 500);
     if (!wanted.length) return [];
-    const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+    const owner = missionScopeSql(viewer, 'm.');
     const where = `WHERE m.id IN (${wanted.map(() => '?').join(', ')})${owner.sql === '1=1' ? '' : ` AND ${owner.sql}`}`;
     return db.prepare(missionListSql(where)).all(...wanted, ...owner.params, wanted.length) as MissionListRow[];
   },
@@ -7666,7 +8170,7 @@ export const dbApi = {
    * full list, minus the 300 briefs and per-row aggregates.
    */
   listLatestMissionCandidates(agent: string, viewer?: DbViewer | null, window = 300, archivedFor?: string): LatestMissionCandidate[] {
-    const owner = ownerSql(viewer, 'missions', 'm.owner_user_id');
+    const owner = missionScopeSql(viewer, 'm.');
     // The person's archived missions are out of their list, so out of this pick too (TODO #1228).
     const archive = archivedFor
       ? `AND NOT EXISTS (SELECT 1 FROM mission_user_state us
@@ -7698,10 +8202,11 @@ export const dbApi = {
    * install, and /api/agents/active runs this every few seconds per window.
    */
   listActiveMissions(endedSince: number, viewer?: DbViewer | null): ActiveMissionRow[] {
-    const owner = ownerSql(viewer, 'missions', 'owner_user_id');
-    return (owner.sql === '1=1'
-      ? listActiveMissionsStmt.all(endedSince)
-      : listActiveMissionsOwnedStmt.all(endedSince, ...owner.params)) as ActiveMissionRow[];
+    const owner = missionScopeSql(viewer);
+    if (owner.sql === '1=1') return listActiveMissionsStmt.all(endedSince) as ActiveMissionRow[];
+    // The owner alone: the prepared statement; a project bound on top: built here.
+    if (owner.owner && owner.params.length === 1) return listActiveMissionsOwnedStmt.all(endedSince, ...owner.params) as ActiveMissionRow[];
+    return db.prepare(`${ACTIVE_MISSIONS_SQL} AND ${owner.sql}`).all(endedSince, ...owner.params) as ActiveMissionRow[];
   },
   /**
    * Missions started per agent and per day, for the seven days whose local
@@ -7710,11 +8215,12 @@ export const dbApi = {
    */
   missionStartsByDay(dayStarts: readonly number[], viewer?: DbViewer | null): Array<{ agent_name: string; day: number; n: number }> {
     if (dayStarts.length !== 7) throw new Error('missionStartsByDay expects seven day starts');
-    const owner = ownerSql(viewer, 'missions', 'owner_user_id');
+    const owner = missionScopeSql(viewer);
     const days = Object.fromEntries(dayStarts.map((start, i) => [`d${i}`, start]));
-    return (owner.sql === '1=1'
-      ? missionStartsByDayStmt.all(days)
-      : missionStartsByDayOwnedStmt.all({ ...days, owner: owner.params[0] })) as Array<{ agent_name: string; day: number; n: number }>;
+    type Row = { agent_name: string; day: number; n: number };
+    if (owner.sql === '1=1') return missionStartsByDayStmt.all(days) as Row[];
+    if (owner.owner && owner.params.length === 1) return missionStartsByDayOwnedStmt.all({ ...days, owner: owner.params[0] }) as Row[];
+    return db.prepare(`${MISSION_STARTS_BY_DAY_SQL} AND ${owner.sql} GROUP BY agent_name, day`).all(...owner.params, days) as Row[];
   },
   /** Last known activity of each agent (epoch ms), missions combined.
    *  Used for the "project I am working on" sort of the agents grid: the
@@ -8310,15 +8816,15 @@ export const dbApi = {
   },
   listMissionsByTrace(traceId: string, viewer?: DbViewer | null): MissionRow[] {
     return (listMissionsByTraceStmt.all(traceId) as MissionRow[])
-      .filter((row) => rowVisible(row, viewer, 'missions'));
+      .filter((row) => missionRowVisible(row, viewer));
   },
   listTasksByTrace(traceId: string, viewer?: DbViewer | null): TaskRow[] {
     return (listTasksByTraceStmt.all(traceId) as TaskRow[])
-      .filter((row) => rowVisible(row, viewer, 'tasks'));
+      .filter((row) => taskRowVisible(row, viewer));
   },
   listMessagesByTrace(traceId: string, viewer?: DbViewer | null): AgentMessageRow[] {
     return (listMessagesByTraceStmt.all(traceId) as AgentMessageRow[])
-      .filter((row) => rowVisible(row, viewer, 'agent_messages'));
+      .filter((row) => messageRowVisible(row, viewer));
   },
   /** Close every `running` span of a mission (reap, crash, mission_complete).
    *  Returns the number of spans closed. */
@@ -8328,11 +8834,11 @@ export const dbApi = {
   },
   listChildMissions(parentId: string, viewer?: DbViewer | null): MissionRow[] {
     return (listChildMissionsStmt.all(parentId) as MissionRow[])
-      .filter((row) => rowVisible(row, viewer, 'missions'));
+      .filter((row) => missionRowVisible(row, viewer));
   },
   listMissionsByTask(taskId: string, viewer?: DbViewer | null): MissionRow[] {
     return (listMissionsByTaskStmt.all(taskId) as MissionRow[])
-      .filter((row) => rowVisible(row, viewer, 'missions'));
+      .filter((row) => missionRowVisible(row, viewer));
   },
   setMissionDocumentedAt(id: string, ts: number | null): void {
     setMissionDocumentedAtStmt.run(ts, id);
@@ -8348,7 +8854,10 @@ export const dbApi = {
   /** Highest events.id currently stored for a mission. Used to know
    *  whether an existing summary is up-to-date. Returns 0 if empty. */
   getLastEventId(missionId: string): number {
-    const row = maxEventIdForMissionStmt.get(missionId) as { n: number };
+    // A mission whose events all went to the archive still has a history.
+    const row = (maxEventIdForMissionUnionStmt
+      ? maxEventIdForMissionUnionStmt.get(missionId, missionId)
+      : maxEventIdForMissionStmt.get(missionId)) as { n: number };
     return row.n;
   },
   /** Did a turn run to its end on `backend` without reporting a session, since
@@ -8408,9 +8917,13 @@ export const dbApi = {
   getLatestInitPayload(): unknown {
     const row = db
       .prepare(
-        `SELECT payload FROM events
-         WHERE type = 'system' AND payload LIKE '%"subtype":"init"%'
-         ORDER BY id DESC LIMIT 1`,
+        // A scoped read-only mission's init lists only the server Timon wrote for it
+        // (`scopedReadOnlyLaunch`): it says nothing about the user's own servers.
+        `SELECT e.payload FROM events e LEFT JOIN missions m ON m.id = e.mission_id
+         WHERE e.type = 'system' AND e.payload LIKE '%"subtype":"init"%'
+           AND NOT (CASE WHEN COALESCE(m.source_channel, '') LIKE 'plugin:%' AND COALESCE(json_valid(m.source_meta), 0)
+             THEN COALESCE(json_type(m.source_meta, '$.timon_read_only') = 'object', 0) ELSE 0 END)
+         ORDER BY e.id DESC LIMIT 1`,
       )
       .get() as { payload: string } | undefined;
     if (!row) return null;
@@ -8493,7 +9006,7 @@ export const dbApi = {
   },
   listNotifications(opts: { archived?: boolean; limit?: number; viewer?: DbViewer | null } = {}): NotificationRow[] {
     const limit = Math.max(1, Math.min(200, opts.limit ?? 50));
-    const owner = ownerSql(opts.viewer, 'notifications');
+    const owner = notificationScopeSql(opts.viewer);
     if (owner.sql === '1=1') {
       if (opts.archived) return listAllNotificationsStmt.all(limit) as NotificationRow[];
       return listActiveNotificationsStmt.all(limit) as NotificationRow[];
@@ -8535,7 +9048,7 @@ export const dbApi = {
     return out;
   },
   getNotification(id: string, viewer?: DbViewer | null): NotificationRow | undefined {
-    return rowVisible(getNotificationStmt.get(id) as NotificationRow | undefined, viewer, 'notifications');
+    return notificationRowVisible(getNotificationStmt.get(id) as NotificationRow | undefined, viewer);
   },
   dismissNotification(id: string): boolean {
     const result = dismissNotificationStmt.run(Date.now(), id);
@@ -8579,7 +9092,7 @@ export const dbApi = {
     return listExpiredNotificationsStmt.all(now) as NotificationRow[];
   },
   listActiveNotifications(type?: NotificationType, viewer?: DbViewer | null): NotificationRow[] {
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     if (owner.sql === '1=1') {
       return (type ? listActiveByTypeStmt.all(type) : listActiveAllStmt.all()) as NotificationRow[];
     }
@@ -8594,7 +9107,7 @@ export const dbApi = {
   },
   dismissAllNotifications(type?: NotificationType, viewer?: DbViewer | null): number {
     const now = Date.now();
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     if (owner.sql === '1=1') {
       return (type ? dismissAllByTypeStmt.run(now, type) : dismissAllStmt.run(now)).changes;
     }
@@ -8814,14 +9327,14 @@ export const dbApi = {
     return listActiveByMissionTypeStmt.all(missionId, type) as NotificationRow[];
   },
   countActiveNotifications(viewer?: DbViewer | null): number {
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     if (owner.sql === '1=1') return (countActiveNotificationsStmt.get() as { n: number }).n;
     return (db.prepare(
       `SELECT COUNT(*) as n FROM notifications WHERE dismissed_at IS NULL AND ${owner.sql}`,
     ).get(...owner.params) as { n: number }).n;
   },
   countActiveByType(viewer?: DbViewer | null): Record<NotificationType, number> {
-    const owner = ownerSql(viewer, 'notifications');
+    const owner = notificationScopeSql(viewer);
     const rows = (owner.sql === '1=1'
       ? countActiveByTypeStmt.all()
       : db.prepare(
@@ -9046,10 +9559,9 @@ export const dbApi = {
     return row;
   },
   getMessage(id: string, viewer?: DbViewer | null): AgentMessageRow | undefined {
-    return rowVisible(
+    return messageRowVisible(
       db.prepare(`SELECT * FROM agent_messages WHERE id = ?`).get(id) as AgentMessageRow | undefined,
       viewer,
-      'agent_messages',
     );
   },
   listInbox(
@@ -9057,7 +9569,7 @@ export const dbApi = {
     opts: { status?: MessageStatus; fromAgent?: string; limit?: number; viewer?: DbViewer | null } = {},
   ): AgentMessageRow[] {
     const limit = opts.limit ?? 50;
-    const owner = ownerSql(opts.viewer, 'agent_messages');
+    const owner = messageScopeSql(opts.viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     if (opts.status && opts.fromAgent) {
@@ -9122,7 +9634,7 @@ export const dbApi = {
   /** Inbox across ALL agents (recipient-agnostic) — powers the "ALL" view. */
   listAllInbox(opts: { status?: MessageStatus; limit?: number; viewer?: DbViewer | null } = {}): AgentMessageRow[] {
     const limit = opts.limit ?? 200;
-    const owner = ownerSql(opts.viewer, 'agent_messages');
+    const owner = messageScopeSql(opts.viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     if (opts.status) {
@@ -9137,12 +9649,11 @@ export const dbApi = {
   },
   pickMessage(id: string, viewer?: DbViewer | null): AgentMessageRow | null {
     const tx = db.transaction((mid: string) => {
-      const row = rowVisible(
+      const row = messageRowVisible(
         db.prepare(
           `SELECT * FROM agent_messages WHERE id = ? AND status = 'pending'`,
         ).get(mid) as AgentMessageRow | undefined,
         viewer,
-        'agent_messages',
       );
       if (!row) return null;
       db.prepare(`UPDATE agent_messages SET status = 'picked', picked_at = ? WHERE id = ?`).run(Date.now(), mid);
@@ -9154,8 +9665,22 @@ export const dbApi = {
     });
     return tx(id);
   },
+  /** The caller read the end state of child `childId` itself (`mission_wait`):
+   *  take its still-pending `mission_complete` return addressed to `toMission`
+   *  out of delivery, so it is neither re-injected nor counted by the wake
+   *  fallback. Returns how many were picked. */
+  pickMissionReturnRead(childId: string, toMission: string): number {
+    const rows = db.prepare(
+      `SELECT id FROM agent_messages
+        WHERE from_mission = ? AND to_mission = ? AND status = 'pending' AND kind = 'notification'
+          AND json_extract(payload, '$.kind') = 'mission_complete'`,
+    ).all(childId, toMission) as { id: string }[];
+    let n = 0;
+    for (const r of rows) if (dbApi.pickMessage(r.id)) n++;
+    return n;
+  },
   listMessagesForMission(missionId: string, limit = 100, viewer?: DbViewer | null): AgentMessageRow[] {
-    const owner = ownerSql(viewer, 'agent_messages');
+    const owner = messageScopeSql(viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     return db.prepare(
@@ -9261,8 +9786,8 @@ export const dbApi = {
     const now = Date.now();
     const todayMs = new Date().setHours(0, 0, 0, 0);
     const h24Ago = now - 86400_000;
-    const missionOwner = ownerSql(viewer, 'missions', 'm.owner_user_id');
-    const taskOwner = ownerSql(viewer, 'tasks');
+    const missionOwner = missionScopeSql(viewer, 'm.');
+    const taskOwner = taskScopeSql(viewer);
     const scopedMissions = missionOwner.sql !== '1=1';
     const scopedTasks = taskOwner.sql !== '1=1';
 
@@ -9339,6 +9864,13 @@ export const dbApi = {
   setProjectCreatedBy(slug: string, origin: string): void {
     db.prepare(`UPDATE projects SET created_by = ? WHERE slug = ?`).run(origin, slug);
   },
+  /** The one door for `owner_user_id`, set once at registration: an account
+   *  that exists, never a body field, never moved afterwards. False = refused. */
+  setProjectOwner(slug: string, userId: string): boolean {
+    if (!this.getUserById(userId)) return false;
+    return db.prepare(`UPDATE projects SET owner_user_id = ? WHERE slug = ? AND owner_user_id IS NULL`)
+      .run(userId, slug).changes > 0;
+  },
   /** The one door for `integration`: `upsertProject` never writes it, so a
    *  meta edit cannot clear or forge the setting. False = no such project. */
   setProjectIntegration(slug: string, json: string | null): boolean {
@@ -9362,7 +9894,7 @@ export const dbApi = {
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms' | 'owner_user_id'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);
@@ -9537,8 +10069,8 @@ export const dbApi = {
   },
   /** Cross-cutting DB search (FTS5 rules + learnings LIKE), deduplicated.
    *  Replaces the file scan of /api/memory/search. */
-  searchMemory(query: string, limit = 40, onlySource?: string): { scope: string; id: string; file: string; kind: string; text: string }[] {
-    const out: { scope: string; id: string; file: string; kind: string; text: string }[] = [];
+  searchMemory(query: string, limit = 40, onlySource?: string): MemorySearchRow[] {
+    const out: MemorySearchRow[] = [];
     const fts = toFtsQuery(query);
     if (fts) {
       try {
@@ -9549,15 +10081,15 @@ export const dbApi = {
             WHERE f.text MATCH ? AND (r.agent IS NULL OR r.agent NOT LIKE 'trash:%')${onlySource === undefined ? '' : ' AND r.source = ?'} ORDER BY f.rank LIMIT ?`,
         ).all(...(onlySource === undefined ? [fts, limit] : [fts, onlySource, limit])) as MemoryRuleRow[];
         for (const r of rules) {
-          out.push({ scope: r.scope, id: r.project ?? r.agent ?? '(global)', file: 'rules', kind: r.kind, text: r.text });
+          out.push({ scope: r.scope, id: r.project ?? r.agent ?? '(global)', file: 'rules', kind: r.kind, text: r.text, project: r.project, agent: r.agent });
         }
       } catch { /* invalid FTS → keep just the learnings */ }
     }
     if (onlySource !== undefined) return out.slice(0, limit); // learnings belong to no plugin
     const like = `%${query.replace(/[%_\\]/g, '')}%`;
-    const learns = db.prepare(`SELECT agent, kind, text FROM learnings WHERE text LIKE ? AND (agent IS NULL OR agent NOT LIKE 'trash:%') ORDER BY ts DESC LIMIT ?`)
-      .all(like, limit) as { agent: string | null; kind: string; text: string }[];
-    for (const l of learns) out.push({ scope: 'agent', id: l.agent ?? '?', file: 'learnings', kind: l.kind, text: l.text });
+    const learns = db.prepare(`SELECT agent, project, kind, text FROM learnings WHERE text LIKE ? AND (agent IS NULL OR agent NOT LIKE 'trash:%') ORDER BY ts DESC LIMIT ?`)
+      .all(like, limit) as { agent: string | null; project: string | null; kind: string; text: string }[];
+    for (const l of learns) out.push({ scope: 'agent', id: l.agent ?? '?', file: 'learnings', kind: l.kind, text: l.text, project: l.project, agent: l.agent });
     const seen = new Set<string>();
     const dedup: typeof out = [];
     for (const h of out) {
@@ -9969,14 +10501,13 @@ export const dbApi = {
     return out;
   },
   getProjectTodo(id: number, viewer?: DbViewer | null): ProjectTodoRow | undefined {
-    return rowVisible(
+    return todoRowVisible(
       db.prepare(`SELECT * FROM project_todo WHERE id=?`).get(id) as ProjectTodoRow | undefined,
       viewer,
-      'project_todo',
     );
   },
   countOpenProjectTodo(viewer?: DbViewer | null): number {
-    const owner = ownerSql(viewer, 'project_todo');
+    const owner = todoScopeSql(viewer);
     const extra = owner.sql === '1=1' ? '' : ` AND ${owner.sql}`;
     const extraParams = owner.sql === '1=1' ? [] : owner.params;
     return (db.prepare(`SELECT COUNT(*) n FROM project_todo WHERE status='open'${extra}`).get(...extraParams) as { n: number }).n;
@@ -10484,6 +11015,40 @@ export const dbApi = {
     ).run(userId, missionId, at);
     return at;
   },
+  /**
+   * Opens a conversation to one account, read-only (`users/mission-shares.ts`
+   * decides who may). Sharing again keeps the first grant. Returns whether a
+   * row was added.
+   */
+  addMissionShare(missionId: string, userId: string, grantedBy: string, at: number = Date.now()): boolean {
+    if (!missionId || !userId || !grantedBy) throw new Error('mission_shares needs a mission, an account and a grantor');
+    return db.prepare(
+      `INSERT INTO mission_shares (mission_id, user_id, granted_by, granted_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(mission_id, user_id) DO NOTHING`,
+    ).run(missionId, userId, grantedBy, at).changes > 0;
+  },
+  /** Withdraws a share. Returns whether one existed. */
+  removeMissionShare(missionId: string, userId: string): boolean {
+    return db.prepare(`DELETE FROM mission_shares WHERE mission_id = ? AND user_id = ?`).run(missionId, userId).changes > 0;
+  },
+  /** The accounts a mission is shared with, oldest grant first. */
+  listMissionShares(missionId: string): MissionShareRow[] {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE mission_id = ? ORDER BY granted_at, user_id`,
+    ).all(missionId) as MissionShareRow[];
+  },
+  /** The share of one mission with one account, if any. */
+  getMissionShare(missionId: string, userId: string): MissionShareRow | undefined {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE mission_id = ? AND user_id = ?`,
+    ).get(missionId, userId) as MissionShareRow | undefined;
+  },
+  /** The shares an account received, newest first. */
+  listMissionSharesForUser(userId: string, limit = 200): MissionShareRow[] {
+    return db.prepare(
+      `SELECT mission_id, user_id, granted_by, granted_at FROM mission_shares WHERE user_id = ? ORDER BY granted_at DESC LIMIT ?`,
+    ).all(userId, limit) as MissionShareRow[];
+  },
   /** Both per-account stamps of a mission (`null` each when unset, or without an account). */
   missionUserState(userId: string | null | undefined, missionId: string): { archived_at: number | null; pinned_at: number | null } {
     if (!userId) return { archived_at: null, pinned_at: null };
@@ -10647,28 +11212,48 @@ export const dbApi = {
   // No accessor here ever decrypts: `value_enc` goes in and out sealed. The
   // callers that need the plaintext open it themselves, at the last moment.
 
-  /** Every secret, grants attached — the input shape of `resolveSecretsFor`. */
+  /** Every secret, grants and conditions attached — the input shape of `resolveSecretsFor`. */
   listSecrets(): SecretWithGrants[] {
     const rows = db.prepare(
-      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets ORDER BY name, id`,
+      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at FROM secrets ORDER BY name, id`,
     ).all() as SecretRow[];
-    const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref FROM secret_grants`)
+    const grants = db.prepare(`SELECT secret_id, scope_kind, scope_ref, created_at FROM secret_grants`)
       .all() as (SecretGrantRow & { secret_id: string })[];
     const bySecret = new Map<string, SecretGrantRow[]>();
     for (const g of grants) {
       const list = bySecret.get(g.secret_id) ?? [];
-      list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref });
+      list.push({ scope_kind: g.scope_kind, scope_ref: g.scope_ref, created_at: g.created_at });
       bySecret.set(g.secret_id, list);
     }
-    return rows.map((row) => ({ ...row, grants: bySecret.get(row.id) ?? [] }));
+    const conditions = db.prepare(`SELECT secret_id, kind, ref, created_at FROM secret_restrictions ORDER BY kind, ref`)
+      .all() as (SecretCondition & { secret_id: string })[];
+    const conditionsBySecret = new Map<string, SecretCondition[]>();
+    for (const c of conditions) {
+      const list = conditionsBySecret.get(c.secret_id) ?? [];
+      list.push({ kind: c.kind, ref: c.ref, created_at: c.created_at });
+      conditionsBySecret.set(c.secret_id, list);
+    }
+    return rows.map((row) => ({
+      ...row,
+      grants: bySecret.get(row.id) ?? [],
+      conditions: conditionsBySecret.get(row.id) ?? [],
+    }));
   },
 
   getSecret(id: string): SecretWithGrants | undefined {
     const row = db.prepare(
-      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at FROM secrets WHERE id=?`,
+      `SELECT id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at FROM secrets WHERE id=?`,
     ).get(id) as SecretRow | undefined;
     if (!row) return undefined;
-    return { ...row, grants: this.listSecretGrants(id) };
+    return { ...row, grants: this.listSecretGrants(id), conditions: this.listSecretConditions(id) };
+  },
+
+  /** When each secret last served a mission or the broker (ms epoch), from the journal. Never a value. */
+  secretLastUsed(): Map<string, number> {
+    const rows = db.prepare(
+      `SELECT secret_id, MAX(at) AS at FROM secret_access WHERE outcome = 'ok' AND kind IN ('inject', 'broker') GROUP BY secret_id`,
+    ).all() as { secret_id: string; at: number }[];
+    return new Map(rows.map((r) => [r.secret_id, r.at]));
   },
 
   /** `plugin:<id>` when a plugin deposited this secret, `null` for any other. Never part of `SecretRow`. */
@@ -10706,19 +11291,21 @@ export const dbApi = {
     const id = input.id ?? randomUUID();
     const at = input.at ?? Date.now();
     db.prepare(
-      `INSERT INTO secrets (id, name, value_enc, mode, broker_spec, note, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, input.name, input.value_enc, input.mode, input.broker_spec ?? null, input.note ?? null, at, at);
+      `INSERT INTO secrets (id, name, value_enc, mode, broker_spec, note, created_at, updated_at, value_set_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, input.name, input.value_enc, input.mode, input.broker_spec ?? null, input.note ?? null, at, at, at);
     // §7: unconditionally, without checking whether the ciphertext moved. Being
     // wrong here means the value just stored is the one that keeps leaking.
     invalidateRedactionCache();
     return this.getSecret(id)!;
   },
 
-  /** Partial update; `updated_at` always moves, which is what settles ties (§5.3). */
+  /** Partial update; `updated_at` always moves, which is what settles ties (§5.3).
+   *  `valueSet` says the operator wrote a new value: a rename reseals the same
+   *  value and must not make it look fresh. */
   updateSecret(
     id: string,
-    patch: { name?: string; value_enc?: string; mode?: SecretMode; broker_spec?: string | null; note?: string | null },
+    patch: { name?: string; value_enc?: string; mode?: SecretMode; broker_spec?: string | null; note?: string | null; valueSet?: boolean },
     at: number = Date.now(),
   ): SecretWithGrants | undefined {
     const before = this.getSecret(id);
@@ -10733,12 +11320,16 @@ export const dbApi = {
       patch.broker_spec !== undefined ? patch.broker_spec : before.broker_spec,
     );
     const sets: string[] = [];
-    const args: (string | null)[] = [];
+    const args: (string | number | null)[] = [];
     for (const key of ['name', 'value_enc', 'mode', 'broker_spec', 'note'] as const) {
       const value = patch[key];
       if (value === undefined) continue;
       sets.push(`${key}=?`);
       args.push(value);
+    }
+    if (patch.valueSet) {
+      sets.push('value_set_at=?');
+      args.push(at);
     }
     if (sets.length) {
       db.prepare(`UPDATE secrets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...args, at, id);
@@ -10752,6 +11343,7 @@ export const dbApi = {
   deleteSecret(id: string): boolean {
     const tx = db.transaction((secretId: string) => {
       db.prepare(`DELETE FROM secret_grants WHERE secret_id=?`).run(secretId);
+      db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=?`).run(secretId);
       return db.prepare(`DELETE FROM secrets WHERE id=?`).run(secretId).changes;
     });
     const deleted = tx(id) > 0;
@@ -10761,22 +11353,83 @@ export const dbApi = {
 
   listSecretGrants(secretId: string): SecretGrantRow[] {
     return db.prepare(
-      `SELECT scope_kind, scope_ref FROM secret_grants WHERE secret_id=? ORDER BY scope_kind, scope_ref`,
+      `SELECT scope_kind, scope_ref, created_at FROM secret_grants WHERE secret_id=? ORDER BY scope_kind, scope_ref`,
     ).all(secretId) as SecretGrantRow[];
   },
 
-  /** Idempotent: re-granting an existing scope is a no-op, not a duplicate row. */
-  addSecretGrant(secretId: string, scopeKind: SecretScopeKind, scopeRef: string | null = null): void {
-    if (!isSecretScopeKind(scopeKind)) throw new Error(`invalid secret scope: ${scopeKind}`);
+  /**
+   * Idempotent: re-granting an existing scope is a no-op, not a duplicate row.
+   * The legacy spellings are understood here, so no caller can store one:
+   * `global` is `everyone`, `agent:plugin:<id>` is `plugin:<id>`, and
+   * `backend:<id>` becomes a backend condition instead of a grant.
+   */
+  addSecretGrant(secretId: string, scopeKind: string, scopeRef: string | null = null): void {
     // A `project`/`agent` grant without a reference would name nobody, and
     // `secretScopeFor` ignores it — so refuse it here rather than store a row
     // that can never match.
-    const ref = scopeKind === 'global' ? null : (scopeRef ?? '').trim();
-    if (scopeKind !== 'global' && !ref) throw new Error(`scope ${scopeKind} requires a reference`);
+    const scope = canonicalScope(String(scopeKind), scopeRef);
+    if (!scope) {
+      const known = ['project', 'agent', 'plugin', 'backend'].includes(String(scopeKind).trim());
+      throw new Error(known ? `scope ${String(scopeKind)} requires a reference` : `invalid secret scope: ${String(scopeKind)}`);
+    }
+    if ('condition' in scope) {
+      this.addSecretCondition(secretId, scope.condition.kind, scope.condition.ref);
+      return;
+    }
     db.prepare(
-      `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref) VALUES (?, ?, ?)
+      `INSERT INTO secret_grants (secret_id, scope_kind, scope_ref, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT DO NOTHING`,
-    ).run(secretId, scopeKind, ref);
+    ).run(secretId, scope.grant.scope_kind, scope.grant.scope_ref, Date.now());
+  },
+
+  listSecretConditions(secretId: string): SecretCondition[] {
+    return db.prepare(`SELECT kind, ref, created_at FROM secret_restrictions WHERE secret_id=? ORDER BY kind, ref`)
+      .all(secretId) as SecretCondition[];
+  },
+
+  /** Idempotent. `expires_at` is single-valued: use `setSecretExpiry` to move it. */
+  addSecretCondition(secretId: string, kind: SecretConditionKind, ref: string): void {
+    if (!isSecretConditionKind(kind)) throw new Error(`invalid secret condition: ${String(kind)}`);
+    const value = String(ref ?? '').trim();
+    if (!value) throw new Error(`condition ${kind} requires a reference`);
+    if (kind === 'expires_at' && !/^\d+$/.test(value)) throw new Error('condition expires_at requires a millisecond timestamp');
+    db.prepare(`INSERT INTO secret_restrictions (secret_id, kind, ref, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+      .run(secretId, kind, value, Date.now());
+  },
+
+  /** With no `ref`, every condition of that kind. */
+  removeSecretCondition(secretId: string, kind: SecretConditionKind, ref: string | null = null): boolean {
+    const sql = ref === null
+      ? `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=?`
+      : `DELETE FROM secret_restrictions WHERE secret_id=? AND kind=? AND ref=?`;
+    const removed = db.prepare(sql).run(...(ref === null ? [secretId, kind] : [secretId, kind, ref])).changes > 0;
+    if (removed) this.markSecretOpened(secretId);
+    return removed;
+  },
+
+  /**
+   * Lifting a condition (a backend reservation, an expiry) widens who receives
+   * the secret, which is an opening like a new grant. It is recorded by moving
+   * the date of the secret's grants to now, rather than in a column of its own:
+   * "when did the audience last open" then stays ONE value per grant, read the
+   * same way for a new grant and for a lifted condition, and a later reader
+   * never has to compare two kinds of dates. The cost is prudent, not wrong: a
+   * grant that was already effective is dated as newly opened (a false alarm
+   * for a mission started in between), never as older than it is.
+   */
+  markSecretOpened(secretId: string, at: number = Date.now()): void {
+    db.prepare(`UPDATE secret_grants SET created_at=? WHERE secret_id=?`).run(at, secretId);
+  },
+
+  /** Replace the expiry of a secret (ms epoch), or lift it with `null`. */
+  setSecretExpiry(secretId: string, at: number | null): void {
+    db.transaction(() => {
+      const previous = db.prepare(`SELECT ref FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).get(secretId) as { ref: string } | undefined;
+      db.prepare(`DELETE FROM secret_restrictions WHERE secret_id=? AND kind='expires_at'`).run(secretId);
+      if (at !== null) this.addSecretCondition(secretId, 'expires_at', String(Math.trunc(at)));
+      // Lifting the expiry or pushing it later widens the access: an opening.
+      if (previous && (at === null || Math.trunc(at) > Number(previous.ref))) this.markSecretOpened(secretId);
+    })();
   },
 
   /**
@@ -10808,12 +11461,15 @@ export const dbApi = {
     return replaced;
   },
 
-  removeSecretGrant(secretId: string, scopeKind: SecretScopeKind, scopeRef: string | null = null): boolean {
-    const ref = scopeKind === 'global' ? null : scopeRef;
+  removeSecretGrant(secretId: string, scopeKind: string, scopeRef: string | null = null): boolean {
+    const scope = canonicalScope(String(scopeKind), scopeRef);
+    if (!scope) return false;
+    if ('condition' in scope) return this.removeSecretCondition(secretId, scope.condition.kind, scope.condition.ref);
+    const ref = scope.grant.scope_ref;
     const sql = ref === null
       ? `DELETE FROM secret_grants WHERE secret_id=? AND scope_kind=? AND scope_ref IS NULL`
       : `DELETE FROM secret_grants WHERE secret_id=? AND scope_kind=? AND scope_ref=?`;
-    const args = ref === null ? [secretId, scopeKind] : [secretId, scopeKind, ref];
+    const args = ref === null ? [secretId, scope.grant.scope_kind] : [secretId, scope.grant.scope_kind, ref];
     return db.prepare(sql).run(...args).changes > 0;
   },
 
@@ -10826,7 +11482,7 @@ export const dbApi = {
     return db.prepare(`DELETE FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref = ?`).run(agent).changes;
   },
 
-  /** The distinct names agent-scope grants point at, plugin addresses included. */
+  /** The distinct names agent-scope grants point at. */
   listSecretGrantAgents(): string[] {
     return (db.prepare(`SELECT DISTINCT scope_ref FROM secret_grants WHERE scope_kind = 'agent' AND scope_ref IS NOT NULL`)
       .all() as Array<{ scope_ref: string }>).map((r) => r.scope_ref);
@@ -10891,6 +11547,14 @@ export const dbApi = {
       `SELECT id, secret_id, name, mission_id, agent, at, kind, outcome, detail
          FROM secret_access WHERE secret_id=? ORDER BY at DESC, id DESC LIMIT ?`,
     ).all(secretId, Math.max(1, Math.min(limit, 1000))) as SecretAccessRow[];
+  },
+
+  /** The journal of one mission, oldest first — what `GET /api/secrets/missions/:id/access` serves. */
+  listSecretAccessForMission(missionId: string, limit = 500): SecretAccessRow[] {
+    return db.prepare(
+      `SELECT id, secret_id, name, mission_id, agent, at, kind, outcome, detail
+         FROM secret_access WHERE mission_id=? ORDER BY at ASC, id ASC LIMIT ?`,
+    ).all(missionId, Math.max(1, Math.min(limit, 2000))) as SecretAccessRow[];
   },
 
   /**
@@ -11308,11 +11972,14 @@ export const dbApi = {
   /**
    * Drop every live cookie and API token for this account. A disabled
    * (or reset) user must lose access on the next request, not at the
-   * next login — there is no auth cache (`docs/MULTI-USER.md` §12).
+   * next login — there is no auth cache (`docs/MULTI-USER.md` §12). The
+   * streams and shells already open with them close now too: they were
+   * authenticated once, at their opening (`users/live-connections.ts`).
    */
   revokeUserAccess(userId: string): { sessions: number; tokens: number } {
     const sessions = this.deleteSessionsForUser(userId);
     const tokens = this.revokeApiTokensForUser(userId);
+    closeUserConnections(userId);
     return { sessions, tokens };
   },
 
@@ -11383,15 +12050,21 @@ export const dbApi = {
       const mission = getMissionStmt.get(token.mission_id) as { status: string } | undefined;
       if (!mission || mission.status !== 'running') return undefined;
     }
+    // A mission another machine caused reads and notifies, whoever owns it: any
+    // work it could create would run later, here, outside its remote mark.
+    const remote = token.mission_id ? resolveMissionRemoteOrigin(token.mission_id) !== null : false;
+    const capped = (live: LiveApiToken): LiveApiToken => (remote
+      ? { ...live, isSuperadmin: false, permissions: capRemoteMissionPermissions(live.permissions) }
+      : live);
     const asMissionActor = (user: UserRow): LiveApiToken => {
       const developer = isDeveloperAccount(user);
-      return {
+      return capped({
         token,
         user,
         actorId: user.id,
         isSuperadmin: developer,
         permissions: developer ? ['*'] : intersectMissionTokenPermissions(user, this.listPermissionsForUser(user.id)),
-      };
+      });
     };
     if (token.user_id) {
       const user = this.getUserById(token.user_id);
@@ -11410,6 +12083,10 @@ export const dbApi = {
       return { token, user, actorId: user.id, isSuperadmin: user.is_superadmin };
     }
     const actorId = token.scope.startsWith('plugin:') ? token.scope : 'system';
+    // A plugin disabled, unlicensed or not mounted yet acts through nobody:
+    // the job mission it left running loses Timon's API at once, even before
+    // the first account, where it would otherwise hold every right (TODO #1378).
+    if (token.scope.startsWith('plugin:') && !pluginActive(token.scope.slice('plugin:'.length))) return undefined;
     if (token.mission_id) {
       // A `system`-scope token was minted while the mission had no active owner.
       // Resolve the owner by lineage first so a fork/child of an owned mission
@@ -11425,8 +12102,8 @@ export const dbApi = {
       // every request, but as an agent's token — never a person (no Allow on a
       // card) nor the operator (no first-account setup). The first account
       // closes it: an unattributed mission falls back to no grant.
-      if (this.countUsers() === 0) return { token, user: null, actorId, isSuperadmin: true, permissions: ['*'] };
-      return { token, user: null, actorId, isSuperadmin: false, permissions: [] };
+      if (this.countUsers() === 0) return capped({ token, user: null, actorId, isSuperadmin: true, permissions: ['*'] });
+      return capped({ token, user: null, actorId, isSuperadmin: false, permissions: [] });
     }
     return { token, user: null, actorId, isSuperadmin: false };
   },
@@ -11484,12 +12161,16 @@ export const dbApi = {
     target?: string | null;
     ip?: string | null;
     at?: number;
+    /** Validated by the caller (`AuditOperationId`). */
+    operationId?: string | null;
+    /** Already encoded and checked by `encodeAuditDetail`. */
+    detail?: string | null;
   }): AuditLogRow {
     if (!input.action.trim()) throw new Error('action is required');
     const id = randomUUID();
     const at = input.at ?? Date.now();
     db.prepare(
-      `INSERT INTO audit_log (id, user_id, actor, action, target, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_log (id, user_id, actor, action, target, at, ip, operation_id, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.userId ?? null,
@@ -11498,6 +12179,8 @@ export const dbApi = {
       input.target ?? null,
       at,
       input.ip ?? null,
+      input.operationId ?? null,
+      input.detail ?? null,
     );
     return this.getAuditLogById(id)!;
   },
@@ -11506,10 +12189,15 @@ export const dbApi = {
     return db.prepare(`SELECT * FROM audit_log WHERE id = ?`).get(id) as AuditLogRow | undefined;
   },
 
-  listAuditLog(limit = 200): AuditLogRow[] {
+  /** Newest first; `operationId` / `target` narrow the lines before the limit applies. */
+  listAuditLog(limit = 200, filter: { operationId?: string; target?: string } = {}): AuditLogRow[] {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (filter.operationId !== undefined) { where.push('operation_id = ?'); args.push(filter.operationId); }
+    if (filter.target !== undefined) { where.push('target = ?'); args.push(filter.target); }
     return db.prepare(
-      `SELECT * FROM audit_log ORDER BY at DESC, id DESC LIMIT ?`,
-    ).all(Math.max(1, Math.min(limit, 1000))) as AuditLogRow[];
+      `SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT ?`,
+    ).all(...args, Math.max(1, Math.min(limit, 1000))) as AuditLogRow[];
   },
 };
 

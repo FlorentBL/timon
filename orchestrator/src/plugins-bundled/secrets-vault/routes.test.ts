@@ -42,10 +42,13 @@ const base = `http://127.0.0.1:${port}`;
 
 test.after(() => { server.close(); });
 
-async function call(method: string, path: string, payload?: unknown): Promise<{ status: number; text: string }> {
+async function call(method: string, path: string, payload?: unknown, mission?: string): Promise<{ status: number; text: string }> {
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json',
+      ...(mission ? { 'x-timon-mission': mission } : {}),
+    },
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
   });
   return { status: res.status, text: await res.text() };
@@ -230,6 +233,22 @@ test('an unknown identity is a 404, a denied host a 403 — and neither leaks a 
   assert.equal(JSON.parse(denied.text).code, 'host-denied');
 });
 
+test('a mission named only by header cannot authorize file uploads', async () => {
+  brokered('ROUTE_UPLOAD');
+  dbApi.createMission('m-claimed-upload', 'upload.agent', 'upload');
+  const args = { identity: 'ROUTE_UPLOAD', method: 'POST', path: '/cover' };
+  for (const upload of [
+    { multipart: { files: { file: 'cover.webp' } } },
+    { body: { imageBase64: { $file_base64: 'cover.webp' } } },
+  ]) {
+    const result = await call('POST', '/api/secrets/broker/http', { ...args, ...upload }, 'm-claimed-upload');
+    assert.equal(result.status, 403, result.text);
+    assert.equal(JSON.parse(result.text).code, 'file-denied');
+  }
+  const invalid = await call('POST', '/api/secrets/broker/http', { ...args, multipart: { files: { file: 123 } } });
+  assert.equal(invalid.status, 400);
+});
+
 test('the journal route serves the facts of use, never a value', async () => {
   const secret = brokered('ROUTE_JOURNAL');
   dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, mission_id: 'm-1', agent: 'a.coder', kind: 'broker', outcome: 'ok' });
@@ -241,6 +260,21 @@ test('the journal route serves the facts of use, never a value', async () => {
   const { access } = JSON.parse(r.text) as { access: { outcome: string; kind: string }[] };
   assert.equal(access.length, 2);
   assert.deepEqual(access.map((a) => a.outcome).sort(), ['denied', 'ok']);
+});
+
+test('the listing says when each secret was last used, from successful uses only', async () => {
+  const secret = brokered('ROUTE_LAST_USED');
+  const unused = brokered('ROUTE_NEVER_USED');
+  dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, kind: 'broker', outcome: 'ok', at: 1_000 });
+  dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, kind: 'inject', outcome: 'denied', at: 9_000 });
+  dbApi.recordSecretAccess({ secret_id: secret.id, name: secret.name, kind: 'reveal', outcome: 'ok', at: 8_000 });
+
+  const r = await call('GET', '/api/secrets');
+  assert.equal(r.status, 200);
+  assertNoValue(r.text, 'GET /api/secrets');
+  const { secrets } = JSON.parse(r.text) as { secrets: { id: string; last_used_at: number | null }[] };
+  assert.equal(secrets.find((s) => s.id === secret.id)?.last_used_at, 1_000, 'a refusal and a reveal are not a use');
+  assert.equal(secrets.find((s) => s.id === unused.id)?.last_used_at, null);
 });
 
 test('the journal of an unknown id is an empty list, not a 500', async () => {
@@ -284,4 +318,26 @@ test('the vault is an optional module, so its switch is live in the gallery', as
 test('DELETE removes the row', async () => {
   assert.equal((await call('DELETE', `/api/secrets/${id}`)).status, 200);
   assert.equal((await call('GET', `/api/secrets/${id}`)).status, 404);
+});
+
+test('broker mode with a backend condition is refused with secret_broker_backend_condition, on every route', async () => {
+  const spec = { type: 'http', hosts: ['api.example.com'], inject: { kind: 'header', name: 'Authorization', template: 'Bearer {{value}}' } };
+  const refused = (r: { status: number; text: string }, where: string) => {
+    assert.equal(r.status, 400, `${where}: ${r.text}`);
+    const parsed = JSON.parse(r.text) as { code?: string; error?: string; message?: string };
+    assert.equal(parsed.code ?? parsed.error, 'secret_broker_backend_condition', where);
+    assertNoValue(r.text, where);
+  };
+
+  refused(await call('POST', '/api/secrets', { name: 'BBC_CREATE', value: VALUE, mode: 'broker', broker_spec: spec, conditions: [{ kind: 'backend', ref: 'codex' }] }), 'POST');
+  assert.equal(dbApi.listSecrets().some((s) => s.name === 'BBC_CREATE'), false);
+
+  const inject = JSON.parse((await call('POST', '/api/secrets', { name: 'BBC_INJECT', value: VALUE, conditions: [{ kind: 'backend', ref: 'codex' }] })).text) as { id: string };
+  refused(await call('PUT', `/api/secrets/${inject.id}`, { mode: 'broker', broker_spec: spec }), 'PUT to broker');
+
+  const broker = JSON.parse((await call('POST', '/api/secrets', { name: 'BBC_BROKER', value: VALUE, mode: 'broker', broker_spec: spec })).text) as { id: string };
+  refused(await call('PUT', `/api/secrets/${broker.id}`, { conditions: [{ kind: 'backend', ref: 'codex' }] }), 'PUT conditions');
+  refused(await call('POST', `/api/secrets/${broker.id}/conditions`, { kind: 'backend', ref: 'codex' }), 'POST conditions');
+  refused(await call('POST', `/api/secrets/${broker.id}/grants`, { scope: 'backend:codex' }), 'POST legacy backend grant');
+  assert.deepEqual(dbApi.getSecret(broker.id)!.conditions, []);
 });

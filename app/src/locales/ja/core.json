@@ -2264,6 +2264,7 @@
       "title": "チャットの外観",
       "flatBubbles": "フラットな吹き出し (枠線なし)",
       "flatInput": "フラットな入力欄 (枠線なし)",
+      "showTitle": "会話のタイトル",
       "toolCalls": "ツール呼び出し",
       "enterWhileWorking": "エージェントの作業中に Enter を押したとき",
       "enterWhileWorkingMode": {
@@ -2755,22 +2756,20 @@
   },
   "secretsPage": {
     "title": "シークレット",
-    "subtitle": "API キーとトークン。保存時に暗号化され、許可した場所でのみエージェントに渡されます。",
-    "writeOnlyNotice": "保存した値は既定では表示されません。再度読むには「表示」を使い (アカウントのパスワードが必要)、変更するには置き換えてください。",
-    "new": "新しいシークレット",
-    "refresh": "更新",
-    "empty": "シークレットはまだありません。デーモンは引き続き ~/.timon/secrets.env を読み込みますが、エージェントに限定されたものはありません。",
+    "new": "新規",
+    "empty": "シークレットはまだありません。作成して、必要なエージェントに公開してください。",
+    "noMatch": "一致するシークレットはありません。",
+    "gone": "{name} という名前のシークレットはありません。",
     "saved": "シークレットを保存しました。",
     "confirmDelete": "{name} を削除しますか？これを使っているエージェントはアクセスを失います。",
-    "configured": "設定済み",
+    "confirmDeleteValue": "{name} のこの値を削除しますか？",
     "notConfigured": "未設定",
-    "daemonOnly": "デーモンのみ",
-    "updatedAt": "{date} に更新",
-    "edit": "編集",
-    "delete": "削除",
-    "editTitle": "シークレットを編集",
     "newTitle": "新しいシークレット",
-    "keepValue": "保存済みの値を維持",
+    "newHint": "プロジェクト、エージェント、プラグインに公開するまで、誰も受け取りません。",
+    "create": "作成",
+    "replace": "置き換え",
+    "replaceValue": "値を置き換える",
+    "replaceTitle": "{name} の値を置き換える",
     "reveal": {
       "title": "{name} を表示",
       "askPassword": "このシークレットを表示するには、アカウントのパスワードを確認してください。",
@@ -2789,60 +2788,31 @@
       "close": "閉じる",
       "button": "表示"
     },
-    "search": "シークレットを検索",
-    "filterProject": "プロジェクトで絞り込む",
-    "filterProjectHint": "このプロジェクトがアクセスできるシークレットのみ: グローバルなものと、プロジェクトに付与されたもの。",
-    "allProjects": "すべてのプロジェクト",
-    "noMatch": "一致するシークレットはありません。",
-    "valueHidden": "保存済み、表示されません。",
-    "replace": "置き換え",
-    "grantsHint": "スコープは加算されます。スコープがない場合、シークレットはデーモンにとどまり、どのエージェントにも渡されません。グローバルはすべてのエージェントに届きますが、プラグインには届きません: プラグインが受け取るのは、名前を指定して付与されたシークレットだけです。",
-    "backendReservationHint": "「バックエンドのみ」は対象を増やすのではなく、キーを絞り込みます: そのバックエンドのプロセスにだけ入り、他のバックエンド、エージェントのツール、プラグインには入りません。他のスコープは、そのどのミッションが受け取るかを指定します。指定がなければすべてです。これを外すと、それらのスコープが指定するすべてのミッションに、どのバックエンドでもキーが開放されます。",
-    "removeGrant": "このスコープを削除",
-    "addGrant": "スコープを追加",
-    "noScopeRef": "利用可能なものはありません",
-    "pluginGrant": {
-      "title": "プラグインにシークレットを付与",
-      "ask": "プラグイン {plugin} にシークレット {name} を渡しますか？",
-      "inject": "プラグインはその値を読み取れるようになります。受け取るのはこのプラグインだけで、グローバルな共有はプラグインに届きません。",
-      "broker": "プラグインは値を見ることなく、それを使って {hosts} を呼び出せるようになります。呼び出しには、マニフェストの http:outbound 権限と、pluginPolicy.http.allow または pluginPolicy.http.byPlugin で開放されたホストも必要です。",
-      "revoke": "シークレットのエディターからいつでも取り消せます。",
-      "missing": "保管庫に {name} という名前のシークレットはありません。作成してから、エディターでプラグインに付与してください。",
-      "already": "プラグイン {plugin} はすでに {name} を受け取っています。",
-      "choose": "{name} という名前のシークレットが複数あります。付与するものを選んでください:",
-      "grant": "付与",
-      "done": "{name} を {plugin} に付与しました。"
-    },
     "field": {
       "name": "名前",
       "nameHint": "環境変数の識別子: 大文字、数字、アンダースコアで、英字から始まります。",
       "value": "値",
       "valuePlaceholder": "値を貼り付け",
-      "mode": "モード",
-      "grants": "スコープ",
       "note": "メモ",
-      "brokerPreset": "デーモンによるこのシークレットの使い方",
+      "brokerPreset": "Timon によるこのシークレットの使い方",
       "brokerHosts": "許可するホスト",
-      "brokerHostsHint": "1 行に 1 つのホスト名。必須です: 許可リストがないと、どのエージェントでもデーモンにキーをどこへでも送らせることができてしまいます。正確なホスト名または .domain のサフィックスで、スキームやパスは不要です。",
+      "brokerHostsHint": "1 行に 1 つのホスト名。必須です: 許可リストがないと、どのエージェントでも Timon にキーをどこへでも送らせることができてしまいます。正確なホスト名または .domain のサフィックスで、スキームやパスは不要です。",
       "brokerHeader": "ヘッダー名",
-      "brokerQuery": "クエリパラメーター名",
-      "brokerTemplate": "ヘッダーの値",
-      "brokerTemplateHint": "'{{value}}' の位置に、デーモン内で保存済みのシークレットが代入されます。"
+      "brokerJson": "仕様 (JSON)"
     },
-    "scope": {
-      "global": "グローバル",
-      "project": "プロジェクト",
-      "agent": "エージェント",
-      "plugin": "プラグイン",
-      "backend": "バックエンドのみ"
+    "brokerSpecKept": "ブローカーの設定は保存済みのまま維持されます。",
+    "brokerSpecEdit": "変更する",
+    "brokerPreset": {
+      "bearer": "Bearer トークン",
+      "header": "カスタムヘッダー",
+      "git": "GitHub (git)",
+      "advanced": "カスタムテンプレート"
     },
-    "mode": {
-      "inject": "注入",
-      "broker": "ブローカー"
-    },
-    "modeHint": {
-      "inject": "エージェントは環境変数でキーを受け取ります。",
-      "broker": "エージェントは呼び出しの結果だけを受け取り、キーは受け取りません。"
+    "brokerPresetHint": {
+      "bearer": "Authorization ヘッダーとして送信: Bearer と保存済みの値。",
+      "header": "指定した名前のヘッダーとして送信し、保存済みの値だけを内容にします。",
+      "git": "Timon がミッションのワークツリー内で git の認証プロトコルに応答します。",
+      "advanced": "仕様を直接編集します: 種類、ホスト、値の挿入方法。"
     },
     "error": {
       "name": "無効な名前です: 大文字、数字、アンダースコアのみで、英字から始めてください。",
@@ -2850,25 +2820,103 @@
       "brokerHosts": "ブローカーには少なくとも 1 つの許可ホストが必要です。",
       "brokerHostFormat": "ホストはホスト名だけで指定します: スキーム、ポート、パス、ワイルドカードは不可です。",
       "brokerHeader": "ヘッダー名は必須です。",
-      "brokerQuery": "クエリパラメーター名は必須です。",
       "brokerTemplate": "ヘッダーの値には '{{value}}' を含める必要があります。",
-      "brokerReserved": "ブローカー方式のシークレットはバックエンドに限定できません: どのリクエストも使えなくなります。バックエンドのスコープを外すか、注入に切り替えてください。"
+      "brokerJson": "このJSONは有効なブローカー仕様ではありません。"
     },
-    "brokerSpecKept": "ブローカーの設定は保存済みのまま維持されます。",
-    "brokerSpecEdit": "変更する",
-    "brokerPreset": {
-      "bearer": "Bearer トークン",
-      "header": "カスタムヘッダー",
-      "query": "クエリパラメーター",
-      "git": "Git の認証情報",
-      "advanced": "カスタムテンプレート"
+    "pluginGrant": {
+      "title": "プラグインにシークレットを付与",
+      "broker": "プラグインは値を見ることなく、それを使って {hosts} を呼び出せるようになります。呼び出しには、マニフェストの http:outbound 権限と、pluginPolicy.http.allow または pluginPolicy.http.byPlugin で開放されたホストも必要です。",
+      "choose": "{name} という名前のシークレットが複数あります。付与するものを選んでください:",
+      "grant": "付与",
+      "ask": "{name} を {plugin} に公開しますか？",
+      "already": "{plugin} はすでに {name} を受け取っています。",
+      "done": "{name} を {plugin} に公開しました。",
+      "inject": "プラグインは値を読み取れます。受け取るのはこのプラグインだけです。全エージェントへの公開はプラグインには届きません。",
+      "revoke": "シークレットの詳細からいつでも取り消せます。",
+      "missing": "金庫に {name} というシークレットはありません。作成してから、その詳細でプラグインに公開してください。"
     },
-    "brokerPresetHint": {
-      "bearer": "Authorization ヘッダーとして送信: Bearer と保存済みの値。",
-      "header": "指定した名前のヘッダーとして送信し、保存済みの値だけを内容にします。",
-      "query": "指定した名前のクエリパラメーターとして送信します。それでもエージェントが値を見ることはありません。",
-      "git": "デーモンがミッションのワークツリー内で git の認証プロトコルに応答します。",
-      "advanced": "ヘッダー名と置換テンプレートを自分で書きます。"
+    "phrase": {
+      "everyone": "すべてのエージェント",
+      "daemonOnly": "Timonのみ",
+      "theAgents": "エージェント",
+      "withOwnValue": "{base} · {who} には別の値",
+      "withOwnValues": "{base} · 別の値 {count} 件",
+      "usedByTimonFor": "Timonが{who}のために使用",
+      "reservedFor": "{backend} バックエンドの認証情報専用（エージェントの環境には入りません）",
+      "unusable": "使用できません：ブローカー経由ですが、{backend} バックエンドの認証情報専用です",
+      "neverShown": "表示されません",
+      "until": "{date} まで",
+      "expiredOn": "{date} に期限切れ"
+    },
+    "summary": {
+      "general": "すべてのエージェントが共通の値を受け取ります。",
+      "apartAndGeneral": "{who} には専用の値。それ以外のエージェントは共通の値を受け取ります。",
+      "apartOnly": "受け取り先: {who}。ほかのエージェントは受け取りません。",
+      "nobody": "誰も受け取りません。Timonだけが保持しています。",
+      "onBackend": "{backend} バックエンドの認証情報専用です。エージェントの環境には入りません。",
+      "unusable": "使用できません：Timon はブローカー経由で呼び出しますが、ブローカーはバックエンド専用のシークレット（{backend}）を提供しません。バックエンド条件を外すか、環境変数として使ってください。",
+      "until": "{date} まで。",
+      "expired": "{date} から配布されていません。"
+    },
+    "usage": {
+      "inject": "環境変数",
+      "injectHint": "エージェントは自分の環境で値を受け取ります。",
+      "broker": "Timonが使用、表示されません",
+      "brokerHint": "Timonがエージェントの代わりに、これらのホストにだけ呼び出しを行います。",
+      "variable": "変数名:"
+    },
+    "brokerAdvanced": "詳細モード (JSON)",
+    "brokerSimple": "テンプレートに戻る",
+    "recipient": {
+      "everyone": "すべてのエージェント",
+      "project": "プロジェクト",
+      "agent": "エージェント",
+      "plugin": "プラグイン",
+      "projectNamed": "プロジェクト {name}",
+      "agentNamed": "エージェント {name}",
+      "pluginNamed": "プラグイン {name}",
+      "theProject": "プロジェクト {name}",
+      "theAgent": "エージェント {name}",
+      "thePlugin": "プラグイン {name}",
+      "kindLabel": "公開先",
+      "refLabel": "対象",
+      "none": "選択肢がありません"
+    },
+    "access": {
+      "receivedBy": "受け取り先",
+      "remove": "削除",
+      "addRecipient": "追加",
+      "deleteValue": "この値を削除"
+    },
+    "apart": {
+      "title": "別の値",
+      "hint": "同じ名前 {name} で、特定の公開先専用の値です。",
+      "add": "値を追加"
+    },
+    "condition": {
+      "addTitle": "条件を追加",
+      "extendTitle": "延長",
+      "backendKind": "バックエンドの認証情報専用",
+      "expiryKind": "日付まで",
+      "backendHint": "このバックエンド自身のプロセスだけが、プロファイルの認証情報を通じて受け取ります。エージェントの環境には入らず、ブローカーも提供しません。",
+      "expiryHint": "この日を過ぎると、誰も受け取りません。",
+      "forValue": "対象の値",
+      "add": "追加",
+      "extend": "延長"
+    },
+    "history": {
+      "empty": "このシークレットはまだ誰にも受け取られても使われてもいません。",
+      "denied": "拒否",
+      "mission": "ミッション",
+      "kind": {
+        "inject": "環境で受け取り",
+        "broker": "Timonによる呼び出し",
+        "reveal": "値を表示",
+        "create": "作成",
+        "request": "要求",
+        "erase": "消去",
+        "fill": "ブラウザで入力"
+      }
     }
   },
   "pluginsPage": {

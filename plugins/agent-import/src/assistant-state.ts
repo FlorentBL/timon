@@ -131,24 +131,28 @@ const KNOWN_CODES: ReadonlySet<AgentImportErrorCode> = new Set<AgentImportErrorC
   'too_many', 'not_found', 'archive_changed', 'already_installed', 'invalid_manifest', 'not_implemented', 'internal',
 ]);
 
-const HERMES_CODES: ReadonlySet<string> = new Set(['not_found', 'too_large', 'archive_changed']);
+/** The codes of a route that reads a folder rather than a sent archive. */
+const FOLDER_CODES: ReadonlySet<string> = new Set(['not_found', 'too_large', 'archive_changed']);
 
 /**
  * What a failed call reads like. `step` tells a refused upload apart: an app
  * older than its binary relay to plugin routes (TODO #804) refuses a zip with
  * `invalid JSON body` before the daemon sees it, which is a missing piece of
- * that app, not a bad file. `hermes/stage` reads a folder of the daemon's
- * machine, not a sent archive: its codes get their own words.
+ * that app, not a bad file. `hermes/stage` and `folder/stage` read a folder
+ * of the daemon's machine, not a sent archive: their codes get their own words.
  */
 export function failureOf(
-  step: 'stage' | 'hermes/stage' | 'preview' | 'apply' | 'discard',
+  step: 'stage' | 'hermes/stage' | 'folder/stage' | 'preview' | 'apply' | 'discard',
   status: number,
   body: unknown,
 ): ImportFailure {
   const record = body !== null && typeof body === 'object' ? body as Record<string, unknown> : {};
   const code = typeof record.code === 'string' ? record.code : '';
   const error = typeof record.error === 'string' ? record.error : '';
-  if (step === 'hermes/stage' && HERMES_CODES.has(code)) return { key: `errors.hermes.${code}` };
+  if (step === 'hermes/stage' && FOLDER_CODES.has(code)) return { key: `errors.hermes.${code}` };
+  if (step === 'folder/stage' && FOLDER_CODES.has(code)) return { key: `errors.folder.${code}` };
+  // Reading the daemon's disk is a superadmin's gesture: the zip way stays open to everyone.
+  if (step === 'folder/stage' && code === 'forbidden') return { key: 'errors.folder.forbidden' };
   if (step === 'stage' && status === 400 && error === 'invalid JSON body') return { key: 'errors.uploadUnavailable' };
   if (KNOWN_CODES.has(code as AgentImportErrorCode)) {
     if (code === 'too_large') return { key: 'errors.too_large', vars: { size: UPLOAD_MAX_BYTES / (1024 * 1024) } };

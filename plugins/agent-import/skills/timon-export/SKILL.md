@@ -1,6 +1,6 @@
 ---
 name: timon-export
-description: Export your agents (Hermes profiles, Grok Bot Bots and groups, or yourself) into one zip that Timon imports. Use when the user asks to export their agents for Timon, to move their agents to Timon, or to make a Timon agent archive.
+description: Export your agents (Hermes profiles, Grok Bot Bots and groups, agents kept as plain files, or yourself) into a zip that Timon imports. Use when the user asks to export their agents for Timon, to move their agents to Timon, or to make a Timon agent archive.
 ---
 
 # Export agents for Timon
@@ -81,10 +81,33 @@ Export yourself: your name, your role or title, your identity and
 instructions, what you remember about the user, your text skills, your
 scheduled tasks and your MCP servers.
 
+### In a tool that keeps its agents as files
+
+Some tools keep each agent as a plain file, which Timon reads as it is:
+
+- **Markdown agent files**: one `.md` file per agent, starting with a YAML
+  header that holds at least `name` and `description`, the agent's
+  instructions below it.
+- **Agent definitions in YAML**: an `agents.yaml` (or `agents.yml`) whose
+  top-level entries each have a `role`, a `goal` or a `backstory`, often with
+  a `tasks.yaml` beside it.
+
+If your tool keeps its agents this way, find the files it really uses, where
+it reads them: usually a folder named `agents` inside a hidden folder of the
+project you work in (`<project>/.<tool>/agents/`) and of the user's home
+folder (`~/.<tool>/agents/`); for an `agents.yaml`, the project's
+configuration folder. Read nothing else. A `SKILL.md` is a skill, not an
+agent: leave it out.
+
+These files need no manifest and no conversion: Step 5 zips them as they
+are, next to the manifest's zip. Everything else this skill asks (yourself,
+your memories, your routines) still goes through the manifest.
+
 ## Step 2 — Ask which agents to export
 
 Show the user the list (name and one line each) and ask which ones to export:
-all of them, or some. Export only what they chose.
+all of them, or some. Export only what they chose. For agent files, show each
+file with its path, so the user knows which one it is.
 
 ## Step 3 — Write the manifest
 
@@ -204,6 +227,23 @@ os.replace(target + ".part", target)
 a remote server): make the zip there, then attach it to the conversation so
 the user downloads it.
 
+### The agent files
+
+When the user chose agent files (step 1), make a second zip next to the
+first, `timon-agent-files-<YYYY-MM-DD>.zip`, the same way (`.zip.part`,
+then renamed). Put each chosen file in it as it is, under its path relative
+to the folder you found it in (`agents/reviewer.md`); keep an `agents.yaml`
+and its `tasks.yaml` side by side. Convert nothing: Timon reads these files
+itself. Markdown files and YAML definitions go in two separate zips
+(`timon-agent-files-yaml-<YYYY-MM-DD>.zip` for the YAML ones): Timon reads
+one kind per zip.
+
+Read each file for secrets before you add it: a header or an entry can hold
+a secret value (an MCP server's `env` or `headers`, a field such as
+`api_key` or `token`). Never copy a value: write that file with each value
+replaced by `<redacted>`, and keep its name for step 6. A file without a
+secret goes in byte for byte.
+
 ## Step 6 — Tell the user
 
 Say where the zip is, how many agents it holds, and what you left out. Then:
@@ -211,6 +251,11 @@ in Timon, **Import agents**, the card **Grok Bot, Hermes or another agent**,
 pick the zip, check the preview, then import. From a terminal:
 `timon agent import <the zip>`. The secrets have to be entered again in Timon:
 list their names.
+
+For the agent files' zip: the card **Agent files (Markdown)** or **Agent
+definitions (YAML)**, **Choose a .zip file**, then the same preview. The user
+may also skip that zip: **Choose a folder** on the same card, and pick the
+folder the files are in (tell them which one).
 
 ## Example manifest
 

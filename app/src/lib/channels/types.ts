@@ -1,5 +1,8 @@
 export type ChannelType = 'telegram' | 'webhook' | 'discord';
 
+/** Which notification-centre cards go to the authorised chats: none (default), urgent alerts and action required, or all. */
+export type ForwardNotifications = 'none' | 'urgent' | 'all';
+
 export type TelegramChannelConfig = {
   type: 'telegram';
   bot_token_env: string;
@@ -8,6 +11,10 @@ export type TelegramChannelConfig = {
   api_token_env?: string;
   agent_routing?: Record<string, string>;
   allowed_chat_ids?: number[];
+  /** Minutes without a message after which a chat's next message opens a new
+   *  mission (default 30; 0 = never, only `/new` starts a new one). */
+  conversation_idle_minutes?: number;
+  forward_notifications?: ForwardNotifications;
 };
 
 export type WebhookChannelConfig = {
@@ -42,6 +49,8 @@ export type InboundMessage = {
   channel: string;
   externalId?: string;
   text: string;
+  /** Set when the message is a built-in chat command that must not reach an agent. */
+  command?: 'start';
   attachments?: { name: string; path: string }[];
   /** Channel-specific reply context (chat_id, callback url, etc.). */
   replyContext: unknown;

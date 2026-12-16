@@ -31,6 +31,8 @@ To start a blank conversation, click the pen at the top of the missions list, **
 
 Press ↑ in the message box to bring back the prompts you already sent to this agent, one by one, and ↓ to come back toward the latest — past it, you find what you were typing. In a message shown on several lines, ↑ works from the start of the text and ↓ from its end; elsewhere the arrows move the cursor as usual, and they browse the `/` menu while it is open. The last 50 prompts per agent are kept in this browser only.
 
+When you scroll up to read earlier messages, a downward arrow button appears above the message box to jump straight back to the latest message; if the agent keeps replying while you read, the button expands to **New messages**.
+
 In the cockpit, the chat card shows its agents as one row of avatars, the one you are talking to larger. Click an avatar to switch the chat, or the **+** at the end of the row to add an agent from a searchable list. On the Agents page, the in-progress task list animates the «thinking» indicator on every mission being worked on.
 
 ## Your conversations and automated missions
@@ -123,6 +125,21 @@ A forked mission shows a small fork mark in the list; hover it to read which con
 
 Through the API, `POST /api/missions/<id>/fork` forks a mission you can see. Its JSON body may name another `agent`, a first `message`, a `backend`, `model` or `reasoning_effort`, and a `title`; without them, the fork keeps the source's agent and is named after it. An anonymous request is refused (401), and a mission you cannot see answers 404. Agents use `mission_fork` and the command line `timon mission fork`.
 
+### Sharing a conversation
+
+On an installation with several accounts, a conversation is private to the person who started it: other members do not read it, even when they share its project, its Kanban card or its trace. Reading a card shows the card, its attachments and its state, never the conversation of the mission working on it, nor the approval card that mission waits on. An administrator whose permissions read every mission still does.
+
+Its owner can open one conversation to one other account, read-only. That person reads its messages, its pictures and its timeline, and follows it live; they cannot write in it, steer or stop it, rename, archive or fork it, answer its approval cards or its questions, or resume its session with the agent, and they do not see the missions it launched. On an installation where projects are shared with their members only, a conversation can only be shared with a member of its project, and a member removed from the project stops reading its conversations at once. Withdrawing the share closes it again, an open view included.
+
+Through the API:
+
+- `PUT /api/missions/<id>/shares/<account id>` shares the mission, and `DELETE` on the same address withdraws it. Only the owner, signed in, may do it: an agent, the command line and an administrator who reads the mission are refused (403).
+- `GET /api/missions/<id>/share-candidates` lists the accounts the owner may share it with, and `GET /api/missions/<id>/shares` the accounts it is shared with.
+- `GET /api/missions/shared` lists the conversations shared with you. `DELETE /api/missions/<id>/shares/<your account id>` lets you leave one.
+- `GET /api/missions/<id>` says how you reach a mission in `access`: `control` for your own, `read` for one shared with you.
+
+An anonymous request is refused (401), and a mission you cannot read answers 404.
+
 ## The name of a mission
 
 The lists name a mission by its title, in this order of precedence:
@@ -132,6 +149,8 @@ The lists name a mission by its title, in this order of precedence:
 3. the one Timon generates for a conversation you opened, from your first messages only (up to three), at the end of a reply.
 
 Without any, the first line of the message is shown. In the chat's mission list, a title takes up to two lines and ends with an ellipsis beyond; hover it to read it whole. Which model writes the generated titles, and whether they are generated at all, is chosen in [Settings → Missions](settings.md#conversation-titles).
+
+The title of the conversation you are in is shown, centred and on one line, at the top of the chat (in the chat page, in a chat island and in each cell of the multichat); hover it to read it whole. Nothing is shown until the conversation has a title, and a rename appears at once. In an island, the tab reads `agent · title`. To hide it, untick **Conversation title** in **Customize interface**, then **Chat appearance**.
 
 The same right-click menu has **Copy ID**, Timon's own id of the mission, and **Copy CLI session ID**, the id of the session of the command-line tool that runs it (a Claude Code session, a Codex thread…), shown shortened beside the entry and copied in full. Give both when you report a problem. The entry is missing until the tool has started its session; a mission resumed later may carry a new one.
 
@@ -144,7 +163,7 @@ A mission shown as "running" is only an open conversation: the agent's process s
 | **Working** | The agent's process is alive and a turn is running. |
 | **Turn done** | The process is alive, but the last turn is over: the agent waits for your next message. |
 | **Open** | The mission is still open but nothing is running: no process, or no finished turn yet. |
-| **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached, same tool call repeated or crashed. |
+| **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached, same tool call repeated, tool call limit reached, token budget reached or crashed. |
 
 A finished mission shows no badge. Next to the badge, a letter icon counts the messages still waiting in the agent's inbox and an arrow icon the requests it received and has not answered yet.
 
@@ -424,6 +443,22 @@ Agents drive the built-in browser with the `timon-browser` tools (`navigate_page
 An agent's browser panel follows the conversation the chat shows for that agent: the profile of that conversation's mission, or the agent's own profile on **New conversation** and when the chat is not on screen. Its options menu names the profile and its owner. A conversation started by someone else, another account or a plugin, never opens their profile, which holds their sign-ins: the panel shows your own profile for that agent and says so. Sign in there to share a session with your own missions.
 
 Agents can also debug the page you share with them: `list_console_messages` and `get_console_message` read the console and uncaught errors, `list_network_requests` and `get_network_request` inspect requests and responses, `emulate` throttles the network or the CPU, and `performance_start_trace` / `performance_stop_trace` return a summary of load timing and Core Web Vitals. Recording starts the first time an agent asks for it on a tab. Cookie and authorization headers are always hidden from the agent. A throttled page is throttled for you too, until the agent sets `emulate` back to `No emulation`.
+
+### Two projects at once
+
+Agents on different browser profiles can browse at the same time. Each profile keeps its own sign-ins and open tabs, and a slow page in one profile does not make another wait: two projects, each with its own profile, never get in each other's way.
+
+### Several agents at once
+
+Several missions can use the same profile at once. Each mission browses in its own tabs: what one agent opens, selects or closes never moves another agent's page, and a slow page in one mission does not make the others wait. They all share the profile's sign-ins and site data, so a site you signed in to works in every mission. The tabs of a mission close when it ends, or after 15 minutes without a browser command, in which case the agent starts again from a blank tab.
+
+The browser panel shows your own tabs. When agents browse on one of your profiles, a picto appears at the start of the address bar: it lists your tabs and each agent's, with the number of tabs and the sites open, and shows the set you choose. You can follow an agent's page there and lend a hand, for a click, a dialog or a sign-in form; the panel follows it with regular captures, so it never changes the size of the page the agent works on. Saved passwords, signing in with Chrome, recording and annotating stay in your own tabs. When the mission's tabs close, the panel comes back to yours. Only the profile's owner sees the agents' tabs.
+
+By default a profile holds up to three missions browsing at the same time next to your panel; one more is refused until a mission ends. Change that number in **Settings** (**Built-in browser: simultaneous tab sets**, `TIMON_BROWSER_MAX_LANES`, from 2 to 16, your panel included); it applies from the next mission. Each set of tabs is a hidden window, so a high value costs memory on a small machine. Two sets of tabs on the same site share its stored data (a draft, a basket, a setting), so they can undo each other's work: the agent is warned when another one already has that site open, and the panel shows a discreet notice naming the site. Avoid giving two agents the same site of one profile.
+
+To go back to one set of tabs shared by the panel and every agent, set `TIMON_BROWSER_LANES` to `shared`, as an environment variable or in the `settings` of `timon.config.json` (see [Configuration](../installation/configuration.md)).
+
+When a page takes too long to answer a command, the agent can take a fresh snapshot to check the page before trying again. A slow page in one profile does not make another profile wait.
 
 ### Teaching an agent a flow
 

@@ -150,6 +150,22 @@ test('a body the fence could not apply faithfully is refused before any write (4
   assert.equal(readFileSync(CONFIG_FILE, 'utf8'), before);
 });
 
+test('no route lifts remote execution: the lift is written in the configuration file only', async () => {
+  const before = readFileSync(CONFIG_FILE, 'utf8');
+  for (const body of [{ remoteExecution: 'unisolated' }, { filesystem: 'auto', remoteExecution: 'unisolated' }]) {
+    const { status, json } = await call('PUT', body);
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.equal(json.error, 'invalid-body');
+  }
+  assert.equal(readFileSync(CONFIG_FILE, 'utf8'), before);
+  assert.equal(config().host.isolation.remoteExecution, 'isolated');
+  // Anonymous never even reaches the body.
+  assert.equal((await call('PUT', { remoteExecution: 'unisolated' }, null)).status, 401);
+  // What the card reads carries the capability.
+  const state = (await call('GET')).json as { status: { remoteExecution?: { state: string; policy: string } } };
+  assert.equal(state.status.remoteExecution?.policy, 'isolated');
+});
+
 test('an unreadable configuration file is never overwritten (409)', async () => {
   writeFileSync(CONFIG_FILE, '{ not json');
   const { status, json } = await call('PUT', { filesystem: 'off' });

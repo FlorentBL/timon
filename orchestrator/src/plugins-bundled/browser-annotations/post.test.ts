@@ -6,6 +6,7 @@
 import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
 import '../../test-home.js';
 import '../../../tests/helpers/paid-license.js';
+import '../../../tests/helpers/trusted-members.js';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

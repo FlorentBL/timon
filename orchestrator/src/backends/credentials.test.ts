@@ -741,7 +741,7 @@ test('5-B: rotation in place reaches the next spawn, reservation kept', async ()
     assert.equal((await getBackend('probe-t').buildSpawn(spawnOpts('m1'))).env?.CHILD_TOKEN, 'old');
     updateSecret(key.id, { value: 'new' });
     assert.equal((await getBackend('probe-t').buildSpawn(spawnOpts('m2'))).env?.CHILD_TOKEN, 'new');
-    assert.deepEqual(dbApi.getSecret(key.id)?.grants, [{ scope_kind: 'backend', scope_ref: 'probe-t' }]);
+    assert.deepEqual(dbApi.getSecret(key.id)?.conditions?.map(({ kind, ref }) => ({ kind, ref })), [{ kind: 'backend', ref: 'probe-t' }]);
   } finally {
     off();
     deleteSecret(key.id);

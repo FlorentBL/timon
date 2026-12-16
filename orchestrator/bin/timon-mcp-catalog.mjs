@@ -1363,7 +1363,11 @@ const TOOLS = [
       'credential itself and returns { status, body, host }. The value never ' +
       'enters your environment, your command lines or this response. ' +
       'Only hosts declared on the identity can be reached, and redirects are ' +
-      'not followed. Every call is journalled.',
+      'not followed. Every call is journalled. To upload a blog cover, pass ' +
+      '`multipart: { fields: { coverImageAlt: "Alt text" }, files: { file: "/absolute/cover.webp" } }` ' +
+      'or `body: { imageBase64: { "$file_base64": "/absolute/cover.webp" }, coverImageAlt: "Alt text" }`. ' +
+      'The daemon reads files in your working directory, extra folders or mission TMPDIR. ' +
+      'File uploads are limited to 10 MiB total and return an empty response body.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1372,7 +1376,29 @@ const TOOLS = [
         path: { type: 'string', description: 'Absolute path on the target host, starting with /. Not a full URL.' },
         host: { type: 'string', description: 'Host to call, when the identity allows several. Defaults to the first allowed.' },
         headers: { type: 'object', description: 'Extra request headers. The injected credential header cannot be overridden.' },
-        body: { description: 'Request body. An object is sent as JSON.' },
+        body: { description: 'Request body. Objects are sent as JSON. Replace a JSON value with { "$file_base64": "/absolute/path" } to send the bytes encoded as base64.' },
+        multipart: {
+          type: 'object',
+          description: 'Multipart body, exclusive with body. Leave the Content-Type header to Timon.',
+          properties: {
+            fields: { type: 'object', additionalProperties: { type: 'string' }, description: 'Text fields keyed by part name.' },
+            files: {
+              type: 'object',
+              description: 'File parts keyed by part name. Give a local absolute path or { path, contentType }.',
+              additionalProperties: {
+                anyOf: [
+                  { type: 'string' },
+                  {
+                    type: 'object', additionalProperties: false, required: ['path', 'contentType'],
+                    properties: { path: { type: 'string' }, contentType: { type: 'string' } },
+                  },
+                ],
+              },
+            },
+          },
+          required: ['files'],
+          additionalProperties: false,
+        },
       },
       required: ['identity', 'path'],
     },
@@ -1407,6 +1433,22 @@ const TOOLS = [
       },
       required: ['name'],
     },
+  },
+  {
+    name: 'secret_list',
+    title: 'List your secrets',
+    description:
+      'Lists the secrets YOUR mission receives and, for YOUR project only, those it does not — `GET /api/secrets/effective`. ' +
+      'Use it instead of `env` to know what you have. Never a value: names, how each is used, where it comes from, when it expires. ' +
+      'Returns { secrets: [{ name, usage, via, expires_at }], not_received: [{ name, reason, … }], next }. ' +
+      '`usage` variable: it is in your environment (at your launch; a secret opened later is reachable now with ' +
+      '`timon secret exec NAME -- <command>`). `usage` broker: Timon uses it for you, call the service with `timon_http_call` ' +
+      '(identity = the name) — it never enters a process. ' +
+      'A name in `not_received` exists for your project but is not open to you (reason: no_recipient, expired, ' +
+      'backend_condition, shadowed): ask the human to open it to you or to the project. ' +
+      'A name you need that is in neither list: ask the user for it with `secret_request`, or deposit a generated one with ' +
+      '`secret_create`. Secrets of other projects never appear.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'secret_request',
@@ -1851,6 +1893,23 @@ async function runTool(rawName, args, ctx) {
       }
       return await call('POST', '/api/secrets/provision', body);
     }
+    case 'secret_list': {
+      if (!env.missionId) throw new Error('secret_list only works inside a mission (TIMON_MISSION_ID is not set)');
+      // The daemon answers for the mission the token names; there is no target to pass. Ids stay on the daemon's side.
+      const r = await call('GET', '/api/secrets/effective');
+      const via = (x) => (x.usage === 'broker' ? 'broker' : 'variable');
+      return {
+        secrets: (r.effective ?? []).map((e) => ({ name: e.name, usage: via(e), via: e.via, expires_at: e.expires_at ?? null })),
+        not_received: (r.not_received ?? []).map((n) => ({
+          name: n.name,
+          usage: via(n),
+          reason: n.reason,
+          ...(n.backends?.length ? { backends: n.backends } : {}),
+          expires_at: n.expires_at ?? null,
+        })),
+        next: 'Ask the human to open a not_received name (to you or to the project); request a missing one with secret_request; use a broker one through timon_http_call; a variable opened after your launch is reachable now with `timon secret exec NAME -- <command>`.',
+      };
+    }
     case 'secret_request': {
       if (!env.missionId) throw new Error('secret_request only works inside a mission (TIMON_MISSION_ID is not set)');
       // The mission is the token's, not a claim of ours. The answer never holds a value: there is none to hold.
@@ -1864,7 +1923,7 @@ async function runTool(rawName, args, ctx) {
       // The daemon resolves WHO is asking from the mission row, not from what
       // we send here: identity and grant are not ours to claim.
       const body = { identity: args.identity, path: args.path };
-      for (const key of ['method', 'host', 'headers', 'body']) {
+      for (const key of ['method', 'host', 'headers', 'body', 'multipart']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       return await call('POST', '/api/secrets/broker/http', body);

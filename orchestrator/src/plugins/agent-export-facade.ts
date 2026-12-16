@@ -24,6 +24,7 @@ import { dbApi } from '../db.js';
 import { mainAgentName } from '../main-agent.js';
 import { agentConfig, agentDir } from '../paths.js';
 import { ownAgentSkills } from '../skill-attachments.js';
+import { agentProjectAccess } from '../users/agent-access.js';
 import { listTriggerRows } from '../triggers/store.js';
 import { AGENT_ICON_URL_PREFIX, readAgentIcon, readProjectIcon, type ServedFile } from '../uploads.js';
 import { addressableAgentName, PluginAgentError, type AgentCallerScope } from './agents-facade.js';
@@ -117,7 +118,10 @@ export function agentExportFor(scope: AgentCallerScope): ScopedAgentExport {
     async export(name) {
       const target = addressableAgentName(name);
       const config = target && existsSync(agentDir(target)) ? loadConfig(target) : null;
-      if (!target || !config || config.ephemeral === true) {
+      // Project sharing bounds a request by its account, as the HTTP reads of
+      // the agent: one of a project it may not see answers like a missing one.
+      const reach = target && config && !scope.job ? agentProjectAccess(scope.viewer ?? null, target) : null;
+      if (!target || !config || config.ephemeral === true || reach?.access.role === null) {
         throw new PluginAgentError('not_found', `agent not found: ${String(name)}`);
       }
       const { listDocs, readDoc } = await import('../agent.js');

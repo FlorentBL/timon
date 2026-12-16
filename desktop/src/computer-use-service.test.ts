@@ -96,6 +96,42 @@ test('the global shortcut path (service.stop) behaves like the stop command and 
   await assert.rejects(run('type', { text: 'x' }), /stopped/);
 });
 
+test('a person\'s stop takes effect during a slow command and refuses the agent commands queued before it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let started!: () => void;
+  const capturing = new Promise<void>((resolve) => { started = resolve; });
+  const { run, service, calls } = setup({ capture: async () => { started(); await gate; return Buffer.from([0xff, 0xd8, 0xff]); } });
+  const slow = run('screenshot', { maxWidth: 720 });
+  const queuedClick = run('click', { x: 5, y: 5 });
+  await capturing;
+  const before = calls.length;
+  const stop = run('stop', undefined, 'human');
+  assert.equal(service.isStopped, true, 'stopped at once, not after the slow capture');
+  assert.deepEqual(await stop, { stopped: true });
+  release();
+  await slow;
+  await assert.rejects(queuedClick, (e: ComputerCommandError) => e.code === 'computer_stopped' && e.statusCode === 409);
+  assert.equal(calls.length, before, 'the queued click never reached the system');
+});
+
+test('a person\'s resume waiting behind a slow command does not undo a stop sent after it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let started!: () => void;
+  const capturing = new Promise<void>((resolve) => { started = resolve; });
+  const { run, service } = setup({ capture: async () => { started(); await gate; return Buffer.from([0xff, 0xd8, 0xff]); } });
+  const slow = run('screenshot', { maxWidth: 720 });
+  await capturing;
+  await run('stop', undefined, 'human');
+  const resume = run('resume', undefined, 'human');
+  await run('stop', undefined, 'human');
+  release();
+  await slow;
+  await resume;
+  assert.equal(service.isStopped, true, 'the last gesture was a stop');
+});
+
 test('indicator goes off after the idle delay', async () => {
   const { run, states } = setup();
   await run('move', { x: 1, y: 1 });

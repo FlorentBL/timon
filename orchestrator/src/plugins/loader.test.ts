@@ -329,6 +329,70 @@ test('disable removes the routes and enable puts them back, without a restart', 
 });
 
 /**
+ * TODO #1378: the daemon holds a plugin's work when it stops being active and
+ * resumes it when it is back. The loader names who changed, and why: disabled
+ * and licence lost both count, a pass with no change names nobody.
+ */
+test('onActivity names a plugin disabled or unlicensed, and names it again once it is back', async () => {
+  const { pluginActivity, resetPluginActivity } = await import('./plugin-activity.js');
+  resetPluginActivity();
+  const d = await daemon();
+  const fixture = copiedPlugin();
+  const packageFile = join(fixture.dir, 'package.json');
+  const json = JSON.parse(readFileSync(packageFile, 'utf8')) as { timon: Record<string, unknown> };
+  json.timon.license = { required: true };
+  writeFileSync(packageFile, JSON.stringify(json));
+  let plugins: Record<string, ModuleSetting> = {};
+  let licensed: string[] = ['fixture-ok'];
+  const changes: Array<{ activated: string[]; deactivated: Array<{ id: string; cause: string }> }> = [];
+  const loader = new PluginLoader(d.ctx, {
+    dir: fixture.root, host: daemonHost(d.ctx), allowUnsigned: () => true,
+    plugins: () => plugins, licensedPlugins: () => licensed, onActivity: (change) => changes.push(change),
+  });
+
+  await loader.update();
+  assert.deepEqual(changes.splice(0), [{ activated: ['fixture-ok'], deactivated: [] }], 'the first pass names what runs');
+  assert.equal(pluginActivity('fixture-ok'), 'active');
+  await loader.update();
+  assert.deepEqual(changes, [], 'no change, nobody named');
+
+  plugins = { 'fixture-ok': false };
+  await loader.update();
+  assert.deepEqual(changes.splice(0), [{ activated: [], deactivated: [{ id: 'fixture-ok', cause: 'disabled' }] }]);
+  assert.equal(pluginActivity('fixture-ok'), 'inactive');
+  plugins = {};
+  await loader.update();
+  assert.deepEqual(changes.splice(0), [{ activated: ['fixture-ok'], deactivated: [] }]);
+
+  licensed = [];
+  await loader.update();
+  assert.deepEqual(changes.splice(0), [{ activated: [], deactivated: [{ id: 'fixture-ok', cause: 'unlicensed' }] }]);
+  assert.equal(pluginActivity('fixture-ok'), 'inactive');
+  licensed = ['fixture-ok'];
+  await loader.update();
+  assert.deepEqual(changes.splice(0), [{ activated: ['fixture-ok'], deactivated: [] }]);
+
+  await loader.dispose(); await d.close(); rmSync(fixture.root, { recursive: true, force: true });
+  resetPluginActivity();
+});
+
+test('at the first pass after a restart, an installed plugin that is disabled is named as stopped', async () => {
+  const { resetPluginActivity } = await import('./plugin-activity.js');
+  resetPluginActivity();
+  const d = await daemon();
+  const dir = pluginsRoot(['ok']);
+  const changes: Array<{ activated: string[]; deactivated: Array<{ id: string; cause: string }> }> = [];
+  const loader = new PluginLoader(d.ctx, {
+    dir, host: daemonHost(d.ctx), allowUnsigned: () => true,
+    plugins: () => ({ 'fixture-ok': false }), onActivity: (change) => changes.push(change),
+  });
+  await loader.update();
+  assert.deepEqual(changes, [{ activated: [], deactivated: [{ id: 'fixture-ok', cause: 'disabled' }] }]);
+  await loader.dispose(); await d.close(); rmSync(dir, { recursive: true, force: true });
+  resetPluginActivity();
+});
+
+/**
  * TODO #661: what only made sense for one install (its consent cards) closes
  * when its package leaves the disk — not when it is disabled or refused, since
  * the same package is still there.

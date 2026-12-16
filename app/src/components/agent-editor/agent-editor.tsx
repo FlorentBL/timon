@@ -48,6 +48,7 @@ import { IdentityDocs } from '@/components/agent-editor/identity-docs';
 import { ThinkingSlider, keepEffort } from '@/components/agent-editor/thinking-slider';
 import { thinkingBarFor, thinkingValues } from '@/lib/thinking-bar';
 import { AgentInjectionsTab } from '@/plugins-client/agent-injections/injections-tab';
+import { AgentSecretsTab } from '@/plugins-client/secrets-vault/sheets/agent-secrets-tab';
 import { announceAgentsChanged } from '@/lib/agents-changed';
 import { openSkillIsland } from '@/lib/skill-island-content';
 import { useAccess } from '@/hooks/use-me';
@@ -385,7 +386,7 @@ const BLANK_AGENT: AgentSummary = {
 };
 
 /** The steps of the form, in the order the tab bar shows them (labels: `editPage.tabs.<key>`). */
-export const AGENT_EDITOR_TABS = ['avatar', 'identity', 'orchestration', 'llm', 'workspace', 'permissions', 'skills', 'mcp', 'injections'] as const;
+export const AGENT_EDITOR_TABS = ['avatar', 'identity', 'orchestration', 'llm', 'workspace', 'permissions', 'skills', 'mcp', 'injections', 'secrets'] as const;
 export type AgentEditorTab = (typeof AGENT_EDITOR_TABS)[number];
 type TabKey = AgentEditorTab;
 
@@ -1197,7 +1198,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                {t(`editPage.tabs.${step}`)}
+                {step === 'secrets' ? t('secretsViews.sheet.tab') : t(`editPage.tabs.${step}`)}
               </button>
             ))}
           </div>
@@ -1855,6 +1856,12 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                 ? <p className="text-sm text-muted-foreground">{t('agentInjections.notCreated')}</p>
                 : <AgentInjectionsTab agent={selected.name} />}
             </TabPanel>
+
+            <TabPanel active={tab === 'secrets'}>
+              {wantsNew || !selected?.name
+                ? <p className="text-sm text-muted-foreground">{t('secretsViews.sheet.agent.notCreated')}</p>
+                : <AgentSecretsTab agent={selected.name} project={selected.project ?? null} backend={selected.backend ?? null} />}
+            </TabPanel>
           </div>
         </ScrollArea>
 
@@ -1894,12 +1901,15 @@ function FormRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-2 md:grid-cols-[180px_1fr]">
+    // minmax(0, 1fr) and min-w-0: a plain `1fr` cannot shrink below its
+    // content, so a long unbroken entry (an "Always allowed" shell command)
+    // widened the column and pushed its revoke button out of view.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-[180px_minmax(0,1fr)]">
       <div className="leading-tight">
         <div className="text-[12.5px] font-semibold">{label}</div>
         {hint && <div className="mt-0.5 text-[11px] text-muted-foreground/80">{hint}</div>}
       </div>
-      <div>{children}</div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }

@@ -2264,6 +2264,7 @@
       "title": "Aspetto della chat",
       "flatBubbles": "Bolle piatte (senza bordo)",
       "flatInput": "Campo di input piatto (senza bordo)",
+      "showTitle": "Titolo della conversazione",
       "toolCalls": "Chiamate agli strumenti",
       "enterWhileWorking": "Invio mentre l’agente lavora",
       "enterWhileWorkingMode": {
@@ -2755,22 +2756,20 @@
   },
   "secretsPage": {
     "title": "Segreti",
-    "subtitle": "Chiavi API e token, cifrati a riposo, affidati agli agenti solo dove lo consenti.",
-    "writeOnlyNotice": "Un valore salvato non viene mai mostrato per impostazione predefinita. Per rileggerlo usa Mostra (serve la password dell’account); per cambiarlo, sostituiscilo.",
-    "new": "Nuovo segreto",
-    "refresh": "Aggiorna",
-    "empty": "Nessun segreto per ora. Il daemon legge ancora ~/.timon/secrets.env, ma nulla è assegnato a un agente.",
+    "new": "Nuovo",
+    "empty": "Nessun segreto per ora. Creane uno e aprilo agli agenti che ne hanno bisogno.",
+    "noMatch": "Nessun segreto corrisponde.",
+    "gone": "Non esiste alcun segreto chiamato {name}.",
     "saved": "Segreto salvato.",
     "confirmDelete": "Eliminare {name}? Gli agenti che ne dipendono perderanno l’accesso.",
-    "configured": "configurato",
+    "confirmDeleteValue": "Eliminare questo valore di {name}?",
     "notConfigured": "non configurato",
-    "daemonOnly": "solo daemon",
-    "updatedAt": "aggiornato il {date}",
-    "edit": "Modifica",
-    "delete": "Elimina",
-    "editTitle": "Modifica il segreto",
     "newTitle": "Nuovo segreto",
-    "keepValue": "Mantieni il valore salvato",
+    "newHint": "Nessuno lo riceve finché non lo apri a un progetto, un agente o un plugin.",
+    "create": "Crea",
+    "replace": "Sostituisci",
+    "replaceValue": "Sostituisci il valore",
+    "replaceTitle": "Sostituisci il valore di {name}",
     "reveal": {
       "title": "Mostra {name}",
       "askPassword": "Conferma la password del tuo account per visualizzare questo segreto.",
@@ -2789,60 +2788,31 @@
       "close": "Chiudi",
       "button": "Mostra"
     },
-    "search": "Cerca un segreto",
-    "filterProject": "Filtra per progetto",
-    "filterProjectHint": "Solo i segreti a cui questo progetto può accedere: quelli globali e quelli assegnati al progetto.",
-    "allProjects": "Tutti i progetti",
-    "noMatch": "Nessun segreto corrisponde.",
-    "valueHidden": "Salvato, mai visualizzato.",
-    "replace": "Sostituisci",
-    "grantsHint": "Gli ambiti si sommano. Senza alcun ambito, il segreto resta al daemon e nessun agente lo riceve mai. Globale raggiunge ogni agente ma nessun plugin: un plugin riceve solo un segreto che gli è stato assegnato per nome.",
-    "backendReservationHint": "Solo backend non è un destinatario in più, ma restringe la chiave: entra nel processo di quel backend e in nient’altro, nessun altro backend, nessuno strumento dell’agente, nessun plugin. Gli altri ambiti indicano quali delle sue missioni la ricevono; se non ce n’è nessuno, tutte. Rimuoverlo apre la chiave a ogni missione indicata da quegli ambiti, su qualsiasi backend.",
-    "removeGrant": "Rimuovi questo ambito",
-    "addGrant": "Aggiungi un ambito",
-    "noScopeRef": "nessuno disponibile",
-    "pluginGrant": {
-      "title": "Assegna un segreto a un plugin",
-      "ask": "Dare al plugin {plugin} il segreto {name}?",
-      "inject": "Il plugin potrà leggerne il valore. Solo questo plugin lo riceve: la condivisione globale non raggiunge mai i plugin.",
-      "broker": "Il plugin potrà chiamare {hosts} con questo segreto, senza mai vederne il valore. La chiamata richiede anche il permesso http:outbound nel suo manifesto e l’host aperto per lui, in pluginPolicy.http.allow o pluginPolicy.http.byPlugin.",
-      "revoke": "Puoi ritirarlo in qualsiasi momento dall’editor del segreto.",
-      "missing": "Nell’archivio non c’è alcun segreto chiamato {name}. Crealo, poi assegnalo al plugin dal suo editor.",
-      "already": "Il plugin {plugin} riceve già {name}.",
-      "choose": "Più segreti si chiamano {name}. Scegli quello da assegnare:",
-      "grant": "Assegna",
-      "done": "{name} assegnato a {plugin}."
-    },
     "field": {
       "name": "Nome",
       "nameHint": "Identificatore di variabile d’ambiente: maiuscole, cifre e trattini bassi, a partire da una lettera.",
       "value": "Valore",
       "valuePlaceholder": "Incolla il valore",
-      "mode": "Modalità",
-      "grants": "Ambiti",
       "note": "Nota",
-      "brokerPreset": "Come il daemon usa questo segreto",
+      "brokerPreset": "Come Timon usa questo segreto",
       "brokerHosts": "Host consentiti",
-      "brokerHostsHint": "Un hostname per riga. Obbligatorio: senza una lista di host consentiti qualsiasi agente potrebbe far inviare la chiave ovunque al daemon. Hostname esatto o suffisso .dominio, senza schema e senza percorso.",
+      "brokerHostsHint": "Un hostname per riga. Obbligatorio: senza una lista di host consentiti qualsiasi agente potrebbe far inviare la chiave ovunque a Timon. Hostname esatto o suffisso .dominio, senza schema e senza percorso.",
       "brokerHeader": "Nome dell’intestazione",
-      "brokerQuery": "Nome del parametro di query",
-      "brokerTemplate": "Valore dell’intestazione",
-      "brokerTemplateHint": "'{{value}}' è il punto in cui il segreto salvato viene sostituito, dentro il daemon."
+      "brokerJson": "Specifica (JSON)"
     },
-    "scope": {
-      "global": "globale",
-      "project": "progetto",
-      "agent": "agente",
-      "plugin": "plugin",
-      "backend": "solo backend"
+    "brokerSpecKept": "Configurazione del broker mantenuta com’è salvata.",
+    "brokerSpecEdit": "Cambiala",
+    "brokerPreset": {
+      "bearer": "Token Bearer",
+      "header": "Intestazione personalizzata",
+      "git": "GitHub (git)",
+      "advanced": "Modello personalizzato"
     },
-    "mode": {
-      "inject": "iniezione",
-      "broker": "broker"
-    },
-    "modeHint": {
-      "inject": "L’agente riceve la chiave nel proprio ambiente.",
-      "broker": "L’agente riceve solo il risultato della chiamata, mai la chiave."
+    "brokerPresetHint": {
+      "bearer": "Inviato come intestazione Authorization: Bearer più il valore salvato.",
+      "header": "Inviato come intestazione con il nome che scegli, con il valore salvato come unico contenuto.",
+      "git": "Timon risponde al protocollo di credenziali di git dentro i worktree delle missioni.",
+      "advanced": "Modifica direttamente la specifica: tipo, host e come viene inserito il valore."
     },
     "error": {
       "name": "Nome non valido: solo lettere maiuscole, cifre e trattini bassi, a partire da una lettera.",
@@ -2850,25 +2820,103 @@
       "brokerHosts": "Un broker richiede almeno un host consentito.",
       "brokerHostFormat": "Un host è solo un hostname: niente schema, porta, percorso o carattere jolly.",
       "brokerHeader": "Il nome dell’intestazione è obbligatorio.",
-      "brokerQuery": "Il nome del parametro di query è obbligatorio.",
       "brokerTemplate": "Il valore dell’intestazione deve contenere '{{value}}'.",
-      "brokerReserved": "Un segreto gestito dal broker non può essere riservato a un backend: nessuna richiesta potrebbe usarlo. Rimuovi l’ambito backend o passa all’iniezione."
+      "brokerJson": "Questo JSON non è una specifica broker valida."
     },
-    "brokerSpecKept": "Configurazione del broker mantenuta com’è salvata.",
-    "brokerSpecEdit": "Cambiala",
-    "brokerPreset": {
-      "bearer": "Token Bearer",
-      "header": "Intestazione personalizzata",
-      "query": "Parametro di query",
-      "git": "Credenziali Git",
-      "advanced": "Modello personalizzato"
+    "pluginGrant": {
+      "title": "Assegna un segreto a un plugin",
+      "broker": "Il plugin potrà chiamare {hosts} con questo segreto, senza mai vederne il valore. La chiamata richiede anche il permesso http:outbound nel suo manifesto e l’host aperto per lui, in pluginPolicy.http.allow o pluginPolicy.http.byPlugin.",
+      "choose": "Più segreti si chiamano {name}. Scegli quello da assegnare:",
+      "grant": "Assegna",
+      "ask": "Aprire {name} a {plugin}?",
+      "already": "{plugin} riceve già {name}.",
+      "done": "{name} aperto a {plugin}.",
+      "inject": "Il plugin potrà leggerne il valore. Lo riceve solo lui: aprire un segreto a tutti gli agenti non raggiunge mai i plugin.",
+      "revoke": "Puoi ritirarlo in qualsiasi momento dalla scheda del segreto.",
+      "missing": "Nel deposito non c’è alcun segreto chiamato {name}. Crealo, poi aprilo al plugin dalla sua scheda."
     },
-    "brokerPresetHint": {
-      "bearer": "Inviato come intestazione Authorization: Bearer più il valore salvato.",
-      "header": "Inviato come intestazione con il nome che scegli, con il valore salvato come unico contenuto.",
-      "query": "Inviato come parametro di query con il nome che scegli. L’agente non vede comunque mai il valore.",
-      "git": "Il daemon risponde al protocollo di credenziali di git dentro i worktree delle missioni.",
-      "advanced": "Scrivi tu il nome dell’intestazione e il modello di sostituzione."
+    "phrase": {
+      "everyone": "Tutti gli agenti",
+      "daemonOnly": "Solo Timon",
+      "theAgents": "gli agenti",
+      "withOwnValue": "{base} · un valore a parte per {who}",
+      "withOwnValues": "{base} · {count} valori a parte",
+      "usedByTimonFor": "Usato da Timon per {who}",
+      "reservedFor": "Riservato alle credenziali del backend {backend} (non entra nell’ambiente degli agenti)",
+      "unusable": "Inutilizzabile: passa dal broker, ma è riservato alle credenziali del backend {backend}",
+      "neverShown": "mai mostrato",
+      "until": "Fino al {date}",
+      "expiredOn": "Scaduto il {date}"
+    },
+    "summary": {
+      "general": "Tutti gli agenti ricevono il valore generale.",
+      "apartAndGeneral": "Un valore proprio per {who}. Tutti gli altri agenti ricevono il valore generale.",
+      "apartOnly": "Ricevuto da {who}. Nessun altro agente lo riceve.",
+      "nobody": "Nessuno lo riceve: solo Timon lo custodisce.",
+      "onBackend": "Riservato alle credenziali del backend {backend}. Non entra nell’ambiente degli agenti.",
+      "unusable": "Inutilizzabile: Timon chiama tramite il broker, che non serve mai un segreto riservato a un backend ({backend}). Rimuovi la condizione di backend o usalo come variabile d’ambiente.",
+      "until": "Fino al {date}.",
+      "expired": "Non più distribuito dal {date}."
+    },
+    "usage": {
+      "inject": "Variabile d’ambiente",
+      "injectHint": "L’agente riceve il valore nel suo ambiente.",
+      "broker": "Usato da Timon, mai mostrato",
+      "brokerHint": "Timon effettua la chiamata al posto dell’agente, solo verso questi host.",
+      "variable": "La variabile si chiama"
+    },
+    "brokerAdvanced": "Modalità avanzata (JSON)",
+    "brokerSimple": "Torna ai modelli",
+    "recipient": {
+      "everyone": "Tutti gli agenti",
+      "project": "Progetto",
+      "agent": "Agente",
+      "plugin": "Plugin",
+      "projectNamed": "Progetto {name}",
+      "agentNamed": "Agente {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "il progetto {name}",
+      "theAgent": "l’agente {name}",
+      "thePlugin": "il plugin {name}",
+      "kindLabel": "Destinatario",
+      "refLabel": "Quale",
+      "none": "nessuno disponibile"
+    },
+    "access": {
+      "receivedBy": "Ricevuto da",
+      "remove": "Rimuovi",
+      "addRecipient": "Aggiungi",
+      "deleteValue": "Elimina questo valore"
+    },
+    "apart": {
+      "title": "Un valore a parte",
+      "hint": "Stesso nome, {name}, ma un valore proprio per un destinatario.",
+      "add": "Aggiungi il valore"
+    },
+    "condition": {
+      "addTitle": "Aggiungi una condizione",
+      "extendTitle": "Prolunga",
+      "backendKind": "Riservato alle credenziali di un backend",
+      "expiryKind": "Fino a una data",
+      "backendHint": "Solo il processo di questo backend lo riceve, tramite le credenziali di un profilo. Non entra nell’ambiente degli agenti e il broker non lo serve mai.",
+      "expiryHint": "Dopo questo giorno nessuno lo riceve.",
+      "forValue": "Per quale valore",
+      "add": "Aggiungi",
+      "extend": "Prolunga"
+    },
+    "history": {
+      "empty": "Nessuno ha ancora ricevuto né usato questo segreto.",
+      "denied": "rifiutato",
+      "mission": "missione",
+      "kind": {
+        "inject": "Ricevuto nell’ambiente",
+        "broker": "Chiamata fatta da Timon",
+        "reveal": "Valore mostrato",
+        "create": "Creato",
+        "request": "Richiesto",
+        "erase": "Cancellato",
+        "fill": "Digitato nel browser"
+      }
     }
   },
   "pluginsPage": {
