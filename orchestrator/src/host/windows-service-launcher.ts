@@ -47,8 +47,12 @@ import { z } from 'zod';
 /** Format of `run/timon-service.json`; a launcher refuses a format it does not know. */
 export const WINDOWS_LAUNCHER_FORMAT = 1;
 
-/** Seconds between two looks at a session witness that does not open yet. */
-export const WITNESS_RETRY_SECONDS = 10;
+/**
+ * Seconds between two looks at a session witness that does not open yet. The
+ * daemon starts at most this long after the logon (10 s cost 8 to 12 s of every
+ * start after a reboot); one look is a short PowerShell, so 2 s stays light.
+ */
+export const WITNESS_RETRY_SECONDS = 2;
 
 /**
  * Copy of `HOME_HELD_EXIT_CODE` (`home-lock.ts`): the daemon found its home
