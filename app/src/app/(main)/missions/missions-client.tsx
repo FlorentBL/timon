@@ -41,6 +41,8 @@ import { nestMissionRows } from '@/lib/missions-page-groups';
 import { setMissionArchived } from '@/lib/mission-archive';
 import { MissionArchivedBadge, MissionPinnedMark } from '@/components/chat/mission-marks';
 import { sharedGet } from '@/lib/shared-read';
+import { createMissionDetailReader } from '@/lib/mission-detail-reader';
+import { onAccountSwitch } from '@/lib/account-change';
 
 type RawMission = {
   id: string;
@@ -261,8 +263,12 @@ export function MissionsClient() {
   // `?selected=<id>` is how Messages, Pipelines and the lineage links of the
   // detail panel point at one mission (TIM-0100).
   const deepLinked = useSearchParams()?.get('selected') ?? null;
-  const [detailEvents, setDetailEvents] = useState<DetailEvent[]>([]);
-  const [lineage, setLineage] = useState<Lineage | null>(null);
+  const detailId = selected?.fullId ?? null;
+  const [detail, setDetail] = useState<{ id: string; events: DetailEvent[]; links: Lineage } | null>(null);
+  const showing = detail && detail.id === detailId ? detail : null;
+  const detailEvents = showing?.events ?? [];
+  const lineage = showing?.links ?? null;
+  const refreshDetail = useRef<(() => void) | null>(null);
   const [tab, setTab] = useState<'timeline' | 'output' | 'logs' | 'trace'>('timeline');
 
   // The origin filters on the daemon, before its limit: the user's own
@@ -352,32 +358,46 @@ export function MissionsClient() {
     if (fresh && fresh !== selected) setSelected(fresh);
   }, [missions, ancestors, selected]);
 
+  // The list rebuilds Row objects on each poll. Only a different id
+  // invalidates a read. Otherwise a 4 s read could never beat a 3 s poll.
   useEffect(() => {
-    if (!selected) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const r = await fetch(`/api/ui/missions/${selected.fullId}`, {
-          cache: 'no-store',
-        });
-        if (!r.ok) return;
-        const d = await r.json();
-        if (!cancelled && Array.isArray(d.events)) setDetailEvents(d.events);
-        if (!cancelled) {
-          setLineage({
-            parent_mission_id: d.parent_mission_id ?? null,
-            parent_agent: d.parent_agent ?? null,
-            task_id: d.task_id ?? null,
-            routine_id: d.routine_id ?? null,
-            children: Array.isArray(d.children) ? d.children : [],
-          });
-        }
-      } catch {}
-    })();
+    setDetail(null);
+    if (!detailId) return;
+    const reader = createMissionDetailReader(detailId, (data) => {
+      if (!data) { setDetail(null); return; }
+      setDetail({
+        id: detailId,
+        events: data.events,
+        links: {
+          parent_mission_id: data.parent_mission_id ?? null,
+          parent_agent: data.parent_agent ?? null,
+          task_id: data.task_id ?? null,
+          routine_id: data.routine_id ?? null,
+          children: Array.isArray(data.children) ? data.children : [],
+        },
+      });
+    });
+    const unsubscribe = onAccountSwitch(() => {
+      reader.dispose();
+      setDetail(null);
+      setSelected(null);
+      // The address must not reopen the previous account's mission.
+      router.replace('/missions', { scroll: false });
+    });
+    refreshDetail.current = reader.refresh;
+    document.addEventListener('visibilitychange', reader.refresh);
     return () => {
-      cancelled = true;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', reader.refresh);
+      refreshDetail.current = null;
+      reader.dispose();
     };
-  }, [selected]);
+  }, [detailId, router]);
+
+  // Runs on selection and when the row really changed (new events, new status),
+  // after the reader above is installed: the poll rebuilds an equal row every 3 s.
+  const rowKey = selected ? `${selected.fullId}:${selected.events}:${selected.status}` : null;
+  useEffect(() => { refreshDetail.current?.(); }, [rowKey]);
 
   const agentProject = useMemo(() => {
     const m = new Map<string, string | null>();
