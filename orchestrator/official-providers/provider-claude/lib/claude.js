@@ -16,6 +16,22 @@ import { manifestBackend } from './manifest.js';
  */
 export const NO_TOOLS_ARGS = Object.freeze(['--tools=', '--strict-mcp-config']);
 
+function minimalArgs(opts, scratch) {
+    scratch.writeFile('system-prompt.md', opts.systemPrompt);
+    scratch.writeFile('mcp-config.json', '{"mcpServers":{}}');
+    scratch.writeFile('minimal-settings.json', JSON.stringify({
+        disableClaudeAiConnectors: true,
+        disableAllHooks: true,
+        autoMemoryEnabled: false,
+        forceLoginMethod: 'claudeai',
+    }));
+    return ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+        '--append-system-prompt-file', scratch.resolve('system-prompt.md'),
+        '--setting-sources=', '--settings', scratch.resolve('minimal-settings.json'),
+        '--no-session-persistence', '--disable-slash-commands', '--max-turns', '1', '--permission-mode', 'plan',
+        ...NO_TOOLS_ARGS, '--mcp-config', scratch.resolve('mcp-config.json'), '--model', opts.cfg.model];
+}
+
 /**
  * The agent's extra folders (`opts.extraDirs`, checked by the daemon) as Claude reads them:
  * `--add-dir` for each, so its tools reach the folder without a card, and for a `read` one an
@@ -437,7 +453,7 @@ const legacy = {
     },
     async buildSpawn(opts, profile) {
         const thinking = claudeThinking(opts.cfg.reasoningEffort, await services.modelReasoning(profile, opts.cfg.model));
-        const args = await buildArgs(opts, thinking.args);
+        const args = opts.minimalContext ? minimalArgs(opts, await services.scratch.mission(opts)) : await buildArgs(opts, thinking.args);
         if (opts.resumeSession)
             args.push('--resume', opts.resumeSession);
         // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
@@ -482,7 +498,9 @@ const legacy = {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
-            env: withToolSearchEnv(withThinkingEnv(env, thinking.env)),
+            env: opts.minimalContext ? {
+                ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+            } : withToolSearchEnv(withThinkingEnv(env, thinking.env)),
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },

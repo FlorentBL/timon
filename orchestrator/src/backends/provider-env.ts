@@ -34,11 +34,11 @@ export async function providerEnvPlan(input: {
   // Late, for the cycle `agent ↔ backends ↔ plugins`: the identity pointers live with the launch.
   const { missionIdentityEnv } = await import('../agent.js');
   const identity = missionIdentityEnv({ missionId: spawn.missionId, agentName: spawn.agentName }, project ?? '');
-  const base: NodeJS.ProcessEnv = input.trusted
+  const base: NodeJS.ProcessEnv = input.trusted && !spawn.minimalContext
     ? (inheritEnvEnabled() ? { ...process.env } : { ...systemEnv(), ...secretsEnvFor({ agent: spawn.agentName, project }) })
     : { ...systemEnv() };
   const passthrough: NodeJS.ProcessEnv = {};
-  for (const name of input.passthrough ?? []) {
+  for (const name of spawn.minimalContext ? [] : input.passthrough ?? []) {
     const value = process.env[name];
     if (value !== undefined) passthrough[name] = value;
   }
