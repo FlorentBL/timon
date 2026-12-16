@@ -52,6 +52,7 @@ export const FLAGS: Readonly<Record<string, () => ReactElement>> = {
   ),
   it: vertical('#009246', '#fff', '#CE2B37'),
   nl: horizontal('#AE1C28', '#fff', '#21468B'),
+  ru: horizontal('#fff', '#0039A6', '#D52B1E'),
   pl: () => (
     <>
       <rect width="30" height="10" fill="#fff" />
