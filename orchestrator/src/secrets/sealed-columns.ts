@@ -14,42 +14,20 @@
  * holds nothing.
  */
 import { db } from '../db.js';
-import { ENVELOPE_PREFIX, type SecretIdentity } from './box.js';
+import { ENVELOPE_PREFIX } from './box.js';
+import { rotatingColumns, type SealedColumn } from './holders.js';
 
-export type SealedColumn = {
-  table: string;
-  /** Primary key column, bound into the identity. */
-  key: string;
-  column: string;
-  identity: (key: string) => SecretIdentity;
-};
+// The identities live with the registry (`holders.ts`); callers keep importing them from here.
+export {
+  machineTokenIdentity,
+  mcpOAuthPendingIdentity,
+  triggerOutboundSecretIdentity,
+  triggerSecretIdentity,
+  type SealedColumn,
+} from './holders.js';
 
-/** Identity a machine's device token is sealed for (`machines/store.ts`). */
-export function machineTokenIdentity(machineId: string): SecretIdentity {
-  return { secretId: `machine:${machineId}`, name: 'DEVICE_TOKEN' };
-}
-
-/** Identity of the secret that verifies a trigger's incoming webhook calls (`triggers/store.ts`). */
-export function triggerSecretIdentity(triggerId: string): SecretIdentity {
-  return { secretId: `trigger:${triggerId}`, name: 'WEBHOOK_SECRET' };
-}
-
-/** Identity of the secret that signs a trigger's outgoing `webhook` actions. */
-export function triggerOutboundSecretIdentity(triggerId: string): SecretIdentity {
-  return { secretId: `trigger:${triggerId}`, name: 'OUTBOUND_SECRET' };
-}
-
-/** Identity an MCP authorization waiting for its callback is sealed for (`mcp-oauth-pending.ts`). */
-export function mcpOAuthPendingIdentity(stateHash: string): SecretIdentity {
-  return { secretId: `mcp-oauth-pending:${stateHash}`, name: 'PENDING_FLOW' };
-}
-
-export const SEALED_COLUMNS: readonly SealedColumn[] = [
-  { table: 'machines', key: 'id', column: 'token_enc', identity: machineTokenIdentity },
-  { table: 'triggers', key: 'id', column: 'secret', identity: triggerSecretIdentity },
-  { table: 'triggers', key: 'id', column: 'outbound_secret', identity: triggerOutboundSecretIdentity },
-  { table: 'mcp_oauth_pending', key: 'state_hash', column: 'flow', identity: mcpOAuthPendingIdentity },
-];
+/** Read from the registry of holders: one list serves the rotation and the inventory. */
+export const SEALED_COLUMNS: readonly SealedColumn[] = rotatingColumns();
 
 export type SealedColumnRow = { spec: SealedColumn; key: string; envelope: string };
 

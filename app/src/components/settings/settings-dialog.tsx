@@ -591,7 +591,7 @@ function TabContent({
       case 'fallback':
         return <><FallbackSettings />{grafts}</>;
       case 'secrets':
-        return <SecretsClient />;
+        return <SecretsClient compact />;
       case 'connections':
         return <PluginConnectionsSettings />;
       case 'devices':

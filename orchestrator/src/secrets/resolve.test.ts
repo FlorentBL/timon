@@ -12,18 +12,41 @@ import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canonicalScope,
   isValidSecretName,
   resolveBrokerSecret,
   resolveSecretsFor,
   secretScopeFor,
+  type SecretCondition,
+  type SecretGrant,
   type SecretIdentity,
 } from './resolve.js';
 import { dbApi } from '../db.js';
 
 const sealed = (label: string) => `enc:1:iv:tag:${label}`;
 
-function secret(over: Partial<SecretIdentity> & Pick<SecretIdentity, 'id' | 'name'>): SecretIdentity {
-  return { mode: 'inject', grants: [], updated_at: 0, ...over };
+/**
+ * The scopes of these cases are written in the old spelling on purpose — the
+ * attentes did not change with the two-axis model, only the types did. A legacy
+ * entry is read as the store reads it: `global` is `everyone`, `agent:plugin:x`
+ * is `plugin:x`, and a `backend` grant is a condition.
+ */
+type LegacyGrant = { scope_kind: string; scope_ref: string | null };
+
+function legacy(grants: readonly LegacyGrant[]): { grants: SecretGrant[]; conditions: SecretCondition[] } {
+  const out = { grants: [] as SecretGrant[], conditions: [] as SecretCondition[] };
+  for (const g of grants) {
+    const scope = canonicalScope(g.scope_kind, g.scope_ref);
+    if (!scope) throw new Error(`bad fixture scope ${g.scope_kind}`);
+    if ('condition' in scope) out.conditions.push(scope.condition);
+    else out.grants.push(scope.grant);
+  }
+  return out;
+}
+
+function secret(over: Partial<Omit<SecretIdentity, 'grants'>> & { grants?: readonly LegacyGrant[] } & Pick<SecretIdentity, 'id' | 'name'>): SecretIdentity {
+  const { grants, ...rest } = over;
+  return { mode: 'inject', updated_at: 0, ...legacy(grants ?? []), ...rest };
 }
 
 test('agent > project > global on a name colliding at all three scopes', () => {
@@ -65,15 +88,15 @@ test('global reaches every agent but no plugin address, for injection and for th
   const inject = secret({ id: 'i', name: 'SHARED_TOKEN', grants: global });
   const brokered = secret({ id: 'b', name: 'SHARED_API', mode: 'broker', grants: global });
   const plugin = { agent: 'plugin:acme', project: null };
-  assert.equal(secretScopeFor(inject, { agent: 'any.coder', project: null }), 'global');
-  assert.equal(secretScopeFor(inject, { agent: null, project: null }), 'global');
+  assert.equal(secretScopeFor(inject, { agent: 'any.coder', project: null }), 'everyone');
+  assert.equal(secretScopeFor(inject, { agent: null, project: null }), 'everyone');
   assert.equal(secretScopeFor(inject, plugin), null);
   assert.deepEqual(resolveSecretsFor({ ...plugin, secrets: [inject] }), []);
   assert.equal(resolveBrokerSecret({ ...plugin, name: 'SHARED_API', secrets: [brokered] }), null);
-  assert.equal(resolveBrokerSecret({ agent: 'any.coder', project: null, name: 'SHARED_API', secrets: [brokered] })?.scope, 'global');
+  assert.equal(resolveBrokerSecret({ agent: 'any.coder', project: null, name: 'SHARED_API', secrets: [brokered] })?.scope, 'everyone');
   // Its own grant still opens it, even next to the global one.
   const named = secret({ id: 'n', name: 'SHARED_TOKEN', grants: [...global, { scope_kind: 'agent', scope_ref: 'plugin:acme' }] });
-  assert.equal(secretScopeFor(named, plugin), 'agent');
+  assert.equal(secretScopeFor(named, plugin), 'plugin');
 });
 
 test('grants add up: project:X and agent:Y both open access', () => {
@@ -196,8 +219,8 @@ test('db: an update moves updated_at and never leaks the previous envelope', () 
 
 // ── TODO #531, decision 5-B: a key reserved to a backend ──────────────────
 
-const reservedTo = (backend: string, ...audience: { scope_kind: 'global' | 'project' | 'agent'; scope_ref: string | null }[]) =>
-  [{ scope_kind: 'backend' as const, scope_ref: backend }, ...audience];
+const reservedTo = (backend: string, ...audience: { scope_kind: 'global' | 'project' | 'agent'; scope_ref: string | null }[]): LegacyGrant[] =>
+  [{ scope_kind: 'backend', scope_ref: backend }, ...audience];
 
 test('5-B: a reserved key never enters the vault slice, a plugin or the broker', () => {
   const key = secret({ id: 'k', name: 'BACKEND_ACME_API_KEY', grants: reservedTo('acme') });
@@ -254,8 +277,8 @@ test('5-B: name collision — the reserved key wins on its backend, the manual o
 
 test('5-B: secretReachesBackend answers the target-less visibility question', async () => {
   const { secretReachesBackend } = await import('./resolve.js');
-  assert.equal(secretReachesBackend({ grants: reservedTo('acme') }, 'acme'), true);
-  assert.equal(secretReachesBackend({ grants: reservedTo('acme') }, 'other'), false);
-  assert.equal(secretReachesBackend({ grants: [{ scope_kind: 'global', scope_ref: null }] }, 'other'), true);
-  assert.equal(secretReachesBackend({ grants: [] }, 'acme'), false);
+  assert.equal(secretReachesBackend(legacy(reservedTo('acme')), 'acme'), true);
+  assert.equal(secretReachesBackend(legacy(reservedTo('acme')), 'other'), false);
+  assert.equal(secretReachesBackend(legacy([{ scope_kind: 'global', scope_ref: null }]), 'other'), true);
+  assert.equal(secretReachesBackend(legacy([]), 'acme'), false);
 });
