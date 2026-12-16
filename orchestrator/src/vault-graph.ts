@@ -31,6 +31,16 @@ function pruneStates(live: ReadonlySet<string>): void {
   }
 }
 
+/**
+ * Closes every watcher and pending timer. On Linux a recursive watch is
+ * emulated with one watcher per folder, added after `unref()` ran, so unref
+ * alone cannot be trusted to let a test process exit: owners that end (tests,
+ * shutdown) call this.
+ */
+export function closeVaultGraphWatchers(): void {
+  pruneStates(new Set());
+}
+
 /** Separates a vault id from a note path in the ids of the combined view. */
 export const VAULT_ID_SEP = '::';
 
@@ -233,6 +243,7 @@ function invalidateCache(st: RootState): void {
   st.debounceTimer = setTimeout(() => {
     st.cachedGraph = null;
   }, 2000);
+  st.debounceTimer.unref();
 }
 
 function initWatcher(root: string, st: RootState): void {

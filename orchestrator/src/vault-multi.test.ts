@@ -3,7 +3,7 @@
  * the exclusions, the per-vault root and the refusal of an anonymous write.
  */
 import './test-home.js';
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -15,8 +15,8 @@ import express from 'express';
 
 const { setSetting } = await import('./settings.js');
 const root = await import('./vault-root.js');
-const { getVaultGraph, getVaultNote } = await import('./vault-graph.js');
-const { getVaultDisc } = await import('./vault-disc.js');
+const { getVaultGraph, getVaultNote, closeVaultGraphWatchers } = await import('./vault-graph.js');
+const { getVaultDisc, closeVaultDiscWatchers } = await import('./vault-disc.js');
 const { registerRoutes } = await import('./plugins-bundled/vault/routes.js');
 
 function makeVault(name: string, files: Record<string, string>): string {
@@ -28,6 +28,13 @@ function makeVault(name: string, files: Record<string, string>): string {
   }
   return dir;
 }
+
+// The recursive watchers opened on the temporary vaults must not outlive the
+// file: on Linux they keep the process alive and the run times out.
+after(() => {
+  closeVaultGraphWatchers();
+  closeVaultDiscWatchers();
+});
 
 beforeEach(() => {
   setSetting('TIMON_BRAIN_VAULT', null);
