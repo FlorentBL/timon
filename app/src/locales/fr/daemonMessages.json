@@ -202,11 +202,11 @@
     },
     "secret_expiry_soon": {
       "title": "{days, plural, one {Le secret {name} expire dans # jour} other {Le secret {name} expire dans # jours}}",
-      "body": "Après le {date}, plus personne ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou remplacez-le si son fournisseur vous en a donné un nouveau."
+      "body": "Après le {at, date, long}, plus personne ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou remplacez-le si son fournisseur vous en a donné un nouveau."
     },
     "secret_expiry_ended": {
       "title": "Le secret {name} a expiré",
-      "body": "Depuis le {date}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
+      "body": "Depuis le {at, date, long}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
     },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",

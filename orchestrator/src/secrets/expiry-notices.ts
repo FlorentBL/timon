@@ -39,13 +39,14 @@ export function expiryNotice(name: string, stage: ExpiryStage, expiresAt: number
     return {
       title: `Secret ${name} has ended`,
       body: `Since ${date}, no mission, plugin or call made by Timon receives ${name}. Open **Secrets** to extend it, or delete it if it is no longer needed.`,
-      message: daemonMessage('secret_expiry_ended', { name, date }),
+      // The end date travels as a timestamp: the webview writes it in the reader's language.
+      message: daemonMessage('secret_expiry_ended', { name, at: expiresAt }),
     };
   }
   return {
     title: `Secret ${name} ends in ${days} ${days === 1 ? 'day' : 'days'}`,
     body: `After ${date}, nobody receives ${name}. Open **Secrets** to extend it, or replace it if its provider gave you a new one.`,
-    message: daemonMessage('secret_expiry_soon', { name, days, date }),
+    message: daemonMessage('secret_expiry_soon', { name, days, at: expiresAt }),
   };
 }
 

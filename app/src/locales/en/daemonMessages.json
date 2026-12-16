@@ -202,11 +202,11 @@
     },
     "secret_expiry_soon": {
       "title": "{days, plural, one {Secret {name} ends in # day} other {Secret {name} ends in # days}}",
-      "body": "After {date}, nobody receives {name}. Open **Secrets** to extend it, or replace it if its provider gave you a new one."
+      "body": "After {at, date, long}, nobody receives {name}. Open **Secrets** to extend it, or replace it if its provider gave you a new one."
     },
     "secret_expiry_ended": {
       "title": "Secret {name} has ended",
-      "body": "Since {date}, no mission, plugin or call made by Timon receives {name}. Open **Secrets** to extend it, or delete it if it is no longer needed."
+      "body": "Since {at, date, long}, no mission, plugin or call made by Timon receives {name}. Open **Secrets** to extend it, or delete it if it is no longer needed."
     },
     "main_seat_empty": {
       "title": "No main orchestrator",
