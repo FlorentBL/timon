@@ -100,6 +100,12 @@ export type TaskCallerScope = {
   superadmin: boolean;
   /** Projects a job may read beyond its own tasks (`grantedKanbanProjects`). */
   projects: readonly string[];
+  /**
+   * The account link the task is opened through (`account-links-facade.ts`):
+   * written in the task's `source_meta`, so the plugin's standby holds a
+   * task whose owner is the account, not the plugin.
+   */
+  accountLink?: string;
 };
 
 export type ScopedTasks = {
@@ -378,6 +384,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     });
     // Same tick as the insert: the dispatcher never sees the task without its mark.
     if (f.remote) dbApi.setTaskRemoteOrigin(id, f.remote);
+    if (scope.accountLink) dbApi.setTaskSourceMeta(id, { account_link: scope.accountLink, plugin: scope.pluginId });
     if (f.base) dbApi.setTaskBaseBranch(id, f.base);
     if (input.todoId !== undefined) dbApi.setTaskTodoId(id, input.todoId);
     return id;

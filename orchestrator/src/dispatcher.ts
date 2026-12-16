@@ -39,9 +39,8 @@ import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { accountBlock, accountHolds } from './users/account-access.js';
-import { isPluginOwner, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { pluginActivity } from './plugins/plugin-activity.js';
-import { pluginInactiveRefusal } from './plugins/plugin-standby-store.js';
+import { pluginInactiveRefusal, pluginOfTask } from './plugins/plugin-standby-store.js';
 import { projectWorkRefusal } from './users/project-work.js';
 import { permissionSourceHolder } from './users/permission-source.js';
 import { orchestratorForProject } from './main-agent.js';
@@ -1208,17 +1207,19 @@ function ownerWait(task: TaskRow, why: string): true {
 }
 
 /**
- * A task a plugin queued (owner `plugin:<id>`) starts only while that plugin
- * is active: the check at creation (`tasks-facade.ts`) says nothing about the
- * moment the task runs, and a plugin disabled or no longer covered by the
- * licence in between must not keep spending the subscriptions (TODO #1378).
- * Blocked with `plugin_inactive`, which the plugin's reactivation puts back
- * in the queue (`plugin-standby.ts`). While the plugins are still loading at
- * boot, nothing is known: the task waits. `true` when it must not start.
+ * A task a plugin queued (owner `plugin:<id>`, or opened for an account
+ * through one of its account links, with the chain after it) starts only
+ * while that plugin is active: the check at creation (`tasks-facade.ts`) says
+ * nothing about the moment the task runs, and a plugin disabled or no longer
+ * covered by the licence in between must not keep spending the subscriptions
+ * (TODO #1378). Blocked with `plugin_inactive`, which the plugin's
+ * reactivation puts back in the queue (`plugin-standby.ts`). While the
+ * plugins are still loading at boot, nothing is known: the task waits.
+ * `true` when it must not start.
  */
 export function pluginHold(task: TaskRow): boolean {
-  if (!isPluginOwner(task.owner_user_id)) return false;
-  const pluginId = task.owner_user_id.slice(PLUGIN_OWNER_PREFIX.length);
+  const pluginId = pluginOfTask(task);
+  if (pluginId === null) return false;
   const activity = pluginActivity(pluginId);
   if (activity === 'active') return false;
   if (activity === 'loading') return ownerWait(task, 'the plugins are still loading');

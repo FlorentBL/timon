@@ -30,35 +30,53 @@
  * the core: the plugin authenticated its peer itself), a job or an event
  * handler may act; a request carried by a mission's token or the daemon token,
  * or made for another account, may not.
+ *
+ * What starts or says something (`missions.spawn`, `missions.send`,
+ * `kanban.add`) is bounded three times, and refused with no effect past any
+ * of them: the link's own ceilings (`limits`, per sliding hour and live
+ * missions), the plugin's spawn approval and quota (`pluginPolicy.spawn`),
+ * the account's own subscription. It also takes an idempotency key: a call
+ * relayed twice from the network acts once (`plugin_account_link_ops`). A
+ * link that serves another machine (`remote`) makes every mission and task it
+ * starts a remote one, whatever the caller asks.
  */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { loadConfig } from '../agent-config.js';
 import { dbApi, type DbViewer, type UserRow } from '../db.js';
+import { parseRemoteOrigin } from '../remote-origin.js';
 import { userAllows } from '../users/permissions.js';
 import {
   currentPluginCaller, currentPluginOwnerUserId, currentPluginUser, inPluginRequest, pluginCallBySession,
 } from './als.js';
 import {
-  ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_MAX_DAYS, accountLinkAccountProblem, accountLinkStatus, actionsOf,
-  getAccountLinkRow, insertAccountLinkRequest, listAccountLinkRows, PluginAccountLinkError, projectAccountLink,
-  revokeAccountLink, type AccountLinkRow,
+  ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_LIMITS, ACCOUNT_LINK_MAX_DAYS, ACCOUNT_LINK_QUOTA_WINDOW_MS,
+  accountLinkAccountProblem, accountLinkStatus, actionsOf, countAccountLinkOps, dropAccountLinkOp, findAccountLinkOp,
+  getAccountLinkRow, insertAccountLinkRequest, limitsOf, listAccountLinkRows, liveAccountLinkMissions,
+  PluginAccountLinkError, projectAccountLink, remoteOf, reserveAccountLinkOp, revokeAccountLink, settleAccountLinkOp,
+  type AccountLinkRow,
 } from './account-links-store.js';
-import { assertReadOnlySpawn, type ScopedMissionControl, type MissionControlCallerScope } from './missions-facade.js';
-import { assertSpawnAllowed } from './policy.js';
+import {
+  assertMayLaunchOn, assertReadOnlySpawn, assertRemoteSpawn, PluginMissionError,
+  type ScopedMissionControl, type MissionControlCallerScope,
+} from './missions-facade.js';
+import { assertSpawnAllowed, assertSpawnApproved, PluginPolicyError } from './policy.js';
 import type { QuestionCallerScope, ScopedQuestions } from './questions-facade.js';
-import type { ScopedTasks, TaskCallerScope } from './tasks-facade.js';
+import { PluginTaskError, type ScopedTasks, type TaskCallerScope } from './tasks-facade.js';
 import type { PluginPermission } from './manifest.js';
 import type { PluginMissionInput } from './sdk-contract/missions.js';
 import type { PluginTask } from './sdk-contract/tasks.js';
 
 import type {
-  PluginAccountActions, PluginAccountLinkAction, PluginAccountLinks, PluginLinkedMissionInput, PluginLinkedTaskInput,
+  PluginAccountActionOptions, PluginAccountActions, PluginAccountLinkAction, PluginAccountLinks, PluginLinkedMissionInput,
+  PluginLinkedTaskInput,
 } from './sdk-contract/account-links.js';
 export type {
-  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
-  PluginAccountLinkErrorCode, PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus,
+  PluginAccountActionOptions, PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
+  PluginAccountLinkErrorCode, PluginAccountLinkLimits, PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus,
   PluginLinkedMissionInput, PluginLinkedTaskInput,
 } from './sdk-contract/account-links.js';
-export { ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_MAX_DAYS, PluginAccountLinkError } from './account-links-store.js';
+export { ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_LIMITS, ACCOUNT_LINK_MAX_DAYS, PluginAccountLinkError } from './account-links-store.js';
 
 /** The manifest permission each action needs, the same one its facade needs elsewhere. */
 const MANIFEST_PERMISSION: Record<PluginAccountLinkAction, PluginPermission> = {
@@ -93,7 +111,30 @@ const requestSchema = z.strictObject({
     .refine((list) => new Set(list).size === list.length, 'each action at most once'),
   days: z.number().int().min(1).max(ACCOUNT_LINK_MAX_DAYS),
   reason: z.string().trim().min(1).max(300).regex(PRINTABLE, 'must be printable, on one line').optional(),
+  remote: z.strictObject({ machine: z.string() })
+    .refine((r) => parseRemoteOrigin(r) !== null, 'must name a printable machine of at most 200 characters').optional(),
+  // Only lowers Timon's ceilings: a higher value is refused, never silently cut.
+  limits: z.strictObject({
+    spawnsPerHour: z.number().int().min(1).max(ACCOUNT_LINK_LIMITS.spawnsPerHour).optional(),
+    sendsPerHour: z.number().int().min(1).max(ACCOUNT_LINK_LIMITS.sendsPerHour).optional(),
+    runningMissions: z.number().int().min(1).max(ACCOUNT_LINK_LIMITS.runningMissions).optional(),
+  }).optional(),
 });
+
+const optionsSchema = z.strictObject({
+  idempotencyKey: z.string().min(8).max(128).regex(PRINTABLE, 'must be printable, on one line'),
+});
+
+/** The same input hashes the same whatever the order its fields were given in. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]));
+  }
+  return value;
+}
+const inputHash = (action: PluginAccountLinkAction, input: unknown): string =>
+  createHash('sha256').update(JSON.stringify(canonical({ action, input }))).digest('hex');
 
 // Strict: a field the contract does not offer (`model`, `backend`, `allow`,
 // `permissionMode`, `extraMcp`…) is refused, never silently dropped.
@@ -203,62 +244,210 @@ export function createAccountLinksFacade(opts: {
     return opener;
   };
 
+  /**
+   * A business refusal of a link this plugin holds is written down under its
+   * account, like a success: the holder sees what was tried in their name. An
+   * unknown id names nobody and writes nothing.
+   */
+  const audited = async <T>(linkId: string, action: PluginAccountLinkAction, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      const link = err instanceof PluginAccountLinkError && err.code !== 'link_not_found' ? row(linkId) : undefined;
+      if (link) audit(link.user_id, `plugin.account_link.${action}.refused`, `link:${link.id} code:${(err as PluginAccountLinkError).code}`);
+      throw err;
+    }
+  };
+
+  /** Nobody here answers for the work: the plugin's spawn approval, then its quota, each refused with its own code. */
+  const spawnApproved = (via: string): void => {
+    try {
+      assertSpawnApproved(pluginId, via);
+    } catch (err) {
+      if (err instanceof PluginPolicyError) throw new PluginAccountLinkError('forbidden', err.message);
+      throw err;
+    }
+  };
+
+  const overCeiling = (link: AccountLinkRow, action: PluginAccountLinkAction, now: number): void => {
+    const limits = limitsOf(link);
+    const since = now - ACCOUNT_LINK_QUOTA_WINDOW_MS;
+    if (action === 'missions.send') {
+      if (countAccountLinkOps(link.id, ['missions.send'], since) >= limits.sendsPerHour) {
+        throw new PluginAccountLinkError('quota_exceeded', `this link sends at most ${limits.sendsPerHour} messages per hour`);
+      }
+      return;
+    }
+    if (countAccountLinkOps(link.id, ['missions.spawn', 'kanban.add'], since) >= limits.spawnsPerHour) {
+      throw new PluginAccountLinkError('quota_exceeded', `this link starts at most ${limits.spawnsPerHour} missions or tasks per hour`);
+    }
+    if (action === 'missions.spawn' && liveAccountLinkMissions(link.id) >= limits.runningMissions) {
+      throw new PluginAccountLinkError('quota_exceeded', `this link runs at most ${limits.runningMissions} missions at once`);
+    }
+  };
+
+  /**
+   * Runs `effect` once per idempotency key. From the lookup of the key to its
+   * reservation nothing awaits, so a replay arriving meanwhile finds the key
+   * taken; a failed effect frees it and leaves no count behind.
+   */
+  const once = async <T>(link: AccountLinkRow, action: PluginAccountLinkAction, opts: unknown, input: unknown, effect: () => Promise<T>): Promise<T> => {
+    const { idempotencyKey: key } = parsed(optionsSchema, opts, 'options');
+    const hash = inputHash(action, input);
+    const now = Date.now();
+    const seen = findAccountLinkOp(link.id, key, now);
+    if (seen) {
+      if (seen.result_json === null) throw new PluginAccountLinkError('duplicate', 'a call with this key is still running on this link');
+      if (seen.action !== action || seen.input_hash !== hash) {
+        throw new PluginAccountLinkError('duplicate', 'this key was already used on this link for another call');
+      }
+      throw new PluginAccountLinkError('duplicate', 'this call was already made with this key: `result` is what it returned',
+        { result: JSON.parse(seen.result_json) as unknown });
+    }
+    overCeiling(link, action, now);
+    reserveAccountLinkOp({ link_id: link.id, key, action, input_hash: hash, at: now });
+    try {
+      const out = await effect();
+      settleAccountLinkOp(link.id, key, out);
+      return out;
+    } catch (err) {
+      dropAccountLinkOp(link.id, key);
+      throw err;
+    }
+  };
+
+  /**
+   * The mission runs on the ACCOUNT's subscription (`backends/account-launch.ts`
+   * resolves by owner, never by the plugin's spawn approver): refused here,
+   * before any row, when it has none, rather than at its first turn.
+   */
+  const accountMayRun = async (agent: string, userId: string): Promise<void> => {
+    let backend: string | undefined;
+    try { backend = loadConfig(agent).backend; } catch { return; /* unknown agent: the spawn itself refuses it */ }
+    const { resolveLaunchBackend, BackendAccountError } = await import('../backends/account-launch.js');
+    if (!backend) {
+      const { defaultBackendName } = await import('../backends/index.js');
+      try { backend = defaultBackendName(); } catch { return; /* no backend at all: the launch says why */ }
+    }
+    try {
+      resolveLaunchBackend(backend, userId);
+    } catch (err) {
+      if (err instanceof BackendAccountError) throw new PluginAccountLinkError('account_right_missing', err.message);
+      throw err;
+    }
+  };
+
+  /** A remote link's work is refused up front where this machine cannot fence it strictly. */
+  const remoteTaskAllowed = async (link: AccountLinkRow): Promise<void> => {
+    if (!remoteOf(link)) return;
+    const { remoteExecutionNow } = await import('../resources.js');
+    const capability = remoteExecutionNow();
+    if (capability.state === 'refused') {
+      throw new PluginTaskError('remote_execution_refused', `this machine runs no work another machine causes (${capability.reason}): ${capability.detail}`);
+    }
+  };
+
   const actFor = (linkId: string): PluginAccountActions => Object.freeze({
     questions: Object.freeze({
       async resolve(questionId: string, answer: Parameters<ScopedQuestions['resolve']>[1]) {
-        const { link, user, viewer } = resolve(linkId, 'questions.resolve');
-        const questions = opened(host.questions, 'Questions').open({ pluginId, viewer }) as ScopedQuestions;
-        const out = questions.resolve(questionId, answer);
-        audit(user.id, 'plugin.account_link.questions.resolve', `link:${link.id} question:${out.id}`);
-        return out;
+        return audited(linkId, 'questions.resolve', async () => {
+          const { link, user, viewer } = resolve(linkId, 'questions.resolve');
+          const questions = opened(host.questions, 'Questions').open({ pluginId, viewer }) as ScopedQuestions;
+          const out = questions.resolve(questionId, answer);
+          audit(user.id, 'plugin.account_link.questions.resolve', `link:${link.id} question:${out.id}`);
+          return out;
+        });
       },
     }),
     missions: Object.freeze({
-      async spawn(input: PluginLinkedMissionInput) {
-        const { link, user } = resolve(linkId, 'missions.spawn');
-        const clean = parsed(missionInputSchema, input, 'mission');
-        await assertReadOnlySpawn(clean.agent, { readOnly: clean.readOnly });
-        // Nobody here answers for the mission: the plugin's spawn approval and quota, like a job.
-        assertSpawnAllowed(pluginId, Date.now(), 'ctx.accountLinks.missions.spawn');
-        const missionId = await host.missions.spawn({
-          agent: clean.agent,
-          mission: clean.mission,
-          ...(clean.title !== undefined ? { title: clean.title } : {}),
-          ...(clean.readOnly !== undefined ? { readOnly: clean.readOnly } : {}),
-          meta: { account_link: link.id },
-          channel: actor,
-          ownerUserId: user.id,
+      async spawn(input: PluginLinkedMissionInput, opts: PluginAccountActionOptions) {
+        return audited(linkId, 'missions.spawn', async () => {
+          const { link, user, viewer } = resolve(linkId, 'missions.spawn');
+          const clean = parsed(missionInputSchema, input, 'mission');
+          parsed(optionsSchema, opts, 'options');
+          await assertReadOnlySpawn(clean.agent, { readOnly: clean.readOnly });
+          assertMayLaunchOn(clean.agent, viewer);
+          // From the link, never from the caller: the schema refuses a `remote` field.
+          const remote = await assertRemoteSpawn(remoteOf(link) ? { remote: remoteOf(link) } : {});
+          await accountMayRun(clean.agent, user.id);
+          spawnApproved('ctx.accountLinks.missions.spawn');
+          return once(link, 'missions.spawn', opts, clean, async () => {
+            try {
+              assertSpawnAllowed(pluginId, Date.now(), 'ctx.accountLinks.missions.spawn');
+            } catch (err) {
+              if (err instanceof PluginPolicyError) throw new PluginAccountLinkError('quota_exceeded', err.message);
+              throw err;
+            }
+            let missionId: string;
+            try {
+              missionId = await host.missions.spawn({
+                agent: clean.agent,
+                mission: clean.mission,
+                ...(clean.title !== undefined ? { title: clean.title } : {}),
+                ...(clean.readOnly !== undefined ? { readOnly: clean.readOnly } : {}),
+                ...(remote ? { remote } : {}),
+                meta: { account_link: link.id },
+                channel: actor,
+                ownerUserId: user.id,
+              });
+            } catch (err) {
+              const { MissionRemoteExecutionRefusedError } = await import('../resources.js');
+              if (err instanceof MissionRemoteExecutionRefusedError) throw new PluginMissionError('remote_execution_refused', err.message);
+              throw err;
+            }
+            audit(user.id, 'plugin.account_link.missions.spawn', `link:${link.id} mission:${missionId}`);
+            return missionId;
+          });
         });
-        audit(user.id, 'plugin.account_link.missions.spawn', `link:${link.id} mission:${missionId}`);
-        return missionId;
       },
-      async send(missionId: string, text: string) {
-        const { link, user, viewer } = resolve(linkId, 'missions.send');
-        const control = opened(host.missionControl, 'Mission control').open({ pluginId, viewer, transcript: false }) as ScopedMissionControl;
-        const out = await control.send(missionId, text);
-        audit(user.id, 'plugin.account_link.missions.send', `link:${link.id} mission:${missionId}`);
-        return out;
+      async send(missionId: string, text: string, opts: PluginAccountActionOptions) {
+        return audited(linkId, 'missions.send', async () => {
+          const { link, user, viewer } = resolve(linkId, 'missions.send');
+          return once(link, 'missions.send', opts, { missionId, text }, async () => {
+            const control = opened(host.missionControl, 'Mission control').open({ pluginId, viewer, transcript: false }) as ScopedMissionControl;
+            const out = await control.send(missionId, text);
+            audit(user.id, 'plugin.account_link.missions.send', `link:${link.id} mission:${missionId}`);
+            return out;
+          });
+        });
       },
       async kill(missionId: string) {
-        const { link, user, viewer } = resolve(linkId, 'missions.kill');
-        const control = opened(host.missionControl, 'Mission control').open({ pluginId, viewer, transcript: false }) as ScopedMissionControl;
-        const out = await control.kill(missionId);
-        audit(user.id, 'plugin.account_link.missions.kill', `link:${link.id} mission:${missionId}`);
-        return out;
+        return audited(linkId, 'missions.kill', async () => {
+          const { link, user, viewer } = resolve(linkId, 'missions.kill');
+          const control = opened(host.missionControl, 'Mission control').open({ pluginId, viewer, transcript: false }) as ScopedMissionControl;
+          const out = await control.kill(missionId);
+          audit(user.id, 'plugin.account_link.missions.kill', `link:${link.id} mission:${missionId}`);
+          return out;
+        });
       },
     }),
     kanban: Object.freeze({
-      async add(input: PluginLinkedTaskInput): Promise<PluginTask> {
-        const { link, user, viewer } = resolve(linkId, 'kanban.add');
-        const clean = parsed(taskInputSchema, input, 'task');
-        const tasks = opened(host.tasks, 'Task').open({
-          pluginId, viewer, ownerUserId: user.id, job: false,
-          // Nobody here answers for the task: it is a deferred spawn, under the plugin's approval and quota.
-          unattended: true, superadmin: false, projects: [],
-        }) as ScopedTasks;
-        const task = tasks.create(clean);
-        audit(user.id, 'plugin.account_link.kanban.add', `link:${link.id} task:${task.id}`);
-        return task;
+      async add(input: PluginLinkedTaskInput, opts: PluginAccountActionOptions): Promise<PluginTask> {
+        return audited(linkId, 'kanban.add', async () => {
+          const { link, user, viewer } = resolve(linkId, 'kanban.add');
+          const clean = parsed(taskInputSchema, input, 'task');
+          parsed(optionsSchema, opts, 'options');
+          await remoteTaskAllowed(link);
+          spawnApproved('ctx.accountLinks.kanban.add');
+          const remote = remoteOf(link);
+          return once(link, 'kanban.add', opts, clean, async () => {
+            const tasks = opened(host.tasks, 'Task').open({
+              pluginId, viewer, ownerUserId: user.id, job: false,
+              // Nobody here answers for the task: it is a deferred spawn, under the plugin's approval and quota.
+              unattended: true, superadmin: false, projects: [], accountLink: link.id,
+            }) as ScopedTasks;
+            let task: PluginTask;
+            try {
+              task = tasks.create({ ...clean, ...(remote ? { remote: { machine: remote.machine } } : {}) });
+            } catch (err) {
+              // Approved just above: what the policy still refuses is its quota.
+              if (err instanceof PluginTaskError && err.reason === 'spawn_policy') throw new PluginAccountLinkError('quota_exceeded', err.message);
+              throw err;
+            }
+            audit(user.id, 'plugin.account_link.kanban.add', `link:${link.id} task:${task.id}`);
+            return task;
+          });
+        });
       },
     }),
   });
@@ -284,6 +473,7 @@ export function createAccountLinksFacade(opts: {
       const created = insertAccountLinkRequest({
         pluginId, userId: clean.userId, subject: clean.subject, actions: clean.actions, days: clean.days,
         reason: clean.reason ?? null, requestedBy: requester.id,
+        remote: clean.remote ? parseRemoteOrigin(clean.remote) : null, limits: clean.limits ?? null,
       });
       audit(requester.id, 'plugin.account_link.request', `link:${created.id} user:${clean.userId}`);
       return projectAccountLink(created);

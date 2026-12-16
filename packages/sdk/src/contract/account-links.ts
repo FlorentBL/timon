@@ -8,7 +8,7 @@
  * in its own screens, and only the holder accepts or declines it. The plugin
  * never writes an active link, and never receives the click that accepts one.
  */
-import type { PluginMissionSendResult } from './missions.js';
+import type { PluginMissionSendResult, PluginRemoteOrigin } from './missions.js';
 import type { PluginQuestionAnswer, PluginQuestionResolution } from './questions.js';
 import type { PluginTask, PluginTaskInput } from './tasks.js';
 
@@ -51,6 +51,40 @@ export type PluginAccountLinkRequest = {
    * the actions are worded by Timon.
    */
   reason?: string;
+  /**
+   * The link serves another machine (API 32). Every mission and task it
+   * starts is then a remote one: Timon refuses it with
+   * `remote_execution_refused` where this machine cannot fence it strictly.
+   * The caller of an action can neither drop nor change it.
+   */
+  remote?: PluginRemoteOrigin;
+  /** Ceilings of this link; each may only lower Timon's own (see `PluginAccountLinkLimits`). */
+  limits?: PluginAccountLinkLimits;
+};
+
+/**
+ * What one link may do per sliding hour, and at once. Timon's ceilings are
+ * the defaults: 20 starts (`missions.spawn` and `kanban.add` together), 60
+ * messages (`missions.send`), 3 live missions it started. A request may only
+ * lower them; a higher value is `invalid`. Past a ceiling, an action is
+ * refused with `quota_exceeded` and has no effect.
+ */
+export type PluginAccountLinkLimits = {
+  spawnsPerHour?: number;
+  sendsPerHour?: number;
+  runningMissions?: number;
+};
+
+/**
+ * Options of an action that starts or says something. `idempotencyKey` is
+ * required: 8 to 128 printable characters, unique per link and per call the
+ * plugin means to make once. Within 24 hours, a call that reuses a key has no
+ * effect and is refused with `duplicate`; the error carries the first call's
+ * result in `result` when the input was the same (a replay), and none when it
+ * differed (a key reused by mistake).
+ */
+export type PluginAccountActionOptions = {
+  idempotencyKey: string;
 };
 
 /**
@@ -100,6 +134,10 @@ export type PluginAccountLink = {
   revokedAt: number | null;
   /** Why the link is `revoked` or `suspended`; `null` otherwise. */
   reasonCode: PluginAccountLinkEndReason | null;
+  /** The machine the link serves, or `null` for local work. */
+  remote: PluginRemoteOrigin | null;
+  /** The ceilings in force, Timon's defaults filled in. */
+  limits: Required<PluginAccountLinkLimits>;
 };
 
 /**
@@ -110,12 +148,17 @@ export type PluginAccountLink = {
  * accepted it. `link_expired`, `link_revoked`, `link_suspended`: as named.
  * `account_inactive`: the account cannot act here now. `action_not_granted`:
  * the link does not carry this action. `account_right_missing`: the account
- * itself lacks the right (`missions:spawn`, `kanban:write`).
- * `quota_exceeded`: too many requests wait for an answer.
+ * itself lacks the right (`missions:spawn`, `kanban:write`), or has no
+ * subscription to run the agent on (a link never borrows someone else's).
+ * `quota_exceeded`: too many requests wait for an answer, a ceiling of the
+ * link is reached, or the plugin's own spawn quota is; nothing happened.
+ * `duplicate`: the idempotency key was already used on this link (see
+ * `PluginAccountActionOptions`); nothing happened.
  */
 export type PluginAccountLinkErrorCode =
   | 'invalid' | 'forbidden' | 'link_not_found' | 'link_pending' | 'link_expired' | 'link_revoked'
-  | 'link_suspended' | 'account_inactive' | 'action_not_granted' | 'account_right_missing' | 'quota_exceeded';
+  | 'link_suspended' | 'account_inactive' | 'action_not_granted' | 'account_right_missing' | 'quota_exceeded'
+  | 'duplicate';
 
 /**
  * A mission started for the account. The agent runs with its own
@@ -153,19 +196,24 @@ export type PluginLinkedTaskInput = Pick<PluginTaskInput,
  * Only the account's OWN rows are reached, whatever else it may read: a
  * mission it does not own answers `not_found`, like one that does not exist.
  * Errors of the action itself are those of the matching facade
- * (`PluginQuestionError`, `PluginMissionError`, `PluginTaskError`).
+ * (`PluginQuestionError`, `PluginMissionError`, `PluginTaskError`), among them
+ * `remote_execution_refused` for the work of a `remote` link.
+ *
+ * A mission or task started here belongs to the account, carries
+ * `account_link: <linkId>` in its source, and stops (mission) or is held
+ * (task) while the plugin is inactive, like the plugin's own work.
  */
 export type PluginAccountActions = {
   questions: {
     resolve(questionId: string, answer: PluginQuestionAnswer): Promise<PluginQuestionResolution>;
   };
   missions: {
-    spawn(input: PluginLinkedMissionInput): Promise<string>;
-    send(missionId: string, text: string): Promise<PluginMissionSendResult>;
+    spawn(input: PluginLinkedMissionInput, opts: PluginAccountActionOptions): Promise<string>;
+    send(missionId: string, text: string, opts: PluginAccountActionOptions): Promise<PluginMissionSendResult>;
     kill(missionId: string): Promise<{ outcome: 'killed' | 'closed' }>;
   };
   kanban: {
-    add(input: PluginLinkedTaskInput): Promise<PluginTask>;
+    add(input: PluginLinkedTaskInput, opts: PluginAccountActionOptions): Promise<PluginTask>;
   };
 };
 
