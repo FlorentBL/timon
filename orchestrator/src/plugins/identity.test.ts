@@ -317,3 +317,63 @@ test('the caller of each credential: a session or a device is a person, a missio
   assert.deepEqual(of({ kind: 'daemon-token', user, isSuperadmin: true }), { kind: 'service' });
   assert.equal(of(undefined), undefined, 'the anonymous request of a machine with no account has no caller');
 });
+
+test('the account provider\'s routes answer a person or an invitation link, never a mission or the daemon token', async () => {
+  const { issueMissionApiToken } = await import('../users/api-tokens.js');
+  const { setLicenseState } = await import('../license/runtime.js');
+  const { paidTestLicense } = await import('../../tests/helpers/paid-license.js');
+  const { registerPluginPublicPaths } = await import('./public-paths.js');
+  const ACCOUNTS_ID = 'scoped-accounts';
+  const app = express();
+  const TOKEN = 'witness-plugin-accounts';
+  app.use(createDaemonAuthMiddleware({ token: TOKEN, required: true }));
+  const root = new Context();
+  await root.plugin(createHttpPlugin(app));
+  const { ctx, dispose } = await pluginFiber(root);
+  const plugin = createPluginContext(ctx, {
+    manifest: manifestOf(ACCOUNTS_ID, ['accounts:provision', 'http:public'], {
+      routes: { publicPaths: [{ method: 'GET', path: '/invite/:token' }] },
+    }),
+    version: '1.0.0',
+  }, daemonHost(root));
+  const closePublic = registerPluginPublicPaths(ACCOUNTS_ID, [{ method: 'GET', path: '/invite/:token' }]);
+  const router = plugin.router();
+  router.get('/users', (_req, res) => { res.json({ caller: plugin.caller() ?? null }); });
+  router.get('/invite/:token', (req, res) => { res.json({ token: req.params.token, caller: plugin.caller() ?? null }); });
+
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  const url = (p: string) => `http://127.0.0.1:${port}${PLUGIN_ROUTE_PREFIX}/${ACCOUNTS_ID}${p}`;
+  try {
+    const person = await fetch(url('/users'), { headers: { cookie: `${SESSION_COOKIE}=${sessionFor(admin.id)}` } });
+    assert.equal(person.status, 200);
+    assert.deepEqual(await person.json(), { caller: { kind: 'person' } });
+
+    // A developer account's mission passes the plugin curtain as its superadmin: the gate stops it.
+    setLicenseState({ ...paidTestLicense(), planId: 'internal', expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    try {
+      const mission = await fetch(url('/users'), { headers: { authorization: `Bearer ${issueMissionApiToken(adminMission)}` } });
+      assert.equal(mission.status, 403);
+      assert.equal((await mission.json() as { code: string }).code, 'person_required');
+    } finally {
+      setLicenseState(paidTestLicense());
+    }
+
+    const daemon = await fetch(url('/users'), { headers: { authorization: `Bearer ${TOKEN}` } });
+    assert.equal(daemon.status, 403);
+    assert.equal((await daemon.json() as { code: string }).code, 'person_required');
+
+    const invitation = await fetch(url('/invite/abc'));
+    assert.equal(invitation.status, 200, 'the public invitation link still opens anonymously');
+    assert.deepEqual(await invitation.json(), { token: 'abc', caller: null });
+
+    const anonymous = await fetch(url('/users'));
+    assert.equal(anonymous.status, 401, 'a private route stays closed to an anonymous caller');
+  } finally {
+    closePublic();
+    server.close();
+    await dispose();
+    await root.fiber.dispose();
+  }
+});

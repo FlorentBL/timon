@@ -111,7 +111,26 @@ test('TIM-0162: the natives are rebuilt in an image pinned by digest, overridabl
   assert.match(NATIVE_BUILD_IMAGES.x64, /^quay\.io\/pypa\/manylinux_2_28_x86_64@sha256:[0-9a-f]{64}$/);
   assert.equal(nativeBuildImage({}, 'x64'), NATIVE_BUILD_IMAGES.x64);
   assert.equal(nativeBuildImage({ TIMON_NATIVE_BUILD_IMAGE: ' mirror/manylinux:2_28 ' }, 'x64'), 'mirror/manylinux:2_28');
-  assert.throws(() => nativeBuildImage({}, 'arm64'), /TIMON_NATIVE_BUILD_IMAGE/);
+  assert.throws(() => nativeBuildImage({}, 'riscv64'), /TIMON_NATIVE_BUILD_IMAGE/);
+});
+
+test('the arm64 natives are rebuilt in the aarch64 image, pinned by digest, of the same snapshot as x64', () => {
+  assert.match(NATIVE_BUILD_IMAGES.arm64, /^quay\.io\/pypa\/manylinux_2_28_aarch64@sha256:[0-9a-f]{64}$/);
+  assert.equal(nativeBuildImage({}, 'arm64'), NATIVE_BUILD_IMAGES.arm64);
+  assert.notEqual(NATIVE_BUILD_IMAGES.arm64.split('@')[1], NATIVE_BUILD_IMAGES.x64.split('@')[1], 'one digest cannot serve two architectures');
+  // Each architecture is pinned to an image built for it: an x86-64 image on an
+  // arm64 runner would run under emulation, or not at all.
+  for (const [arch, suffix] of [['x64', 'x86_64'], ['arm64', 'aarch64']]) {
+    assert.ok(NATIVE_BUILD_IMAGES[arch].includes(`/manylinux_2_28_${suffix}@`), arch);
+  }
+});
+
+test('a glibc offender is said with the image of its own architecture', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'glibc-arch-'));
+  const pty = join(dir, 'pty.node');
+  writeFileSync(pty, elfNeeding(['GLIBC_2.42']));
+  assert.throws(() => assertGlibcFloor([pty], GLIBC_FLOOR, requiredGlibc, 'arm64'), /manylinux_2_28_aarch64:/);
+  assert.throws(() => assertGlibcFloor([pty], GLIBC_FLOOR, requiredGlibc, 'x64'), /manylinux_2_28_x86_64:/);
 });
 
 test('the container runs as the caller, mounts at the same paths, and keeps the image PATH', () => {
