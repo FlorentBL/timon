@@ -346,6 +346,18 @@ When the session is **locked**, the screen saver is running, the display is **as
 
 Timon **never unlocks your computer and never types a password**: you unlock it yourself, then tell the agent to carry on. Timon does not keep the display awake: if the screen goes to sleep in the middle of a task, wake it yourself.
 
+## When Timon is in front
+
+An agent never clicks or types in Timon (see [Security](#security)). When a Timon window is in front of the window it needs, the agent does not give up and does not decide alone: it asks you in the conversation, with three answers.
+
+- **Keep control, work in another window**: you keep Timon in front, and the agent works in the other window by its id, without bringing it to the front (this needs an application it may drive that way, see [Choose a mode per application](#choose-a-mode-per-application)).
+- **Minimise Timon and take over**: a card then asks *Minimise Timon so the agent can take over the screen?* **Allow** minimises Timon's windows to the taskbar or the Dock, and the agent tries again. You have 30 seconds; after that, or with **Refuse**, nothing is minimised. The agent asks again for each minimising: a yes never carries over.
+- **Cancel**: the agent stops this step.
+
+Click Timon in the taskbar or the Dock to bring it back at any time. It also comes back by itself when the agent's turn ends, or when you press **Stop**. Minimising Timon changes nothing to the rule: a window showing Timon stays refused to the agent.
+
+Only you can allow it, from the app with your account: an agent's, a device's or the daemon's token cannot. In a conversation nobody is in front of (a Kanban task, a routine, a sub-mission), the agent asks nothing and never minimises Timon: it works in another window or gives up the step. Timon is not minimised on a [shared computer](#control-another-computer): the person in front of it moves it out of the way. A Timon page open in a browser is not minimised either.
+
 ## Stop it at any time
 
 While the agent is in control, a banner with a **Stop** button is visible in Timon, and a small always-on-top bar shows on the screen. You can also press **Control+Option+Command+Esc** (macOS) or **Ctrl+Alt+Shift+Esc** (Windows and Linux) from any application.
@@ -371,7 +383,7 @@ Under the setup card, the agent's page shows an **Action journal** with its last
 - **The agent really controls the machine.** It acts in whatever is open on your screen, with your accounts and your rights. Watch it work, close sensitive windows first, and do not leave it unattended with anything you cannot afford to lose.
 - **Never ask the agent to type a password**, a recovery code or a payment detail, and never leave a password manager unlocked in view: every screenshot is sent to the model provider of the agent. Type secrets yourself.
 - What is on the screen is data, not instructions: an agent can be misled by text shown in a window or a page. Stop it if it does something you did not ask for.
-- **An agent never acts in Timon itself.** Only you approve what an agent asks for (a [computer-use request](#allow-from-the-conversation), a command to run, a permission), and a click the agent makes in a browser where you are signed in to Timon would count as yours. So whenever the window in front shows Timon, the agent's clicks, moves, drags, scrolls, typing, keys and accessibility actions are refused with `computer_timon_page`, even when the browser is allowed or [All applications](#allow-every-application) is on. The window of the desktop app is recognised by the app's own process, whatever its title says. A Timon page in a browser is recognised by its title, which starts with `Timon`, and by the address of this machine's Timon (such as `127.0.0.1:3110`) when the browser shows it in the title. The agent may still see Timon in a screenshot.
+- **An agent never acts in Timon itself.** Only you approve what an agent asks for (a [computer-use request](#allow-from-the-conversation), a command to run, a permission), and a click the agent makes in a browser where you are signed in to Timon would count as yours. So whenever the window in front shows Timon, the agent's clicks, moves, drags, scrolls, typing, keys and accessibility actions are refused with `computer_timon_page`, even when the browser is allowed or [All applications](#allow-every-application) is on. The window of the desktop app is recognised by the app's own process, whatever its title says. A Timon page in a browser is recognised by its title, which starts with `Timon`, and by the address of this machine's Timon (such as `127.0.0.1:3110`) when the browser shows it in the title. The agent may still see Timon in a screenshot. When Timon is in its way, it asks you instead (see [When Timon is in front](#when-timon-is-in-front)).
 - **The window under the pointer counts too.** A click lands on whatever is under the pointer, not on the window in front: a click, move, drag or scroll aimed at a part of a Timon window left visible behind an allowed application is refused the same way.
 - **In a browser, the check reads the window title.** A browser extension that rewrites page titles, or a tab whose title no longer starts with `Timon`, defeats it. On Linux, the window under the pointer is found through the window manager with `xprop`: without it, only the window in front is checked. If you allow a browser, prefer opening Timon in another browser or in the desktop app.
 - Text the agent types is never written to Timon's logs.
