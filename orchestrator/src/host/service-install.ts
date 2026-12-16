@@ -858,6 +858,7 @@ export function renderTaskXml(
       <Interval>PT1M</Interval>
       <Count>5</Count>
     </RestartOnFailure>
+    <Priority>5</Priority>
   </Settings>
   <Actions Context="Author">
     <Exec>
