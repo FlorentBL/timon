@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BrowserWindow, app, desktopCapturer, globalShortcut, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { ComputerUseService } from './computer-use-service.js';
+import { captureIsolatedWindow } from './computer-use-capture.js';
 import { CuaClient, realCuaDeps } from './computer-use-cua.js';
 import { grantCuaPermissions, installCua, readCuaSetup, updateCua } from './computer-use-cua-setup.js';
 import { parseBundleId } from './computer-use-input.js';
@@ -63,18 +64,6 @@ async function capturePrimary(size: ImageSize, region?: Region): Promise<Buffer 
   const image = shot.resize({ width: size.width, height: size.height, quality: 'best' });
   // JPEG: five to ten times lighter than PNG for a screen, so faster to send and to store in the
   // conversation; quality 75 keeps small text readable. PNG remains when an encoder gives nothing.
-  const jpeg = image.toJPEG(75);
-  return jpeg.length > 0 ? jpeg : image.toPNG();
-}
-
-async function captureIsolated(size: ImageSize, windowId: string): Promise<Buffer | null> {
-  // The macOS window list prefixes the CGWindowID with the owner's PID.
-  const nativeId = windowId.split(':').at(-1);
-  if (!nativeId || !/^\d+$/.test(nativeId)) return null;
-  const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: size });
-  const shot = sources.find((source) => source.id.split(':')[1] === nativeId && source.id.startsWith('window:'))?.thumbnail;
-  if (!shot || shot.isEmpty()) return null;
-  const image = shot.resize({ ...size, quality: 'best' });
   const jpeg = image.toJPEG(75);
   return jpeg.length > 0 ? jpeg : image.toPNG();
 }
@@ -220,7 +209,7 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // or anything else.
     ownPids: options.ownPids ?? appPids,
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
-    captureIsolated,
+    captureIsolated: (size, windowId) => captureIsolatedWindow((options) => desktopCapturer.getSources(options), size, windowId),
     sampleChange: (picture) => {
       const image = nativeImage.createFromBuffer(picture);
       return image.isEmpty() ? null : changeThumbnail(image.resize({ ...CHANGE_THUMBNAIL, quality: 'good' }).toBitmap());
