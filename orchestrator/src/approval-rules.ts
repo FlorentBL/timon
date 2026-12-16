@@ -545,6 +545,15 @@ function mcpRuleCovers(rule: string, name: string): boolean {
   return [`mcp__${server}__${tool}`, `${server}/${tool}`, `mcp_${server}.${tool}`, `mcp_${server}_${tool}`].includes(name);
 }
 
+/**
+ * Whether the agent's red list refuses `mcp__<server>__<tool>`, read as the refusal of its call is: the tool by
+ * its name, its whole server (`mcp__srv`, `mcp__srv__*`) or every MCP tool (`mcp__*`).
+ */
+export function mcpToolDenied(disallowed: readonly string[], server: string, tool: string): boolean {
+  const name = `mcp__${server}__${tool}`;
+  return parsedRules(disallowed).some((rule) => rule.raw.startsWith('mcp__') && mcpRuleCovers(rule.raw, name));
+}
+
 /** Whether one rule names every call of this ACP kind, or this MCP tool. */
 function toolRuleCovers(rule: ParsedRule, call: ApprovalCall): boolean {
   const kind = call.acp?.kind ?? null;

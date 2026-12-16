@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { registerRoutes } from './routes.js';
+import { registerSubagentRoutes } from './subagent-routes.js';
 import { startPermissionExpiry } from '../../permissions.js';
 import { startElicitationExpiry } from '../../elicitations.js';
 import { startStdioBridgeLifecycle } from '../../mcp-stdio-bridges.js';
@@ -120,6 +121,7 @@ export function apply(ctx: Context): void {
   // Shares first: `/api/missions/shared` must not be read as a mission id.
   registerMissionShareRoutes(ctx.http.router());
   registerRoutes(ctx.http.router());
+  registerSubagentRoutes(ctx.http.router());
   registerEgressRoutes(ctx.http.router());
   registerFenceGrantRoutes(ctx.http.router());
 

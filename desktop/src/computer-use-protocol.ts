@@ -84,10 +84,19 @@ export type ComputerCommand =
   | { command: 'cua_update' }
   | { command: 'cua_grant' }
   | { command: 'cursor_settings'; patch: Partial<AgentCursorSettings> }
-  | { command: 'restart_app' };
+  | { command: 'restart_app' }
+  /**
+   * Minimises Timon's own windows so an agent can work in the window they hid. The daemon sends it only
+   * after a signed-in person approved it on a card, for that call: the desktop cannot tell, so it never
+   * relaxes the refusal of input on a Timon window either.
+   */
+  | { command: 'minimize_timon' }
+  /** Puts back the windows `minimize_timon` minimised: the end of the agent's turn, or a person. */
+  | { command: 'restore_timon' };
 
 const NAMES = new Set(['status', 'screenshot', 'cursor_position', 'move', 'click', 'double_click', 'drag',
-  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']);
+  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app',
+  'minimize_timon', 'restore_timon']);
 
 function coordinate(args: Record<string, unknown>, name: string): number {
   const value = args[name];

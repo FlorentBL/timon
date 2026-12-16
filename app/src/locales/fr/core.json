@@ -3791,7 +3791,6 @@
     "promptPlaceholder": "Ce que l'agent doit faire à chaque passage",
     "agent": "Agent *",
     "taskType": "Type de task",
-    "cron": "Expression cron *",
     "project": "Projet (slug, facultatif)",
     "enabled": "Active",
     "mcpServers": "Serveurs MCP de chaque tâche",
@@ -3805,28 +3804,8 @@
     "updated": "Routine mise à jour",
     "created": "Routine créée",
     "failed": "Échec : {status}",
-    "toggleFailed": "Impossible d'activer ou de couper la routine",
-    "deleteConfirm": "Supprimer cette routine ?",
-    "deleted": "Routine supprimée",
-    "deleteFailed": "Impossible de supprimer la routine",
     "conversionFailed": "Échec de la conversion",
-    "workflowCreated": "Workflow créé",
-    "newButton": "+ Nouvelle routine",
-    "count": "{count, plural, one {# routine} other {# routines}}",
-    "empty": "Aucune routine. Crées-en une pour qu'un cron pousse régulièrement une task dans le Kanban.",
-    "disable": "Cliquer pour couper",
-    "enable": "Cliquer pour activer",
-    "next": "prochaine : {date}",
-    "last": "dernière : {date}",
-    "delete": "supprimer",
-    "presets": {
-      "every5": "Toutes les 5 min",
-      "hourly": "Toutes les heures",
-      "daily9": "Chaque jour à 9 h",
-      "daily2": "Chaque jour à 2 h (nuit)",
-      "monday9": "Lundi à 9 h",
-      "monthly": "Le 1er du mois à 9 h"
-    }
+    "workflowCreated": "Workflow créé"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3835,37 +3814,13 @@
       "owner_cannot_use_plugin": "Le compte propriétaire de ce trigger n’a pas le droit d’utiliser ce plugin : il ne peut pas recevoir ses événements."
     },
     "title": "Triggers",
-    "subtitle": "Une source — un horaire, un webhook ou un événement interne — lance des actions : une idée TO DO, une task pour un agent, une notification.",
-    "tabsLabel": "Sources des triggers",
-    "tabs": {
-      "routines": "Routines",
-      "webhooks": "Webhooks",
-      "events": "Événements"
-    },
-    "tabHints": {
-      "routines": "Des horaires (cron) : chaque passage lance ses actions à heure fixe.",
-      "webhooks": "Un service extérieur appelle une adresse de Timon, signée par un secret.",
-      "events": "Il se passe quelque chose dans Timon : une task se clôt, une mission se termine, un agent écrit, une notification arrive."
-    },
-    "redirecting": "La page Routines est devenue l'onglet Routines de Triggers…",
+    "redirecting": "Les routines sont désormais sur la page Triggers…",
     "loopback": {
-      "body": "Le daemon n'écoute que sur cette machine (loopback). Un webhook n'est joignable de l'extérieur qu'au travers d'un tunnel ou d'un reverse proxy que tu mets en place toi-même : Timon n'ouvre rien de lui-même.",
       "none": "Une route sans authentification ne répond qu'aux appels faits depuis cette machine, directement au daemon : ne l'expose jamais derrière un tunnel."
     },
-    "scheduleTriggers": "Triggers planifiés",
-    "scheduleTriggersHint": "Un horaire qui crée une idée TO DO, envoie une notification ou confie une task à gabarit à un agent.",
     "loading": "Chargement…",
     "forbidden": "Ton compte ne peut pas gérer les triggers (permission triggers:manage).",
     "loadFailed": "Impossible de charger les triggers : {error}",
-    "count": "{count, plural, one {# trigger} other {# triggers}}",
-    "empty": {
-      "schedule": "Aucun trigger planifié pour l'instant.",
-      "webhook": "Aucun webhook pour l'instant. Crées-en un pour qu'un service (GitHub, GitLab, un bot…) dépose du travail dans Timon.",
-      "event": "Aucun trigger d'événement pour l'instant."
-    },
-    "enable": "Cliquer pour activer",
-    "disable": "Cliquer pour couper",
-    "delete": "supprimer",
     "deleteConfirm": "Supprimer le trigger « {name} » ? Son journal part avec lui.",
     "deleted": "Trigger supprimé",
     "copyUrl": "Copier l'adresse du webhook",
@@ -3901,16 +3856,9 @@
       "webhook": "webhook",
       "event": "d'événement"
     },
-    "new": {
-      "schedule": "+ Nouveau trigger planifié",
-      "webhook": "+ Nouveau webhook",
-      "event": "+ Nouveau trigger d'événement"
-    },
     "saved": "Trigger enregistré",
-    "rotate": "nouveau secret",
     "rotateConfirm": "Donner un nouveau secret à « {name} » ? L'actuel cesse de marcher aussitôt : il faudra mettre l'émetteur à jour.",
     "rotateFailed": "Le daemon n'a pas renvoyé de secret",
-    "rotateOutbound": "nouveau secret de signature",
     "rotateOutboundConfirm": "Donner un nouveau secret de signature à « {name} » ? Le destinataire refuse ses appels tant qu'il n'a pas le nouveau.",
     "scriptApproval": {
       "unapproved": "Script non approuvé",
@@ -3941,14 +3889,6 @@
     "editor": {
       "newTitle": "Nouveau trigger {source}",
       "editTitle": "Modifier le trigger {source}",
-      "steps": {
-        "source": "Source",
-        "filter": "Filtre",
-        "action": "Action"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Suivant",
-      "back": "Retour",
       "create": "Créer le trigger",
       "refused": "Refusé par le daemon : {error}",
       "discardPrompt": "Abandonner vos modifications de ce trigger ?",
@@ -3960,7 +3900,6 @@
         "webhook": "Issues GitHub",
         "event": "Alerte sur les tasks bloquées"
       },
-      "cron": "Expression cron *",
       "tz": "Fuseau horaire (facultatif)",
       "tzHint": "Nom IANA. Vide : le fuseau du daemon.",
       "slug": "Nom de la route *",
@@ -4090,7 +4029,6 @@
       "dry_run": "à blanc"
     },
     "test": {
-      "open": "envoyer un exemple",
       "title": "Envoyer un exemple — {name}",
       "payload": "Payload (JSON, collé)",
       "headers": "En-têtes (JSON, facultatif)",
@@ -4105,7 +4043,6 @@
       "done": "créé ({id})"
     },
     "journal": {
-      "open": "journal",
       "title": "Journal — {name}",
       "hint": "Les derniers appels : reçu, ignoré par le filtre, erreur, doublon (rejeu ou nouvel essai déjà vu)…",
       "refresh": "Actualiser",

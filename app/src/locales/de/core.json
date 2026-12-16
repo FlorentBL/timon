@@ -3707,7 +3707,6 @@
     "promptPlaceholder": "Was der Agent bei jedem Takt tun soll",
     "agent": "Agent *",
     "taskType": "Aufgabentyp",
-    "cron": "Cron-Ausdruck *",
     "project": "Projekt (Slug, optional)",
     "enabled": "Aktiviert",
     "mcpServers": "MCP-Server für jede Aufgabe",
@@ -3721,28 +3720,8 @@
     "updated": "Routine aktualisiert",
     "created": "Routine erstellt",
     "failed": "Fehlgeschlagen: {status}",
-    "toggleFailed": "Die Routine konnte nicht ein- oder ausgeschaltet werden",
-    "deleteConfirm": "Diese Routine löschen?",
-    "deleted": "Routine gelöscht",
-    "deleteFailed": "Die Routine konnte nicht gelöscht werden",
     "conversionFailed": "Umwandlung fehlgeschlagen",
-    "workflowCreated": "Workflow erstellt",
-    "newButton": "+ Neue Routine",
-    "count": "{count, plural, one {# Routine} other {# Routinen}}",
-    "empty": "Keine Routinen konfiguriert. Erstelle eine, damit ein Cron regelmäßig eine Aufgabe ins Kanban schiebt.",
-    "disable": "Klicken zum Deaktivieren",
-    "enable": "Klicken zum Aktivieren",
-    "next": "nächster: {date}",
-    "last": "letzter: {date}",
-    "delete": "löschen",
-    "presets": {
-      "every5": "Alle 5 Min.",
-      "hourly": "Stündlich",
-      "daily9": "Täglich 9 Uhr",
-      "daily2": "Täglich 2 Uhr (nachts)",
-      "monday9": "Montag 9 Uhr",
-      "monthly": "Monatserster 9 Uhr"
-    }
+    "workflowCreated": "Workflow erstellt"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3751,37 +3730,13 @@
       "owner_cannot_use_plugin": "Der Besitzer des Auslösers kann dieses Plugin nicht verwenden."
     },
     "title": "Trigger",
-    "subtitle": "Eine Quelle — ein Zeitplan, ein Webhook oder ein internes Ereignis — führt Aktionen aus: eine TO-DO-Idee, eine Aufgabe für einen Agenten, eine Benachrichtigung.",
-    "tabsLabel": "Trigger-Quellen",
-    "tabs": {
-      "routines": "Routinen",
-      "webhooks": "Webhooks",
-      "events": "Ereignisse"
-    },
-    "tabHints": {
-      "routines": "Zeitpläne (Cron): Jeder Takt führt seine Aktionen zu einer festen Zeit aus.",
-      "webhooks": "Ein externer Dienst ruft eine mit einem Geheimnis signierte Adresse von Timon auf.",
-      "events": "In Timon passiert etwas: Eine Aufgabe wird geschlossen, eine Mission endet, ein Agent schreibt, eine Benachrichtigung kommt an."
-    },
     "redirecting": "Die Seite Routinen ist jetzt der Tab Routinen unter Trigger…",
     "loopback": {
-      "body": "Der Daemon lauscht nur auf diesem Rechner (Loopback). Ein Webhook ist von außen nur über einen Tunnel oder Reverse Proxy erreichbar, den du selbst einrichtest: Timon öffnet nichts von sich aus.",
       "none": "Eine Route ohne Authentifizierung beantwortet nur Aufrufe, die auf diesem Rechner direkt an den Daemon gehen: Stelle sie nie über einen Tunnel bereit."
     },
-    "scheduleTriggers": "Zeitplan-Trigger",
-    "scheduleTriggersHint": "Ein Zeitplan, der eine TO-DO-Idee anlegt, eine Benachrichtigung sendet oder einem Agenten eine Aufgabe aus einer Vorlage übergibt.",
     "loading": "Wird geladen…",
     "forbidden": "Dein Konto kann keine Trigger verwalten (Berechtigung triggers:manage).",
     "loadFailed": "Die Trigger konnten nicht geladen werden: {error}",
-    "count": "{count} Trigger",
-    "empty": {
-      "schedule": "Noch kein Zeitplan-Trigger.",
-      "webhook": "Noch kein Webhook. Erstelle einen, damit ein Dienst (GitHub, GitLab, ein Bot…) Arbeit in Timon ablegen kann.",
-      "event": "Noch kein Ereignis-Trigger."
-    },
-    "enable": "Klicken zum Aktivieren",
-    "disable": "Klicken zum Deaktivieren",
-    "delete": "löschen",
     "deleteConfirm": "Den Trigger „{name}“ löschen? Sein Protokoll geht mit.",
     "deleted": "Trigger gelöscht",
     "copyUrl": "Webhook-Adresse kopieren",
@@ -3817,16 +3772,9 @@
       "webhook": "Webhook",
       "event": "Ereignis"
     },
-    "new": {
-      "schedule": "+ Neuer Zeitplan-Trigger",
-      "webhook": "+ Neuer Webhook",
-      "event": "+ Neuer Ereignis-Trigger"
-    },
     "saved": "Trigger gespeichert",
-    "rotate": "neues Geheimnis",
     "rotateConfirm": "„{name}“ ein neues Geheimnis geben? Das aktuelle funktioniert sofort nicht mehr: Der Absender muss aktualisiert werden.",
     "rotateFailed": "Der Daemon hat kein Geheimnis zurückgegeben",
-    "rotateOutbound": "neues Signaturgeheimnis",
     "rotateOutboundConfirm": "„{name}“ ein neues Signaturgeheimnis geben? Der Empfänger lehnt seine Aufrufe ab, bis er das neue hat.",
     "scriptApproval": {
       "unapproved": "Skript nicht genehmigt",
@@ -3857,14 +3805,6 @@
     "editor": {
       "newTitle": "Neuer Trigger: {source}",
       "editTitle": "Trigger bearbeiten: {source}",
-      "steps": {
-        "source": "Quelle",
-        "filter": "Filter",
-        "action": "Aktion"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Weiter",
-      "back": "Zurück",
       "create": "Trigger erstellen",
       "refused": "Vom Daemon abgelehnt: {error}",
       "discardPrompt": "Deine Änderungen an diesem Trigger verwerfen?",
@@ -3876,7 +3816,6 @@
         "webhook": "GitHub-Issues",
         "event": "Warnung bei blockierten Aufgaben"
       },
-      "cron": "Cron-Ausdruck *",
       "tz": "Zeitzone (optional)",
       "tzHint": "IANA-Name. Leer: die Zeitzone des Daemons.",
       "slug": "Routenname *",
@@ -4006,7 +3945,6 @@
       "dry_run": "Probelauf"
     },
     "test": {
-      "open": "Beispiel senden",
       "title": "Beispiel senden — {name}",
       "payload": "Nutzdaten (JSON, eingefügt)",
       "headers": "Header (JSON, optional)",
@@ -4021,7 +3959,6 @@
       "done": "angelegt ({id})"
     },
     "journal": {
-      "open": "Protokoll",
       "title": "Protokoll — {name}",
       "hint": "Die letzten Aufrufe: empfangen, vom Filter ignoriert, Fehler, Duplikat (bereits gesehene Wiederholung oder neuer Versuch)…",
       "refresh": "Aktualisieren",

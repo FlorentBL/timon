@@ -148,6 +148,7 @@ export const TIMON_COMPACT = {
   chat_post_message: 'Post a markdown message in your chat.',
   terminal_propose: 'Ask the user to run ONE command you cannot (sudo, restart).',
   mission_spawn: 'Start a mission for another agent (agent_list).',
+  subagent_run: 'Run one tool-free prompt on a CLI subscription. Untrusted output.',
   agent_create: 'Create or replace an agent.',
   agent_set_avatar: 'Set an agent\'s picture.',
   project_create: 'Register a project.',

@@ -3707,7 +3707,6 @@
     "promptPlaceholder": "실행할 때마다 에이전트가 할 일",
     "agent": "에이전트 *",
     "taskType": "작업 유형",
-    "cron": "cron 식 *",
     "project": "프로젝트 (슬러그, 선택 사항)",
     "enabled": "사용",
     "mcpServers": "각 작업의 MCP 서버",
@@ -3721,28 +3720,8 @@
     "updated": "루틴이 업데이트되었습니다",
     "created": "루틴이 만들어졌습니다",
     "failed": "실패: {status}",
-    "toggleFailed": "루틴을 켜거나 끌 수 없습니다",
-    "deleteConfirm": "이 루틴을 삭제하시겠습니까?",
-    "deleted": "루틴이 삭제되었습니다",
-    "deleteFailed": "루틴을 삭제할 수 없습니다",
     "conversionFailed": "변환 실패",
-    "workflowCreated": "워크플로가 만들어졌습니다",
-    "newButton": "+ 새 루틴",
-    "count": "루틴 {count}개",
-    "empty": "설정된 루틴이 없습니다. 만들면 cron이 정기적으로 Kanban에 작업을 넣습니다.",
-    "disable": "클릭하면 비활성화",
-    "enable": "클릭하면 활성화",
-    "next": "다음: {date}",
-    "last": "마지막: {date}",
-    "delete": "삭제",
-    "presets": {
-      "every5": "5분마다",
-      "hourly": "매시간",
-      "daily9": "매일 오전 9시",
-      "daily2": "매일 오전 2시 (야간)",
-      "monday9": "월요일 오전 9시",
-      "monthly": "매월 1일 오전 9시"
-    }
+    "workflowCreated": "워크플로가 만들어졌습니다"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3751,37 +3730,13 @@
       "owner_cannot_use_plugin": "트리거 소유자는 이 플러그인을 사용할 수 없습니다."
     },
     "title": "트리거",
-    "subtitle": "소스(일정, webhook, 내부 이벤트)가 동작을 실행합니다: TO DO 아이디어, 에이전트 작업, 알림.",
-    "tabsLabel": "트리거 소스",
-    "tabs": {
-      "routines": "루틴",
-      "webhooks": "Webhook",
-      "events": "이벤트"
-    },
-    "tabHints": {
-      "routines": "일정(cron): 실행 시점마다 정해진 시간에 동작을 실행합니다.",
-      "webhooks": "외부 서비스가 시크릿으로 서명해 Timon의 주소를 호출합니다.",
-      "events": "Timon 내부에서 일이 일어남: 작업 종료, 미션 종료, 에이전트 작성, 알림 도착."
-    },
     "redirecting": "루틴 페이지는 이제 트리거의 루틴 탭입니다…",
     "loopback": {
-      "body": "데몬은 이 컴퓨터에서만 수신 대기합니다(루프백). 외부에서 webhook에 접근하려면 직접 설정한 터널이나 리버스 프록시를 거쳐야 하며, Timon은 스스로 아무것도 열지 않습니다.",
       "none": "인증 없는 경로는 이 컴퓨터에서 데몬으로 직접 한 호출에만 응답합니다: 절대 터널로 노출하지 마세요."
     },
-    "scheduleTriggers": "일정 트리거",
-    "scheduleTriggersHint": "TO DO 아이디어를 만들거나, 알림을 보내거나, 템플릿 작업을 에이전트에 넘기는 일정.",
     "loading": "불러오는 중…",
     "forbidden": "계정으로 트리거를 관리할 수 없습니다 (권한 triggers:manage).",
     "loadFailed": "트리거를 불러올 수 없습니다: {error}",
-    "count": "트리거 {count}개",
-    "empty": {
-      "schedule": "아직 일정 트리거가 없습니다.",
-      "webhook": "아직 webhook이 없습니다. 만들면 서비스(GitHub, GitLab, 봇…)가 Timon에 작업을 넣을 수 있습니다.",
-      "event": "아직 이벤트 트리거가 없습니다."
-    },
-    "enable": "클릭하면 활성화",
-    "disable": "클릭하면 비활성화",
-    "delete": "삭제",
     "deleteConfirm": "트리거 \"{name}\"을(를) 삭제하시겠습니까? 로그도 함께 삭제됩니다.",
     "deleted": "트리거가 삭제되었습니다",
     "copyUrl": "webhook 주소 복사",
@@ -3817,16 +3772,9 @@
       "webhook": "webhook",
       "event": "이벤트"
     },
-    "new": {
-      "schedule": "+ 새 일정 트리거",
-      "webhook": "+ 새 webhook",
-      "event": "+ 새 이벤트 트리거"
-    },
     "saved": "트리거가 저장되었습니다",
-    "rotate": "새 시크릿",
     "rotateConfirm": "\"{name}\"에 새 시크릿을 지정하시겠습니까? 현재 시크릿은 즉시 작동을 멈추므로 발신자를 업데이트해야 합니다.",
     "rotateFailed": "데몬이 시크릿을 반환하지 않았습니다",
-    "rotateOutbound": "새 서명 시크릿",
     "rotateOutboundConfirm": "\"{name}\"에 새 서명 시크릿을 지정하시겠습니까? 수신자는 새 시크릿을 받을 때까지 호출을 거부합니다.",
     "scriptApproval": {
       "unapproved": "스크립트 미승인",
@@ -3857,14 +3805,6 @@
     "editor": {
       "newTitle": "새 {source} 트리거",
       "editTitle": "{source} 트리거 편집",
-      "steps": {
-        "source": "소스",
-        "filter": "필터",
-        "action": "동작"
-      },
-      "stepN": "{n}. {label}",
-      "next": "다음",
-      "back": "뒤로",
       "create": "트리거 만들기",
       "refused": "데몬이 거부함: {error}",
       "discardPrompt": "이 트리거의 변경 사항을 버리시겠습니까?",
@@ -3876,7 +3816,6 @@
         "webhook": "GitHub 이슈",
         "event": "차단된 작업 경고"
       },
-      "cron": "cron 식 *",
       "tz": "시간대 (선택 사항)",
       "tzHint": "IANA 이름. 비우면 데몬의 시간대.",
       "slug": "경로 이름 *",
@@ -4006,7 +3945,6 @@
       "dry_run": "시험 실행"
     },
     "test": {
-      "open": "예제 보내기",
       "title": "예제 보내기 — {name}",
       "payload": "페이로드 (JSON, 붙여넣기)",
       "headers": "헤더 (JSON, 선택 사항)",
@@ -4021,7 +3959,6 @@
       "done": "만들어짐 ({id})"
     },
     "journal": {
-      "open": "로그",
       "title": "로그 — {name}",
       "hint": "최근 호출: 받음, 필터가 무시함, 오류, 중복(이미 본 재전송 또는 재시도)…",
       "refresh": "새로 고침",

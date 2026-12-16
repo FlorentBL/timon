@@ -3707,7 +3707,6 @@
     "promptPlaceholder": "Co agent ma zrobić przy każdym cyklu",
     "agent": "Agent *",
     "taskType": "Typ zadania",
-    "cron": "Wyrażenie cron *",
     "project": "Projekt (slug, opcjonalnie)",
     "enabled": "Włączona",
     "mcpServers": "Serwery MCP dla każdego zadania",
@@ -3721,28 +3720,8 @@
     "updated": "Rutyna zaktualizowana",
     "created": "Rutyna utworzona",
     "failed": "Niepowodzenie: {status}",
-    "toggleFailed": "Nie udało się włączyć ani wyłączyć rutyny",
-    "deleteConfirm": "Usunąć tę rutynę?",
-    "deleted": "Rutyna usunięta",
-    "deleteFailed": "Nie udało się usunąć rutyny",
     "conversionFailed": "Konwersja nie powiodła się",
-    "workflowCreated": "Przepływ utworzony",
-    "newButton": "+ Nowa rutyna",
-    "count": "{count} {count, plural, one {rutyna} few {rutyny} many {rutyn} other {rutyny}}",
-    "empty": "Brak skonfigurowanych rutyn. Utwórz rutynę, aby cron regularnie wrzucał zadanie do Kanbana.",
-    "disable": "Kliknij, aby wyłączyć",
-    "enable": "Kliknij, aby włączyć",
-    "next": "następna: {date}",
-    "last": "ostatnia: {date}",
-    "delete": "usuń",
-    "presets": {
-      "every5": "Co 5 min",
-      "hourly": "Co godzinę",
-      "daily9": "Codziennie 9:00",
-      "daily2": "Codziennie 2:00 (w nocy)",
-      "monday9": "Poniedziałek 9:00",
-      "monthly": "1. dzień miesiąca 9:00"
-    }
+    "workflowCreated": "Przepływ utworzony"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3751,37 +3730,13 @@
       "owner_cannot_use_plugin": "Właściciel wyzwalacza nie może używać tej wtyczki."
     },
     "title": "Wyzwalacze",
-    "subtitle": "Źródło — harmonogram, webhook lub zdarzenie wewnętrzne — uruchamia akcje: pomysł TO DO, zadanie dla agenta, powiadomienie.",
-    "tabsLabel": "Źródła wyzwalaczy",
-    "tabs": {
-      "routines": "Rutyny",
-      "webhooks": "Webhooki",
-      "events": "Zdarzenia"
-    },
-    "tabHints": {
-      "routines": "Harmonogramy (cron): każdy cykl uruchamia akcje o stałej porze.",
-      "webhooks": "Usługa zewnętrzna wywołuje adres Timon podpisany sekretem.",
-      "events": "Coś dzieje się w Timon: zadanie się zamyka, misja się kończy, agent pisze, przychodzi powiadomienie."
-    },
     "redirecting": "Strona Rutyny jest teraz kartą Rutyny w Wyzwalaczach…",
     "loopback": {
-      "body": "Demon nasłuchuje tylko na tej maszynie (pętla zwrotna). Webhook jest osiągalny z zewnątrz tylko przez tunel lub reverse proxy skonfigurowane przez ciebie: Timon sam niczego nie otwiera.",
       "none": "Trasa bez uwierzytelniania odpowiada tylko na wywołania wykonane na tej maszynie, bezpośrednio do demona: nigdy nie wystawiaj jej przez tunel."
     },
-    "scheduleTriggers": "Wyzwalacze harmonogramu",
-    "scheduleTriggersHint": "Harmonogram, który tworzy pomysł TO DO, wysyła powiadomienie lub przekazuje agentowi zadanie z szablonu.",
     "loading": "Wczytywanie…",
     "forbidden": "Twoje konto nie może zarządzać wyzwalaczami (uprawnienie triggers:manage).",
     "loadFailed": "Nie udało się wczytać wyzwalaczy: {error}",
-    "count": "{count} {count, plural, one {wyzwalacz} few {wyzwalacze} many {wyzwalaczy} other {wyzwalacza}}",
-    "empty": {
-      "schedule": "Brak wyzwalaczy harmonogramu.",
-      "webhook": "Brak webhooków. Utwórz webhook, aby usługa (GitHub, GitLab, bot…) mogła wrzucać pracę do Timon.",
-      "event": "Brak wyzwalaczy zdarzeń."
-    },
-    "enable": "Kliknij, aby włączyć",
-    "disable": "Kliknij, aby wyłączyć",
-    "delete": "usuń",
     "deleteConfirm": "Usunąć wyzwalacz „{name}”? Jego dziennik zostanie usunięty razem z nim.",
     "deleted": "Wyzwalacz usunięty",
     "copyUrl": "Kopiuj adres webhooka",
@@ -3817,16 +3772,9 @@
       "webhook": "webhook",
       "event": "zdarzenie"
     },
-    "new": {
-      "schedule": "+ Nowy wyzwalacz harmonogramu",
-      "webhook": "+ Nowy webhook",
-      "event": "+ Nowy wyzwalacz zdarzenia"
-    },
     "saved": "Wyzwalacz zapisany",
-    "rotate": "nowy sekret",
     "rotateConfirm": "Nadać „{name}” nowy sekret? Obecny natychmiast przestanie działać: trzeba zaktualizować nadawcę.",
     "rotateFailed": "Demon nie zwrócił sekretu",
-    "rotateOutbound": "nowy sekret podpisu",
     "rotateOutboundConfirm": "Nadać „{name}” nowy sekret podpisu? Odbiorca będzie odrzucał jego wywołania, dopóki nie dostanie nowego.",
     "scriptApproval": {
       "unapproved": "Skrypt niezatwierdzony",
@@ -3857,14 +3805,6 @@
     "editor": {
       "newTitle": "Nowy wyzwalacz: {source}",
       "editTitle": "Edycja wyzwalacza: {source}",
-      "steps": {
-        "source": "Źródło",
-        "filter": "Filtr",
-        "action": "Akcja"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Dalej",
-      "back": "Wstecz",
       "create": "Utwórz wyzwalacz",
       "refused": "Odrzucone przez demona: {error}",
       "discardPrompt": "Odrzucić zmiany w tym wyzwalaczu?",
@@ -3876,7 +3816,6 @@
         "webhook": "Zgłoszenia GitHub",
         "event": "Alert o zablokowanych zadaniach"
       },
-      "cron": "Wyrażenie cron *",
       "tz": "Strefa czasowa (opcjonalnie)",
       "tzHint": "Nazwa IANA. Puste: strefa czasowa demona.",
       "slug": "Nazwa trasy *",
@@ -4006,7 +3945,6 @@
       "dry_run": "symulacja"
     },
     "test": {
-      "open": "wyślij przykład",
       "title": "Wyślij przykład — {name}",
       "payload": "Dane (JSON, wklejone)",
       "headers": "Nagłówki (JSON, opcjonalnie)",
@@ -4021,7 +3959,6 @@
       "done": "utworzono ({id})"
     },
     "journal": {
-      "open": "dziennik",
       "title": "Dziennik — {name}",
       "hint": "Ostatnie wywołania: odebrane, zignorowane przez filtr, błąd, duplikat (już widziane powtórzenie lub ponowienie)…",
       "refresh": "Odśwież",

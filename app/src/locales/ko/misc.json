@@ -207,6 +207,13 @@
     "none": "기다리는 항목 없음",
     "inline": "위임한 미션 {count}개 실행 중"
   },
+  "subagentRuns": {
+    "group": "하위 에이전트",
+    "label": "하위 에이전트",
+    "title": "{backend}의 {model}",
+    "more": "하위 에이전트 {count}개 더",
+    "status": { "running": "실행 중", "done": "완료", "failed": "실패", "refused": "거부됨", "outputLimit": "출력 한도", "quota": "할당량 도달", "timeout": "시간 초과", "cancelled": "취소됨" }
+  },
   "missionEgress": {
     "loading": "네트워크 로그 읽는 중…",
     "refresh": "새로 고침",

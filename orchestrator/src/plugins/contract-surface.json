@@ -2439,6 +2439,9 @@
         "readOnlyTools?": "boolean | undefined",
         "agentCommand?": "boolean | undefined",
         "oneShot?": "boolean | undefined",
+        "minimalContext?": "boolean | undefined",
+        "outputSchema?": "Record<string, unknown> | undefined",
+        "maxOutputTokensPerRequest?": "number | undefined",
         "unixSocketsDenied?": "boolean | undefined"
       }
     },
@@ -2450,7 +2453,8 @@
         "args": "string[]",
         "env?": "Record<string, string> | undefined",
         "cwd?": "string | undefined",
-        "initialStdin": "string | null"
+        "initialStdin": "string | null",
+        "structuredOutputTool?": "string | undefined"
       }
     },
     "ProfileRuntime": {
@@ -3846,7 +3850,8 @@
       "signature": "ProviderMcpOptions",
       "members": {
         "permissionPrompt?": "boolean | undefined",
-        "compactCatalog?": "boolean | undefined"
+        "compactCatalog?": "boolean | undefined",
+        "toolset?": "\"full\" | \"core\" | undefined"
       }
     },
     "ProviderEnvPlan": {

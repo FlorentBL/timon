@@ -32,7 +32,20 @@
     "slide": "Diapositiva {n}",
     "untitledSlide": "(sin título)",
     "moreSlides": "Solo se muestran las primeras {count} diapositivas.",
-    "sheets": "Hojas"
+    "sheets": "Hojas",
+    "print": "Imprimir",
+    "printFailed": "Este PDF no se pudo imprimir desde aquí. Usa el botón de impresión del visor de PDF.",
+    "openWithApp": "Abrir con la aplicación del sistema",
+    "openWithAppFailed": "No se pudo abrir el archivo con su aplicación.",
+    "openRemote": "Este archivo está en otra máquina: descárgalo para abrirlo aquí.",
+    "find": "Buscar en el documento",
+    "findShortcut": "Buscar en el documento (Ctrl+F)",
+    "findPlaceholder": "Buscar",
+    "findPrevious": "Resultado anterior",
+    "findNext": "Resultado siguiente",
+    "findClose": "Cerrar la búsqueda",
+    "findCount": "{index} / {total}",
+    "findNone": "Sin resultados"
   },
   "fileEditor": {
     "view": "Ver",

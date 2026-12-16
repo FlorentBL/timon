@@ -3707,7 +3707,6 @@
     "promptPlaceholder": "Lo que debe hacer el agente en cada ejecución",
     "agent": "Agente *",
     "taskType": "Tipo de tarea",
-    "cron": "Expresión cron *",
     "project": "Proyecto (slug, opcional)",
     "enabled": "Activada",
     "mcpServers": "Servidores MCP de cada tarea",
@@ -3721,28 +3720,8 @@
     "updated": "Rutina actualizada",
     "created": "Rutina creada",
     "failed": "Error: {status}",
-    "toggleFailed": "No se pudo activar o desactivar la rutina",
-    "deleteConfirm": "¿Eliminar esta rutina?",
-    "deleted": "Rutina eliminada",
-    "deleteFailed": "No se pudo eliminar la rutina",
     "conversionFailed": "La conversión falló",
-    "workflowCreated": "Workflow creado",
-    "newButton": "+ Nueva rutina",
-    "count": "{count, plural, one {# rutina} other {# rutinas}}",
-    "empty": "No hay rutinas configuradas. Crea una para que un cron envíe regularmente una tarea al Kanban.",
-    "disable": "Clic para desactivar",
-    "enable": "Clic para activar",
-    "next": "próxima: {date}",
-    "last": "última: {date}",
-    "delete": "eliminar",
-    "presets": {
-      "every5": "Cada 5 min",
-      "hourly": "Cada hora",
-      "daily9": "Cada día a las 9:00",
-      "daily2": "Cada día a las 2:00 (noche)",
-      "monday9": "Lunes a las 9:00",
-      "monthly": "Día 1 del mes a las 9:00"
-    }
+    "workflowCreated": "Workflow creado"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3751,37 +3730,13 @@
       "owner_cannot_use_plugin": "El propietario del disparador no puede usar este complemento."
     },
     "title": "Disparadores",
-    "subtitle": "Una fuente (una programación, un webhook o un evento interno) ejecuta acciones: una idea TO DO, una tarea para un agente, una notificación.",
-    "tabsLabel": "Fuentes de disparadores",
-    "tabs": {
-      "routines": "Rutinas",
-      "webhooks": "Webhooks",
-      "events": "Eventos"
-    },
-    "tabHints": {
-      "routines": "Programaciones (cron): cada ejecución lanza sus acciones a una hora fija.",
-      "webhooks": "Un servicio externo llama a una dirección de Timon, firmada con un secreto.",
-      "events": "Pasa algo dentro de Timon: se cierra una tarea, termina una misión, un agente escribe, llega una notificación."
-    },
     "redirecting": "La página Rutinas ahora es la pestaña Rutinas de Disparadores…",
     "loopback": {
-      "body": "El daemon escucha solo en este equipo (loopback). Un webhook solo es accesible desde fuera mediante un túnel o un proxy inverso que configures tú: Timon no abre nada por su cuenta.",
       "none": "Una ruta sin autenticación solo responde a llamadas hechas en este equipo, directamente al daemon: nunca la expongas mediante un túnel."
     },
-    "scheduleTriggers": "Disparadores programados",
-    "scheduleTriggersHint": "Una programación que crea una idea TO DO, envía una notificación o entrega a un agente una tarea con plantilla.",
     "loading": "Cargando…",
     "forbidden": "Tu cuenta no puede gestionar disparadores (permiso triggers:manage).",
     "loadFailed": "No se pudieron cargar los disparadores: {error}",
-    "count": "{count, plural, one {# disparador} other {# disparadores}}",
-    "empty": {
-      "schedule": "Aún no hay disparadores programados.",
-      "webhook": "Aún no hay ningún webhook. Crea uno para que un servicio (GitHub, GitLab, un bot…) deje trabajo en Timon.",
-      "event": "Aún no hay disparadores de evento."
-    },
-    "enable": "Clic para activar",
-    "disable": "Clic para desactivar",
-    "delete": "eliminar",
     "deleteConfirm": "¿Eliminar el disparador «{name}»? Su diario se elimina con él.",
     "deleted": "Disparador eliminado",
     "copyUrl": "Copiar la dirección del webhook",
@@ -3817,16 +3772,9 @@
       "webhook": "webhook",
       "event": "evento"
     },
-    "new": {
-      "schedule": "+ Nuevo disparador programado",
-      "webhook": "+ Nuevo webhook",
-      "event": "+ Nuevo disparador de evento"
-    },
     "saved": "Disparador guardado",
-    "rotate": "nuevo secreto",
     "rotateConfirm": "¿Dar a «{name}» un secreto nuevo? El actual deja de funcionar de inmediato: hay que actualizar al remitente.",
     "rotateFailed": "El daemon no devolvió ningún secreto",
-    "rotateOutbound": "nuevo secreto de firma",
     "rotateOutboundConfirm": "¿Dar a «{name}» un secreto de firma nuevo? El receptor rechaza sus llamadas hasta que tenga el nuevo.",
     "scriptApproval": {
       "unapproved": "Script no aprobado",
@@ -3857,14 +3805,6 @@
     "editor": {
       "newTitle": "Nuevo disparador de tipo {source}",
       "editTitle": "Editar disparador de tipo {source}",
-      "steps": {
-        "source": "Fuente",
-        "filter": "Filtro",
-        "action": "Acción"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Siguiente",
-      "back": "Atrás",
       "create": "Crear disparador",
       "refused": "Rechazado por el daemon: {error}",
       "discardPrompt": "¿Descartar tus cambios en este disparador?",
@@ -3876,7 +3816,6 @@
         "webhook": "Issues de GitHub",
         "event": "Alerta de tareas bloqueadas"
       },
-      "cron": "Expresión cron *",
       "tz": "Zona horaria (opcional)",
       "tzHint": "Nombre IANA. Vacío: la zona horaria del daemon.",
       "slug": "Nombre de la ruta *",
@@ -4006,7 +3945,6 @@
       "dry_run": "simulación"
     },
     "test": {
-      "open": "enviar un ejemplo",
       "title": "Enviar un ejemplo — {name}",
       "payload": "Datos (JSON, pegados)",
       "headers": "Encabezados (JSON, opcional)",
@@ -4021,7 +3959,6 @@
       "done": "creado ({id})"
     },
     "journal": {
-      "open": "diario",
       "title": "Diario — {name}",
       "hint": "Las últimas llamadas: recibidas, ignoradas por el filtro, error, duplicadas (repetición o reintento ya visto)…",
       "refresh": "Actualizar",
