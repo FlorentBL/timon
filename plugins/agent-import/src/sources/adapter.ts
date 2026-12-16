@@ -114,6 +114,16 @@ export function sniffPicture(bytes: Uint8Array): PictureMime | null {
   return null;
 }
 
+/**
+ * A text shown on one line (a name, a warning): control characters and line
+ * breaks become a space, format characters (bidirectional overrides,
+ * zero-width) are dropped. An escape sequence would repaint a terminal, an
+ * override would make one name read as another.
+ */
+export function plainText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\p{Cf}/gu, '').replace(/ {2,}/g, ' ').trim();
+}
+
 /** At most `max` names, then an ellipsis. */
 export function listNames(names: readonly string[], max = 10): string {
   return names.slice(0, max).join(', ') + (names.length > max ? ', …' : '');

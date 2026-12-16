@@ -13,7 +13,7 @@ import { apiError } from '../../api-error.js';
 import { parseTimeBound } from '../../mission-search.js';
 import { projectUsage } from '../../project-usage.js';
 import { listProjects } from '../../projects.js';
-import { rejectUnlessAny } from '../../users/identity.js';
+import { rejectIfProjectDenied, rejectUnlessAny } from '../../users/identity.js';
 
 const SlugSchema = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/);
 const DEFAULT_SINCE = '7d';
@@ -29,6 +29,7 @@ export function registerProjectUsageRoutes(app: express.IRouter): void {
       res.status(404).json(apiError('project_not_found', `project not found: ${raw}`));
       return;
     }
+    if (rejectIfProjectDenied(req, res, slug.data, 'view')) return;
     const given = typeof req.query.since === 'string' && req.query.since.trim() ? req.query.since : DEFAULT_SINCE;
     const now = Date.now();
     const since = parseTimeBound(given, now);

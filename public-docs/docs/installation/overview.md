@@ -23,7 +23,7 @@ On Windows, in PowerShell:
 irm https://timon-ai.com/install.ps1 | iex
 ```
 
-The command picks the package of your system (deb on Debian and Ubuntu, AppImage on other Linux distributions, pkg on macOS, the installer on Windows), downloads it from the release list that Timon publishes signed, and checks its size and checksum against that list before installing anything. Then it opens Timon, or, on a server without a display, installs the background service and tells you to run `timon init`.
+The command picks the package of your system and processor (deb on Debian and Ubuntu, AppImage on other Linux distributions, pkg on macOS for Apple silicon or Intel, the installer on Windows), downloads it from the release list that Timon publishes signed, and checks its size and checksum against that list before installing anything. Then it opens Timon, or, on a server without a display, installs the background service and tells you to run `timon init`.
 
 To see what it would do without changing anything:
 

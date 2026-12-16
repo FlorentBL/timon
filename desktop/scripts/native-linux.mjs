@@ -33,6 +33,10 @@ export const GLIBC_FLOOR = '2.28';
 export const NATIVE_BUILD_IMAGES = Object.freeze({
   // quay.io/pypa/manylinux_2_28_x86_64:2026.11.21-1
   x64: 'quay.io/pypa/manylinux_2_28_x86_64@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53',
+  // quay.io/pypa/manylinux_2_28_aarch64:2026.11.21-1, same tag as the x64 pin so
+  // both architectures are built with one toolchain snapshot. Run natively on
+  // an arm64 machine (`ubuntu-24.04-arm`), never under emulation.
+  arm64: 'quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246',
 });
 
 /** node-gyp's Python inside that image: its `/usr/bin/python3` is the distribution's, older than node-gyp wants. */
@@ -225,11 +229,11 @@ export function glibcOffenders(paths, floor = GLIBC_FLOOR, required = requiredGl
 }
 
 /** Refuses a set of shipped binaries when one needs a glibc above the floor. */
-export function assertGlibcFloor(paths, floor = GLIBC_FLOOR, required = requiredGlibc) {
+export function assertGlibcFloor(paths, floor = GLIBC_FLOOR, required = requiredGlibc, arch = process.arch) {
   const offenders = glibcOffenders(paths, floor, required);
   if (offenders.length) {
     throw new Error(`these binaries need a glibc newer than ${floor}, the floor the Linux package promises — `
-      + `rebuild them in ${NATIVE_BUILD_IMAGES.x64.split('@')[0]}:\n`
+      + `rebuild them in ${(NATIVE_BUILD_IMAGES[arch] ?? NATIVE_BUILD_IMAGES.x64).split('@')[0]}:\n`
       + offenders.map(({ file, version }) => `  ${file}: GLIBC_${version}`).join('\n'));
   }
   return paths.length;

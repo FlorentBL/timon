@@ -75,7 +75,7 @@ import { compactRequested, compactTools, TIMON_COMPACT, TOOL_HELP, toolHelp } fr
 
 // A CLI with a small budget of tool schemas gets every tool in short (`mcp-compact.mjs`), plus `tool_help`.
 const COMPACT = compactRequested();
-const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT), TOOL_HELP] : TOOLS;
+const LISTED = COMPACT ? [...compactTools(TOOLS, TIMON_COMPACT, { shallow: true }), TOOL_HELP] : TOOLS;
 
 const rl = readline.createInterface({ input: process.stdin });
 

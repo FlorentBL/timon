@@ -25,9 +25,15 @@ const caller = (id: string, permissions: string[], isSuperadmin = false): Identi
   viewer: { id, isSuperadmin, permissions },
   user: { id, email: `${id}@example.com`, name: id, is_superadmin: isSuperadmin },
   ownerUserId: id,
+  person: true,
+  caller: { kind: 'person' },
 });
 const manager = caller('ada', ['users:manage', 'plugins:manage', '*']);
 const admin = caller('root', [], true);
+// The same superadmin, reached through a mission's token or the daemon token.
+const { person: _person, ...delegated } = admin;
+const adminMission: Identity = { ...delegated, caller: { kind: 'mission' }, callerMissionId: 'm-1' };
+const adminService: Identity = { ...delegated, caller: { kind: 'service' } };
 const anonymous: Identity = { viewer: null, user: undefined, ownerUserId: null };
 const as = <T>(who: Identity, fn: () => Promise<T>) => runPluginRequest(who, fn);
 
@@ -69,6 +75,18 @@ test('anonymous, a plain account, even one holding every right, and a job are al
   await assert.rejects(plugin.users.list(), PluginCallerError);
   await assert.rejects(plugin.users.setStatus(member.id, 'disabled'), PluginCallerError);
   assert.equal(dbApi.getUserById(member.id)!.status, 'active');
+  await dispose();
+});
+
+test('a superadmin\'s mission or the daemon token is not that superadmin administering accounts', async () => {
+  const { plugin, dispose } = await pluginWith(['accounts:read', 'accounts:manage'], 'delegated');
+  for (const who of [adminMission, adminService]) {
+    await assert.rejects(as(who, () => plugin.users.list()), PluginCallerError);
+    await assert.rejects(as(who, () => plugin.users.setStatus(member.id, 'disabled')), PluginCallerError);
+    await assert.rejects(as(who, () => plugin.backendAccounts.list()), PluginCallerError);
+  }
+  assert.equal(dbApi.getUserById(member.id)!.status, 'active');
+  assert.ok((await as(admin, () => plugin.users.list())).length > 0, 'the same superadmin at a screen still may');
   await dispose();
 });
 

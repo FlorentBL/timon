@@ -11,6 +11,8 @@
  * With no source registered, an account other than a superadmin holds no right
  * at all: the core keeps no roles or groups of its own.
  */
+import { requestLiveConnectionSweep } from './live-connections.js';
+
 export type PermissionSourceFn = (userId: string) => readonly string[];
 
 type Held = { pluginId: string; fn: PermissionSourceFn; cache: Map<string, string[]> };
@@ -33,14 +35,18 @@ export function registerPermissionSource(pluginId: string, fn: PermissionSourceF
   }
   const mine: Held = { pluginId, fn, cache: new Map() };
   held = mine;
+  requestLiveConnectionSweep();
   return {
     invalidate(userId?: string) {
       if (held !== mine) return;
       if (userId === undefined) mine.cache.clear();
       else mine.cache.delete(userId);
+      // A role or a group changed: an open stream cut to the old rights ends now.
+      requestLiveConnectionSweep();
     },
     release() {
       if (held === mine) held = null;
+      requestLiveConnectionSweep();
     },
   };
 }

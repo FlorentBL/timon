@@ -193,6 +193,40 @@ test('a stranded pilot raises ONE urgent alert per outage, saying what to do', a
   assert.deepEqual(strandedAlerts('task-scope-series'), []);
 });
 
+test('two users stranded on one shared account are each alerted, privately, once per outage', async () => {
+  reset();
+  // Users of their own, so the other tests' choices of account do not move.
+  const cleo = createTestAccount(dbApi, { email: 'cleo@example.com', name: 'Cleo', passwordHash: 'x' });
+  const dan = createTestAccount(dbApi, { email: 'dan@example.com', name: 'Dan', passwordHash: 'x' });
+  const shared = accounts.createBackendAccount({ backend: 'claude', name: 'Shared', ownerUserId: cleo.id });
+  accounts.grantBackendAccount(shared.id, dan.id, cleo.id);
+  const sharedId = `claude@${shared.id}`;
+  dbApi.setBackendCooldown(sharedId, Date.now() + HOUR, 'five_hour', true, 'rate_limit');
+  dry('claude');
+  setBackendBinaryAvailabilityForTest((b) => b.startsWith('claude'));
+  const strand = (seriesId: string, owner: string) => assert.equal(
+    fallbackFor(sharedId, { seriesId, scope: 'orchestrator', fromModel: 'opus', missionOwnerUserId: owner }), null);
+  strand('c1e0c1e0-series', cleo.id);
+  strand('da11da11-series', dan.id);
+  strand('da22da22-series', dan.id); // same owner, same outage: no second alert
+  await waitUntil(() => strandedAlerts('c1e0c1e0-series').length > 0 && strandedAlerts('da11da11-series').length > 0, 'both alerts');
+  await quietWindow();
+  const [toCleo] = strandedAlerts('c1e0c1e0-series');
+  const [toDan] = strandedAlerts('da11da11-series');
+  assert.equal(strandedAlerts('c1e0c1e0-series').length, 1);
+  assert.equal(strandedAlerts('da11da11-series').length, 1);
+  assert.deepEqual(strandedAlerts('da22da22-series'), []);
+  assert.equal(toCleo!.owner_user_id, cleo.id);
+  assert.equal(toDan!.owner_user_id, dan.id);
+  for (const n of [toCleo!, toDan!]) assert.doesNotMatch(`${n.title}\n${n.message}\n${n.body ?? ''}`, /Cleo|Dan|cleo@|dan@/);
+
+  // A new outage alerts again.
+  dbApi.setBackendCooldown(sharedId, Date.now() + 2 * HOUR, 'five_hour', true, 'rate_limit');
+  strand('da33da33-series', dan.id);
+  await waitUntil(() => strandedAlerts('da33da33-series').length > 0, 'the alert of the new outage');
+  clearBackendCooldown(sharedId);
+});
+
 function seriesNotices(agent: string): { title: string; body: string }[] {
   return dbApi.listMessagesForMission(systemMissionId(), 500)
     .filter((m) => m.kind === 'notification' && m.to_agent === agent)

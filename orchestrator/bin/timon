@@ -5350,6 +5350,16 @@ async function cmdPlugin(argv) {
         );
         return;
       }
+      const missingFeatures = typeof mod.heldForLicenseFeatures === 'function' ? mod.heldForLicenseFeatures(result.manifest) : [];
+      if (missingFeatures.length > 0) {
+        process.stdout.write(
+          `${result.id}@${result.version} installed (${result.pkg})\n`
+          + `permissions: ${perms.length ? perms.join(', ') : 'none'}\n`
+          + `installed but NOT loaded: it needs a licence that includes ${missingFeatures.join(', ')}.\n`
+          + 'It loads on its own once such a licence is active.\n',
+        );
+        return;
+      }
       // Whether the daemon will actually MOUNT it. An unsigned package is
       // installed either way (only a tampered one is refused above), but
       // saying "loads within the second" when admission will reject it sends

@@ -17,7 +17,9 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const { getHost } = await import('./host/index.js');
 await import('../tests/helpers/claude-provider.js');
 
-const { spawnAgent, upsertAgent, evictIdleMission, reapStaleMissions, EVICT_IDLE_GRACE_MS } = await import('./agent.js');
+const {
+  spawnAgent, upsertAgent, evictIdleMission, reapStaleMissions, setProcessTableReaderForTest, EVICT_IDLE_GRACE_MS,
+} = await import('./agent.js');
 const { dbApi } = await import('./db.js');
 
 type FakeChild = ChildProcessWithoutNullStreams & { killed: boolean };
@@ -50,6 +52,10 @@ upsertAgent({
   system_prompt: 'witness — does nothing.',
   config: { backend: 'claude', model: 'opus', cwd: tmpdir(), skills: [], mcp_servers: [], memory_scope: 'NONE' },
 });
+
+// No real process table: a task mission would otherwise take a CLI baseline
+// from this machine's processes, which the empty tables below cannot match.
+setProcessTableReaderForTest(async () => []);
 
 const host = getHost();
 const originalSpawn = host.spawn;
@@ -117,7 +123,63 @@ test('the longest-idle autonomous mission gives its slot back; a chat and a busy
   assert.equal(busy.child.killed, false);
 });
 
+async function spawnTask(): Promise<{ missionId: string; child: FakeChild }> {
+  const taskId = randomUUID();
+  dbApi.createTask(taskId, 'code — witness', AGENT, { type: 'code', backendOverride: 'claude', modelOverride: 'opus' });
+  const missionId = await spawnAgent(AGENT, `TASK_ID: ${taskId}`, { channel: 'dispatcher', meta: { task_id: taskId } });
+  dbApi.assignTaskMission(taskId, missionId);
+  dbApi.setMissionLineage(missionId, { taskId }); // as the dispatcher does
+  return { missionId, child: children[children.length - 1]! };
+}
+
+// #295: a wake mission the person was talking in was released three times in
+// 40 min, then reaped 17 s before their reply, which landed in a blank mission.
+test('a conversation a person took part in keeps its slot; a task mission does not', async () => {
+  const engaged = await spawn('wake');
+  const engagedTask = await spawnTask();
+  const plain = await spawn('wake');
+  dbApi.markMissionUserEngaged(engaged.missionId);
+  dbApi.markMissionUserEngaged(engagedTask.missionId);
+  endTurn(engaged.child);
+  await tick(30);
+  endTurn(engagedTask.child);
+  await tick(30);
+  endTurn(plain.child);
+  await tick(30);
+
+  const later = Date.now() + EVICT_IDLE_GRACE_MS + 1_000;
+  reapStaleMissions([], later);
+  // The engaged wake is the oldest idle one, yet the cap takes the task first…
+  assert.equal(evictIdleMission(later), engagedTask.missionId);
+  await until(() => dbApi.getMission(engagedTask.missionId)?.status !== 'running', 'task mission finalised');
+  // …then the wake nobody wrote in.
+  assert.equal(evictIdleMission(later), plain.missionId);
+  await until(() => dbApi.getMission(plain.missionId)?.status !== 'running', 'plain wake finalised');
+  assert.equal(evictIdleMission(later), null);
+
+  // Past the autonomous idle delay (10 min) but within the chat one (60 min):
+  // the reaper treats it as a chat too.
+  reapStaleMissions([], Date.now() + 11 * 60_000);
+  await tick(30);
+  assert.equal(engaged.child.killed, false);
+  assert.equal(dbApi.getMission(engaged.missionId)?.status, 'running');
+
+  // The chat delay still frees its process, as for any conversation.
+  reapStaleMissions([], Date.now() + 61 * 60_000);
+  assert.equal(engaged.child.killed, true);
+});
+
+test('the idle reaper still ends an engaged task mission', async () => {
+  const task = await spawnTask();
+  dbApi.markMissionUserEngaged(task.missionId);
+  endTurn(task.child);
+  await tick(30);
+  reapStaleMissions([], Date.now() + 11 * 60_000);
+  assert.equal(task.child.killed, true);
+});
+
 test.after(() => {
   host.spawn = originalSpawn;
+  setProcessTableReaderForTest(null);
   for (const child of children) if (!child.killed) child.kill();
 });

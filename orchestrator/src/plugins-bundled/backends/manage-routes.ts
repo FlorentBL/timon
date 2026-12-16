@@ -11,6 +11,7 @@ import { discoveredModels } from '../../backends/model-discovery.js';
 import { reloadLocalBackends } from '../../backends/local-profiles.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { viewerFromRequest } from '../../users/identity.js';
+import { placeVisibility } from '../../users/agent-access.js';
 import { requireProviderAccess } from '../../users/provider-access.js';
 import { refuseBackendChange } from './change-gate.js';
 import { apiError } from '../../api-error.js';
@@ -40,13 +41,18 @@ function usageIndex(req: Request): (id: string) => Usages {
     if (!usages) { usages = { agents: [], routines: [], tasks: [] }; index.set(id, usages); }
     return usages;
   };
-  const agents = listAgents();
-  const byName = new Map(agents.map((agent) => [agent.name, agent]));
+  const allAgents = listAgents();
+  const byName = new Map(allAgents.map((agent) => [agent.name, agent]));
+  // Project sharing: the agents and routines of a project the caller may not
+  // see are not named as a backend's users.
+  const sees = placeVisibility(viewerFromRequest(req));
+  const agents = sees === null ? allAgents : allAgents.filter((agent) => sees({ agent: agent.name }));
   for (const agent of agents) if (agent.backend) entry(agent.backend).agents.push({ id: agent.name, label: agent.name });
   const roles = new Map<string, ReturnType<typeof readRoles>>();
   for (const routine of dbApi.listRoutines()) {
     const agent = byName.get(routine.agent_name);
     const project = routine.project ?? agent?.project;
+    if (sees !== null && !sees({ project, agent: routine.agent_name })) continue;
     if (project && !roles.has(project)) roles.set(project, readRoles(project));
     const backend = (project ? roles.get(project)?.[routine.task_type] : undefined)?.backend ?? agent?.backend;
     if (backend) entry(backend).routines.push({ id: routine.id, label: routine.name, enabled: !!routine.enabled });

@@ -19,7 +19,7 @@ import { cardTimeoutMs } from '../../permissions.js';
 import { MAX_CARD_TIMEOUT_MS, projectCardTimeoutMs, setProjectCardTimeoutMs } from '../../project-card-timeout.js';
 import { listProjects } from '../../projects.js';
 import { auditRequest } from '../../users/audit-actor.js';
-import { rejectIfDenied, rejectUnlessAny } from '../../users/identity.js';
+import { rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny } from '../../users/identity.js';
 
 const putSchema = z.object({ card_timeout_ms: z.number().int().min(0).max(MAX_CARD_TIMEOUT_MS) }).strict();
 const SlugSchema = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/);
@@ -51,7 +51,8 @@ export function registerProjectCardTimeoutRoutes(app: express.IRouter): void {
     if (rejectAnonymous(req, res)) return;
     if (rejectUnlessAny(req, res, ['projects:read', 'projects:manage'])) return;
     const project = targetProject(req, res);
-    if (project) res.json(view(project));
+    if (!project || rejectIfProjectDenied(req, res, project, 'view')) return;
+    res.json(view(project));
   });
 
   const write = (req: Request, res: Response, ms: number | null): void => {
@@ -59,7 +60,7 @@ export function registerProjectCardTimeoutRoutes(app: express.IRouter): void {
     if (rejectAnonymous(req, res)) return;
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     const project = targetProject(req, res);
-    if (!project) return;
+    if (!project || rejectIfProjectDenied(req, res, project, 'administer')) return;
     setProjectCardTimeoutMs(project, ms);
     auditRequest(req, 'project.card_timeout', `project:${project} ${ms === null ? 'global' : `${ms} ms`}`);
     res.json(view(project));

@@ -4849,9 +4849,32 @@
     },
     "summary": {
       "landlock": "Les missions tournent dans une clôture Landlock (ABI noyau {abi}).",
+      "namespaces": "Les missions tournent dans une clôture par namespaces (pas de Landlock sur ce noyau).",
       "seatbelt": "Les missions tournent dans une clôture Seatbelt.",
       "off": "Désactivée.",
       "unfenced": "Aucune clôture sur cette machine : {reason}."
+    },
+    "accounts": {
+      "title": "Missions des autres comptes",
+      "tone": {
+        "confined": "Confinées",
+        "refused": "Refusées ici",
+        "trusted": "De confiance"
+      },
+      "confined": "Elles tournent dans une clôture stricte : leur dossier personnel est fermé hors de leur projet, sans socket Unix ni accès complet.",
+      "refused": "Seul un superadmin peut lancer des missions sur cet ordinateur : {reason}.",
+      "trusted": "Elles tournent comme les vôtres (host.isolation.accounts vaut « trusted ») : leurs permissions ne tiennent pas face à leurs missions."
+    },
+    "remote": {
+      "title": "Missions venues d’autres ordinateurs",
+      "tone": {
+        "qualified": "Clôturées",
+        "refused": "Refusées ici",
+        "unisolated": "Non isolées"
+      },
+      "qualified": "Une mission causée par un autre ordinateur tourne dans la clôture stricte, quel que soit son propriétaire.",
+      "refused": "Aucune mission causée par un autre ordinateur ne tourne ici : {reason, select, windows {Windows n’a pas de clôture des missions} off {l’isolation des missions est désactivée} no_fence {cet ordinateur ne sait pas clôturer une mission} landlock_abi {la clôture de cet ordinateur n’est que partielle (Linux 6.2 ou plus récent requis)} partial_fence {la clôture d’un noyau sans Landlock n’est pas encore qualifiée} unix_sockets {les sockets Unix sont permis à toutes les missions} other {cet ordinateur ne sait pas la clôturer entièrement}}.",
+      "unisolated": "Exécution non isolée (host.isolation.remoteExecution vaut « unisolated ») : une mission causée par un autre ordinateur tourne comme une mission locale."
     },
     "mode": {
       "title": "Mode",

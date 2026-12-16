@@ -217,10 +217,14 @@ export type ProjectWriteContext = {
   origin: ProjectEventOrigin;
 };
 
-/** Registers a project. `createdBy` (`plugin:<id>`) is the facade's mark; no body field reaches it. */
+/**
+ * Registers a project. `createdBy` (`plugin:<id>`) is the facade's mark;
+ * `ownerUserId` is the account behind the request, which becomes the project's
+ * owner (`users/project-access.ts`). No body field reaches either.
+ */
 export function createProjectFromBody(
   raw: unknown,
-  ctx: ProjectWriteContext & { createdBy?: string },
+  ctx: ProjectWriteContext & { createdBy?: string; ownerUserId?: string | null },
 ): { project: ProjectMeta & { slug: string }; warnings: CwdWarning[] } {
   const body = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
@@ -235,6 +239,7 @@ export function createProjectFromBody(
     createProject(slug, meta);
     ws.commit();
     if (ctx.createdBy) dbApi.setProjectCreatedBy(slug, ctx.createdBy);
+    if (ctx.ownerUserId) dbApi.setProjectOwner(slug, ctx.ownerUserId);
   } catch (err) {
     if (err instanceof ProjectServiceError) throw err;
     throw new ProjectServiceError('invalid', (err as Error).message);

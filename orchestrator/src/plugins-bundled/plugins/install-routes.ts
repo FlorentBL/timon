@@ -22,8 +22,9 @@ import { LicenseCapabilityError } from '../../license/capabilities.js';
 import { PLUGIN_INSTALL_PREFIX, PLUGIN_UPLOAD_MAX_BYTES } from '../../plugins/install-path.js';
 import { MAX_BUNDLE_CHILDREN, PluginInstallSources, PluginSourceError } from '../../plugins/install-sources.js';
 import { PluginAlreadyInstalledError, PluginEngineError, heldForWhiteLabel } from '../../plugins/install.js';
-import { whiteLabelAllowed } from '../../license/capabilities.js';
+import { entitledTo, whiteLabelAllowed } from '../../license/capabilities.js';
 import { licenseState } from '../../license/runtime.js';
+import { missingLicenseFeatures } from '../../plugins/loader.js';
 import { forbidden, isPersonAuth } from '../../users/identity.js';
 import { buildErrorContext, errorContextInput, errorContextPrompt } from '../../error-context.js';
 import { TIMON_HOME } from '../../paths.js';
@@ -211,8 +212,10 @@ export function registerInstallRoutes(router: Router): void {
       // Installed with its permissions agreed, but held back until the licence
       // includes White Label: said like a refusal, or the install card would
       // announce as done a layout the interface never shows.
+      // A licence feature it names and the licence lacks holds it back the same way.
       const heldBack = result.refused === null && result.manifest !== null
-        && heldForWhiteLabel(result.manifest, () => whiteLabelAllowed(licenseState()));
+        && (heldForWhiteLabel(result.manifest, () => whiteLabelAllowed(licenseState()))
+          || missingLicenseFeatures(result.manifest, (feature) => entitledTo(licenseState(), feature)).length > 0);
       res.json({
         ok: result.refused === null && !heldBack,
         id: result.id,
