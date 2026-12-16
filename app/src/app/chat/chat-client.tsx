@@ -2699,9 +2699,7 @@ export function ChatClient({
   // Secondary pickers should not compete with the thread on initial load.
   // An explicit slash promotes skills, not the unrelated MCP catalogue.
   const [skillsRequested, setSkillsRequested] = useState(false);
-  useEffect(() => {
-    if (!afterConversation && slashQuery !== null) setSkillsRequested(true);
-  }, [slashQuery, afterConversation]);
+  const onSlashTyped = useCallback(() => setSkillsRequested(true), []);
   const allowSkills = afterConversation || skillsRequested;
   useEffect(() => {
     if (!agentSettled || !allowSkills) return;
@@ -6797,6 +6795,7 @@ export function ChatClient({
               attachmentBox: draftOwner,
               capturePastedText,
               allSkills,
+              onSlashTyped,
               recording,
               toggleDictation,
               dictationUnavailable,

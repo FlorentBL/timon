@@ -11,6 +11,7 @@ export function useSlashMenu(
   setInput: ComposerDraftSetter,
   allSkills: SkillItem[],
   taRef: RefObject<HTMLTextAreaElement | null>,
+  onSlashTyped?: () => void,
 ) {
   // ── Composer slash autocomplete ─────────────────────────────────────
   // Purely visual aid while typing: ZERO execution here. The popup opens
@@ -28,6 +29,8 @@ export function useSlashMenu(
    *  span instead of replacing the whole sentence. */
   const slashHere = useMemo(() => slashSpanAt(input, caret), [input, caret]);
   const slashQuery = slashHere?.query ?? null;
+  // The page loads the skills only once a slash is typed; it no longer sees the draft, so it is told here.
+  useEffect(() => { if (slashQuery !== null) onSlashTyped?.(); }, [slashQuery, onSlashTyped]);
   const slashSuggestions = useMemo(() => {
     if (slashQuery === null) return [] as SkillItem[];
     // The project's own skills come first: they are what one reaches for

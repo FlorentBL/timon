@@ -205,6 +205,8 @@ export type ChatComposerPageValue =
   Omit<ChatComposerValue, 'input' | keyof ReturnType<typeof useSlashMenu>> & {
     draft: ComposerDraftStore;
     allSkills: SkillItem[];
+    /** Called when a slash is typed, so the page can start loading the skills. */
+    onSlashTyped?: () => void;
   };
 
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
@@ -275,7 +277,7 @@ export function mountComposerSlot(): () => void {
 export function ChatComposerSlot({ value: page, variant }: { value: ChatComposerPageValue; variant?: 'setup' }) {
   useEffect(() => mountComposerSlot(), []);
   const input = useDraftText(page.draft);
-  const slash = useSlashMenu(input, page.setInput, page.allSkills, page.taRef);
+  const slash = useSlashMenu(input, page.setInput, page.allSkills, page.taRef, page.onSlashTyped);
   const { taRef } = page;
   const lastInputLen = useRef(0);
   useEffect(() => {
