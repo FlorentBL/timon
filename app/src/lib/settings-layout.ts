@@ -418,10 +418,10 @@ export function parseSettingsParam(raw: string | null): SettingsTarget | null {
  * but outside the categories: they are about the signed-in user, not about the
  * product's preferences, so they have no tab, no row and no search entry.
  */
-export type SettingsAccountView = 'profile' | 'license';
+export type SettingsAccountView = 'profile' | 'license' | 'plugin-links';
 
 export function parseSettingsAccountView(raw: string | null): SettingsAccountView | null {
-  return raw === 'profile' || raw === 'license' ? raw : null;
+  return raw === 'profile' || raw === 'license' || raw === 'plugin-links' ? raw : null;
 }
 
 export function formatSettingsParam(target: SettingsTarget): string {

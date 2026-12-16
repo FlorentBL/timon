@@ -46,6 +46,7 @@ test('the installed plugin sheet keeps decided rights visible and supports withd
   install('fetch', async (url: string, init?: RequestInit) => {
     if (url === '/api/ui/auth/me') return Response.json({ user: { id: 'viewer', is_superadmin: true } });
     if (url === RIGHTS) return Response.json({ rights });
+    if (url === '/api/ui/plugins/-/account-links?scope=all&plugin=example-permission-request') return Response.json({ links: [] });
     if (url === `${RIGHTS}/withdraw`) {
       assert.equal(init?.method, 'POST');
       assert.deepEqual(JSON.parse(String(init?.body)), host);

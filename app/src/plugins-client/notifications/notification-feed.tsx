@@ -184,6 +184,7 @@ export function NotificationFeed({
   onRead,
   onNavigate,
   onPermissionReview,
+  onAccountLinkReview,
   className,
 }: {
   items: FeedNotification[];
@@ -194,6 +195,7 @@ export function NotificationFeed({
   /** Called when a row's link is followed (the dropdown closes itself). */
   onNavigate?: () => void;
   onPermissionReview?: (target: PluginPermissionTarget) => void;
+  onAccountLinkReview?: (linkId: string) => void;
   className?: string;
 }) {
   const { identityOf } = useAgentIdentities();
@@ -264,7 +266,11 @@ export function NotificationFeed({
                   {text}
                 </ChatLink>
               ) : text}
-              <PluginPermissionNotificationAction notification={n} onReview={onPermissionReview} />
+              <PluginPermissionNotificationAction
+                notification={n}
+                onReview={onPermissionReview}
+                onAccountLinkReview={onAccountLinkReview}
+              />
             </div>
             {/* Always visible, not revealed on hover: a phone has no hover. */}
             <CopyNotificationButton notification={display} className="size-7" />

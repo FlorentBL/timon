@@ -34,6 +34,7 @@ import { WebUiSettings } from '@/components/webui-settings';
 import { SettingsAccount } from '@/components/settings/settings-account';
 import { ProfileClient } from '@/app/(main)/profile/profile-client';
 import { LicenseClient } from '@/app/(main)/license/license-client';
+import { AccountLinksSettings } from '@/components/plugin-permissions/account-links-list';
 import { SettingsCloseButton, SettingsDialogFrame } from '@/components/settings/settings-dialog-frame';
 import { SettingsSearchField, SettingsSearchResultsView } from '@/components/settings/settings-search';
 import { SettingsRow, type Setting } from '@/components/settings/settings-row';
@@ -349,13 +350,15 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
                 have pushed it down on its own. */}
             <header className="flex items-center gap-3 pb-3 pl-5 pr-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pl-8 md:pr-4">
               <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold tracking-[-0.02em]">
-                {t(accountView === 'profile' ? 'session.profile' : 'session.license')}
+                {t(accountView === 'profile' ? 'session.profile'
+                  : accountView === 'plugin-links' ? 'session.pluginLinks' : 'session.license')}
               </h2>
               <SettingsCloseButton onClose={onClose} />
             </header>
             {/* The page's own component, in the pane: it brings its scroll. */}
             <div className="min-h-0 flex-1 overflow-hidden">
-              {accountView === 'profile' ? <ProfileClient /> : <LicenseClient />}
+              {accountView === 'profile' ? <ProfileClient />
+                : accountView === 'plugin-links' ? <AccountLinksSettings /> : <LicenseClient />}
             </div>
             {/* On a phone the column is gone and this view has no category
                 picker: the account stays pinned, it is the way back. */}
