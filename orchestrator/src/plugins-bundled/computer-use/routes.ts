@@ -306,18 +306,18 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
     + 'Ask the user to do both, or use computer_use_propose to raise the request in the conversation. Do not try to install a daemon on another computer.';
 }
 
-function assertCanConfirm(ctx: NonNullable<ReturnType<typeof journalContext>>): void {
-  const mission = dbApi.getMission(ctx.missionId);
-  if (!mission || mission.status !== 'running' || isAutonomousMission(mission)) {
+/** Read through the caller's viewer, as `watchedMission` is: a token whose account no longer reads the mission raises no card. */
+function assertCanConfirm(req: Pick<Request, 'auth'>, ctx: NonNullable<ReturnType<typeof journalContext>>): void {
+  if (!watchedMission(req, ctx.missionId)) {
     refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
   }
 }
 
 const cardText = (text: string): string => text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 256);
 
-async function confirmAction(res: Response, ctx: NonNullable<ReturnType<typeof journalContext>>,
+async function confirmAction(req: Pick<Request, 'auth'>, res: Response, ctx: NonNullable<ReturnType<typeof journalContext>>,
   command: ComputerCommand, args: Record<string, unknown>, target: z.infer<typeof preparedAction>, machine: string): Promise<void> {
-  assertCanConfirm(ctx);
+  assertCanConfirm(req, ctx);
   if (res.destroyed) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
   const waiting = new AbortController();
   const disconnected = () => waiting.abort();
@@ -335,7 +335,7 @@ async function confirmAction(res: Response, ctx: NonNullable<ReturnType<typeof j
       tool_use_id: randomUUID(), signal, retireAtOnce: true,
       personOnly: { expiresAt: Date.now() + timeoutMs },
     });
-    if (signal.aborted || res.destroyed || decision.behavior !== 'allow' || dbApi.getMission(ctx.missionId)?.status !== 'running') {
+    if (signal.aborted || res.destroyed || decision.behavior !== 'allow' || !watchedMission(req, ctx.missionId)) {
       refuse(apiError('computer_action_confirmation_required', 'The action was not confirmed in time or was declined.'), 403);
     }
   } finally {
@@ -544,12 +544,12 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
         if (decision === 'deny') refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
         if (decision === 'confirm') {
           if (!ctx) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
-          assertCanConfirm(ctx);
+          assertCanConfirm(req, ctx);
           const target = preparedAction.safeParse(await dispatch('prepare_action', { command, args }));
           if (!target.success || (command !== 'open_app' && !target.data.windowId)) {
             refuse(apiError('computer_action_target_changed', 'The host could not identify a target for this action.'), 409);
           }
-          await confirmAction(res, ctx, command, args, target.data, machineName ?? hostname());
+          await confirmAction(req, res, ctx, command, args, target.data, machineName ?? hostname());
           // Permission to act may have changed while the card was open.
           const current = actorOf(req, command);
           if (current.machine !== machine || computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
