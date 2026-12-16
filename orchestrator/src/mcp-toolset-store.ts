@@ -22,7 +22,10 @@ export const McpToolsetBodySchema = z.object({
   names: z.array(z.string().regex(TOOL_NAME)).max(MAX_TOOLSET_NAMES),
 }).strict();
 
-export type McpToolsetRefusal = { code: string; message: string };
+/** `names` lists the first offending tools, for the webview's message. */
+export type McpToolsetRefusal =
+  | { code: 'duplicate_tool'; message: string }
+  | { code: 'unknown_tool' | 'tool_denied'; message: string; names: string };
 
 /** The list a mission's server last wrote, null when it never opened a tool (the server then starts from its core). */
 export function readMissionToolset(missionId: string): string[] | null {
@@ -39,11 +42,17 @@ export async function writeMissionToolset(missionId: string, agentName: string, 
   const { TOOLS } = await loadMcpCatalog();
   const known = new Set(TOOLS.map((tool) => tool.name));
   const unknown = names.filter((name) => !known.has(name));
-  if (unknown.length) return { code: 'unknown_tool', message: `not a tool of the timon server: ${unknown.slice(0, 5).join(', ')}` };
+  if (unknown.length) {
+    const listed = unknown.slice(0, 5).join(', ');
+    return { code: 'unknown_tool', message: `not a tool of the timon server: ${listed}`, names: listed };
+  }
   const { denied } = await timonToolAccess(missionId, agentName);
   const refused = new Set(denied);
   const blocked = names.filter((name) => refused.has(name));
-  if (blocked.length) return { code: 'tool_denied', message: `not allowed for this agent: ${blocked.slice(0, 5).join(', ')}` };
+  if (blocked.length) {
+    const listed = blocked.slice(0, 5).join(', ');
+    return { code: 'tool_denied', message: `not allowed for this agent: ${listed}`, names: listed };
+  }
   dbApi.setMissionMcpToolset(missionId, names);
   return null;
 }
