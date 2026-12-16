@@ -3705,7 +3705,6 @@
     "promptPlaceholder": "実行のたびにエージェントが行うこと",
     "agent": "エージェント *",
     "taskType": "タスクの種類",
-    "cron": "cron 式 *",
     "project": "プロジェクト (スラッグ、任意)",
     "enabled": "有効",
     "mcpServers": "各タスクの MCP サーバー",
@@ -3719,28 +3718,8 @@
     "updated": "ルーティンを更新しました",
     "created": "ルーティンを作成しました",
     "failed": "失敗しました: {status}",
-    "toggleFailed": "ルーティンのオン/オフを切り替えられませんでした",
-    "deleteConfirm": "このルーティンを削除しますか？",
-    "deleted": "ルーティンを削除しました",
-    "deleteFailed": "ルーティンを削除できませんでした",
     "conversionFailed": "変換に失敗しました",
-    "workflowCreated": "ワークフローを作成しました",
-    "newButton": "+ 新しいルーティン",
-    "count": "ルーティン {count} 件",
-    "empty": "ルーティンは設定されていません。作成すると、cron が定期的に Kanban にタスクを追加します。",
-    "disable": "クリックで無効化",
-    "enable": "クリックで有効化",
-    "next": "次回: {date}",
-    "last": "前回: {date}",
-    "delete": "削除",
-    "presets": {
-      "every5": "5 分ごと",
-      "hourly": "1 時間ごと",
-      "daily9": "毎日 9:00",
-      "daily2": "毎日 2:00 (夜間)",
-      "monday9": "月曜 9:00",
-      "monthly": "毎月 1 日 9:00"
-    }
+    "workflowCreated": "ワークフローを作成しました"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3749,37 +3728,13 @@
       "owner_cannot_use_plugin": "トリガーの所有者はこのプラグインを使用できません。"
     },
     "title": "トリガー",
-    "subtitle": "ソース (スケジュール、Webhook、内部イベント) がアクションを実行します: TO DO のアイデア、エージェントへのタスク、通知。",
-    "tabsLabel": "トリガーのソース",
-    "tabs": {
-      "routines": "ルーティン",
-      "webhooks": "Webhook",
-      "events": "イベント"
-    },
-    "tabHints": {
-      "routines": "スケジュール (cron): 決まった時刻に実行のたびにアクションを実行します。",
-      "webhooks": "外部サービスが、シークレットで署名して Timon のアドレスを呼び出します。",
-      "events": "Timon の内部で何かが起きる: タスクのクローズ、ミッションの終了、エージェントの書き込み、通知の到着。"
-    },
     "redirecting": "ルーティンページは、トリガーの「ルーティン」タブになりました…",
     "loopback": {
-      "body": "デーモンはこのマシンでのみ待ち受けています (ループバック)。Webhook に外部から到達できるのは、自分で設定したトンネルまたはリバースプロキシ経由だけです: Timon が自ら何かを開放することはありません。",
       "none": "認証のないルートは、このマシン上からデーモンに直接行われた呼び出しにだけ応答します: トンネル経由で公開しないでください。"
     },
-    "scheduleTriggers": "スケジュールトリガー",
-    "scheduleTriggersHint": "TO DO のアイデアを作成する、通知を送る、テンプレート化したタスクをエージェントに渡すスケジュール。",
     "loading": "読み込み中…",
     "forbidden": "あなたのアカウントではトリガーを管理できません (権限 triggers:manage)。",
     "loadFailed": "トリガーを読み込めませんでした: {error}",
-    "count": "トリガー {count} 件",
-    "empty": {
-      "schedule": "スケジュールトリガーはまだありません。",
-      "webhook": "Webhook はまだありません。作成すると、サービス (GitHub、GitLab、ボット…) が Timon に作業を投入できます。",
-      "event": "イベントトリガーはまだありません。"
-    },
-    "enable": "クリックで有効化",
-    "disable": "クリックで無効化",
-    "delete": "削除",
     "deleteConfirm": "トリガー「{name}」を削除しますか？ログも一緒に削除されます。",
     "deleted": "トリガーを削除しました",
     "copyUrl": "Webhook のアドレスをコピー",
@@ -3815,16 +3770,9 @@
       "webhook": "Webhook",
       "event": "イベント"
     },
-    "new": {
-      "schedule": "+ 新しいスケジュールトリガー",
-      "webhook": "+ 新しい Webhook",
-      "event": "+ 新しいイベントトリガー"
-    },
     "saved": "トリガーを保存しました",
-    "rotate": "新しいシークレット",
     "rotateConfirm": "「{name}」に新しいシークレットを設定しますか？現在のものはすぐに無効になるため、送信側を更新する必要があります。",
     "rotateFailed": "デーモンがシークレットを返しませんでした",
-    "rotateOutbound": "新しい署名シークレット",
     "rotateOutboundConfirm": "「{name}」に新しい署名シークレットを設定しますか？受信側は新しいものを受け取るまで呼び出しを拒否します。",
     "scriptApproval": {
       "unapproved": "スクリプト未承認",
@@ -3855,14 +3803,6 @@
     "editor": {
       "newTitle": "新しい {source} トリガー",
       "editTitle": "{source} トリガーを編集",
-      "steps": {
-        "source": "ソース",
-        "filter": "フィルター",
-        "action": "アクション"
-      },
-      "stepN": "{n}. {label}",
-      "next": "次へ",
-      "back": "戻る",
       "create": "トリガーを作成",
       "refused": "デーモンが拒否しました: {error}",
       "discardPrompt": "このトリガーへの変更を破棄しますか？",
@@ -3874,7 +3814,6 @@
         "webhook": "GitHub の Issue",
         "event": "ブロックされたタスクのアラート"
       },
-      "cron": "cron 式 *",
       "tz": "タイムゾーン (任意)",
       "tzHint": "IANA 名。空欄: デーモンのタイムゾーン。",
       "slug": "ルート名 *",
@@ -4004,7 +3943,6 @@
       "dry_run": "ドライラン"
     },
     "test": {
-      "open": "サンプルを送信",
       "title": "サンプルを送信 — {name}",
       "payload": "ペイロード (JSON、貼り付け)",
       "headers": "ヘッダー (JSON、任意)",
@@ -4019,7 +3957,6 @@
       "done": "作成しました ({id})"
     },
     "journal": {
-      "open": "ログ",
       "title": "ログ — {name}",
       "hint": "最近の呼び出し: 受信、フィルターで無視、エラー、重複 (既に見た再送や再試行)…",
       "refresh": "更新",

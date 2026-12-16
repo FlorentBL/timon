@@ -3705,7 +3705,6 @@
     "promptPlaceholder": "Wat de agent bij elke tik moet doen",
     "agent": "Agent *",
     "taskType": "Taaktype",
-    "cron": "Cron-expressie *",
     "project": "Project (slug, optioneel)",
     "enabled": "Ingeschakeld",
     "mcpServers": "MCP-servers voor elke taak",
@@ -3719,28 +3718,8 @@
     "updated": "Routine bijgewerkt",
     "created": "Routine aangemaakt",
     "failed": "Mislukt: {status}",
-    "toggleFailed": "Kan de routine niet aan- of uitzetten",
-    "deleteConfirm": "Deze routine verwijderen?",
-    "deleted": "Routine verwijderd",
-    "deleteFailed": "Kan de routine niet verwijderen",
     "conversionFailed": "Omzetting mislukt",
-    "workflowCreated": "Workflow aangemaakt",
-    "newButton": "+ Nieuwe routine",
-    "count": "{count, plural, one {# routine} other {# routines}}",
-    "empty": "Geen routines ingesteld. Maak er een zodat een cron regelmatig een taak in de Kanban zet.",
-    "disable": "Klik om uit te schakelen",
-    "enable": "Klik om in te schakelen",
-    "next": "volgende: {date}",
-    "last": "laatste: {date}",
-    "delete": "verwijderen",
-    "presets": {
-      "every5": "Elke 5 min",
-      "hourly": "Elk uur",
-      "daily9": "Dagelijks 9 uur",
-      "daily2": "Dagelijks 2 uur ('s nachts)",
-      "monday9": "Maandag 9 uur",
-      "monthly": "1e van de maand 9 uur"
-    }
+    "workflowCreated": "Workflow aangemaakt"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3749,37 +3728,13 @@
       "owner_cannot_use_plugin": "De triggereigenaar kan deze plug-in niet gebruiken."
     },
     "title": "Triggers",
-    "subtitle": "Een bron — een planning, een webhook of een interne gebeurtenis — voert acties uit: een TO DO-idee, een taak voor een agent, een melding.",
-    "tabsLabel": "Triggerbronnen",
-    "tabs": {
-      "routines": "Routines",
-      "webhooks": "Webhooks",
-      "events": "Gebeurtenissen"
-    },
-    "tabHints": {
-      "routines": "Planningen (cron): elke tik voert zijn acties op een vast tijdstip uit.",
-      "webhooks": "Een externe dienst roept een adres van Timon aan, ondertekend met een geheim.",
-      "events": "Er gebeurt iets in Timon: een taak sluit, een missie eindigt, een agent schrijft, een melding komt binnen."
-    },
     "redirecting": "De pagina Routines is nu het tabblad Routines van Triggers…",
     "loopback": {
-      "body": "De daemon luistert alleen op deze machine (loopback). Een webhook is van buitenaf alleen bereikbaar via een tunnel of reverse proxy die je zelf instelt: Timon opent zelf niets.",
       "none": "Een route zonder authenticatie beantwoordt alleen aanroepen die op deze machine rechtstreeks naar de daemon gaan: stel haar nooit open via een tunnel."
     },
-    "scheduleTriggers": "Planningstriggers",
-    "scheduleTriggersHint": "Een planning die een TO DO-idee aanmaakt, een melding stuurt of een taak uit een sjabloon aan een agent geeft.",
     "loading": "Laden…",
     "forbidden": "Je account kan geen triggers beheren (toestemming triggers:manage).",
     "loadFailed": "De triggers konden niet worden geladen: {error}",
-    "count": "{count, plural, one {# trigger} other {# triggers}}",
-    "empty": {
-      "schedule": "Nog geen planningstrigger.",
-      "webhook": "Nog geen webhook. Maak er een om een dienst (GitHub, GitLab, een bot…) werk in Timon te laten leggen.",
-      "event": "Nog geen gebeurtenistrigger."
-    },
-    "enable": "Klik om in te schakelen",
-    "disable": "Klik om uit te schakelen",
-    "delete": "verwijderen",
     "deleteConfirm": "De trigger ‘{name}’ verwijderen? Zijn logboek gaat mee.",
     "deleted": "Trigger verwijderd",
     "copyUrl": "Webhookadres kopiëren",
@@ -3815,16 +3770,9 @@
       "webhook": "webhook",
       "event": "gebeurtenis"
     },
-    "new": {
-      "schedule": "+ Nieuwe planningstrigger",
-      "webhook": "+ Nieuwe webhook",
-      "event": "+ Nieuwe gebeurtenistrigger"
-    },
     "saved": "Trigger opgeslagen",
-    "rotate": "nieuw geheim",
     "rotateConfirm": "‘{name}’ een nieuw geheim geven? Het huidige werkt meteen niet meer: de afzender moet worden bijgewerkt.",
     "rotateFailed": "De daemon gaf geen geheim terug",
-    "rotateOutbound": "nieuw ondertekeningsgeheim",
     "rotateOutboundConfirm": "‘{name}’ een nieuw ondertekeningsgeheim geven? De ontvanger weigert zijn aanroepen tot hij het nieuwe heeft.",
     "scriptApproval": {
       "unapproved": "Script niet goedgekeurd",
@@ -3855,14 +3803,6 @@
     "editor": {
       "newTitle": "Nieuwe trigger: {source}",
       "editTitle": "Trigger bewerken: {source}",
-      "steps": {
-        "source": "Bron",
-        "filter": "Filter",
-        "action": "Actie"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Volgende",
-      "back": "Terug",
       "create": "Trigger aanmaken",
       "refused": "Geweigerd door de daemon: {error}",
       "discardPrompt": "Je wijzigingen aan deze trigger verwerpen?",
@@ -3874,7 +3814,6 @@
         "webhook": "GitHub-issues",
         "event": "Waarschuwing bij geblokkeerde taken"
       },
-      "cron": "Cron-expressie *",
       "tz": "Tijdzone (optioneel)",
       "tzHint": "IANA-naam. Leeg: de tijdzone van de daemon.",
       "slug": "Routenaam *",
@@ -4004,7 +3943,6 @@
       "dry_run": "proefrun"
     },
     "test": {
-      "open": "een voorbeeld sturen",
       "title": "Een voorbeeld sturen — {name}",
       "payload": "Payload (JSON, geplakt)",
       "headers": "Headers (JSON, optioneel)",
@@ -4019,7 +3957,6 @@
       "done": "aangemaakt ({id})"
     },
     "journal": {
-      "open": "logboek",
       "title": "Logboek — {name}",
       "hint": "De laatste aanroepen: ontvangen, genegeerd door het filter, fout, duplicaat (al geziene herhaling of nieuwe poging)…",
       "refresh": "Vernieuwen",
