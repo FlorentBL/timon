@@ -42,6 +42,25 @@ export function usesIntegrationBranch(mode: string | null | undefined): boolean 
   return mode === 'branch' || mode === 'pr';
 }
 
+const integrationBusy = new Set<string>();
+
+/**
+ * Serializes network/state-transition work on `(repo, branch)` across `pr_open`,
+ * `pr_reconcile`, and `integration-poller` so two callers never push, open, or
+ * conclude the same integration branch concurrently.
+ */
+export function claimIntegrationBusy(repo: string, branch: string): (() => void) | null {
+  const key = `${repo}\0${branch}`;
+  if (integrationBusy.has(key)) return null;
+  integrationBusy.add(key);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    integrationBusy.delete(key);
+  };
+}
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 /** A run of 7+ hex characters holding a digit: a commit or task id once shortened. */
 const HEX_ID = /(?:^|[^0-9a-z])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}(?:$|[^0-9a-z])/i;
