@@ -75,7 +75,7 @@ test('origin markers: loopback aliases, a remote host, nothing too broad and not
 // ── The service, on each system's own way of reading the window in front ────────
 
 const display = { width: 1440, height: 900, scaleFactor: 1 };
-const isMacForeground = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('frontmostApplication') && !arg.includes('CGWindowList'));
+const isMacForeground = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('const win = axGet($.AXUIElementCreateApplication(pid)'));
 
 /** A window on the simulated screen, in points (the display's scale is 1, so in pixels too), and the process owning it. */
 interface Shown { title: string; x: number; y: number; width: number; height: number; pid?: number }

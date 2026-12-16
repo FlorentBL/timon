@@ -89,6 +89,23 @@ export type ComputerCommand =
 const NAMES = new Set(['status', 'screenshot', 'cursor_position', 'move', 'click', 'double_click', 'drag',
   'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']);
 
+export type ComputerRequest = ComputerCommand
+  | { command: 'prepare_action'; action: ComputerCommand }
+  | { command: 'confirmed_action'; action: ComputerCommand; approval: string };
+
+// Separate IPC verbs keep an older desktop from treating an approved action as unguarded input.
+const CONFIRMABLE = new Set(['move', 'click', 'double_click', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app']);
+export function parseComputerRequest(name: unknown, rawArgs: unknown): ComputerRequest {
+  if (name !== 'prepare_action' && name !== 'confirmed_action') return parseComputerCommand(name, rawArgs);
+  if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) throw new ComputerCommandError('Invalid confirmation arguments.');
+  const { command, args, approval } = rawArgs as Record<string, unknown>;
+  if (typeof command !== 'string' || !CONFIRMABLE.has(command)) throw new ComputerCommandError('This command cannot be confirmed.');
+  const action = parseComputerCommand(command, args);
+  if (name === 'prepare_action') return { command: name, action };
+  if (typeof approval !== 'string' || !/^[a-f0-9-]{36}$/.test(approval)) throw new ComputerCommandError('Invalid action approval.');
+  return { command: name, action, approval };
+}
+
 function coordinate(args: Record<string, unknown>, name: string): number {
   const value = args[name];
   // Bounded: a coordinate far outside any screen is a bug upstream, never an intent.

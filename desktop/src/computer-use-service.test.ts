@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ComputerCommandError, parseComputerCommand, type AllowedApp } from './computer-use-protocol.js';
+import { ComputerCommandError, parseComputerCommand, parseComputerRequest, type AllowedApp } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 import { parseBundleId, type SystemCommand } from './computer-use-input.js';
@@ -10,12 +10,13 @@ const display = { width: 1440, height: 900, scaleFactor: 2 };
 /** The application the simulated machine has in front, and the list an agent is given by default. */
 const FRONT = { bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit' };
 const FRONT_ENTRY = { id: '10:1', pid: 10, title: 'Untitled', app: FRONT.name, bundle: FRONT.bundle, focused: true, bounds: { x: 0, y: 0, width: display.width, height: display.height } };
-const isForegroundRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('frontmostApplication') && !arg.includes('CGWindowList'));
+const isForegroundRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('const win = axGet($.AXUIElementCreateApplication(pid)'));
 /** The read of the window under the point an action aims at: judged in computer-use-timon-page.test.ts, answered "nothing there" here. */
 const isWindowAtRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('kCGWindowAlpha'));
 
 function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (string | AllowedApp)[] = ['TextEdit'],
-  windowAt = () => ({ title: '', id: FRONT_ENTRY.id, pid: FRONT_ENTRY.pid })) {
+  windowAt = () => ({ title: '', id: FRONT_ENTRY.id, pid: FRONT_ENTRY.pid }),
+  foreground = () => ({ ...FRONT, id: FRONT_ENTRY.id, title: FRONT_ENTRY.title, pid: FRONT_ENTRY.pid })) {
   const calls: SystemCommand[] = [];
   const inner = overrides.exec ?? (async () => ({ stdout: 'true\n' }));
   const capture = overrides.capture ?? (async () => Buffer.from([0xff, 0xd8, 0xff, 0x6a, 0x70, 0x67]));
@@ -35,7 +36,7 @@ function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (
     a11y: createFakeA11yBackend({}, 'unsupported'),
     ...overrides,
     exec: async (command) => {
-      if (isForegroundRead(command)) return { stdout: JSON.stringify(FRONT) };
+      if (isForegroundRead(command)) return { stdout: JSON.stringify(foreground()) };
       if (isWindowAtRead(command)) return { stdout: JSON.stringify(windowAt()) };
       if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) {
         const answer = await inner(command);
@@ -45,9 +46,38 @@ function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (
       return inner(command);
     },
   });
-  const run = (command: string, args?: unknown, actor: 'agent' | 'human' = 'agent') => service.handle(actor, parseComputerCommand(command, args), allowedApps);
+  const run = (command: string, args?: unknown, actor: 'agent' | 'human' = 'agent') => service.handle(actor, parseComputerRequest(command, args), allowedApps);
   return { service, calls, states, run };
 }
+
+test('a native approval pins the actual keyboard window and can be used once', async () => {
+  const front = { ...FRONT, id: FRONT_ENTRY.id, pid: FRONT_ENTRY.pid, title: FRONT_ENTRY.title };
+  const { run, calls } = setup({}, ['TextEdit'], undefined, () => front);
+  const request = { command: 'key', args: { keys: 'Space' } };
+  const prepare = async () => await run('prepare_action', request) as { approval: string; application: string; window: string; windowId: string };
+  const prepared = await prepare();
+  assert.deepEqual({ ...prepared, approval: undefined }, { approval: undefined, application: 'TextEdit (com.apple.TextEdit)', window: 'Untitled', windowId: '10:1' });
+  const inputCalls = () => calls.filter(({ args }) => args.at(4)?.startsWith('[{"t":"key'));
+  front.id = '10:2';
+  await assert.rejects(run('confirmed_action', { ...request, approval: prepared.approval }), { code: 'computer_action_target_changed' });
+  assert.equal(inputCalls().length, 0, 'another window of the same application receives no input');
+  front.id = FRONT_ENTRY.id;
+  const next = await prepare();
+  await run('confirmed_action', { ...request, approval: next.approval });
+  await assert.rejects(run('confirmed_action', { ...request, approval: next.approval }), { code: 'computer_action_target_changed' });
+  assert.equal(inputCalls().length, 1);
+});
+
+test('a native pointer approval expires when its capture is replaced at the same size', async () => {
+  const { run, calls } = setup();
+  await run('screenshot', { maxWidth: 720 });
+  const request = { command: 'click', args: { x: 360, y: 225 } };
+  const { approval } = await run('prepare_action', request) as { approval: string };
+  await run('screenshot', { maxWidth: 720 });
+  calls.length = 0;
+  await assert.rejects(run('confirmed_action', { ...request, approval }), { code: 'computer_action_target_changed' });
+  assert.ok(calls.every(({ args }) => !args.at(4)?.includes('"t":"down"')));
+});
 
 test('a wide capture goes out with a reduced copy for the conversation card, a small one without', async () => {
   const widths: number[] = [];

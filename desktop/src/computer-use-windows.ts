@@ -41,7 +41,7 @@ const MAX_WINDOWS = 60;
  * by its bounds, then its title; without a match the focused window, the main window and only then
  * the first one are used, so the banner cannot be read in place of the application's own window.
  */
-export const MAC_PICK_WINDOW_JS = `
+const MAC_AX_WINDOW_JS = `
 function axGet(el, name) {
   const ref = Ref();
   if ($.AXUIElementCopyAttributeValue(el, $(name), ref) !== 0 || !ref[0]) return null;
@@ -64,6 +64,10 @@ function axBox(el) {
 function sameBox(a, b) {
   return a !== null && b !== null && Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2 && Math.abs(a.w - b.w) <= 2 && Math.abs(a.h - b.h) <= 2;
 }
+`.trim();
+
+export const MAC_PICK_WINDOW_JS = `
+${MAC_AX_WINDOW_JS}
 function pickWindow(app, pid, number) {
   const infos = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, 0))) || [];
   const box = (info) => info && info.kCGWindowBounds ? { x: info.kCGWindowBounds.X, y: info.kCGWindowBounds.Y, w: info.kCGWindowBounds.Width, h: info.kCGWindowBounds.Height } : null;
@@ -93,21 +97,35 @@ function pickWindow(app, pid, number) {
 
 // The title of the focused window comes from the Accessibility API the input already needs: the window
 // server only gives titles under Screen Recording, and a browser's AXTitle is its page's title.
-const MAC_FOREGROUND_SCRIPT = `
+const macForegroundScript = (bindInput: boolean) => `
 ObjC.import('AppKit');
 ObjC.import('ApplicationServices');
+${bindInput ? "ObjC.import('CoreGraphics');" : ''}
+${MAC_AX_WINDOW_JS}
 function run() {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  const pid = Number(app.processIdentifier);
   const text = (value) => { const v = value ? ObjC.unwrap(value) : ''; return typeof v === 'string' ? v : ''; };
   let title = '';
+  let id;
   try {
-    const win = Ref();
-    if ($.AXUIElementCopyAttributeValue($.AXUIElementCreateApplication(Number(app.processIdentifier)), $('AXFocusedWindow'), win) === 0 && win[0]) {
-      const name = Ref();
-      if ($.AXUIElementCopyAttributeValue(ObjC.castRefToObject(win[0]), $('AXTitle'), name) === 0 && name[0]) title = text(ObjC.castRefToObject(name[0]));
+    const win = axGet($.AXUIElementCreateApplication(pid), 'AXFocusedWindow');
+    if (win) {
+      title = axText(win, 'AXTitle');
+      ${bindInput ? `
+        const bounds = axBox(win);
+        const infos = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
+        const matchingBounds = infos.filter((info) => {
+          const b = info.kCGWindowBounds;
+          return b && info.kCGWindowOwnerPID === pid && info.kCGWindowLayer === 0
+            && sameBox(bounds, { x: b.X, y: b.Y, w: b.Width, h: b.Height });
+        });
+        const matches = matchingBounds.length > 1 && title ? matchingBounds.filter((info) => info.kCGWindowName === title) : matchingBounds;
+        if (matches.length === 1) id = pid + ':' + matches[0].kCGWindowNumber;
+      ` : ''}
     }
-  } catch (e) { title = ''; }
-  return JSON.stringify({ bundle: text(app.bundleIdentifier), name: text(app.localizedName), exe: text(app.executableURL ? app.executableURL.lastPathComponent : null), title, pid: Number(app.processIdentifier) });
+  } catch (e) { }
+  return JSON.stringify({ bundle: text(app.bundleIdentifier), name: text(app.localizedName), exe: text(app.executableURL ? app.executableURL.lastPathComponent : null), title, pid, id });
 }
 `.trim();
 
@@ -493,30 +511,30 @@ export async function readAccessibilityTitle(platform: InputPlatform, exec: Exec
 }
 
 /** The window in front: its application (null when the system cannot tell), its title ('' when unreadable) and its owning process when known. */
-export interface ForegroundWindow { app: AppIdentity | null; title: string; pid?: number }
+export interface ForegroundWindow { app: AppIdentity | null; title: string; pid?: number; id?: string }
 
 /** A script's answer: the application, and the title and process beside it. */
 function foregroundOf(value: unknown): ForegroundWindow {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const pid = pidOf(raw.pid);
-  return { app: identityOf(value), title: str(raw.title), ...(pid === undefined ? {} : { pid }) };
+  return { app: identityOf(value), title: str(raw.title), ...(pid === undefined ? {} : { pid }), ...(typeof raw.id === 'string' && raw.id !== '0' ? { id: raw.id } : {}) };
 }
 
 /** The window in front, read in one go: the allowed applications are judged on its application, the Timon page guard on its title. */
-export async function readForegroundWindow(platform: InputPlatform, exec: Exec): Promise<ForegroundWindow> {
+export async function readForegroundWindow(platform: InputPlatform, exec: Exec, bindInput = false): Promise<ForegroundWindow> {
   try {
     if (platform === 'darwin') {
-      return foregroundOf(parseJson((await exec(macCommand(MAC_FOREGROUND_SCRIPT))).stdout));
+      return foregroundOf(parseJson((await exec(macCommand(macForegroundScript(bindInput)))).stdout));
     }
     if (platform === 'win32') return foregroundOf(parseJson((await exec(windowsQueryCommand({ q: 'foreground' }))).stdout));
     // Without a window manager there is no active window: the window holding the input focus is the next best.
-    let active = (await exec(xdotool('getactivewindow')).catch(() => ({ stdout: '' }))).stdout.trim();
+    let active = bindInput ? '' : (await exec(xdotool('getactivewindow')).catch(() => ({ stdout: '' }))).stdout.trim();
     if (!/^\d+$/.test(active)) active = (await exec(xdotool('getwindowfocus'))).stdout.trim();
     if (!/^\d+$/.test(active)) return { app: null, title: '' };
     const { identity: app, pid } = await linuxProcess(exec, active);
     let title = '';
     try { title = (await exec(xdotool('getwindowname', active))).stdout.trim(); } catch { /* untitled */ }
-    return { app, title, ...(pid === undefined ? {} : { pid }) };
+    return { app, title, id: active, ...(pid === undefined ? {} : { pid }) };
   } catch (error) {
     // Diagnostic mode only: a null here becomes a refusal ("could not be read"), which said nothing about why.
     if (process.env.TIMON_COMPUTER_USE_DEBUG === '1') console.error(`[computer-use] reading the foreground application failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`);

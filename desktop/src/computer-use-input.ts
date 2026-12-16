@@ -391,7 +391,7 @@ ${WINDOWS_UIA_LIB}
 function Invoke-TimonQuery($q) {
   $result = $null
   switch ($q.q) {
-    'foreground' { $fg = [TimonInput]::Foreground(); $result = Get-TimonApp $fg; $result.title = [TimonInput]::Title($fg); $result.pid = [TimonInput]::Pid($fg) }
+    'foreground' { $fg = [TimonInput]::Foreground(); $result = Get-TimonApp $fg; $result.title = [TimonInput]::Title($fg); $result.pid = [TimonInput]::Pid($fg); $result.id = [string]$fg }
     'windows' {
       $fg = [TimonInput]::Foreground()
       $result = @(foreach ($h in [TimonInput]::Visible()) { $a = Get-TimonApp $h; @{ id = [string]$h; title = [TimonInput]::Title($h); app = $a.name; exe = $a.exe; focused = ($h -eq $fg); pid = [TimonInput]::Pid($h) } })

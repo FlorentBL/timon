@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
-import { ComputerCommandError, parseComputerCommand } from './computer-use-protocol.js';
+import { ComputerCommandError, parseComputerCommand, parseComputerRequest } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import type { A11yRawNode } from './computer-use-a11y.js';
 import { captureIsolatedWindow } from './computer-use-capture.js';
@@ -83,9 +83,52 @@ function setup(cua: CuaPort | undefined, overrides: Partial<ComputerUseDeps> = {
     ...overrides,
   });
   const run = (name: string, args: Record<string, unknown> = {}, actor: 'agent' | 'human' = 'agent') =>
-    svc.handle(actor, parseComputerCommand(name, args), allowed, 'foreground', null, 'coder');
+    svc.handle(actor, parseComputerRequest(name, args), allowed, 'foreground', null, 'coder');
   return { svc, run, clock, a11y };
 }
+
+test('a driver approval rejects a newly selected window or a replaced coordinate frame', async () => {
+  const other = { ...CALC, window_id: 1, title: 'Second window', z_index: 2 };
+  const cua = fakeCua({ get_window_state: () => ok({ screenshot_png_b64: PNG, screenshot_width: 460, screenshot_height: 816 }) }, [CALC, other]);
+  const { run, clock } = setup(cua.port);
+  const key = { command: 'key', args: { keys: 'Space' } };
+  const { approval: keyApproval } = await run('prepare_action', key) as { approval: string };
+  await run('focus_window', { id: '1' });
+  await assert.rejects(run('confirmed_action', { ...key, approval: keyApproval }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('press_key').length, 0);
+
+  const click = { command: 'click', args: { x: 100, y: 100 } };
+  await run('screenshot', { windowId: '1726' });
+  const { approval: clickApproval } = await run('prepare_action', click) as { approval: string };
+  await run('screenshot', { windowId: '1726' });
+  await assert.rejects(run('confirmed_action', { ...click, approval: clickApproval }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('click').length, 0);
+
+  const { approval } = await run('prepare_action', click) as { approval: string };
+  await assert.rejects(run('confirmed_action', { ...click, args: { x: 101, y: 100 }, approval }), { code: 'computer_action_target_changed' });
+  await run('confirmed_action', { ...click, approval });
+  assert.deepEqual(cua.of('click').map(({ args }) => args), [{ pid: CALC.pid, window_id: CALC.window_id, x: 100, y: 100, button: 'left' }]);
+
+  const { approval: expired } = await run('prepare_action', click) as { approval: string };
+  clock.now += 46_000;
+  await assert.rejects(run('confirmed_action', { ...click, approval: expired }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('click').length, 1);
+});
+
+test('a driver approval for a mark is invalidated even if a new capture numbers the same element', async () => {
+  const picture = white(230, 408);
+  const cua = fakeCua({ get_window_state: () => ok({
+    screenshot_png_b64: picture.toString('base64'), screenshot_width: 230, screenshot_height: 408,
+  }) });
+  const { run } = setup(cua.port);
+  const capture = () => run('screenshot', { marks: true });
+  const request = { command: 'click', args: { mark: 1 } };
+  await capture();
+  const { approval } = await run('prepare_action', request) as { approval: string };
+  await capture();
+  await assert.rejects(run('confirmed_action', { ...request, approval }), { code: 'computer_action_target_changed' });
+  assert.equal(cua.of('click').length, 0);
+});
 
 test('list_windows comes from Cua: its ids, the front window by z_index, the app Timon calls it', async () => {
   const cua = fakeCua({}, [CALC, { ...CALC, window_id: 1, title: 'behind', z_index: 2 }]);
