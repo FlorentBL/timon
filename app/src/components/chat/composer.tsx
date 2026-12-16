@@ -144,6 +144,9 @@ export type ChatComposerValue = {
    *  `steer` redirects it now, `queue` waits for its end. Absent = the
    *  user's preference. */
   send: (mode?: WorkingEnterMode) => void;
+  /** `false` while the conversation and its agent are still being resolved
+   *  (`chatSendReady`): typing works, sending waits. Absent = ready. */
+  sendReady?: boolean;
   taRef: RefObject<HTMLTextAreaElement | null>;
   threadRef: RefObject<HTMLDivElement | null>;
   fileRef: RefObject<HTMLInputElement | null>;
@@ -348,7 +351,10 @@ function ChatComposer() {
   // `send` empties the field: the prompt is taken before it goes.
   // `alternate` = Ctrl/Cmd+Enter: while the agent works, the other of steer
   // and queue than Enter does.
+  // An early draft stays in the field: nothing leaves before the conversation is known.
+  const canSend = c.sendReady !== false;
   const submit = (alternate = false) => {
+    if (!canSend) return;
     promptHistory.record(textWithQuotes(input, quotes));
     send(workingSendMode(appearance.enterWhileWorking, alternate));
   };
@@ -373,7 +379,7 @@ function ChatComposer() {
         : `${i18n('gptLive.live')} · ${i18n('gptLive.stop')}`;
 
   return (
-    <div data-composer-dock="" className={cn(
+    <div data-composer-dock="" data-send-ready={canSend ? 'true' : 'false'} className={cn(
       // shrink-0: without this, a height-constrained flex-col (short
       // viewport) clipped the composer — and with it the small
       // decorative strip, pushed out of view below the fold. Only
@@ -747,7 +753,7 @@ function ChatComposer() {
             <MicOff className="size-4" />
           </ActionButton>
         ) : hasDraft ? (
-          <SendButton onClick={() => submit()} disabled={false} label={i18n('chatPage.send')} />
+          <SendButton onClick={() => submit()} disabled={!canSend} label={canSend ? i18n('chatPage.send') : i18n('chatPage.sendWhenLoaded')} />
         ) : thinking ? (
           <ActionButton
             onClick={() => void stopTurn()}

@@ -232,8 +232,9 @@ import { QueuedTurnsPanel } from '@/components/chat/queued-turns-panel';
 import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
-import { draftKey, textWithQuotes, useComposerDraftStore, useComposerQuotes } from '@/lib/composer-draft';
+import { textWithQuotes, useChatDraft, useComposerQuotes } from '@/lib/composer-draft';
 import { useComposerFiles, useComposerImages } from '@/lib/composer-attachments';
+import { chatOpening, chatSendReady } from '@/lib/chat-send-ready';
 import {
   attachmentPreviewUrl,
   attachmentsForTurn,
@@ -1470,12 +1471,20 @@ export function ChatClient({
    *  rewound to: its new text, and the images the original carried. */
   const editedTurn = useRef<{ text: string; images: Array<{ media_type: string; data: string }> } | null>(null);
   const [currentMissionId, setCurrentMissionId] = useState<string | null>(null);
+  // Typing works from the first paint; sending waits for the conversation
+  // and its agent (`lib/chat-send-ready.ts`).
+  const opening = chatOpening(hostAgentId, missionParam);
+  const [settledOpening, setSettledOpening] = useState<string | null>(null);
+  const sendReady = chatSendReady({ opening, settled: settledOpening, agentId, agentReadFor: agentDetailsFor });
+  const sendReadyRef = useRef(sendReady);
+  sendReadyRef.current = sendReady;
   // A draft belongs to the conversation on screen: the bound mission, or the
-  // pinned one while binding, else the agent's not-yet-started conversation.
-  const draftOwner = draftKey(agentId, currentMissionId ?? forcedMission);
-  // The page reads the draft when it acts (send, dictation) and never
-  // subscribes to it: a keystroke renders the composer, not the conversation.
-  const composerDraft = useComposerDraftStore(draftOwner);
+  // pinned or requested one while binding, else the agent's not-yet-started
+  // conversation. The page reads the draft when it acts (send, dictation) and
+  // never subscribes to it: a keystroke renders the composer, not the conversation.
+  const [composerDraft, draftOwner] = useChatDraft({
+    agentId, hostAgentId, missionId: currentMissionId ?? forcedMission ?? null, requestedMission: missionParam, ready: sendReady,
+  });
   const setInput = composerDraft.set;
   const [quotes, setQuotes] = useComposerQuotes(draftOwner);
   const [recording, setRecording] = useState(false);
@@ -3239,16 +3248,19 @@ export function ChatClient({
   // still triggers a rebind — previously agentId didn't change so the effect
   // was skipped and the view stayed on the old conversation.
   useEffect(() => {
+    const target = chatOpening(hostAgentId, missionParam);
     if (initialFresh && !missionParam) {
       setMissionAgent(null);
       freshStart.current = true;
       markConversationShown();
+      setSettledOpening(target);
       void refreshMissions(); // populate the sidebar list without binding
       return;
     }
     // Already showing the requested mission — just refresh the sidebar list,
     // no need to rebind and re-replay the full event log.
     if (missionParam && activeMissionId.current === missionParam) {
+      setSettledOpening(target);
       void refreshMissions();
       return;
     }
@@ -3259,6 +3271,8 @@ export function ChatClient({
       } finally {
         // Bound, empty or failed: the side panels may start either way.
         markConversationShown();
+        // Sending may start too, for this opening only: a newer one waits for its own bind.
+        if (!cancelled) setSettledOpening(target);
       }
     })();
     async function bindInitialMission() {
@@ -5122,6 +5136,10 @@ export function ChatClient({
   }, [stopping, turnResumable]);
 
   const send = useCallback(async (mode?: WorkingEnterMode) => {
+    // Before the conversation and its agent are known, a send would spawn a
+    // new mission instead of writing into the one opening: everything stays
+    // where it is (draft, voice turn, retry) until then.
+    if (!sendReadyRef.current) return;
     // A GPT-Live turn arrives here with its own words: it must leave the
     // draft and its attachments exactly where the user left them.
     // Retry after the provider gave up (TODO #459): the same words again, with
@@ -6763,6 +6781,7 @@ export function ChatClient({
               setQuotes,
               placeholder,
               send,
+              sendReady,
               taRef,
               threadRef: scrollRef,
               fileRef,

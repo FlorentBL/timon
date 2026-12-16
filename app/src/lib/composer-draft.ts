@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { machineLocalStorage } from '@/lib/machines/machine-storage';
 
 const PREFIX = 'timon.composer-draft.v1:';
@@ -37,6 +37,25 @@ export function saveDraft(key: string, text: string): void {
   } catch {
     /* quota or disabled storage: the draft simply stays in memory */
   }
+}
+
+/**
+ * The draft typed while a chat was still opening, moved to the conversation
+ * it was opened for once that one is known. Before the bind, the composer
+ * writes under the key it can name: the requested mission under the host
+ * agent, or the agent alone when the URL names no mission (its latest is
+ * looked up). The bound conversation may then have another key (the mission
+ * belongs to another agent, or the latest mission was found): the words
+ * follow it. A draft already waiting there is never overwritten, and the
+ * early key keeps the text in that case. Returns the moved text, or `null`.
+ */
+export function carryEarlyDraft(from: string, to: string): string | null {
+  if (from === to) return null;
+  const text = loadDraft(from);
+  if (text === '' || loadDraft(to) !== '') return null;
+  saveDraft(to, text);
+  saveDraft(from, '');
+  return text;
 }
 
 /**
@@ -103,6 +122,50 @@ export function useDraftText(store: ComposerDraftStore): string {
 export function useComposerDraft(key: string): [string, ComposerDraftSetter] {
   const store = useComposerDraftStore(key);
   return [useDraftText(store), store.set];
+}
+
+/**
+ * The chat's draft, with its early part: before the chat is `ready`, the
+ * text goes under the mission the chat asked for (`requestedMission`), else
+ * under the agent; once ready, under the conversation bound (`missionId`),
+ * where the early words are carried (`carryEarlyDraft`). The agent's own key
+ * is also its new conversation's draft: it is carried only if the person
+ * typed meanwhile, never an older draft that was just sitting there.
+ * Returns the draft's store (the page reads it, only the composer subscribes)
+ * and the key it is stored under.
+ */
+export function useChatDraft(opts: {
+  agentId: string;
+  /** The agent the chat was opened on, whose key holds the early words when no mission is named. */
+  hostAgentId: string;
+  missionId: string | null;
+  requestedMission: string | null;
+  ready: boolean;
+}): [ComposerDraftStore, string] {
+  const { agentId, hostAgentId, missionId, requestedMission, ready } = opts;
+  const owner = draftKey(agentId, missionId ?? (ready ? null : requestedMission));
+  const base = useComposerDraftStore(owner);
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
+  const typedEarly = useRef(false);
+  const store = useMemo<ComposerDraftStore>(() => ({
+    ...base,
+    set: (value, setOpts) => {
+      if (!readyRef.current) typedEarly.current = true;
+      base.set(value, setOpts);
+    },
+  }), [base]);
+  const earlyOwner = useRef<string | null>(null);
+  // Declared after `useComposerDraftStore`: its load of the new key runs first, the carry then fills it.
+  useEffect(() => {
+    if (!ready) { earlyOwner.current = owner; return; }
+    const from = earlyOwner.current;
+    earlyOwner.current = null;
+    if (from === null || (from === draftKey(hostAgentId) && !typedEarly.current)) return;
+    const moved = carryEarlyDraft(from, owner);
+    if (moved !== null) base.set(moved);
+  }, [ready, owner, hostAgentId, base]);
+  return [store, owner];
 }
 
 export type ComposerQuote = {
