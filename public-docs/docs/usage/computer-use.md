@@ -246,6 +246,16 @@ Tried on Ubuntu 24.04 with GNOME on X11 and Cua Driver 0.73.7: windows are read,
 - **Typing in the background needs `/dev/uinput`.** Under X11 the driver can only type into a window that is not in front through a virtual keyboard fed by `/dev/uinput`. Without access to it, `type` and `key` fail with the error `computer_background_keyboard_unavailable`; Timon does not bring the window forward to type, and the agent is told to press elements or set a field's text with `a11y_action` instead. To allow it once and for all, from a terminal of your own: add your account to the `input` group (`sudo usermod -aG input $USER`) or give your user access to `/dev/uinput` with a udev rule, log out and in again, then restart the Cua Driver daemon. The setup card repeats this. Timon never runs `sudo`.
 - **A launched application comes to the front.** GNOME puts the window of a newly launched application in front, even when Timon asks for it to open in the background. There is no workaround: the agent should open the application first, then keep working in the background.
 
+### When Cua Driver cannot be used
+
+When an agent needs Cua Driver and it cannot be used, the agent's error and the setup card say why:
+
+- **Not found.** No `cua-driver` program is in the folders listed above. The card shows **Install Cua Driver**, and under it, folded, every path Timon looked at. A copy installed elsewhere can be named with `TIMON_CUA_DRIVER`; restart Timon after setting it.
+- **Too old.** The installed version is older than 0.73.7. The card shows **Update Cua Driver**.
+- **Does not start.** Cua Driver is installed, but its background process does not start or does not answer. The card shows a red **Cua Driver answers** line. Run `cua-driver doctor` in a terminal: it says what is wrong. You do not need to start `cua-driver serve` yourself: on Windows and Linux, Timon starts its own process and does not use one started by hand.
+
+Timon tries Cua Driver again about every 15 seconds, so the card turns green shortly after the cause is fixed.
+
 ### The agent's pointer
 
 When an agent acts in the background, your real pointer does not move. the agent has its own cursor, as described in [The agent's own cursor and virtual screen](#the-agents-own-cursor-and-virtual-screen). With Cua Driver the agent never takes your real mouse or your keyboard.
