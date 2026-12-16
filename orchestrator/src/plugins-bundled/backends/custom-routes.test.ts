@@ -33,6 +33,10 @@ const { catalogBackend } = await import('../../backends/catalog.js');
 
 const TOKEN = 'witness-daemon-token';
 const KEY = 'sk-witness-9d2e7b41';
+
+/** Conditions are dated since the vault rework; these tests are about what is reserved, not when. */
+const bareConditions = (conditions: { kind: string; ref: string | null }[] | undefined) =>
+  conditions?.map(({ kind, ref }) => ({ kind, ref }));
 /** The key the #571 tests post the way the `timon backend` CLI will. */
 const CLI_KEY = 'sk-cli-witness-5f0c2a';
 
@@ -141,7 +145,7 @@ test('the form stores the key reserved to its backend, never global, and the bac
   assert.match(file, /"secret": "BACKEND_WITNESS_LLM_API_KEY"/);
 
   const secret = dbApi.listSecrets().find((row) => row.name === 'BACKEND_WITNESS_LLM_API_KEY');
-  assert.deepEqual(secret?.conditions, [{ kind: 'backend', ref: 'witness-llm' }]);
+  assert.deepEqual(bareConditions(secret?.conditions), [{ kind: 'backend', ref: 'witness-llm' }]);
   assert.equal(isBackendName('witness-llm'), true);
   // Nothing but the backend's own process: not the vault slice of a mission
   // on another backend, not a plugin.
@@ -223,7 +227,7 @@ test('an edit rotates the key in place, and never sends one back', async () => {
   assert.equal(named.length, 1, 'rotated in place, not duplicated');
   const resolved = await activeProfiles().find((p) => p.profile.id === 'witness-llm')!.runtimeFor({});
   assert.equal(resolved.runtime.env['BACKEND_WITNESS_LLM_API_KEY'], 'sk-witness-rotated');
-  assert.deepEqual(named[0]!.conditions, [{ kind: 'backend', ref: 'witness-llm' }], 'still reserved after rotation');
+  assert.deepEqual(bareConditions(named[0]!.conditions), [{ kind: 'backend', ref: 'witness-llm' }], 'still reserved after rotation');
 });
 
 test('rotating a key stored before 5-B (global) reserves it; one shared by hand keeps its grants', async () => {
@@ -232,13 +236,16 @@ test('rotating a key stored before 5-B (global) reserves it; one shared by hand 
   dbApi.removeSecretGrant(row.id, 'backend', 'witness-llm');
   dbApi.addSecretGrant(row.id, 'global', null);
   assert.equal((await call('PATCH', '/api/backends/custom/witness-llm', { cookie: adminCookie, body: { key: KEY } })).status, 200);
-  assert.deepEqual(dbApi.getSecret(row.id)!.conditions, [{ kind: 'backend', ref: 'witness-llm' }]);
+  assert.deepEqual(bareConditions(dbApi.getSecret(row.id)!.conditions), [{ kind: 'backend', ref: 'witness-llm' }]);
 
   // Shared on purpose with a project: the rotation changes the value only.
   dbApi.removeSecretGrant(row.id, 'backend', 'witness-llm');
   dbApi.addSecretGrant(row.id, 'project', 'acme');
   assert.equal((await call('PATCH', '/api/backends/custom/witness-llm', { cookie: adminCookie, body: { key: KEY } })).status, 200);
-  assert.deepEqual(dbApi.getSecret(row.id)!.grants, [{ scope_kind: 'project', scope_ref: 'acme' }]);
+  assert.deepEqual(
+    dbApi.getSecret(row.id)!.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref })),
+    [{ scope_kind: 'project', scope_ref: 'acme' }],
+  );
   // Put back for the tests that follow.
   dbApi.removeSecretGrant(row.id, 'project', 'acme');
   dbApi.addSecretGrant(row.id, 'backend', 'witness-llm');

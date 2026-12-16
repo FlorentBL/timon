@@ -24,8 +24,9 @@ function backend(id: string, refName = secretNameFor(id)): LocalBackend {
   return { id, file: `${id}.json`, profile, issue: null, warnings: [] };
 }
 
-const grantsOf = (id: string) => dbApi.getSecret(id)!.grants;
-const condsOf = (id: string) => dbApi.getSecret(id)!.conditions;
+// Grants and conditions are dated since the vault rework; these tests are about who and what, not when.
+const grantsOf = (id: string) => dbApi.getSecret(id)!.grants.map(({ scope_kind, scope_ref }) => ({ scope_kind, scope_ref }));
+const condsOf = (id: string) => dbApi.getSecret(id)!.conditions.map(({ kind, ref }) => ({ kind, ref }));
 
 /** The cards are fire-and-forget (lazy import): wait for them, bounded. */
 async function cardsFor(anchorPrefix: string, expected: number) {
