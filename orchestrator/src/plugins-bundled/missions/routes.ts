@@ -2003,8 +2003,17 @@ export function registerRoutes(
     }
     try {
       const refusal = await writeMissionToolset(owned.id, agent, parsed.data.names);
-      if (refusal) {
-        res.status(400).json(apiError(refusal.code, refusal.message));
+      // One literal per code: `api-error-codes.test.ts` checks each against its translated message.
+      if (refusal?.code === 'duplicate_tool') {
+        res.status(400).json(apiError('duplicate_tool', refusal.message));
+        return;
+      }
+      if (refusal?.code === 'unknown_tool') {
+        res.status(400).json(apiError('unknown_tool', refusal.message, { names: refusal.names }));
+        return;
+      }
+      if (refusal?.code === 'tool_denied') {
+        res.status(400).json(apiError('tool_denied', refusal.message, { names: refusal.names }));
         return;
       }
       res.json({ ok: true, names: parsed.data.names });
