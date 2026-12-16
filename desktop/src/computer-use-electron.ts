@@ -209,7 +209,7 @@ export async function startComputerUse(home: string, t: ShellText, restart?: () 
     // or anything else.
     ownPids: options.ownPids ?? appPids,
     capture: (size, region) => ghost.withoutGhost(() => capturePrimary(size, region)),
-    captureIsolated: (size, windowId) => captureIsolatedWindow((options) => desktopCapturer.getSources(options), size, windowId),
+    captureIsolated: (size, windowId, format) => captureIsolatedWindow((options) => desktopCapturer.getSources(options), size, windowId, format),
     sampleChange: (picture) => {
       const image = nativeImage.createFromBuffer(picture);
       return image.isEmpty() ? null : changeThumbnail(image.resize({ ...CHANGE_THUMBNAIL, quality: 'good' }).toBitmap());

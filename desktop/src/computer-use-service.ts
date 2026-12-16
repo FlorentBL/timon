@@ -4,12 +4,13 @@
  * Every effect on the machine goes through an injected dependency (executor, capture, display),
  * so the whole decision logic runs under test with simulated ones. This file imports no Electron.
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   COMPUTER_DEFAULT_MAX_WIDTH, ComputerCommandError, FRONT_WINDOW, type AllAppsScope, type RefusedApp, type AllowedApp, type ComputerActor, type ComputerUseMode, type ComputerCommand, type PermissionKind, type ComputerUnavailableReason,
 } from './computer-use-protocol.js';
 import { clipToDisplay, imageToPoints, pointsToImage, screenshotSize, type DisplayInfo, type Frame, type ImageSize, type Region } from './computer-use-geometry.js';
 import { A11Y_DEFAULT_MAX_DEPTH, A11Y_MAX_DEPTH, A11Y_MAX_NODES, A11Y_PROBE_MAX_NODES, A11yError, buildTree, elementId, parseElementId, probeVerdict, type A11yBackend, type A11yBounds, type A11yTree } from './computer-use-a11y.js';
-import { MarkStaleError, resolveMark } from './computer-use-marks.js';
+import { MarkStaleError, resolveMark, selectMarks, type MarkSnapshot, type ScreenMark } from './computer-use-marks.js';
 import type { PointerEvent } from './computer-use-pointer.js';
 import { selectA11yBackend } from './computer-use-a11y-select.js';
 import { CuaError } from './computer-use-cua.js';
@@ -26,8 +27,8 @@ import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type Exec, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
 import {
-  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
-  type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
+  CUA_SCREEN_LOCKED, cuaCapture, cuaCommandError, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaMarkPixels, cuaScroll, frontCuaWindow, parseCuaApps, parseCuaWindows,
+  type CuaAppInfo, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
   CHANGE_THUMBNAIL, WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pollForStability, pollUntil, textMatches, type PollClock,
@@ -56,7 +57,7 @@ export interface ComputerUseDeps {
    */
   capture: (size: ImageSize, region?: Region) => Promise<Buffer | null>;
   /** Captures the window's own surface, without taking pixels from a display capture. */
-  captureIsolated?: (size: ImageSize, windowId: string) => Promise<Buffer | null>;
+  captureIsolated?: (size: ImageSize, windowId: string, format?: 'png') => Promise<Buffer | null>;
   /** Turns a small encoded capture into a fixed-size luminance sample. */
   sampleChange?: (picture: Buffer) => Buffer | null;
   /**
@@ -160,13 +161,10 @@ interface CuaState {
   current: string | null;
   /** The last Cua capture of a window: pixels aimed at are the pixels of this picture. Null after a whole-screen capture. */
   frame: { windowId: string; width: number; height: number; bounds?: WindowBounds } | null;
-  /** Per window, the last tree read: the snapshot that Cua tokens are built on, and the answer to give when nothing changed. */
-  reads: Map<string, { snapshotId: string; key: string; tree: A11yTree }>;
-  /**
-   * The last annotated capture: what a number means until the next capture. `snapshotId` is the Cua read the
-   * numbers were taken from, so a window read again (which stales its tokens) makes them stale too.
-   */
-  marks: { windowId: string; snapshotId: string; windowBounds: WindowBounds | null; marks: readonly CuaMark[]; pixels: readonly DrawnMark[] } | null;
+  /** The window owner at the last native read, before an AX path can be used to act. */
+  readOwners: Map<string, number>;
+  lastTree: A11yTree | null;
+  marks: { snapshot: MarkSnapshot; pid: number; pixels: readonly DrawnMark[] } | null;
   apps: { at: number; byPid: Map<number, CuaAppInfo> } | null;
   /** The agent's cursor drawn by Cua, started with the session and stopped with it (never null once started). */
   cursor: AgentCursor | null;
@@ -765,30 +763,38 @@ export class ComputerUseService {
     return new ComputerCommandError(fallback, 502, 'a11y_failed');
   }
 
+  private async matchA11yElement(windowId: string, query: string): Promise<{ elementId: string } | null> {
+    let raw;
+    try { raw = await this.a11y.tree({ windowId, maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_MAX_NODES, query }); }
+    catch (error) {
+      if (error instanceof A11yError && (error.kind === 'stale' || error.kind === 'too_large')) return null;
+      throw this.a11yFailure(error, 'Reading the accessibility tree failed.');
+    }
+    const node = firstElementMatching(raw.nodes, query);
+    return node ? { elementId: elementId(windowId, node.path) } : null;
+  }
+
   private async a11yTree(
     actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'a11y_tree' }>, access: AppAccess,
-  ): Promise<unknown> {
+    window?: WindowEntry, frame = this.currentFrame(display),
+  ): Promise<A11yTree> {
     await this.requireA11y();
-    let windows;
-    try { windows = await listWindows(platform, this.exec); }
+    let info;
+    try { info = window ?? await findWindow(platform, this.exec, command.windowId ?? null); }
     catch (error) { throw windowsFailure(error); }
-    const info = command.windowId ? windows.find((window) => window.id === command.windowId) : windows.find((window) => window.focused);
     if (!info) throw new ComputerCommandError(command.windowId ? 'No open window has this id.' : 'No window is in front.', 404, 'window_not_found');
-    let app;
-    try { app = await windowApp(platform, this.exec, info.id); }
-    catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
-    if (actor === 'agent') this.requireAllowed(app, access, 'The application of that window');
+    if (actor === 'agent') this.requireAllowed(info.identity, access, 'The application of that window');
     const query = command.query?.trim().toLowerCase();
     let raw;
     try { raw = await this.a11y.tree({ windowId: info.id, maxDepth: command.maxDepth, maxNodes: command.maxNodes, ...(query ? { query } : {}) }); }
     catch (error) { throw this.a11yFailure(error, 'Reading the accessibility tree failed.'); }
     this.keepBounds(info.id, raw.nodes);
-    return buildTree({ id: info.id, title: info.title, app: info.app }, raw, { maxDepth: command.maxDepth, maxNodes: command.maxNodes, ...(query ? { query } : {}) }, display, this.currentFrame(display));
+    return buildTree({ id: info.id, title: info.title, app: info.app }, raw, { maxDepth: command.maxDepth, maxNodes: command.maxNodes, ...(query ? { query } : {}) }, display, frame);
   }
 
   private async a11yAction(
     actor: ComputerActor, platform: InputPlatform, command: Extract<ComputerCommand, { command: 'a11y_action' }>, access: AppAccess,
-    display?: DisplayInfo,
+    display?: DisplayInfo, window?: WindowEntry,
   ): Promise<unknown> {
     await this.requireA11y();
     // A mark names the element it numbered: the same checks follow as for its id.
@@ -796,7 +802,7 @@ export class ComputerUseService {
     const target = parseElementId(id);
     if (!target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
     let entry;
-    try { entry = await findWindow(platform, this.exec, target.windowId); }
+    try { entry = window ?? await findWindow(platform, this.exec, target.windowId); }
     catch { throw new ComputerCommandError('Reading the windows failed.', 502, 'windows_failed'); }
     if (!entry) throw this.a11yFailure(new A11yError('stale', 'No such window.'), '');
     const app = entry.identity;
@@ -809,10 +815,13 @@ export class ComputerUseService {
     }
     // An application driven in the background never gets the user's focus, mouse or keyboard.
     const mode = actor === 'agent' ? this.requireAllowed(app, access, 'The application of that element') : 'foreground';
-    const background = mode === 'background';
-    if (background && command.action === 'focus') {
+    if (mode === 'background' && command.action === 'focus') {
       throw new ComputerCommandError('This application is allowed in the background only: use a11y_tree and a11y_action. Focusing an element would take the user\'s focus.', 403, 'computer_background_only', this.refusedApp(app, 'foreground'));
     }
+    if (window && command.action === 'focus') {
+      throw new ComputerCommandError('Focusing an element would take the user\'s focus while the driver works in the background.', 422, 'a11y_action_unsupported');
+    }
+    const background = mode === 'background' || window !== undefined;
     if (display) this.frameElement(display, target.windowId, target.path);
     try {
       await this.a11y.act({ windowId: target.windowId, path: target.path, action: command.action, ...(command.value === undefined ? {} : { value: command.value }), ...(background ? { background: true } : {}) });
@@ -949,15 +958,7 @@ export class ComputerUseService {
         const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_ELEMENT_POLL_MS, async () => {
           const windowId = await target();
           if (!windowId) return null;
-          let raw;
-          try { raw = await this.a11y.tree({ windowId, maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_MAX_NODES, query }); }
-          catch (error) {
-            // A window that went away, or a tree too slow to read this time, is just "not yet".
-            if (error instanceof A11yError && (error.kind === 'stale' || error.kind === 'too_large')) return null;
-            throw this.a11yFailure(error, 'Reading the accessibility tree failed.');
-          }
-          const node = firstElementMatching(raw.nodes, query);
-          return node ? { elementId: elementId(windowId, node.path) } : null;
+          return this.matchA11yElement(windowId, query);
         }, interrupted);
         return answer(found !== null, waitedMs, found ?? {});
       }
@@ -1024,7 +1025,7 @@ export class ComputerUseService {
     return { region, window: { id: entry.id, title: entry.title, app: entry.app }, pid: entry.pid };
   }
 
-  /** The usual path draws no numbers on a capture: only Cua Driver does, so a request for marks is answered `marksUnavailable`. */
+  /** Numbered captures require a driver-backed window frame, so the usual path returns `marksUnavailable`. */
   private async screenshot(
     actor: ComputerActor, platform: InputPlatform, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess,
   ): Promise<unknown> {
@@ -1065,8 +1066,7 @@ export class ComputerUseService {
   }
 
   /**
-   * A number of an annotated capture, which the usual path never draws: the numbers a capture of Cua Driver
-   * showed are resolved by `cuaMark`, and here no number is current.
+   * Without a driver-backed window frame no number is current.
    */
   private staleMark(): never {
     throw new ComputerCommandError(
@@ -1233,7 +1233,7 @@ export class ComputerUseService {
     if (!state) {
       state = {
         // The agent's name labels the session, hence the badge under its cursor.
-        session: this.deps.cua!.session(key, this.agent), current: null, frame: null, reads: new Map(), marks: null, apps: null,
+        session: this.deps.cua!.session(key, this.agent), current: null, frame: null, readOwners: new Map(), lastTree: null, marks: null, apps: null,
         cursor: null, display: null, placed: new Set(), begun: false, settings: DEFAULT_CURSOR_SETTINGS, touched: null, thumbAt: new Map(),
       };
       this.cuaStates.set(key, state);
@@ -1355,9 +1355,9 @@ export class ComputerUseService {
         case 'focus_window': return await this.cuaFocus(actor, state, command.id, access);
         case 'open_app': return await this.cuaWithThumb(state, await this.cuaOpen(actor, state, command.app, access));
         case 'wait_for': return await this.cuaWaitFor(actor, state, command, access);
-        case 'a11y_tree': return await this.cuaReadTree(actor, state, command, access);
+        case 'a11y_tree': return await this.cuaReadTree(actor, state, display, command, access);
         case 'a11y_action': return await this.cuaWithThumb(state, await this.cuaAct(actor, state, display, command, access));
-        case 'screenshot': return await this.cuaScreenshot(actor, state, command, access);
+        case 'screenshot': return await this.cuaScreenshot(actor, state, display, command, access);
         default: return await this.cuaWithThumb(state, await this.cuaInput(actor, state, display, command, access));
       }
     } catch (error) {
@@ -1378,7 +1378,9 @@ export class ComputerUseService {
 
   /** The windows now, the one in front, and the bundle behind each process (read now and then: it costs a call). */
   private async cuaScan(state: CuaState): Promise<{ wins: CuaWindow[]; front: CuaWindow | null; apps: ReadonlyMap<number, CuaAppInfo> }> {
-    const wins = parseCuaWindows((await state.session.call('list_windows')).data);
+    const listed = (await state.session.call('list_windows')).data;
+    this.cuaLocked(listed);
+    const wins = parseCuaWindows(listed);
     const age = state.apps ? this.now() - state.apps.at : Infinity;
     const unknown = !!state.apps && wins.some((w) => !state.apps!.byPid.has(w.pid));
     if (!state.apps || age > CUA_APPS_TTL_MS || (unknown && age > 2000)) {
@@ -1391,7 +1393,7 @@ export class ComputerUseService {
 
   private cuaPick(scan: { wins: CuaWindow[]; front: CuaWindow | null }, id: string | null | undefined): CuaWindow {
     const named = !!id && id !== FRONT_WINDOW;
-    const win = named ? scan.wins.find((w) => w.id === id) : scan.front;
+    const win = named ? scan.wins.find((w) => w.id === id || this.nativeWindowId(w) === id) : scan.front;
     if (!win) throw new ComputerCommandError(named ? 'No open window has this id.' : 'No window is in front.', 404, 'window_not_found');
     return win;
   }
@@ -1503,24 +1505,22 @@ export class ComputerUseService {
         return answer(found, waitedMs);
       }
       case 'element': {
+        await this.requireA11y();
         const query = condition.query.toLowerCase();
         let pinned: CuaWindow | null = null;
         const { found, waitedMs } = await pollUntil(clock, timeoutMs, WAIT_FOR_ELEMENT_POLL_MS, async () => {
           if (!pinned) {
             const scan = await this.cuaScan(state);
             const wanted = condition.windowId && condition.windowId !== FRONT_WINDOW ? condition.windowId : null;
-            const win = wanted ? scan.wins.find((w) => w.id === wanted) : scan.front;
+            const win = wanted ? scan.wins.find((w) => w.id === wanted || this.nativeWindowId(w) === wanted) : scan.front;
             if (!win) return null;
             if (actor === 'agent') this.requireAllowed(cuaEntry(win, scan.apps, false).identity, access, 'The application of that window');
             pinned = win;
           }
-          const data = (await state.session.call('get_window_state', {
-            pid: pinned.pid, window_id: pinned.windowId, tree_format: 'elements', include_screenshot: false, query, max_elements: 50,
-          })).data;
-          this.cuaLocked(data);
-          const read = data ? cuaTree(pinned, data) : null;
-          const node = read?.tree.nodes.find((n) => n.name.toLowerCase().includes(query) || (n.value ?? '').toLowerCase().includes(query));
-          return node ? { elementId: node.id } : null;
+          const entry = await this.cuaNativeWindow(pinned);
+          const match = await this.matchA11yElement(entry.id, query);
+          if (match) state.readOwners.set(entry.id, pinned.pid);
+          return match;
         }, interrupted);
         return answer(found, waitedMs);
       }
@@ -1549,114 +1549,80 @@ export class ComputerUseService {
     }
   }
 
-  /** A tree's bounds in the window's own pixels: those of the last capture of it when there is one, else its points. */
-  private cuaLocal(state: CuaState, win: CuaWindow, tree: A11yTree): A11yTree {
-    const origin = win.bounds;
-    if (!origin) return tree;
-    const k = state.frame?.windowId === win.id && origin.width > 0 ? state.frame.width / origin.width : 1;
-    return {
-      ...tree,
-      nodes: tree.nodes.map((n) => (n.bounds
-        ? { ...n, bounds: { x: Math.round((n.bounds.x - origin.x) * k), y: Math.round((n.bounds.y - origin.y) * k), width: Math.round(n.bounds.width * k), height: Math.round(n.bounds.height * k) } }
-        : n)),
-    };
+  private nativeWindowId(win: CuaWindow): string {
+    return this.deps.platform === 'darwin' ? `${win.pid}:${win.id}` : win.id;
   }
 
-  /**
-   * `a11y_tree` through `get_window_state`. A window read again with the same arguments asks for the difference
-   * since the snapshot it holds: when nothing changed, the tree it already returned is answered again (`unchanged`)
-   * with the fresh snapshot behind its ids; otherwise the window is read in full.
-   */
-  private async cuaReadTree(actor: ComputerActor, state: CuaState, command: Extract<ComputerCommand, { command: 'a11y_tree' }>, access: AppAccess): Promise<unknown> {
+  private async cuaNativeWindow(win: CuaWindow): Promise<WindowEntry> {
+    const entry = await findWindow(this.deps.platform as InputPlatform, this.exec, this.nativeWindowId(win));
+    if (entry?.pid !== win.pid) throw new ComputerCommandError('The selected window is no longer available to the system accessibility reader.', 404, 'window_not_found');
+    return entry;
+  }
+
+  // The driver can return pixels alone. Use the OS accessibility readers for trees, since they
+  // check password protection before requesting values.
+  private async cuaReadTree(actor: ComputerActor, state: CuaState, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'a11y_tree' }>, access: AppAccess): Promise<unknown> {
     const scan = await this.cuaScan(state);
     const win = this.cuaPick(scan, command.windowId);
-    if (actor === 'agent') this.requireAllowed(cuaEntry(win, scan.apps, scan.front?.id === win.id).identity, access, 'The application of that window');
-    state.current = win.id;
+    const identity = cuaEntry(win, scan.apps, scan.front?.id === win.id).identity;
+    if (actor === 'agent') this.requireAllowed(identity, access, 'The application of that window');
+    await this.requireA11y();
     await this.cuaPlace(state, win);
-    const query = command.query?.trim().toLowerCase();
-    const key = `${query ?? ''}|${command.maxNodes}|${command.maxDepth}`;
-    const base = {
-      pid: win.pid, window_id: win.windowId, tree_format: 'elements', include_screenshot: false,
-      max_elements: command.maxNodes, max_depth: command.maxDepth, ...(query ? { query } : {}),
-    };
-    const prior = state.reads.get(win.id);
-    if (prior && prior.key === key) {
-      const diff = (await state.session.call('get_window_state', { ...base, since: prior.snapshotId })).data;
-      this.cuaLocked(diff);
-      if (diff?.since_status === 'no_change' && typeof diff.snapshot_id === 'string') {
-        state.reads.set(win.id, { ...prior, snapshotId: diff.snapshot_id });
-        // Nothing changed: the numbers still hold, on the snapshot that now backs the ids.
-        if (state.marks?.snapshotId === prior.snapshotId) state.marks = { ...state.marks, snapshotId: diff.snapshot_id };
-        return { ...this.cuaLocal(state, win, prior.tree), unchanged: true };
-      }
-    }
-    const data = (await state.session.call('get_window_state', base)).data;
-    this.cuaLocked(data);
-    const read = data ? cuaTree(win, data) : null;
-    if (!read) throw new ComputerCommandError('Reading the accessibility tree failed.', 502, 'a11y_failed');
-    state.reads.set(win.id, { snapshotId: read.snapshotId, key, tree: read.tree });
-    this.keepBounds(win.id, read.tree.nodes.map((n) => ({ path: n.id.slice(n.id.indexOf('#') + 1), ...(n.bounds ? { bounds: n.bounds } : {}) })));
-    const degraded = typeof data?.degraded_reason === 'string' ? { degradedReason: data.degraded_reason } : {};
-    return { ...this.cuaLocal(state, win, read.tree), ...degraded };
+    const entry = await this.cuaNativeWindow(win);
+    const platform = this.deps.platform as InputPlatform;
+    const bounds = await windowBounds(platform, this.exec, entry, display.scaleFactor, true).catch(() => null);
+    const size = state.frame?.windowId === win.id ? state.frame : bounds;
+    const frame = bounds && size ? {
+      width: size.width, height: size.height,
+      region: { ...bounds, x: bounds.x - (display.originX ?? 0), y: bounds.y - (display.originY ?? 0) },
+    } : undefined;
+    if (state.marks?.snapshot.windowId === win.id) state.marks = null;
+    const tree = await this.a11yTree(actor, platform, display, command, access, { ...entry, identity }, frame);
+    state.current = win.id;
+    state.readOwners.set(entry.id, win.pid);
+    const unchanged = isDeepStrictEqual(state.lastTree, tree);
+    state.lastTree = tree;
+    return unchanged ? { ...tree, unchanged: true } : tree;
   }
 
-  /**
-   * Mark `n` of the last annotated capture, or `mark_stale`: no annotated capture is current, it has no such
-   * number, its window is gone, moved or resized, or the window was read again since (which staled the tokens
-   * the numbers stand for).
-   */
-  private cuaMark(state: CuaState, scan: { wins: CuaWindow[] }, n: number): { windowId: string; mark: CuaMark; pixel: DrawnMark } {
+  /** Refuse a mark when the window moved, changed owner or no longer has the annotated frame. */
+  private cuaMark(state: CuaState, scan: { wins: CuaWindow[] }, n: number): { windowId: string; mark: ScreenMark; pixel: DrawnMark } {
     const held = state.marks;
-    let current: WindowBounds | null | undefined;
-    if (held) {
-      const win = scan.wins.find((w) => w.id === held.windowId);
-      current = win ? win.bounds : null;
-    }
+    if (!held) return this.staleMark();
+    const win = scan.wins.find((w) => w.id === held.snapshot.windowId && w.pid === held.pid);
     try {
-      const mark = resolveMark(held ? { windowId: held.windowId, windowBounds: held.windowBounds, frame: { width: 0, height: 0 }, marks: held.marks } : null, n, current);
-      if (state.reads.get(held!.windowId)?.snapshotId !== held!.snapshotId) throw new MarkStaleError('The window was read again since the annotated capture. Take a new screenshot with marks.');
-      const index = held!.marks.findIndex((m) => m.n === mark.n);
-      return { windowId: held!.windowId, mark: held!.marks[index]!, pixel: held!.pixels[index]! };
+      const mark = resolveMark(held.snapshot, n, win ? win.bounds : null);
+      return { windowId: held.snapshot.windowId, mark, pixel: held.pixels.find((pixel) => pixel.n === mark.n)! };
     } catch (error) {
       if (error instanceof MarkStaleError) throw new ComputerCommandError(error.message, 409, 'mark_stale');
       throw error;
     }
   }
 
-  /** `a11y_action` on an element id of the last read of its window: Cua's AX call with the token of that snapshot. */
   private async cuaAct(
     actor: ComputerActor, state: CuaState, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'a11y_action' }>, access: AppAccess,
   ): Promise<unknown> {
-    // An element id of a11y_tree, or a number of the last annotated capture: both end as a row of a read of a window.
-    const target = command.mark === undefined ? /^(\d{1,12})#(\d{1,6})$/.exec(command.id ?? '') : null;
-    if (command.mark === undefined && !target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
     const scan = await this.cuaScan(state);
-    const marked = command.mark !== undefined ? this.cuaMark(state, scan, command.mark) : null;
-    const win = scan.wins.find((w) => w.id === (marked ? marked.windowId : target![1]));
-    const read = win ? state.reads.get(win.id) : undefined;
-    const row = marked ? marked.mark.row : cuaRow(target![2]!);
-    if (!win || !read || row === null) throw this.a11yFailure(new A11yError('stale', 'No such window.'), '');
+    const id = command.mark === undefined ? command.id : this.cuaMark(state, scan, command.mark).mark.id;
+    const target = parseElementId(id);
+    if (!target) throw new ComputerCommandError('"id" must be an element id returned by a11y_tree.');
+    const win = scan.wins.find((w) => this.nativeWindowId(w) === target.windowId && w.pid === state.readOwners.get(target.windowId));
+    if (!win) throw this.a11yFailure(new A11yError('stale', 'No such window.'), '');
     const entry = cuaEntry(win, scan.apps, scan.front?.id === win.id);
-    let background = false;
     if (actor === 'agent') {
       this.refuseCuaTimon(entry);
-      background = this.requireAllowed(entry.identity, access, 'The application of that element') === 'background';
-      if (background && command.action === 'focus') {
-        throw new ComputerCommandError('This application is allowed in the background only: use a11y_tree and a11y_action. Focusing an element would take the user\'s focus.', 403, 'computer_background_only', this.refusedApp(entry.identity, 'foreground'));
-      }
+      this.requireAllowed(entry.identity, access, 'The application of that element');
     }
-    const call = cuaElementCall(command.action, cuaToken(read.snapshotId, row), command.value);
-    if (!call) throw this.a11yFailure(new A11yError('unsupported', 'No such action.', ['press', 'set_value', 'select', 'show_menu']), '');
-    this.frameElement(display, win.id, String(row));
-    await state.session.call(call.tool, { pid: win.pid, window_id: win.windowId, ...call.args });
+    const native = await this.cuaNativeWindow(win);
+    const answer = await this.a11yAction(actor, this.deps.platform as InputPlatform, { ...command, id, mark: undefined }, access, display, { ...native, identity: entry.identity });
     state.touched = win;
-    return { ok: true };
+    return answer;
   }
 
   /**
    * Cua's picture of the selected window, whose pixels are the ones later clicks aim at.
    */
-  private async cuaScreenshot(actor: ComputerActor, state: CuaState, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess): Promise<unknown> {
+  private async cuaScreenshot(actor: ComputerActor, state: CuaState, display: DisplayInfo, command: Extract<ComputerCommand, { command: 'screenshot' }>, access: AppAccess): Promise<unknown> {
     // Numbers are the window's own: a capture with marks and no window names the one in front.
     const marked = command.marks !== undefined;
     if (actor === 'human' && command.windowId === undefined && !marked) { state.frame = null; state.marks = null; return LEGACY; }
@@ -1670,42 +1636,39 @@ export class ComputerUseService {
     }
     await this.cuaPlace(state, win);
     const started = this.now();
-    // One read gives the picture and the elements it shows, so the numbers match what is drawn.
-    const answer = await state.session.call('get_window_state', marked
-      ? { pid: win.pid, window_id: win.windowId, tree_format: 'elements', max_elements: A11Y_MAX_NODES, max_dimension: command.maxWidth }
-      : { pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: command.maxWidth }, 30_000);
+    state.marks = null;
+    const answer = await state.session.call('get_window_state', {
+      pid: win.pid, window_id: win.windowId, include_accessibility_tree: false, max_dimension: command.maxWidth,
+    }, 30_000);
     this.cuaLocked(answer.data);
     const shot = cuaCapture(answer);
     if (!shot) throw new ComputerCommandError('Computer use is unavailable: permission-screen.', 503, 'computer_unavailable');
     state.frame = { windowId: win.id, width: shot.width, height: shot.height, ...(win.bounds ? { bounds: win.bounds } : {}) };
     state.current = win.id;
-    state.marks = null;
     // Older Windows driver daemons can fall back to a desktop crop without marking it as such.
     // Keep the driver's frame for its input coordinates, but use Electron's window source for pixels.
     let picture = this.deps.platform === 'win32'
-      ? await this.deps.captureIsolated?.({ width: shot.width, height: shot.height }, win.id) : shot.data;
+      ? await this.deps.captureIsolated?.({ width: shot.width, height: shot.height }, win.id, marked ? 'png' : undefined) : shot.data;
     if (!picture?.length) throw new ComputerCommandError('An isolated capture of that window is unavailable.', 503, 'computer_capture_isolation_unavailable');
     let mimeType = this.deps.platform === 'win32' ? (picture[0] === 0xff && picture[1] === 0xd8 ? 'image/jpeg' : 'image/png') : shot.mimeType;
     let marks: Record<string, unknown> = {};
     if (marked) {
-      const read = answer.data ? cuaTree(win, answer.data) : null;
-      // This read replaced the window's snapshot: the ids of a11y_tree now stand on the new one.
+      marks = { marks: [], marksUnavailable: true };
+      const read = await this.cuaReadMarks(win, display, command.marks!);
       if (read) {
-        state.reads.set(win.id, { snapshotId: read.snapshotId, key: 'marks', tree: read.tree });
-        this.keepBounds(win.id, read.tree.nodes.map((n) => ({ path: n.id.slice(n.id.indexOf('#') + 1), ...(n.bounds ? { bounds: n.bounds } : {}) })));
+        const pixels = cuaMarkPixels(read.marks, read.bounds, shot);
+        const drawn = pixels.length ? drawMarks(picture, pixels) : null;
+        if (drawn) {
+          picture = drawn;
+          mimeType = 'image/png';
+          state.readOwners.set(read.nativeId, win.pid);
+          state.marks = { snapshot: { windowId: win.id, windowBounds: win.bounds ?? null, frame: { width: shot.width, height: shot.height }, marks: read.marks }, pid: win.pid, pixels };
+          marks = {
+            marks: read.marks.map(({ id, role, name }, i) => ({ id, role, name, ...pixels[i]! })),
+            marksMs: this.now() - started,
+          };
+        }
       }
-      const chosen = read && win.bounds && win.bounds.width > 0 && win.bounds.height > 0 ? cuaMarkSelection(win.id, read.tree, win.bounds, command.marks!) : [];
-      const pixels = read && win.bounds && chosen.length > 0 ? cuaMarkPixels(chosen, win.bounds, shot) : [];
-      const drawn = chosen.length > 0 ? drawMarks(picture, pixels) : null;
-      if (read && win.bounds && drawn) {
-        picture = drawn;
-        mimeType = 'image/png';
-        state.marks = { windowId: win.id, snapshotId: read.snapshotId, windowBounds: win.bounds, marks: chosen, pixels };
-        marks = {
-          marks: chosen.map((m, i) => ({ n: m.n, id: m.id, role: m.role, name: m.name, x: pixels[i]!.x, y: pixels[i]!.y, w: pixels[i]!.w, h: pixels[i]!.h })),
-          marksMs: this.now() - started,
-        };
-      } else marks = { marks: [], marksUnavailable: true };
     }
     return {
       mimeType, data: picture.toString('base64'), ...this.thumbnailField(picture, shot.width), width: shot.width, height: shot.height,
@@ -1714,28 +1677,19 @@ export class ComputerUseService {
     };
   }
 
-  /**
-   * Linux: the token of the actionable element of the last read that holds a pixel of the window's capture, or
-   * null (elsewhere, or no read, or none there). The driver's pixel mapping is off on windows with
-   * client-side decorations, whereas an element's token is not.
-   */
-  private cuaTokenAt(state: CuaState, win: CuaWindow, x: number, y: number): string | null {
-    if (this.deps.platform !== 'linux') return null;
-    const read = state.reads.get(win.id);
-    if (!read || state.frame?.windowId !== win.id) return null;
-    const row = cuaElementAt(this.cuaLocal(state, win, read.tree), x, y);
-    return row === null ? null : cuaToken(read.snapshotId, row);
-  }
-
-  /** A click by element when a token holds the pixel, by pixel otherwise or when the driver refuses the token (a stale read). */
-  private async cuaPixelClick(
-    state: CuaState, tool: 'click' | 'double_click', at: Record<string, unknown>, token: string | null, pixel: Record<string, unknown>,
-  ): Promise<void> {
-    if (token) {
-      try { await state.session.call(tool, { ...at, element_token: token }); return; }
-      catch (error) { if (!(error instanceof CuaError) || error.code !== 'refused') throw error; }
+  private async cuaReadMarks(win: CuaWindow, display: DisplayInfo, max: number): Promise<{ nativeId: string; bounds: WindowBounds; marks: ScreenMark[] } | null> {
+    try {
+      await this.requireA11y();
+      const entry = await this.cuaNativeWindow(win);
+      const bounds = await windowBounds(this.deps.platform as InputPlatform, this.exec, entry, display.scaleFactor, true);
+      if (!bounds) return null;
+      const raw = await this.a11y.tree({ windowId: entry.id, maxDepth: A11Y_DEFAULT_MAX_DEPTH, maxNodes: A11Y_MAX_NODES });
+      this.keepBounds(entry.id, raw.nodes);
+      return { nativeId: entry.id, bounds, marks: selectMarks(raw.nodes, { windowId: entry.id, area: bounds, max }) };
+    } catch {
+      // The isolated image is still usable when the native accessibility helper cannot annotate it.
+      return null;
     }
-    await state.session.call(tool, { ...at, ...pixel });
   }
 
   /**
@@ -1762,13 +1716,11 @@ export class ComputerUseService {
     this.requireDrivable(entry.identity, access, 'The application of that window');
     await this.cuaPlace(state, win);
     const at = { pid: win.pid, window_id: win.windowId };
-    // A number acts on its element (the press of its token) when a left click or double click names it, and
-    // otherwise aims at the centre of its rectangle in the capture's pixels.
-    let aimed: { x: number; y: number; token: string } | null = null;
+    let aimed: { x: number; y: number } | null = null;
     if (mark !== undefined) {
       const held = this.cuaMark(state, scan, mark);
       if (held.windowId !== win.id) throw new ComputerCommandError('The last annotated capture is of another window. Take a new screenshot with marks.', 409, 'mark_stale');
-      aimed = { x: Math.round(held.pixel.x + held.pixel.w / 2), y: Math.round(held.pixel.y + held.pixel.h / 2), token: cuaToken(state.marks!.snapshotId, held.mark.row) };
+      aimed = { x: Math.round(held.pixel.x + held.pixel.w / 2), y: Math.round(held.pixel.y + held.pixel.h / 2) };
     }
     let drawn: InputAction | null = null;
     // Screen points of a pixel of the capture, for the ghost pointer.
@@ -1781,25 +1733,19 @@ export class ComputerUseService {
     // The agent's cursor glides to the target first, as an overlay: the person's pointer stays where it is.
     // A click or a double click glides the cursor by itself before it lands (measured on Cua Driver 0.73.7),
     // so an explicit move first would play the animation twice.
-    const aim = command.command === 'click' || command.command === 'double_click' ? null : cuaAim(command);
+    const aim = command.command === 'click' || command.command === 'double_click' ? null : aimed ?? cuaAim(command);
     if (aim && state.cursor) await state.cursor.moveTo({ pid: win.pid, windowId: win.windowId, ...aim });
     switch (command.command) {
       case 'move': drawn = { kind: 'move', ...screen(aimed?.x ?? command.x ?? 0, aimed?.y ?? command.y ?? 0) }; break;
       case 'click': {
         const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
-        if (aimed && command.button === 'left') await state.session.call('click', { ...at, element_token: aimed.token });
-        else {
-          // Only a left click may become an element press: right and middle clicks keep their pixel and button.
-          const token = aimed || command.button !== 'left' ? null : this.cuaTokenAt(state, win, x, y);
-          await this.cuaPixelClick(state, 'click', at, token, { x, y, button: command.button });
-        }
+        await state.session.call('click', { ...at, x, y, button: command.button });
         drawn = { kind: 'click', ...screen(x, y), button: command.button, count: 1 };
         break;
       }
       case 'double_click': {
         const x = aimed?.x ?? command.x ?? 0; const y = aimed?.y ?? command.y ?? 0;
-        if (aimed) await state.session.call('double_click', { ...at, element_token: aimed.token });
-        else await this.cuaPixelClick(state, 'double_click', at, this.cuaTokenAt(state, win, x, y), { x, y });
+        await state.session.call('double_click', { ...at, x, y });
         drawn = { kind: 'click', ...screen(x, y), button: 'left', count: 2 };
         break;
       }

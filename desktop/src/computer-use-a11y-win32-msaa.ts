@@ -65,11 +65,12 @@ public static class TimonMsaa {
   public static object[] Describe(TimonMsaaNode n) {
     object id = n.Id; int role = 0, state = 0, x = 0, y = 0, w = 0, h = 0; string name = "", value = "", def = "";
     try { object r = n.Acc.get_accRole(id); if (r is int) role = (int)r; } catch { }
-    try { state = Convert.ToInt32(n.Acc.get_accState(id)); } catch { }
+    bool stateKnown = false;
+    try { object s = n.Acc.get_accState(id); if (s is int) { state = (int)s; stateKnown = true; } } catch { }
     try { name = Str(n.Acc.get_accName(id)); } catch { }
     // 0x20000000 is PROTECTED, a password field: its value is never read.
     bool protectedField = (state & 0x20000000) != 0;
-    if (!protectedField && (role == 0x2A || role == 0x2E || role == 0x33)) { try { value = Str(n.Acc.get_accValue(id)); } catch { } }
+    if (stateKnown && !protectedField && (role == 0x2A || role == 0x2E || role == 0x33)) { try { value = Str(n.Acc.get_accValue(id)); } catch { } }
     try { n.Acc.accLocation(out x, out y, out w, out h, id); } catch { }
     try { def = Str(n.Acc.get_accDefaultAction(id)); } catch { }
     return new object[] { role, name, value, state, x, y, w, h, def };

@@ -18,7 +18,7 @@ $script:uiaReady = $false
 function Initialize-TimonUia {
   if ($script:uiaReady) { return }
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  Add-Type -Namespace TimonUia -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern uint GetDpiForSystem();'
+  Add-Type -Namespace TimonUia -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern uint GetDpiForSystem(); [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr hwnd, int index);'
   # Aware, so UI Automation reports physical pixels; they are converted to points below.
   try { [void][TimonUia.Native]::SetProcessDPIAware() } catch { }
   $script:uiaScale = 1.0
@@ -109,7 +109,19 @@ function Add-TimonUiaNode($el, [string]$path, [int]$depth, $state) {
   $role = Get-TimonUiaRole $typeName
   $name = [string](Get-TimonUiaCached $el $A::NameProperty)
   $node = @{ path = $path; role = $role; name = $name; enabled = ((Get-TimonUiaCached $el $A::IsEnabledProperty) -ne $false); actions = (Get-TimonUiaActions $el) }
-  if ((Get-TimonUiaCached $el $A::IsPasswordProperty $true) -eq $false -and (Get-TimonUiaCached $el $A::IsValuePatternAvailableProperty) -eq $true) {
+  $isPassword = Get-TimonUiaCached $el $A::IsPasswordProperty $true
+  # Classic edit controls can set ES_PASSWORD while their UIA provider reports IsPassword=false.
+  if ($isPassword -eq $false -and $typeName -eq 'ControlType.Edit') {
+    $hwnd = Get-TimonUiaCached $el $A::NativeWindowHandleProperty
+    if ($hwnd) {
+      try {
+        $style = [TimonUia.Native]::GetWindowLong([IntPtr][long]$hwnd, -16)
+        $isPassword = if ($style -eq 0) { $null } else { ($style -band 0x20) -ne 0 }
+      }
+      catch { $isPassword = $null }
+    }
+  }
+  if ($isPassword -eq $false -and (Get-TimonUiaCached $el $A::IsValuePatternAvailableProperty) -eq $true) {
     $value = $null
     try { $value = $el.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty, $true) } catch { }
     if ($value -is [string] -and $value -ne '') { $node.value = $value }
