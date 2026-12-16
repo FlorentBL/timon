@@ -11,7 +11,7 @@
 
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -113,7 +113,6 @@ export function NavLink({
   activeRoutes?: readonly string[];
 }): React.ReactElement | null {
   const pathname = usePathname();
-  const router = useRouter();
   const { expanded, forceLabel, hidden, editRow } = useContext(NavChromeContext);
   const active = activeOverride ?? isNavItemActive(pathname, href, activeRoutes);
   const showLabel = forceLabel || expanded;
@@ -137,11 +136,10 @@ export function NavLink({
       href={href}
       // Not on sight: the nav renders every route at once, and their ~20
       // prefetches took the six connections a page load has while the page
-      // itself was still waiting for its data. On intent instead, which
-      // leaves the click as fast as before.
+      // itself was still waiting for its data. Not on hover either: the
+      // pointer crosses the rail on its way elsewhere, and each crossing took
+      // connections the page on screen was waiting for.
       prefetch={false}
-      onMouseEnter={() => router.prefetch(href)}
-      onFocus={() => router.prefetch(href)}
       onClick={onClick || openWindow ? (e) => {
         if (openWindow && e.shiftKey && e.button === 0 && !e.metaKey && !e.ctrlKey) {
           e.preventDefault();
