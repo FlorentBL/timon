@@ -329,6 +329,17 @@ In **Settings → Computer use**, under **Agent cursor**, you can:
 
 Changes apply from the agent's next session. They are saved in `computer-pointer.json`, next to the settings above.
 
+## Several agents at once
+
+Several agents can use the computer at the same time, each with its own cursor labelled with its name, its own captures and its own element numbers.
+
+- **At the same time**: agents that work through Cua Driver in **different windows**. A capture, a click or a text in one window does not wait for an agent working in another one.
+- **One after the other**: two agents in the **same window** take turns, action by action. So does everything that uses **your real pointer, keyboard or focus**: the usual path when Cua Driver is not used, `focus_window` in the **Foreground** mode (it brings the window to the front), and on Linux every input to an application in the **Foreground** mode, because X11 delivers it as a real event. With **Foreground, free pointer**, Linux agents run at the same time too.
+- Each agent's actions stay in the order it sent them.
+- **Stop** stops every agent at once, and an action sent before the stop never runs after it, even once you resume.
+
+Limits: two agents at once were checked on Windows (Calculator and Notepad side by side); macOS and Linux use the same rules but were not checked with two agents yet. Commands sent to [another computer](#control-another-computer) still run one at a time on that computer.
+
 ## Locked screen
 
 When the session is **locked**, the screen saver is running, the display is **asleep**, or **another user's session** is in front, Cua Driver cannot read or drive windows. The agent's action is then refused with `computer_screen_locked` (HTTP 409), and the message tells the agent to stop and warn you. While an agent waits like this, the banner and the bar on the screen read **Screen locked: the agent is waiting**, and the refusal appears in the action journal.

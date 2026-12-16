@@ -620,3 +620,31 @@ test('Cua Driver setup: a failing gesture is a coded error, and a build without 
   assert.equal(((await failing.run('status')) as { cua?: { installed: boolean } }).cua?.installed, false);
   await assert.rejects(setup().run('cua_grant', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_setup_unavailable');
 });
+
+test('several agents on the real pointer: their inputs never overlap, and each keeps its own capture frame and pointer name', async () => {
+  const isInput = (command: SystemCommand): boolean => command.args.some((arg) => arg.includes('"t":"move"'));
+  let inFlight = 0;
+  let most = 0;
+  const drawn: Array<{ event: { t: string; x?: number }; agent: string | undefined }> = [];
+  const { service } = setup({
+    onPointer: (event, agent) => drawn.push({ event, agent }),
+    exec: async (command) => {
+      if (!isInput(command)) return { stdout: 'true\n' };
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      try { await new Promise((resolve) => setTimeout(resolve, 20)); } finally { inFlight -= 1; }
+      return { stdout: 'true\n' };
+    },
+  });
+  const as = (agent: string) => (command: string, args: unknown) => service.handle('agent', parseComputerCommand(command, args), ['TextEdit'], 'foreground', null, agent);
+  const alpha = as('alpha');
+  const beta = as('beta');
+  // Alpha's capture is half the display wide, beta's the whole of it: the same pixel is two different points.
+  await Promise.all([alpha('screenshot', { maxWidth: 720 }), beta('screenshot', { maxWidth: 1440 })]);
+  await Promise.all([alpha('click', { x: 100, y: 100 }), beta('click', { x: 100, y: 100 }), alpha('click', { x: 50, y: 50 }), beta('click', { x: 50, y: 50 })]);
+  assert.equal(most, 1, 'the real pointer is used by one agent at a time');
+  const clicks = (agent: string) => drawn.filter((d) => d.agent === agent && d.event.t === 'click').map((d) => d.event.x);
+  assert.deepEqual(clicks('alpha'), [200, 100]);
+  assert.deepEqual(clicks('beta'), [100, 50]);
+  assert.ok(drawn.every((d) => d.agent === 'alpha' || d.agent === 'beta'));
+});
