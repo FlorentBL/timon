@@ -3018,7 +3018,11 @@ export function ChatClient({
       // `fresh`: what is on screen is stale (a rewind cut it): neither cache it
       // nor start from a cached copy, reload the thread from the daemon.
       if (fresh) forgetChatMission(missionId);
-      else cacheShownMission();
+      else {
+        // Reading the target first marks it most recent: caching the conversation left must not evict it.
+        getCachedChatMission(missionId);
+        cacheShownMission();
+      }
       cacheEpoch.current = chatCacheEpoch();
       const mine = ++bindGeneration.current;
       const clearView = () => {

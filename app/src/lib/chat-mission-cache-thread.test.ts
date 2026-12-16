@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetAllChatMissions, forgetChatMission, hasCachedChatMission } from './chat-mission-cache';
+import { CHAT_CACHE_MISSIONS, forgetAllChatMissions, forgetChatMission, hasCachedChatMission, putCachedChatMission } from './chat-mission-cache';
 import { announceAccount } from './account-change';
 
 const ev = (id: number, type: string, payload: Record<string, unknown>) => ({ id, type, timestamp: id * 10, payload });
@@ -60,8 +60,10 @@ async function chatDom() {
   let answer: (query: URLSearchParams) => Reply = () => Response.json(TAIL);
   install('fetch', async (url: string) => {
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
-    if (url.startsWith('/api/ui/missions/m1?')) {
-      reads.push(url.slice('/api/ui/missions/m1'.length));
+    const read = /^\/api\/ui\/missions\/([^/?]+)\?/.exec(url);
+    if (read) {
+      // m1's reads are named by their query alone; another mission's carry its id.
+      reads.push(read[1] === 'm1' ? url.slice(read[0].length - 1) : url.slice('/api/ui/missions/'.length));
       return answer(new URL(url, 'http://localhost').searchParams);
     }
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
@@ -82,15 +84,16 @@ async function chatDom() {
     for (let i = 0; i < 5; i++) await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
   let root: ReturnType<typeof createRoot> | null = null;
-  const mount = async () => {
-    root = createRoot(document.getElementById('root')!);
+  /** Mounts the chat on `mission`; mounted already, the same chat switches to it (a rail click). */
+  const mount = async (mission = 'm1') => {
+    root ??= createRoot(document.getElementById('root')!);
     const mounted = root;
     await React.act(async () => {
       mounted.render(
         React.createElement(AppRouterContext.Provider, { value: router as never },
           React.createElement(PathnameContext.Provider, { value: '/chat' },
-            React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams('mission=m1') as never },
-              React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: 'm1', compact: true }))))),
+            React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams(`mission=${mission}`) as never },
+              React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: mission, compact: true }))))),
       );
     });
   };
@@ -160,6 +163,28 @@ test('coming back paints the cached thread before any answer, then replays only 
     await chat.settle();
     assert.deepEqual(chat.reads, ['?after=104'], 'the cursor moved with the delta');
     assert.match(chat.text(), /third answer/, 'and the delta is part of what was cached');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('the conversation opened is never evicted by caching the one left', async () => {
+  const chat = await chatDom();
+  try {
+    // m2 was read once, then the cache filled behind it: it is the oldest entry, the next to go.
+    await chat.mount('m2');
+    await chat.settle();
+    await chat.unmount();
+    for (let i = 1; i < CHAT_CACHE_MISSIONS; i++) putCachedChatMission(`filler-${i}`, { lastEventId: 1, bytes: 1, state: {} });
+    await chat.mount();
+    await chat.settle();
+    chat.reads.length = 0;
+    chat.answer((query) => Response.json(query.has('after') ? detail({ reset: false, newest_event_id: null, events: [] }) : TAIL));
+    // A click in the rail: the same chat leaves m1 (cached now) for m2.
+    await chat.mount('m2');
+    await chat.settle();
+    assert.deepEqual(chat.reads, ['m2?after=102'], 'm2 painted from the cache, only its delta read');
+    assert.ok(hasCachedChatMission('m1'), 'and the conversation left is cached too');
   } finally {
     await chat.close();
   }
