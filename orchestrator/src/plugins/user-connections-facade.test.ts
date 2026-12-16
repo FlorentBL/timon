@@ -84,17 +84,17 @@ function request<T>(auth: RequestAuth | undefined, fn: () => Promise<T>): Promis
   return runPluginRequest(identityFromRequest({ auth } as Request), fn);
 }
 
-test('pairing requires API 32, the dedicated permission and explicit admission for an unsigned plugin', async () => {
-  const old = readManifest({ timon: { id: pluginId, apiVersion: 31, permissions: writePermissions } });
+test('pairing requires API 33, the dedicated permission and explicit admission for an unsigned plugin', async () => {
+  const old = readManifest({ timon: { id: pluginId, apiVersion: 32, permissions: writePermissions } });
   assert.ok(!old.ok);
-  assert.match(old.message, /connections:users:write.*apiVersion: 32/);
+  assert.match(old.message, /connections:users:write.*apiVersion: 33/);
   const service = runtime();
   const session = adminSession();
-  const missing = await holder(['connections:register', 'connections:write', 'connections:users:read'], 32);
+  const missing = await holder(['connections:register', 'connections:write', 'connections:users:read'], 33);
   assert.equal(missing.plugin.can('connections:users:write'), false);
   await assert.rejects(request(session, () => missing.plugin.connections.createOwn(type, pairing)), PluginPermissionError);
   await missing.dispose();
-  const unsigned = await holder(writePermissions, 32, false);
+  const unsigned = await holder(writePermissions, 33, false);
   unsigned.plugin.connections.registerType(gateway);
   await assert.rejects(request(session, () => unsigned.plugin.connections.createOwn(type, pairing)), PluginCallerError);
   assert.deepEqual(service.listAll(), []);
@@ -109,7 +109,7 @@ test('developer admission lets an unsigned plugin manage its own connections in 
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { [pluginId]: 'file:fixture' } }));
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({
     name: pluginId, version: '1.0.0', type: 'module', main: 'index.js',
-    timon: { id: pluginId, apiVersion: 32, permissions: writePermissions },
+    timon: { id: pluginId, apiVersion: 33, permissions: writePermissions },
   }));
   writeFileSync(join(pkg, 'index.js'), `
     export function apply(ctx) {
@@ -154,7 +154,7 @@ test('developer admission lets an unsigned plugin manage its own connections in 
 
 test('a peer callback cannot approve a connection. Only the inviting admin can finish on refresh', async () => {
   const service = runtime();
-  const { plugin } = await holder(writePermissions, 32);
+  const { plugin } = await holder(writePermissions, 33);
   plugin.connections.registerType(gateway);
   const inviter = adminSession();
   const member = dbApi.getUserById(account('member'))!;
@@ -188,7 +188,7 @@ test('a browser can pair through a signed plugin route but a callback after its 
   dbApi.createSession({ tokenHash: hashSessionToken(token), userId: session.user!.id, expiresAt: Date.now() + 600_000 });
   const app = express();
   app.use(createDaemonAuthMiddleware({ token: 'test-daemon', required: true }));
-  const { plugin } = await holder(writePermissions, 32, true, app);
+  const { plugin } = await holder(writePermissions, 33, true, app);
   plugin.connections.registerType(gateway);
   const late = Promise.withResolvers<string>();
   plugin.router().post('/pair', async (_req, res) => {
@@ -211,7 +211,7 @@ test('a browser can pair through a signed plugin route but a callback after its 
 
 test('even a superadmin cannot reach a different plugin, another owner or an unregistered type through the facade', async () => {
   const service = runtime();
-  const { plugin } = await holder(writePermissions, 32);
+  const { plugin } = await holder(writePermissions, 33);
   const unregister = plugin.connections.registerType(gateway);
   const other = integrationRegistries.connectionTypes.register('another', gateway);
   cleanup.push(other.dispose);
@@ -232,7 +232,7 @@ test('even a superadmin cannot reach a different plugin, another owner or an unr
 
 test('writes validate the form, seal and rotate keys, and expose only metadata in results, events and logs', async (t) => {
   const service = runtime();
-  const { plugin } = await holder(writePermissions, 32);
+  const { plugin } = await holder(writePermissions, 33);
   plugin.connections.registerType({ ...gateway, configSchema: z.object({ region: z.string() }).strict() });
   const session = adminSession();
   const owner = session.user!.id;

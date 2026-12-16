@@ -244,15 +244,18 @@ import { classifyAddress } from './net-guard.js';
  * the licence features it needs, loads only while the licence includes them,
  * and can check one at any time (docs/SDK-COMPAT.md §171). A daemon before it
  * would drop the block and load the plugin ungated, hence the floor.
- * Plugins can also save their own connection types during pairing in a
- * superadmin's browser session.
+ * Missions also accept first-turn images and scoped GitHub issue operations
+ * in read-only mode.
+ *
+ * 33 — built-in, signed and developer-mode plugins can manage connections
+ * of their own types during pairing in a superadmin's browser session.
  */
-export const PLUGIN_API_VERSION = 32;
+export const PLUGIN_API_VERSION = 33;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;
 
-const USER_CONNECTION_WRITES_API_VERSION = 32;
+const USER_CONNECTION_WRITES_API_VERSION = 33;
 
 /** First contract that knows the `standalone` block of a `page` plugin. */
 export const STANDALONE_API_VERSION = 30;

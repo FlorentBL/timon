@@ -52,7 +52,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `transports:register` | **Sensitive.** Messaging transport registration |
 | `connections:read`, `connections:write` | Integration connections |
 | `connections:register`, `connections:users:read` | `connections:users:read` is **sensitive**. Declare a per-user connection type; read one account's connections and keys ([Per-user connections](connections.md)) |
-| `connections:users:write` | **Sensitive.** Create approved connections, edit and remove them for the current superadmin in a browser session. Available to built-in plugins, signed plugins and unsigned plugins loaded in [developer mode](testing.md#developer-admission). Only the plugin's own registered types are eligible ([Per-user connections](connections.md)). Requires `apiVersion: 32` |
+| `connections:users:write` | **Sensitive.** Create approved connections, edit and remove them for the current superadmin in a browser session. Available to built-in plugins, signed plugins and unsigned plugins loaded in [developer mode](testing.md#developer-admission). Only the plugin's own registered types are eligible ([Per-user connections](connections.md)). Requires `apiVersion: 33` |
 | `webhooks:receive` | Receive signed calls from services outside Timon ([Receiving webhooks](webhooks.md)) |
 | `mcp:issue` | **Sensitive.** Issue restricted tokens that give an agent on another machine Timon's tools for one running mission ([Timon tools for a remote agent](remote-mcp.md)) |
 | `realtime:publish` | Signal your browser half that data changed, to its owner account only ([Live updates](realtime.md)) |
