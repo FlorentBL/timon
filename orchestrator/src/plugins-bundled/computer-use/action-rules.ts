@@ -10,8 +10,7 @@ const KEY_ALIAS: Readonly<Record<string, string>> = {
 };
 const NAVIGATION = new Set(['escape', 'tab', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown']);
 const KNOWN_KEYS = new Set([...NAVIGATION, 'enter', 'space', 'backspace', 'delete']);
-const ROUTINE_SHORTCUTS = new Set(['a', 'b', 'c', 'f', 'i', 'n', 's', 'u', 'v', 'z']);
-const SENSITIVE_SHORTCUTS = new Set(['q', 'w', 'x']);
+const COMMON_SHORTCUTS = new Set(['a', 'b', 'c', 'f', 'i', 'n', 'q', 's', 'u', 'v', 'w', 'x', 'z', 'backspace', 'delete']);
 const DEFAULT_ALLOWED_COMMANDS = new Set([
   'status', 'screenshot', 'list_windows', 'cursor_position', 'wait', 'wait_for', 'a11y_tree',
   'move', 'scroll', 'type', 'focus_window', 'open_app',
@@ -43,17 +42,22 @@ export function computerActionDecision(command: string, args: Record<string, unk
   if (!shortcut) {
     // A coordinate, mark or element ID does not tell us what activating or changing it will do.
     if (command === 'a11y_action') return args.action === 'focus' || args.action === 'scroll_into_view' ? 'allow' : 'deny';
+    // Native typing can translate these into the same key events as Enter and Space.
+    if (command === 'type' && typeof args.text === 'string' && /[\r\n]|^[ \t]* [ \t]*$/.test(args.text)) return 'confirm';
     return DEFAULT_ALLOWED_COMMANDS.has(command) ? 'allow' : 'deny';
   }
   const { key, modifiers } = shortcut;
   if (modifiers.length === 0) {
-    if (key === 'delete' || key === 'enter') return 'confirm';
-    return /^f\d+$/.test(key) ? 'deny' : 'allow';
+    // Space can press a focused button, arrows can change a selection, and a letter can be an accelerator.
+    if (key === 'tab') return 'allow';
+    return /^f\d+$/.test(key) ? 'deny' : 'confirm';
   }
-  if (modifiers.length === 1 && modifiers[0] === 'shift' && (NAVIGATION.has(key) || key.length === 1)) return 'allow';
+  if (modifiers.length === 1 && modifiers[0] === 'shift') {
+    if (key === 'tab') return 'allow';
+    if (NAVIGATION.has(key) || key.length === 1) return 'confirm';
+  }
   if (modifiers.length === 1 && (modifiers[0] === 'ctrl' || modifiers[0] === 'meta')) {
-    if (ROUTINE_SHORTCUTS.has(key)) return 'allow';
-    if (SENSITIVE_SHORTCUTS.has(key) || key === 'backspace' || key === 'delete') return 'confirm';
+    if (COMMON_SHORTCUTS.has(key)) return 'confirm';
   }
   if (shortcut.name === 'alt+f4' || shortcut.name === 'meta+shift+delete') return 'confirm';
   return 'deny';

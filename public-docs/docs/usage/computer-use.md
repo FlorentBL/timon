@@ -48,7 +48,9 @@ Rather than listing applications one by one, you can let the agent use every app
 
 Timon checks action rules for every agent command, including each step of `computer_actions`. The application permissions still apply. Clicks, double-clicks, drags and accessibility actions such as pressing a button or setting a value require an explicit rule. Accessibility focus and scrolling into view are allowed by default.
 
-Routine keys and common editing shortcuts are allowed by default. Enter, Delete and shortcuts such as Alt+F4 and Cmd+Q require a one-time confirmation. An unrecognized shortcut is refused. In an unattended mission, a confirmation-only command is refused. In a live conversation, the approval card expires after 30 seconds.
+Tab and Shift+Tab are allowed by default. Space, Enter, Delete, arrow keys and common shortcuts such as Ctrl+S and Cmd+Q require a one-time confirmation. Typing only spaces or typing a line break also requires confirmation. Other shortcuts need an explicit rule. Confirmation-only commands are refused in unattended missions.
+
+The approval card shows the computer, application and target window, or the application to launch. It expires after 30 seconds. On both local and shared computers, a changed target or a replaced capture or mark cancels the approval. Inspect the window again before requesting a fresh confirmation. An accessibility value approved for a specific element is written through accessibility only.
 
 To configure the rules for the daemon running the agent, add `computerUse.actionRules` to `timon.config.json`. The first matching rule wins. Each rule has a `command` and a `decision` (`allow`, `confirm` or `deny`). A `key` rule can match one exact `shortcut`, regardless of case, modifier order or common aliases. An `a11y_action` rule can match an `action`, such as `press` or `set_value`. A rule without either filter applies to every call of its command. Commands available for rules are `click`, `double_click`, `move`, `drag`, `scroll`, `type`, `key`, `a11y_action`, `focus_window` and `open_app`.
 

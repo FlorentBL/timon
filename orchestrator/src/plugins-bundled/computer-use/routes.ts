@@ -126,6 +126,32 @@ const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissio
 
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
 
+const approvalId = z.string().uuid();
+const guardedEnvelope = z.object({
+  command: z.enum(['click', 'double_click', 'move', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app']),
+  args: z.record(z.string(), z.unknown()),
+}).strict();
+const confirmedEnvelope = guardedEnvelope.extend({ approval: approvalId });
+const preparedAction = z.object({
+  approval: approvalId,
+  application: z.string().min(1).max(1024),
+  window: z.string().max(4096).optional(),
+  windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
+}).strict();
+
+/** These verbs are private to the paired host transport and the local desktop IPC. */
+export function isGuardedComputerCommand(name: string): name is 'prepare_action' | 'confirmed_action' {
+  return name === 'prepare_action' || name === 'confirmed_action';
+}
+
+export function parseGuardedComputerCommand(name: 'prepare_action' | 'confirmed_action', input: unknown) {
+  const envelope = (name === 'prepare_action' ? guardedEnvelope : confirmedEnvelope).safeParse(input);
+  if (!envelope.success) return null;
+  const { command, args } = envelope.data;
+  const parsed = SCHEMAS[command].safeParse(args);
+  return parsed.success ? { ...envelope.data, args: parsed.data } : null;
+}
+
 /**
  * A launch waits for the application (10 s at most) then for its first window (4 s), and a `wait_for`
  * for up to 15 s plus the reads around it: longer than the 20 s default leaves for the rest. Within the
@@ -235,7 +261,7 @@ function hostLabel(machine: string): string {
  * statuses) come back as they are; the typed text is scrubbed from their message, which ends in logs.
  */
 async function callHost(
-  machine: string, name: string, command: ComputerCommand, args: Record<string, unknown>,
+  machine: string, name: string, command: string, args: Record<string, unknown>,
   ctx: { agent: string; missionId: string },
   scope: { allowedApps: ComputerUseApp[]; mode: ComputerUseMode; allApps?: true; excludedApps?: string[] },
 ): Promise<unknown> {
@@ -252,8 +278,11 @@ async function callHost(
     if (error.body.code === 'computer_remote_not_allowed' && getHost(machine)?.pendingAgents.includes(ctx.agent)) {
       message = `This computer is waiting for its user to allow the agent ${ctx.agent} on ${name}: the request is on their screen. Ask them to allow it in Timon on ${name}, then try again.`;
     }
-    if (typeof args.text === 'string' && args.text) message = message.split(args.text).join('[redacted]');
-    if (typeof args.value === 'string' && args.value) message = message.split(args.value).join('[redacted]');
+    const entered = isGuardedComputerCommand(command) ? parseGuardedComputerCommand(command, args)?.args : args;
+    const fields = entered as Record<string, unknown> | undefined;
+    for (const value of [fields?.text, fields?.value]) {
+      if (typeof value === 'string' && value) message = message.split(value).join('[redacted]');
+    }
     throw new NativeComputerError({ ...error.body, error: message }, error.status);
   }
 }
@@ -272,12 +301,19 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
     + 'Ask the user to do both, or use computer_use_propose to raise the request in the conversation. Do not try to install a daemon on another computer.';
 }
 
-async function confirmAction(res: Response, ctx: NonNullable<ReturnType<typeof journalContext>>,
-  command: ComputerCommand, args: Record<string, unknown>, machine?: string): Promise<void> {
+function assertCanConfirm(ctx: NonNullable<ReturnType<typeof journalContext>>): void {
   const mission = dbApi.getMission(ctx.missionId);
   if (!mission || mission.status !== 'running' || isAutonomousMission(mission)) {
     refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
   }
+}
+
+const cardText = (text: string): string => text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 256);
+
+async function confirmAction(res: Response, ctx: NonNullable<ReturnType<typeof journalContext>>,
+  command: ComputerCommand, args: Record<string, unknown>, target: z.infer<typeof preparedAction>, machine: string): Promise<void> {
+  assertCanConfirm(ctx);
+  if (res.destroyed) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
   const waiting = new AbortController();
   const disconnected = () => waiting.abort();
   res.once('close', disconnected);
@@ -286,10 +322,15 @@ async function confirmAction(res: Response, ctx: NonNullable<ReturnType<typeof j
   try {
     const decision = await requestPermission({
       mission_id: ctx.missionId, agent: ctx.agent, tool_name: `computer_${command}`,
-      input: journalArgs(command, args, machine ? hostLabel(machine) : undefined), tool_use_id: randomUUID(), signal, retireAtOnce: true,
+      input: {
+        machine: cardText(machine), application: cardText(target.application),
+        ...(target.windowId ? { window: cardText(target.window ?? ''), windowId: target.windowId } : {}),
+        ...reducedArgs(command, args),
+      },
+      tool_use_id: randomUUID(), signal, retireAtOnce: true,
       personOnly: { expiresAt: Date.now() + timeoutMs },
     });
-    if (signal.aborted || decision.behavior !== 'allow' || dbApi.getMission(ctx.missionId)?.status !== 'running') {
+    if (signal.aborted || res.destroyed || decision.behavior !== 'allow' || dbApi.getMission(ctx.missionId)?.status !== 'running') {
       refuse(apiError('computer_action_confirmation_required', 'The action was not confirmed in time or was declined.'), 403);
     }
   } finally {
@@ -382,32 +423,36 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       const parsed = SCHEMAS[command].safeParse(req.body ?? {});
       if (!parsed.success) refuse(apiError('computer_args_invalid', 'Invalid arguments for this computer command.'), 400);
       const args = parsed.data as Record<string, unknown>;
-      if (actor === 'agent') {
-        const decision = computerActionDecision(command, args, config().computerUse.actionRules);
+      if (machine && ctx) machineName = hostLabel(machine);
+      const dispatch = (verb: string, body: Record<string, unknown>) => machine && ctx
+        ? callHost(machine, machineName ?? hostLabel(machine), verb, body, ctx, scope ?? { allowedApps: [], mode: 'foreground' })
+        : call(verb, body, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) });
+      try {
+        const decision = actor === 'agent' ? computerActionDecision(command, args, config().computerUse.actionRules) : 'allow';
         if (decision === 'deny') refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
         if (decision === 'confirm') {
           if (!ctx) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
-          await confirmAction(res, ctx, command, args, machine);
+          assertCanConfirm(ctx);
+          const target = preparedAction.safeParse(await dispatch('prepare_action', { command, args }));
+          if (!target.success || (command !== 'open_app' && !target.data.windowId)) {
+            refuse(apiError('computer_action_target_changed', 'The host could not identify a target for this action.'), 409);
+          }
+          await confirmAction(res, ctx, command, args, target.data, machineName ?? hostname());
           // Permission to act may have changed while the card was open.
           const current = actorOf(req, command);
           if (current.machine !== machine || computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
             refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
           }
           ({ actor, scope, agent, machine } = current);
+          res.json({ ok: true, result: answered(await dispatch('confirmed_action', { command, args, approval: target.data.approval })) });
+          return;
         }
-      }
-      if (command === 'wait') {
-        await new Promise((resolve) => setTimeout(resolve, args.ms as number));
-        res.json({ ok: true, result: { waited: args.ms } });
-        return;
-      }
-      if (machine && ctx) {
-        machineName = hostLabel(machine);
-        res.json({ ok: true, result: answered(await callHost(machine, machineName, command, args, ctx, scope ?? { allowedApps: [], mode: 'foreground' })) });
-        return;
-      }
-      try {
-        res.json({ ok: true, result: answered(await call(command, args, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) })) });
+        if (command === 'wait') {
+          await new Promise((resolve) => setTimeout(resolve, args.ms as number));
+          res.json({ ok: true, result: { waited: args.ms } });
+          return;
+        }
+        res.json({ ok: true, result: answered(await dispatch(command, args)) });
       } catch (error) {
         // An agent with no desktop to reach is told where it runs, which computers already share, and the two settings that aim it at one.
         if (actor === 'agent' && isDesktopMissing(error)) {
@@ -415,7 +460,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
           throw new NativeComputerError(apiError('computer_unavailable', noScreenMessage((error as NativeComputerError).body.error, hostname(), known)), 503);
         }
         // An application the person could allow: the card goes in the conversation, the agent is told to wait for it.
-        if (actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
+        if (!machine && actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
           && (error.body.code === 'computer_app_not_allowed' || error.body.code === 'computer_background_only' || error.body.code === 'computer_virtual_input_unsupported')) {
           let offer: ReturnType<typeof offerAfterRefusal> = null;
           try { offer = offerAfterRefusal(ctx.missionId, error.refusedApp); } catch { /* the refusal itself still reaches the agent */ }

@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { dbApi } from '../../db.js';
+import { dbApi, type Source } from '../../db.js';
 import { agentConfig, agentDir } from '../../paths.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
@@ -27,15 +27,17 @@ const alice = createTestAccount(dbApi, { email: 'computer-alice@example.test', n
 const cookie = randomUUID();
 dbApi.createSession({ tokenHash: hashSessionToken(cookie), userId: alice.id, expiresAt: Date.now() + 60_000 });
 
-function agentWith(name: string, config: object): string {
+function agentWith(name: string, config: object, source?: Source): string {
   mkdirSync(agentDir(name), { recursive: true });
   writeFileSync(agentConfig(name), JSON.stringify(config));
   const mission = randomUUID();
-  dbApi.createMission(mission, name, 'test', undefined, alice.id);
+  dbApi.createMission(mission, name, 'test', source, alice.id);
   return issueMissionApiToken(mission);
 }
 const enabledToken = agentWith('computer-on', { computer_use: true });
 const disabledToken = agentWith('computer-off', {});
+const autonomousToken = agentWith('computer-autonomous', { computer_use: true }, { channel: 'routine' });
+const approval = randomUUID();
 
 const forwarded: ({ allowedApps: { app: string; mode: string }[] } | undefined)[] = [];
 const everything: ({ allApps?: boolean; excludedApps?: readonly string[] } | undefined)[] = [];
@@ -56,6 +58,7 @@ registerComputerRoutes(app, {
     if (desktop === 'down') throw new NativeComputerError(apiError('computer_unavailable', 'down'), 503);
     if (desktop === 'stopped') throw new NativeComputerError(apiError('computer_stopped', 'stopped'), 409);
     if (desktop === 'echo') throw new Error(`driver rejected ${String(args.text)}`);
+    if (command === 'prepare_action') return { approval, application: 'TextEdit', window: 'Draft', windowId: '44:2' };
     return { command };
   },
 });
@@ -63,11 +66,12 @@ const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 test.after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer`;
-async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'daemon' | 'anonymous' = 'enabled', signal?: AbortSignal) {
+async function post(command: string, body: object = {}, auth: 'user' | 'enabled' | 'disabled' | 'autonomous' | 'daemon' | 'anonymous' = 'enabled', signal?: AbortSignal) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'enabled') headers.authorization = `Bearer ${enabledToken}`;
   if (auth === 'disabled') headers.authorization = `Bearer ${disabledToken}`;
+  if (auth === 'autonomous') headers.authorization = `Bearer ${autonomousToken}`;
   if (auth === 'daemon') headers.authorization = 'Bearer computer-test-daemon';
   const res = await fetch(`${base}/${command}`, { method: 'POST', headers, body: JSON.stringify(body), signal });
   return { status: res.status, json: await res.json() as any };
@@ -105,6 +109,8 @@ test('an unknown command is refused with 400, invalid arguments too', async () =
   assert.equal((await post('click', { x: 'a', y: 2 })).json.code, 'computer_args_invalid');
   assert.equal((await post('type', { text: 'x'.repeat(2001) })).status, 400);
   assert.equal((await post('click', { x: 1, y: 2, actor: 'human' })).status, 400);
+  assert.equal((await post('prepare_action', { command: 'key', args: { keys: 'Space' } })).status, 400);
+  assert.equal((await post('confirmed_action', { command: 'key', args: { keys: 'Space' }, approval })).status, 400);
   assert.equal(calls.length, 0);
 });
 
@@ -707,7 +713,10 @@ test('the cursor settings are a person\'s: an agent and an anonymous caller are 
 });
 
 test('rules use normalized shortcuts, match in order, and refuse ambiguous keys', () => {
-  assert.equal(computerActionDecision('key', { keys: 'Control+A' }, []), 'allow');
+  for (const keys of ['Control+A', 'Control+S', 'Command+V', 'Right', 'Space', 'Shift+A']) {
+    assert.equal(computerActionDecision('key', { keys }, []), 'confirm', keys);
+  }
+  assert.equal(computerActionDecision('key', { keys: 'Shift+Tab' }, []), 'allow');
   assert.equal(computerActionDecision('key', { keys: 'alt+f4' }, []), 'confirm');
   assert.equal(computerActionDecision('key', { keys: 'meta+alt+delete' }, []), 'deny');
   assert.equal(computerActionDecision('key', { keys: 'ctrl+key missing' }, []), 'deny');
@@ -717,6 +726,21 @@ test('rules use normalized shortcuts, match in order, and refuse ambiguous keys'
     { command: 'key', decision: 'allow' },
   ]), 'deny');
   assert.equal(computerActionDecision('a11y_action', { action: 'set_value' }, [{ command: 'a11y_action', action: 'press', decision: 'allow' }]), 'deny');
+});
+
+test('Space requires a person in an autonomous mission unless an exact rule allows it', async (t) => {
+  const before = calls.length;
+  assert.equal((await post('key', { keys: 'Space' }, 'autonomous')).json.code, 'computer_action_confirmation_required');
+  for (const text of [' ', 'text\n']) {
+    assert.equal((await post('type', { text }, 'autonomous')).json.code, 'computer_action_confirmation_required');
+  }
+  assert.equal(calls.length, before, 'an unattended call never reaches even the target lookup');
+  const original = config();
+  setConfig({ ...original, computerUse: { actionRules: [{ command: 'key', shortcut: 'space', decision: 'allow' }] } });
+  t.after(() => setConfig(original));
+  assert.equal((await post('key', { keys: 'Space' }, 'autonomous')).status, 200);
+  assert.deepEqual(calls.at(-1), { command: 'key', args: { keys: 'Space' }, actor: 'agent' });
+  assert.equal((await post('key', { keys: 'Enter' }, 'autonomous')).json.code, 'computer_action_confirmation_required');
 });
 
 test('ambiguous mutations are refused before local or remote dispatch without an explicit rule', async () => {
@@ -775,14 +799,16 @@ test('a guarded command goes through only after a fresh confirmation', async () 
       card = listPending().find((entry) => entry.tool_name === 'computer_key');
     }
     assert.ok(card);
-    assert.deepEqual(card.input, { keys: 'Delete' });
+    assert.deepEqual(card.input, { machine: (await import('node:os')).hostname(), application: 'TextEdit', window: 'Draft', windowId: '44:2', keys: 'Delete' });
     assert.equal(card.scopes, undefined);
-    assert.equal(calls.length, before + (behavior === 'allow' ? 0 : 1));
+    assert.equal(calls.length, before + (behavior === 'allow' ? 1 : 3));
+    assert.deepEqual(calls.at(-1), { command: 'prepare_action', args: { command: 'key', args: { keys: 'Delete' } }, actor: 'agent' });
     assert.equal(resolvePermission(card.id, { behavior: 'allow' }), false);
     assert.equal(resolvePermission(card.id, behavior === 'allow' ? { behavior } : { behavior, message: 'Declined.' }, 'unknown', { kind: 'user', id: alice.id }), true);
     assert.equal((await response).status, behavior === 'allow' ? 200 : 403);
   }
-  assert.equal(calls.length, before + 1);
+  assert.equal(calls.length, before + 3);
+  assert.deepEqual(calls[before + 1], { command: 'confirmed_action', args: { command: 'key', args: { keys: 'Delete' }, approval }, actor: 'agent' });
 });
 
 test('a disconnected confirmation cannot be approved or answered late', async () => {
@@ -801,5 +827,6 @@ test('a disconnected confirmation cannot be approved or answered late', async ()
   for (let attempt = 0; listPending(card.mission_id).length && attempt < 50; attempt++) await delay(10);
   assert.equal(resolvePermission(card.id, { behavior: 'allow' }, 'unknown', { kind: 'user', id: alice.id }), false);
   assert.equal(dbApi.findUnsettledPermission(card.mission_id, card.id), null);
-  assert.equal(calls.length, before);
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1)?.command, 'prepare_action');
 });
