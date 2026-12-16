@@ -2687,27 +2687,32 @@ export function ChatClient({
       lastCtxNudgePct.current = ctxPct;
     }
   }, [liveStats.lastContextTokens, liveStats.model, liveStats.contextWindows, backendCatalog, effBackend, effModel, currentMissionId, agentDetailsFor, agentId]);
+  // Secondary pickers should not compete with the thread on initial load.
+  // An explicit slash promotes skills, not the unrelated MCP catalogue.
+  const [skillsRequested, setSkillsRequested] = useState(false);
   useEffect(() => {
-    // Waits for the agent: its cwd changes the answer, and reading once
-    // without it then once with it doubled both requests on every opening.
-    if (!agentSettled) return;
-    // agent's cwd → the API adds its project's skills/commands.
+    if (!afterConversation && slashQuery !== null) setSkillsRequested(true);
+  }, [slashQuery, afterConversation]);
+  const allowSkills = afterConversation || skillsRequested;
+  useEffect(() => {
+    if (!agentSettled || !allowSkills) return;
+    let cancelled = false;
     const qs = agent.cwd ? `?cwd=${encodeURIComponent(agent.cwd)}` : '';
-    (async () => {
-      try {
-        const [sr, mr] = await Promise.all([
-          sharedGet(`/api/ui/skills${qs}`).then((r) =>
-            r.ok ? r.json() : { skills: [] },
-          ),
-          sharedGet('/api/ui/mcp').then((r) =>
-            r.ok ? r.json() : { servers: [] },
-          ),
-        ]);
-        setAllSkills(sr.skills || []);
-        setAllMcp(mr.servers || []);
-      } catch { /* empty */ }
-    })();
-  }, [agent.cwd, agentSettled]);
+    void sharedGet(`/api/ui/skills${qs}`).then(async (r) => {
+      const payload = r.ok ? await r.json() : { skills: [] };
+      if (!cancelled) setAllSkills(payload.skills || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [agent.cwd, agentSettled, allowSkills]);
+  useEffect(() => {
+    if (!agentSettled || !afterConversation) return;
+    let cancelled = false;
+    void sharedGet('/api/ui/mcp').then(async (r) => {
+      const payload = r.ok ? await r.json() : { servers: [] };
+      if (!cancelled) setAllMcp(payload.servers || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [agent.cwd, agentSettled, afterConversation]);
 
   async function patchAgentConfig(patch: {
     skills?: string[];
@@ -3257,8 +3262,9 @@ export function ChatClient({
       // with the rail, instead of after the list (it is the one thing the
       // page is opened for). The list only matters if that id is unknown.
       if (missionParam) {
+        const binding = bindMission(missionParam);
         void refreshMissions();
-        if (await bindMission(missionParam)) return;
+        if (await binding) return;
         if (cancelled) return;
       }
       // No mission named: the daemon picks the agent's latest one in a light
@@ -3269,8 +3275,9 @@ export function ChatClient({
         const latest = await fetchLatestMission(hostAgentId);
         if (cancelled) return;
         if (latest !== undefined) {
+          const binding = latest ? bindMission(latest.id) : null;
           void refreshMissions();
-          if (latest) await bindMission(latest.id);
+          if (binding) await binding;
           else {
             setMissionAgent(null);
             freshStart.current = true;
