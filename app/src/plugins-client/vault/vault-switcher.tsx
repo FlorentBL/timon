@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 import { Input } from '@/components/ui/input';
 import { responseErrorMessage } from '@/lib/api-error';
 import { t } from '@/lib/i18n';
@@ -113,7 +114,8 @@ export function VaultSwitcher({ value, onChange, onVaultsChanged }: Props): Reac
   };
 
   const remove = async () => {
-    if (!current || !window.confirm(t('vault.removeConfirm', { name: current.name }))) return;
+    if (!current) return;
+    if (!(await confirmAction({ title: t('vault.removeConfirm', { name: current.name }), confirmLabel: t('confirmDialog.delete'), destructive: true }))) return;
     const after = await request('DELETE', `/api/ui/vault/vaults/${encodeURIComponent(current.id)}`);
     if (after) { onChange(vaults.length > 2 ? ALL_VAULTS : (after[0]?.id ?? '')); setPanel('closed'); }
   };
@@ -130,7 +132,7 @@ export function VaultSwitcher({ value, onChange, onVaultsChanged }: Props): Reac
         {vaults.length > 0 && (
           <select
             aria-label={t('vault.selectVault')}
-            className="h-8 rounded-md bg-background px-2 text-xs"
+            className="h-8 rounded-md bg-background px-2 text-xs [@media_(pointer:coarse)]:text-[16px]"
             value={selected}
             onChange={(e) => onChange(e.target.value)}
           >
@@ -161,7 +163,7 @@ export function VaultSwitcher({ value, onChange, onVaultsChanged }: Props): Reac
             <Input className="h-8 w-44 text-xs" value={name} onChange={(e) => setName(e.target.value)}
               placeholder={t('vault.namePlaceholder')} aria-label={t('vault.nameLabel')} />
           </div>
-          <textarea className="min-h-16 rounded-md bg-background p-2 text-xs" value={excludeText}
+          <textarea className="min-h-16 rounded-md bg-background p-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={excludeText}
             onChange={(e) => setExcludeText(e.target.value)} aria-label={t('vault.exclusions')}
             placeholder={t('vault.excludePlaceholder', { folders: (list?.defaultExclude ?? []).join(', ') })} />
           <div className="flex gap-2">
@@ -174,7 +176,7 @@ export function VaultSwitcher({ value, onChange, onVaultsChanged }: Props): Reac
       {panel === 'edit' && current && (
         <div className="flex flex-col gap-2">
           <p className="text-muted-foreground">{t('vault.excludeHint')}</p>
-          <textarea className="min-h-20 rounded-md bg-background p-2 text-xs" value={excludeText}
+          <textarea className="min-h-20 rounded-md bg-background p-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={excludeText}
             onChange={(e) => setExcludeText(e.target.value)} aria-label={t('vault.exclusions')} />
           <div className="flex gap-2">
             <Button size="sm" onClick={() => void saveExclude()} disabled={busy}>{t('vault.save')}</Button>
