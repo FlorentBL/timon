@@ -163,8 +163,10 @@ export type PluginTaskDoneInput = {
  *    webhook delivery or an event handler, takes the approval and the quota
  *    of `missions.spawn` (`pluginPolicy.spawn`) — the operator is asked on an
  *    action card.
+ *  - `remote_execution_refused` (API 33): a task an account link places for
+ *    another machine, where this machine cannot fence remote work strictly.
  */
-export type PluginTaskErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden';
+export type PluginTaskErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden' | 'remote_execution_refused';
 export type PluginTaskEventKind = 'task_created' | 'task_updated' | 'task_assigned' | 'task_deleted' | 'task_unblocked';
 /** Who wrote: `kind: 'plugin', id: ctx.id` is this plugin's own write. */
 export type PluginTaskOrigin = TaskOrigin;

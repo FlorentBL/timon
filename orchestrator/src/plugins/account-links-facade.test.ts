@@ -28,15 +28,17 @@ const { createPluginContext, daemonHost, PluginPermissionError } = await import(
 const { PluginAccountLinkError } = await import('./account-links-facade.js');
 const {
   acceptAccountLink, declineAccountLink, announceAccountLinkActivity, revokePluginAccountLinks, resetAccountLinkAnnouncements,
+  reserveAccountLinkOp, settleAccountLinkOp, ACCOUNT_LINK_OPS_RETENTION_MS,
 } = await import('./account-links-store.js');
 const { expectPluginTree, resetPluginActivity, settlePluginTree } = await import('./plugin-activity.js');
 const { PluginQuestionError } = await import('./questions-facade.js');
 const { PluginMissionError } = await import('./missions-facade.js');
+const { PluginTaskError } = await import('./tasks-facade.js');
 const { runPluginRequest } = await import('./als.js');
 const { db, dbApi } = await import('../db.js');
 const { requestPermission, listPending, expirePendingForMission } = await import('../permissions.js');
 const { TimonConfigSchema } = await import('../config/schema.js');
-const { setConfig } = await import('../config/load.js');
+const { config, setConfig } = await import('../config/load.js');
 const { agentDir } = await import('../paths.js');
 import type { PluginRequestIdentity } from './als.js';
 import type { PluginMissionInput } from './sdk-contract/missions.js';
@@ -44,7 +46,8 @@ import type { PluginAccountLinkEvent } from './sdk-contract/account-links.js';
 
 const ID = 'acme-relay';
 const OTHER = 'acme-other';
-setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: [ID, OTHER] } } }));
+// The plugin's own spawn quota is not what these tests measure: the link's ceilings are.
+setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: [ID, OTHER], max: 1_000 } } }));
 
 const RIGHTS = [`plugin:${ID}`, `plugin:${OTHER}`, 'kanban:write', 'missions:spawn'];
 function account(name: string, opts: { superadmin?: boolean; rights?: string[] } = {}) {
@@ -118,7 +121,7 @@ type Plugin = Awaited<ReturnType<typeof pluginWith>>['plugin'];
 async function codeOf(fn: () => Promise<unknown> | unknown): Promise<string | undefined> {
   try { await fn(); } catch (err) {
     if (err instanceof PluginAccountLinkError) return err.code;
-    if (err instanceof PluginQuestionError || err instanceof PluginMissionError) return `${err.name}:${err.code}`;
+    if (err instanceof PluginQuestionError || err instanceof PluginMissionError || err instanceof PluginTaskError) return `${err.name}:${err.code}`;
     if (err instanceof PluginPermissionError) return 'permission';
     return `other: ${String(err)}`;
   }
@@ -135,6 +138,8 @@ async function linked(plugin: Plugin, user: User, overrides: Record<string, unkn
   acceptAccountLink(pending.id, user.id);
   return (await plugin.accountLinks.get(pending.id))!;
 }
+/** A fresh idempotency key: every call that starts or says something takes one. */
+const KEY = () => ({ idempotencyKey: randomUUID() });
 const flush = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
 
 test('a manifest written before API 33 cannot declare accounts:act-for', () => {
@@ -187,7 +192,7 @@ test('a pending link acts on nothing, and only its holder accepts it — not an 
   const pending = await as(session(root), () => plugin.accountLinks.request(LINK(bob.id, { subject: 'pending' })));
   const acts = plugin.accountLinks.actFor(pending.id);
   assert.equal(await codeOf(() => acts.missions.kill('m-bob')), 'link_pending');
-  assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker' })), 'link_pending');
+  assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker' }, KEY())), 'link_pending');
   assert.equal(await codeOf(() => acceptAccountLink(pending.id, root.id)), 'link_not_found', 'the administrator who asked');
   assert.equal(await codeOf(() => acceptAccountLink(pending.id, ada.id)), 'link_not_found', 'another account');
   assert.equal(await codeOf(() => declineAccountLink(pending.id, root.id)), 'link_not_found');
@@ -297,11 +302,11 @@ test('a link refuses the action it does not carry, an inactive account and a mis
   const { plugin, dispose } = await pluginWith(ID, ALL);
   const narrow = await linked(plugin, ada, { subject: 'narrow', actions: ['questions.resolve'] });
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(narrow.id).missions.kill('m-ada')), 'action_not_granted');
-  assert.equal(await codeOf(() => plugin.accountLinks.actFor(narrow.id).kanban.add({ title: 't', agent: 'worker' })), 'action_not_granted');
+  assert.equal(await codeOf(() => plugin.accountLinks.actFor(narrow.id).kanban.add({ title: 't', agent: 'worker' }, KEY())), 'action_not_granted');
 
   const readerLink = await linked(plugin, reader);
-  assert.equal(await codeOf(() => plugin.accountLinks.actFor(readerLink.id).kanban.add({ title: 't', agent: 'worker' })), 'account_right_missing');
-  assert.equal(await codeOf(() => plugin.accountLinks.actFor(readerLink.id).missions.spawn({ agent: 'worker', mission: 'go' })), 'account_right_missing');
+  assert.equal(await codeOf(() => plugin.accountLinks.actFor(readerLink.id).kanban.add({ title: 't', agent: 'worker' }, KEY())), 'account_right_missing');
+  assert.equal(await codeOf(() => plugin.accountLinks.actFor(readerLink.id).missions.spawn({ agent: 'worker', mission: 'go' }, KEY())), 'account_right_missing');
   await dispose();
 });
 
@@ -358,7 +363,7 @@ test('a link reaches its account\'s own rows only, from a public route or a job'
   const bobs = requestQuestion('m-bob');
   assert.equal(await codeOf(() => as(ANONYMOUS, () => acts.questions.resolve(bobs.id, { cancel: true }))), 'PluginQuestionError:not_found');
   assert.equal(await codeOf(() => acts.missions.kill('m-bob')), 'PluginMissionError:not_found', 'Bob\'s mission does not exist for Ada\'s link');
-  assert.equal(await codeOf(() => acts.missions.send('m-bob', 'hello')), 'PluginMissionError:not_found');
+  assert.equal(await codeOf(() => acts.missions.send('m-bob', 'hello', KEY())), 'PluginMissionError:not_found');
   const answered = await as(ANONYMOUS, () => acts.questions.resolve(mine.id, { cancel: true }));
   assert.equal(answered.status, 'cancelled');
   assert.equal(listPending('m-bob').some((p) => p.id === bobs.id), true, 'Bob\'s question still waits');
@@ -381,9 +386,9 @@ test('a task opened through a link belongs to the account and takes no override'
   const acts = plugin.accountLinks.actFor(link.id);
   for (const extra of [{ model: 'x' }, { backend: 'claude' }, { permissionMode: 'bypassPermissions' }, { extraAllowedTools: ['Bash'] },
     { extraMcp: ['m'] }, { extraSkills: ['s'] }, { pipeline: 'code-self' }, { mirror: true }, { fallbackBackend: 'none' }]) {
-    assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker', ...extra } as never)), 'invalid', Object.keys(extra)[0]);
+    assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker', ...extra } as never, KEY())), 'invalid', Object.keys(extra)[0]);
   }
-  const task = await as(ANONYMOUS, () => acts.kanban.add({ title: 'Placed', agent: 'worker', description: 'from a peer' }));
+  const task = await as(ANONYMOUS, () => acts.kanban.add({ title: 'Placed', agent: 'worker', description: 'from a peer' }, KEY()));
   assert.equal(task.owner_user_id, ada.id);
   assert.equal(task.backend_override, null);
   assert.equal(task.model_override, null);
@@ -397,10 +402,10 @@ test('a mission started through a link belongs to the account, on the plugin\'s 
   const link = await linked(plugin, ada, { subject: 'spawn' });
   const acts = plugin.accountLinks.actFor(link.id);
   for (const extra of [{ model: 'x' }, { backend: 'claude' }, { allow: ['Bash'] }, { extraMcp: ['m'] }, { extraSkills: ['s'] }, { meta: { owner: bob.id } }]) {
-    assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go', ...extra } as never)), 'invalid', Object.keys(extra)[0]);
+    assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go', ...extra } as never, KEY())), 'invalid', Object.keys(extra)[0]);
   }
   assert.equal(spawned.length, 0);
-  const missionId = await acts.missions.spawn({ agent: 'worker', mission: 'go', title: 'Remote work' });
+  const missionId = await acts.missions.spawn({ agent: 'worker', mission: 'go', title: 'Remote work' }, KEY());
   assert.equal(missionId, 'm-1');
   assert.deepEqual(spawned[0], {
     agent: 'worker', mission: 'go', title: 'Remote work', meta: { account_link: link.id }, channel: `plugin:${ID}`, ownerUserId: ada.id,
@@ -477,3 +482,184 @@ function requestQuestion(missionId: string): { id: string } {
   seen.add(card.id);
   return { id: card.id };
 }
+
+/* ── Ceilings, replays, remote work ── */
+
+const countOf = (sql: string, ...args: unknown[]): number => (db.prepare(sql).get(...args) as { n: number }).n;
+/** Every row an action could have written. */
+const footprint = () => ({
+  tasks: countOf('SELECT COUNT(*) AS n FROM tasks'),
+  missions: countOf('SELECT COUNT(*) AS n FROM missions'),
+  ops: countOf('SELECT COUNT(*) AS n FROM plugin_account_link_ops'),
+});
+const tasksOfLink = (linkId: string) => db.prepare(`SELECT id FROM tasks
+  WHERE CASE WHEN json_valid(source_meta) THEN json_extract(source_meta, '$.account_link') END = ?`).all(linkId) as { id: string }[];
+async function errorOf(fn: () => Promise<unknown>): Promise<InstanceType<typeof PluginAccountLinkError>> {
+  try { await fn(); } catch (err) {
+    if (err instanceof PluginAccountLinkError) return err;
+    throw err;
+  }
+  throw new Error('expected a refusal');
+}
+async function withIsolation<T>(patch: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
+  const live = config();
+  setConfig({ ...live, host: { ...live.host, isolation: { ...live.host.isolation, ...patch } } });
+  try { return await run(); } finally { setConfig(live); }
+}
+
+test('without a delegation nothing happens: link_not_found, and no row is written', async () => {
+  const { plugin, spawned, dispose } = await pluginWith(ID, ALL);
+  const other = await pluginWith(OTHER, ALL);
+  const theirs = await linked(other.plugin, ada, { subject: 'theirs' });
+  const before = footprint();
+  const audits = countOf('SELECT COUNT(*) AS n FROM audit_log');
+  for (const id of [randomUUID(), 'not-a-link', theirs.id]) {
+    const acts = plugin.accountLinks.actFor(id);
+    assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go' }, KEY())), 'link_not_found', id);
+    assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker' }, KEY())), 'link_not_found');
+    assert.equal(await codeOf(() => acts.missions.send('m-ada', 'hello', KEY())), 'link_not_found');
+    assert.equal(await codeOf(() => acts.missions.kill('m-ada')), 'link_not_found');
+  }
+  assert.equal(spawned.length, 0);
+  assert.deepEqual(footprint(), before);
+  assert.equal(countOf('SELECT COUNT(*) AS n FROM audit_log'), audits, 'an unknown id names nobody: nothing is written down');
+  await dispose(); await other.dispose();
+});
+
+test('past a ceiling, quota_exceeded, and nothing happens', async () => {
+  const { plugin, spawned, dispose } = await pluginWith(ID, ALL);
+  const fay = account('fay');
+  for (const limits of [{ spawnsPerHour: 21 }, { sendsPerHour: 61 }, { runningMissions: 4 }, { runningMissions: 0 }, { spawnsPerHour: 1.5 }, { burst: 1 }]) {
+    assert.equal(await codeOf(() => as(session(fay), () => plugin.accountLinks.request(LINK(fay.id, { subject: 'over', limits })))), 'invalid',
+      JSON.stringify(limits));
+  }
+  const usual = await linked(plugin, fay, { subject: 'usual' });
+  assert.deepEqual(usual.limits, { spawnsPerHour: 20, sendsPerHour: 60, runningMissions: 3 }, 'Timon\'s ceilings by default');
+
+  const link = await linked(plugin, fay, { subject: 'tight', limits: { spawnsPerHour: 2, sendsPerHour: 1 } });
+  assert.deepEqual(link.limits, { spawnsPerHour: 2, sendsPerHour: 1, runningMissions: 3 });
+  const acts = plugin.accountLinks.actFor(link.id);
+  await acts.missions.spawn({ agent: 'worker', mission: 'one' }, KEY());
+  await acts.kanban.add({ title: 'two', agent: 'worker' }, KEY());
+  let before = footprint();
+  assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'three' }, KEY())), 'quota_exceeded');
+  assert.equal(await codeOf(() => acts.kanban.add({ title: 'three', agent: 'worker' }, KEY())), 'quota_exceeded', 'tasks and missions share the hour');
+  assert.equal(spawned.length, 1);
+  assert.deepEqual(footprint(), before);
+
+  // One message already said this hour: the next one is refused before it reaches the mission.
+  reserveAccountLinkOp({ link_id: link.id, key: randomUUID(), action: 'missions.send', input_hash: 'x', at: Date.now() });
+  before = footprint();
+  assert.equal(await codeOf(() => acts.missions.send('m-ada', 'hello', KEY())), 'quota_exceeded');
+  assert.deepEqual(footprint(), before);
+
+  // Missions it started that still run, directly or through its tasks.
+  const busy = await linked(plugin, fay, { subject: 'busy', limits: { runningMissions: 1 } });
+  dbApi.createMission(randomUUID(), 'worker', 'still running', { channel: `plugin:${ID}`, meta: { account_link: busy.id } }, fay.id);
+  before = footprint();
+  assert.equal(await codeOf(() => plugin.accountLinks.actFor(busy.id).missions.spawn({ agent: 'worker', mission: 'more' }, KEY())), 'quota_exceeded');
+  assert.equal(spawned.length, 1);
+  assert.deepEqual(footprint(), before);
+
+  // The plugin's own spawn quota, past which nothing a link asks starts either.
+  const live = config();
+  setConfig({ ...live, pluginPolicy: { ...live.pluginPolicy, spawn: { ...live.pluginPolicy.spawn, max: 0 } } });
+  try {
+    before = footprint();
+    assert.equal(await codeOf(() => plugin.accountLinks.actFor(usual.id).missions.spawn({ agent: 'worker', mission: 'go' }, KEY())), 'quota_exceeded');
+    assert.equal(await codeOf(() => plugin.accountLinks.actFor(usual.id).kanban.add({ title: 't', agent: 'worker' }, KEY())), 'quota_exceeded');
+    assert.deepEqual(footprint(), before);
+  } finally {
+    setConfig(live);
+  }
+  assert.equal(spawned.length, 1);
+  assert.ok(dbApi.listAuditLog(200).some((r) => r.action === 'plugin.account_link.missions.spawn.refused'
+    && r.user_id === fay.id && r.target === `link:${link.id} code:quota_exceeded`), 'a refusal is written down under the account');
+  await dispose();
+});
+
+test('a replayed call acts once: the same key answers duplicate with the first result', async () => {
+  const { plugin, spawned, dispose } = await pluginWith(ID, ALL);
+  const gus = account('gus');
+  const link = await linked(plugin, gus, { subject: 'replay' });
+  const acts = plugin.accountLinks.actFor(link.id);
+
+  const key = KEY();
+  const first = await acts.missions.spawn({ agent: 'worker', mission: 'go' }, key);
+  const replay = await errorOf(() => acts.missions.spawn({ mission: 'go', agent: 'worker' }, key));
+  assert.equal(replay.code, 'duplicate');
+  assert.equal(replay.result, first, 'the first result, whatever the order of the fields');
+  const misuse = await errorOf(() => acts.missions.spawn({ agent: 'worker', mission: 'something else' }, key));
+  assert.equal(misuse.code, 'duplicate');
+  assert.equal(misuse.result, undefined, 'another input under a spent key gets no result');
+  assert.equal(spawned.length, 1, 'one effect');
+
+  const taskKey = KEY();
+  const task = await acts.kanban.add({ title: 'Once', agent: 'worker' }, taskKey);
+  const again = await errorOf(() => acts.kanban.add({ title: 'Once', agent: 'worker' }, taskKey));
+  assert.equal(again.code, 'duplicate');
+  assert.equal((again.result as { id: string }).id, task.id);
+  assert.deepEqual(tasksOfLink(link.id).map((t) => t.id), [task.id], 'one task');
+
+  // The key is required and checked before anything happens.
+  for (const opts of [undefined, {}, { idempotencyKey: 'short' }, { idempotencyKey: 'x'.repeat(129) }, { idempotencyKey: 'line\nbreak-key' },
+    { idempotencyKey: randomUUID(), extra: true }]) {
+    assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go' }, opts as never)), 'invalid', JSON.stringify(opts));
+    assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker' }, opts as never)), 'invalid');
+  }
+  assert.equal(spawned.length, 1);
+
+  // A call that failed had no effect: its key stays free.
+  const failed = KEY();
+  assert.equal(await codeOf(() => acts.kanban.add({ title: 'Bad', agent: 'worker', type: 'nope' }, failed)), 'PluginTaskError:invalid');
+  assert.ok((await acts.kanban.add({ title: 'Good', agent: 'worker' }, failed)).id);
+
+  // A key is the link's: on another link it is another call. And it is kept 24 hours, no longer.
+  const sibling = await linked(plugin, gus, { subject: 'replay-sibling' });
+  await plugin.accountLinks.actFor(sibling.id).missions.spawn({ agent: 'worker', mission: 'go' }, key);
+  assert.equal(spawned.length, 2);
+  db.prepare('UPDATE plugin_account_link_ops SET at = at - ? WHERE link_id = ?').run(ACCOUNT_LINK_OPS_RETENTION_MS + 1, link.id);
+  await acts.missions.spawn({ agent: 'worker', mission: 'go' }, key);
+  assert.equal(spawned.length, 3);
+
+  // A call still in flight under the key: a replay waits for nothing and acts on nothing.
+  const inFlight = randomUUID();
+  reserveAccountLinkOp({ link_id: link.id, key: inFlight, action: 'missions.spawn', input_hash: 'x', at: Date.now() });
+  assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go' }, { idempotencyKey: inFlight })), 'duplicate');
+  settleAccountLinkOp(link.id, inFlight, 'm-x');
+  assert.equal(spawned.length, 3);
+  await dispose();
+});
+
+test('a link that serves another machine makes its missions and tasks remote, refused where they cannot be fenced', async () => {
+  const { plugin, spawned, dispose } = await pluginWith(ID, ALL);
+  const hal = account('hal');
+  for (const remote of [{ machine: '' }, { machine: 'a\nb' }, { machine: 'studio', extra: 1 }, 'studio']) {
+    assert.equal(await codeOf(() => as(session(hal), () => plugin.accountLinks.request(LINK(hal.id, { subject: 'bad-remote', remote })))), 'invalid');
+  }
+  const link = await linked(plugin, hal, { subject: 'remote', remote: { machine: 'studio-mac' } });
+  assert.deepEqual(link.remote, { machine: 'studio-mac' });
+  assert.equal((await linked(plugin, hal, { subject: 'local' })).remote, null);
+  const acts = plugin.accountLinks.actFor(link.id);
+  // The caller can neither set nor drop it.
+  assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go', remote: { machine: 'elsewhere' } } as never, KEY())), 'invalid');
+
+  await withIsolation({ filesystem: 'off' }, async () => {
+    const before = footprint();
+    assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go' }, KEY())), 'PluginMissionError:remote_execution_refused');
+    assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker' }, KEY())), 'PluginTaskError:remote_execution_refused');
+    assert.deepEqual(footprint(), before);
+    assert.equal(spawned.length, 0);
+  });
+  await withIsolation({ remoteExecution: 'unisolated' }, async () => {
+    await acts.missions.spawn({ agent: 'worker', mission: 'go' }, KEY());
+    assert.deepEqual(spawned[0]?.remote, { machine: 'studio-mac' });
+    assert.equal(spawned[0]?.ownerUserId, hal.id, 'owner = the account');
+    const task = await acts.kanban.add({ title: 'Placed', agent: 'worker' }, KEY());
+    const row = dbApi.getTask(task.id)!;
+    assert.deepEqual(JSON.parse(row.remote_origin ?? 'null'), { machine: 'studio-mac' });
+    assert.equal(row.owner_user_id, hal.id, 'owner = the account, never the plugin');
+    assert.deepEqual(JSON.parse(row.source_meta ?? 'null'), { account_link: link.id, plugin: ID });
+  });
+  await dispose();
+});

@@ -406,9 +406,9 @@ export type { PluginAdminErrorCode } from './contract/admin.js';
  * rights and on its own rows.
  */
 export type {
-  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
+  PluginAccountActionOptions, PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
   PluginAccountLinkErrorCode, PluginAccountLinkEvent, PluginAccountLinkEventKind, PluginAccountLinkEventMap,
-  PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
+  PluginAccountLinkLimits, PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
   PluginLinkedTaskInput,
 } from './contract/account-links.js';
 export type {
